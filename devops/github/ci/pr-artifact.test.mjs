@@ -636,7 +636,7 @@ test("renders deterministic code-span-protected pull request context", () => {
 	assert.match(body, /- Title: `` <img src=x> `\*_\|\\: ``/);
 	assert.ok(
 		body.includes(
-			"| <code>renamed</code> | <code>old&#92;name&#46;md &#45;&#62; new&#124;&#60;SCRIPT&#62;&#96;&#46;md</code> | +8 / -6 |",
+			"- ` renamed ` `` old\\name.md -> new|<SCRIPT>`.md `` (+8 / -6)",
 		),
 	);
 	assert.match(body, /` conflicts reported \(dirty\) `/);
@@ -650,7 +650,7 @@ test("renders deterministic code-span-protected pull request context", () => {
 	);
 });
 
-test("entity-encodes table cells so pipes and backslashes render exactly without injection", () => {
+test("renders pipes and backslashes in file names exactly without escaping", () => {
 	const body = renderContext({
 		pull: pull(),
 		files: [changedFile({ filename: "inject\\|cell.md" })],
@@ -660,31 +660,14 @@ test("entity-encodes table cells so pipes and backslashes render exactly without
 		actor: "octocat",
 		generatedAt,
 	});
-	const row = body.split("\n").find((line) => line.includes("cell&#46;md"));
+	const row = body.split("\n").find((line) => line.includes("cell.md"));
 	assert.ok(
-		row.includes("<code>inject&#92;&#124;cell&#46;md</code>"),
-		`backslash and pipe must be entity-encoded with exact fidelity in: ${row}`,
+		row.includes("` inject\\|cell.md `"),
+		`file names must render byte-exactly inside plain code spans: ${row}`,
 	);
 	assert.ok(
-		!row.includes("\\"),
-		`encoded rows must not carry raw backslashes that could corrupt display: ${row}`,
-	);
-});
-
-test("keeps literal entity text in file names undecoded through one rendering pass", () => {
-	const body = renderContext({
-		pull: pull(),
-		files: [changedFile({ filename: "before-&#64-after.md" })],
-		headSha,
-		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "synchronize",
-		actor: "octocat",
-		generatedAt,
-	});
-	const row = body.split("\n").find((line) => line.includes("before"));
-	assert.ok(
-		row.includes("<code>before&#45;&#38;&#35;64&#45;after&#46;md</code>"),
-		`an input ampersand must be encoded first so the entity text survives literally: ${row}`,
+		!row.includes("&#"),
+		`no escaping or encoding machinery should appear in file rows: ${row}`,
 	);
 });
 
@@ -707,11 +690,7 @@ test("keeps mentions, issue references, and URLs inside inert metadata code span
 	assert.match(body, /- Title: ` @victim #123 https:\/\/evil\.example `/);
 	assert.match(body, /- Author: ` @octocat `/);
 	assert.match(body, /- Head: ` fork:feature\/@victim-#123 `/);
-	assert.ok(
-		body.includes(
-			"| <code>modified</code> | <code>docs&#47;&#64;victim&#45;&#35;123&#46;md</code> |",
-		),
-	);
+	assert.ok(body.includes("` docs/@victim-#123.md `"));
 	assert.match(
 		body,
 		/- Trigger: ` synchronize ` \(collector-reported\) by ` @octocat `/,
@@ -734,7 +713,7 @@ test("omits changed-file rows beyond the deterministic table budget", () => {
 		pull: pull({ changed_files: files.length }),
 		...context,
 	});
-	assert.equal((body.match(/\| <code>modified<\/code> \|/g) ?? []).length, 200);
+	assert.equal((body.match(/- ` modified ` `/g) ?? []).length, 200);
 	assert.match(body, /1 additional changed file\(s\) are omitted/);
 	const partiallyCollected = renderContext({
 		pull: pull({ changed_files: 1001 }),
@@ -762,7 +741,7 @@ test("keeps oversized artifacts within the UTF-8 budget without cutting code spa
 	assert.ok(Buffer.byteLength(body, "utf8") <= MAX_BODY_BYTES);
 	assert.equal(body.isWellFormed(), true);
 	assert.equal(body.includes("Artifact truncated"), false);
-	const rowCount = (body.match(/\| <code>modified<\/code> \|/g) ?? []).length;
+	const rowCount = (body.match(/- ` modified ` `/g) ?? []).length;
 	assert.ok(rowCount > 0, "budget fitting should retain useful file rows");
 	assert.ok(rowCount < 200, "oversized rows must be omitted rather than cut");
 	assert.match(body, /additional changed file\(s\) are omitted/);

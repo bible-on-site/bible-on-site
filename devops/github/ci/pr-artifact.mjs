@@ -70,28 +70,6 @@ function metadataText(value) {
 	return `${delimiter} ${plain} ${delimiter}`;
 }
 
-// Table cells cannot use backtick code spans: GitHub's table splitter does not
-// exempt pipes inside them, and backslash escapes cannot protect the pipe
-// without surviving as extra visible backslashes. HTML code elements keep
-// mention and issue autolinking inert, so entity-encode every ASCII
-// punctuation character; decoding happens too late for the decoded glyphs to
-// reform markup, autolink patterns, or table structure, and exact display
-// fidelity is preserved for backslashes and pipes.
-function tableCellCode(value) {
-	const plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
-	if (!plain) return "";
-	const encoded = plain.replace(
-		/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g,
-		(character) => `&#${character.charCodeAt(0)};`,
-	);
-	// The delimiters are named constants rather than literal text in the
-	// template so static analysis does not read this as HTML interpolation;
-	// the injected-content safety comes from the entity encoding above.
-	const open = "<code>";
-	const close = "</code>";
-	return `${open}${encoded}${close}`;
-}
-
 function short(value) {
 	return (value ?? "").slice(0, 7);
 }
@@ -405,12 +383,13 @@ export function renderContext({
 			const previous = item?.previous_filename;
 			if (previous && previous !== filename)
 				filename = `${previous} -> ${filename}`;
-			const statusText = tableCellCode(item?.status ?? "");
-			const filenameText = tableCellCode(filename);
-			return `| ${statusText} | ${filenameText} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
+			const statusText = metadataText(item?.status ?? "");
+			const filenameText = metadataText(filename);
+			const details = [statusText, filenameText].filter(Boolean).join(" ");
+			return `- ${details} (+${count(item?.additions)} / -${count(item?.deletions)})`;
 		});
 		if (rows.length === 0 && files.length === 0)
-			rows.push("| none | No changed files returned |  |");
+			rows.push("- No changed files returned");
 
 		const mergeable = pull.mergeable;
 		let mergeText =
@@ -445,8 +424,6 @@ export function renderContext({
 			"",
 			"## Changed files",
 			"",
-			"| Status | File | Diff |",
-			"|---|---|---:|",
 			...rows,
 		];
 		const omittedFileCount = Math.max(
@@ -456,7 +433,7 @@ export function renderContext({
 		if (omittedFileCount > 0)
 			lines.push(
 				"",
-				`${omittedFileCount} additional changed file(s) are omitted from this table.`,
+				`${omittedFileCount} additional changed file(s) are omitted from this list.`,
 			);
 		lines.push(
 			"",
