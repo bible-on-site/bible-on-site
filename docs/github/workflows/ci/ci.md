@@ -16,6 +16,7 @@
 | [`codeql.yml`](../../../../.github/workflows/codeql.yml) | CodeQL analysis (independent check) |
 | [`dependency-review.yml`](../../../../.github/workflows/dependency-review.yml) | PR dependency review (independent check) |
 | [`dependency-submission.yml`](../../../../.github/workflows/dependency-submission.yml) | Dependency snapshot submission |
+| [`version-bump-reconciliation.yml`](../../../../.github/workflows/version-bump-reconciliation.yml) | Hourly trusted safety net for version bumps skipped while the merge queue stays busy |
 | [`xcode-mcpbridge-poc.yml`](../../../../.github/workflows/xcode-mcpbridge-poc.yml) | Diagnostic PoC for Xcode's mcpbridge device driver (dispatch only) |
 
 ## Triggers and concurrency
@@ -325,7 +326,11 @@ job's ordinary cleanup.
   elsewhere. Because a direct master push invalidates every in-flight
   merge-group validation, the publisher first waits for the merge queue to
   be empty (bounded by a 45-minute budget inside the 60-minute job) before
-  pushing. See [version-verification.md](../../version-verification.md).
+  pushing; if the queue never empties, the publication is skipped with a
+  warning instead of invalidating that validation. The hourly trusted
+  `Version bump reconciliation` workflow reconstructs and retries a missed
+  publication behind the same gate. See
+  [version-verification.md](../../version-verification.md).
 
 #### Pending API recovery
 

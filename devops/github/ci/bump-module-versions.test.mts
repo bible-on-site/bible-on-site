@@ -440,7 +440,7 @@ describe("executeVersionBumpsWithIdleQueue", () => {
 	const needs: ReleaseNeeds = {};
 
 	function deps(overrides: {
-		execute?: (allowBusyPush: boolean) => string | undefined;
+		execute?: () => string | undefined;
 		idle?: { waitedMs: number; exhausted: boolean };
 	}) {
 		const logs: string[] = [];
@@ -471,41 +471,52 @@ describe("executeVersionBumpsWithIdleQueue", () => {
 		assert.equal(summary, "summary");
 	});
 
-	it("warns and publishes past the pre-push guard when the idle budget is exhausted", async () => {
+	it("warns and skips publication when the idle budget is exhausted", async () => {
 		const { deps: d, logs } = deps({ idle: { waitedMs: 999, exhausted: true } });
-		const received: boolean[] = [];
-		d.execute = (allowBusyPush: boolean) => {
-			received.push(allowBusyPush);
+		let executions = 0;
+		d.execute = () => {
+			executions++;
 			return "summary";
 		};
-		await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.equal(summary, undefined);
 		assert.ok(logs.some((line) => line.includes("stayed busy")));
-		assert.deepEqual(received, [true]);
+		assert.ok(logs.some((line) => line.includes("skipping the version-bump publication")));
+		assert.equal(executions, 0);
 	});
 
-	it("keeps the pre-push guard while the queue is merely idle-confirmed", async () => {
+	it("executes after the queue is idle-confirmed", async () => {
 		const { deps: d } = deps({});
-		const received: boolean[] = [];
-		d.execute = (allowBusyPush: boolean) => {
-			received.push(allowBusyPush);
+		let executions = 0;
+		d.execute = () => {
+			executions++;
 			return "summary";
 		};
-		await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
-		assert.deepEqual(received, [false]);
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", true, publishingEnv, d);
+		assert.equal(summary, "summary");
+		assert.equal(executions, 1);
 	});
 
-	it("warns and skips the idle check without a token", async () => {
+	it("warns and skips publication without a token", async () => {
 		const { deps: d, logs } = deps({});
 		let idleCalls = 0;
+		let executions = 0;
 		d.awaitIdle = async () => {
 			idleCalls++;
 			return idleResult;
 		};
+		d.execute = () => {
+			executions++;
+			return "summary";
+		};
 		const env = { ...publishingEnv } as Record<string, string>;
 		delete env.GITHUB_TOKEN;
-		await executeVersionBumpsWithIdleQueue(needs, "all", true, env, d);
+		const summary = await executeVersionBumpsWithIdleQueue(needs, "all", true, env, d);
+		assert.equal(summary, undefined);
 		assert.equal(idleCalls, 0);
+		assert.equal(executions, 0);
 		assert.ok(logs.some((line) => line.includes("GITHUB_TOKEN unavailable")));
+		assert.ok(logs.some((line) => line.includes("skipping the version-bump publication")));
 	});
 
 	it("re-waits when the queue refills during publication", async () => {

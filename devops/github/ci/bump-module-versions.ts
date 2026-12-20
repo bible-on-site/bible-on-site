@@ -20,7 +20,7 @@ export type ReleaseNeeds = Record<
 	{ result?: string; outputs?: Record<string, string> }
 >;
 
-const moduleNames: ModuleName[] = [
+export const moduleNames: ModuleName[] = [
 	"website",
 	"api",
 	"app",
@@ -411,7 +411,7 @@ export interface MergeQueueIdleLimits {
 }
 
 export const MERGE_QUEUE_IDLE_LIMITS: MergeQueueIdleLimits = {
-	/** Bounded so the 60-minute bump job still publishes within its timeout. */
+	/** Bounded so the 60-minute bump job still finishes within its timeout. */
 	timeoutMs: 45 * 60_000,
 	busyPollMs: 60_000,
 	/** Two consecutive empty reads guard a stale eventually-consistent read. */
@@ -610,7 +610,6 @@ export function executeVersionBumps(
 	publish: boolean,
 	cwd = repoRoot,
 	environment = process.env,
-	allowBusyPush = false,
 ): string | undefined {
 	const legacyPublisher =
 		!publish &&
@@ -628,7 +627,7 @@ export function executeVersionBumps(
 			legacyPublisher ? "all" : mode,
 			cwd,
 			environment.GITHUB_SHA,
-			environment.GITHUB_TOKEN && !allowBusyPush
+			environment.GITHUB_TOKEN
 				? () => assertMergeQueueEmpty(environment)
 				: undefined,
 		);
@@ -640,7 +639,7 @@ export function executeVersionBumps(
 
 export interface QueueIdlePublishDeps {
 	awaitIdle: () => Promise<MergeQueueIdleResult>;
-	execute: (allowBusyPush: boolean) => string | undefined;
+	execute: () => string | undefined;
 	log: (message: string) => void;
 	maxRounds: number;
 }
@@ -648,7 +647,8 @@ export interface QueueIdlePublishDeps {
 /**
  * Executes version bumps behind the merge-queue idle gate. A queue that
  * refills during git preparation re-triggers the wait rather than pushing
- * into an active validation.
+ * into an active validation. A queue that never empties skips the publication;
+ * the scheduled reconciliation workflow reconstructs and retries it later.
  */
 export async function executeVersionBumpsWithIdleQueue(
 	needs: ReleaseNeeds,
@@ -662,48 +662,42 @@ export async function executeVersionBumpsWithIdleQueue(
 	const maxRounds = deps?.maxRounds ?? 3;
 	const token = publishing ? environment.GITHUB_TOKEN : undefined;
 	if (publishing && !token) {
-		// A rerun of a pre-upgrade bump job never exported GITHUB_TOKEN to the
-		// step; degrading to the pre-fix push keeps that recovery path working.
 		log(
-			"::warning::GITHUB_TOKEN unavailable; publishing without the merge-queue idle check",
+			"::warning::GITHUB_TOKEN unavailable; skipping the version-bump publication because merge-queue state cannot be verified",
 		);
+		return undefined;
 	}
 	const awaitIdle =
 		deps?.awaitIdle ??
 		(() => awaitMergeQueueIdle(createMergeQueueIO(environment)));
 	const execute =
 		deps?.execute ??
-		((allowBusyPush: boolean) =>
+		(() =>
 			executeVersionBumps(
 				needs,
 				mode,
 				publish,
 				undefined,
 				environment,
-				allowBusyPush,
 			));
 	for (let round = 1; ; round++) {
-		let allowBusyPush = false;
 		if (token) {
 			const idle = await awaitIdle();
 			if (idle.exhausted) {
-				// Publishing after the budget is no worse than the pre-fix behavior:
-				// the release must not starve when the queue never empties. The
-				// pre-push guard must not undo the fallback, or a continuously busy
-				// queue would re-trigger the full wait until the job times out.
-				allowBusyPush = true;
 				log(
 					"::warning::Merge queue stayed busy for the whole idle budget; " +
-						"publishing the version bump anyway",
+						"skipping the version-bump publication rather than invalidating its validation",
 				);
-			} else if (idle.waitedMs > 0) {
+				return undefined;
+			}
+			if (idle.waitedMs > 0) {
 				log(
 					`Merge queue emptied after ${Math.round(idle.waitedMs / 1000)}s; publishing`,
 				);
 			}
 		}
 		try {
-			return execute(allowBusyPush);
+			return execute();
 		} catch (error) {
 			if (!(error instanceof MergeQueueBusyError) || round >= maxRounds)
 				throw error;
