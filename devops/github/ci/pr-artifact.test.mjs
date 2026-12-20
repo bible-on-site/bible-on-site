@@ -302,6 +302,14 @@ test("publisher uses workflow_run, checks out only trusted default-branch code, 
 		publish.env.SOURCE_HEAD_BRANCH,
 		"${{ github.event.workflow_run.head_branch }}",
 	);
+	assert.equal(
+		publish.env.SOURCE_PULL_REQUESTS,
+		"${{ toJSON(github.event.workflow_run.pull_requests) }}",
+	);
+	assert.equal(
+		publish.env.SOURCE_ACTOR,
+		"${{ github.event.workflow_run.actor.login }}",
+	);
 	assert.equal(publish.env.EVENT_ACTION, undefined);
 	assert.equal(publish.env.ACTOR, undefined);
 });
@@ -423,6 +431,22 @@ test("strictly validates the exact claim schema and trusted run binding", () => 
 		[{ headSha: otherHeadSha }, /not bound to the trusted head commit/],
 	])
 		assert.throws(() => validatePrContextClaim(claimPayload(), expected), message);
+});
+
+test("binds the claim pull number to the trusted collector pull requests", () => {
+	assert.deepEqual(
+		validatePrContextClaim(claimPayload(), { pullNumbers: [pullNumber, 456] }),
+		normalizedClaim(),
+	);
+	assert.throws(
+		() => validatePrContextClaim(claimPayload(), { pullNumbers: [456] }),
+		/not bound to a pull request of the collector run/,
+	);
+	assert.deepEqual(
+		validatePrContextClaim(claimPayload(), { pullNumbers: [] }),
+		normalizedClaim(),
+		"an empty trusted list is the fork case and skips enforcement",
+	);
 });
 
 test("parses only bounded valid claim JSON", () => {
@@ -612,14 +636,34 @@ test("renders deterministic code-span-protected pull request context", () => {
 	assert.match(body, /- Title: `` <img src=x> `\*_\|\\: ``/);
 	assert.ok(
 		body.includes(
-			"| ` renamed ` | `` old\\name.md -> new\\|<SCRIPT>`.md `` | +8 / -6 |",
+			"| ` renamed ` | `` old\\\\name.md -> new\\|<SCRIPT>`.md `` | +8 / -6 |",
 		),
 	);
 	assert.match(body, /` conflicts reported \(dirty\) `/);
-	assert.match(body, /Trigger: ` pull_request ` by ` @octocat `/);
+	assert.match(
+		body,
+		/Trigger: ` pull_request ` \(collector-reported\) by ` @octocat `/,
+	);
 	assert.match(
 		body,
 		/generated from GitHub metadata only\. It does not run or replace CI verification\./,
+	);
+});
+
+test("escapes backslashes before pipes so table delimiters cannot be injected", () => {
+	const body = renderContext({
+		pull: pull(),
+		files: [changedFile({ filename: "inject\\|cell.md" })],
+		headSha,
+		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
+		eventAction: "synchronize",
+		actor: "octocat",
+		generatedAt,
+	});
+	const row = body.split("\n").find((line) => line.includes("cell.md"));
+	assert.ok(
+		row.includes("inject\\\\\\|cell.md"),
+		`backslash must be doubled ahead of the escaped pipe in: ${row}`,
 	);
 });
 
@@ -643,7 +687,10 @@ test("keeps mentions, issue references, and URLs inside inert metadata code span
 	assert.match(body, /- Author: ` @octocat `/);
 	assert.match(body, /- Head: ` fork:feature\/@victim-#123 `/);
 	assert.match(body, /\| ` modified ` \| ` docs\/@victim-#123\.md ` \|/);
-	assert.match(body, /- Trigger: ` synchronize ` by ` @octocat `/);
+	assert.match(
+		body,
+		/- Trigger: ` synchronize ` \(collector-reported\) by ` @octocat `/,
+	);
 });
 
 test("omits changed-file rows beyond the deterministic table budget", () => {
@@ -1059,6 +1106,8 @@ function environment(overrides = {}) {
 		SOURCE_HEAD_BRANCH: headBranch,
 		EVENT_ACTION: "pull_request",
 		ACTOR: "octocat",
+		SOURCE_PULL_REQUESTS: JSON.stringify([{ number: pullNumber }]),
+		SOURCE_ACTOR: "trusted-actor",
 		GITHUB_TOKEN: "token-value",
 		GITHUB_API_URL: "https://api.test",
 		...overrides,
@@ -1095,7 +1144,11 @@ test("runs the publication command from a validated workflow-run claim", async (
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 11);
 	assert.match(result.body, /from \[collector run\]/);
-	assert.match(result.body, /Trigger: ` synchronize ` by ` @event-actor `/);
+	assert.match(
+		result.body,
+		/Trigger: ` synchronize ` \(collector-reported\) by ` @trusted-actor `/,
+	);
+	assert.equal(result.body.includes("@event-actor"), false);
 	assert.ok(
 		logs.some((line) =>
 			line.includes(
@@ -1131,6 +1184,68 @@ test("rejects a claim bound to another run before any API or publication call", 
 		/not bound to the collector run/,
 	);
 	assert.equal(fetched, false);
+});
+
+test("rejects a claim for a pull request outside the trusted list before any API call", async (t) => {
+	const { file } = writeClaimFile(t, claimPayload({ pull_number: 456 }));
+	let fetched = false;
+	await assert.rejects(
+		runFromEnvironment({
+			environment: environment({ CLAIM_FILE: file }),
+			argv: [],
+			fetchImpl: async () => {
+				fetched = true;
+				throw new Error("unexpected fetch");
+			},
+			log: () => {},
+		}),
+		/not bound to a pull request of the collector run/,
+	);
+	assert.equal(fetched, false);
+});
+
+test("publishes for fork collector runs whose trusted pull request list is empty", async (t) => {
+	const { file } = writeClaimFile(t);
+	const { fetchImpl } = fetchRouter({
+		[pullEndpoint]: [pull(), pull()],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(12)],
+	});
+	const result = await runFromEnvironment({
+		environment: environment({
+			CLAIM_FILE: file,
+			SOURCE_PULL_REQUESTS: "[]",
+		}),
+		argv: [],
+		fetchImpl,
+		log: () => {},
+	});
+	assert.equal(result.status, "published");
+	assert.equal(result.artifactNumber, 12);
+});
+
+test("requires trusted workflow-run pull requests and actor for claim publication", async (t) => {
+	const { file } = writeClaimFile(t);
+	for (const [overrides, message] of [
+		[{ SOURCE_PULL_REQUESTS: undefined }, /SOURCE_PULL_REQUESTS is required/],
+		[{ SOURCE_ACTOR: undefined }, /SOURCE_ACTOR is required/],
+		[{ SOURCE_PULL_REQUESTS: "not json" }, /must be valid JSON/],
+		[{ SOURCE_PULL_REQUESTS: "{}" }, /must be a JSON array/],
+		[{ SOURCE_PULL_REQUESTS: '[{"number":0}]' }, /positive pull request number/],
+		[{ SOURCE_PULL_REQUESTS: "[null]" }, /positive pull request number/],
+		[{ SOURCE_ACTOR: "" }, /must be bounded text/],
+	])
+		await assert.rejects(
+			runFromEnvironment({
+				environment: environment({ CLAIM_FILE: file, ...overrides }),
+				argv: [],
+				fetchImpl: async () => {
+					throw new Error("unexpected fetch");
+				},
+				log: () => {},
+			}),
+			message,
+		);
 });
 
 test("requires the downloaded claim for trusted non-dry-run publication", async () => {

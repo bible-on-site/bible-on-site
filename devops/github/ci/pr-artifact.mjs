@@ -41,8 +41,9 @@ function normalizedMetadata(value) {
 // GitHub autolinks mentions and issue references after entity decoding, but
 // not inside code spans. Use a delimiter longer than every attacker-controlled
 // backtick run and pad both sides so those backticks cannot close the span.
-// Table cells need their pipes backslash-escaped before inline parsing because
-// GitHub's table splitter does not exempt pipes inside code spans.
+// Table cells need their backslashes and pipes escaped before inline parsing
+// because GitHub's table splitter does not exempt pipes inside code spans, and
+// escaping pipes alone would let a backslash neutralize the pipe escape.
 function utf8Bytes(value) {
 	return Buffer.byteLength(value, "utf8");
 }
@@ -64,7 +65,7 @@ function truncateUtf8(value, maximum, suffix = "…") {
 function metadataText(value, { tableCell = false } = {}) {
 	let plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
 	if (!plain) return "";
-	if (tableCell) plain = plain.replace(/\|/g, "\\|");
+	if (tableCell) plain = plain.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 	const longestBacktickRun = Math.max(
 		0,
 		...(plain.match(/`+/g) ?? []).map((run) => run.length),
@@ -235,6 +236,20 @@ export function validatePrContextClaim(payload, expected = {}) {
 		claim.headSha !== validateCommitOid(expected.headSha, "SOURCE_HEAD_SHA")
 	)
 		throw new Error("PR context claim is not bound to the trusted head commit");
+	// The trusted pull request list comes from the workflow_run payload, which
+	// GitHub generates. Same-repository collector runs always populate it, so a
+	// contributor cannot claim a sibling pull request that merely shares their
+	// head. Fork collector runs leave it empty; enforcement is vacuous there by
+	// design because the cross-pull-request attack requires same-repository
+	// branch control.
+	if (
+		expected.pullNumbers !== undefined &&
+		expected.pullNumbers.length > 0 &&
+		!expected.pullNumbers.includes(claim.pullNumber)
+	)
+		throw new Error(
+			"PR context claim is not bound to a pull request of the collector run",
+		);
 	return claim;
 }
 
@@ -408,7 +423,7 @@ export function renderContext({
 			`- Diff: ${count(pull.changed_files, files.length)} changed file(s), +${count(pull.additions)} / -${count(pull.deletions)} lines`,
 			`- Draft: ${pull.draft ? "yes" : "no"}`,
 			`- Mergeability at generation time: ${metadataText(mergeText)}`,
-			`- Trigger: ${metadataText(eventAction)} by ${metadataText(`@${actor}`)}`,
+			`- Trigger: ${metadataText(eventAction)} (collector-reported) by ${metadataText(`@${actor}`)}`,
 			"",
 			"## Changed files",
 			"",
@@ -675,6 +690,28 @@ export function createGitHubRequest({
 	};
 }
 
+function parseTrustedPullNumbers(value) {
+	if (value === undefined) return undefined;
+	let entries;
+	try {
+		entries = JSON.parse(value);
+	} catch (error) {
+		throw new Error("SOURCE_PULL_REQUESTS must be valid JSON", { cause: error });
+	}
+	if (!Array.isArray(entries))
+		throw new Error("SOURCE_PULL_REQUESTS must be a JSON array");
+	return entries.map((entry) => {
+		if (!entry || typeof entry !== "object" || !Number.isSafeInteger(entry.number) || entry.number <= 0)
+			throw new Error("SOURCE_PULL_REQUESTS entries must carry a positive pull request number");
+		return entry.number;
+	});
+}
+
+function parseTrustedActor(value) {
+	if (value === undefined) return undefined;
+	return validateClaimMetadataText(value, "actor");
+}
+
 export function readEnvironmentConfig(environment) {
 	const repository = validateRepository(
 		environment.REPO ?? environment.GITHUB_REPOSITORY,
@@ -690,6 +727,8 @@ export function readEnvironmentConfig(environment) {
 		eventAction: environment.EVENT_ACTION ?? "unknown",
 		actor: environment.ACTOR ?? environment.GITHUB_TRIGGERING_ACTOR ?? "unknown",
 		claimFile: environment.CLAIM_FILE,
+		sourcePullNumbers: parseTrustedPullNumbers(environment.SOURCE_PULL_REQUESTS),
+		sourceActor: parseTrustedActor(environment.SOURCE_ACTOR),
 	};
 	if (!config.claimFile) {
 		config.pullNumber = validatePullNumber(environment.PR_NUMBER);
@@ -742,19 +781,30 @@ export async function runFromEnvironment({
 	let eventAction = config.eventAction;
 	let actor = config.actor;
 	if (config.claimFile) {
+		if (config.sourcePullNumbers === undefined)
+			throw new Error(
+				"SOURCE_PULL_REQUESTS is required for trusted PR context publication",
+			);
+		if (config.sourceActor === undefined)
+			throw new Error(
+				"SOURCE_ACTOR is required for trusted PR context publication",
+			);
 		const claim = readPrContextClaimFile(config.claimFile, {
 			expected: {
 				repository: config.repository,
 				runId: config.sourceRunId,
 				headSha: config.sourceHeadSha,
+				pullNumbers: config.sourcePullNumbers,
 			},
 		});
 		pullNumber = claim.pullNumber;
 		headSha = claim.headSha;
-		// Trigger details are display-only claim data; security-critical identity
-		// is bound above and the Markdown renderer neutralizes all metadata text.
+		// The event action is display-only collector-reported claim data and the
+		// renderer labels it as such. The actor is instead taken from the trusted
+		// workflow_run payload so a controlled collector cannot impersonate the
+		// triggering user in a bot-authored artifact.
 		eventAction = claim.eventAction;
-		actor = claim.actor;
+		actor = config.sourceActor;
 	} else if (!cli.dryRun) {
 		throw new Error(
 			"CLAIM_FILE is required for trusted PR context publication",
