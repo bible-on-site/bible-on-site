@@ -101,6 +101,7 @@ function operations({ account = EXPECTED_ACCOUNT_ID, heads = [], putError = null
 }
 
 const notFound = () => ({ error: awsError(404, "NotFound") });
+const forbidden = () => ({ error: awsError(403, "Forbidden") });
 const present = (object) => ({ head: headMetadata(object) });
 
 test("loadPayload accepts only byte-identical hash-bound payload files", (t) => {
@@ -111,11 +112,11 @@ test("loadPayload accepts only byte-identical hash-bound payload files", (t) => 
 	assert.throws(() => loadPayload(directory, [object]), /size mismatch|SHA-256 mismatch/);
 });
 
-test("upload writes a missing immutable object once and verifies its public contract", async (t) => {
+test("upload creates an object whose missing key HEAD is ambiguous without ListBucket", async (t) => {
 	const { object, body } = objectFixture();
 	const directory = writePayload(t, object, body);
 	object.body = body;
-	const aws = operations({ heads: [notFound(), notFound(), present(object)] });
+	const aws = operations({ heads: [forbidden(), forbidden(), present(object)] });
 	const fetchImpl = publicFetch(object);
 
 	await upload({
@@ -179,11 +180,11 @@ test("upload refuses an occupied key whose object cannot be proven exact", async
 	assert.equal(aws.calls.put.length, 0);
 });
 
-test("upload fails closed when authenticated HEAD cannot read the target key", async (t) => {
+test("upload fails closed when the created object remains unverifiable", async (t) => {
 	const { object, body } = objectFixture();
 	const directory = writePayload(t, object, body);
 	object.body = body;
-	const aws = operations({ heads: [{ error: awsError(403, "Forbidden") }] });
+	const aws = operations({ heads: [forbidden(), forbidden(), forbidden()] });
 
 	await assert.rejects(
 		upload({
@@ -193,9 +194,9 @@ test("upload fails closed when authenticated HEAD cannot read the target key", a
 			fetchImpl: publicFetch(object),
 			region: "il-central-1",
 		}),
-		/authenticated HEAD returned 403/,
+		/verification failed/,
 	);
-	assert.equal(aws.calls.put.length, 0);
+	assert.equal(aws.calls.put.length, 1);
 });
 
 test("a conditional-write race is accepted only when the racing object is exact", async (t) => {

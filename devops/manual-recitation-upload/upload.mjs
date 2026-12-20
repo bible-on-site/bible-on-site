@@ -154,9 +154,7 @@ async function headBucketObject(operations, object) {
 			return { exists: false, status };
 		}
 		if (status === 403) {
-			throw new Error(
-				`${object.key}: authenticated HEAD returned 403; refusing to treat the key as absent or overwrite it`,
-			);
+			return { exists: null, status };
 		}
 		throw error;
 	}
@@ -210,7 +208,7 @@ export async function upload({
 
 		const before = await headBucketObject(aws, object);
 		assert(
-			!before.exists,
+			before.exists !== true,
 			`${object.key}: key is already occupied by different or unverifiable content; refusing to overwrite`,
 		);
 
