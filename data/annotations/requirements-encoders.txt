@@ -11,5 +11,5 @@
 #   .venv/bin/pip install -r data/annotations/requirements-encoders.txt
 # The explicit CPU wheel keeps this environment CUDA-free. GPU inference
 # uses the separate requirements-cuda-cu126.txt profile.
-torch==2.15.0
+torch==2.16.0
 transformers==5.27.1
