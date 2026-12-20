@@ -6,8 +6,10 @@ canned pipeline outputs and exercise the pure adapter logic — matching
 views, span snapping, name normalization, and acceptance gating.
 """
 
+import json
 import unittest
 import unittest.mock
+from pathlib import Path
 from types import SimpleNamespace
 
 import encoders
@@ -37,6 +39,68 @@ def pasuk(values, types=None):
 
 
 NAMES = {"אברם", "מצרים", "כנעני", "בית אל", "לוט", "יהודה", "דוד", "אור כשדים"}
+
+
+class TestEncoderDependencyProfile(unittest.TestCase):
+    def test_cpu_preinstall_matches_public_torch_pin(self):
+        requirements = Path(__file__).with_name("requirements-encoders.txt").read_text(
+            encoding="utf-8"
+        )
+        pin_line = next(
+            line for line in requirements.splitlines() if line.startswith("torch==")
+        )
+        public_pin = pin_line.removeprefix("torch==")
+        command_line = next(
+            line for line in requirements.splitlines()
+            if "download.pytorch.org/whl/cpu" in line
+        )
+        self.assertTrue(command_line.endswith(f"torch=={public_pin}"), command_line)
+        readme = Path(__file__).with_name("README.md").read_text(encoding="utf-8")
+        self.assertIn(f"torch=={public_pin}` from", readme)
+
+    def test_cuda_profile_is_renovate_visible_and_dependency_aligned(self):
+        annotations_dir = Path(__file__).parent
+        cuda_path = annotations_dir / "requirements-cuda_cu126.txt"
+        self.assertTrue(cuda_path.is_file())
+        self.assertRegex(
+            cuda_path.name,
+            r"^[\w-]*requirements([-._]\w+)?\.(txt|pip)$",
+        )
+
+        def pin(requirements, package):
+            prefix = f"{package}=="
+            return next(
+                line.removeprefix(prefix)
+                for line in requirements.splitlines()
+                if line.startswith(prefix)
+            )
+
+        cuda_requirements = cuda_path.read_text(encoding="utf-8")
+        cpu_requirements = (annotations_dir / "requirements-encoders.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(
+            pin(cuda_requirements, "transformers"),
+            pin(cpu_requirements, "transformers"),
+        )
+        self.assertIn("issues/4180", cuda_requirements)
+
+        renovate_path = annotations_dir.parents[1] / "renovate.json"
+        renovate = json.loads(renovate_path.read_text(encoding="utf-8"))
+        torch_rule = next(
+            (
+                rule for rule in renovate["packageRules"]
+                if "torch" in rule.get("matchPackageNames", [])
+                and any(
+                    file_name.endswith(cuda_path.name)
+                    for file_name in rule.get("matchFileNames", [])
+                )
+            ),
+            None,
+        )
+        self.assertIsNotNone(torch_rule)
+        self.assertFalse(torch_rule["enabled"])
+        self.assertIn("issues/4180", torch_rule["description"])
 
 
 class TestNormalizedRun(unittest.TestCase):
@@ -483,7 +547,7 @@ class TestExecutionSelection(unittest.TestCase):
             "tokenizers.decoders": SimpleNamespace(WordPiece=mock.Mock()),
         }
         with mock.patch.dict(encoders.sys.modules, modules), mock.patch.object(encoders.sys, "platform", "win32"):
-            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.15.0"):
+            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.16.0"):
                 encoders.load_entities_fn(encoders.CANDIDATES[0])
         factory.assert_not_called()
 
@@ -492,7 +556,7 @@ class TestExecutionSelection(unittest.TestCase):
         backend.__version__ = "2.14.1+cu126"
         with mock.patch.object(encoders.sys, "platform", "win32"):
             encoders.validate_model_runtime({"device": "cuda:0"}, backend)
-            backend.__version__ = "2.15.0+cpu"
+            backend.__version__ = "2.16.0+cpu"
             encoders.validate_model_runtime({"device": "cpu"}, backend)
         backend.__version__ = "2.14.1+cu126"
         with mock.patch.object(encoders.sys, "platform", "linux"):
@@ -578,6 +642,7 @@ class TestExecutionSelection(unittest.TestCase):
         self.assertEqual(kwargs["device"], "cuda:1")
         self.assertEqual(kwargs["dtype"], "fp32")
         self.assertEqual(kwargs["revision"], encoders.CANDIDATES[0]["revision"])
+        self.assertEqual(kwargs["model_kwargs"], {"use_kernels": False})
         pipe.model.eval.assert_called_once()
         self.assertFalse(backend.backends.cuda.matmul.allow_tf32)
         self.assertFalse(backend.backends.cudnn.allow_tf32)
