@@ -1,5 +1,5 @@
 using BibleOnSite.Tests.E2E.Fixtures;
-using FlaUI.Core.Input;
+using FlaUI.Core.Capturing;
 using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
@@ -52,19 +52,38 @@ public class PerekPageTests(OfflineReaderFixture fixture)
             .Should().BeEmpty("bookmarking belongs inside the closed reading tools");
     }
 
-    [Theory]
-    [InlineData(VirtualKeyShort.NEXT, "בראשית יא")]
-    [InlineData(VirtualKeyShort.PRIOR, "בראשית ט")]
-    public async Task UnitKey_OpensTheAdjacentPerek(VirtualKeyShort key, string expected)
+    [Fact]
+    public async Task UnitKeys_StepThroughAdjacentPerakimInReadingDirection()
     {
         await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
-        fixture.ActivateWindow();
-        (await fixture.WaitForVisibleAsync("ReaderMenuButton"))!.Focus();
-        Keyboard.Type(key);
+        (await fixture.WaitForRealizedPasukAsync("בראשית י"))
+            .Should().NotBeNull("the test starts from the centered Genesis 10 reader");
 
-        (await fixture.WaitForElementAsync(window => window
-            .FindAllDescendants(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName(expected)))
-            .FirstOrDefault(element => !element.IsOffscreen)))
-            .Should().NotBeNull("the desktop unit key opens the adjacent chapter");
+        // Hebrew reading advances leftwards: Left is next and Right is previous.
+        CaptureScreenshot("unit-key-left-before.png");
+        await StepAndWaitAsync(VirtualKeyShort.LEFT, "בראשית יא");
+        CaptureScreenshot("unit-key-left-after.png");
+
+        CaptureScreenshot("unit-key-right-before.png");
+        await StepAndWaitAsync(VirtualKeyShort.RIGHT, "בראשית י");
+        CaptureScreenshot("unit-key-right-after.png");
+
+        await StepAndWaitAsync(VirtualKeyShort.NEXT, "בראשית יא");
+        await StepAndWaitAsync(VirtualKeyShort.PRIOR, "בראשית י");
+    }
+
+    private async Task StepAndWaitAsync(VirtualKeyShort key, string expected)
+    {
+        fixture.PostKeyToInputSite(key);
+        (await fixture.WaitForRealizedPasukAsync(expected))
+            .Should().NotBeNull($"{key} opens the centered adjacent chapter {expected}");
+    }
+
+    private void CaptureScreenshot(string name)
+    {
+        var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
+        Directory.CreateDirectory(artifacts);
+        using var capture = Capture.Element(fixture.MainWindow);
+        capture.ToFile(Path.Join(artifacts, name));
     }
 }

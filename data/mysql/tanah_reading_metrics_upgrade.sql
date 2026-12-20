@@ -91,6 +91,44 @@ PREPARE readingMetricsUpgrade FROM @readingMetricsSql;
 EXECUTE readingMetricsUpgrade;
 DEALLOCATE PREPARE readingMetricsUpgrade;
 
+-- Article metrics are part of the cached article-reading projection. These
+-- row triggers touch the parent article through a no-op primary-key assignment.
+-- The article BEFORE UPDATE revision trigger performs the actual increment, so
+-- metric and progress-block writes share the article cache key. The parent save
+-- also feeds the durable starter refresh counter. The no-op assignment
+-- deliberately avoids naming the revision column here: rolling back
+-- that additive column and its trigger leaves metric writes valid instead of
+-- turning a rollback into a write outage.
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_revision_insert
+AFTER INSERT ON tanah_article_metric
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id = NEW.article_id;
+
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_revision_update
+AFTER UPDATE ON tanah_article_metric
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id IN (OLD.article_id, NEW.article_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_revision_delete
+AFTER DELETE ON tanah_article_metric
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id = OLD.article_id;
+
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_block_revision_insert
+AFTER INSERT ON tanah_article_metric_block
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id = NEW.article_id;
+
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_block_revision_update
+AFTER UPDATE ON tanah_article_metric_block
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id IN (OLD.article_id, NEW.article_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_tanah_article_metric_block_revision_delete
+AFTER DELETE ON tanah_article_metric_block
+FOR EACH ROW
+UPDATE tanah_article SET id = id WHERE id = OLD.article_id;
+
 SET @readingMetricsSql = CONCAT('CREATE ', 'TABLE IF NOT EXISTS `tanah_note_metric` (
     `perush_id` smallint NOT NULL,
     `perek_id` smallint NOT NULL,

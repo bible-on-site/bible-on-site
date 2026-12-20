@@ -94,6 +94,30 @@ provider to resume sync. This rollback does not change the database region.
 Debug and e2e builds (`DISABLE_ANALYTICS`, `BIBLE_E2E` marker) never sign in
 or emit to Firebase — same posture as analytics collection.
 
+## Emulator Java runtime
+
+`firebase-tools` 16 requires Java 25 or newer when the Firestore emulator
+starts. Android SDK tooling can keep using its separate JDK; do not repoint a
+machine-wide `JAVA_HOME` just for Firebase. `bun run emulators:start` uses
+`start-emulators.mjs`, which selects the first compatible runtime from:
+
+1. `FIREBASE_JAVA_HOME` (an explicit override; it must be Java 25 or newer),
+2. `java` on `PATH`,
+3. `JAVA_HOME`, or
+4. common installation directories (`%LOCALAPPDATA%\Java` on Windows,
+   `/Library/Java/JavaVirtualMachines` on macOS, `/usr/lib/jvm` on Linux).
+
+The launcher sets `JAVA_HOME` and prepends the selected `bin` directory only
+in the emulator process environment, so Android builds keep their own JDK.
+This child-only `PATH` override matters on Windows because `firebase-tools`
+probes `java` on `PATH` before considering `JAVA_HOME`.
+
+For a side-by-side Windows install, download the [Microsoft OpenJDK 25](https://learn.microsoft.com/en-us/java/openjdk/download-major-urls)
+zip for the machine architecture, verify its published SHA-256, and extract it under
+`%LOCALAPPDATA%\Java` (for example `%LOCALAPPDATA%\Java\jdk-25.0.5.1+2`).
+Leave the Android JDK in place. When the JDK lives elsewhere, set
+`FIREBASE_JAVA_HOME` to its root directory before starting the emulators.
+
 ## Emulator regression path (#3185)
 
 Routine device verification runs entirely against the local Firebase Emulator
@@ -132,9 +156,9 @@ The shared-Appium leg is Android-only for now, so iOS verification is an
 owner-side smoke against the same Emulator Suite:
 
 1. `cd app/firebase && bun install && bun run emulators:start`
-   (physical iPhone: `firebase emulators:start --project tanah-al-haperek
-   --only auth,firestore --host 0.0.0.0` so the device can reach it; keep the
-   emulator and the device on one LAN).
+   (physical iPhone: `bun run emulators:start -- --config firebase.lan.json`
+   binds Auth and Firestore on all LAN interfaces so the device can reach
+   them; keep the emulator and the device on one trusted LAN).
 2. Build the Firebase-emulator Debug app:
    `dotnet build app/BibleOnSite -f net11.0-ios -c Debug -p:FirebaseEmulator=true`
    (the e2e CI artifact already carries the flag).

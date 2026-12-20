@@ -21,10 +21,12 @@ public class StarterService : BaseGraphQLService
     private const string CacheFileName = "starter_cache.json";
 
     private readonly IFileSystem _fileSystem;
+    private readonly ArticleContentCacheService _articleContentCache;
 
     private StarterService()
     {
         _fileSystem = FileSystem.Current;
+        _articleContentCache = ArticleContentCacheService.Instance;
         _scheduleService = PerekScheduleService.Instance;
     }
 
@@ -32,9 +34,14 @@ public class StarterService : BaseGraphQLService
         : this(client, fileSystem, PerekScheduleService.Instance) { }
 
     public StarterService(GraphQLHttpClient client, IFileSystem fileSystem,
-        PerekScheduleService scheduleService) : base(client)
+        PerekScheduleService scheduleService)
+        : this(client, fileSystem, scheduleService, ArticleContentCacheService.Instance) { }
+
+    internal StarterService(GraphQLHttpClient client, IFileSystem fileSystem,
+        PerekScheduleService scheduleService, ArticleContentCacheService articleContentCache) : base(client)
     {
         _fileSystem = fileSystem;
+        _articleContentCache = articleContentCache;
         _scheduleService = scheduleService;
     }
 
@@ -51,6 +58,13 @@ public class StarterService : BaseGraphQLService
     /// List of all articles loaded from the API.
     /// </summary>
     public List<Article> Articles { get; private set; } = [];
+
+    /// <summary>
+    /// Revision starter currently expects for one article, or null when the
+    /// article is absent or the pre-rollout API did not provide revisions.
+    /// </summary>
+    internal int? GetArticleRevision(int articleId) =>
+        Articles.FirstOrDefault(article => article.Id == articleId)?.Revision;
 
     /// <summary>
     /// Array of article counts per perek (index 0 = perek 1, etc.)
@@ -93,9 +107,16 @@ public class StarterService : BaseGraphQLService
         }
     }
 
+    private const string GetStarterRevisionQuery = """
+        query GetStarterRevision {
+            starterRevision
+        }
+        """;
+
     private const string GetStarterQuery = """
         query GetStarter {
             starter {
+                revision
                 authors {
                     id
                     articlesCount
@@ -109,6 +130,7 @@ public class StarterService : BaseGraphQLService
                     abstract
                     name
                     priority
+                    revision
                     coverageVerified
                     coveringSources {
                         perekId
@@ -189,6 +211,22 @@ public class StarterService : BaseGraphQLService
         // Finish persisting before reporting a completed load, so immediate offline
         // restarts can use the response and tests can observe the durable result.
         await SaveCacheAsync(response);
+        await TryCleanupArticleContentCacheAsync(response);
+    }
+
+    private async Task TryCleanupArticleContentCacheAsync(StarterResponse response)
+    {
+        try
+        {
+            var starterRevisions = response.Starter.Articles.ToDictionary(article => article.Id, article => article.Revision);
+            await _articleContentCache.RemoveStaleAsync(starterRevisions);
+        }
+        #pragma warning disable S2221 // Content-cache cleanup is an optimization; starter loading must survive a cache-store failure.
+        catch (Exception ex) //NOSONAR — content-cache cleanup failure must not fail starter loading.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Article content cache cleanup failed: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -226,6 +264,7 @@ public class StarterService : BaseGraphQLService
                     Abstract = a.Abstract ?? string.Empty,
                     Name = a.Name,
                     Priority = a.Priority,
+                    Revision = a.Revision,
                     ReadingMetric = a.ReadingMetric?.ToModel(),
                     CoverageVerified = a.CoverageVerified,
                     CoveringSources = (a.CoveringSources ?? [])
@@ -237,6 +276,7 @@ public class StarterService : BaseGraphQLService
             .ToList();
 
         PerekArticlesCounters = response.Starter.PerekArticlesCounters.ToList();
+        _starterRevision = response.Starter.Revision;
 
         // Recurring Hebrew-date overrides (#3098): keyed by month*100+day so a
         // daily-perek view resolves its assigned article from cached data with
@@ -247,6 +287,7 @@ public class StarterService : BaseGraphQLService
 
     /// <summary>month*100+day -> articleId assignments from the starter payload (#3098).</summary>
     private Dictionary<int, int> _hebrewDateOverrideArticleIds = new();
+    private string? _starterRevision;
 
     /// <summary>
     /// Gets articles for a specific author from cached data.
@@ -446,6 +487,30 @@ public class StarterService : BaseGraphQLService
         }
     }
 
+    /// <summary>
+    /// Probes the cheap durable starter revision. Any probe failure keeps the
+    /// legacy behavior: try the full refresh rather than strand an otherwise
+    /// usable online launch behind a new optional endpoint.
+    /// </summary>
+    private async Task<string?> TryQueryRevisionAsync()
+    {
+        try
+        {
+            var response = await QueryWithTimeoutAsync<StarterRevisionResponse>(
+                GetStarterRevisionQuery,
+                TimeSpan.FromSeconds(2),
+                "GetStarterRevision");
+            return response?.StarterRevision;
+        }
+        #pragma warning disable S2221 // Deliberate compatibility boundary: probe failure falls back to the legacy full refresh
+        catch (Exception ex) //NOSONAR — probe failure falls back to the legacy full refresh.
+        {
+            #pragma warning restore S2221
+            Console.Error.WriteLine($"Starter revision probe failed; falling back to full refresh: {ex.Message}");
+            return null;
+        }
+    }
+
     private async Task<Exception?> RefreshOnceAsync()
     {
         // Let RefreshSharedAsync publish the task before it can complete; a fast
@@ -454,6 +519,17 @@ public class StarterService : BaseGraphQLService
         await Task.Yield();
         try
         {
+            var cachedRevision = _starterRevision;
+            if (cachedRevision != null)
+            {
+                var revision = await TryQueryRevisionAsync();
+                if (revision != null && revision == cachedRevision)
+                {
+                    Console.WriteLine($"Starter revision {revision} unchanged — skipping full refresh");
+                    return null;
+                }
+            }
+
             Console.WriteLine("Refreshing starter data from API...");
             await LoadFromApiAsync();
             if (IsLoaded)
@@ -538,11 +614,14 @@ public class StarterService : BaseGraphQLService
     // for the local cache and GraphQLJsonContext for the GraphQL client.
     internal record StarterResponse(StarterData Starter);
 
+    internal record StarterRevisionResponse(string? StarterRevision);
+
     internal record StarterData(
         List<AuthorData> Authors,
         List<ArticleData> Articles,
         List<int> PerekArticlesCounters,
-        List<ArticleHebrewDateOverrideData>? ArticleHebrewDateOverrides = null);
+        List<ArticleHebrewDateOverrideData>? ArticleHebrewDateOverrides = null,
+        string? Revision = null);
 
     /// <summary>One recurring Hebrew month/day -> article assignment (#3098), uniform month numbering (13/14 = Adar I/II).</summary>
     internal record ArticleHebrewDateOverrideData(
@@ -565,7 +644,8 @@ public class StarterService : BaseGraphQLService
         int Priority,
         ReadingMetricData? ReadingMetric = null,
         bool CoverageVerified = false,
-        List<CoveringSourceData>? CoveringSources = null);
+        List<CoveringSourceData>? CoveringSources = null,
+        int? Revision = null);
 
     /// <summary>One canonical perek+pasuk coordinate an article covers (#2189).</summary>
     internal record CoveringSourceData(int PerekId, int Pasuk);

@@ -9,7 +9,7 @@
         "@pdf-lib/fontkit": "1.1.1",
         "bidi-js": "1.1.0",
         "gematry": "1.0.2",
-        "html-flip-book-react": "0.0.0-alpha.129",
+        "html-flip-book-react": "0.0.0-alpha.130",
         "html-react-parser": "6.1.13",
         "isomorphic-dompurify": "4.10.0",
         "jose": "6.3.1",
@@ -976,9 +976,9 @@
 
     "html-escaper": ["html-escaper@2.0.2", "", {}, "sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg=="],
 
-    "html-flip-book-react": ["html-flip-book-react@0.0.0-alpha.129", "", { "dependencies": { "html-flip-book-vanilla": "0.0.0-alpha.129" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-YPQspGtas/GDIN3qT+FOzVxAF/y1LAztsCO0vaxyynNCxvGcVRms9hTXwIAWfAkcPS+R7mb3x/lyJSIc90CP5A=="],
+    "html-flip-book-react": ["html-flip-book-react@0.0.0-alpha.130", "", { "dependencies": { "html-flip-book-vanilla": "0.0.0-alpha.130" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-o9U4pY3FqmbLkcPBjpZ+Ta2ihxkDoU3CnDtQMjLy85aZpCtASe3VbXscDgHfZ5/Y8H3pgbqeALK4oMPeGwb8eA=="],
 
-    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.0.0-alpha.129", "", { "dependencies": { "hammerjs": "^2.0.10", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-gVPGO3Okw/yob2SVcvr18aufYEnKwTR+nH8e1poP4QWB3iQjsg6xDjOEm70b4BX907dV4ht+SPCNDL4bj8oqww=="],
+    "html-flip-book-vanilla": ["html-flip-book-vanilla@0.0.0-alpha.130", "", { "dependencies": { "hammerjs": "^2.0.10", "throttle-debounce": "^5.0.2", "type-fest": "^6.0.3" } }, "sha512-CVOGfzsf5Rkphtpulv7baELaSp94UeLVTtl25NnhGEGrzRKt8WX5IYi2gjcMIm7x4NFH31pYGY/qJvYiC001YQ=="],
 
     "html-react-parser": ["html-react-parser@6.1.13", "", { "dependencies": { "domhandler": "6.0.1", "html-dom-parser": "8.1.0", "react-property": "2.0.2", "style-to-js": "2.0.2" }, "peerDependencies": { "@types/react": "0.14 || 15 || 16 || 17 || 18 || 19", "react": "0.14 || 15 || 16 || 17 || 18 || 19" }, "optionalPeers": ["@types/react"] }, "sha512-xCqdCGNllwmftUSbWwFOQVnZPa0b1pWJdypK/xqoGdnIyQ0RCQ+7TI+MkY7fQle7WMeuQFXQeVJfwVRdzbgqmA=="],
 

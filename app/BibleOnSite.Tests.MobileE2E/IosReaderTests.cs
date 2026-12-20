@@ -29,6 +29,7 @@ public sealed class IosReaderTests(ITestOutputHelper output, MobileDeviceSession
             Driver!.Orientation = ScreenOrientation.Landscape;
             var window = WaitForLandscapeWindow();
             var frame = Page.WaitForStableFrame("PasukimCollection");
+            SaveDiagnostics("LandscapeReaderSpansTheWindowWidth-landscape", "passed");
             Assert.True(frame.Location.X <= 24,
                 $"PasukimCollection starts {frame.Location.X}pt from the left of a {window.Width}pt window: " +
                 "the reader keeps its small page margin but must not sit inside the landscape safe-area band (#1308).");
@@ -39,6 +40,7 @@ public sealed class IosReaderTests(ITestOutputHelper output, MobileDeviceSession
         finally
         {
             Driver!.Orientation = ScreenOrientation.Portrait;
+            Page.WaitForStableFrame("PasukimCollection");
         }
     });
 

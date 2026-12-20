@@ -4,12 +4,22 @@ using Microsoft.Maui.Controls;
 namespace BibleOnSite.Tests.Helpers;
 
 /// <summary>
-/// PgUp/PgDn unit stepping shared by the four readers (#2766): a transient
-/// surface that owns Back also owns unit stepping, and a command that
-/// cannot run (corpus edge) leaves the key unhandled.
+/// PgUp/PgDn and Left/Right unit stepping shared by the four readers (#2766):
+/// a transient surface that owns Back also owns unit stepping, and a command
+/// that cannot run (corpus edge) leaves the key unhandled.
 /// </summary>
 public class DesktopUnitNavigationTests
 {
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, -1)]
+    public void DirectionForHorizontalArrow_RtlHebrewReadingFlow(bool isLeftArrow, int expected)
+    {
+        DesktopUnitNavigation.DirectionForHorizontalArrow(isLeftArrow).Should().Be(expected,
+            "Hebrew reading advances leftwards: Left is the next unit and Right is the previous unit, "
+            + "matching the reader fan arrows and the calendar chevrons");
+    }
+
     [Fact]
     public void TryStep_SurfaceOwnsInput_NeverSteps()
     {

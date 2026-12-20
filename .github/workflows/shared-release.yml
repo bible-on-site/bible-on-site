@@ -23,6 +23,11 @@ on:
             - glob: file pattern for release attachment
             - label: (optional) human-readable label for release notes
             - cd_key: (optional) key name for CD payload, defaults to artifact name
+          Release asset names are flat file basenames shared by every consumer
+          download URL. Byte-identical files selected under one basename across
+          several artifacts (shared platform-independent payloads) collapse
+          into a single canonical asset; same-named files carrying different
+          bytes fail the release before creation.
           Example: [{"name": "my-artifact", "path": ".artifacts", "glob": "**/*.zip", "label": "Windows", "cd_key": "windows_artifact_name"}]
         required: true
         type: string
@@ -392,8 +397,15 @@ jobs:
           ARTIFACTS="$RELEASE_ARTIFACTS"
           MODULE_NAME_CAP="$(echo '${{ inputs.module_name }}' | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
 
-          # Build file patterns for release
-          FILE_PATTERNS=$(echo "$ARTIFACTS" | jq -r '.[] | select(.name != null and .name != "" and .glob != null) | "\(.path)/\(.glob)"')
+          # Build the explicit upload file list. One expansion feeds both the
+          # upload and the post-publish verification: byte-identical shared
+          # payloads (every platform leg stages the perushim .sqlite pair so a
+          # platform-only release stays self-sufficient) collapse into one
+          # canonical flat asset, while same-named files carrying different
+          # bytes fail here — before the release exists — instead of tripping
+          # the action's asset-name collision rejection or publishing one
+          # platform's bytes under the shared name.
+          FILE_PATTERNS=$(node devops/github/release/release-assets.mjs --files)
 
           echo "FILE_PATTERNS<<EOF" >> $GITHUB_OUTPUT
           echo "$FILE_PATTERNS" >> $GITHUB_OUTPUT

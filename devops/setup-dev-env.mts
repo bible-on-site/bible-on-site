@@ -10,6 +10,7 @@ import {
 	parseTableTimes,
 } from "./dev-db-checkpoint.mts";
 import { configureRecordings, prepareRecitation } from "./local-recitation.mjs";
+import { revisionTriggerMigrations } from "./revision-trigger-migrations.mts";
 import { withDevSyncIngress } from "./rds-sync-access.mts";
 import { rdsMysqlTlsArgs } from "./rds-mysql-tls.mts";
 import { assertLocalAssetTarget, assetBucketCreateArgs, localAssetEnvironment, syncLocalAssetMirror } from "./asset-mirror.mjs";
@@ -313,6 +314,10 @@ async function runSyncFromProd(): Promise<void> {
 	// Watermark captured before the dump: prod writes racing the restore mark
 	// the checkpoint older-or-equal to the synced content, never newer.
 	let prodWatermark = new Map<string, string | null>();
+	// Tables absent from the production dump can survive locally because the
+	// restore does not drop the existing development schema. Inspect production
+	// itself before deciding whether a seed-bearing upgrade is needed.
+	let prodHasHebrewDateTable = false;
 
 	// The sync body — runs only while holding owned ingress, so cleanup
 	// revokes exactly the rule this invocation created even when a step fails
@@ -347,6 +352,13 @@ async function runSyncFromProd(): Promise<void> {
 			) {
 				throw new Error("Local sync does not support column masking policies.");
 			}
+			prodHasHebrewDateTable =
+				mysqlQuery(
+					prodDb,
+					`SELECT COUNT(*) FROM information_schema.TABLES
+					WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_article_hebrew_date'`,
+					tlsArgs,
+				).trim() === "1";
 			prodWatermark = queryTableUpdateTimes(prodDb, tlsArgs);
 		}
 
@@ -456,6 +468,10 @@ async function runSyncFromProd(): Promise<void> {
 			}
 			if (restoreResult.status !== 0) throw new Error("mysql restore failed");
 			fs.rmSync(dumpPath, { force: true });
+
+			// Trigger definers copied from prod do not exist locally; recreate the
+			// revision triggers as the local account before the rewrite below fires them.
+			recreateRevisionTriggers(devDb, prodHasHebrewDateTable);
 
 			// Migrate article content: replace prod S3 bucket references with dev bucket
 			console.info("Migrating article content S3 references to dev bucket...");
@@ -749,6 +765,41 @@ async function runSyncFromProd(): Promise<void> {
 // --- dev/prod freshness checkpoint ---
 
 const CHECKPOINT_TABLE = "dev_sync_checkpoint";
+
+function recreateRevisionTriggers(
+	devDb: MysqlUrlParts,
+	prodHasHebrewDateTable: boolean,
+): void {
+	const triggerNames = mysqlQuery(
+		devDb,
+		`SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
+		WHERE TRIGGER_SCHEMA = DATABASE() AND (
+			TRIGGER_NAME REGEXP '^trg_starter_'
+			OR TRIGGER_NAME = 'trg_tanah_article_revision_update'
+			OR TRIGGER_NAME REGEXP '^trg_tanah_article_metric(_block)?_revision_'
+		)`,
+	)
+		.split(/\r?\n/)
+		.filter(Boolean);
+	if (triggerNames.length > 0) {
+		mysqlQuery(
+			devDb,
+			triggerNames
+				.map((name) => `DROP TRIGGER IF EXISTS \`${name.replace(/`/g, "``")}\``)
+				.join(";"),
+		);
+	}
+	// Apply the additive dependencies before the trigger migrations so an older
+	// prod snapshot can still recreate the complete revision-trigger set. The
+	// production answer is authoritative here: a locally surviving table does
+	// not prove that the snapshot being restored contained that table.
+	for (const migration of revisionTriggerMigrations(prodHasHebrewDateTable)) {
+		mysqlQuery(
+			devDb,
+			fs.readFileSync(path.join(projectDir, "data", "mysql", migration), "utf8"),
+		);
+	}
+}
 
 function mysqlQuery(
 	db: MysqlUrlParts,
