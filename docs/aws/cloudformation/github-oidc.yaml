@@ -149,6 +149,29 @@ Resources:
             Resource:
               - !Sub "arn:aws:s3:::bible-on-site-assets/generated/calendar-pdf/*"
 
+          # S3 - controlled additive publication of the owner-authorized
+          # corrected perek 294 recordings (#3753). Exact object ARNs keep this
+          # one-off recovery scoped; the conditional-write condition makes even
+          # these two keys create-only at the IAM layer.
+          - Sid: S3CorrectedPerek294RecitationRead
+            Effect: Allow
+            Action:
+              - s3:GetObject
+            Resource:
+              - "arn:aws:s3:::bible-on-site-assets/recordings/corrected/cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa/294_record.mp3"
+              - "arn:aws:s3:::bible-on-site-assets/recordings/opus-24k/0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1.ogg"
+
+          - Sid: S3CorrectedPerek294RecitationConditionalPut
+            Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource:
+              - "arn:aws:s3:::bible-on-site-assets/recordings/corrected/cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa/294_record.mp3"
+              - "arn:aws:s3:::bible-on-site-assets/recordings/opus-24k/0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1.ogg"
+            Condition:
+              StringEquals:
+                s3:if-none-match: "*"
+
           # Lambda - invoke data deploy function; the deployer delivers the
           # DB URL inside the invoke payload (see data-deploy/data-deploy.yaml),
           # so no lambda configuration permissions are needed here.

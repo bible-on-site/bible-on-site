@@ -1,0 +1,87 @@
+name: Manual recitation asset upload
+
+# One controlled operator path for the owner-authorized corrected perek 294
+# payloads kept in the draft release below. This workflow never runs from a
+# push or pull request: uploading remains an explicit production action after
+# the owner lifts the content hold on #3753.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_corrected_mp3_sha256:
+        description: >-
+          Type the exact corrected perek 294 MP3 SHA-256 to authorize upload:
+          cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-recitation-asset-upload
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: il-central-1
+  AWS_ACCOUNT_ID: "250598594267"
+  RELEASE_TAG: temp-audio-upload-3974-20261214
+  EXPECTED_MP3_SHA256: cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa
+
+jobs:
+  upload:
+    if: ${{ github.ref == 'refs/heads/master' }}
+    name: Upload authorized perek 294 audio objects
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # Draft releases and their assets are visible only to push-capable
+      # tokens. The token is used solely to download the immutable transport
+      # payload; the workflow never pushes or mutates repository contents.
+      contents: write
+      id-token: write
+    steps:
+      - name: Require exact payload confirmation
+        env:
+          CONFIRMED_MP3_SHA256: ${{ inputs.confirm_corrected_mp3_sha256 }}
+        run: test "$CONFIRMED_MP3_SHA256" = "$EXPECTED_MP3_SHA256"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install AWS SDK dependencies
+        run: bun install --cwd devops --frozen-lockfile --ignore-scripts
+
+      - name: Download exact payload transport assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir payload
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir payload
+          node devops/manual-recitation-upload/upload.mjs payload --verify-only
+
+      - name: Configure AWS credentials
+        id: upload_credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+          role-session-name: manual-recitation-upload-${{ github.run_id }}
+          role-duration-seconds: 900
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Upload additive immutable objects
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.upload_credentials.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.upload_credentials.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.upload_credentials.outputs.aws-session-token }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_SESSION_TOKEN:?}"
+          node devops/manual-recitation-upload/upload.mjs payload
