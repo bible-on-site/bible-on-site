@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import {
 	classify,
@@ -29,8 +29,11 @@ import {
 	nonRecoverableSurvivors,
 	ownGitlinkRemnant,
 	parseDays,
+	parseHistoryLines,
+	parseHistoryZ,
 	parseWorktrees,
 	processRepo,
+	repositoryDefaultRef,
 	splitStatus,
 	sweepableContainer,
 	trackedFiles,
@@ -194,7 +197,7 @@ describe("headContainedInPr", () => {
 	function gitFixture() {
 		const root = mkdtempSync(join(tmpdir(), "wt-prhead-"));
 		execFileSync("git", ["init", "--quiet", root]);
-		const commit = (file, content, message) => {
+		const commit = (file: string, content: string, message: string) => {
 			writeFileSync(join(root, file), content);
 			execFileSync("git", ["-C", root, "add", file]);
 			execFileSync("git", [
@@ -216,7 +219,7 @@ describe("headContainedInPr", () => {
 			// such fully-merged worktrees alive for weeks — containment must not.
 			const prHead = commit("b.txt", "two", "c2 review fix");
 			const pr = { oid: prHead, number: 1 };
-			const fetched = new Set();
+			const fetched = new Set<number>();
 			assert.equal(headContainedInPr(root, prHead, pr, fetched), true);
 			assert.equal(headContainedInPr(root, base, pr, fetched), true);
 		} finally {
@@ -296,7 +299,7 @@ describe("headInMergedScanRefs", () => {
 	function refsFixture() {
 		const root = mkdtempSync(join(tmpdir(), "wt-scanrefs-"));
 		execFileSync("git", ["init", "--quiet", root]);
-		const commit = (file, content, message) => {
+		const commit = (file: string, content: string, message: string) => {
 			writeFileSync(join(root, file), content);
 			execFileSync("git", ["-C", root, "add", file]);
 			execFileSync("git", [
@@ -1102,6 +1105,65 @@ describe("isCheckoutRemnant", () => {
 			rmSync(base, { recursive: true, force: true });
 		}
 	});
+	it("keeps unmerged detached worktrees when no default branch exists", () => {
+		const base = mkdtempSync(join(tmpdir(), "wt-detached-sweep-"));
+		const bare = join(base, "origin.git");
+		const repo = join(base, "repo");
+		const bucket = join(base, "bos-wt");
+		const detached = join(bucket, "detached-wt");
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			execFileSync("git", ["init", "-q", "--bare", bare]);
+			mkdirSync(repo, { recursive: true });
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			// A clone of just a feature branch: no master anywhere, no
+			// origin/HEAD — the default branch is genuinely unknown, while
+			// fetch against the local bare origin still succeeds.
+			git(["branch", "-m", "feat/only"]);
+			git(["remote", "add", "origin", bare]);
+			git(["push", "-q", "-u", "origin", "feat/only"]);
+			assert.equal(repositoryDefaultRef(repo), null);
+
+			mkdirSync(bucket, { recursive: true });
+			git(["worktree", "add", "-q", "--detach", detached]);
+			writeFileSync(join(detached, "unpushed"), "local-only work");
+			execFileSync("git", ["-C", detached, "add", "unpushed"]);
+			execFileSync("git", [
+				"-C", detached, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", "unmerged detached work",
+			]);
+
+			const report = processRepo(
+				repo,
+				{
+					repos: [],
+					yes: true,
+					debrisDays: 0,
+					idleDays: 14,
+					heavyIdleDays: 3,
+					heavy: false,
+					keepNames: new Set<string>(),
+				},
+				() => {},
+			);
+
+			// `HEAD` must never substitute for the missing default branch:
+			// resolved inside the candidate it is always its own ancestor,
+			// which would read unmerged detached work as merged.
+			assert.equal(existsSync(detached), true);
+			assert.ok(
+				report.kept.some(
+					([p, d]) => p === resolve(detached) && d === "detached-unmerged",
+				),
+			);
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
+	});
 	it("proves output-only residue with no tracked-file candidates at all", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-res-repo-"));
 		const root = mkdtempSync(join(tmpdir(), "wt-res-remnant-"));
@@ -1147,6 +1209,14 @@ describe("isCheckoutRemnant", () => {
 			writeFileSync(join(repo, "still-tracked"), "version-two");
 			git(["add", "."]);
 			commit("v2");
+			// The proof resolves the default branch through the remote refs
+			// regardless of the init default-branch name — to a fixed commit
+			// id, never a per-worktree symbolic name.
+			git(["update-ref", "refs/remotes/origin/master", "HEAD"]);
+			assert.equal(
+				repositoryDefaultRef(repo),
+				git(["rev-parse", "HEAD"]).trim(),
+			);
 			const tracked = trackedFiles(repo, "HEAD");
 			assert.ok(tracked);
 			assert.ok(!tracked.has("since-deleted"));
@@ -1163,6 +1233,88 @@ describe("isCheckoutRemnant", () => {
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
 			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("history index parsers", () => {
+	const sha1 = "1".repeat(40);
+	const sha2 = "2".repeat(40);
+	it("indexes NUL-format path records paired with their object id", () => {
+		// Real shape: commit records are bare ids, object records alternate
+		// <oid>\0path=<path>\0. Tree entries appear the same way as blobs.
+		const out = `${sha1}\0${sha2}\0path=dir/a file.txt\0${sha1}\0path=\0`;
+		const blobs = parseHistoryZ(out);
+		assert.deepEqual([...(blobs.get("dir/a file.txt") ?? [])], [sha2]);
+		// The empty root-tree path and the commit records index nothing.
+		assert.equal(blobs.size, 1);
+	});
+	it("rejects NUL-format path records whose object id is not a hash", () => {
+		// A misparsed or corrupt stream must never invent proof: anything
+		// that is not a hex object id is not evidence.
+		const blobs = parseHistoryZ(`garbage\0path=x/y.txt\0`);
+		assert.equal(blobs.size, 0);
+		assert.equal(parseHistoryZ(`${sha1}\0path=\0`).size, 0);
+	});
+	it("line format keeps paths with spaces, leading quotes and trailing spaces", () => {
+		// rev-list never C-quotes object names — the bytes after the first
+		// space ARE the path, so nothing may be trimmed or unescaped. A
+		// quoted-looking or space-padded name is a real provable path.
+		const out = [
+			sha1, // commit record — no path
+			`${sha2} `, // root tree — empty path
+			`${sha1} dir/my file.txt`,
+			`${sha2} "quoted".txt`,
+			`${sha1} trailing `,
+			`not-a-hash skipped.txt`,
+		].join("\n");
+		const blobs = parseHistoryLines(out);
+		assert.deepEqual([...(blobs.get("dir/my file.txt") ?? [])], [sha1]);
+		assert.deepEqual([...(blobs.get('"quoted".txt') ?? [])], [sha2]);
+		assert.deepEqual([...(blobs.get("trailing ") ?? [])], [sha1]);
+		assert.equal(blobs.size, 3);
+		assert.equal(blobs.has("trailing"), false);
+	});
+	it("both formats index the same real history at the same paths", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-histfmt-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			mkdirSync(join(repo, "dir"), { recursive: true });
+			writeFileSync(join(repo, "old-name.sql"), "version-one");
+			writeFileSync(join(repo, "dir", "spaced name.txt"), "spaced-v1");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "v1"]);
+			const oldBlob = git(["rev-parse", "HEAD:old-name.sql"]).trim();
+			const spacedBlob = git(["rev-parse", "HEAD:dir/spaced name.txt"]).trim();
+			rmSync(join(repo, "old-name.sql"));
+			writeFileSync(join(repo, "dir", "spaced name.txt"), "spaced-v2");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "v2"]);
+
+			// The fallback parser must read the same proof out of real Git
+			// output that the `-z` parser does — older Git only has the line
+			// format, and a mismatch there silently loses history proofs.
+			const zout = git(["rev-list", "--objects", "-z", "HEAD"]);
+			const lines = git(["rev-list", "--objects", "HEAD"]);
+			const fromZ = parseHistoryZ(zout);
+			const fromLines = parseHistoryLines(lines);
+			assert.ok(fromZ.size > 0);
+			assert.deepEqual(fromLines, fromZ);
+			// The proof-relevant entries: a deleted file's old bytes and both
+			// versions of a surviving file, each at its exact repo path.
+			assert.ok(fromLines.get("old-name.sql")?.has(oldBlob));
+			assert.ok(fromLines.get("dir/spaced name.txt")?.has(spacedBlob));
+			assert.ok(
+				(fromLines.get("dir/spaced name.txt")?.size ?? 0) === 2,
+				"both versions of the rewritten file must be indexed",
+			);
+			// Commit records never become paths in either format.
+			for (const path of fromLines.keys())
+				assert.ok(!/^[0-9a-f]{40}$/.test(path), path);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
 		}
 	});
 });

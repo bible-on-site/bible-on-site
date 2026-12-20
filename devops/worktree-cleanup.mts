@@ -923,29 +923,87 @@ function hashFiles(repo: string, paths: string[]): string[] | null {
 	return flush() ? hashes : null;
 }
 
-function repositoryDefaultRef(repo: string): string {
+/** The default branch resolved once, in the repository's own context, to a
+ *  commit id — or null when no verified default-branch ref exists. A bare
+ *  ref name would resolve per-worktree downstream, and `HEAD` there means
+ *  the candidate's own tip: `merge-base --is-ancestor HEAD HEAD` is always
+ *  true, so a substituted HEAD would authorize deleting unmerged detached
+ *  worktrees. Unknown means unknown: every destructive decision that needs
+ *  the default branch fails closed instead. */
+export function repositoryDefaultRef(repo: string): string | null {
 	const symbolic = tryGit(repo, [
 		"symbolic-ref",
 		"-q",
 		"--short",
 		"refs/remotes/origin/HEAD",
 	])?.trim();
-	if (symbolic) return symbolic;
-	for (const ref of ["origin/master", "master", "HEAD"])
-		if (tryGit(repo, ["rev-parse", "--verify", `${ref}^{commit}`]) !== null)
-			return ref;
-	return "origin/master"; // verification below fails closed when absent
+	for (const ref of [
+		...(symbolic ? [symbolic] : []),
+		"origin/master",
+		"master",
+	]) {
+		const sha = tryGit(repo, [
+			"rev-parse",
+			"--verify",
+			`${ref}^{commit}`,
+		])?.trim();
+		if (sha) return sha;
+	}
+	return null;
 }
 
 // rev-listing history is the expensive part of remnant proof, so cache the
 // path/object index per repository/ref for all sibling debris dirs in one
-// scan. The `-z` format alternates object-id records with `path=` records.
-// Git may omit duplicate names for identical blobs; that only fails closed,
-// never into a false positive.
+// scan. The `-z` format (Git 2.50+) alternates object-id records with
+// `path=` records and is exact for every path. Older Git has no `-z` for
+// rev-list at all, so the scan falls back to the line format, which prints
+// paths raw (never C-quoted) — exact for everything except names carrying
+// newlines, which Git itself declares lossy there. Either way Git may omit
+// duplicate names for identical blobs; that only fails closed, never into
+// a false positive.
 const recoverableHistoryCache = new Map<
 	string,
 	Map<string, Set<string>> | null
 >();
+
+function addHistoryEntry(
+	blobs: Map<string, Set<string>>,
+	sha: string,
+	path: string,
+): void {
+	if (!/^[0-9a-f]{40,64}$/.test(sha) || path === "") return;
+	const atPath = blobs.get(path) ?? new Set<string>();
+	atPath.add(sha);
+	blobs.set(path, atPath);
+}
+
+export function parseHistoryZ(out: string): Map<string, Set<string>> {
+	const blobs = new Map<string, Set<string>>();
+	const records = out.split("\0");
+	for (let i = 1; i < records.length; i++) {
+		if (!records[i].startsWith("path=")) continue;
+		addHistoryEntry(blobs, records[i - 1], records[i].slice(5));
+	}
+	return blobs;
+}
+
+/** Line-format companion of parseHistoryZ for Git older than 2.50. Object
+ *  records are `<oid> SP <path>` with the path printed raw — splitting at
+ *  the first space keeps paths containing spaces (or a leading quote)
+ *  intact, and the bytes after it are the path exactly, so nothing is
+ *  trimmed or unescaped. Commit records carry no space and are skipped, as
+ *  is the root tree's trailing-space empty path. The one lossy case is a
+ *  newline inside a name, which Git itself mangles in this format. */
+export function parseHistoryLines(out: string): Map<string, Set<string>> {
+	const blobs = new Map<string, Set<string>>();
+	for (const line of out.split("\n")) {
+		const sp = line.indexOf(" ");
+		if (sp < 0) continue; // commit entries carry no path
+		addHistoryEntry(blobs, line.slice(0, sp), line.slice(sp + 1));
+	}
+	return blobs;
+}
+
 function recoverableHistoryBlobs(
 	repo: string,
 	ref: string,
@@ -954,19 +1012,17 @@ function recoverableHistoryBlobs(
 	if (recoverableHistoryCache.has(key))
 		return recoverableHistoryCache.get(key) ?? null;
 	let blobs: Map<string, Set<string>> | null = null;
-	const out = tryGit(repo, ["rev-list", "--objects", "-z", ref]);
-	if (out !== null) {
-		blobs = new Map();
-		const records = out.split("\0");
-		for (let i = 1; i < records.length; i++) {
-			if (!records[i].startsWith("path=")) continue;
-			const sha = records[i - 1];
-			if (!/^[0-9a-f]{40,64}$/.test(sha)) continue;
-			const path = records[i].slice(5);
-			const atPath = blobs.get(path) ?? new Set<string>();
-			atPath.add(sha);
-			blobs.set(path, atPath);
-		}
+	const zout = tryGit(repo, ["rev-list", "--objects", "-z", ref]);
+	if (zout !== null) {
+		const parsed = parseHistoryZ(zout);
+		// An empty index from non-empty output means the `-z` shape was not
+		// what the parser expects — fall through to the line format rather
+		// than trust a misparsed scan.
+		if (parsed.size > 0 || zout.trim() === "") blobs = parsed;
+	}
+	if (blobs === null) {
+		const plain = tryGit(repo, ["rev-list", "--objects", ref]);
+		if (plain !== null) blobs = parseHistoryLines(plain);
 	}
 	recoverableHistoryCache.set(key, blobs);
 	return blobs;
@@ -1220,10 +1276,11 @@ export function isCheckoutRemnant(
 			}
 		}
 		if (unresolved.length > 0) {
-			const history = recoverableHistoryBlobs(
-				repo,
-				options.ref ?? repositoryDefaultRef(repo),
-			);
+			const ref = options.ref ?? repositoryDefaultRef(repo);
+			// Without a verified default branch there is no recoverability
+			// boundary at all — unresolved bytes stay unproven.
+			const history =
+				ref === null ? null : recoverableHistoryBlobs(repo, ref);
 			if (history === null) return false;
 			for (const i of unresolved) {
 				// The exact repo-relative path must have carried these bytes in
@@ -1433,7 +1490,10 @@ export function processRepo(
 
 	// Tracked paths in the default branch — used both to verify partially
 	// deleted husks before direct removal and for the debris sweep below.
-	const trackedSet = trackedFiles(repo, defaultRef);
+	// Without a verified default branch there is no recoverability evidence:
+	// every proof downstream fails closed.
+	const trackedSet =
+		defaultRef === null ? null : trackedFiles(repo, defaultRef);
 
 	// A worktree that contains the current cwd (or is the cwd) must survive —
 	// deleting it would pull the floor out from under this process. Worktrees
@@ -1484,9 +1544,13 @@ export function processRepo(
 					? "protected"
 					: "remote-unknown";
 		} else {
+			// defaultRef is a commit id resolved once in the repository, so
+			// this check means the same thing in every worktree it runs in.
+			// Without one, merged is unknown — and unknown is not merged.
 			const merged =
+				defaultRef !== null &&
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
-				null;
+					null;
 			const idleMs = now - lastActivityMs(wpath);
 			const sameBranchDone = (bp?.closedPrs ?? []).some((pr) =>
 				headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
@@ -1649,7 +1713,7 @@ export function processRepo(
 				const proven =
 					trackedSet !== null &&
 					isCheckoutRemnant(repo, child, trackedSet, 12000, {
-						ref: defaultRef,
+						ref: defaultRef ?? undefined,
 						protectedAdminEntries: prePruneAdminEntries,
 					});
 				if (!proven) continue;
