@@ -29,6 +29,7 @@ public class AppFixture : IAsyncLifetime
     private Application? _app;
     private UIA3Automation? _automation;
     private Process? _appProcess;
+    private Process? _targetAppProcess;
     private Process? _apiProcess;
     private StreamWriter? _appLog;
     private Exception? _drainFailure;
@@ -53,6 +54,14 @@ public class AppFixture : IAsyncLifetime
     /// The FlaUI Application instance for UI automation.
     /// </summary>
     public Application App => _app ?? throw new InvalidOperationException("App not initialized. Call InitializeAsync first.");
+
+    /// <summary>
+    /// The real BibleOnSite process the launcher spawned. Retaining this handle
+    /// lets scenarios distinguish an app crash from outside desktop interference
+    /// and read the exit code even after the process object disappears by id.
+    /// </summary>
+    public Process TargetAppProcess => _targetAppProcess
+        ?? throw new InvalidOperationException("Target app process not initialized. Call InitializeAsync first.");
 
     /// <summary>
     /// The UIA3 automation instance for finding elements.
@@ -348,7 +357,12 @@ public class AppFixture : IAsyncLifetime
             throw new InvalidOperationException("BibleOnSite process not found after startup");
         }
 
-        // Attach FlaUI to the BibleOnSite process (not the dotnet process)
+        // Attach FlaUI to the BibleOnSite process (not the dotnet process).
+        // Open the native handle while the process is alive: a Process object
+        // discovered by enumeration otherwise drops the information needed to
+        // read HasExited/ExitCode after a crash.
+        _ = targetProcess.Handle;
+        _targetAppProcess = targetProcess;
         _app = Application.Attach(targetProcess.Id);
 
         // Wait for main window to be available (startup can be slow on first
@@ -486,9 +500,10 @@ public class AppFixture : IAsyncLifetime
         {
             // `using var` aliases keep the field lifetimes spanning
             // Initialize/Dispose while disposing in the original order:
-            // automation, then app process, then API process.
+            // automation, then app processes, then API process.
             using var apiProcess = _apiProcess;
             using var appProcess = _appProcess;
+            using var targetAppProcess = _targetAppProcess;
             using var automation = _automation;
             using var drainStop = _drainStop;
             try
@@ -571,6 +586,46 @@ public class AppFixture : IAsyncLifetime
     private static extern IntPtr GetForegroundWindow(); //NOSONAR — no managed API reports the foreground HWND; UIA focus is not the same check.
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point point); //NOSONAR — HWND hit-testing is Win32-only; UIA FromPoint can return a child element instead of the covering window.
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags); //NOSONAR — z-order raising is Win32-only; unlike activation it needs no foreground rights.
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags); //NOSONAR — top-level window resolution is Win32-only.
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index); //NOSONAR — virtual-screen extents are Win32-only.
+
+    /// <summary>
+    /// Parks the window at the virtual screen's right edge before a native
+    /// input scenario. On a live desktop the centered default overlaps the
+    /// user's working windows almost exactly, so every raise covers their
+    /// targets and invites stray clicks into the scrim; the right edge is
+    /// statistically the quietest region. Position never matters to the
+    /// assertions — every click target is element-relative.
+    /// </summary>
+    public void MoveWindowAsideForNativeInput()
+    {
+        var handle = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        var root = handle != IntPtr.Zero ? GetAncestor(handle, GaRoot) : IntPtr.Zero;
+        if (root == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var virtualLeft = GetSystemMetrics(76); //NOSONAR — SM_XVIRTUALSCREEN.
+        var virtualTop = GetSystemMetrics(77); //NOSONAR — SM_YVIRTUALSCREEN.
+        var virtualWidth = GetSystemMetrics(78); //NOSONAR — SM_CXVIRTUALSCREEN.
+        var bounds = MainWindow.BoundingRectangle;
+        var targetX = virtualLeft + Math.Max(0, virtualWidth - (int)bounds.Width - 24);
+        var targetY = virtualTop + 120;
+        SetWindowPos(root, IntPtr.Zero, targetX, targetY, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate); //NOSONAR — window placement is Win32-only.
+    }
+
+    private const uint SwpNoZOrder = 0x4;
+
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private const uint GaRoot = 2;
+    private const uint SwpNoMove = 0x2;
+    private const uint SwpNoSize = 0x1;
+    private const uint SwpNoActivate = 0x10;
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
     [DllImport("user32.dll")]
@@ -983,18 +1038,7 @@ public class AppFixture : IAsyncLifetime
     public void Click(AutomationElement element, MouseButton button, bool doubleClick)
     {
         AssertForeground();
-        Point point;
-        try { point = element.GetClickablePoint(); }
-        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (CanClickBoundsCenter(element))
-        {
-            point = BoundsCenter(element);
-        }
-        catch (NullReferenceException) when (CanClickBoundsCenter(element))
-        {
-            // FlaUI's clickable-point provider can also null-reference inside
-            // WinUI elements while their real geometry is visible.
-            point = BoundsCenter(element);
-        }
+        var point = ClickablePoint(element);
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
         if (doubleClick)
         {
@@ -1003,6 +1047,61 @@ public class AppFixture : IAsyncLifetime
         else
         {
             Mouse.Click(point, button);
+        }
+    }
+
+    /// <summary>
+    /// Raises the app in z-order without stealing foreground activation.
+    /// Unlike BringWindowToTop, SetWindowPos reliably restacks a window owned
+    /// by another thread; unlike activation it needs no foreground rights.
+    /// </summary>
+    public bool RaiseWindowInZOrder()
+    {
+        var handle = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        // The UIA-reported handle can be an inner content window in a WinUI
+        // desktop app — restacking a child only reorders it among siblings.
+        // The top-level band is owned by the root ancestor.
+        var root = handle != IntPtr.Zero ? GetAncestor(handle, GaRoot) : IntPtr.Zero;
+        return root != IntPtr.Zero
+            && SetWindowPos(root, HwndTop, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate); //NOSONAR — window stacking is Win32-only; UIA has no z-order API.
+    }
+
+    /// <summary>
+    /// Injects a physical click whose delivery itself activates the window.
+    /// Coverage is reported rather than thrown because interference is an
+    /// expected transient in native-input scenarios. Returns true only when
+    /// the click was actually sent into the app's own window.
+    /// </summary>
+    public bool TryInjectedActivationClick(AutomationElement element)
+    {
+        // Raising clears idle foreign coverage before the click, while the
+        // click itself still performs the real input-driven activation.
+        var raised = RaiseWindowInZOrder();
+        var point = ClickablePoint(element);
+        var covering = WindowFromPoint(point);
+        GetWindowThreadProcessId(covering, out var coveringPid);
+        if (coveringPid != App.ProcessId)
+        {
+            Console.WriteLine($"[desktop] coverage after raise={raised}: covering pid {coveringPid}, app pid {App.ProcessId}, point {point.X},{point.Y}");
+            return false;
+        }
+
+        WindowsInputInjection.Click(point);
+        return true;
+    }
+
+    private Point ClickablePoint(AutomationElement element)
+    {
+        try { return element.GetClickablePoint(); }
+        catch (FlaUI.Core.Exceptions.NoClickablePointException) when (CanClickBoundsCenter(element))
+        {
+            return BoundsCenter(element);
+        }
+        catch (NullReferenceException) when (CanClickBoundsCenter(element))
+        {
+            // FlaUI's clickable-point provider can also null-reference inside
+            // WinUI elements while their real geometry is visible.
+            return BoundsCenter(element);
         }
     }
 
@@ -1118,7 +1217,7 @@ public class AppFixture : IAsyncLifetime
         (await WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Home returns to the dashboard");
     }
 
-    public async Task OpenHomeTileAsync(string id)
+    public async Task<AutomationElement> ScrollHomeTileIntoViewAsync(string id)
     {
         await OpenHomeAsync();
         var scrollView = FindByAutomationId("HomeScrollView");
@@ -1143,7 +1242,12 @@ public class AppFixture : IAsyncLifetime
             return null;
         }, TimeSpan.FromSeconds(30));
         tile.Should().NotBeNull($"{id} must be reachable on Home");
-        Invoke(tile!);
+        return tile!;
+    }
+
+    public async Task OpenHomeTileAsync(string id)
+    {
+        Invoke(await ScrollHomeTileIntoViewAsync(id));
     }
 
     public async Task OpenDailyPerekAsync()

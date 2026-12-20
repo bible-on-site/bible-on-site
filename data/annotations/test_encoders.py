@@ -60,8 +60,7 @@ class TestEncoderDependencyProfile(unittest.TestCase):
 
     def test_cuda_profile_is_renovate_visible_and_dependency_aligned(self):
         annotations_dir = Path(__file__).parent
-        cuda_path = annotations_dir / "requirements-cuda_cu126.txt"
-        self.assertTrue(cuda_path.is_file())
+        (cuda_path,) = annotations_dir.glob("requirements-cuda*.txt")
         self.assertRegex(
             cuda_path.name,
             r"^[\w-]*requirements([-._]\w+)?\.(txt|pip)$",
@@ -83,24 +82,21 @@ class TestEncoderDependencyProfile(unittest.TestCase):
             pin(cuda_requirements, "transformers"),
             pin(cpu_requirements, "transformers"),
         )
-        self.assertIn("issues/4180", cuda_requirements)
-
-        renovate_path = annotations_dir.parents[1] / "renovate.json"
-        renovate = json.loads(renovate_path.read_text(encoding="utf-8"))
-        torch_rule = next(
-            (
-                rule for rule in renovate["packageRules"]
-                if "torch" in rule.get("matchPackageNames", [])
-                and any(
-                    file_name.endswith(cuda_path.name)
-                    for file_name in rule.get("matchFileNames", [])
-                )
-            ),
-            None,
+        runtime = cuda_path.stem.rsplit("_", 1)[-1]
+        self.assertRegex(runtime, r"^cu\d+$")
+        self.assertEqual(
+            pin(cuda_requirements, "torch"),
+            f"{pin(cpu_requirements, 'torch')}+{runtime}",
         )
-        self.assertIsNotNone(torch_rule)
-        self.assertFalse(torch_rule["enabled"])
-        self.assertIn("issues/4180", torch_rule["description"])
+        self.assertIn(
+            f"--extra-index-url https://download.pytorch.org/whl/{runtime}",
+            cuda_requirements.splitlines(),
+        )
+        root = annotations_dir.parents[1]
+        renovate = json.loads((root / "renovate.json").read_text(encoding="utf-8"))
+        for rule in renovate["packageRules"]:
+            if rule.get("enabled") is False and "torch" in rule.get("matchPackageNames", []):
+                self.assertNotIn(cuda_path.relative_to(root).as_posix(), rule.get("matchFileNames", []))
 
 
 class TestNormalizedRun(unittest.TestCase):
