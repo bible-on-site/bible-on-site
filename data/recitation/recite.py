@@ -555,11 +555,9 @@ def process_track(path, chapters, config, args):
     if not same and source_matches(published, fingerprint, words, url):
         # A superseded cache must not make the selected published recording look
         # unprocessed; its own reviewed manifest decides completion and --force.
-        # Repair the cache to that publication as well, so the stale candidate
-        # cannot be exported later after the refresh has already discarded it.
+        # Keep that manifest in memory only: replacing the cache with canonical
+        # timings could export them over a newer listening decision in SQLite.
         existing = deepcopy(published)
-        existing["correctedBaseline"] = corrected_baseline_value(published)
-        write_json(output, existing)
         same = True
     explicitly_selected = corrected_base_sha(getattr(args, "audio_base_url", None)) == fingerprint
     if same and output.exists() and explicitly_selected:

@@ -63,13 +63,15 @@ class CorrectedEditionTests(unittest.TestCase):
                                audio_base_url="https://example.com/recordings", prepare_only=True,
                                force=False, allow_archival_replacement=allow_replacement)
 
-    def seed_corrected_database(self):
+    def seed_corrected_database(self, end_ms=600):
         database = self.root / "recitation.sqlite"
         seed = self.root / "seed"
-        write_json(seed / "1.json", self.track(self.corrected_url, self.corrected_sha, "ready",
-                                               reviewMethod="trusted-process",
-                                               correctedEdition={"version": 1,
-                                                                 "output": {"sha256": self.corrected_sha}}))
+        track = self.track(self.corrected_url, self.corrected_sha, "ready",
+                           reviewMethod="trusted-process",
+                           correctedEdition={"version": 1,
+                                             "output": {"sha256": self.corrected_sha}})
+        track["words"][0]["endMs"] = end_ms
+        write_json(seed / "1.json", track)
         export_database(seed, database)
         return database
 
@@ -246,16 +248,24 @@ class CorrectedEditionTests(unittest.TestCase):
                 replacement_path.parent.mkdir(parents=True, exist_ok=True)
                 replacement_path.write_bytes(b"stale corrected edition narration")
                 write_json(self.output / "1.json", candidate)
-                with patch("recite.duration", return_value=1000):
+                before = (self.output / "1.json").read_bytes()
+                output_log = io.StringIO()
+                with patch("recite.duration", return_value=1000), redirect_stdout(output_log):
                     self.assertIsNone(process_track(self.recordings / "1_record.mp3", self.chapters, {}, self.args()))
+                self.assertIn("already processed", output_log.getvalue())
+                # The publication is used only for the completion decision. The stale
+                # cache remains byte-identical so it cannot later replace a newer
+                # listening approval already present in the durable database.
+                self.assertEqual((self.output / "1.json").read_bytes(), before)
                 manifest = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
-                self.assertEqual(manifest["audioSha256"], self.corrected_sha)
-                self.assertEqual(manifest["correctedBaseline"], {"audioSha256": self.corrected_sha})
-                self.assertNotEqual(manifest["audioSha256"], replacement_sha)
+                self.assertEqual(manifest["audioSha256"], replacement_sha)
                 (self.output / "1.json").unlink()
 
     def test_full_refresh_uses_reviewed_publication_when_a_stale_cache_loses_its_pin(self):
-        database = self.seed_corrected_database()
+        # Listening acceptance has advanced the approved SQLite timing beyond the
+        # canonical 100..600 snapshot. A refresh must not let the older canonical
+        # timing back into the durable database while deciding completion.
+        database = self.seed_corrected_database(end_ms=650)
         canonical = self.root / "perakim.json"
         canonical.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter]}], ensure_ascii=False, indent=2) + "\n",
                              encoding="utf-8", newline="\n")
@@ -263,7 +273,7 @@ class CorrectedEditionTests(unittest.TestCase):
         _, _, candidate = self.stale_candidate(None)
         write_json(self.output / "1.json", candidate)
         args = SimpleNamespace(recordings=self.recordings, text=canonical, output=self.output, cache=self.cache,
-                               database=database, audio_base_url="https://example.com/recordings", prepare_only=False,
+                               database=database, audio_base_url="https://example.com/recordings", prepare_only=True,
                                force=False, allow_archival_replacement=False, shortest_first=False, perek=[1],
                                asr_model="asr", asr_revision="a" * 40, align_model="ctc", align_revision="b" * 40,
                                min_text_score=.6, min_acoustic_score=.5, min_coverage=.85)
@@ -279,13 +289,19 @@ class CorrectedEditionTests(unittest.TestCase):
               redirect_stdout(io.StringIO())):
             run_batch()
         alignment.assert_not_called()
-        self.assertEqual(json.loads(canonical.read_text(encoding="utf-8")), before_canonical)
+        after_canonical = json.loads(canonical.read_text(encoding="utf-8"))
+        self.assertNotEqual(after_canonical, before_canonical)
+        segment = after_canonical[0]["perakim"][0]["pesukim"][0]["segments"][0]
+        recitation = after_canonical[0]["perakim"][0]["recitation"]
+        self.assertEqual(segment["recordingTimeFrame"], {"from": "00:00:00.100", "to": "00:00:00.650"})
+        self.assertEqual(recitation["reviewMethod"], "trusted-process")
+        self.assertNotIn("correctedBaseline", recitation)
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256,alignment_status,provenance_json FROM recitation_track WHERE perek_id=1").fetchone()
             words = connection.execute("SELECT start_ms,end_ms FROM recitation_word WHERE perek_id=1").fetchall()
         self.assertEqual(row[:2], (self.corrected_sha, "ready"))
         self.assertEqual(json.loads(row[2])["reviewMethod"], "trusted-process")
-        self.assertEqual(words, [(100, 600)])
+        self.assertEqual(words, [(100, 650)])
 
     def test_explicit_corrected_base_rebases_a_stale_cache_against_the_current_publication(self):
         replacement_sha, _, candidate = self.stale_candidate(None)
