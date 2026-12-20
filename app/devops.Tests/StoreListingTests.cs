@@ -35,7 +35,16 @@ public sealed class StoreListingTests
         Assert.Contains("929", shortDescription);
     }
 
-    // #2124: the en-US listing exists for transliterated discovery queries.
+    // #2124: readers using Play in English also search in Hebrew.
+    [Fact]
+    public void EnglishShortDescriptionCoversTheUnpunctuatedQuerySpelling()
+    {
+        var shortDescription = ReadLocaleFile("en-US", "short-description.txt");
+        Assert.Contains("תנך", shortDescription);
+        Assert.Contains("Hebrew Bible", shortDescription);
+    }
+
+    // #2124: keep transliterated discovery queries in the full description.
     [Fact]
     public void EnglishListingCoversTheTransliteratedQueries()
     {
