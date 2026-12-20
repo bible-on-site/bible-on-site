@@ -8,7 +8,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from deployment import http_response, verify
+from deployment import http_response, valid_audio_url, verify
 from publish import extract
 
 
@@ -168,6 +168,14 @@ class DeploymentTests(unittest.TestCase):
                 self.extension_mutation = mutation
                 with self.assertRaisesRegex(ValueError, "extension differs"):
                     verify(self.origin, "0.2.433", self.database)
+
+    def test_corrected_edition_recording_url_is_hash_bound(self):
+        sha = self.records[1]["audioSha256"]
+        corrected = f"https://example.com/recordings/corrected/{sha}/1_record.mp3"
+        self.assertTrue(valid_audio_url(corrected, 1, sha))
+        self.assertFalse(valid_audio_url(corrected, 2, sha))
+        self.assertFalse(valid_audio_url(corrected, 1, "0" * 64))
+        self.assertFalse(valid_audio_url(f"{corrected}?token=bad", 1, sha))
 
     def test_app_extension_requires_playable_public_recording_urls(self):
         for url in ("file:///recordings/1_record.mp3", "ftp://example.com/recordings/1_record.mp3",

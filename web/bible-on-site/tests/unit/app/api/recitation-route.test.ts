@@ -51,6 +51,7 @@ const unrecordedStrippedChapter = () => {
 const derivedTrack = (overrides: Record<string, unknown> = {}) => ({
 	perekId: 1,
 	version: 1,
+	audioKey: "recordings/1_record.mp3",
 	audioSha256: "a".repeat(64),
 	textSha256: chapter().recitation.textSha256,
 	durationMs: 5000,
@@ -123,6 +124,29 @@ test("warm-derived timings serve a stripped runtime corpus", async () => {
 		version: 1,
 		diagnostics: { anchorCoverage: 1 },
 	});
+});
+
+test("warm-derived timings preserve a corrected recording object key", async () => {
+	const sha = "a".repeat(64);
+	const correctedKey = `recordings/corrected/${sha}/1_record.mp3`;
+	const stripped = strippedChapter();
+	stripped.recitation.audioUrl = `https://bible-on-site-assets.s3.il-central-1.amazonaws.com/${correctedKey}`;
+	(getPerekByPerekId as jest.Mock).mockReturnValue(stripped);
+	seedDerived([derivedTrack({ audioKey: correctedKey })]);
+	const response = await request();
+	expect(response.status).toBe(200);
+	expect((await response.json()).audioUrl).toBe(stripped.recitation.audioUrl);
+});
+
+test("warm-derived object keys must agree with the stripped corpus", async () => {
+	jest.spyOn(console, "error").mockImplementation(() => {});
+	(getPerekByPerekId as jest.Mock).mockReturnValue(strippedChapter());
+	seedDerived([
+		derivedTrack({
+			audioKey: `recordings/corrected/${"a".repeat(64)}/1_record.mp3`,
+		}),
+	]);
+	expect((await request()).status).toBe(500);
 });
 
 test("warm-derived pending tracks reconstruct unaligned canonical placeholders", async () => {

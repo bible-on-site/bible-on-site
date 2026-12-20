@@ -3,7 +3,7 @@ import { brotliDecompressSync } from "node:zlib";
 import { warmDerived } from "@/data/db/warm-derived";
 import type { PerekObj } from "@/data/perek-dto";
 import { assetsUrl } from "./assets-url";
-import { parseRecitation } from "./recitation";
+import { parseRecitation, recordingKey } from "./recitation";
 import { opusPlayback } from "./recitation-playback";
 
 function milliseconds(value: string): number {
@@ -71,6 +71,15 @@ function loadArtifactRecitation(
 		if (track[field] !== perek.recitation[field])
 			throw new Error("Warm-derived recording metadata differs from corpus");
 	}
+	if (
+		track.audioKey !==
+		recordingKey(
+			perek.perekId,
+			perek.recitation.audioSha256,
+			perek.recitation.audioUrl,
+		)
+	)
+		throw new Error("Warm-derived recording object key differs from corpus");
 	if (canonicalTextSha256(perek.pesukim) !== track.textSha256)
 		throw new Error("Canonical text changed after alignment");
 	const words =
@@ -84,6 +93,7 @@ function loadArtifactRecitation(
 	const {
 		words: _trackWords,
 		sourceMetadata: packedSourceMetadata,
+		audioKey,
 		...trackMetadata
 	} = track;
 	const sourceMetadata = packedSourceMetadata
@@ -99,7 +109,7 @@ function loadArtifactRecitation(
 			...sourceMetadata,
 			version: track.version,
 			perekId: perek.perekId,
-			audioUrl: assetsUrl(`recordings/${perek.perekId}_record.mp3`),
+			audioUrl: assetsUrl(audioKey),
 			audioSha256: track.audioSha256,
 			textSha256: track.textSha256,
 			durationMs: track.durationMs,

@@ -54,6 +54,15 @@ class TrustedTests(unittest.TestCase):
         self.assertEqual(accepted["acceptancePolicy"]["diagnostics"], self.report["review"])
         self.assertTrue(all("reviewed" not in row for row in accepted["words"]))
 
+    def test_corrected_edition_uses_its_own_hash_bound_object_key(self):
+        self.manifest["audioUrl"] = (f"{AUDIO_BASE}/corrected/{self.manifest['audioSha256']}"
+                                     "/1_record.mp3")
+        accepted = self.accept()
+        self.assertEqual(accepted["audioUrl"], self.manifest["audioUrl"])
+        self.manifest["audioUrl"] = (f"{AUDIO_BASE}/corrected/{'0' * 64}/1_record.mp3")
+        with self.assertRaisesRegex(ValueError, "Playback URL"):
+            self.accept()
+
     def test_missing_overlapping_stale_duplicate_or_implausible_intervals_are_held(self):
         mutations = [
             lambda rows: rows[0].update(startMs=None),
@@ -104,6 +113,22 @@ class TrustedTests(unittest.TestCase):
         self.cached["words"] = [{"text": "אחר", "start": .1, "end": .9}]
         with self.assertRaisesRegex(ValueError, "Insufficient ASR anchors"):
             self.accept()
+
+    def test_extended_duration_requires_strong_acoustic_evidence_and_remains_diagnostic(self):
+        self.rows[0].update(startMs=100, endMs=3300, acousticScore=.9)
+        self.rows[1].update(startMs=3400, endMs=3900, acousticScore=.9)
+        self.manifest.update(words=deepcopy(self.rows), durationMs=4000)
+        self.report["words"] = deepcopy(self.rows)
+        self.report["review"] = [{"pasuk": 1, "reason": SOFT_WARNING, "anchorCoverage": 1.0,
+            "suspectWords": [deepcopy(self.rows[0])], "candidateWords": deepcopy(self.rows)}]
+        accepted = approve_alignment(self.manifest, self.report, self.cached, self.words, self.audio, 4000)
+        self.assertEqual(accepted["acceptancePolicy"]["diagnostics"], self.report["review"])
+        self.rows[0]["acousticScore"] = .8
+        self.manifest["words"] = deepcopy(self.rows)
+        self.report["words"] = deepcopy(self.rows)
+        self.report["review"][0].update(suspectWords=[deepcopy(self.rows[0])], candidateWords=deepcopy(self.rows))
+        with self.assertRaisesRegex(ValueError, "Implausible word duration"):
+            approve_alignment(self.manifest, self.report, self.cached, self.words, self.audio, 4000)
 
     def test_incremental_publication_is_idempotent_and_ignores_stale_staging(self):
         from audit import audit
