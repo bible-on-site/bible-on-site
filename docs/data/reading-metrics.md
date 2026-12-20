@@ -61,6 +61,19 @@ Perush note deletions leave no FK trail either, so the perush backfill
 pass also prunes `tanah_note_metric`/`tanah_perush_metric` rows whose
 source notes (or whole groups) no longer exist.
 
+Article metric and block writes also participate in the native article
+cache contract. `AFTER INSERT`/`UPDATE`/`DELETE` triggers on
+`tanah_article_metric` and `tanah_article_metric_block` touch the parent
+`tanah_article` row with a no-op `id = id` assignment. The central article
+`BEFORE UPDATE` trigger performs the actual `revision` increment, so a
+metric recalculation or progress-block replacement cannot outlive the
+revision key used by the app's durable article cache. The parent save also
+activates the existing starter article-update trigger, advancing the durable
+starter revision that tells the app to refresh its article list. The trigger
+bodies deliberately do not name `revision`: rolling back that additive column
+and its central trigger leaves metric writes valid instead of causing a
+write outage.
+
 ## Writers
 
 - **Admin write path** (`web/admin/src/server/reading-metrics.ts`):
