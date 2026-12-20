@@ -163,9 +163,27 @@ export function ReadingProgress({
 		 */
 		let measuredScrollHeight = Number.NaN;
 		let frame = 0;
+		let startFrame = 0;
 		let disposed = false;
+		let started = false;
+		let observer: ResizeObserver | null = null;
 
 		const measure = () => {
+			// Detached display:none trees (the SEO chapter while the book is
+			// open, inactive commentary panes, unopened flipbook leaves) have
+			// no meaningful line geometry. Measuring every unit there only
+			// multiplies forced-layout work; the resize observer remeasures
+			// when the content enters the rendering tree. jsdom does not
+			// implement checkVisibility, so tests fall back to measuring.
+			if (
+				typeof contentEl.checkVisibility === "function" &&
+				!contentEl.checkVisibility()
+			) {
+				positioned = [];
+				measuredTop = Number.NaN;
+				measuredScrollHeight = Number.NaN;
+				return;
+			}
 			const geo = geometry();
 			measuredScrollHeight = geo.scrollHeight;
 			// A content root identical to the scroller anchors at its own
@@ -263,6 +281,11 @@ export function ReadingProgress({
 		const paint = () => {
 			frame = 0;
 			if (!fillRef.current || !barRef.current) return;
+			if (positioned.length === 0) {
+				fillRef.current.style.width = "0%";
+				barRef.current.setAttribute("aria-valuenow", "0");
+				return;
+			}
 			const geo = geometry();
 			// Layout drift above the content (late images, font swap,
 			// header growth) invalidates the cached axis silently. When
@@ -308,32 +331,66 @@ export function ReadingProgress({
 			if (frame === 0) frame = requestAnimationFrame(paint);
 		};
 
-		measure();
-		paint();
-
 		const scrollTarget: HTMLElement | Document = scrollerEl
 			? (scrollerEl as HTMLElement)
 			: document;
-		scrollTarget.addEventListener("scroll", requestPaint, {
-			passive: true,
-		});
 		const onResize = () => {
 			if (disposed) return;
 			measure();
 			paint();
 		};
-		window.addEventListener("resize", onResize);
-		const observer = new ResizeObserver(onResize);
-		observer.observe(contentEl);
-		// Late-loading webfonts rewrap lines and move every line box.
-		document.fonts?.ready.then(onResize).catch(() => {});
+
+		const start = () => {
+			startFrame = 0;
+			if (disposed || started) return;
+			started = true;
+			measure();
+			paint();
+
+			scrollTarget.addEventListener("scroll", requestPaint, {
+				passive: true,
+			});
+			window.addEventListener("resize", onResize);
+			// ResizeObserver always reports the initial observation. That entry
+			// carries no new information immediately after measure(), so skip it
+			// instead of querying every text fragment twice during startup.
+			let skipInitialObservation = true;
+			const onObservedResize = () => {
+				if (disposed) return;
+				if (skipInitialObservation) {
+					skipInitialObservation = false;
+					return;
+				}
+				onResize();
+			};
+			observer = new ResizeObserver(onObservedResize);
+			observer.observe(contentEl);
+		};
+
+		// Late-loading webfonts rewrap lines and move every line box. Attach
+		// before the deferred startup frames so an already-settled font set is
+		// handled without a duplicate measurement: the initial pass below uses
+		// those final fonts, while a later resolution requires a remeasure.
+		const onFontsReady = () => {
+			if (disposed || !started) return;
+			onResize();
+		};
+		document.fonts?.ready.then(onFontsReady).catch(() => {});
+
+		// Reading position is decorative. Wait for one painted frame before
+		// walking every text fragment so this noncritical measurement cannot
+		// hold back the first visible content of a heavy reader page.
+		startFrame = requestAnimationFrame(() => {
+			startFrame = requestAnimationFrame(start);
+		});
 
 		return () => {
 			disposed = true;
 			if (frame !== 0) cancelAnimationFrame(frame);
+			if (startFrame !== 0) cancelAnimationFrame(startFrame);
 			scrollTarget.removeEventListener("scroll", requestPaint);
 			window.removeEventListener("resize", onResize);
-			observer.disconnect();
+			observer?.disconnect();
 		};
 	}, [units, unitSelector, excludeFootnotes, locateScroller, locateContent]);
 
