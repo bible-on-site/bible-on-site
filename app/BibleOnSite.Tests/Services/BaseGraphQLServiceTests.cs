@@ -10,8 +10,34 @@ public class BaseGraphQLServiceTests
 {
     private sealed class QueryService(GraphQLHttpClient client) : BaseGraphQLService(client)
     {
+        public List<CancellationTokenSource> TimeoutSources { get; } = [];
+
+        internal override CancellationTokenSource CreateTimeoutCancellationTokenSource(TimeSpan timeout)
+        {
+            var source = base.CreateTimeoutCancellationTokenSource(timeout);
+            TimeoutSources.Add(source);
+            return source;
+        }
+
         public Task<Result?> Query(CancellationToken token = default) =>
             QueryAsync<Result>("query Value($id: Int!) { value(id: $id) }", "Value", new Dictionary<string, object?> { ["id"] = 7 }, token);
+        public Task<Result?> QueryRevisionWithTimeout(TimeSpan timeout) =>
+            QueryWithTimeoutAsync<Result>(
+                """
+                query {
+                  starter {
+                    revision
+                    articles {
+                      revision
+                    }
+                  }
+                }
+                """,
+                timeout,
+                "Revision");
+
+        public Task<Result?> QueryInlineRevisionWithTimeout() =>
+            QueryWithTimeoutAsync<Result>("query { value revision }", TimeSpan.FromSeconds(5), "Revision");
         public Task<Result?> QueryWithTimeout(TimeSpan timeout) =>
             QueryWithTimeoutAsync<Result>("query { value }", timeout, null);
     }
@@ -43,6 +69,94 @@ public class BaseGraphQLServiceTests
         http.Respond = _ => throw new HttpRequestException("connection lost");
         await FluentActions.Awaiting(() => new QueryService(http.Client).Query())
             .Should().ThrowAsync<HttpRequestException>().WithMessage("connection lost");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownRevisionSelectionRetriesOnceWithoutIt()
+    {
+        using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var responses = new Queue<string>([
+            "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}",
+            "{\"data\":{\"value\":42}}"
+        ]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+
+        var result = await new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromSeconds(5));
+
+        result!.Value.Should().Be(42);
+        http.Requests.Should().HaveCount(2);
+        http.Requests[0].Should().Contain("revision");
+        http.Requests[1].Should().NotContain("revision");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownRevisionRetryGetsAFreshTimeout()
+    {
+        using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completeSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        http.Respond = async token =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                return GraphQLTransport.JsonResponse(
+                    "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}");
+            }
+            secondStarted.TrySetResult();
+            await completeSecond.Task.WaitAsync(token);
+            return GraphQLTransport.JsonResponse("{\"data\":{\"value\":42}}");
+        };
+        var service = new QueryService(http.Client);
+
+        var query = service.QueryRevisionWithTimeout(TimeSpan.FromMinutes(1));
+        var firstToFinish = await Task.WhenAny(secondStarted.Task, query);
+        if (firstToFinish != secondStarted.Task)
+        {
+            await query;
+            throw new InvalidOperationException("the retry did not reach the transport");
+        }
+        try
+        {
+            service.TimeoutSources.Should().HaveCount(2);
+            service.TimeoutSources[0].Cancel();
+        }
+        finally
+        {
+            completeSecond.TrySetResult();
+        }
+
+        var result = await query;
+
+        result!.Value.Should().Be(42);
+        http.Requests.Should().HaveCount(2, "cancelling the first attempt's source must not cancel the retry");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownRevisionWithoutARemovableSelectionThrows()
+    {
+        using var http = new GraphQLTransport(
+            "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}",
+            ResultTypes);
+
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryInlineRevisionWithTimeout())
+            .Should().ThrowAsync<GraphQLException>()
+            .WithMessage("Unknown field*revision*");
+        http.Requests.Should().ContainSingle("only an exact revision selection line can be retried safely");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_RevisionErrorThatIsNotAnUnknownFieldDoesNotRetry()
+    {
+        using var http = new GraphQLTransport(
+            "{\"errors\":[{\"message\":\"revision conflict while saving the article.\"}]}",
+            ResultTypes);
+
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromSeconds(5)))
+            .Should().ThrowAsync<GraphQLException>()
+            .WithMessage("revision conflict*");
+        http.Requests.Should().ContainSingle("only an unknown revision field proves the API predates the selection");
     }
 
     [Fact]

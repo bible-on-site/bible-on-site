@@ -297,7 +297,7 @@ class TestLocalLoading(unittest.TestCase):
         torch = types.SimpleNamespace(__version__="2.14.1+cu126")
         with (mock.patch.dict("sys.modules", torch=torch, transformers=loaders),
               mock.patch.object(llm.encoders.sys, "platform", "win32")):
-            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.15.0"):
+            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.16.0"):
                 llm.load_generate_fn(device="cpu", dtype="float32")
         loaders.AutoTokenizer.from_pretrained.assert_not_called()
         loaders.AutoModelForCausalLM.from_pretrained.assert_not_called()
@@ -329,6 +329,7 @@ class TestLocalLoading(unittest.TestCase):
             options = transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs
             self.assertEqual(options["device_map"], {"": "cuda:0"})
             self.assertEqual(options["quantization_config"], "nf4-config")
+            self.assertFalse(options["use_kernels"])
             transformers.BitsAndBytesConfig.assert_called_once_with(
                 load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype="bf16")
@@ -381,6 +382,7 @@ class TestLocalLoading(unittest.TestCase):
                 self.assertEqual(loader.call_args.kwargs["revision"], llm.CANDIDATE["revision"])
                 self.assertFalse(loader.call_args.kwargs["trust_remote_code"])
             self.assertTrue(transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs["use_safetensors"])
+            self.assertFalse(transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs["use_kernels"])
             tokenizer.apply_chat_template.assert_called_once_with(messages, tokenize=False, add_generation_prompt=True)
             self.assertFalse(model.generate.call_args.kwargs["do_sample"])
             self.assertEqual(model.generate.call_args.kwargs["max_new_tokens"], llm.MAX_NEW_TOKENS)

@@ -51,6 +51,40 @@ const rollbackStarted = [
 	"ROLLBACK_IN_PROGRESS",
 	"ROLLBACK_SUCCESSFUL",
 ];
+const readOnlyOperations = new Set([
+	"BatchGetImage",
+	"DescribeImages",
+	"DescribeRule",
+	"DescribeServiceDeployments",
+	"DescribeServiceRevisions",
+	"DescribeServices",
+	"DescribeTaskDefinition",
+	"DescribeTasks",
+	"GetCallerIdentity",
+	"GetInstancesHealthStatus",
+	"GetService",
+	"GetTaskProtection",
+	"ListInstances",
+	"ListServiceDeployments",
+	"ListTagsForResource",
+	"ListTasks",
+]);
+const transientErrorNames = new Set([
+	"TimeoutError",
+	"AbortError",
+	"RequestTimeout",
+	"NetworkingError",
+	"ECONNRESET",
+]);
+const transientErrorCodes = new Set(["ECONNRESET", "ETIMEDOUT", "EPIPE"]);
+const readAttempts = 2;
+
+function transientAwsFailure(error) {
+	return (
+		transientErrorNames.has(error?.name) ||
+		transientErrorCodes.has(error?.code)
+	);
+}
 
 function taskRevision(task) {
 	assert.match(task.startedBy, deploymentId);
@@ -87,36 +121,46 @@ export function createAWSCaller(config, options = {}) {
 				(module) => module[operation + "Command"],
 			);
 			assert.ok(index >= 0, "Unknown API rollout operation");
-			const command = new modules[index][operation + "Command"](input);
-			command.middlewareStack.add(
-				(next) => async (args) => {
-					const before = performance.now(),
-						result = await next(args);
-					Object.defineProperty(result.output, "$clock", {
-						value: {
-							serverDate: result.response?.headers?.date,
-							elapsedMs: performance.now() - before,
-						},
+			const attempts = readOnlyOperations.has(operation) ? readAttempts : 1;
+			for (let attempt = 1; attempt <= attempts; attempt++) {
+				const command = new modules[index][operation + "Command"](input);
+				command.middlewareStack.add(
+					(next) => async (args) => {
+						const before = performance.now(),
+							result = await next(args);
+						Object.defineProperty(result.output, "$clock", {
+							value: {
+								serverDate: result.response?.headers?.date,
+								elapsedMs: performance.now() - before,
+							},
+						});
+						return result;
+					},
+					{
+						step: "deserialize",
+						priority: "high",
+						name: "apiRolloutResponseClock",
+					},
+				);
+				try {
+					// Every attempt gets the unchanged per-request deadline; only
+					// operation-scoped reads can use the tiny second-attempt budget.
+					return await clients[index].send(command, {
+						abortSignal: AbortSignal.timeout(20000),
 					});
-					return result;
-				},
-				{
-					step: "deserialize",
-					priority: "high",
-					name: "apiRolloutResponseClock",
-				},
-			);
-			try {
-				return await clients[index].send(command, {
-					abortSignal: AbortSignal.timeout(20000),
-				});
-			} catch (error) {
-				// AWS task definitions contain credentials. Never propagate SDK payloads.
-				throw Object.assign(new Error(`${operation} failed (${error.name})`), {
-					name: error.name,
-					code: error.code,
-					requestId: error.$metadata?.requestId,
-				});
+				} catch (error) {
+					if (attempt < attempts && transientAwsFailure(error)) continue;
+					// AWS task definitions contain credentials. Never propagate SDK payloads.
+					throw Object.assign(
+						new Error(`${operation} failed (${error.name})`),
+						{
+							name: error.name,
+							code: error.code,
+							requestId: error.$metadata?.requestId,
+							operation,
+						},
+					);
+				}
 			}
 		},
 		close() {
@@ -127,7 +171,18 @@ export function createAWSCaller(config, options = {}) {
 
 export class APIRolloutAWS {
 	constructor({ call, record = () => {} }) {
-		this.call = call;
+		this.rolloutPhase = null;
+		this.call = async (operation, input) => {
+			try {
+				return await call(operation, input);
+			} catch (error) {
+				if (error && typeof error === "object") {
+					error.operation ??= operation;
+					error.phase ??= this.rolloutPhase;
+				}
+				throw error;
+			}
+		};
 		this.record = record;
 		this.recordedCompletions = new Set();
 	}
