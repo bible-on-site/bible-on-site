@@ -93,6 +93,10 @@ public static class MauiProgram
                 // Every gesture-only tappable row/card/chip/link gets the
                 // same Button host: tab stop + Enter/Space + UIA Invoke (#3252).
                 handlers.AddHandler<TappableView, TappableViewHandler>();
+                // Picker columns stay on the legacy Windows CollectionView
+                // handler until the Items2 queued-focus fail-fast
+                // (dotnet/maui#40773) reaches a shipped service release.
+                handlers.AddHandler<PickerCollectionView, Microsoft.Maui.Controls.Handlers.Items.CollectionViewHandler>();
                 // The draggable exit-fullscreen circle gets the same
                 // treatment: tab stop + Enter/Space + UIA button role (#2766).
                 handlers.AddHandler<ReaderExitFullscreenButton, ReaderExitFullscreenButtonHandler>();

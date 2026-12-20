@@ -32,12 +32,21 @@ public partial class ParashaUnitPickerPopup : ContentView //NOSONAR
     // through PickerScrollColumns (#2573).
     private readonly PickerScrollColumns _scrollColumns;
 
+#if WINDOWS
+    // The overlay shares the window's focus scope with the page behind it —
+    // the scope owns containment, initial focus and restoration (#2766).
+    private readonly PopupFocusScope _focusScope;
+#endif
+
     public ParashaUnitPickerPopup()
     {
         InitializeComponent();
         _scrollColumns = new PickerScrollColumns(Dispatcher,
             new PickerScrollColumn(SeferList, SeferUpArrow, SeferDownArrow, SeferItemSizer),
             new PickerScrollColumn(UnitList, UnitUpArrow, UnitDownArrow, UnitItemSizer));
+#if WINDOWS
+        _focusScope = new PopupFocusScope(this, SeferList);
+#endif
     }
 
     /// <summary>Shows the picker popup.</summary>
@@ -45,6 +54,9 @@ public partial class ParashaUnitPickerPopup : ContentView //NOSONAR
     {
         LoadSefarim();
         IsVisible = true;
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         _scrollColumns.RefreshAllDeferred();
     }
 
@@ -54,12 +66,20 @@ public partial class ParashaUnitPickerPopup : ContentView //NOSONAR
         LoadSefarim();
         IsVisible = true;
         PreSelectUnit(currentUnitId);
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         _scrollColumns.RefreshAllDeferred();
     }
 
     /// <summary>Hides the picker popup.</summary>
     public void Hide()
     {
+#if WINDOWS
+        // Focus leaves the popup before the collapse edge so the transfer
+        // happens while both trees are still realized.
+        _focusScope.Exited();
+#endif
         IsVisible = false;
     }
 

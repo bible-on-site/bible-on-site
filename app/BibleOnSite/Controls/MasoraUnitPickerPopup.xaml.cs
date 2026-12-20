@@ -28,6 +28,12 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
     // through PickerScrollColumns (#2573).
     private readonly PickerScrollColumns _scrollColumns;
 
+#if WINDOWS
+    // The overlay shares the window's focus scope with the page behind it —
+    // the scope owns containment, initial focus and restoration (#2766).
+    private readonly PopupFocusScope _focusScope;
+#endif
+
     public MasoraUnitPickerPopup()
     {
         InitializeComponent();
@@ -35,6 +41,9 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
             new PickerScrollColumn(SeferGroupList, SeferGroupUpArrow, SeferGroupDownArrow, SeferGroupItemSizer),
             new PickerScrollColumn(SeferList, SeferUpArrow, SeferDownArrow, SeferItemSizer),
             new PickerScrollColumn(UnitList, UnitUpArrow, UnitDownArrow, UnitItemSizer));
+#if WINDOWS
+        _focusScope = new PopupFocusScope(this, SeferGroupList);
+#endif
         LoadSeferGroups();
     }
 
@@ -42,6 +51,9 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
     public void Show()
     {
         IsVisible = true;
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         _scrollColumns.RefreshAllDeferred();
     }
 
@@ -50,6 +62,9 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
     {
         IsVisible = true;
         PreSelectUnit(currentUnitId);
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         _scrollColumns.RefreshAllDeferred();
     }
 
@@ -58,6 +73,11 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
     /// </summary>
     public void Hide()
     {
+#if WINDOWS
+        // Focus leaves the popup before the collapse edge so the transfer
+        // happens while both trees are still realized.
+        _focusScope.Exited();
+#endif
         IsVisible = false;
     }
 

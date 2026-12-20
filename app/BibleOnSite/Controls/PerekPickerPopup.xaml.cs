@@ -21,6 +21,12 @@ public partial class PerekPickerPopup : ContentView
     // scroll-edge state (#2573).
     private readonly PickerScrollColumns _scrollColumns;
 
+#if WINDOWS
+    // The overlay shares the window's focus scope with the page behind it —
+    // the scope owns containment, initial focus and restoration (#2766).
+    private readonly PopupFocusScope _focusScope;
+#endif
+
     /// <summary>
     /// Event raised when a perek is selected and confirmed.
     /// </summary>
@@ -47,6 +53,9 @@ public partial class PerekPickerPopup : ContentView
             new PickerScrollColumn(SeferGroupList, SeferGroupUpArrow, SeferGroupDownArrow, SeferGroupItemSizer),
             new PickerScrollColumn(SeferList, SeferUpArrow, SeferDownArrow, SeferItemSizer),
             new PickerScrollColumn(PerekList, PerekUpArrow, PerekDownArrow, PerekItemSizer));
+#if WINDOWS
+        _focusScope = new PopupFocusScope(this, SeferGroupList);
+#endif
         DebugLog.Write("[Startup] PerekPickerPopup sefer groups");
         LoadSeferGroups();
         DebugLog.Write("[Startup] PerekPickerPopup constructed");
@@ -58,6 +67,9 @@ public partial class PerekPickerPopup : ContentView
     public void Show()
     {
         IsVisible = true;
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         RefreshAllArrowsDeferred();
     }
 
@@ -69,6 +81,9 @@ public partial class PerekPickerPopup : ContentView
     {
         IsVisible = true;
         PreSelectPerek(currentPerekId);
+#if WINDOWS
+        _focusScope.Entered();
+#endif
         RefreshAllArrowsDeferred();
     }
 
@@ -77,6 +92,11 @@ public partial class PerekPickerPopup : ContentView
     /// </summary>
     public void Hide()
     {
+#if WINDOWS
+        // Focus leaves the popup before the collapse edge so the transfer
+        // happens while both trees are still realized.
+        _focusScope.Exited();
+#endif
         IsVisible = false;
         Dismissed?.Invoke(this, EventArgs.Empty);
     }
