@@ -80,6 +80,38 @@ def corrected_identity(track):
             "audioUrl": track["audioUrl"], "key": corrected_key(perek_id, audio_sha256)}
 
 
+def corrected_baseline_value(published):
+    """Return the corrected-publication baseline to record for a new candidate."""
+    identity = corrected_identity(published)
+    return {"audioSha256": identity["audioSha256"] if identity else None}
+
+
+def corrected_baseline(track):
+    """Return whether a candidate records a baseline, and its corrected edition hash."""
+    if not isinstance(track, dict) or "correctedBaseline" not in track:
+        return False, None
+    baseline = track["correctedBaseline"]
+    if not isinstance(baseline, dict):
+        return False, None
+    audio_sha256 = baseline.get("audioSha256")
+    if audio_sha256 is not None and not HEX64.fullmatch(audio_sha256):
+        return False, None
+    return True, audio_sha256
+
+
+def corrected_baseline_matches(candidate, published):
+    """Whether cached corrected work still belongs to the current published edition."""
+    candidate_identity = corrected_identity(candidate)
+    if candidate_identity is None:
+        return True
+    published_identity = corrected_identity(published)
+    current = published_identity["audioSha256"] if published_identity else None
+    if candidate_identity["audioSha256"] == current:
+        return True
+    present, baseline = corrected_baseline(candidate)
+    return present and baseline == current
+
+
 def local_corrected_source(recordings, identity):
     """Resolve corrected bytes locally without ever falling back to archival bytes."""
     nested = recordings / identity["key"]

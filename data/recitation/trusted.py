@@ -295,12 +295,12 @@ def stage_completed(manifests, reports, recordings, text, output, database):
             # Only chapters validated in this run may perform an edition transition;
             # stale artifacts in the alignment cache never acquire that privilege.
             skipped = export_database(staged, database, allow_edition_transition=set(summary["accepted"]))
-            for pid in skipped:
+            for pid, reason in skipped.items():
                 if pid in summary["accepted"]:
                     summary["accepted"].remove(pid)
                     summary["skippedTransitions"].append({
                         "perekId": pid,
-                        "reason": "archival rollback requires the explicit per-perek override",
+                        "reason": reason,
                     })
     write_json(output / "summary.json", summary)
     return summary

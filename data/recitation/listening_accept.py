@@ -212,9 +212,9 @@ def overlay_reviews(staged, database, withdrawn, validated=()):
                     raise ValueError("Cannot withdraw an independent prior approval")
                 db.execute("UPDATE recitation_track SET alignment_status='needs_review' WHERE perek_id=?", (pid,))
             db.commit()
-        skipped_archival_rollbacks = _export_database(staged, temporary, allow_edition_transition=validated)
+        skipped_transitions = _export_database(staged, temporary, allow_edition_transition=validated)
         temporary.replace(database)
-        return skipped_archival_rollbacks
+        return skipped_transitions
 
 
 def stage_reviews(queue_path, reviews_path, text, output, database):
@@ -277,19 +277,19 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
         if summary["accepted"] or summary["updatedReviews"] or summary["withdrawn"]:
             skipped = overlay_reviews(staged, database, summary["withdrawn"],
                                       validated=set(summary["accepted"]) | set(summary["updatedReviews"]))
-            for pid in skipped:
+            for pid, reason in skipped.items():
                 if pid in summary["accepted"]:
                     summary["accepted"].remove(pid)
                     summary["words"] -= accepted_word_counts[pid]
                     summary["skippedTransitions"].append({
                         "perekId": pid,
-                        "reason": "archival rollback requires the explicit per-perek override",
+                        "reason": reason,
                     })
                 elif pid in summary["updatedReviews"]:
                     summary["updatedReviews"].remove(pid)
                     summary["skippedTransitions"].append({
                         "perekId": pid,
-                        "reason": "archival rollback requires the explicit per-perek override",
+                        "reason": reason,
                     })
     write_json(output / "summary.json", summary)
     return summary

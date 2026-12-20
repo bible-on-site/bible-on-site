@@ -113,15 +113,20 @@ short listening samples while processing every track with identical settings.
 `--database PATH` checkpoints to a separate intermediate DB for a background run;
 `--text PATH` can select a working copy of the canonical JSON.
 
-A published hash-bound corrected edition remains pinned during catalog refresh,
-and an in-progress corrected candidate in the work cache is pinned ahead of it,
-so a routine refresh never overwrites its review evidence with the older source.
-The worker resolves `corrected/{audioSha256}/{perekId}_record.mp3` under
-`--recordings` first, or the flat `{perekId}_record.mp3` only when its bytes
-have that same SHA-256. If neither exact source exists, the archival flat file
-is not treated as a replacement: the approved track and timings stay unchanged.
-Checkpoint replay never changes the approved recording of a ready track: an
-edition transitions only through validated acceptance in the publication path.
+A published hash-bound corrected edition remains pinned during catalog refresh.
+An in-progress corrected candidate in the work cache is pinned ahead of it only
+while that candidate's `correctedBaseline.audioSha256` still names the published
+corrected edition (`null` means no corrected edition was published when the
+candidate was produced). A stale cache therefore cannot reuse old review evidence
+or be accepted over a newer corrected publication. Passing a hash-specific
+corrected `--audio-base-url` explicitly revalidates the matching cache against
+the publication visible at that moment and records that new baseline. The worker
+resolves `corrected/{audioSha256}/{perekId}_record.mp3` under `--recordings`
+first, or the flat `{perekId}_record.mp3` only when its bytes have that same
+SHA-256. If neither exact source exists, the archival flat file is not treated
+as a replacement: the approved track and timings stay unchanged. Checkpoint
+replay never changes the approved recording of a ready track: an edition
+transitions only through validated acceptance in the publication path.
 `--allow-archival-replacement` is the explicit operator override for deliberately
 replacing such an edition with archival audio. It applies only to perakim whose
 archival source is verified during that same run, never to cache replay.

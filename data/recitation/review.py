@@ -24,6 +24,14 @@ def accept_review(manifest, corrections, words):
                       for row in rows]}
 
 
+def publish_review_export(manifests, database, perek):
+    """Publish a reviewed export only when its requested edition transition applied."""
+    skipped = export_database(manifests, database, allow_edition_transition={perek})
+    if perek in skipped:
+        raise ValueError(f"{perek}: {skipped[perek]}; reviewed timings were not published")
+    publish(database)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--perek", required=True, type=int)
@@ -49,9 +57,7 @@ def main():
         write_json(path, reviewed)
         # Only the chapter listened to in this review may perform an edition
         # transition; every other cached manifest replays with full protection.
-        export_database(args.manifests, Path(__file__).parent / "recitation.sqlite",
-                        allow_edition_transition={args.perek})
-        publish(Path(__file__).parent / "recitation.sqlite")
+        publish_review_export(args.manifests, Path(__file__).parent / "recitation.sqlite", args.perek)
         print(f"{args.perek}: published all {len(words)} reviewed word timings")
     else:
         template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")

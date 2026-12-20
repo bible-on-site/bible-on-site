@@ -18,8 +18,9 @@ import tempfile
 from alignment import load_chapters, normalize, reconcile, text_hash, validate_timings, words_for
 
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
-from source_identity import (archival_key, corrected_base_sha, corrected_identity, corrected_object_url,
-                             corrected_path_sha, corrected_url_sha, local_corrected_source)
+from source_identity import (archival_key, corrected_base_sha, corrected_baseline_matches, corrected_baseline_value,
+                             corrected_identity, corrected_object_url, corrected_path_sha, corrected_url_sha,
+                             local_corrected_source)
 
 ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_VERSION = 3
@@ -244,10 +245,10 @@ def export_database(output, database, allow_source_replacement=(), allow_edition
     try:
         if database.exists():
             shutil.copy2(database, temporary)
-        skipped_archival_rollbacks = _export_database(
+        skipped_transitions = _export_database(
             output, temporary, allow_source_replacement, allow_edition_transition)
         temporary.replace(database)
-        return skipped_archival_rollbacks
+        return skipped_transitions
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -274,7 +275,7 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
         core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words"}
         archival_override = set(allow_source_replacement)
         validated_transition = set(allow_edition_transition)
-        skipped_archival_rollbacks = set()
+        skipped_transitions = {}
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
@@ -283,12 +284,9 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                 if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
                     # An unapproved rerun must not delete approved timings for the same source.
                     continue
+                existing_track = {"perekId": perek, "audioUrl": existing[1], "audioSha256": existing[2]}
                 incoming_corrected = corrected_identity(manifest) is not None
-                existing_corrected = corrected_identity({
-                    "perekId": perek,
-                    "audioUrl": existing[1],
-                    "audioSha256": existing[2],
-                }) is not None
+                existing_corrected = corrected_identity(existing_track) is not None
                 archival_rollback = existing_corrected and not incoming_corrected
                 if existing[2] != manifest["audioSha256"] or archival_rollback:
                     # Switching the approved recording or dropping its corrected object
@@ -297,12 +295,20 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                     # validated publication path, and archival keys only through the
                     # explicit per-perek override.
                     archival_replacement = perek in archival_override and not incoming_corrected
-                    accepted_edition = (perek in validated_transition
-                                        and manifest["alignmentStatus"] == "ready"
-                                        and not archival_rollback)
+                    expected_transition = perek in validated_transition and manifest["alignmentStatus"] == "ready"
+                    stale_corrected_baseline = (incoming_corrected and existing_corrected
+                                                and not corrected_baseline_matches(manifest, existing_track))
+                    accepted_edition = (expected_transition and not archival_rollback
+                                        and not stale_corrected_baseline)
                     if not (archival_replacement or accepted_edition):
-                        if archival_rollback:
-                            skipped_archival_rollbacks.add(perek)
+                        if expected_transition:
+                            reason = None
+                            if archival_rollback:
+                                reason = "archival rollback requires the explicit per-perek override"
+                            elif stale_corrected_baseline:
+                                reason = "stale corrected-edition baseline"
+                            if reason:
+                                skipped_transitions[perek] = reason
                         continue
             db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
             db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -321,7 +327,7 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                                [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
                                 for w in manifest["words"]])
         db.commit()
-        return sorted(skipped_archival_rollbacks)
+        return skipped_transitions
 
 
 def parse_arguments():
@@ -365,23 +371,25 @@ def parse_arguments():
 
 def scan_corrected_pin(perek_id, args, chapters):
     """Mirror process-time pin precedence for disambiguating local corrected editions."""
-    # An in-progress corrected candidate in the work cache outranks the published
-    # edition: a routine refresh must not destroy its review evidence by
-    # reprocessing the older source, and both use the same precedence here.
+    chapter = chapters.get(perek_id)
+    published = chapter.get("recitation") if isinstance(chapter, dict) else None
+    published_track = {**published, "perekId": perek_id} if isinstance(published, dict) else None
     output = getattr(args, "output", None)
     if output is not None:
         try:
             cached = output / f"{perek_id}.json"
             if cached.is_file():
-                pinned = corrected_identity(json.loads(cached.read_text(encoding="utf-8")))
-                if pinned:
+                cached_track = json.loads(cached.read_text(encoding="utf-8"))
+                pinned = corrected_identity(cached_track)
+                # A cached candidate outranks publication only while its recorded
+                # baseline still is that publication. A superseded cache must not
+                # keep selecting the old edition during an ordinary refresh.
+                if pinned and corrected_baseline_matches(cached_track, published_track):
                     return pinned
         except (OSError, ValueError) as error:
             print(f"{perek_id}: ignoring unreadable corrected-edition cache pin: {error}", flush=True)
-    chapter = chapters.get(perek_id)
-    published = chapter.get("recitation") if isinstance(chapter, dict) else None
-    if isinstance(published, dict):
-        return corrected_identity({**published, "perekId": perek_id})
+    if published_track is not None:
+        return corrected_identity(published_track)
     return None
 
 
@@ -416,10 +424,10 @@ def source_files(parser, args, chapters):
     flat_by_perek = {int(p.stem.split("_")[0]): p for p in flat}
     nested_by_perek = {}
     for path in args.recordings.glob("corrected/*/*_record.mp3"):
-        try:
-            perek_id = int(path.stem.split("_")[0])
-        except ValueError:
+        stem_id = path.stem.split("_")[0]
+        if not stem_id.isdigit():
             continue
+        perek_id = int(stem_id)
         if re.fullmatch(r"[0-9a-f]{64}", path.parent.name) and path.name == archival_key(perek_id):
             nested_by_perek.setdefault(perek_id, []).append(path)
     available = sorted(set(flat_by_perek) | set(nested_by_perek))
@@ -458,11 +466,13 @@ def resolve_track_source(path, published, existing, args):
     if explicit_corrected_sha:
         # A corrected object base is an explicit operator choice, including a new corrected edition.
         return path, candidate_url, explicit_corrected_sha
-    # An in-progress corrected candidate in the work cache is pinned ahead of the
-    # published edition. Reprocessing the older published source during a routine
-    # refresh would overwrite the candidate manifest and destroy its review work.
+    # An in-progress corrected candidate in the work cache is pinned ahead of
+    # the published edition only while the baseline recorded for that cache is
+    # still the current publication. Otherwise the published edition wins and a
+    # superseded cache cannot republish its older recording later.
+    cached_pin = corrected_identity(existing) if corrected_baseline_matches(existing, published) else None
     pinned = None if getattr(args, "allow_archival_replacement", False) else (
-        corrected_identity(existing) or corrected_identity(published))
+        cached_pin or corrected_identity(published))
     if pinned:
         source = local_corrected_source(args.recordings, pinned)
         if source is None:
@@ -533,6 +543,15 @@ def process_track(path, chapters, config, args):
         print(f"{perek_id}: corrected edition is unavailable locally; preserving its pinned track", flush=True)
         return None
     same = source_matches(existing, fingerprint, words, url)
+    explicitly_selected = corrected_base_sha(getattr(args, "audio_base_url", None)) == fingerprint
+    if same and output.exists() and explicitly_selected:
+        baseline = corrected_baseline_value(published)
+        if existing.get("correctedBaseline") != baseline:
+            # Passing a hash-specific corrected base is the operator's explicit
+            # revalidation of this cache against the publication visible now.
+            existing = deepcopy(existing)
+            existing["correctedBaseline"] = baseline
+            write_json(output, existing)
     if same and existing.get("alignmentStatus") and (args.prepare_only or completed_alignment(existing, config, args.force)):
         if existing["alignmentStatus"] == "ready":
             validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
@@ -542,6 +561,7 @@ def process_track(path, chapters, config, args):
                 "audioUrl": url,
                 "audioSha256": fingerprint, "textSha256": text_hash(words),
                 "durationMs": duration(path), "alignmentStatus": "pending",
+                "correctedBaseline": corrected_baseline_value(published),
                 "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
                            "startMs": None, "endMs": None} for w in words]}
     edition = corrected_edition_provenance(published, existing, fingerprint)

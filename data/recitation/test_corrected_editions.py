@@ -163,7 +163,8 @@ class CorrectedEditionTests(unittest.TestCase):
         replacement = hashlib.sha256(b"superseded corrected edition").hexdigest()
         replacement_url = f"https://example.com/recordings/corrected/{replacement}/1_record.mp3"
         for status in ("needs_review", "ready"):
-            write_json(self.output / "1.json", self.track(replacement_url, replacement, status))
+            write_json(self.output / "1.json", self.track(replacement_url, replacement, status,
+                                                          correctedBaseline={"audioSha256": self.corrected_sha}))
             export_database(self.output, database)
             with closing(sqlite3.connect(database)) as connection:
                 row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
@@ -211,7 +212,8 @@ class CorrectedEditionTests(unittest.TestCase):
         replacement_path.write_bytes(replacement)
         replacement_url = f"https://example.com/recordings/corrected/{replacement_sha}/1_record.mp3"
         candidate = self.track(replacement_url, replacement_sha, "needs_review",
-                               pipeline={"version": 3}, review=[{"pasuk": 1, "reason": "evidence"}])
+                               pipeline={"version": 3}, review=[{"pasuk": 1, "reason": "evidence"}],
+                               correctedBaseline={"audioSha256": self.corrected_sha})
         candidate["words"] = [{"pasuk": 1, "segment": 1, "text": "אור", "startMs": 100, "endMs": 600,
                                "acousticScore": .9, "textScore": 1.0}]
         write_json(self.output / "1.json", candidate)
@@ -224,6 +226,80 @@ class CorrectedEditionTests(unittest.TestCase):
         persisted = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
         self.assertEqual(persisted["audioSha256"], replacement_sha)
         self.assertEqual(persisted["words"][0]["startMs"], 100)
+
+    def stale_candidate(self, baseline):
+        replacement_sha = hashlib.sha256(b"stale corrected edition narration").hexdigest()
+        replacement_url = f"https://example.com/recordings/corrected/{replacement_sha}/1_record.mp3"
+        candidate = self.track(replacement_url, replacement_sha, "needs_review",
+                               pipeline={"version": 3}, review=[{"pasuk": 1, "reason": "evidence"}])
+        if baseline != "missing":
+            candidate["correctedBaseline"] = {"audioSha256": baseline}
+        candidate["words"] = [{"pasuk": 1, "segment": 1, "text": "אור", "startMs": 100, "endMs": 600,
+                               "acousticScore": .9, "textScore": 1.0}]
+        return replacement_sha, replacement_url, candidate
+
+    def test_stale_corrected_cache_does_not_outrank_the_current_publication(self):
+        for baseline in ("missing", None):
+            with self.subTest(baseline=baseline):
+                replacement_sha, _, candidate = self.stale_candidate(baseline)
+                replacement_path = self.recordings / corrected_key(1, replacement_sha)
+                replacement_path.parent.mkdir(parents=True, exist_ok=True)
+                replacement_path.write_bytes(b"stale corrected edition narration")
+                write_json(self.output / "1.json", candidate)
+                with patch("recite.duration", return_value=1000):
+                    self.assertIsNone(process_track(self.recordings / "1_record.mp3", self.chapters, {}, self.args()))
+                manifest = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+                self.assertEqual(manifest["audioSha256"], self.corrected_sha)
+                self.assertEqual(manifest["correctedBaseline"], {"audioSha256": self.corrected_sha})
+                self.assertNotEqual(manifest["audioSha256"], replacement_sha)
+                (self.output / "1.json").unlink()
+
+    def test_explicit_corrected_base_rebases_a_stale_cache_against_the_current_publication(self):
+        replacement_sha, _, candidate = self.stale_candidate(None)
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True, exist_ok=True)
+        replacement_path.write_bytes(b"stale corrected edition narration")
+        write_json(self.output / "1.json", candidate)
+        args = self.args()
+        args.audio_base_url = f"https://example.com/recordings/corrected/{replacement_sha}"
+        output_log = io.StringIO()
+        with patch("recite.duration", return_value=1000), redirect_stdout(output_log):
+            self.assertIsNone(process_track(replacement_path, self.chapters, {}, args))
+        self.assertIn("already processed", output_log.getvalue())
+        rebased = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+        self.assertEqual(rebased["audioSha256"], replacement_sha)
+        self.assertEqual(rebased["correctedBaseline"], {"audioSha256": self.corrected_sha})
+        before = (self.output / "1.json").read_bytes()
+        with patch("recite.duration", return_value=1000):
+            self.assertIsNone(process_track(self.recordings / "1_record.mp3", self.chapters, {}, self.args()))
+        self.assertEqual((self.output / "1.json").read_bytes(), before)
+
+    def test_source_scan_uses_the_published_pin_when_a_cache_baseline_is_stale(self):
+        replacement_sha, _, candidate = self.stale_candidate(None)
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True, exist_ok=True)
+        replacement_path.write_bytes(b"stale corrected edition narration")
+        write_json(self.output / "1.json", candidate)
+        (self.recordings / "1_record.mp3").unlink()
+        parser_error = AssertionError("parser.error called")
+        parser = type("Parser", (), {"error": lambda self, message: (_ for _ in ()).throw(parser_error)})()
+        args = self.args()
+        args.perek = None
+        args.shortest_first = False
+        self.assertEqual(source_files(parser, args, self.chapters), [self.nested])
+
+    def test_validated_acceptance_rejects_a_stale_corrected_baseline(self):
+        database = self.seed_corrected_database()
+        replacement_sha, replacement_url, _ = self.stale_candidate(None)
+        write_json(self.output / "1.json", self.track(replacement_url, replacement_sha, "ready",
+                                                      correctedBaseline={"audioSha256": None}))
+        skipped = export_database(self.output, database, allow_edition_transition={1})
+        self.assertEqual(skipped, {1: "stale corrected-edition baseline"})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
+        self.assertEqual(row, (self.corrected_sha, "ready"))
+        self.assertEqual(words, 1)
 
     def test_batch_override_replaces_only_the_selected_verified_perek(self):
         # Both perakim hold approved corrected editions with published timings, and a

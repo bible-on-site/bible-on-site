@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from alignment import text_hash, words_for
 from awake import CONTINUOUS, SYSTEM_REQUIRED, keep_awake
 from recite import audio_hash, export_database, write_json
+from source_identity import corrected_key
 from trusted import AUDIO_BASE, SOFT_WARNING, ACCEPTANCE_PIPELINE, approve_alignment, stage_completed
 
 
@@ -156,6 +157,44 @@ class TrustedTests(unittest.TestCase):
         with closing(sqlite3.connect(database)) as db:
             row = db.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (corrected_sha, "ready"))
+
+    def test_stale_corrected_baseline_is_reported_as_skipped_not_accepted(self):
+        manifests, output = self.root / "manifests", self.root / "staged"
+        database, canonical = self.root / "recitation.sqlite", self.root / "perakim.json"
+        write_json(canonical, [{"perekFrom": 1, "perakim": [self.chapter]}])
+        published_sha = hashlib.sha256(b"published corrected recording").hexdigest()
+        published = deepcopy(self.manifest)
+        published.update(audioUrl=f"{AUDIO_BASE}/corrected/{published_sha}/1_record.mp3",
+                         audioSha256=published_sha, alignmentStatus="ready",
+                         reviewMethod="trusted-process")
+        seed = self.root / "seed"
+        write_json(seed / "1.json", published)
+        export_database(seed, database)
+
+        corrected_audio = self.root / corrected_key(1, hashlib.sha256(b"stale corrected recording").hexdigest())
+        corrected_audio.parent.mkdir(parents=True)
+        corrected_audio.write_bytes(b"stale corrected recording")
+        corrected_sha = audio_hash(corrected_audio)
+        candidate = deepcopy(self.manifest)
+        candidate.update(audioUrl=f"{AUDIO_BASE}/corrected/{corrected_sha}/1_record.mp3",
+                         audioSha256=corrected_sha, correctedBaseline={"audioSha256": None})
+        report = deepcopy(self.report)
+        report["audioSha256"] = corrected_sha
+        cached = deepcopy(self.cached)
+        cached["audioSha256"] = corrected_sha
+        write_json(manifests / "1.json", candidate)
+        write_json(self.root / "1.review.json", report)
+        write_json(self.root / "1.asr.json", cached)
+        with patch("trusted.duration", return_value=1000):
+            summary = stage_completed(manifests, self.root, self.root, canonical, output, database)
+        self.assertEqual(summary["accepted"], [])
+        self.assertEqual(summary["skippedTransitions"], [{
+            "perekId": 1,
+            "reason": "stale corrected-edition baseline",
+        }])
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (published_sha, "ready"))
 
     def test_incremental_publication_is_idempotent_and_ignores_stale_staging(self):
         from audit import audit
