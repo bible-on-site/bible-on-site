@@ -10,13 +10,15 @@ increments.
 | Input | Behavior |
 | --- | --- |
 | `Alt+Left` | Shared Back pipeline (same as title-bar Back and mouse Back). |
-| Mouse X1 (Back) button | Same Back pipeline. X2 is ignored (no forward navigation). |
+| Mouse X1 (Back) button | Same Back pipeline. X2 is ignored: mouse-forward normally means forward navigation history, which the app does not maintain; reusing it as a next-unit command would be ambiguous. |
 | `Esc` | Peels the topmost transient surface only — never navigates, never exits. |
 | `Ctrl+F` | Opens/re-focuses the in-page search on Perek and Parasha readers, and on Tanahpedia (landing + entity-type), Articles and Authors pages (`IWindowsSearchSurface`). |
 | `PgUp` / `PgDn` | Previous/next reading unit on all four readers (Perek, Parasha, Masora, Moed — `IWindowsUnitNavSurface`). Only fires while no transient surface owns input and the corpus has a previous/next unit. |
+| `Left` / `Right` | RTL-aware unit navigation on the same readers and gates: `Left` advances to the next unit and `Right` returns to the previous unit, matching Hebrew reading flow and the reader fan/calendar directional icons. These remain WinUI keyboard accelerators rather than preview-key hooks, so a focused text input keeps caret movement and a focused scrollable/item control keeps its native key handling; only unclaimed arrows step the unit. |
 | Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates; a unit whose content fits entirely already sits at both edges. Wheel input over fixed reader chrome outside every pane (a unit heading, the column gutters) neither scrolls nor navigates. Horizontal wheel input and modified wheel chords are not repurposed. |
 | `F11` | Toggles the reader fullscreen presentation on Perek, Parasha and Masora (`IWindowsFullscreenSurface`); `Esc`/Back still exit it first. Ignored while the flyout is open or on non-reader pages. |
 | `Tab` / `Enter` / `Space` | Flyout rows are native WinUI buttons on Windows — focusable, activatable, with hover/pressed/focus visuals and automation names. |
+| Unit picker popups | Opening a picker moves keyboard focus to the selected row in its first cascading list. `Tab` and `Shift+Tab` cycle within the modal surface, and dismissal restores focus to the control that opened it. |
 
 Back ordering (title-bar button, `Alt+Left`, mouse Back — one pipeline in
 `Platforms/Windows/DesktopWindowChrome.cs` → `DesktopInputPlan`):
@@ -308,25 +310,14 @@ in the running tree:
 
 - Per-page layout beyond column caps (learning calendar, corpus search
   grids, list pages), and the bottom-bar's absolute layout redesign.
-- `Ctrl+F` on the remaining non-reader surfaces, XButton2, arrow-key
-  pasuk navigation.
+- `Ctrl+F` on the remaining non-reader surfaces and finer arrow-key pasuk
+  navigation within a unit.
 - Full Narrator/Accessibility Insights pass (increments 2–3 fixed the
-  UIA names/roles found in tree dumps) and keyboard focus *containment*
-  inside popups.
+  UIA names/roles found in tree dumps).
 - Windows display-scaling matrix (100/125/150/200%) and text-scaling
   verification.
-- Preferences settings rows (`SettingsDisplayRow`, `SettingsPerekRow`,
-  `SettingsPacksRow`, `RecitationSettingsRow`, `SettingsSoundRow`,
-  `SettingsSupportRow`) are `TapGestureRecognizer` grids surfacing to UIA
-  as `ControlType.Pane` with no Invoke/Legacy pattern — not tab stops and
-  not keyboard-activatable, unlike the flyout rows fixed in increment 1.
-  They need the same button-ification pass (or an equivalent focusable
-  row control) to satisfy keyboard-only navigation on the settings pages.
-- Live verification of gesture-driven controls (settings rows, in-page
-  tap targets) from an automated session: `SendInput`/`mouse_event`/
-  `PostMessage` injection did not reach MAUI `TapGestureRecognizer`s or
-  `KeyboardAccelerator`s in the audit environment, and those rows expose
-  no UIA invoke pattern — so toggle/apply behavior on them was verified
-  at the persistence + platform-API level (`WS_EX_TOPMOST`, unit tests)
-  rather than by a synthesized pointer press. A physical-input pass is
-  still owed for the remaining gesture surfaces.
+- Live verification of the remaining gesture-driven in-page tap targets
+  from an automated session: `SendInput`/`mouse_event`/`PostMessage`
+  injection did not reach MAUI `TapGestureRecognizer`s or
+  `KeyboardAccelerator`s in the audit environment. A physical-input pass
+  is still owed for those remaining gesture surfaces.

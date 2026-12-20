@@ -138,7 +138,9 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
             : Task.CompletedTask;
         try
         {
-            var article = await ArticleService.Instance.GetArticleByIdAsync(ArticleId);
+            var article = await ArticleService.Instance.GetArticleByIdAsync(
+                ArticleId,
+                bypassContentCache: !string.IsNullOrWhiteSpace(SearchExcerpt));
             if (load.IsCancellationRequested) { return; }
 
             if (article != null)

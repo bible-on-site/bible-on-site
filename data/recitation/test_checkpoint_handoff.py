@@ -26,6 +26,7 @@ class CheckpointHandoffTests(unittest.TestCase):
             manifest = {"version": 1, "perekId": 763, "audioUrl": "https://example.com/763.mp3",
                         "audioSha256": "audio", "textSha256": "canonical", "durationMs": 1000,
                         "alignmentStatus": "needs_review", "executionProfile": {"source": "inference"},
+                        "correctedBaseline": {"audioSha256": None},
                         "words": [{"pasuk": 1, "segment": 1, "text": "ברא", "startMs": 100, "endMs": 200},
                                   {"pasuk": 1, "segment": 2, "text": "אלהים", "startMs": None, "endMs": None}]}
             (output / "763.json").write_text(json.dumps(manifest), encoding="utf-8")

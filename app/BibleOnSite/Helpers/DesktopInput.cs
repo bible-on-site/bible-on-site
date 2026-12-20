@@ -89,9 +89,10 @@ public interface IWindowsFullscreenSurface
 
 /// <summary>
 /// Optional extension for reader pages that can step one reading unit
-/// (perek / parasha unit / masora unit) from the keyboard (#2766). PgUp and
-/// PgDn ride this surface; a scrollable list that owns focus still handles
-/// them itself, so the accelerator only reaches here when the keys are free.
+/// (perek / parasha unit / masora unit) from the keyboard (#2766). PgUp/PgDn
+/// and unclaimed Left/Right arrows ride this surface; a control that owns
+/// focus still handles those keys itself, so the accelerator only reaches
+/// here when they are free.
 /// </summary>
 public interface IWindowsUnitNavSurface
 {
@@ -159,12 +160,20 @@ public static class DesktopInputPlan
 }
 
 /// <summary>
-/// Pure gating for PgUp/PgDn unit stepping shared by the readers (#2766):
+/// Pure gating for keyboard unit stepping shared by the readers (#2766):
 /// a transient surface that owns Back also owns unit stepping, and a
 /// command that cannot run (corpus edge) leaves the key unhandled.
 /// </summary>
 public static class DesktopUnitNavigation
 {
+    /// <summary>
+    /// Maps a horizontal arrow to the Hebrew reading flow: the next unit
+    /// lies leftwards (+1) and the previous unit rightwards (-1). This is
+    /// the same directional meaning as the reader fan's next/previous
+    /// document arrows and the calendar's next/previous chevrons.
+    /// </summary>
+    public static int DirectionForHorizontalArrow(bool isLeftArrow) => isLeftArrow ? 1 : -1;
+
     /// <summary>
     /// Executes <paramref name="next"/> for a positive direction or
     /// <paramref name="previous"/> otherwise. Returns false when

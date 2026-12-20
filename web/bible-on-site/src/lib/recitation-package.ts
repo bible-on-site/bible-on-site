@@ -1,10 +1,15 @@
 import { warmDerived } from "@/data/db/warm-derived";
 import { getPerekByPerekId } from "@/data/perek-dto";
 import { assetsUrl } from "./assets-url";
+import { recordingKey } from "./recitation";
 import { loadRecitation } from "./recitation-loader";
 
-export function recordingUrl(perekId: number) {
-	return assetsUrl(`recordings/${perekId}_record.mp3`);
+export function recordingUrl(
+	perekId: number,
+	audioSha256: string,
+	sourceUrl?: string,
+) {
+	return assetsUrl(recordingKey(perekId, audioSha256, sourceUrl));
 }
 
 /** Independent app extension: only approved intervals leave the canonical DB. */
@@ -19,7 +24,7 @@ export function recitationPackage() {
 			version: 1,
 			tracks: derived.recitations.map((track) => ({
 				perekId: track.perekId,
-				audioUrl: recordingUrl(track.perekId),
+				audioUrl: assetsUrl(track.audioKey),
 				audioSha256: track.audioSha256,
 				textSha256: track.textSha256,
 				durationMs: track.durationMs,
@@ -34,7 +39,7 @@ export function recitationPackage() {
 		if (!data) continue;
 		tracks.push({
 			perekId,
-			audioUrl: recordingUrl(perekId),
+			audioUrl: recordingUrl(perekId, data.audioSha256, data.audioUrl),
 			audioSha256: data.audioSha256,
 			textSha256: data.textSha256,
 			durationMs: data.durationMs,

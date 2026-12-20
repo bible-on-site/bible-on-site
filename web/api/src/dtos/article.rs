@@ -32,6 +32,10 @@ pub struct Article {
     pub article_content: Option<String>,
     pub name: String,
     pub priority: i32,
+    /// Article-row revision for durable client content caches. `null` means
+    /// the additive revision schema is not deployed (or this DTO was built
+    /// before revisions were attached), so clients must keep network fetch behavior.
+    pub revision: Option<i32>,
     /// TRUE: coveringSources is the article's verified verse-level coverage
     /// and drives verse/range lookups. FALSE: detailed coverage is unknown —
     /// consumers use the primary perek association without claiming pasuk
@@ -58,6 +62,7 @@ impl From<Model> for Article {
             article_content: value.content,
             name: value.name,
             priority: value.priority as i32,
+            revision: None,
             coverage_verified: value.coverage_verified,
             reading_metric: None,
             covering_sources: None,
@@ -76,6 +81,7 @@ impl From<articles_service::ArticleSummary> for Article {
             article_content: None,
             name: value.name,
             priority: value.priority as i32,
+            revision: None,
             coverage_verified: value.coverage_verified,
             reading_metric: None,
             covering_sources: None,
@@ -178,6 +184,7 @@ mod tests {
             article_content: None,
             name: "Article".to_string(),
             priority: 1,
+            revision: None,
             coverage_verified: false,
             reading_metric: None,
             covering_sources: None,

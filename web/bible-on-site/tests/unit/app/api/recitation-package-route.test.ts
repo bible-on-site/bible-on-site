@@ -143,6 +143,7 @@ test("warm artifact exports public track fields without internal source metadata
 			{
 				perekId: 1,
 				version: 1,
+				audioKey: "recordings/1_record.mp3",
 				audioSha256: "a".repeat(64),
 				textSha256: chapter(1).recitation.textSha256,
 				durationMs: 5000,

@@ -11,6 +11,10 @@ public class Article
     public int AuthorId { get; set; }
     public int PerekId { get; set; }
     public int? Priority { get; set; }
+
+    /// <summary>Server article-row revision; null on legacy API responses.</summary>
+    public int? Revision { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
