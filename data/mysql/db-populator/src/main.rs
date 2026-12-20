@@ -2459,6 +2459,64 @@ SELECT 1"#;
                 assert_eq!(table_count(&mut conn, table).await?, 0, "{table}");
             }
 
+            // Rolling back the additive article-revision schema must not turn
+            // metric writes into failures: the child triggers only touch the
+            // parent row, while the central article trigger owns the increment.
+            raw_sql("DROP TRIGGER IF EXISTS trg_tanah_article_revision_update; ALTER TABLE tanah_article DROP COLUMN revision")
+                .execute(&mut conn).await?;
+            raw_sql("INSERT INTO tanah_article_metric
+                (article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+                VALUES (1, 10, 3, 220, 1, REPEAT('c', 64))")
+                .execute(&mut conn).await?;
+            raw_sql("DELETE FROM tanah_article_metric WHERE article_id = 1")
+                .execute(&mut conn).await?;
+            apply_article_revision_upgrade(&mut conn, base_path).await?;
+            apply_article_revision_upgrade(&mut conn, base_path).await?;
+            apply_article_hebrew_date_upgrade(&mut conn, base_path).await?;
+            apply_starter_revision_upgrade(&mut conn, base_path).await?;
+
+            // A metric-only write and a progress-unit-only write each advance
+            // the article revision the native cache uses as its key. Block writes
+            // must also cascade through the parent article update into the durable
+            // starter revision that tells the app to refresh its article list.
+            let revision_before = query_scalar::<MySql, i64>(
+                "SELECT revision FROM tanah_article WHERE id = 1",
+            )
+            .fetch_one(&mut conn)
+            .await?;
+            raw_sql("INSERT INTO tanah_article_metric
+                (article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+                VALUES (1, 10, 3, 220, 1, REPEAT('c', 64))")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 1);
+            raw_sql("UPDATE tanah_article_metric SET calc_version = 2 WHERE article_id = 1")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 2);
+            raw_sql("DELETE FROM tanah_article_metric WHERE article_id = 1")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 3);
+            let starter_revision_before_blocks = query_scalar::<MySql, i64>(
+                "SELECT revision FROM tanah_starter_revision WHERE id = 1",
+            )
+            .fetch_one(&mut conn)
+            .await?;
+            raw_sql("INSERT INTO tanah_article_metric_block
+                (article_id, block_idx, word_count, cumulative_words, calc_version)
+                VALUES (1, 0, 10, 10, 2)")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 4);
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_starter_revision WHERE id = 1").fetch_one(&mut conn).await?, starter_revision_before_blocks + 1);
+            raw_sql("UPDATE tanah_article_metric_block SET word_count = 11, cumulative_words = 11 WHERE article_id = 1 AND block_idx = 0")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 5);
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_starter_revision WHERE id = 1").fetch_one(&mut conn).await?, starter_revision_before_blocks + 2);
+            raw_sql("DELETE FROM tanah_article_metric_block WHERE article_id = 1")
+                .execute(&mut conn).await?;
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_article WHERE id = 1").fetch_one(&mut conn).await?, revision_before + 6);
+            assert_eq!(query_scalar::<MySql, i64>("SELECT revision FROM tanah_starter_revision WHERE id = 1").fetch_one(&mut conn).await?, starter_revision_before_blocks + 3);
+            assert_eq!(table_count(&mut conn, "tanah_article_metric").await?, 0);
+            assert_eq!(table_count(&mut conn, "tanah_article_metric_block").await?, 0);
+
             apply_web_push_upgrade(&mut conn, base_path).await?;
             apply_web_push_upgrade(&mut conn, base_path).await?;
             assert_eq!(

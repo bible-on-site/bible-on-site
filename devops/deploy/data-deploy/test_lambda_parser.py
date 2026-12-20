@@ -142,9 +142,19 @@ class LambdaParserSafetyTests(unittest.TestCase):
         VALIDATOR.validate_lambda_safe_comments(path)
         processed = LAMBDA.preprocess_sql(path.read_text(encoding="utf-8"))
         statements = LAMBDA.parse_statements(processed)
-        # Two session settings plus 8 tables x SET/PREPARE/EXECUTE/DEALLOCATE.
-        self.assertEqual(len(statements), 34)
+        # Two session settings plus 8 tables x SET/PREPARE/EXECUTE/DEALLOCATE,
+        # plus six article metric/block cache-invalidation triggers.
+        self.assertEqual(len(statements), 40)
         self.assertNotRegex(processed, r"(?im)^\s*(?:DROP|TRUNCATE|DELETE)\b")
+        for table in ("tanah_article_metric", "tanah_article_metric_block"):
+            for action in ("insert", "update", "delete"):
+                self.assertIn(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{table}_revision_{action}",
+                    processed,
+                )
+        metric_trigger = processed.index("trg_tanah_article_metric_revision_insert")
+        block_table = processed.index("`tanah_article_metric_block`")
+        self.assertGreater(metric_trigger, block_table)
 
     def test_starter_revision_upgrade_is_in_manifest_and_lambda_safe(self):
         manifest = json.loads((HERE / "sql-files.json").read_text(encoding="utf-8"))

@@ -458,8 +458,8 @@ async function runSyncFromProd(): Promise<void> {
 			fs.rmSync(dumpPath, { force: true });
 
 			// Trigger definers copied from prod do not exist locally; recreate the
-			// starter triggers as the local account before the rewrite below fires them.
-			recreateStarterRevisionTriggers(devDb);
+			// revision triggers as the local account before the rewrite below fires them.
+			recreateRevisionTriggers(devDb);
 
 			// Migrate article content: replace prod S3 bucket references with dev bucket
 			console.info("Migrating article content S3 references to dev bucket...");
@@ -754,11 +754,15 @@ async function runSyncFromProd(): Promise<void> {
 
 const CHECKPOINT_TABLE = "dev_sync_checkpoint";
 
-function recreateStarterRevisionTriggers(devDb: MysqlUrlParts): void {
+function recreateRevisionTriggers(devDb: MysqlUrlParts): void {
 	const triggerNames = mysqlQuery(
 		devDb,
 		`SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
-		WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME REGEXP '^trg_starter_'`,
+		WHERE TRIGGER_SCHEMA = DATABASE() AND (
+			TRIGGER_NAME REGEXP '^trg_starter_'
+			OR TRIGGER_NAME = 'trg_tanah_article_revision_update'
+			OR TRIGGER_NAME REGEXP '^trg_tanah_article_metric(_block)?_revision_'
+		)`,
 	)
 		.split(/\r?\n/)
 		.filter(Boolean);
@@ -770,13 +774,20 @@ function recreateStarterRevisionTriggers(devDb: MysqlUrlParts): void {
 				.join(";"),
 		);
 	}
-	mysqlQuery(
-		devDb,
-		fs.readFileSync(
-			path.join(projectDir, "data", "mysql", "tanah_starter_revision_upgrade.sql"),
-			"utf8",
-		),
-	);
+	// Apply the additive dependencies before the trigger migrations so an older
+	// prod snapshot can still recreate the complete revision-trigger set.
+	for (const migration of [
+		"tanah_article_covering_source_upgrade.sql",
+		"tanah_article_revision_upgrade.sql",
+		"tanah_article_hebrew_date_upgrade.sql",
+		"tanah_reading_metrics_upgrade.sql",
+		"tanah_starter_revision_upgrade.sql",
+	]) {
+		mysqlQuery(
+			devDb,
+			fs.readFileSync(path.join(projectDir, "data", "mysql", migration), "utf8"),
+		);
+	}
 }
 
 function mysqlQuery(

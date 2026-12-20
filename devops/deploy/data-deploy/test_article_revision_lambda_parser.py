@@ -19,6 +19,11 @@ class ArticleRevisionLambdaParserTests(unittest.TestCase):
             manifest.index(migration),
             manifest.index("tanah_article_content_hash_upgrade.sql"),
         )
+        self.assertLess(
+            manifest.index(migration),
+            manifest.index("tanah_reading_metrics_upgrade.sql"),
+            "article revision must exist before metric cache-invalidation triggers",
+        )
         path = ROOT / "data/mysql" / migration
         VALIDATOR.validate_lambda_safe_comments(path)
         source = path.read_text(encoding="utf-8")

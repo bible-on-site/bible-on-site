@@ -28,15 +28,22 @@ public sealed class ArticleContentCacheTests
         ]
     };
 
-    private static string ArticleJson(int id, int revision, string content) => """
+    private static string ArticleJson(
+        int id,
+        int revision,
+        string content,
+        int metricWordCount = 120,
+        int progressWordCount = 120) => """
         {"data":{"articleById":{"id":__ID__,"perekId":2,"authorId":3,"abstract":"<H1>פתיחה</H1>",
         "articleContent":"__CONTENT__","name":"מאמר","priority":1,"revision":__REVISION__,
-        "readingMetric":{"wordCount":120,"estimatedSeconds":33,"wordsPerMinute":220,"calcVersion":1,"sourceHash":"hash"},
-        "progressUnits":[{"key":"0","wordCount":120,"cumulativeWords":120}]}}}
+        "readingMetric":{"wordCount":__METRIC_WORD_COUNT__,"estimatedSeconds":33,"wordsPerMinute":220,"calcVersion":1,"sourceHash":"hash"},
+        "progressUnits":[{"key":"0","wordCount":__PROGRESS_WORD_COUNT__,"cumulativeWords":__PROGRESS_WORD_COUNT__}]}}}
         """
         .Replace("__ID__", id.ToString())
         .Replace("__REVISION__", revision.ToString())
-        .Replace("__CONTENT__", content);
+        .Replace("__CONTENT__", content)
+        .Replace("__METRIC_WORD_COUNT__", metricWordCount.ToString())
+        .Replace("__PROGRESS_WORD_COUNT__", progressWordCount.ToString());
 
     private static ArticleService Service(GraphQLTransport http, ArticleContentCacheService cache, Func<int?> revision) =>
         new(http.Client, cache, _ => revision());
@@ -96,6 +103,54 @@ public sealed class ArticleContentCacheTests
         (await service.GetArticleByIdAsync(7))!.ArticleContent.Should().Be("updated");
 
         http.Requests.Should().HaveCount(2, "revision 1 cannot satisfy revision 2, but revision 2 then hits");
+    }
+
+    [Fact]
+    public async Task ArticleRead_MetricOnlyRevisionChangeInvalidatesTheCachedProjection()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        var responses = new Queue<string>([
+            ArticleJson(7, 1, "same", metricWordCount: 120),
+            ArticleJson(7, 2, "same", metricWordCount: 121)
+        ]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+        var cache = new ArticleContentCacheService(storage.FileSystem.Object);
+        var revision = 1;
+        var service = Service(http, cache, () => revision);
+
+        (await service.GetArticleByIdAsync(7))!.ReadingMetric!.WordCount.Should().Be(120);
+        revision = 2;
+        var updated = await service.GetArticleByIdAsync(7);
+
+        updated!.ArticleContent.Should().Be("same");
+        updated.ReadingMetric!.WordCount.Should().Be(121);
+        updated.ProgressUnits.Single().WordCount.Should().Be(120, "the progress projection itself did not change");
+        http.Requests.Should().HaveCount(2, "a metric-only server revision advance cannot reuse the old cached payload");
+    }
+
+    [Fact]
+    public async Task ArticleRead_ProgressUnitOnlyRevisionChangeInvalidatesTheCachedProjection()
+    {
+        await using var storage = new TestStorage();
+        using var http = new GraphQLTransport();
+        var responses = new Queue<string>([
+            ArticleJson(7, 1, "same", progressWordCount: 120),
+            ArticleJson(7, 2, "same", progressWordCount: 121)
+        ]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+        var cache = new ArticleContentCacheService(storage.FileSystem.Object);
+        var revision = 1;
+        var service = Service(http, cache, () => revision);
+
+        (await service.GetArticleByIdAsync(7))!.ProgressUnits.Single().WordCount.Should().Be(120);
+        revision = 2;
+        var updated = await service.GetArticleByIdAsync(7);
+
+        updated!.ArticleContent.Should().Be("same");
+        updated.ReadingMetric!.WordCount.Should().Be(120, "the aggregate metric itself did not change");
+        updated.ProgressUnits.Single().WordCount.Should().Be(121);
+        http.Requests.Should().HaveCount(2, "a progress-unit-only server revision advance cannot reuse the old cached payload");
     }
 
     [Fact]
