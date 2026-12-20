@@ -16,7 +16,7 @@ from listening_machine import (MACHINE_METHOD, build_machine_study, canonical_wo
 from listening_review import digest_file, validate_decision, write_json
 from listening_tail import verify_corrections
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
-from trusted import AUDIO_BASE, TRUSTED_PIPELINE
+from trusted import AUDIO_BASE, ACCEPTANCE_PIPELINE
 
 
 class MachineProposalTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class MachineProposalTests(unittest.TestCase):
         public_pipeline = {"version": 3, "asrModel": ASR_MODEL, "asrRevision": ASR_REVISION,
                            "alignModel": ALIGN_MODEL, "alignRevision": ALIGN_REVISION,
                            "minTextScore": .6, "minAcousticScore": .5, "minCoverage": .85}
-        self.assertEqual(public_pipeline, TRUSTED_PIPELINE)
+        self.assertEqual(public_pipeline, ACCEPTANCE_PIPELINE)
         self.manifest = {"version": 1, "perekId": 1, "alignmentStatus": "needs_review",
                          "pipeline": public_pipeline, "durationMs": 2000,
                          "audioUrl": f"{AUDIO_BASE}/1_record.mp3", "audioSha256": digest_file(self.recording),

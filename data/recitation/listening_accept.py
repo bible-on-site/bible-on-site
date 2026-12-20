@@ -22,7 +22,7 @@ from listening_tail import INITIAL_SOURCE_METHOD, MACHINE_METHOD, verify_correct
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from db_lock import database_lock
 from recite import _export_database, cached_transcript, write_json
-from trusted import POLICY_VERSION, SOFT_WARNING, TRUSTED_PIPELINE, valid_score, verify_source, verify_warnings
+from trusted import POLICY_VERSION, SOFT_WARNING, ACCEPTANCE_PIPELINE, valid_score, verify_source, verify_warnings
 
 POLICY = "targeted-human-listening-v1"
 RESOLVABLE = {"insufficient ASR agreement", "verse boundary words lack reliable ASR anchors", SOFT_WARNING}
@@ -170,8 +170,8 @@ def merged_words(manifest, report, cached, words, replacements, duration_ms):
             raise ValueError("Missing or invalid acoustic/text evidence")
     for pasuk in sorted({word.pasuk for word in words} - replacements.keys()):
         indices = [i for i, word in enumerate(words) if word.pasuk == pasuk]
-        anchors = [i for i in indices if matches[i][0] and matches[i][1] >= TRUSTED_PIPELINE["minTextScore"]]
-        if (len(anchors) / len(indices) < TRUSTED_PIPELINE["minCoverage"]
+        anchors = [i for i in indices if matches[i][0] and matches[i][1] >= ACCEPTANCE_PIPELINE["minTextScore"]]
+        if (len(anchors) / len(indices) < ACCEPTANCE_PIPELINE["minCoverage"]
                 or indices[0] not in anchors or indices[-1] not in anchors):
             raise ValueError(f"Insufficient automatic ASR anchors in unreviewed pasuk {pasuk}")
     verify_warnings(rows, [warning for warning in report["review"] if warning["pasuk"] not in replacements])
@@ -198,7 +198,7 @@ def approve_chapter(manifest, report, cached, words, recording, duration_ms, cas
     return accepted
 
 
-def overlay_reviews(staged, database, withdrawn):
+def overlay_reviews(staged, database, withdrawn, validated=()):
     """Withdraw only this policy's approvals, atomically with the validated overlay."""
     # The lock spans snapshot to replace so a concurrent exporter's committed
     # rows cannot be silently overwritten; _export_database never re-locks it.
@@ -212,8 +212,9 @@ def overlay_reviews(staged, database, withdrawn):
                     raise ValueError("Cannot withdraw an independent prior approval")
                 db.execute("UPDATE recitation_track SET alignment_status='needs_review' WHERE perek_id=?", (pid,))
             db.commit()
-        _export_database(staged, temporary)
+        skipped_transitions = _export_database(staged, temporary, allow_edition_transition=validated)
         temporary.replace(database)
+        return skipped_transitions
 
 
 def stage_reviews(queue_path, reviews_path, text, output, database):
@@ -227,7 +228,9 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
     with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as db:
         existing = {pid: (status, audio, canonical, json.loads(metadata)) for pid, status, audio, canonical, metadata in db.execute(
             "SELECT perek_id,alignment_status,audio_sha256,text_sha256,provenance_json FROM recitation_track")}
-    summary = {"policy": POLICY, "accepted": [], "held": [], "alreadyAccepted": [], "updatedReviews": [], "withdrawn": [], "words": 0}
+    summary = {"policy": POLICY, "accepted": [], "held": [], "alreadyAccepted": [],
+               "updatedReviews": [], "withdrawn": [], "skippedTransitions": [], "words": 0}
+    accepted_word_counts = {}
     with tempfile.TemporaryDirectory() as folder:
         staged = Path(folder)
         for pid, cases in sorted(cases_by_chapter.items()):
@@ -258,7 +261,8 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
                     summary["updatedReviews"].append(pid)
                 else:
                     summary["accepted"].append(pid)
-                    summary["words"] += len(accepted["words"])
+                    accepted_word_counts[pid] = len(accepted["words"])
+                    summary["words"] += accepted_word_counts[pid]
             except (ValueError, KeyError, TypeError, OSError, StopIteration) as error:
                 summary["held"].append({"perekId": pid, "reason": str(error)})
                 if was_recovered and manifest is not None:
@@ -272,7 +276,22 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
                     summary["withdrawn"].append(pid)
         # Ignore stale files in the output directory: export only this validated pass.
         if summary["accepted"] or summary["updatedReviews"] or summary["withdrawn"]:
-            overlay_reviews(staged, database, summary["withdrawn"])
+            skipped = overlay_reviews(staged, database, summary["withdrawn"],
+                                      validated=set(summary["accepted"]) | set(summary["updatedReviews"]))
+            for pid, reason in skipped.items():
+                if pid in summary["accepted"]:
+                    summary["accepted"].remove(pid)
+                    summary["words"] -= accepted_word_counts[pid]
+                    summary["skippedTransitions"].append({
+                        "perekId": pid,
+                        "reason": reason,
+                    })
+                elif pid in summary["updatedReviews"]:
+                    summary["updatedReviews"].remove(pid)
+                    summary["skippedTransitions"].append({
+                        "perekId": pid,
+                        "reason": reason,
+                    })
     write_json(output / "summary.json", summary)
     return summary
 

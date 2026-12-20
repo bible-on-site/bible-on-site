@@ -7,7 +7,7 @@ import re
 import sqlite3
 
 from db_lock import database_lock
-from recite import export_database
+from recite import TRACK_PROVENANCE_CORE_KEYS, export_database
 
 
 def completed_manifest_logged(text, perek):
@@ -29,9 +29,7 @@ def recover_checkpoint(output, database, perek):
     # silently drop rows a concurrent overlay committed after its snapshot.
     with database_lock(database):
         export_database(output, database)
-    core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256",
-            "durationMs", "alignmentStatus", "words"}
-    provenance = {key: value for key, value in manifest.items() if key not in core}
+    provenance = {key: value for key, value in manifest.items() if key not in TRACK_PROVENANCE_CORE_KEYS}
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("Recovered checkpoint integrity failed")

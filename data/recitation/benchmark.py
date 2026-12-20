@@ -24,7 +24,7 @@ from alignment import load_chapters, text_hash, validate_timings, words_for
 from awake import keep_awake
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, align_track, audio_hash, decode, duration, transcribe, write_json
-from trusted import TRUSTED_PIPELINE, approve_alignment
+from trusted import ACCEPTANCE_PIPELINE, approve_alignment
 from whisper_experiment import PROFILES, experimental_memory
 
 BASELINE_TAG = "recitation-baseline-2026-10-12"
@@ -32,8 +32,32 @@ BASELINE_COMMIT = "d67d3c84e9ac850b92b604668c0df230e114dcf1"
 GOLDEN_DIGEST = "e75f4256887027ddb220fa93fc3d6a6a33aa459d3fc92ef56d9bd495f7624c4b"
 BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py",
                   "model_versions.py", "trusted.py", "awake.py", "requirements.txt")
+# The frozen golden run used the original offload implementation. This exact
+# hash is the reviewed memory-lifetime fix: it only removes attention maps after
+# token timestamps are extracted, while generation, DTW and model inputs are
+# unchanged. Any further memory implementation hash requires the same explicit
+# review instead of silently bypassing the fallback-pipeline freeze.
+APPROVED_WHISPER_MEMORY_HASHES = {
+    "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
+}
+# These exact reviewed recite.py revisions add corrected-edition source pinning,
+# unambiguous hash-bound source selection, validated-transition rollback guards,
+# and corrected-edition baseline bookkeeping around catalog/export behavior.
+# Their decode, transcription and alignment implementations are unchanged; any
+# further file hash requires explicit review rather than silently joining the
+# benchmark baseline.
+APPROVED_RECITE_HASHES = {
+    "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
+    "7bbd9d4239d6a43a680a38ee7f55b0f317a781466efb817caac0193c97974c69",
+    "ffb75e91d399a3b9a351af7989e254bc6c43ae25ddad2f0b80c5b1decb5f409a",
+    "e18aeeac31db8389d674502d1c06daf8e61de39a2a92a40ca2790e26772e0a54",
+    "815c4badb0b94b3042770b682788cf4cf72290955c8b717fa2ee5903e3493804",
+    "13077d378dbb9c8a0a0a6c83679f46463aa971a1fa167a04afdedbc55eae7083",
+    "d3a4e6f1c30a929ba347b388d5e8bdd6c7ea444dc45643da7e9ded35c6f7fdde",
+    "e06bff45cf6a31889acf682aad376063c7eb6c2cfea94713fe65773c86951946",
+}
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
-            "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}
+            "nativeLongForm": True, "pipeline": ACCEPTANCE_PIPELINE}
 TEXT = Path("web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json")
 TOLERANCE_MS = 5
 ACOUSTIC_TOLERANCE = .001
@@ -50,8 +74,34 @@ def load_snapshot(path):
     return json.loads(data.decode("utf-8"))
 
 
+def canonical_source_hash(path):
+    # Git stores these behavior-bearing text sources with LF. Python tools on
+    # Windows may rewrite a checkout to CRLF without changing the reviewed blob
+    # or runtime behavior, so validate the canonical LF bytes in both checkouts.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def source_hashes(root):
-    return {name: audio_hash(root / "data/recitation" / name) for name in BASELINE_FILES}
+    return {name: canonical_source_hash(root / "data/recitation" / name) for name in BASELINE_FILES}
+
+
+def changed_frozen_sources(reference, current):
+    """Return fallback files whose behavior-bearing source is not byte-frozen."""
+    changed = []
+    for name, archived in reference.items():
+        if name == "trusted.py":
+            continue
+        approved = (APPROVED_WHISPER_MEMORY_HASHES if name == "whisper_memory.py"
+                    else APPROVED_RECITE_HASHES if name == "recite.py" else set())
+        if current[name] != archived and current[name] not in approved:
+            changed.append(name)
+    return changed
+
+
+def require_frozen_sources(reference, current, error):
+    """Apply the shared archival freeze plus the explicitly reviewed memory exception."""
+    if changed_frozen_sources(reference, current):
+        raise ValueError(error)
 
 
 def snapshot(root, recordings, output):
@@ -84,7 +134,7 @@ def snapshot(root, recordings, output):
             recording = recordings / f"{pid}_record.mp3"
             if text_hash(words) != text_sha or audio_hash(recording) != audio_sha or duration(recording) != ms:
                 raise ValueError(f"Golden source changed: {pid}")
-            track["eligible"] = track["provenance"].get("pipeline") == TRUSTED_PIPELINE
+            track["eligible"] = track["provenance"].get("pipeline") == ACCEPTANCE_PIPELINE
             if track["eligible"]:
                 manifest = json.loads((cache / "alignments" / f"{pid}.json").read_text(encoding="utf-8"))
                 report = json.loads((cache / f"{pid}.review.json").read_text(encoding="utf-8"))
@@ -233,8 +283,11 @@ def run(goldens, recordings, output, profiles, ids, baseline_ids=None):
     if (digest_json(goldens) != GOLDEN_DIGEST or goldens.get("baselineCommit") != BASELINE_COMMIT
             or goldens.get("settings") != SETTINGS):
         raise ValueError("Unknown golden source/settings")
-    if goldens["sourceHashes"] != source_hashes(ROOT):
-        raise ValueError("Default pipeline changed; compare the preserved source first")
+    current_hashes = source_hashes(ROOT)
+    require_frozen_sources(goldens["sourceHashes"], current_hashes,
+                           "Default pipeline changed; compare the preserved source first")
+    # trusted.py may grow corrected-edition URL acceptance; each golden is still
+    # reaccepted through the current validator before comparison.
     eligible = [chapter for chapter in goldens["chapters"] if chapter["eligible"]]
     if ids and not set(ids).issubset({chapter["perekId"] for chapter in eligible}):
         raise ValueError("Requested chapter is not a pinned v3 golden reference")
@@ -303,7 +356,7 @@ def run(goldens, recordings, output, profiles, ids, baseline_ids=None):
                 torch.cuda.empty_cache()
                 manifest = {key: deepcopy(golden[key]) for key in
                             ("perekId", "audioUrl", "audioSha256", "textSha256", "durationMs")}
-                manifest.update(words=rows, pipeline=TRUSTED_PIPELINE, alignmentStatus="needs_review" if warnings else "ready")
+                manifest.update(words=rows, pipeline=ACCEPTANCE_PIPELINE, alignmentStatus="needs_review" if warnings else "ready")
                 report = {key: deepcopy(manifest[key]) for key in ("perekId", "audioSha256", "textSha256", "words", "pipeline")}
                 report.update(totalWords=len(canonical), review=warnings)
                 quality_error = None

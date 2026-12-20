@@ -3,6 +3,7 @@
 from copy import deepcopy
 from pathlib import Path
 from contextlib import closing
+import hashlib
 import json
 import sqlite3
 import tempfile
@@ -14,7 +15,7 @@ from listening_accept import approve_chapter, stage_reviews
 from listening_review import digest_file, validate_decision, write_json
 from model_versions import ALIGN_MODEL, ALIGN_REVISION
 from recite import audio_hash, export_database
-from trusted import AUDIO_BASE, SOFT_WARNING, TRUSTED_PIPELINE, approve_alignment
+from trusted import AUDIO_BASE, SOFT_WARNING, ACCEPTANCE_PIPELINE, approve_alignment
 
 
 class ListeningAcceptanceTests(unittest.TestCase):
@@ -32,14 +33,14 @@ class ListeningAcceptanceTests(unittest.TestCase):
                      "textScore": .625, "acousticScore": .9}
         self.manifest = {"version": 1, "perekId": 1, "audioUrl": f"{AUDIO_BASE}/1_record.mp3",
             "audioSha256": audio_hash(self.audio), "textSha256": text_hash(self.words),
-            "durationMs": 2000, "alignmentStatus": "needs_review", "pipeline": deepcopy(TRUSTED_PIPELINE),
+            "durationMs": 2000, "alignmentStatus": "needs_review", "pipeline": deepcopy(ACCEPTANCE_PIPELINE),
             "words": [{**r, "startMs": None, "endMs": None, "textScore": 0.} for r in self.candidate] + [self.auto],
             "executionProfile": {"precision": "float32", "inference": "original-full-track"}}
         self.report = {key: deepcopy(self.manifest[key]) for key in
                        ("perekId", "audioSha256", "textSha256", "pipeline", "words")}
         self.report.update(totalWords=3, review=[{"pasuk": 1, "reason": "insufficient ASR agreement", "anchorCoverage": 0.}])
-        self.cached = {"audioSha256": self.manifest["audioSha256"], "model": TRUSTED_PIPELINE["asrModel"],
-                       "revision": TRUSTED_PIPELINE["asrRevision"],
+        self.cached = {"audioSha256": self.manifest["audioSha256"], "model": ACCEPTANCE_PIPELINE["asrModel"],
+                       "revision": ACCEPTANCE_PIPELINE["asrRevision"],
                        "words": [{"text": "ויאמר", "start": 1., "end": 1.3}]}
         self.diagnostic = self.root / "diagnostic.json"
         self.study = {"diagnosticOnly": True, "model": ALIGN_MODEL, "revision": ALIGN_REVISION,
@@ -195,6 +196,43 @@ class ListeningAcceptanceTests(unittest.TestCase):
                              [(1, "ready"), (2, "ready")])
             provenance = json.loads(db.execute("SELECT provenance_json FROM recitation_track WHERE perek_id=2").fetchone()[0])
             self.assertEqual(provenance["reviewMethod"], "manual")
+
+    def test_archival_rollback_is_skipped_in_the_human_acceptance_summary(self):
+        canonical = self.root / "canonical.json"
+        chapter = {"pesukim": [{"segments": [{"type": "qri", "value": "בראשית"},
+                                             {"type": "qri", "value": "ברא"}]},
+                              {"segments": [{"type": "qri", "value": "ויאמר"}]}]}
+        write_json(canonical, [{"perekFrom": 1, "perakim": [chapter]}])
+        manifests = self.root / "alignments"
+        write_json(manifests / "1.json", self.manifest)
+        write_json(self.root / "1.review.json", self.report)
+        write_json(self.root / "1.asr.json", self.cached)
+        corrected_sha = hashlib.sha256(b"corrected recording").hexdigest()
+        corrected = deepcopy(self.manifest)
+        corrected.update(audioUrl=f"{AUDIO_BASE}/corrected/{corrected_sha}/1_record.mp3",
+                         audioSha256=corrected_sha, alignmentStatus="ready",
+                         reviewMethod="trusted-process",
+                         words=deepcopy(self.candidate) + [deepcopy(self.auto)])
+        seed = self.root / "seed"
+        write_json(seed / "1.json", corrected)
+        database = self.root / "recitation.sqlite"
+        export_database(seed, database)
+        self.case.update(manifestPath=str(manifests / "1.json"), audioPath=str(self.audio))
+        queue = {"cases": [self.case], "queueSha256": "queue"}
+        reviews = self.root / "reviews.json"
+        write_json(reviews, {"version": 1, "entries": [self.decision]})
+        output = self.root / "accepted"
+        with patch("listening_round.load_queue", return_value=queue), patch("listening_accept.duration", return_value=2000):
+            summary = stage_reviews(self.root / "queue.json", reviews, canonical, output, database)
+        self.assertEqual(summary["accepted"], [])
+        self.assertEqual(summary["words"], 0)
+        self.assertEqual(summary["skippedTransitions"], [{
+            "perekId": 1,
+            "reason": "archival rollback requires the explicit per-perek override",
+        }])
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (corrected_sha, "ready"))
 
     def test_unsupported_failures_are_not_overridden_by_listening(self):
         self.report["review"][0]["reason"] = "source recording is truncated"

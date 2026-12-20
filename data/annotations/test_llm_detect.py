@@ -238,9 +238,18 @@ class TestEvaluationScope(unittest.TestCase):
         self.assertEqual(report["diagnostics"]["chunks"], 1)
 
     def test_candidate_precision_and_prompt_use_independent_cache_identity(self):
-        with mock.patch.object(detect.encoders, "runtime_signature", return_value={"torch": "test"}):
+        runtime = {"torch": "test", "gpu_compute_capability": [8, 0]}
+        with mock.patch.object(detect.encoders, "runtime_signature", return_value=runtime):
             cpu = detect.revision_tag({"device": "cpu", "dtype": "float32"})
-            gpu = detect.revision_tag({"device": "cuda:0", "dtype": "bfloat16"})
+            execution = {"device": "cuda:0", "dtype": "bfloat16"}
+            with mock.patch.object(detect.local_llm.sys, "platform", "linux"):
+                gpu = detect.revision_tag(execution)
+            with mock.patch.object(detect.local_llm.sys, "platform", "win32"):
+                self.assertNotEqual(gpu, detect.revision_tag(execution))
+                runtime["gpu_compute_capability"] = [7, 5]
+                turing = detect.revision_tag(execution)
+            with mock.patch.object(detect.local_llm.sys, "platform", "linux"):
+                self.assertEqual(turing, detect.revision_tag(execution))
         self.assertNotEqual(cpu, gpu)
         qwen = detect.detection_spec(detect.local_llm.MODEL_CANDIDATES["qwen3-8b-retype"])
         self.assertIn("qwen3-8b-detect", detect.revision_tag(spec=qwen))

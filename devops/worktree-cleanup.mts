@@ -26,8 +26,10 @@
  * - Heavy pruning only ever deletes directories that git itself ignores and
  *   that hold no tracked files, and skips worktrees whose ignored files are
  *   not all recognizably regenerable.
- * - Debris dirs are only deleted when empty or when they provably hold files
- *   tracked in the default branch — a random sibling folder is never touched.
+ * - Debris dirs are only deleted when empty or when every file inside is
+ *   provably recoverable from the default branch's history or regenerable
+ *   with independent checkout provenance — a random sibling folder is never
+ *   touched.
  * - Branch refs are never deleted — removing a worktree loses no commits.
  *
  * Dry-run by default; pass --yes to apply.
@@ -833,6 +835,14 @@ export function isRegenerableIgnored(
 			// unreadable — fall through to the negative guard, fail-closed
 		}
 	}
+	return isRegenerableByNameOrPath(p);
+}
+
+/** Name/shape-only regenerable check. This is heuristic evidence: useful
+ *  inside an already-proven checkout, never proof that an unregistered
+ *  directory was one. */
+function isRegenerableByNameOrPath(ignoredPath: string): boolean {
+	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
 	if (PRODUCER_FILE_RE.test(p)) return true;
 	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
 	for (const dir of stagedDirs)
@@ -876,24 +886,332 @@ export function trackedFiles(
 	return m;
 }
 
+/** Hash files in argument batches. `--stdin-paths` is not safe here: its
+ *  line-oriented encoding cannot represent every valid filename, and an
+ *  unreadable middle entry can desynchronize the output. Arguments preserve
+ *  filenames exactly, while the batching keeps the command-line below the
+ *  Windows process limit. Any failure returns null (fail closed). */
+function hashFiles(repo: string, paths: string[]): string[] | null {
+	const hashes: string[] = [];
+	let batch: string[] = [];
+	let batchChars = 0;
+	const flush = (): boolean => {
+		if (batch.length === 0) return true;
+		const out = tryGit(repo, ["hash-object", "--", ...batch]);
+		if (out === null) return false;
+		const lines = out
+			.split("\n")
+			.map((s) => s.trim())
+			.filter(Boolean);
+		if (lines.length !== batch.length) return false;
+		hashes.push(...lines);
+		batch = [];
+		batchChars = 0;
+		return true;
+	};
+	for (const path of paths) {
+		const cost = path.length + 3; // quoting/separators
+		if (
+			batch.length > 0 &&
+			(batch.length >= 200 || batchChars + cost > 24000) &&
+			!flush()
+		)
+			return null;
+		batch.push(path);
+		batchChars += cost;
+	}
+	return flush() ? hashes : null;
+}
+
+/** The default branch resolved once, in the repository's own context, to a
+ *  commit id — or null when no verified default-branch ref exists. A bare
+ *  ref name would resolve per-worktree downstream, and `HEAD` there means
+ *  the candidate's own tip: `merge-base --is-ancestor HEAD HEAD` is always
+ *  true, so a substituted HEAD would authorize deleting unmerged detached
+ *  worktrees. Unknown means unknown: every destructive decision that needs
+ *  the default branch fails closed instead. */
+export function repositoryDefaultRef(repo: string): string | null {
+	const symbolic = tryGit(repo, [
+		"symbolic-ref",
+		"-q",
+		"--short",
+		"refs/remotes/origin/HEAD",
+	])?.trim();
+	for (const ref of [
+		...(symbolic ? [symbolic] : []),
+		"origin/master",
+		"master",
+	]) {
+		const sha = tryGit(repo, [
+			"rev-parse",
+			"--verify",
+			`${ref}^{commit}`,
+		])?.trim();
+		if (sha) return sha;
+	}
+	return null;
+}
+
+// Scanning history is the expensive part of remnant proof, so cache the
+// path/blob index per repository/ref for all sibling debris dirs in one
+// scan. `log --raw -z` is exact on every Git version: NUL-terminated
+// records pair each entry header with its verbatim path, so even a name
+// carrying a newline indexes at its true path — newline-delimited object
+// listings truncate those names, and a truncated name is not proof the
+// bytes ever lived at the shorter one (Devin Review). Rename detection
+// stays off, so a rename reports as delete+add and the blob indexes at
+// its new path, and every introduction is listed per path — identical
+// blobs at several paths all index, no object-name deduplication gap.
+// Merges are not diffed: bytes appearing only inside a merge resolution
+// itself stay unprovable, failing closed. Signature display is forced
+// off: with log.showSignature=true the operator's config would write
+// gpg verification text ahead of a signed commit's first entry, and
+// that entry would never index (Devin Review).
+const recoverableHistoryCache = new Map<
+	string,
+	Map<string, Set<string>> | null
+>();
+
+function addHistoryEntry(
+	blobs: Map<string, Set<string>>,
+	sha: string,
+	path: string,
+): void {
+	if (!/^[0-9a-f]{40,64}$/.test(sha) || path === "") return;
+	const atPath = blobs.get(path) ?? new Set<string>();
+	atPath.add(sha);
+	blobs.set(path, atPath);
+}
+
+/** Parse `git log --raw -z` output: records alternate an entry header
+ *  `:<oldmode> <newmode> <oldsha> <newsha> <status>` with the entry's
+ *  verbatim path. Any entry whose new side is a real object id introduced
+ *  those bytes at that path — additions, modifications and type changes
+ *  alike — while deletions carry the null id and introduce nothing. The
+ *  pairing is positional: a path may itself start with `:` or contain
+ *  spaces, so the record following a header is always its path. */
+export function parseHistoryRaw(out: string): Map<string, Set<string>> {
+	const blobs = new Map<string, Set<string>>();
+	const records = out.split("\0");
+	for (let i = 0; i + 1 < records.length; i++) {
+		const header = records[i];
+		if (!header.startsWith(":")) continue;
+		const fields = header.split(" ");
+		if (fields.length !== 5) continue;
+		if (!/^0+$/.test(fields[3])) addHistoryEntry(blobs, fields[3], records[i + 1]);
+		i++; // the next record is this entry's path, whatever it contains
+	}
+	return blobs;
+}
+
+function recoverableHistoryBlobs(
+	repo: string,
+	ref: string,
+): Map<string, Set<string>> | null {
+	const key = `${resolve(repo)}\0${ref}`;
+	if (recoverableHistoryCache.has(key))
+		return recoverableHistoryCache.get(key) ?? null;
+	const out = tryGit(repo, [
+		"-c",
+		"diff.renames=off",
+		"log",
+		"--root",
+		"--format=",
+		"--no-show-signature",
+		"--no-abbrev",
+		"--diff-merges=off",
+		"--raw",
+		"-z",
+		ref,
+	]);
+	const blobs = out === null ? null : parseHistoryRaw(out);
+	recoverableHistoryCache.set(key, blobs);
+	return blobs;
+}
+
+function hasTrackedDescendant(
+	tracked: ReadonlyMap<string, string>,
+	dir: string,
+): boolean {
+	if (tracked.has(dir)) return true;
+	const prefix = `${dir}/`;
+	for (const path of tracked.keys()) if (path.startsWith(prefix)) return true;
+	return false;
+}
+
+/** Exact producer/staging directories whose direct contents have already
+ *  been verified file by file. Only those may be skipped: generic names such
+ *  as `coverage` or `node_modules` can contain tracked source or nested
+ *  repositories, so the remnant walk must descend into them. */
+function verifiedOutputDirEvidence(
+	root: string,
+	path: string,
+	tracked: ReadonlyMap<string, string>,
+): "evidence" | "empty" | null {
+	if (!stagedDirs.has(path) && producerOutputNames(path) === null) return null;
+	if (hasTrackedDescendant(tracked, path)) return null;
+	if (!isRegenerableIgnored(`${path}/`, root)) return null;
+	try {
+		return readdirSync(join(root, path)).length > 0 ? "evidence" : "empty";
+	} catch {
+		return null;
+	}
+}
+
+/** Output evidence for the debris proof. `verified` means the exact path or
+ *  bytes establish regenerability without relying on a loose suffix/name;
+ *  `heuristic` means the repository treats it as disposable inside a proven
+ *  checkout but it cannot establish checkout provenance by itself. The byte
+ *  comparison runs only for files no name rule already classifies: a
+ *  heuristic match needs no upgrade (provenance comes from tracked files or
+ *  the gitlink, never from output), and reading every node_modules remnant
+ *  file whole is what made real husks cost minutes. Files inside staging
+ *  dirs are deliberately not name-classified, so they still reach the byte
+ *  check that proves them. */
+function debrisOutputEvidence(
+	root: string,
+	path: string,
+	tracked: ReadonlyMap<string, string>,
+): "verified" | "heuristic" | null {
+	if (isTrivialApiConfig(root, path) || PRODUCER_FILE_RE.test(path))
+		return "verified";
+	if (isRegenerableByNameOrPath(path)) return "heuristic";
+	try {
+		const target = join(root, path);
+		if (
+			lstatSync(target).isFile() &&
+			trackedBrandingBlobs(tracked).has(blobId(readFileSync(target)))
+		)
+			return "verified";
+	} catch {
+		// Unreadable files fall through to the conservative negative result.
+	}
+	return null;
+}
+
+const pathKey = (path: string) =>
+	resolve(path).replace(/\\/g, "/").toLowerCase();
+
+function worktreeAdminDir(repo: string): string | null {
+	const common = tryGit(repo, ["rev-parse", "--git-common-dir"]);
+	if (common === null) return null;
+	return join(resolve(repo, common.trim()), "worktrees");
+}
+
+/** Admin entry keys present before a prune. The sweep must compare against
+ *  this snapshot, not post-prune state: pruning an unlocked moved worktree in
+ *  the same run must not convert its still-valid checkout into debris. null
+ *  means the admin area could not be enumerated, which fails closed. */
+function worktreeAdminEntries(repo: string): Set<string> | null {
+	const admin = worktreeAdminDir(repo);
+	if (admin === null) return null;
+	if (!existsSync(admin)) return new Set();
+	try {
+		return new Set(
+			readdirSync(admin, { withFileTypes: true }).map((e) =>
+				pathKey(join(admin, e.name)),
+			),
+		);
+	} catch {
+		return null;
+	}
+}
+
+interface GitlinkAdminTarget {
+	path: string;
+	key: string;
+}
+
+function gitlinkAdminTarget(
+	repo: string,
+	child: string,
+): GitlinkAdminTarget | null {
+	const marker = join(child, ".git");
+	try {
+		if (!lstatSync(marker).isFile()) return null;
+		const m = /^gitdir:\s*(.+)\s*$/m.exec(readFileSync(marker, "utf8"));
+		if (!m) return null;
+		const admin = worktreeAdminDir(repo);
+		if (admin === null) return null;
+		const path = resolve(child, m[1].trim());
+		const key = pathKey(path);
+		const adminKey = pathKey(admin);
+		if (key === adminKey || !key.startsWith(`${adminKey}/`)) return null;
+		return { path, key };
+	} catch {
+		return null;
+	}
+}
+
+function adminTargetLive(
+	target: GitlinkAdminTarget,
+	protectedAdminEntries?: ReadonlySet<string>,
+): boolean {
+	return (
+		protectedAdminEntries?.has(target.key) === true || existsSync(target.path)
+	);
+}
+
 /**
- * True when `root` is provably a checkout remnant: every file inside is
- * either recognizably regenerable output or a tracked path whose content
- * hash is verified identical to the committed blob — plus at least one such
- * verified file exists (positive evidence). A name match alone is never
- * enough: a locally edited tracked file or an unrelated file both keep the
- * directory. Returns false on a `.git` anywhere inside (foreign repo or
- * live worktree) and on budget/verification failure.
+ * A `.git` *file* at a debris dir's root is remnant evidence only when its
+ * gitdir target points inside our own worktree admin area AND that admin
+ * entry is gone (or was not live when the pre-prune snapshot was taken). A
+ * target that still resolves to an admin entry is a moved or registered
+ * worktree — especially a locked one — and must be preserved for repair.
+ * Anything else (a `.git` directory, a file pointing elsewhere, an
+ * unreadable marker) is foreign and must keep blocking.
+ */
+export function ownGitlinkRemnant(
+	repo: string,
+	child: string,
+	protectedAdminEntries?: ReadonlySet<string>,
+): boolean {
+	const target = gitlinkAdminTarget(repo, child);
+	return (
+		target !== null && !adminTargetLive(target, protectedAdminEntries)
+	);
+}
+
+interface CheckoutRemnantOptions {
+	/** Default-branch ref whose current tree `tracked` came from; history of
+	 *  this ref is the recoverability boundary. */
+	ref?: string;
+	/** Admin entries that existed before worktree pruning. */
+	protectedAdminEntries?: ReadonlySet<string>;
+}
+
+/**
+ * True when `root` is provably a checkout remnant. Every non-output file
+ * must carry bytes the default branch's history recorded at that exact
+ * repo-relative path; files renamed or deleted in master since the
+ * checkout, and older versions of still-tracked files, are permanently
+ * recoverable, while anything never committed keeps the directory. A blob
+ * matching only at some other path is not proof — copying bytes is a user
+ * action, not checkout residue. Heuristic output names (.log, node_modules
+ * content, caches) require independent provenance — a verified tracked file
+ * or our own dangling gitlink — because a loose suffix alone cannot turn an
+ * unrelated diagnostics folder into checkout debris. Verified producer
+ * output and byte-verified staged assets are lossless even without that
+ * provenance. Foreign or live `.git` markers and verification failures all
+ * fail closed.
  */
 export function isCheckoutRemnant(
 	repo: string,
 	root: string,
 	tracked: ReadonlyMap<string, string>,
-	maxEntries = 5000,
+	maxEntries = 12000,
+	options: CheckoutRemnantOptions = {},
 ): boolean {
-	const candidates: [string, string][] = []; // [relpath, abspath]
+	const candidates: {
+		rel: string;
+		abs: string;
+		expected?: string;
+	}[] = [];
 	const stack = [""];
 	let seen = 0;
+	let rootGitlink = false;
+	let verifiedOutput = false;
+	let heuristicOutput = false;
 	while (stack.length) {
 		const rel = stack.pop() as string;
 		let entries: Dirent[];
@@ -904,31 +1222,92 @@ export function isCheckoutRemnant(
 		}
 		for (const e of entries) {
 			if (++seen > maxEntries) return false;
-			if (e.name === ".git") return false;
+			if (e.name === ".git") {
+				if (rel === "") {
+					const target = gitlinkAdminTarget(repo, root);
+					if (target && !adminTargetLive(target, options.protectedAdminEntries)) {
+						rootGitlink = true;
+						continue;
+					}
+				}
+				// Anything nested or foreign means live worktree / foreign repo.
+				return false;
+			}
 			const rp = rel ? `${rel}/${e.name}` : e.name;
-			if (e.isDirectory()) stack.push(rp);
-			else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
-			else if (!isRecoverableOutput(root, rp, tracked)) return false; // unexplained file
+			if (e.isDirectory()) {
+				const outputDir = verifiedOutputDirEvidence(root, rp, tracked);
+				if (outputDir !== null) {
+					if (outputDir === "evidence") verifiedOutput = true;
+					continue;
+				}
+				// Generic output names are never a skip shortcut here. A
+				// `coverage` directory can be tracked tooling source, and any
+				// skipped subtree could hide a nested repository.
+				stack.push(rp);
+				continue;
+			}
+			if (!e.isFile()) return false; // links/sockets are not hashable content
+			const expected = tracked.get(rp);
+			if (expected !== undefined) {
+				candidates.push({ rel: rp, abs: join(root, rp), expected });
+				continue;
+			}
+			const output = debrisOutputEvidence(root, rp, tracked);
+			if (output === "verified") verifiedOutput = true;
+			else if (output === "heuristic") heuristicOutput = true;
+			else candidates.push({ rel: rp, abs: join(root, rp) });
 		}
 	}
-	if (candidates.length === 0) return false;
-	const out = tryGit(
-		repo,
-		["hash-object", "--stdin-paths"],
-		candidates.map(([, abs]) => abs).join("\n"),
+
+	let trackedProvenance = false;
+	let recoverableFiles = 0;
+	if (candidates.length > 0) {
+		const hashes = hashFiles(
+			repo,
+			candidates.map((c) => c.abs),
+		);
+		if (hashes === null || hashes.length !== candidates.length) return false;
+		const unresolved: number[] = [];
+		for (let i = 0; i < candidates.length; i++) {
+			if (candidates[i].expected === hashes[i]) {
+				trackedProvenance = true;
+				recoverableFiles++;
+			} else {
+				unresolved.push(i);
+			}
+		}
+		if (unresolved.length > 0) {
+			const ref = options.ref ?? repositoryDefaultRef(repo);
+			// Without a verified default branch there is no recoverability
+			// boundary at all — unresolved bytes stay unproven.
+			const history =
+				ref === null ? null : recoverableHistoryBlobs(repo, ref);
+			if (history === null) return false;
+			for (const i of unresolved) {
+				// The exact repo-relative path must have carried these bytes in
+				// default-branch history. Matching some unrelated blob is not
+				// enough: a copied or coincidentally identical user file is not
+				// checkout evidence, and conservative failure is correct when
+				// Git's object-name deduplication cannot prove the path.
+				if (!history.get(candidates[i].rel)?.has(hashes[i])) return false;
+				recoverableFiles++;
+				trackedProvenance = true;
+			}
+		}
+	}
+
+	// Loose name/suffix matches are disposable only after independent
+	// checkout provenance. Verified producer/staged output does not need it,
+	// but it also cannot launder unrelated saved logs into the sweep.
+	if (heuristicOutput && !rootGitlink && !trackedProvenance) return false;
+	return (
+		rootGitlink || trackedProvenance || verifiedOutput || recoverableFiles > 0
 	);
-	if (out === null) return false;
-	const hashes = out
-		.split("\n")
-		.map((s) => s.trim())
-		.filter(Boolean);
-	if (hashes.length !== candidates.length) return false; // cannot align safely
-	return candidates.every(([rel], i) => tracked.get(rel) === hashes[i]);
 }
 
 // ---------- CLI ----------
 
-interface Cli {
+export interface Cli {
 	repos: string[];
 	yes: boolean;
 	debrisDays: number;
@@ -1005,7 +1384,7 @@ export function sweepableContainer(
 	return count >= 2 || /-wt$|^worktrees?$/i.test(basename(containerDir));
 }
 
-interface RepoReport {
+export interface RepoReport {
 	repo: string;
 	removed: string[];
 	kept: [string, Disposition][];
@@ -1014,7 +1393,7 @@ interface RepoReport {
 	errors: string[];
 }
 
-function processRepo(
+export function processRepo(
 	repo: string,
 	cli: Cli,
 	log: (s: string) => void,
@@ -1105,17 +1484,17 @@ function processRepo(
 		}
 	}
 
-	const defaultRef = (
-		tryGit(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) ??
-		"origin/master"
-	).trim();
+	const defaultRef = repositoryDefaultRef(repo);
 	const now = Date.now();
 	const cwd = resolve(process.cwd());
 	const benignRe = /^ M app[/\\]\.nuke[/\\]build\.schema\.json$/;
 
 	// Tracked paths in the default branch — used both to verify partially
 	// deleted husks before direct removal and for the debris sweep below.
-	const trackedSet = trackedFiles(repo, defaultRef);
+	// Without a verified default branch there is no recoverability evidence:
+	// every proof downstream fails closed.
+	const trackedSet =
+		defaultRef === null ? null : trackedFiles(repo, defaultRef);
 
 	// A worktree that contains the current cwd (or is the cwd) must survive —
 	// deleting it would pull the floor out from under this process. Worktrees
@@ -1166,9 +1545,13 @@ function processRepo(
 					? "protected"
 					: "remote-unknown";
 		} else {
+			// defaultRef is a commit id resolved once in the repository, so
+			// this check means the same thing in every worktree it runs in.
+			// Without one, merged is unknown — and unknown is not merged.
 			const merged =
+				defaultRef !== null &&
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
-				null;
+					null;
 			const idleMs = now - lastActivityMs(wpath);
 			const sameBranchDone = (bp?.closedPrs ?? []).some((pr) =>
 				headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
@@ -1288,6 +1671,13 @@ function processRepo(
 			report.kept.push([wpath, disp]);
 		}
 	}
+	// Snapshot live worktree admin entries before pruning. Pruning an
+	// unlocked moved checkout must not turn its still-valid gitlink into
+	// debris evidence during this same run; locked entries never prune, but
+	// the snapshot protects both forms uniformly.
+	const prePruneAdminEntries = worktreeAdminEntries(repo);
+	if (prePruneAdminEntries === null)
+		log(`[${repo}] worktree admin listing failed — skipping debris sweep`);
 	// prune -n in dry-run: dropping stale registrations is a mutation too.
 	tryGit(repo, ["worktree", "prune", "-v", ...(cli.yes ? [] : ["-n"])]);
 
@@ -1295,6 +1685,7 @@ function processRepo(
 	// empty dirs or dirs provably holding files tracked in the default branch
 	// (checkout remnants). Anything else could be an unrelated user folder.
 	for (const dir of containers) {
+		if (prePruneAdminEntries === null) break;
 		if (!existsSync(dir)) continue;
 		const isWt = [...registered].some((p) => resolve(p) === dir);
 		if (!sweepableContainer(dir, registered, isWt)) continue;
@@ -1307,13 +1698,26 @@ function processRepo(
 			// A dir that is an ancestor of a registered worktree (nested
 			// containers like hfb-wt/hfb-wt) is not debris.
 			if ([...registered].some((p) => p.startsWith(rchild + sep))) continue;
-			if (existsSync(join(child, ".git"))) continue; // foreign repo, not ours
+			// Foreign repos are not debris — but our own dangling gitlink is
+			// positive evidence of a partially deleted worktree of this repo.
+			if (
+				existsSync(join(child, ".git")) &&
+				!ownGitlinkRemnant(repo, child, prePruneAdminEntries)
+			)
+				continue;
 			const empty = readdirSync(child).length === 0;
 			if (!empty) {
-				const idleMs = now - newestTopLevelMtime(child);
+				// The idle check is free while the remnant proof can cost a
+				// history scan — never pay the proof for a fresh directory.
+				if (now - newestTopLevelMtime(child) < cli.debrisDays * 86400_000)
+					continue;
 				const proven =
-					trackedSet !== null && isCheckoutRemnant(repo, child, trackedSet);
-				if (idleMs < cli.debrisDays * 86400_000 || !proven) continue;
+					trackedSet !== null &&
+					isCheckoutRemnant(repo, child, trackedSet, 12000, {
+						ref: defaultRef ?? undefined,
+						protectedAdminEntries: prePruneAdminEntries,
+					});
+				if (!proven) continue;
 			}
 			if (cli.yes) {
 				if (rmrf(child)) report.debris.push(child);

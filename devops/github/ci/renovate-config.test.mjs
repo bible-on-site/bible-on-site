@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,69 @@ import {
 
 test("the repository Renovate configuration passes the structural validation", () => {
 	assert.deepEqual(validateRenovateConfig(REPO_ROOT), []);
+});
+
+test("Docker Hub digest updates keep the scoped upstream stability-check workaround", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const rule = config.packageRules.find(
+		(candidate) =>
+			candidate.matchDatasources?.includes("docker") &&
+			candidate.matchUpdateTypes?.includes("digest"),
+	);
+
+	assert.ok(rule, "renovate.json must keep the missing-timestamp workaround");
+	assert.deepEqual(rule.matchDatasources, ["docker"]);
+	assert.deepEqual(rule.matchUpdateTypes, ["digest", "pinDigest"]);
+	assert.deepEqual(rule.matchDepNames, [
+		"alpine",
+		"mongo",
+		"mysql",
+		"node",
+		"oven/bun",
+		"rust",
+	]);
+	assert.equal(rule.minimumReleaseAgeBehaviour, "timestamp-optional");
+	assert.equal(
+		rule.matchDepNames.some((depName) => depName === "ghcr.io/rustfs/rustfs"),
+		false,
+		"the GHCR RustFS dependency does not expose lookup release timestamps and must stay outside the workaround",
+	);
+	assert.match(rule.description, /renovatebot\/renovate\/issues\/45236/);
+	assert.equal(
+		config.packageRules.some(
+			(candidate) =>
+				candidate.matchUpdateTypes?.includes("lockFileMaintenance") &&
+				candidate.minimumReleaseAgeBehaviour === "timestamp-optional",
+		),
+		false,
+		"lockFileMaintenance has no lookup timestamp and must not bypass release aging",
+	);
+});
+
+test("GitHub digest datasources keep their own timestamped stability-check workaround", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const rule = config.packageRules.find(
+		(candidate) =>
+			candidate.matchDatasources?.includes("github-tags") &&
+			candidate.matchUpdateTypes?.includes("digest"),
+	);
+
+	assert.ok(rule, "renovate.json must cover timestamped GitHub digest updates");
+	assert.deepEqual(rule.matchDatasources, ["github-digest", "github-tags"]);
+	assert.deepEqual(rule.matchUpdateTypes, ["digest", "pinDigest"]);
+	assert.equal(rule.minimumReleaseAgeBehaviour, "timestamp-optional");
+	assert.match(rule.description, /renovatebot\/renovate\/issues\/45236/);
+
+	const workaroundRules = config.packageRules.filter(
+		(candidate) =>
+			candidate.matchUpdateTypes?.includes("digest") &&
+			candidate.minimumReleaseAgeBehaviour === "timestamp-optional",
+	);
+	assert.equal(
+		workaroundRules.length,
+		2,
+		"digest timestamp exceptions must stay limited to the reviewed Docker Hub and GitHub scopes",
+	);
 });
 
 test("the CLI entrypoint validates the repo regardless of cwd", () => {
