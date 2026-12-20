@@ -122,11 +122,15 @@ class CorrectedEditionTests(unittest.TestCase):
                 words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
             self.assertEqual(row, (self.corrected_sha, "ready"))
             self.assertEqual(words, 1)
-        export_database(self.output, database, allow_source_replacement={2})
+        export_database(self.output, database, allow_source_replacement={2: (self.archival_sha, self.archival_url)})
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.corrected_sha,))
-        export_database(self.output, database, allow_source_replacement={1})
+        export_database(self.output, database, allow_source_replacement={1: ("0" * 64, self.archival_url)})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (self.corrected_sha,))
+        export_database(self.output, database, allow_source_replacement={1: (self.archival_sha, self.archival_url)})
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.archival_sha, "ready"))
@@ -141,7 +145,7 @@ class CorrectedEditionTests(unittest.TestCase):
             words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
         self.assertEqual(row, (self.corrected_sha, "ready"))
         self.assertEqual(words, 1)
-        export_database(self.output, database, allow_edition_transition={1}, allow_source_replacement={1})
+        export_database(self.output, database, allow_edition_transition={1}, allow_source_replacement={1: (self.archival_sha, self.archival_url)})
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.archival_sha, "ready"))
@@ -174,7 +178,7 @@ class CorrectedEditionTests(unittest.TestCase):
             self.assertEqual(row, (self.corrected_sha, "ready"))
             self.assertEqual(words, 1)
         # The archival override never unlocks a corrected-to-corrected transition.
-        export_database(self.output, database, allow_source_replacement={1})
+        export_database(self.output, database, allow_source_replacement={1: (self.archival_sha, self.archival_url)})
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.corrected_sha,))
@@ -302,6 +306,58 @@ class CorrectedEditionTests(unittest.TestCase):
         self.assertEqual(row[:2], (self.corrected_sha, "ready"))
         self.assertEqual(json.loads(row[2])["reviewMethod"], "trusted-process")
         self.assertEqual(words, [(100, 650)])
+
+    def test_fresh_checkpoint_seeds_publication_before_replaying_a_stale_cache(self):
+        database = self.root / "checkpoint" / "fresh.sqlite"
+        canonical = self.root / "perakim.json"
+        canonical.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter]}], ensure_ascii=False, indent=2) + "\n",
+                             encoding="utf-8", newline="\n")
+        before_canonical = json.loads(canonical.read_text(encoding="utf-8"))
+        _, _, candidate = self.stale_candidate(None)
+        write_json(self.output / "1.json", candidate)
+        before_cache = (self.output / "1.json").read_bytes()
+        args = SimpleNamespace(recordings=self.recordings, text=canonical, output=self.output, cache=self.cache,
+                               database=database, audio_base_url="https://example.com/recordings", prepare_only=True,
+                               force=False, allow_archival_replacement=False, shortest_first=False, perek=[1],
+                               asr_model="asr", asr_revision="a" * 40, align_model="ctc", align_revision="b" * 40,
+                               min_text_score=.6, min_acoustic_score=.5, min_coverage=.85)
+        with (patch("recite.parse_arguments", return_value=(None, args)),
+              patch("recite.duration", return_value=1000),
+              patch("recite.align_manifest") as alignment,
+              redirect_stdout(io.StringIO())):
+            run_batch()
+        alignment.assert_not_called()
+        self.assertEqual(json.loads(canonical.read_text(encoding="utf-8")), before_canonical)
+        self.assertEqual((self.output / "1.json").read_bytes(), before_cache)
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status,provenance_json FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT start_ms,end_ms FROM recitation_word WHERE perek_id=1").fetchall()
+        self.assertEqual(row[:2], (self.corrected_sha, "ready"))
+        self.assertEqual(json.loads(row[2])["reviewMethod"], "trusted-process")
+        self.assertEqual(words, [(100, 600)])
+
+    def test_nested_publication_does_not_authorize_a_stale_archival_cache_replacement(self):
+        database = self.seed_corrected_database()
+        canonical = self.root / "perakim.json"
+        canonical.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter]}], ensure_ascii=False, indent=2) + "\n",
+                             encoding="utf-8", newline="\n")
+        before_canonical = json.loads(canonical.read_text(encoding="utf-8"))
+        write_json(self.output / "1.json", self.track(self.archival_url, self.archival_sha, "pending"))
+        (self.recordings / "1_record.mp3").unlink()
+        args = SimpleNamespace(recordings=self.recordings, text=canonical, output=self.output, cache=self.cache,
+                               database=database, audio_base_url="https://example.com/recordings", prepare_only=True,
+                               force=False, allow_archival_replacement=True, shortest_first=False, perek=[1],
+                               asr_model="asr", asr_revision="a" * 40, align_model="ctc", align_revision="b" * 40,
+                               min_text_score=.6, min_acoustic_score=.5, min_coverage=.85)
+        with (patch("recite.parse_arguments", return_value=(None, args)),
+              patch("recite.duration", return_value=1000), redirect_stdout(io.StringIO())):
+            run_batch()
+        self.assertEqual(json.loads(canonical.read_text(encoding="utf-8")), before_canonical)
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT start_ms,end_ms FROM recitation_word WHERE perek_id=1").fetchall()
+        self.assertEqual(row, (self.corrected_sha, "ready"))
+        self.assertEqual(words, [(100, 600)])
 
     def test_explicit_corrected_base_rebases_a_stale_cache_against_the_current_publication(self):
         replacement_sha, _, candidate = self.stale_candidate(None)

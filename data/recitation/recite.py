@@ -236,7 +236,7 @@ def align_track(audio, words, recognized, aligner, args):
     return list(candidates.values()), reviews
 
 
-def export_database(output, database, allow_source_replacement=(), allow_edition_transition=(),
+def export_database(output, database, allow_source_replacement=None, allow_edition_transition=(),
                     *, only=None, fail_on_skipped=()):
     """Atomically update the durable intermediate DB; a partial run preserves other tracks."""
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -258,28 +258,86 @@ def export_database(output, database, allow_source_replacement=(), allow_edition
         temporary.unlink(missing_ok=True)
 
 
-def _export_database(output, database, allow_source_replacement=(), allow_edition_transition=(), only=None):
+TRACK_PROVENANCE_CORE_KEYS = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs",
+                            "alignmentStatus", "words", "correctedBaseline"}
+
+
+def initialize_recitation_schema(db):
+    if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
+        raise ValueError("Unsupported recitation database version")
+    db.executescript("""
+        PRAGMA foreign_keys = ON;
+        PRAGMA user_version = 3;
+        CREATE TABLE IF NOT EXISTS recitation_track (
+          perek_id INTEGER PRIMARY KEY, audio_url TEXT NOT NULL,
+          audio_sha256 TEXT NOT NULL, text_sha256 TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+          alignment_status TEXT NOT NULL CHECK (alignment_status IN ('pending', 'needs_review', 'ready')),
+          provenance_json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS recitation_word (
+          perek_id INTEGER NOT NULL REFERENCES recitation_track(perek_id),
+          pasuk INTEGER NOT NULL, segment INTEGER NOT NULL,
+          start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+          PRIMARY KEY (perek_id, pasuk, segment),
+          CHECK (start_ms >= 0 AND end_ms > start_ms));
+    """)
+
+
+def store_recitation_manifest(db, perek, manifest):
+    db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
+    db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
+               audio_sha256=excluded.audio_sha256,text_sha256=excluded.text_sha256,
+               duration_ms=excluded.duration_ms,alignment_status=excluded.alignment_status,
+               provenance_json=excluded.provenance_json""",
+               (perek, manifest["audioUrl"], manifest["audioSha256"],
+                manifest["textSha256"], manifest["durationMs"], manifest["alignmentStatus"],
+                json.dumps({k: v for k, v in manifest.items() if k not in TRACK_PROVENANCE_CORE_KEYS}, ensure_ascii=False)))
+    if manifest["alignmentStatus"] == "ready":
+        from alignment import Word
+        words = [Word(w["pasuk"], w["segment"], w["text"]) for w in manifest["words"]]
+        validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
+        db.executemany("INSERT INTO recitation_word VALUES (?, ?, ?, ?, ?)",
+                       [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
+                        for w in manifest["words"]])
+
+
+def seed_published_checkpoint(database, chapters):
+    """Reconcile ready canonical publications into a missing or unapproved checkpoint.
+
+    The canonical snapshot is already published evidence. Seeding it before cache
+    replay gives the exporter a ready row to protect, while an existing ready
+    SQLite decision wins because it can contain newer listening-acceptance timings.
+    """
+    from publish import extract
+    database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
-        if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
-            raise ValueError("Unsupported recitation database version")
-        db.executescript("""
-            PRAGMA foreign_keys = ON;
-            PRAGMA user_version = 3;
-            CREATE TABLE IF NOT EXISTS recitation_track (
-              perek_id INTEGER PRIMARY KEY, audio_url TEXT NOT NULL,
-              audio_sha256 TEXT NOT NULL, text_sha256 TEXT NOT NULL, duration_ms INTEGER NOT NULL,
-              alignment_status TEXT NOT NULL CHECK (alignment_status IN ('pending', 'needs_review', 'ready')),
-              provenance_json TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS recitation_word (
-              perek_id INTEGER NOT NULL REFERENCES recitation_track(perek_id),
-              pasuk INTEGER NOT NULL, segment INTEGER NOT NULL,
-              start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
-              PRIMARY KEY (perek_id, pasuk, segment),
-              CHECK (start_ms >= 0 AND end_ms > start_ms));
-        """)
-        core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words",
-                "correctedBaseline"}
-        archival_override = set(allow_source_replacement)
+        initialize_recitation_schema(db)
+        seeded = 0
+        for perek in sorted(chapters):
+            published = extract(perek, chapters[perek])
+            if not isinstance(published, dict) or published.get("alignmentStatus") != "ready":
+                continue
+            existing = db.execute("SELECT alignment_status FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
+            if existing and existing[0] == "ready":
+                continue
+            store_recitation_manifest(db, perek, published)
+            seeded += 1
+        db.commit()
+        return seeded
+
+
+def archival_replacement_overrides(value):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise TypeError("allow_source_replacement must map perek IDs to verified archival (audioSha256, audioUrl) tuples")
+    return value
+
+
+def _export_database(output, database, allow_source_replacement=None, allow_edition_transition=(), only=None):
+    with closing(sqlite3.connect(database)) as db:
+        initialize_recitation_schema(db)
+        archival_override = archival_replacement_overrides(allow_source_replacement)
         validated_transition = set(allow_edition_transition)
         selected = None if only is None else set(only)
         skipped_transitions = {}
@@ -301,9 +359,10 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                     # Switching the approved recording or dropping its corrected object
                     # identity is an edition transition. Replay of stale cache artifacts
                     # must never perform it: corrected editions change only through the
-                    # validated publication path, and archival keys only through the
-                    # explicit per-perek override.
-                    archival_replacement = perek in archival_override and not incoming_corrected
+                    # validated publication path, and archival keys only through an
+                    # override bound to the exact archival object verified in this run.
+                    archival_replacement = (not incoming_corrected
+                                            and archival_override.get(perek) == (manifest["audioSha256"], manifest["audioUrl"]))
                     expected_transition = perek in validated_transition and manifest["alignmentStatus"] == "ready"
                     stale_corrected_baseline = (incoming_corrected and existing_corrected
                                                 and not corrected_baseline_matches(manifest, existing_track))
@@ -319,22 +378,7 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                             if reason:
                                 skipped_transitions[perek] = reason
                         continue
-            db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
-            db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
-                       audio_sha256=excluded.audio_sha256,text_sha256=excluded.text_sha256,
-                       duration_ms=excluded.duration_ms,alignment_status=excluded.alignment_status,
-                       provenance_json=excluded.provenance_json""",
-                       (perek, manifest["audioUrl"], manifest["audioSha256"],
-                        manifest["textSha256"], manifest["durationMs"], manifest["alignmentStatus"],
-                        json.dumps({k: v for k, v in manifest.items() if k not in core}, ensure_ascii=False)))
-            if manifest["alignmentStatus"] == "ready":
-                from alignment import Word
-                words = [Word(w["pasuk"], w["segment"], w["text"]) for w in manifest["words"]]
-                validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
-                db.executemany("INSERT INTO recitation_word VALUES (?, ?, ?, ?, ?)",
-                               [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
-                                for w in manifest["words"]])
+            store_recitation_manifest(db, perek, manifest)
         db.commit()
         return skipped_transitions
 
@@ -528,7 +572,7 @@ def align_manifest(path, words, fingerprint, manifest, report, config, args):
                         "totalWords": len(words), "words": manifest["words"], "review": reviews})
 
 
-def process_track(path, chapters, config, args):
+def process_track(path, chapters, config, args, verified_archival=None):
     from publish import extract
     perek_id = int(path.stem.split("_")[0])
     began = time.monotonic()
@@ -551,6 +595,10 @@ def process_track(path, chapters, config, args):
     if resolved is None:
         print(f"{perek_id}: corrected edition is unavailable locally; preserving its pinned track", flush=True)
         return None
+    archival_identity = None
+    if (corrected_url_sha(url, perek_id) is None
+            and corrected_path_sha(args.recordings, path, perek_id) is None):
+        archival_identity = (fingerprint, url)
     same = source_matches(existing, fingerprint, words, url)
     if not same and source_matches(published, fingerprint, words, url):
         # A superseded cache must not make the selected published recording look
@@ -572,6 +620,8 @@ def process_track(path, chapters, config, args):
         if existing["alignmentStatus"] == "ready":
             validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
         print(f"{perek_id}: already processed", flush=True)
+        if verified_archival is not None and archival_identity is not None:
+            verified_archival[perek_id] = archival_identity
         return None
     manifest = {"version": 1, "perekId": perek_id,
                 "audioUrl": url,
@@ -598,6 +648,8 @@ def process_track(path, chapters, config, args):
         raise ValueError("Every database word must remain in pending and review outputs")
     write_json(output, manifest)
     print(f"{perek_id}: {len(manifest['words'])}/{len(words)} word identities; {manifest['alignmentStatus']}; {time.monotonic()-began:.1f}s", flush=True)
+    if verified_archival is not None and archival_identity is not None:
+        verified_archival[perek_id] = archival_identity
     return None
 
 
@@ -618,24 +670,24 @@ def run_batch():
               "minCoverage": args.min_coverage}
     failures = []
     # Recover completed cache artifacts even when the previous run was interrupted.
-    # Generic replay never performs an archival replacement: the explicit override
-    # applies only to sources verified during this run, never to stale cache files.
+    # Canonical ready rows first give replay a publication to protect; generic
+    # replay never performs an archival replacement, and the explicit override
+    # applies only to the exact flat source verified during this run.
+    seed_published_checkpoint(args.database, chapters)
     export_database(args.output, args.database)
-    verified = set()
+    verified = {}
     replacement = getattr(args, "allow_archival_replacement", False)
     for path in files:
         perek_id = int(path.stem.split("_")[0])
         try:
-            error = process_track(path, chapters, config, args)
+            error = process_track(path, chapters, config, args, verified)
         except MemoryError as error:
             failures.append({"perekId": perek_id, "error": str(error)})
             write_json(args.cache / "failures.json", failures)
             break
-        if error is None:
-            verified.add(perek_id)
         # Save durable progress before starting another expensive inference.
         export_database(args.output, args.database,
-                        allow_source_replacement=verified if replacement else ())
+                        allow_source_replacement=verified if replacement else None)
         if error is not None:
             failures.append({"perekId": perek_id, "error": error})
             write_json(args.cache / "failures.json", failures)
