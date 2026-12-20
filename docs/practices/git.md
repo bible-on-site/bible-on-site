@@ -41,9 +41,9 @@ When committing changes:
 3. Before pushing, always check for unstaged changes: `git status`
 4. If pre-commit modified files, stage and amend:
    ```bash
-   git diff-tree --no-commit-id --name-only -r HEAD | xargs git add && git commit --amend --no-edit
+   git diff-tree --no-commit-id --name-only -z -r HEAD | xargs -0 git add -- && git commit --amend --no-edit
    ```
-   (Only re-stages files from the original commit)
+   (Only re-stages files from the original commit; `-z`/`xargs -0` preserves whitespace-bearing and non-ASCII paths)
 5. Only push after confirming no uncommitted auto-fixes remain
 
 ### Automatic Process (Copilot/Agents)
