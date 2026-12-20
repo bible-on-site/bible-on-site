@@ -195,6 +195,21 @@ export function headInMergedScanRefs(repo: string, head: string): boolean {
 	return out !== null && out.trim() !== "";
 }
 
+/** Drop every ref in the ephemeral scan namespace. */
+function deleteScanRefs(repo: string): void {
+	const existing = (
+		tryGit(repo, [
+			"for-each-ref",
+			"--format=%(refname)",
+			"refs/remotes/pr-scan/",
+		]) ?? ""
+	)
+		.split("\n")
+		.map((r) => r.trim())
+		.filter(Boolean);
+	for (const ref of existing) tryGit(repo, ["update-ref", "-d", ref]);
+}
+
 export function classify(input: ClassifyInput): Disposition {
 	const { wt } = input;
 	if (input.isMain || input.isProtected || wt.locked) return "protected";
@@ -577,14 +592,28 @@ const REGENERABLE_NAMES = new Set([
 	"xcuserdata",
 ]);
 const REGENERABLE_FILE_RE =
-	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
-const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
+	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+?)(\.(br|gz))?$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts|recitation-catalog\.json)$/i;
+// Provenance-verified generated content, each scoped to the exact path its
+// producer writes:
+//  - .nuke/temp — build-system scratch
+//  - web/bulletin/data — extract-tanach-text.mjs regenerates it from the
+//    committed corpus (and has a freshness-check mode)
+//  - web/bulletin/tests/fixtures — .gitignore documents the pdfs as
+//    cargo-test-generated; the collapsed dir proves everything inside is
+//    ignored, and only pdfs are ignored there
+//  - AssetPacks/recitation_N — prepare_recitation_assets.py rebuilds them
+//    from the recitation database and the sha-pinned upstream audio
+const REGENERABLE_PATH_RE =
+	/(?:^|\/)\.nuke\/temp(?:\/|$)|^web\/bulletin\/(?:data|tests\/fixtures)(?:\/|$)|(?:^|\/)AssetPacks\/recitation[-_]\d+(?:\/|$)/;
 const website = "web/bible-on-site";
 const BRANDING_DIR = "web/shared/branding";
 const stagedDirs = new Set([
 	`${website}/public/images/logos`,
 	`${website}/public/fonts`,
 	`${website}/src/lib/download/fonts`,
+	// The admin panel stages the same canonical fonts — verified
+	// byte-identical against web/shared/branding/fonts.
+	"web/admin/public/fonts",
 ]);
 
 // Staged brand assets are verified content-addressed, never by filename:
@@ -946,9 +975,14 @@ function processRepo(
 	// and validation branches travel to merge under a different branch name
 	// (renovate repair flows, manual upload vehicles), which the same-branch
 	// query can never vindicate — but containment in ANY merged PR is
-	// positive proof the content landed. The ref set is pruned to the
-	// current window so accumulation cannot pin pre-squash object chains or
-	// inflate the containment walk over time.
+	// positive proof the content landed. The namespace is ephemeral scan
+	// state: leftovers are cleared before the refresh, the refresh must
+	// succeed end-to-end for containment to count at all, and the refs are
+	// deleted again when the scan completes — preview mode must not mutate
+	// which commits the repository retains, and evidence from a stale or
+	// partial refresh must never authorize a removal.
+	deleteScanRefs(repo);
+	let scanRefsReady = false;
 	if (remoteOk) {
 		try {
 			const out = execFileSync(
@@ -970,7 +1004,10 @@ function processRepo(
 			const nums = (JSON.parse(out) as { number: number }[]).map(
 				(p) => p.number,
 			);
-			if (nums.length > 0) {
+			// An empty successful listing is an empty evidence set, not a
+			// failure — containment simply finds nothing.
+			scanRefsReady =
+				nums.length === 0 ||
 				tryGit(repo, [
 					"fetch",
 					"--quiet",
@@ -978,25 +1015,10 @@ function processRepo(
 					...nums.map(
 						(n) => `refs/pull/${n}/head:refs/remotes/pr-scan/${n}`,
 					),
-				]);
-				const keep = new Set(nums.map((n) => `refs/remotes/pr-scan/${n}`));
-				const existing = (
-					tryGit(repo, [
-						"for-each-ref",
-						"--format=%(refname)",
-						"refs/remotes/pr-scan/",
-					]) ?? ""
-				)
-					.split("\n")
-					.map((r) => r.trim())
-					.filter(Boolean);
-				for (const ref of existing)
-					if (!keep.has(ref)) tryGit(repo, ["update-ref", "-d", ref]);
-			}
+				]) !== null;
 		} catch {
-			// gh unavailable or query failed — cross-branch containment simply
-			// finds no evidence and every worktree falls back to the
-			// same-branch and idle signals.
+			// gh unavailable or query failed — scanRefsReady stays false and
+			// every worktree falls back to the same-branch and idle signals.
 		}
 	}
 
@@ -1064,6 +1086,20 @@ function processRepo(
 			const merged =
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
 				null;
+			const idleMs = now - lastActivityMs(wpath);
+			const sameBranchDone = (bp?.closedPrs ?? []).some((pr) =>
+				headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
+			);
+			// Cross-branch containment cannot distinguish a finished repair
+			// branch from a fresh validation checkout sitting at the merged
+			// head — both are contained by construction. Validation is active
+			// work though: builds and runs touch files daily, so requiring
+			// the heavy-idle horizon separates the two while still reclaiming
+			// abandoned repair branches weeks before the full idle policy.
+			const crossBranchDone =
+				scanRefsReady &&
+				idleMs >= cli.heavyIdleDays * 86400_000 &&
+				headInMergedScanRefs(repo, wt.head);
 			disp = classify({
 				wt,
 				isMain: wpath === resolve(mainPath),
@@ -1074,14 +1110,10 @@ function processRepo(
 					remoteBranches,
 					wt.branch !== null &&
 						!remoteBranches.has(wt.branch) &&
-						((bp?.closedPrs ?? []).some((pr) =>
-							headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
-						) ||
-							headInMergedScanRefs(repo, wt.head)),
+						(sameBranchDone || crossBranchDone),
 				),
 				mergedIntoDefault: merged,
-				idleBeyondThreshold:
-					now - lastActivityMs(wpath) >= cli.idleDays * 86400_000,
+				idleBeyondThreshold: idleMs >= cli.idleDays * 86400_000,
 				statusLines: changes,
 				benignDirtyRe: benignRe,
 			});
@@ -1254,6 +1286,10 @@ function processRepo(
 			}
 		}
 	}
+	// The scan-ref namespace is ephemeral evidence — leaving it behind would
+	// let a stale or partial future refresh authorize removals, and a
+	// preview run must not mutate which commits the repository retains.
+	deleteScanRefs(repo);
 	return report;
 }
 

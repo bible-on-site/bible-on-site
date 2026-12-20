@@ -535,8 +535,35 @@ describe("isRegenerableIgnored", () => {
 			"web/bible-on-site/next-env.d.ts",
 			"web/bible-on-site/src/data/db/sefaria-dump-1.tanah_view.json.br",
 			"app/BibleOnSite/Platforms/Android/AssetPacks/x/y.perushim_notes.sqlite",
+			// generate-warm-derived.mts output, compressed form included
+			"web/bible-on-site/src/data/db/warm-derived.generated.json.br",
+			"web/bible-on-site/src/data/db/warm-derived.generated.json",
+			// extract-tanach-text.mjs output (committed-corpus derived)
+			"web/bulletin/data/",
+			// cargo-test-generated pdfs per web/bulletin/.gitignore
+			"web/bulletin/tests/fixtures/",
+			// prepare_recitation_assets.py pipeline output, both platforms
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/",
+			"app/BibleOnSite/Platforms/iOS/AssetPacks/recitation-16/",
+			// the csproj packaging gate itself requires generating this
+			"app/BibleOnSite/Resources/Raw/recitation-catalog.json",
 		])
 			assert.ok(isRegenerableIgnored(p), p);
+	});
+	it("keeps hand-created near-misses blocking", () => {
+		for (const p of [
+			// a renamed or hand-edited derivative is not generator output
+			"web/bible-on-site/src/data/db/warm-derived.generated.json.txt",
+			// fixture dirs elsewhere are usually committed content, and the
+			// unscoped pattern must never reach them
+			"web/admin/tests/fixtures/",
+			// asset packs that are not numbered recitation output
+			"app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/",
+			// hand-created build-time config override — user content in the
+			// same category as .env, never generator output
+			"app/BibleOnSite/Resources/Raw/api-config.txt",
+		])
+			assert.ok(!isRegenerableIgnored(p), p);
 	});
 	it("checks collapsed ignored brand directories and individual debris against the staging manifest", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));
