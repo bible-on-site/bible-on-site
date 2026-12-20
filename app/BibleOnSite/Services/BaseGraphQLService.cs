@@ -92,6 +92,13 @@ public abstract class BaseGraphQLService
     }
 
     /// <summary>
+    /// Creates one independent timeout source for a GraphQL attempt. Retries
+    /// must receive their own countdown rather than inherit a spent token.
+    /// </summary>
+    internal virtual CancellationTokenSource CreateTimeoutCancellationTokenSource(TimeSpan timeout) =>
+        new(timeout);
+
+    /// <summary>
     /// Executes a GraphQL query with timeout support.
     /// </summary>
     protected async Task<T?> QueryWithTimeoutAsync<T>(string query, TimeSpan timeout, string? operationName) =>
@@ -102,7 +109,7 @@ public abstract class BaseGraphQLService
     /// </summary>
     protected async Task<T?> QueryWithTimeoutAsync<T>(string query, TimeSpan timeout, string? operationName, Dictionary<string, object?>? variables)
     {
-        using var cts = new CancellationTokenSource(timeout);
+        using var cts = CreateTimeoutCancellationTokenSource(timeout);
         try
         {
             return await QueryAsync<T>(query, operationName, variables, cts.Token);

@@ -10,6 +10,15 @@ public class BaseGraphQLServiceTests
 {
     private sealed class QueryService(GraphQLHttpClient client) : BaseGraphQLService(client)
     {
+        public List<CancellationTokenSource> TimeoutSources { get; } = [];
+
+        internal override CancellationTokenSource CreateTimeoutCancellationTokenSource(TimeSpan timeout)
+        {
+            var source = base.CreateTimeoutCancellationTokenSource(timeout);
+            TimeoutSources.Add(source);
+            return source;
+        }
+
         public Task<Result?> Query(CancellationToken token = default) =>
             QueryAsync<Result>("query Value($id: Int!) { value(id: $id) }", "Value", new Dictionary<string, object?> { ["id"] = 7 }, token);
         public Task<Result?> QueryRevisionWithTimeout(TimeSpan timeout) =>
@@ -84,21 +93,44 @@ public class BaseGraphQLServiceTests
     public async Task QueryWithTimeout_UnknownRevisionRetryGetsAFreshTimeout()
     {
         using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completeSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
         http.Respond = async token =>
         {
             calls++;
-            await Task.Delay(200, token);
-            var json = calls == 1
-                ? "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}"
-                : "{\"data\":{\"value\":42}}";
-            return GraphQLTransport.JsonResponse(json);
+            if (calls == 1)
+            {
+                return GraphQLTransport.JsonResponse(
+                    "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}");
+            }
+            secondStarted.TrySetResult();
+            await completeSecond.Task.WaitAsync(token);
+            return GraphQLTransport.JsonResponse("{\"data\":{\"value\":42}}");
         };
+        var service = new QueryService(http.Client);
 
-        var result = await new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromMilliseconds(300));
+        var query = service.QueryRevisionWithTimeout(TimeSpan.FromMinutes(1));
+        var firstToFinish = await Task.WhenAny(secondStarted.Task, query);
+        if (firstToFinish != secondStarted.Task)
+        {
+            await query;
+            throw new InvalidOperationException("the retry did not reach the transport");
+        }
+        try
+        {
+            service.TimeoutSources.Should().HaveCount(2);
+            service.TimeoutSources[0].Cancel();
+        }
+        finally
+        {
+            completeSecond.TrySetResult();
+        }
+
+        var result = await query;
 
         result!.Value.Should().Be(42);
-        http.Requests.Should().HaveCount(2);
+        http.Requests.Should().HaveCount(2, "cancelling the first attempt's source must not cancel the retry");
     }
 
     [Fact]

@@ -281,6 +281,9 @@ public sealed class ArticleContentCacheTests
         await starter.LoadAsync();
 
         starter.Articles.Single(article => article.Id == 7).Revision.Should().Be(2);
+        starter.GetArticleRevision(7).Should().Be(2);
+        starter.GetArticleRevision(8).Should().BeNull("the pre-rollout row has no revision");
+        starter.GetArticleRevision(999).Should().BeNull("the article is absent from starter");
         var connection = await storage.CreateDatabaseAsync(ArticleContentCacheService.DatabaseFileName);
         (await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM article_content_cache WHERE article_id = 7")).Should().Be(0);
         (await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM article_content_cache WHERE article_id = 8")).Should().Be(1);

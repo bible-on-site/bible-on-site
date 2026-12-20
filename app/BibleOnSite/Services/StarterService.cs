@@ -60,6 +60,13 @@ public class StarterService : BaseGraphQLService
     public List<Article> Articles { get; private set; } = [];
 
     /// <summary>
+    /// Revision starter currently expects for one article, or null when the
+    /// article is absent or the pre-rollout API did not provide revisions.
+    /// </summary>
+    internal int? GetArticleRevision(int articleId) =>
+        Articles.FirstOrDefault(article => article.Id == articleId)?.Revision;
+
+    /// <summary>
     /// Array of article counts per perek (index 0 = perek 1, etc.)
     /// Initialized to 929 zeros, populated after LoadAsync.
     /// </summary>

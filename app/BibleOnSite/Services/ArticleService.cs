@@ -47,7 +47,7 @@ public class ArticleService : BaseGraphQLService
     }
 
     private static int? StarterRevisionFor(int articleId) =>
-        StarterService.Instance.Articles.FirstOrDefault(article => article.Id == articleId)?.Revision;
+        StarterService.Instance.GetArticleRevision(articleId);
 
     /// <summary>
     /// Fetches all articles for a specific perek from the API.
