@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using BibleOnSite.Config;
 using BibleOnSite.Services;
@@ -31,6 +33,78 @@ public class ApiSigningHandlerTests
             Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             Request = request;
             return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    private sealed class CompressedTransportServer : IAsyncDisposable
+    {
+        public const string ResponseBody = "{\"data\":{\"ok\":true}}";
+
+        private readonly HttpListener _listener = new();
+        private readonly Task _serverTask;
+
+        public CompressedTransportServer(string encoding)
+        {
+            using var freePort = new TcpListener(IPAddress.Loopback, 0);
+            freePort.Start();
+            var port = ((IPEndPoint)freePort.LocalEndpoint).Port;
+            freePort.Stop();
+            Url = $"http://127.0.0.1:{port}/";
+            _listener.Prefixes.Add(Url);
+            _listener.Start();
+            _serverTask = Task.Run(() => ServeOneRequestAsync(encoding));
+        }
+
+        public string Url { get; }
+        public string? AcceptEncoding { get; private set; }
+        public string? Signature { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            _listener.Close();
+            try
+            {
+                await _serverTask;
+            }
+            catch (HttpListenerException ex)
+            {
+                _ = ex;
+            }
+            catch (ObjectDisposedException ex)
+            {
+                _ = ex;
+            }
+        }
+
+        private async Task ServeOneRequestAsync(string encoding)
+        {
+            var context = await _listener.GetContextAsync();
+            AcceptEncoding = context.Request.Headers["Accept-Encoding"];
+            Signature = context.Request.Headers[ApiSigningHandler.SignatureHeader];
+
+            var payload = Compress(Encoding.UTF8.GetBytes(ResponseBody), encoding);
+            context.Response.StatusCode = 200;
+            context.Response.ContentType = "application/json";
+            context.Response.Headers["Content-Encoding"] = encoding;
+            context.Response.ContentLength64 = payload.Length;
+            await context.Response.OutputStream.WriteAsync(payload);
+            context.Response.Close();
+        }
+
+        private static byte[] Compress(byte[] body, string encoding)
+        {
+            using var output = new MemoryStream();
+            if (encoding == "gzip")
+            {
+                using var stream = new GZipStream(output, CompressionMode.Compress, leaveOpen: true);
+                stream.Write(body);
+            }
+            else
+            {
+                using var stream = new BrotliStream(output, CompressionMode.Compress, leaveOpen: true);
+                stream.Write(body);
+            }
+            return output.ToArray();
         }
     }
 
@@ -126,5 +200,27 @@ public class ApiSigningHandlerTests
         await client.PostAsync("https://api.example.test/", second, TestContext.Current.CancellationToken);
 
         probes.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task Send_WithSigningAndTransportCompression_NegotiatesAndDecompresses(string encoding)
+    {
+        await using var server = new CompressedTransportServer(encoding);
+        var signing = new ApiSigningHandler(_ => Task.FromResult<ApiSigningCredential?>(Credential));
+        using var client = new HttpClient(signing);
+        using var content = new StringContent(GoldenBody, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync(server.Url, content, TestContext.Current.CancellationToken);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        body.Should().Be(CompressedTransportServer.ResponseBody);
+        server.Signature.Should().NotBeNullOrEmpty();
+        server.AcceptEncoding.Should().NotBeNull();
+        var accepted = server.AcceptEncoding!.Split(',').Select(value => value.Trim()).ToArray();
+        accepted.Should().Contain("gzip");
+        accepted.Should().Contain("deflate");
+        accepted.Should().Contain("br");
     }
 }
