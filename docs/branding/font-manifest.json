@@ -1,54 +1,54 @@
 {
   "family": "Al Heperek Font UI",
-  "version": "0.9.11",
-  "tag": "v0.9.11",
+  "version": "1.0.0",
+  "tag": "v1.0.0",
   "defaultHebrewCut": "ss03",
   "cantillation": true,
   "choices": {
-    "א": "A22",
-    "ע": "E26",
-    "ט": "T21",
-    "צ": "C28",
-    "ש": "S35"
+    "א": "Moreshet",
+    "ע": "Moreshet",
+    "ט": "Moreshet",
+    "צ": "Moreshet",
+    "ש": "Moreshet"
   },
-  "finalTsadiFrom": "C28",
+  "finalTsadiFrom": "Moreshet",
   "sourceRepository": "https://github.com/bible-on-site/al-heperek-font",
-  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v0.9.11",
-  "sourceRevision": "a745108079da0e0d3dcb4fb3aed1eee3b6acbe61",
+  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v1.0.0",
+  "sourceRevision": "d37eb7ec2bea73eb76aab5c5b2ab0afe026e5191",
   "archive": {
-    "file": "AlHeperekFont-v0.9.11.zip",
-    "sha256": "3a07613412fd218e3a74681ecc632e1ddf364a4824dc54ada42c80dd61a96653"
+    "file": "AlHeperekFont-v1.0.0.zip",
+    "sha256": "b67a48fa5ae398997aac73daf24ec08e77d3c80445c0d8249de682892c8b9c5c"
   },
   "files": [
     {
       "file": "AlHeperekUI-Regular.ttf",
       "weight": 400,
-      "sha256": "5e221bc03c152993a2228621dbce459fca37c0cc9bfbedb757e766a2773c2782"
+      "sha256": "a9096adf6503cb02a7e50620b0643bb3cacf46692a2b9dc76d8ec795377208e4"
     },
     {
       "file": "AlHeperekUI-Regular.woff2",
       "weight": 400,
-      "sha256": "08cae0e1dc67a9e3060da1bed9bfe78ac5258407b54b0b2329bdf971001e491f"
+      "sha256": "8c50465ecf13fa82ca25637777e6a7a2a553fc24b6056b9c2995322d8b27ee19"
     },
     {
       "file": "AlHeperekUI-SemiBold.ttf",
       "weight": 600,
-      "sha256": "b510e24c9a15aca1fdb256389d81618a06013e59cae7627162f2d442195c9d7c"
+      "sha256": "749b93eec3eafe82d4b2ae3057ace5fcf10e64298fff0a6b5c66728fee0eb23f"
     },
     {
       "file": "AlHeperekUI-SemiBold.woff2",
       "weight": 600,
-      "sha256": "c6a8a5a6ef7b9d986a2a77386a47267f10670930d13f1f52970986bc6122c205"
+      "sha256": "8fe90f013b2cdc8655f49a924a6e8ad7bcb57a36d4d288d64bf62195cf26c2fa"
     },
     {
       "file": "AlHeperekUI-Bold.ttf",
       "weight": 700,
-      "sha256": "58a75d1b3bcd037d77f0d1ecb25fbdce208b746f44f150ce232de2ddb355c154"
+      "sha256": "8a3a86bbaab1dd12f269395d047a1db7184f05a9d22fda1647f8226581af8368"
     },
     {
       "file": "AlHeperekUI-Bold.woff2",
       "weight": 700,
-      "sha256": "f485f24b379e835367875c5d5c0c0ccf7221b70084c7cc3673d9a43214ada30d"
+      "sha256": "fd5ff8cf54d049a1220417f2b3cc2651e0b428a837cfbc8e3023ef3ec9d1fe25"
     }
   ]
 }
