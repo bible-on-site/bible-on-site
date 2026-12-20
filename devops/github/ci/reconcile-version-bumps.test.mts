@@ -3,12 +3,14 @@ import { execFileSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, test } from "node:test";
+import { parse } from "yaml";
 import {
 	createReleaseLookup,
 	filesChangedSince,
@@ -339,4 +341,29 @@ test("filesChangedSince keeps literal Unicode paths and rename deletions visible
 	);
 	assert.ok(files.includes("web/bible-on-site/src/old.tsx"));
 	assert.ok(files.includes("web/bible-on-site/src/אב.tsx"));
+});
+
+test("the reconciliation workflow classifies the checked-out master revision", () => {
+	const workflow = parse(
+		readFileSync(
+			new URL(
+				"../../../.github/workflows/version-bump-reconciliation.yml",
+				import.meta.url,
+			),
+			"utf8",
+		),
+	);
+	const steps = workflow.jobs.reconcile.steps;
+	const sourceIndex = steps.findIndex((step) => step.id === "source");
+	const publishIndex = steps.findIndex(
+		(step) => step.name === "Publish missing version bumps",
+	);
+
+	assert.ok(sourceIndex > 0);
+	assert.ok(publishIndex > sourceIndex);
+	assert.match(steps[sourceIndex].run, /git rev-parse HEAD/);
+	assert.equal(
+		steps[publishIndex].env.GITHUB_SHA,
+		"${{ steps.source.outputs.sha }}",
+	);
 });

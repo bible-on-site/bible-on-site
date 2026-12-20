@@ -38,6 +38,10 @@ jobs:
           git config --global user.email "actions@github.com"
           git config --global user.name "GitHub Actions"
 
+      - name: Resolve checked-out revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Setup devops bun, Node.js and dependencies
         id: devops-bun-cache
         uses: ./.github/actions/setup-js
@@ -57,4 +61,5 @@ jobs:
           # Read-only queue/release visibility; the push itself uses the
           # deploy key configured by checkout, matching the primary bump job.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_SHA: ${{ steps.source.outputs.sha }}
         run: bun run reconcile:version-bumps
