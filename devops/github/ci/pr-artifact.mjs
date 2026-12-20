@@ -1,46 +1,73 @@
-import { writeFileSync } from "node:fs";
+import {
+	lstatSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ARTIFACT_NAME = "PR context";
-export const MAX_BODY_LENGTH = 55_000;
+export const CLAIM_ARTIFACT_NAME = "pr-context-claim";
+export const CLAIM_FILE_NAME = "pr-context-claim.json";
+export const CLAIM_KIND = "pr-context-claim";
+export const CLAIM_SCHEMA_VERSION = 1;
+export const MAX_BODY_BYTES = 55_000;
+export const MAX_CLAIM_BYTES = 16_384;
+const MAX_METADATA_BYTES = 1_024;
 const API_VERSION = "2026-03-10";
 const REPOSITORY_PART_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const RUN_ID_PATTERN = /^\d+$/;
+const CLAIM_KEYS = [
+	"schema_version",
+	"kind",
+	"repository",
+	"pull_number",
+	"head_sha",
+	"run_id",
+];
 
-const ENTITY_ESCAPES = new Map(
-	Object.entries({
-		"&": "&amp;",
-		"<": "&lt;",
-		">": "&gt;",
-		"\\": "&#92;",
-		"`": "&#96;",
-		"*": "&#42;",
-		_: "&#95;",
-		"[": "&#91;",
-		"]": "&#93;",
-		"(": "&#40;",
-		")": "&#41;",
-		"!": "&#33;",
-		"|": "&#124;",
-		":": "&#58;",
-	}),
-);
-
-export function inert(value) {
-	const normalized = String(value)
+function normalizedMetadata(value) {
+	return String(value)
 		.replace(/[\r\n]+/g, " ")
 		// Control and directional-formatting characters have no meaning in the
 		// rendered report and can otherwise alter terminal or Markdown presentation.
 		.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ");
-	return Array.from(
-		normalized,
-		(character) => ENTITY_ESCAPES.get(character) ?? character,
-	).join("");
 }
 
-function text(value) {
-	return inert(value);
+// GitHub autolinks mentions and issue references after entity decoding, but
+// not inside code spans. Use a delimiter longer than every attacker-controlled
+// backtick run and pad both sides so those backticks cannot close the span.
+// Table cells need their pipes backslash-escaped before inline parsing because
+// GitHub's table splitter does not exempt pipes inside code spans.
+function utf8Bytes(value) {
+	return Buffer.byteLength(value, "utf8");
+}
+
+function truncateUtf8(value, maximum, suffix = "…") {
+	if (utf8Bytes(value) <= maximum) return value;
+	const prefixByteBudget = maximum - utf8Bytes(suffix);
+	let prefix = "";
+	let prefixBytes = 0;
+	for (const character of value) {
+		const characterBytes = utf8Bytes(character);
+		if (prefixBytes + characterBytes > prefixByteBudget) break;
+		prefix += character;
+		prefixBytes += characterBytes;
+	}
+	return `${prefix.trimEnd()}${suffix}`;
+}
+
+function metadataText(value, { tableCell = false } = {}) {
+	let plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
+	if (!plain) return "";
+	if (tableCell) plain = plain.replace(/\|/g, "\\|");
+	const longestBacktickRun = Math.max(
+		0,
+		...(plain.match(/`+/g) ?? []).map((run) => run.length),
+	);
+	const delimiter = "`".repeat(longestBacktickRun + 1);
+	return `${delimiter} ${plain} ${delimiter}`;
 }
 
 function short(value) {
@@ -49,14 +76,6 @@ function short(value) {
 
 function count(value, fallback = 0) {
 	return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
-}
-
-export function truncateArtifactBody(body, maximum = MAX_BODY_LENGTH) {
-	if (!Number.isSafeInteger(maximum) || maximum < 100)
-		throw new Error("Invalid artifact body length limit");
-	const suffix = "\n\nArtifact truncated to stay within publish limits.\n";
-	if (body.length <= maximum) return body;
-	return `${body.slice(0, maximum - suffix.length).trimEnd()}${suffix}`;
 }
 
 function pullIdentity(pullRequest) {
@@ -73,15 +92,24 @@ function samePullIdentity(left, right) {
 	);
 }
 
-export function validateRepository(repository) {
-	if (
-		typeof repository !== "string" ||
-		repository.split("/").length !== 2 ||
-		!repository
+function isRepositoryName(repository) {
+	return (
+		typeof repository === "string" &&
+		repository.split("/").length === 2 &&
+		repository
 			.split("/")
-			.every((part) => REPOSITORY_PART_PATTERN.test(part))
-	)
-		throw new Error("GITHUB_REPOSITORY must be an owner/repository pair");
+			.every(
+				(part) =>
+					part !== "." &&
+					part !== ".." &&
+					REPOSITORY_PART_PATTERN.test(part),
+			)
+	);
+}
+
+export function validateRepository(repository) {
+	if (!isRepositoryName(repository))
+		throw new Error("repository must be an owner/repository pair");
 	return repository;
 }
 
@@ -118,9 +146,172 @@ export function validateCommitOid(value, name = "HEAD_SHA") {
 
 export function validateRunId(value) {
 	const textValue = String(value ?? "");
-	if (!RUN_ID_PATTERN.test(textValue))
+	const numeric = Number(textValue);
+	if (
+		!RUN_ID_PATTERN.test(textValue) ||
+		!Number.isSafeInteger(numeric) ||
+		numeric <= 0
+	)
 		throw new Error("GITHUB_RUN_ID must be a decimal run ID");
 	return textValue;
+}
+
+export function validateHeadBranch(value) {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		value.length > 255 ||
+		Array.from(value).some((character) => {
+			const code = character.charCodeAt(0);
+			return code <= 31 || code === 127;
+		})
+	)
+		throw new Error("SOURCE_HEAD_BRANCH must be a non-empty branch name");
+	return value;
+}
+
+function validateClaimShape(payload) {
+	if (!payload || typeof payload !== "object" || Array.isArray(payload))
+		throw new Error("PR context claim must be a JSON object");
+	const actualKeys = Object.keys(payload).sort();
+	const expectedKeys = [...CLAIM_KEYS].sort();
+	if (
+		actualKeys.length !== expectedKeys.length ||
+		actualKeys.some((key, index) => key !== expectedKeys[index])
+	)
+		throw new Error("PR context claim has an unexpected JSON schema");
+	if (payload.schema_version !== CLAIM_SCHEMA_VERSION)
+		throw new Error("PR context claim has an unsupported schema version");
+	if (payload.kind !== CLAIM_KIND)
+		throw new Error("PR context claim has an unexpected kind");
+	validateRepository(payload.repository);
+	if (
+		!Number.isSafeInteger(payload.pull_number) ||
+		payload.pull_number <= 0
+	)
+		throw new Error("PR context claim pull_number must be a positive integer");
+	validateCommitOid(payload.head_sha, "head_sha");
+	if (!Number.isSafeInteger(payload.run_id) || payload.run_id <= 0)
+		throw new Error("PR context claim run_id must be a positive integer");
+	return {
+		schemaVersion: payload.schema_version,
+		kind: payload.kind,
+		repository: payload.repository,
+		pullNumber: payload.pull_number,
+		headSha: payload.head_sha,
+		runId: String(payload.run_id),
+	};
+}
+
+export function validatePrContextClaim(payload, expected = {}) {
+	const claim = validateClaimShape(payload);
+	if (
+		expected.repository !== undefined &&
+		claim.repository !== validateRepository(expected.repository)
+	)
+		throw new Error("PR context claim is not bound to this repository");
+	if (
+		expected.runId !== undefined &&
+		claim.runId !== validateRunId(expected.runId)
+	)
+		throw new Error("PR context claim is not bound to the collector run");
+	if (
+		expected.headSha !== undefined &&
+		claim.headSha !== validateCommitOid(expected.headSha, "SOURCE_HEAD_SHA")
+	)
+		throw new Error("PR context claim is not bound to the trusted head commit");
+	return claim;
+}
+
+export function parsePrContextClaim(source, expected = {}) {
+	if (typeof source !== "string")
+		throw new Error("PR context claim must be UTF-8 JSON text");
+	if (Buffer.byteLength(source, "utf8") > MAX_CLAIM_BYTES)
+		throw new Error("PR context claim exceeds the size limit");
+	let payload;
+	try {
+		payload = JSON.parse(source);
+	} catch (error) {
+		throw new Error("PR context claim must be valid JSON", { cause: error });
+	}
+	return validatePrContextClaim(payload, expected);
+}
+
+export function readPrContextClaimFile(
+	filePath,
+	{ expected = {}, filesystem } = {},
+) {
+	if (typeof filePath !== "string" || filePath.length === 0)
+		throw new Error("CLAIM_FILE must name the downloaded claim JSON file");
+	const fs = {
+		lstatSync,
+		readdirSync,
+		readFileSync,
+		...filesystem,
+	};
+	const stats = fs.lstatSync(filePath);
+	if (!stats?.isFile?.())
+		throw new Error("PR context claim must be a regular file");
+	if (
+		!Number.isSafeInteger(stats.size) ||
+		stats.size <= 0 ||
+		stats.size > MAX_CLAIM_BYTES
+	)
+		throw new Error("PR context claim exceeds the size limit");
+	const basename = path.basename(filePath);
+	const entries = fs.readdirSync(path.dirname(filePath));
+	if (
+		!Array.isArray(entries) ||
+		entries.length !== 1 ||
+		entries[0] !== basename
+	)
+		throw new Error("PR context claim artifact must contain exactly one JSON file");
+	return parsePrContextClaim(fs.readFileSync(filePath, "utf8"), expected);
+}
+
+export function createPrContextClaim({ event, repository, runId }) {
+	const validatedRepository = validateRepository(repository);
+	const validatedRunId = validateRunId(runId);
+	const eventRepository = validateRepository(event?.repository?.full_name);
+	if (eventRepository !== validatedRepository)
+		throw new Error("The pull request event is not for this repository");
+	return {
+		schema_version: CLAIM_SCHEMA_VERSION,
+		kind: CLAIM_KIND,
+		repository: validatedRepository,
+		pull_number: validatePullNumber(event?.pull_request?.number),
+		head_sha: validateCommitOid(event?.pull_request?.head?.sha),
+		run_id: Number(validatedRunId),
+	};
+}
+
+export function runClaimCollectionFromEnvironment({
+	environment = process.env,
+	output,
+	readFile = readFileSync,
+	writeFile = writeFileSync,
+	log = console.log,
+} = {}) {
+	const eventPath = environment.GITHUB_EVENT_PATH;
+	if (typeof eventPath !== "string" || eventPath.length === 0)
+		throw new Error("GITHUB_EVENT_PATH is required to collect a context claim");
+	let event;
+	try {
+		event = JSON.parse(readFile(eventPath, "utf8"));
+	} catch (error) {
+		throw new Error("GITHUB_EVENT_PATH must contain valid JSON", {
+			cause: error,
+		});
+	}
+	const claim = createPrContextClaim({
+		event,
+		repository: environment.GITHUB_REPOSITORY,
+		runId: environment.GITHUB_RUN_ID,
+	});
+	const outputPath = output ?? environment.CLAIM_OUTPUT ?? CLAIM_FILE_NAME;
+	writeFile(outputPath, `${JSON.stringify(claim, null, 2)}\n`, "utf8");
+	log(`Wrote the PR context claim to ${outputPath}.`);
+	return claim;
 }
 
 export function buildRunUrl({ serverUrl, repository, runId }) {
@@ -143,6 +334,7 @@ export function renderContext({
 	files,
 	headSha,
 	runUrl,
+	sourceRunUrl,
 	eventAction,
 	actor,
 	generatedAt,
@@ -152,78 +344,138 @@ export function renderContext({
 		throw new Error("Pull request metadata is missing");
 	if (!Array.isArray(files)) throw new Error("Changed files must be an array");
 
-	const displayedFileCount = Math.min(files.length, 200);
-	const rows = files.slice(0, displayedFileCount).map((item) => {
-		let filename = item?.filename ?? "";
-		const previous = item?.previous_filename;
-		if (previous && previous !== filename)
-			filename = `${previous} -> ${filename}`;
-		return `| ${text(item?.status ?? "")} | ${text(filename)} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
-	});
-	if (rows.length === 0) rows.push("| none | No changed files returned |  |");
+	const maximumDisplayedFileCount = Math.min(files.length, 200);
+	const renderWithFileCount = (displayedFileCount) => {
+		const rows = files.slice(0, displayedFileCount).map((item) => {
+			let filename = item?.filename ?? "";
+			const previous = item?.previous_filename;
+			if (previous && previous !== filename)
+				filename = `${previous} -> ${filename}`;
+			const statusText = metadataText(item?.status ?? "", { tableCell: true });
+			const filenameText = metadataText(filename, { tableCell: true });
+			return `| ${statusText} | ${filenameText} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
+		});
+		if (rows.length === 0 && files.length === 0)
+			rows.push("| none | No changed files returned |  |");
 
-	const mergeable = pull.mergeable;
-	let mergeText =
-		mergeable === null || mergeable === undefined
-			? "unknown"
-			: mergeable
-				? "no conflicts reported"
-				: "conflicts reported";
-	if (pull.mergeable_state) mergeText += ` (${pull.mergeable_state})`;
+		const mergeable = pull.mergeable;
+		let mergeText =
+			mergeable === null || mergeable === undefined
+				? "unknown"
+				: mergeable
+					? "no conflicts reported"
+					: "conflicts reported";
+		if (pull.mergeable_state) mergeText += ` (${pull.mergeable_state})`;
 
-	const base = pull.base ?? {};
-	const head = pull.head ?? {};
-	const user = pull.user ?? {};
-	const lines = [
-		"# PR context",
-		"",
-		`Generated \`${formatUtc(generatedAt)}\` for commit \`${headSha}\` by [this workflow run](${runUrl}).`,
-		"",
-		"## Pull request",
-		"",
-		`- Title: ${text(pull.title ?? "")}`,
-		`- Author: @${text(user.login ?? "unknown")}`,
-		`- Base: ${text(base.ref ?? "")} (${text(short(base.sha))})`,
-		`- Head: ${text(head.label ?? head.ref ?? "")} (${text(short(head.sha))})`,
-		`- Diff: ${count(pull.changed_files, files.length)} changed file(s), +${count(pull.additions)} / -${count(pull.deletions)} lines`,
-		`- Draft: ${pull.draft ? "yes" : "no"}`,
-		`- Mergeability at generation time: ${text(mergeText)}`,
-		`- Trigger: ${text(eventAction)} by @${text(actor)}`,
-		"",
-		"## Changed files",
-		"",
-		"| Status | File | Diff |",
-		"|---|---|---:|",
-		...rows,
-	];
-	const omittedFileCount = Math.max(
-		0,
-		count(pull.changed_files, files.length) - displayedFileCount,
-	);
-	if (omittedFileCount > 0)
+		const base = pull.base ?? {};
+		const head = pull.head ?? {};
+		const user = pull.user ?? {};
+		const collector = sourceRunUrl
+			? ` from [collector run](${sourceRunUrl})`
+			: "";
+		const lines = [
+			"# PR context",
+			"",
+			`Generated \`${formatUtc(generatedAt)}\` for commit \`${headSha}\` by [this publisher run](${runUrl})${collector}.`,
+			"",
+			"## Pull request",
+			"",
+			`- Title: ${metadataText(pull.title ?? "")}`,
+			`- Author: ${metadataText(`@${user.login ?? "unknown"}`)}`,
+			`- Base: ${metadataText(base.ref ?? "")} (${metadataText(short(base.sha))})`,
+			`- Head: ${metadataText(head.label ?? head.ref ?? "")} (${metadataText(short(head.sha))})`,
+			`- Diff: ${count(pull.changed_files, files.length)} changed file(s), +${count(pull.additions)} / -${count(pull.deletions)} lines`,
+			`- Draft: ${pull.draft ? "yes" : "no"}`,
+			`- Mergeability at generation time: ${metadataText(mergeText)}`,
+			`- Trigger: ${metadataText(eventAction)} by ${metadataText(`@${actor}`)}`,
+			"",
+			"## Changed files",
+			"",
+			"| Status | File | Diff |",
+			"|---|---|---:|",
+			...rows,
+		];
+		const omittedFileCount = Math.max(
+			0,
+			count(pull.changed_files, files.length) - displayedFileCount,
+		);
+		if (omittedFileCount > 0)
+			lines.push(
+				"",
+				`${omittedFileCount} additional changed file(s) are omitted from this table.`,
+			);
 		lines.push(
 			"",
-			`${omittedFileCount} additional changed file(s) are omitted from this table.`,
+			"This artifact is generated from GitHub metadata only. It does not run or replace CI verification.",
 		);
-	lines.push(
-		"",
-		"This artifact is generated from GitHub metadata only. It does not run or replace CI verification.",
-	);
-	return truncateArtifactBody(`${lines.join("\n").trim()}\n`);
+		return `${lines.join("\n").trim()}\n`;
+	};
+
+	// Never cut serialized Markdown: an arbitrary byte cut could remove the
+	// closing delimiter of a metadata code span. Omit whole rows instead until
+	// the complete document fits the publish budget.
+	const complete = renderWithFileCount(maximumDisplayedFileCount);
+	if (utf8Bytes(complete) <= MAX_BODY_BYTES) return complete;
+	const withoutFiles = renderWithFileCount(0);
+	if (utf8Bytes(withoutFiles) > MAX_BODY_BYTES)
+		throw new Error("Rendered PR context exceeds the byte limit");
+	let best = withoutFiles;
+	let low = 1;
+	let high = maximumDisplayedFileCount;
+	while (low <= high) {
+		const middle = Math.floor((low + high) / 2);
+		const candidate = renderWithFileCount(middle);
+		if (utf8Bytes(candidate) <= MAX_BODY_BYTES) {
+			best = candidate;
+			low = middle + 1;
+		} else {
+			high = middle - 1;
+		}
+	}
+	return best;
 }
 
 function assertPull(pull) {
 	if (
 		!pull ||
 		typeof pull !== "object" ||
+		!Number.isSafeInteger(pull.number) ||
+		pull.number <= 0 ||
 		!pull.head ||
 		typeof pull.head !== "object" ||
 		!pull.base ||
 		typeof pull.base !== "object" ||
 		!isCommitOid(pull.head.sha) ||
-		!isCommitOid(pull.base.sha)
+		!isCommitOid(pull.base.sha) ||
+		typeof pull.head.ref !== "string" ||
+		pull.head.ref.length === 0 ||
+		!isRepositoryName(pull.head.repo?.full_name) ||
+		!isRepositoryName(pull.base.repo?.full_name)
 	)
 		throw new Error("GitHub returned malformed pull request metadata");
+	return pull;
+}
+
+function assertPullTarget(pull, { repository, pullNumber }) {
+	if (pull.number !== pullNumber || pull.base.repo.full_name !== repository)
+		throw new Error("GitHub returned metadata for the wrong pull request");
+	return pull;
+}
+
+export function validatePullMatchesProvenance(
+	pull,
+	{ headRepository, headBranch },
+) {
+	validateRepository(headRepository);
+	validateHeadBranch(headBranch);
+	assertPull(pull);
+	if (
+		pull.head.ref !== headBranch ||
+		pull.head.repo.full_name !== headRepository
+	)
+		throw new Error(
+			"The pull request does not match the trusted workflow run head",
+		);
 	return pull;
 }
 
@@ -235,7 +487,10 @@ export async function collectPullContext({
 	maximumPages = 10,
 }) {
 	const pullEndpoint = `repos/${repository}/pulls/${pullNumber}`;
-	const firstPull = assertPull(await request(pullEndpoint));
+	const firstPull = assertPullTarget(assertPull(await request(pullEndpoint)), {
+		repository,
+		pullNumber,
+	});
 	if (firstPull.head?.sha !== headSha)
 		return {
 			status: "skipped",
@@ -265,7 +520,10 @@ export async function collectPullContext({
 		if (chunk.length < 100) break;
 	}
 
-	const currentPull = assertPull(await request(pullEndpoint));
+	const currentPull = assertPullTarget(assertPull(await request(pullEndpoint)), {
+		repository,
+		pullNumber,
+	});
 	if (
 		currentPull.head?.sha !== headSha ||
 		!samePullIdentity(currentPull, firstPull)
@@ -281,8 +539,11 @@ export async function publishPrContext({
 	repository,
 	pullNumber,
 	headSha,
+	headRepository,
+	headBranch,
 	serverUrl,
 	runId,
+	sourceRunId,
 	eventAction,
 	actor,
 	request,
@@ -292,7 +553,14 @@ export async function publishPrContext({
 	validateRepository(repository);
 	const validatedPullNumber = validatePullNumber(pullNumber);
 	const validatedHeadSha = validateCommitOid(headSha);
+	validateRepository(headRepository);
+	validateHeadBranch(headBranch);
 	const runUrl = buildRunUrl({ serverUrl, repository, runId });
+	const sourceRunUrl = buildRunUrl({
+		serverUrl,
+		repository,
+		runId: sourceRunId,
+	});
 	const snapshot = await collectPullContext({
 		repository,
 		pullNumber: validatedPullNumber,
@@ -300,12 +568,14 @@ export async function publishPrContext({
 		request,
 	});
 	if (snapshot.status === "skipped") return snapshot;
+	validatePullMatchesProvenance(snapshot.pull, { headRepository, headBranch });
 
 	const body = renderContext({
 		pull: snapshot.pull,
 		files: snapshot.files,
 		headSha: validatedHeadSha,
 		runUrl,
+		sourceRunUrl,
 		eventAction,
 		actor,
 		generatedAt,
@@ -324,7 +594,13 @@ export async function publishPrContext({
 			},
 		},
 	);
-	if (!Number.isSafeInteger(published?.number))
+	if (
+		!Number.isSafeInteger(published?.number) ||
+		published.number <= 0 ||
+		published.name !== ARTIFACT_NAME ||
+		published.type !== "generic" ||
+		published.commit_oid !== validatedHeadSha
+	)
 		throw new Error("GitHub returned a malformed pull request artifact response");
 	return {
 		status: "published",
@@ -382,22 +658,31 @@ export function readEnvironmentConfig(environment) {
 	const repository = validateRepository(
 		environment.REPO ?? environment.GITHUB_REPOSITORY,
 	);
-	return {
+	const config = {
 		repository,
-		pullNumber: validatePullNumber(environment.PR_NUMBER),
-		headSha: validateCommitOid(environment.HEAD_SHA),
 		serverUrl: environment.SERVER_URL ?? environment.GITHUB_SERVER_URL,
 		runId: validateRunId(environment.RUN_ID ?? environment.GITHUB_RUN_ID),
+		sourceRunId: validateRunId(environment.SOURCE_RUN_ID),
+		sourceHeadSha: validateCommitOid(environment.SOURCE_HEAD_SHA),
+		headRepository: validateRepository(environment.SOURCE_HEAD_REPOSITORY),
+		headBranch: validateHeadBranch(environment.SOURCE_HEAD_BRANCH),
 		eventAction: environment.EVENT_ACTION ?? "unknown",
 		actor: environment.ACTOR ?? environment.GITHUB_TRIGGERING_ACTOR ?? "unknown",
+		claimFile: environment.CLAIM_FILE,
 	};
+	if (!config.claimFile) {
+		config.pullNumber = validatePullNumber(environment.PR_NUMBER);
+		config.headSha = validateCommitOid(environment.HEAD_SHA);
+	}
+	return config;
 }
 
 export function parseCliOptions(argv) {
-	const options = { dryRun: false, output: undefined };
+	const options = { dryRun: false, output: undefined, collectClaim: false };
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index];
 		if (argument === "--dry-run") options.dryRun = true;
+		else if (argument === "--collect-claim") options.collectClaim = true;
 		else if (argument === "--output") {
 			index += 1;
 			if (!argv[index]) throw new Error("--output requires a file path");
@@ -407,6 +692,8 @@ export function parseCliOptions(argv) {
 			if (!options.output) throw new Error("--output requires a file path");
 		} else throw new Error(`Unknown argument: ${argument}`);
 	}
+	if (options.dryRun && options.collectClaim)
+		throw new Error("--dry-run cannot be combined with --collect-claim");
 	return options;
 }
 
@@ -414,18 +701,55 @@ export async function runFromEnvironment({
 	environment = process.env,
 	argv = process.argv.slice(2),
 	fetchImpl = fetch,
+	readFile = readFileSync,
 	writeFile = writeFileSync,
 	log = console.log,
 } = {}) {
 	const cli = parseCliOptions(argv);
+	if (cli.collectClaim)
+		return runClaimCollectionFromEnvironment({
+			environment,
+			output: cli.output,
+			readFile,
+			writeFile,
+			log,
+		});
+
 	const config = readEnvironmentConfig(environment);
+	let pullNumber = config.pullNumber;
+	let headSha = config.headSha;
+	if (config.claimFile) {
+		const claim = readPrContextClaimFile(config.claimFile, {
+			expected: {
+				repository: config.repository,
+				runId: config.sourceRunId,
+				headSha: config.sourceHeadSha,
+			},
+		});
+		pullNumber = claim.pullNumber;
+		headSha = claim.headSha;
+	} else if (!cli.dryRun) {
+		throw new Error(
+			"CLAIM_FILE is required for trusted PR context publication",
+		);
+	}
+
 	const request = createGitHubRequest({
 		token: environment.GITHUB_TOKEN ?? environment.GH_TOKEN,
 		apiUrl: environment.GITHUB_API_URL,
 		fetchImpl,
 	});
 	const result = await publishPrContext({
-		...config,
+		repository: config.repository,
+		pullNumber,
+		headSha,
+		headRepository: config.headRepository,
+		headBranch: config.headBranch,
+		serverUrl: config.serverUrl,
+		runId: config.runId,
+		sourceRunId: config.sourceRunId,
+		eventAction: config.eventAction,
+		actor: config.actor,
 		request,
 		dryRun: cli.dryRun,
 	});
@@ -445,7 +769,7 @@ export async function runFromEnvironment({
 		return result;
 	}
 	log(
-		`Published ${ARTIFACT_NAME} artifact #${result.artifactNumber} on ${config.repository}#${config.pullNumber}.`,
+		`Published ${ARTIFACT_NAME} artifact #${result.artifactNumber} on ${config.repository}#${pullNumber}.`,
 	);
 	if (result.pull?.html_url)
 		log(`Artifact URL: ${result.pull.html_url}/artifacts/${result.artifactNumber}`);

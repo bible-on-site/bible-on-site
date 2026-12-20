@@ -1,5 +1,7 @@
 name: PR artifacts
 
+# This half stays unprivileged for every head, including forks and Dependabot.
+# Its only output is a small data claim consumed by the trusted publisher.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
@@ -11,19 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  context:
-    name: Publish PR context
-    # Fork pull requests and Dependabot-triggered runs receive a read-only
-    # token, while the artifact endpoint requires pull-requests:write. Publish
-    # only for trusted same-repository heads instead of using pull_request_target.
-    if: >-
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
+  collect:
+    name: Collect PR context claim
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write # Needed to create and update the PR context artifact
     steps:
       - name: Checkout pull request merge
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,11 +28,14 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: devops/package.json
-      - name: Publish context artifact
+      - name: Write context claim
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          EVENT_ACTION: ${{ github.event.action }}
-          ACTOR: ${{ github.triggering_actor }}
-        run: node devops/github/ci/pr-artifact.mjs
+          CLAIM_OUTPUT: pr-context-claim.json
+        run: node devops/github/ci/pr-artifact.mjs --collect-claim
+      - name: Upload context claim
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pr-context-claim
+          path: pr-context-claim.json
+          retention-days: 1
+          if-no-files-found: error
