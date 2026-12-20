@@ -113,6 +113,7 @@ export async function startEditor({
 			const assets = {
 				"/": "index.html",
 				"/app.js": "app.js",
+				"/state.js": "state.js",
 				"/style.css": "style.css",
 			};
 			if (request.method === "GET" && Object.hasOwn(assets, url.pathname)) {

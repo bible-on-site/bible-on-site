@@ -1,14 +1,13 @@
-const $ = (selector) => document.querySelector(selector);
-const escape = (text) =>
-	String(text ?? "").replace(
-		/[&<>"']/gu,
-		(character) =>
-			({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-				character
-			],
-	);
+import {
+	toggleBold,
+	clearMatchingDraft,
+	replaceMatchingDraft,
+	editedRanges,
+} from "./state.js";
+const find = (selector) => document.querySelector(selector);
 const plain = (text) => text.replace(/\*\*(.+?)\*\*/gsu, "$1");
 const size = (text) => [...text].length;
+const editorId = crypto.randomUUID();
 let catalog,
 	selectedChapter,
 	selectedId,
@@ -34,11 +33,19 @@ const chapterImages = () =>
 	catalog.images.filter(
 		(entry) => entry.perek_id === selectedChapter && matching(entry),
 	);
-
+function node(tag, props = {}, ...children) {
+	const element = document.createElement(tag);
+	for (const [key, value] of Object.entries(props)) {
+		if (key.startsWith("aria-")) element.setAttribute(key, String(value));
+		else element[key] = value;
+	}
+	element.append(...children);
+	return element;
+}
 function notice(message = "", error = false) {
-	const node = $("#notice");
-	node.textContent = message;
-	node.className = `notice${error ? " error" : ""}`;
+	const element = find("#notice");
+	element.textContent = message;
+	element.className = `notice${error ? " error" : ""}`;
 }
 function storedDraft(id) {
 	try {
@@ -56,64 +63,90 @@ function hasDraft(id) {
 }
 function persistDraft() {
 	try {
+		draft.editor_id = editorId;
+		draft.draft_id = crypto.randomUUID();
 		localStorage.setItem(draftKey(selectedId), JSON.stringify(draft));
 	} catch {
-		notice(
-			"הדפדפן אינו שומר טיוטות. יש לשמור את השינויים לקובץ לפני סגירת העמוד",
-			true,
-		);
+		notice("הדפדפן אינו שומר טיוטות. יש לשמור לקובץ לפני סגירת העמוד", true);
 	}
 }
 function renderNav() {
 	const visible = catalog.chapters.filter(
 		(entry) => entry.id >= catalog.from && entry.id <= catalog.to,
 	);
-	$("#collection").textContent =
+	find("#collection").textContent =
 		`${chapter(catalog.from)?.label} - ${chapter(catalog.to)?.label}`;
-	$("#totals").textContent =
+	find("#totals").textContent =
 		`${visible.length} פרקים · ${catalog.images.length} תמונות`;
-	$("#chapters").innerHTML = visible
-		.map((entry) => {
+	find("#chapters").replaceChildren(
+		...visible.map((entry) => {
 			const entries = catalog.images.filter(
 				(item) => item.perek_id === entry.id && matching(item),
 			);
 			const ready =
 				entries.length &&
 				entries.every((item) => !item.error && !item.issues.length);
-			return `<button type="button" class="chapter ${selectedChapter === entry.id ? "active" : ""}" data-chapter="${entry.id}" ${selectedChapter === entry.id ? 'aria-current="true"' : ""}><i class="dot ${ready ? "ready" : ""}"></i><span class="chapter-name">${escape(entry.label)} <small> / ${entry.id}</small></span><span class="chapter-count">${entries.length}</span></button>`;
-		})
-		.join("");
-	$("#chapters")
-		.querySelectorAll("button")
-		.forEach((button) =>
-			button.addEventListener("click", () =>
-				selectChapter(Number(button.dataset.chapter)),
-			),
-		);
+			const button = node(
+				"button",
+				{
+					type: "button",
+					className: `chapter ${selectedChapter === entry.id ? "active" : ""}`,
+				},
+				node("i", { className: `dot ${ready ? "ready" : ""}` }),
+				node(
+					"span",
+					{ className: "chapter-name" },
+					entry.label,
+					" ",
+					node("small", {}, ` / ${entry.id}`),
+				),
+				node("span", {
+					className: "chapter-count",
+					textContent: String(entries.length),
+				}),
+			);
+			if (selectedChapter === entry.id)
+				button.setAttribute("aria-current", "true");
+			button.onclick = () => selectChapter(entry.id);
+			return button;
+		}),
+	);
 }
 function renderGallery() {
-	const gallery = $("#gallery");
+	const gallery = find("#gallery");
 	if (!gallery) return;
-	gallery.innerHTML = chapterImages()
-		.map(
-			(entry, index) =>
-				`<button type="button" class="thumb ${entry.id === selectedId ? "selected" : ""}" data-id="${escape(entry.id)}" aria-label="תמונה ${index + 1}: ${escape(entry.editorial?.alt_text || entry.slug)}" ${entry.id === selectedId ? 'aria-pressed="true"' : 'aria-pressed="false"'} title="${escape(entry.editorial?.caption || entry.slug)}">${entry.preview ? `<img src="${escape(entry.preview)}" alt="" loading="lazy">` : "<span>אין תצוגה מקדימה</span>"}${hasDraft(entry.id) ? '<i class="draft-badge" title="טיוטה"></i>' : ""}<small>${index + 1} / ${escape(entry.slug)}</small></button>`,
-		)
-		.join("");
-	gallery
-		.querySelectorAll("button")
-		.forEach((button) =>
-			button.addEventListener("click", () => selectImage(button.dataset.id)),
-		);
+	gallery.replaceChildren(
+		...chapterImages().map((entry, index) => {
+			const button = node("button", {
+				type: "button",
+				className: `thumb ${entry.id === selectedId ? "selected" : ""}`,
+				"aria-label": `תמונה ${index + 1}: ${entry.editorial?.alt_text || entry.slug}`,
+				"aria-pressed": entry.id === selectedId,
+				title: entry.editorial?.caption || entry.slug,
+			});
+			if (entry.preview)
+				button.append(
+					node("img", { src: entry.preview, alt: "", loading: "lazy" }),
+				);
+			else button.append(node("span", { textContent: "אין תצוגה מקדימה" }));
+			if (hasDraft(entry.id))
+				button.append(node("i", { className: "draft-badge", title: "טיוטה" }));
+			button.append(
+				node("small", { textContent: `${index + 1} / ${entry.slug}` }),
+			);
+			button.onclick = () => selectImage(entry.id);
+			return button;
+		}),
+	);
 }
 function selectChapter(id, preferredId) {
 	selectedChapter = id;
 	const entries = chapterImages();
 	selectedId =
 		entries.find((entry) => entry.id === preferredId)?.id ?? entries[0]?.id;
-	const current = image();
-	const saved = current ? storedDraft(current.id) : null;
-	const metadata = current?.editorial ?? {};
+	const current = image(),
+		saved = current ? storedDraft(current.id) : null,
+		metadata = current?.editorial ?? {};
 	draft = saved?.editorial
 		? saved
 		: {
@@ -132,39 +165,120 @@ function selectImage(id) {
 	selectChapter(selectedChapter, id);
 }
 function rangeRow(range, index) {
-	return `<div class="range-row" data-range="${index}"><label>פרק<select data-range-field="perek_id" aria-label="פרק בטווח ${index + 1}">${catalog.chapters.map((entry) => `<option value="${entry.id}" ${range.perek_id === entry.id ? "selected" : ""}>${escape(entry.label)}</option>`).join("")}</select></label><label>מפסוק<input type="number" min="1" max="${chapter(range.perek_id)?.verse_count ?? 176}" step="1" data-range-field="pasuk_from" value="${escape(range.pasuk_from)}" aria-label="מפסוק בטווח ${index + 1}" required></label><label>עד פסוק<input type="number" min="1" max="${chapter(range.perek_id)?.verse_count ?? 176}" step="1" data-range-field="pasuk_to" value="${escape(range.pasuk_to)}" aria-label="עד פסוק בטווח ${index + 1}" required></label><button type="button" data-remove="${index}" aria-label="הסרת טווח ${index + 1}">×</button></div>`;
+	const select = node("select", { "aria-label": `פרק בטווח ${index + 1}` });
+	select.dataset.rangeField = "perek_id";
+	select.append(
+		...catalog.chapters.map((entry) =>
+			node("option", {
+				value: String(entry.id),
+				textContent: entry.label,
+				selected: entry.id === range.perek_id,
+			}),
+		),
+	);
+	const row = node("div", { className: "range-row" });
+	row.dataset.range = String(index);
+	row.append(node("label", {}, "פרק", select));
+	for (const [field, label] of [
+		["pasuk_from", "מפסוק"],
+		["pasuk_to", "עד פסוק"],
+	]) {
+		const input = node("input", {
+			type: "number",
+			min: "1",
+			max: String(chapter(range.perek_id)?.verse_count ?? 176),
+			step: "1",
+			value: String(range[field]),
+			required: true,
+			"aria-label": `${label} בטווח ${index + 1}`,
+		});
+		input.dataset.rangeField = field;
+		row.append(node("label", {}, label, input));
+	}
+	const remove = node("button", {
+		type: "button",
+		"aria-label": `הסרת טווח ${index + 1}`,
+		textContent: "×",
+	});
+	remove.onclick = () => {
+		draft.editorial.verse_ranges.splice(index, 1);
+		renderRanges();
+		changed();
+	};
+	row.append(remove);
+	return row;
+}
+function renderRanges() {
+	find("#range-rows").replaceChildren(
+		...(draft.editorial.verse_ranges ?? []).map(rangeRow),
+	);
 }
 function renderWorkspace() {
 	const entries = chapterImages(),
-		current = image(),
-		active = chapter(selectedChapter);
-	$("#workspace").innerHTML =
-		`<div class="section-head"><div><span class="eyebrow">פרטי התמונה / פרק ${selectedChapter}</span><h2>${escape(active?.label)}</h2><p>${entries.length} תמונות בפרק${query ? " לפי החיפוש" : ""}</p></div><div class="arrows"><button type="button" id="previous" aria-label="הפרק הקודם" ${selectedChapter <= catalog.from ? "disabled" : ""}>→</button><button type="button" id="next" aria-label="הפרק הבא" ${selectedChapter >= catalog.to ? "disabled" : ""}>←</button></div></div><div id="gallery" class="gallery" aria-label="תמונות בפרק"></div><div id="editor"></div>`;
-	$("#previous").onclick = () => selectChapter(selectedChapter - 1);
-	$("#next").onclick = () => selectChapter(selectedChapter + 1);
+		current = image();
+	find("#workspace").replaceChildren(
+		find("#workspace-template").content.cloneNode(true),
+	);
+	find("#chapter-id").textContent = `פרטי התמונה / פרק ${selectedChapter}`;
+	find("#chapter-title").textContent = chapter(selectedChapter)?.label ?? "";
+	find("#image-count").textContent =
+		`${entries.length} תמונות בפרק${query ? " לפי החיפוש" : ""}`;
+	find("#previous").disabled = selectedChapter <= catalog.from;
+	find("#next").disabled = selectedChapter >= catalog.to;
+	find("#previous").onclick = () => selectChapter(selectedChapter - 1);
+	find("#next").onclick = () => selectChapter(selectedChapter + 1);
 	renderGallery();
 	if (!current) {
-		$("#editor").innerHTML =
-			'<div class="empty"><h2>אין תמונות להצגה</h2><p>תמונות חדשות בתיקייה יופיעו כאן אוטומטית.</p></div>';
+		find("#editor").append(
+			node(
+				"div",
+				{ className: "empty" },
+				node("h2", { textContent: "אין תמונות להצגה" }),
+				node("p", { textContent: "תמונות חדשות בתיקייה יופיעו כאן אוטומטית." }),
+			),
+		);
 		return;
 	}
 	if (current.error) {
-		$("#editor").innerHTML =
-			`<div class="empty"><h2>לא ניתן לערוך את הקובץ</h2><p>${escape(current.error)}</p><p dir="ltr">${escape(current.slug)}</p></div>`;
+		find("#editor").append(
+			node(
+				"div",
+				{ className: "empty" },
+				node("h2", { textContent: "לא ניתן לערוך את הקובץ" }),
+				node("p", { textContent: current.error }),
+				node("p", { dir: "ltr", textContent: current.slug }),
+			),
+		);
 		return;
 	}
+	find("#editor").append(find("#editor-template").content.cloneNode(true));
 	const metadata = draft.editorial;
-	const caption = metadata.caption_markdown || metadata.caption || "";
-	$("#editor").innerHTML =
-		`<div class="editor-grid"><div class="visual"><p class="slug">${escape(current.slug)}</p><div class="image-wrap">${current.preview ? `<img class="hero" src="${escape(current.preview)}" alt="${escape(metadata.alt_text)}">` : '<div class="empty">אין תמונה זמינה</div>'}</div><div class="image-meta"><span dir="ltr">${escape(current.dimensions ?? "מקור")} ${current.variants ? `· ${current.variants} קבצים` : ""}</span>${current.preview ? `<a href="${escape(current.preview)}" target="_blank" rel="noopener">פתיחת התמונה בגודל מלא ↗</a>` : ""}</div><div class="preview"><span class="eyebrow">תצוגה מקדימה של הכיתוב</span><p id="caption-preview" class="preview-caption"></p><p id="description-preview" class="preview-description"></p><div id="range-tags" class="range-tags"></div></div></div><form id="metadata-form" class="form"><div class="form-heading"><h3>פרטי התמונה</h3><span class="save-state" id="save-state"></span></div><div class="field"><div class="label-row"><label for="caption">כיתוב מתחת לתמונה *</label><button type="button" class="quiet" id="bold">הדגשה <b>B</b></button></div><textarea id="caption" name="caption" rows="4" required>${escape(caption)}</textarea><p class="hint">אפשר להדגיש מילים עם **שתי כוכביות**. הניקוד והטעמים נשמרים כפי שהוזנו.</p></div><div class="field"><div class="label-row"><label for="description">תיאור</label><span id="description-count" class="counter"></span></div><label class="check"><input type="checkbox" id="linked" ${draft.linked ? "checked" : ""}> התיאור זהה לכיתוב</label><textarea id="description" rows="3" ${draft.linked ? "disabled" : ""}>${escape(metadata.description ?? "")}</textarea></div><div class="field"><div class="label-row"><label for="alt">טקסט חלופי *</label><span id="alt-count" class="counter"></span></div><textarea id="alt" rows="3" required>${escape(metadata.alt_text ?? "")}</textarea><p class="hint">תיאור של מה שרואים בתמונה, עבור קוראי מסך.</p></div><div class="field"><div class="label-row"><label for="credit">קרדיט</label><span id="credit-count" class="counter"></span></div><input id="credit" type="text" value="${escape(metadata.credit ?? "")}"></div><div class="ranges"><h4>טווחי פסוקים *</h4><p class="hint">אפשר להוסיף כמה טווחים, גם בפרקים שונים. המספרים כוללים את הפסוק הראשון והאחרון.</p><div id="range-rows"></div><button type="button" class="add-range" id="add-range">+ הוספת טווח</button><details><summary>הצגת הפסוקים שסומנו</summary><div id="verse-box" class="verse-box"></div></details></div><div id="form-error" class="inline-error" role="alert"></div><div class="actions"><button type="submit" id="save" class="primary">שמירת הפרטים</button><button type="button" id="discard" class="quiet">טעינה מהקובץ</button></div><p class="save-help">שמירה מקומית עם גיבוי. הפרסום לאתר ייעשה בנפרד.</p></form></div>`;
+	find(".slug").textContent = current.slug;
+	if (current.preview) {
+		find(".hero").src = current.preview;
+		find("#full-image").href = current.preview;
+	} else {
+		find(".image-wrap").replaceChildren(
+			node("div", { className: "empty", textContent: "אין תמונה זמינה" }),
+		);
+		find("#full-image").hidden = true;
+	}
+	find("#dimensions").textContent =
+		`${current.dimensions ?? "מקור"}${current.variants ? ` · ${current.variants} קבצים` : ""}`;
+	find("#caption").value = metadata.caption_markdown || metadata.caption || "";
+	find("#description").value = metadata.description ?? "";
+	find("#alt").value = metadata.alt_text ?? "";
+	find("#credit").value = metadata.credit ?? "";
+	find("#linked").checked = draft.linked;
+	find("#description").disabled = draft.linked;
 	renderRanges();
-	$("#metadata-form").addEventListener("input", changed);
-	$("#metadata-form").addEventListener("submit", save);
-	$("#linked").addEventListener("change", () => {
-		$("#description").disabled = $("#linked").checked;
+	find("#metadata-form").addEventListener("input", changed);
+	find("#metadata-form").addEventListener("submit", save);
+	find("#linked").addEventListener("change", () => {
+		find("#description").disabled = find("#linked").checked;
 		changed();
 	});
-	$("#add-range").onclick = () => {
+	find("#add-range").onclick = () => {
 		draft.editorial.verse_ranges ??= [];
 		draft.editorial.verse_ranges.push({
 			perek_id: selectedChapter,
@@ -174,87 +288,71 @@ function renderWorkspace() {
 		renderRanges();
 		changed();
 	};
-	$("#bold").onclick = () => {
-		const field = $("#caption"),
-			start = field.selectionStart,
-			end = field.selectionEnd;
-		field.setRangeText(
-			`**${field.value.slice(start, end)}**`,
-			start,
-			end,
-			"select",
-		);
+	find("#bold").onclick = () => {
+		const field = find("#caption"),
+			next = toggleBold(field.value, field.selectionStart, field.selectionEnd);
+		field.value = next.text;
+		field.setSelectionRange(next.start, next.end);
 		field.focus();
 		changed();
 	};
-	$("#discard").onclick = discard;
+	find("#discard").onclick = discard;
 	updatePreview();
 	if (dirty) notice("הטיוטה המקומית שוחזרה. יש לשמור כדי לעדכן את הקובץ");
 }
-function renderRanges() {
-	$("#range-rows").innerHTML = (draft.editorial.verse_ranges ?? [])
-		.map(rangeRow)
-		.join("");
-	$("#range-rows")
-		.querySelectorAll("[data-remove]")
-		.forEach((button) => {
-			button.onclick = () => {
-				draft.editorial.verse_ranges.splice(Number(button.dataset.remove), 1);
-				renderRanges();
-				changed();
-			};
-		});
-}
 function readForm() {
-	const caption = $("#caption").value;
-	draft.linked = $("#linked").checked;
+	const caption = find("#caption").value;
+	draft.linked = find("#linked").checked;
 	draft.editorial = {
 		...draft.editorial,
 		caption: plain(caption),
 		caption_markdown: caption === plain(caption) ? null : caption,
-		description: draft.linked ? plain(caption) : $("#description").value,
-		alt_text: $("#alt").value,
-		credit: $("#credit").value || null,
-		verse_ranges: [...document.querySelectorAll("[data-range]")].map((row) =>
-			Object.fromEntries(
-				[...row.querySelectorAll("[data-range-field]")].map((field) => [
-					field.dataset.rangeField,
-					Number(field.value),
-				]),
+		description: draft.linked ? plain(caption) : find("#description").value,
+		alt_text: find("#alt").value,
+		credit: find("#credit").value || null,
+		verse_ranges: editedRanges(
+			draft.editorial.verse_ranges ?? [],
+			[...document.querySelectorAll("[data-range]")].map((row) =>
+				Object.fromEntries(
+					[...row.querySelectorAll("[data-range-field]")].map((field) => [
+						field.dataset.rangeField,
+						Number(field.value),
+					]),
+				),
 			),
 		),
 	};
-	if (draft.linked) $("#description").value = draft.editorial.description;
+	if (draft.linked) find("#description").value = draft.editorial.description;
 }
 function changed() {
 	readForm();
 	dirty = true;
 	persistDraft();
-	$("#form-error").textContent = "";
+	find("#form-error").textContent = "";
 	updatePreview();
 }
 function updatePreview() {
-	if (!$("#caption-preview")) return;
+	if (!find("#caption-preview")) return;
 	const metadata = draft.editorial;
-	$("#caption-preview").replaceChildren();
+	find("#caption-preview").replaceChildren();
 	const text = metadata.caption_markdown || metadata.caption || "";
 	for (const [index, part] of text.split(/\*\*(.+?)\*\*/gsu).entries()) {
 		if (index % 2) {
 			const bold = document.createElement("strong");
 			bold.textContent = part;
-			$("#caption-preview").append(bold);
-		} else $("#caption-preview").append(document.createTextNode(part));
+			find("#caption-preview").append(bold);
+		} else find("#caption-preview").append(document.createTextNode(part));
 	}
-	$("#description-preview").textContent = draft.linked
+	find("#description-preview").textContent = draft.linked
 		? ""
 		: (metadata.description ?? "");
-	const hero = $(".hero");
+	const hero = find(".hero");
 	if (hero) hero.alt = metadata.alt_text ?? "";
-	$("#range-tags").replaceChildren();
+	find("#range-tags").replaceChildren();
 	for (const range of metadata.verse_ranges ?? []) {
 		const tag = document.createElement("span");
 		tag.textContent = reference(range);
-		$("#range-tags").append(tag);
+		find("#range-tags").append(tag);
 	}
 	for (const [field, max] of [
 		["description", 500],
@@ -262,15 +360,15 @@ function updatePreview() {
 		["credit", 255],
 	]) {
 		const value = field === "alt" ? metadata.alt_text : metadata[field];
-		const counter = $(`#${field}-count`);
+		const counter = find(`#${field}-count`);
 		counter.textContent = `${size(value ?? "")} / ${max}`;
 		counter.className = `counter${size(value ?? "") > max ? " over" : ""}`;
 	}
-	$("#save-state").textContent = dirty
+	find("#save-state").textContent = dirty
 		? "טיוטה מקומית · טרם נשמר לקובץ"
 		: "פרטי הקובץ";
-	$("#save").disabled = saving;
-	$("#save").textContent = saving ? "שומר..." : "שמירת הפרטים";
+	find("#save").disabled = saving;
+	find("#save").textContent = saving ? "שומר..." : "שמירת הפרטים";
 	document.querySelectorAll("[data-range]").forEach((row) => {
 		const entry = chapter(row.querySelector("select").value);
 		row.querySelectorAll("input").forEach((input) => {
@@ -322,8 +420,8 @@ async function updateVerses() {
 				if (!response.ok) continue;
 				verses.set(range.perek_id, await response.json());
 			}
-		if (request !== verseRequest || !$("#verse-box")) return;
-		$("#verse-box").replaceChildren();
+		if (request !== verseRequest || !find("#verse-box")) return;
+		find("#verse-box").replaceChildren();
 		for (const range of ranges) {
 			const source = verses.get(range.perek_id);
 			if (
@@ -339,7 +437,7 @@ async function updateVerses() {
 			paragraph.textContent = source.verses
 				.slice(range.pasuk_from - 1, range.pasuk_to)
 				.join(" ");
-			$("#verse-box").append(label, paragraph);
+			find("#verse-box").append(label, paragraph);
 		}
 	} catch {
 		/* The editor remains usable if the optional verse preview cannot load. */
@@ -347,11 +445,9 @@ async function updateVerses() {
 }
 async function save(event) {
 	event?.preventDefault();
-	if (saving || !$("#metadata-form")) return;
-	if (!$("#metadata-form").reportValidity()) return;
+	if (saving || !find("#metadata-form")) return;
+	if (!find("#metadata-form").reportValidity()) return;
 	readForm();
-	dirty = true;
-	persistDraft();
 	saving = true;
 	updatePreview();
 	const id = selectedId,
@@ -368,31 +464,49 @@ async function save(event) {
 		catalog.images = catalog.images.map((entry) =>
 			entry.id === id ? data : entry,
 		);
-		if (id === selectedId && JSON.stringify(draft) === sent) {
-			dirty = false;
-			draft.revision = data.revision;
-			try {
-				localStorage.removeItem(draftKey(id));
-			} catch {
-				/* Already saved to disk. */
+		try {
+			clearMatchingDraft(localStorage, draftKey(id), sent);
+		} catch {
+			/* Saved to disk; a recovery record may remain. */
+		}
+		if (id === selectedId) {
+			if (JSON.stringify(draft) === sent) {
+				dirty = false;
+				draft.revision = data.revision;
+			} else if (
+				draft.editor_id === editorId &&
+				draft.revision === payload.revision
+			) {
+				const previous = JSON.stringify(draft);
+				draft.revision = data.revision;
+				try {
+					replaceMatchingDraft(
+						localStorage,
+						draftKey(id),
+						previous,
+						JSON.stringify(draft),
+					);
+				} catch {
+					/* Keep the existing recovery record. */
+				}
 			}
-		} else if (id === selectedId) {
-			draft.revision = data.revision;
-			persistDraft();
 		} else {
 			const queued = storedDraft(id);
-			if (JSON.stringify(queued) === sent) {
-				try {
-					localStorage.removeItem(draftKey(id));
-				} catch {
-					/* Already saved to disk. */
-				}
-			} else if (queued) {
+			if (
+				queued?.editor_id === editorId &&
+				queued.revision === payload.revision
+			) {
+				const previous = JSON.stringify(queued);
 				queued.revision = data.revision;
 				try {
-					localStorage.setItem(draftKey(id), JSON.stringify(queued));
+					replaceMatchingDraft(
+						localStorage,
+						draftKey(id),
+						previous,
+						JSON.stringify(queued),
+					);
 				} catch {
-					/* Existing draft remains. */
+					/* Keep the existing recovery record. */
 				}
 			}
 		}
@@ -403,7 +517,7 @@ async function save(event) {
 		renderGallery();
 	} catch (error) {
 		notice(error.message, true);
-		if (id === selectedId) $("#form-error").textContent = error.message;
+		if (id === selectedId) find("#form-error").textContent = error.message;
 	} finally {
 		saving = false;
 		updatePreview();
@@ -415,12 +529,29 @@ async function discard() {
 		!window.confirm("לטעון את הפרטים מהקובץ? השינויים בטיוטה הנוכחית יימחקו.")
 	)
 		return;
+	const id = selectedId,
+		confirmed = JSON.stringify(draft);
+	let recovery;
+	try {
+		recovery = localStorage.getItem(draftKey(id));
+	} catch {
+		/* Disk reload still works without browser storage. */
+	}
 	try {
 		const response = await fetch("/api/catalog");
 		if (!response.ok) throw new Error();
 		catalog = await response.json();
-		localStorage.removeItem(draftKey(selectedId));
-		selectImage(selectedId);
+		try {
+			clearMatchingDraft(localStorage, draftKey(id), recovery);
+		} catch {
+			/* Never remove an unconfirmed recovery record. */
+		}
+		if (selectedId === id && JSON.stringify(draft) === confirmed)
+			selectImage(id);
+		else {
+			renderNav();
+			notice("הקובץ נטען. השינויים החדשים בטיוטה נשמרו");
+		}
 	} catch {
 		notice("לא ניתן לטעון את הקובץ כרגע. הטיוטה נשמרה", true);
 	}
@@ -430,7 +561,7 @@ async function refresh() {
 		const response = await fetch("/api/catalog");
 		if (!response.ok) throw new Error();
 		const next = await response.json();
-		$("#connection").textContent = "התיקייה מתעדכנת אוטומטית";
+		find("#connection").textContent = "התיקייה מתעדכנת אוטומטית";
 		if (!catalog) {
 			catalog = next;
 			let requested;
@@ -462,16 +593,16 @@ async function refresh() {
 				.join("|")
 		) {
 			renderGallery();
-			const count = $(".section-head p");
+			const count = find(".section-head p");
 			if (count) count.textContent = `${chapterImages().length} תמונות בפרק`;
 		}
 	} catch {
-		$("#connection").textContent = "אין חיבור לעורך המקומי. מנסה שוב...";
+		find("#connection").textContent = "אין חיבור לעורך המקומי. מנסה שוב...";
 		if (!catalog)
 			notice("העורך המקומי אינו זמין. יש להשאיר את השרת פועל ולרענן", true);
 	}
 }
-$("#search").addEventListener("input", (event) => {
+find("#search").addEventListener("input", (event) => {
 	query = event.target.value.toLocaleLowerCase().trim();
 	if (catalog) selectChapter(selectedChapter, chapterImages()[0]?.id);
 });

@@ -19,6 +19,54 @@ import {
 	validateEditorial,
 } from "./model.mjs";
 import { startEditor } from "./server.mjs";
+import {
+	clearMatchingDraft,
+	replaceMatchingDraft,
+	editedRanges,
+	toggleBold,
+} from "./public/state.js";
+
+test("draft completion clears only the exact submitted recovery record", () => {
+	const records = new Map([["image", "tab A draft"]]);
+	const storage = {
+		getItem: (key) => records.get(key) ?? null,
+		setItem: (key, value) => records.set(key, value),
+		removeItem: (key) => records.delete(key),
+	};
+	// Another tab (or a newer edit while a reload/save is pending) owns this record.
+	storage.setItem("image", "tab B newer draft");
+	assert.equal(clearMatchingDraft(storage, "image", "tab A draft"), false);
+	assert.equal(
+		replaceMatchingDraft(storage, "image", "tab A draft", "new revision"),
+		false,
+	);
+	assert.equal(storage.getItem("image"), "tab B newer draft");
+	assert.equal(clearMatchingDraft(storage, "image", "tab B newer draft"), true);
+});
+test("repeating Bold toggles emphasis without adding caption asterisks", () => {
+	const first = toggleBold("משה", 0, 3);
+	assert.equal(first.text, "**משה**");
+	assert.deepEqual(toggleBold(first.text, first.start, first.end), {
+		text: "משה",
+		start: 0,
+		end: 3,
+	});
+	assert.equal(toggleBold(first.text, 0, first.text.length).text, "משה");
+	assert.equal(toggleBold("משה", 0, 0).text, "משה");
+});
+test("range extensions survive a credit-only edit and coordinate changes", () => {
+	const original = [
+		{ perek_id: 51, pasuk_from: 7, pasuk_to: 7, note: "selection rationale" },
+	];
+	const updated = editedRanges(original, [
+		{ perek_id: 51, pasuk_from: 7, pasuk_to: 8 },
+	]);
+	assert.equal(
+		validateEditorial({ ...editorial(), verse_ranges: updated }, 51, chapters)
+			.verse_ranges[0].note,
+		"selection rationale",
+	);
+});
 
 const chapters = new Map([
 	[51, { id: 51, label: "שמות א", verses: Array(22).fill("וּבְנֵ֣י יִשְׂרָאֵ֗ל") }],
@@ -159,7 +207,10 @@ test("saving preserves all technical and unknown fields, writes a verbatim backu
 	const backups = await readdir(join(root, ".metadata-editor-backups"));
 	assert.equal(backups.length, 1);
 	assert.equal(
-		await readFile(join(root, ".metadata-editor-backups", backups[0]), "utf8"),
+		await readFile(
+			join(root, ".metadata-editor-backups", backups.at(0)),
+			"utf8",
+		),
 		raw,
 	);
 	assert.notEqual(updated.revision, image.revision);
@@ -258,7 +309,7 @@ test("HTTP editor serves the app and media and blocks foreign origins and unmark
 		/frame-ancestors 'none'/u,
 	);
 	const catalog = await (await fetch(`${base}/api/catalog`)).json();
-	const image = catalog.images[0];
+	const image = catalog.images.at(0);
 	assert.equal(catalog.images.length, 1);
 	assert.equal(
 		await (await fetch(`${base}${image.preview}`)).text(),

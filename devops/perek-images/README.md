@@ -46,3 +46,5 @@ Open [the editor](http://127.0.0.1:3151). Each image/version has its own caption
 Typing keeps a recovery draft in this browser. **Save** or Ctrl+S validates and updates that image's local `manifest.json`; it preserves encoding metadata and unknown fields. Previous manifests are backed up in `.metadata-editor-backups` under the image root. External edits cause a conflict instead of being overwritten; load from the file to discard a draft and read the latest version. Neither browser drafts nor these staging manifests are production content or belong in Git. The editor does not upload images, update the publication queue, or write to the database.
 
 The server binds only to `127.0.0.1`. Use `--port 3152` to change ports, or `--bible-data <path>` when running a standalone copy of the `editor` folder. Stop it with Ctrl+C. Verify the editor alone with `node --test devops/perek-images/editor/editor.test.mjs`.
+
+Once a version has editorial metadata, the encoder refuses to overwrite its manifest. Use a new `--output` version when replacing the source or changing its crop, then review/copy the editorial metadata for that new version.

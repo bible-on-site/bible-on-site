@@ -125,7 +125,7 @@ export function validateEditorial(input, anchor, chapters) {
 					422,
 					"טווח פסוקים לא תקין. יש לבדוק את הפרק ואת מספרי הפסוקים",
 				);
-			return { perek_id, pasuk_from, pasuk_to };
+			return { ...range, perek_id, pasuk_from, pasuk_to };
 		})
 		.sort((a, b) => a.perek_id - b.perek_id || a.pasuk_from - b.pasuk_from);
 	if (!ranges.some((range) => range.perek_id === anchor))
