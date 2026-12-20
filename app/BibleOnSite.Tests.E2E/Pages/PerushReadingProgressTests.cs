@@ -163,6 +163,30 @@ public sealed class PerushReadingProgressTests(PerushReadingProgressFixture fixt
         // assertions confirm both native fill animations finished painting —
         // an earlier window frame legitimately catches a partial-width fill.
         CaptureScreenshot("2607-perush-progress-bottom-settled.png");
+
+        // Regression coverage for the overlay boundary: walking one small step
+        // back from the tail puts the realized final row's end under the dock.
+        // Fullscreen hides that overlay without relayout, so completion must be
+        // re-measured then rather than waiting for another scroll gesture.
+        var occludedPerek = await ScrollBackIntoDockedTailAsync(list);
+        occludedPerek.Should().BeLessThan(0.995,
+            "scrolling back from the tail hides the final row's end behind the visible dock");
+        var occludedPerush = ReadProgressFraction("PerushReadingProgressBar");
+        occludedPerush.Should().BeLessThan(0.995,
+            "the commentary axis shares the same final-row completion boundary");
+        CaptureScreenshot("2607-perush-progress-tail-under-dock.png");
+
+        fixture.ActivateWindow();
+        FlaUI.Core.Input.Keyboard.Type(FlaUI.Core.WindowsAPI.VirtualKeyShort.F11);
+        (await fixture.WaitForVisibleAsync("ExitFullScreenButton")).Should().NotBeNull(
+            "F11 enters the reader's fullscreen presentation");
+        var fullscreenPerek = await WaitForProgressAboveAsync("ReadingProgressBar", 0.995);
+        var fullscreenPerush = await WaitForProgressAboveAsync("PerushReadingProgressBar", 0.995);
+        fullscreenPerek.Should().BeGreaterThan(0.995,
+            "hiding the dock exposes the already realized final row and completes the perek axis without another scroll");
+        fullscreenPerush.Should().BeGreaterThan(0.995,
+            "the same re-measurement completes the commentary axis");
+        CaptureScreenshot("2607-perush-progress-fullscreen-completion.png");
     }
 
     /// <summary>
@@ -314,7 +338,11 @@ public sealed class PerushReadingProgressTests(PerushReadingProgressFixture fixt
         .ThenBy(element => element.BoundingRectangle.Left)
         .FirstOrDefault();
 
-    private static bool ScrollDown(AutomationElement list, ScrollAmount amount)
+    private static bool ScrollDown(AutomationElement list, ScrollAmount amount) => ScrollVertical(list, amount);
+
+    private static bool ScrollUp(AutomationElement list, ScrollAmount amount) => ScrollVertical(list, amount);
+
+    private static bool ScrollVertical(AutomationElement list, ScrollAmount amount)
     {
         if (!list.Patterns.Scroll.TryGetPattern(out var scroll) || !scroll.VerticallyScrollable.Value)
         {
@@ -322,6 +350,31 @@ public sealed class PerushReadingProgressTests(PerushReadingProgressFixture fixt
         }
         scroll.Scroll(ScrollAmount.NoAmount, amount);
         return true;
+    }
+
+    /// <summary>
+    /// Backs away from the completed tail only until the quantized scripture
+    /// axis reopens. Stopping at that first transition leaves the final row's
+    /// end just below the dock boundary — still inside the unobstructed
+    /// viewport that fullscreen exposes, which is exactly the regression case.
+    /// </summary>
+    private async Task<double> ScrollBackIntoDockedTailAsync(AutomationElement list)
+    {
+        for (var gesture = 0; gesture < 18; gesture++)
+        {
+            ScrollUp(list, ScrollAmount.SmallDecrement).Should().BeTrue(
+                "the reader list exposes a scrollable UIA surface");
+            var settleDeadline = DateTime.UtcNow.AddSeconds(1.2);
+            while (DateTime.UtcNow < settleDeadline)
+            {
+                if (TryReadProgressFraction("ReadingProgressBar", out var probe) && probe < 0.995)
+                {
+                    return probe;
+                }
+                await Task.Delay(80, TestContext.Current.CancellationToken);
+            }
+        }
+        return ReadProgressFraction("ReadingProgressBar");
     }
 
     /// <summary>
