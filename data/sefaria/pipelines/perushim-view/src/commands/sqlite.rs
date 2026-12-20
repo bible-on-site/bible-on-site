@@ -14,7 +14,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use crate::commands::{note_blob, search_index};
+use crate::commands::{note_blob, note_metrics, search_index};
 use crate::data::extract::{Extracted, Note, Parshan, Perush};
 
 pub fn generate(
@@ -236,7 +236,7 @@ fn create_notes_db(
     )?;
     insert_note_blobs(&tx, &extracted.notes)?;
     insert_perek_perush(&tx, &extracted.notes)?;
-    insert_note_metrics(&tx, &extracted.notes)?;
+    note_metrics::insert_note_metrics(&tx, &extracted.notes)?;
 
     tx.commit()?;
     conn.execute_batch("VACUUM")?;
@@ -259,70 +259,6 @@ fn insert_note_blobs(tx: &rusqlite::Transaction, notes: &[Note]) -> Result<()> {
         perek_notes.sort_by_key(|n| (n.pasuk, n.perush_id, n.note_idx));
         let blob = note_blob::encode_perek_blob(&perek_notes)?;
         stmt.execute(rusqlite::params![perek_id, blob])?;
-    }
-    Ok(())
-}
-
-/// Write the shared reading-metrics rows (#2607) — the identical contract
-/// the MySQL backfill produces from the same note bodies: per-note word
-/// counts with cumulative_words inside each (perush, perek) scope ordered by
-/// (pasuk, note_idx), plus the perush×perek estimate row. source_hash parity
-/// lets the app detect a stale pack against the online copy.
-pub(crate) fn insert_note_metrics(tx: &rusqlite::Transaction, notes: &[Note]) -> Result<()> {
-    use std::collections::BTreeMap;
-
-    // Group by (perush, perek); order members by (pasuk, note_idx) — the
-    // canonical scope order the MySQL contract uses.
-    let mut groups: BTreeMap<(i64, i64), Vec<&Note>> = BTreeMap::new();
-    for note in notes {
-        groups
-            .entry((note.perush_id, note.perek_id))
-            .or_default()
-            .push(note);
-    }
-
-    let mut note_stmt = tx.prepare(
-        "INSERT INTO tanah_note_metric
-         (perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-    )?;
-    let mut perush_stmt = tx.prepare(
-        "INSERT INTO tanah_perush_metric
-         (perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    )?;
-
-    for ((perush_id, perek_id), mut group) in groups {
-        group.sort_by_key(|n| (n.pasuk, n.note_idx));
-        let mut cumulative: i64 = 0;
-        let mut hashes: Vec<String> = Vec::with_capacity(group.len());
-        for note in group {
-            let plain = reading_metrics::html_to_plain_text(&note.note_content);
-            let word_count = reading_metrics::count_text_words(&plain);
-            let hash = reading_metrics::metric_source_hash(&plain);
-            cumulative += word_count;
-            note_stmt.execute(rusqlite::params![
-                note.perush_id,
-                note.perek_id,
-                note.pasuk,
-                note.note_idx,
-                word_count,
-                cumulative,
-                reading_metrics::READING_METRICS_CALC_VERSION,
-                hash,
-            ])?;
-            hashes.push(hash);
-        }
-        let group_hash = reading_metrics::metric_source_hash(&hashes.join("\n"));
-        perush_stmt.execute(rusqlite::params![
-            perush_id,
-            perek_id,
-            cumulative,
-            reading_metrics::estimate_reading_seconds(cumulative),
-            reading_metrics::READING_WORDS_PER_MINUTE,
-            reading_metrics::READING_METRICS_CALC_VERSION,
-            group_hash,
-        ])?;
     }
     Ok(())
 }
@@ -1008,7 +944,7 @@ CREATE TABLE tanah_perush_metric (
         .unwrap();
 
         let tx = conn.transaction().unwrap();
-        let err = insert_note_metrics(&tx, &[metric_note()]).unwrap_err();
+        let err = note_metrics::insert_note_metrics(&tx, &[metric_note()]).unwrap_err();
 
         assert!(err.to_string().contains("UNIQUE"), "{err}");
     }
@@ -1027,7 +963,7 @@ CREATE TABLE tanah_perush_metric (
         .unwrap();
 
         let tx = conn.transaction().unwrap();
-        let err = insert_note_metrics(&tx, &[metric_note()]).unwrap_err();
+        let err = note_metrics::insert_note_metrics(&tx, &[metric_note()]).unwrap_err();
 
         assert!(err.to_string().contains("UNIQUE"), "{err}");
     }

@@ -23,6 +23,7 @@ mongo-config.workspace = true
 bson.workspace = true
 icu_calendar.workspace = true
 sunrise.workspace = true
+tempfile = "3"
 
 [features]
 # Enable integration tests that require MongoDB with Sefaria dump

@@ -933,6 +933,75 @@ describe("detectChanges", () => {
 		assert.equal(changes.app.module_changed, true);
 	});
 
+	test("shared Rust reading-metrics changes regenerate perushim data artifacts", () => {
+		for (const file of [
+			"data/reading-metrics/src/lib.rs",
+			"data/reading-metrics/Cargo.toml",
+		]) {
+			const changes = detectChanges([file]);
+			assert.equal(changes.perushim_pipeline.module_changed, true, file);
+			assert.equal(changes.data.module_changed, true, file);
+		}
+		// A selective migration must never swallow a perushim input: the
+		// regenerated artifacts would otherwise have no production delivery.
+		for (const input of [
+			"data/reading-metrics/src/lib.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
+			"web/bible-on-site/src/data/parasha/parasha-division.json",
+		]) {
+			assert.equal(
+				isSchemaOnlyDataChange([
+					"data/mysql/tanahpedia_alter_mention_decoration.sql",
+					input,
+				]),
+				false,
+				input,
+			);
+		}
+	});
+
+	test("bundled scripture input changes verify and regenerate the offline pack", () => {
+		for (const file of [
+			"data/sefaria/pipelines/tanah-view/src/main.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
+			"data/sefaria/pipelines/tanah-view/src/models.rs",
+			"data/sefaria/pipelines/tanah-view/src/reading_units.rs",
+			"data/sefaria/pipelines/tanah-view/Cargo.toml",
+			"data/sqlite/tanah_structure.sql",
+			"web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+			"web/bible-on-site/src/data/parasha/parasha-division.json",
+			"web/bible-on-site/src/data/parasha/parasha-aliyot.json",
+		]) {
+			assert.equal(
+				detectChanges([file]).perushim_pipeline.module_changed,
+				true,
+				file,
+			);
+		}
+		// The pack is generated `--from-json`, so only the sources that build
+		// executes can drift it. MongoDB aggregation, the recitation merge and
+		// the other output commands already had their effect baked into the
+		// checked-in corpus; their edits must not pay the perushim pipeline cost.
+		for (const file of [
+			"data/sefaria/pipelines/tanah-view/src/commands/mysql.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/json.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/compass_stages.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/sedarim_report.rs",
+			"data/sefaria/pipelines/tanah-view/src/aggregation.rs",
+			"data/sefaria/pipelines/tanah-view/src/recitation.rs",
+			"data/sefaria/pipelines/tanah-view/src/masora_sedarim.rs",
+			"data/sefaria/pipelines/tanah-view/src/stages/stage_project.rs",
+			"data/sefaria/pipelines/tanah-view/src/data/cycle_dates.rs",
+			"data/sefaria/pipelines/tanah-view/src/data/headers.rs",
+		]) {
+			assert.equal(
+				detectChanges([file]).perushim_pipeline.module_changed,
+				false,
+				file,
+			);
+		}
+	});
+
 	test("MongoDB fixture changes run Data CI without production data delivery", () => {
 		for (const file of [
 			"data/sefaria/mongodb-docker/Dockerfile",
@@ -2294,6 +2363,20 @@ describe("merge-group workflow contract", () => {
 			job("app_mobile_e2e").includes(
 				`force_full_suite: \${{ github.event_name == 'merge_group' }}`,
 			),
+		);
+	});
+
+	test("perushim artifact generation verifies the bundled scripture input first", () => {
+		const producer = job("perushim_data");
+		const install = producer.indexOf("tool: cargo-make@");
+		const verification = producer.indexOf(
+			"run: cargo make verify-tanah-view-sqlite-from-json",
+		);
+		const generation = producer.indexOf("name: Generate Perushim MySQL Data");
+		assert.ok(install >= 0, "verification needs the pinned cargo-make CLI");
+		assert.ok(
+			verification > install && generation > verification,
+			"the checked-in sqlite input must validate before dependent artifacts are produced",
 		);
 	});
 

@@ -42,6 +42,11 @@ struct Cli {
     #[arg(long)]
     from_json: Option<std::path::PathBuf>,
 
+    /// Verify an existing SQLite pack against a freshly generated candidate
+    /// instead of overwriting it. Requires --format sqlite.
+    #[arg(long)]
+    verify_against: Option<std::path::PathBuf>,
+
     /// Verify the מסורה division against the Tanach Yomi sedarim reference
     /// fixture and write a markdown report + expected snapshot instead of
     /// exporting. Requires --format sedarim-report.
@@ -77,11 +82,9 @@ async fn main() -> Result<()> {
         return commands::compass_stages::generate();
     }
 
-    let format = require_format(cli.format)?;
+    let format = require_format(cli.format.clone())?;
 
-    if matches!(format, OutputFormat::SedarimReport) && cli.sedarim_reference.is_none() {
-        anyhow::bail!("--format sedarim-report requires --sedarim-reference <fixture.json>");
-    }
+    validate_output_options(&format, &cli)?;
 
     let sefarim = match &cli.from_json {
         Some(path) => load_from_json(path)?,
@@ -110,7 +113,15 @@ async fn main() -> Result<()> {
             commands::mysql::generate(&sefarim, &cli.dump_name, cli.output_to_dependant_modules)?
         }
         OutputFormat::Sqlite => {
-            commands::sqlite::generate(&sefarim, &cli.dump_name, cli.output_to_dependant_modules)?
+            if let Some(reference) = cli.verify_against.as_deref() {
+                commands::sqlite::verify_generated(&sefarim, &cli.dump_name, reference)?;
+            } else {
+                commands::sqlite::generate(
+                    &sefarim,
+                    &cli.dump_name,
+                    cli.output_to_dependant_modules,
+                )?;
+            }
         }
         OutputFormat::CompassStages => unreachable!("Handled above"),
         OutputFormat::SedarimReport => commands::sedarim_report::generate(
@@ -122,6 +133,19 @@ async fn main() -> Result<()> {
         )?,
     }
 
+    Ok(())
+}
+
+fn validate_output_options(format: &OutputFormat, cli: &Cli) -> Result<()> {
+    if matches!(format, OutputFormat::SedarimReport) && cli.sedarim_reference.is_none() {
+        anyhow::bail!("--format sedarim-report requires --sedarim-reference <fixture.json>");
+    }
+    if cli.verify_against.is_some() && !matches!(format, OutputFormat::Sqlite) {
+        anyhow::bail!("--verify-against requires --format sqlite");
+    }
+    if cli.verify_against.is_some() && cli.output_to_dependant_modules {
+        anyhow::bail!("--verify-against cannot write --output-to-dependent-modules");
+    }
     Ok(())
 }
 
@@ -244,6 +268,57 @@ mod tests {
             cli.from_json.as_deref(),
             Some(std::path::Path::new("dump.tanah_view.json"))
         );
+    }
+
+    #[test]
+    fn cli_accepts_sqlite_verification_reference() {
+        let cli = cli_from(&[
+            "--format",
+            "sqlite",
+            "--from-json",
+            "dump.tanah_view.json",
+            "--verify-against",
+            "bundled.tanah_view.sqlite",
+        ]);
+
+        assert_eq!(
+            cli.verify_against.as_deref(),
+            Some(std::path::Path::new("bundled.tanah_view.sqlite"))
+        );
+    }
+
+    #[test]
+    fn output_option_validation_scopes_sqlite_verification() {
+        let json_cli = cli_from(&[
+            "--format",
+            "json",
+            "--verify-against",
+            "bundled.tanah_view.sqlite",
+        ]);
+        let err = validate_output_options(&OutputFormat::Json, &json_cli).unwrap_err();
+        assert!(err.to_string().contains("--format sqlite"));
+
+        let sqlite_cli = cli_from(&[
+            "--format",
+            "sqlite",
+            "--verify-against",
+            "bundled.tanah_view.sqlite",
+        ]);
+        validate_output_options(&OutputFormat::Sqlite, &sqlite_cli).unwrap();
+    }
+
+    #[test]
+    fn output_option_validation_rejects_verification_with_dependent_writes() {
+        let cli = cli_from(&[
+            "--format",
+            "sqlite",
+            "--verify-against",
+            "bundled.tanah_view.sqlite",
+            "--output-to-dependent-modules",
+        ]);
+
+        let err = validate_output_options(&OutputFormat::Sqlite, &cli).unwrap_err();
+        assert!(err.to_string().contains("--output-to-dependent-modules"));
     }
 
     #[test]

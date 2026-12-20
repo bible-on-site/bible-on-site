@@ -1,0 +1,265 @@
+/**
+ * Testable units behind scripts/backfill-reading-metrics.mts. The script owns
+ * process arguments, connection pooling and batching; this module owns the
+ * deterministic perush row decisions, orphan pruning statements and website
+ * invalidation request contract.
+ */
+import { createHash } from "node:crypto";
+import type { ResultSetHeader } from "mysql2";
+import {
+	countHtmlBlocks,
+	estimateReadingSeconds,
+	htmlToPlainText,
+	READING_METRICS_CALC_VERSION,
+	READING_WORDS_PER_MINUTE,
+} from "../../shared/reading-metrics/index";
+
+/** Minimal queryable shape shared by Pool and PoolConnection. */
+export interface Executor {
+	execute(sql: string, params?: unknown[]): Promise<[unknown, unknown]>;
+}
+
+export function sha256(text: string): string {
+	return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export interface PerushNoteMetricSource {
+	perushId: number;
+	perekId: number;
+	pasuk: number;
+	noteIdx: number;
+	noteContent: string;
+}
+
+export interface StoredPerushNoteMetric {
+	wordCount: number;
+	cumulativeWords: number;
+	calcVersion: number;
+	sourceHash: string;
+}
+
+export interface StoredPerushTotalMetric {
+	calcVersion: number;
+	sourceHash: string;
+}
+
+export interface PlannedPerushNoteMetric {
+	perushId: number;
+	perekId: number;
+	pasuk: number;
+	noteIdx: number;
+	wordCount: number;
+	cumulativeWords: number;
+	sourceHash: string;
+	write: boolean;
+}
+
+export interface PlannedPerushTotalMetric {
+	wordCount: number;
+	estimatedSeconds: number;
+	wordsPerMinute: number;
+	calcVersion: number;
+	sourceHash: string;
+	write: boolean;
+}
+
+export interface PerushGroupMetricPlan {
+	noteRows: PlannedPerushNoteMetric[];
+	total: PlannedPerushTotalMetric;
+}
+
+export function perushNoteMetricStorageKey(
+	pasuk: number,
+	noteIdx: number,
+): string {
+	return `${pasuk}:${noteIdx}`;
+}
+
+/**
+ * Compute one canonical-order perush×perek group and decide exactly which
+ * rows need writes. Idempotence is a full-value comparison for note rows:
+ * cumulative_words is positional, so a mid-group insertion legitimately
+ * rewrites every later note even when those note bodies did not change.
+ */
+export function planPerushGroupMetrics(
+	notes: PerushNoteMetricSource[],
+	storedNotes: ReadonlyMap<string, StoredPerushNoteMetric>,
+	storedTotal: StoredPerushTotalMetric | undefined,
+	force = false,
+): PerushGroupMetricPlan {
+	if (notes.length === 0) {
+		throw new Error("cannot plan metrics for an empty perush×perek group");
+	}
+
+	let cumulativeWords = 0;
+	const noteHashes: string[] = [];
+	const noteRows: PlannedPerushNoteMetric[] = [];
+	let previous: { pasuk: number; noteIdx: number } | undefined;
+	for (const note of notes) {
+		if (
+			note.perushId !== notes[0].perushId ||
+			note.perekId !== notes[0].perekId
+		) {
+			throw new Error("perush metric group mixes work/chapter coordinates");
+		}
+		if (
+			previous &&
+			(note.pasuk < previous.pasuk ||
+				(note.pasuk === previous.pasuk && note.noteIdx <= previous.noteIdx))
+		) {
+			throw new Error("perush metric notes must be in canonical order");
+		}
+		previous = { pasuk: note.pasuk, noteIdx: note.noteIdx };
+
+		const { wordCount } = countHtmlBlocks(note.noteContent);
+		const sourceHash = sha256(htmlToPlainText(note.noteContent));
+		cumulativeWords += wordCount;
+		noteHashes.push(sourceHash);
+		const stored = storedNotes.get(
+			perushNoteMetricStorageKey(note.pasuk, note.noteIdx),
+		);
+		const write =
+			force ||
+			stored === undefined ||
+			stored.calcVersion !== READING_METRICS_CALC_VERSION ||
+			stored.wordCount !== wordCount ||
+			stored.cumulativeWords !== cumulativeWords ||
+			stored.sourceHash !== sourceHash;
+		noteRows.push({
+			perushId: note.perushId,
+			perekId: note.perekId,
+			pasuk: note.pasuk,
+			noteIdx: note.noteIdx,
+			wordCount,
+			cumulativeWords,
+			sourceHash,
+			write,
+		});
+	}
+
+	const totalHash = sha256(noteHashes.join("\n"));
+	const totalWrite =
+		force ||
+		storedTotal === undefined ||
+		storedTotal.calcVersion !== READING_METRICS_CALC_VERSION ||
+		storedTotal.sourceHash !== totalHash;
+	return {
+		noteRows,
+		total: {
+			wordCount: cumulativeWords,
+			estimatedSeconds: estimateReadingSeconds(cumulativeWords),
+			wordsPerMinute: READING_WORDS_PER_MINUTE,
+			calcVersion: READING_METRICS_CALC_VERSION,
+			sourceHash: totalHash,
+			write: totalWrite,
+		},
+	};
+}
+
+/**
+ * Remove metric rows whose source notes or groups vanished. These coordinate
+ * tables deliberately carry no FK, so this repair cannot be delegated to the
+ * database engine. Returns the number of rows pruned across both tables.
+ */
+export async function pruneOrphanedPerushMetrics(
+	db: Executor,
+): Promise<number> {
+	const [prunedNotes] = await db.execute(
+		`DELETE m FROM tanah_note_metric m
+		 LEFT JOIN note n
+		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
+		  AND n.pasuk = m.pasuk AND n.note_idx = m.note_idx
+		 WHERE n.perush_id IS NULL`,
+		[],
+	);
+	const [prunedTotals] = await db.execute(
+		`DELETE m FROM tanah_perush_metric m
+		 LEFT JOIN (SELECT DISTINCT perush_id, perek_id FROM note) n
+		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
+		 WHERE n.perush_id IS NULL`,
+		[],
+	);
+	return (
+		(prunedNotes as ResultSetHeader).affectedRows +
+		(prunedTotals as ResultSetHeader).affectedRows
+	);
+}
+
+export interface RevalidationTarget {
+	tag?: string;
+	path?: string;
+	type?: "page";
+}
+
+export const KIND_INVALIDATION: Record<string, RevalidationTarget[]> = {
+	perek: [{ tag: "reading-metrics" }],
+	article: [{ tag: "articles" }],
+	perush: [{ tag: "perushim" }],
+	// Pedia entry pages are prerendered by path, not tagged cache.
+	entry: [{ path: "/pedia/[slug]", type: "page" }],
+};
+
+export function revalidationTargets(
+	changedKinds: Iterable<string>,
+): RevalidationTarget[] {
+	return [...changedKinds].flatMap((kind) => KIND_INVALIDATION[kind] ?? []);
+}
+
+type RevalidateFetch = (
+	url: string,
+	init: RequestInit,
+) => Promise<Pick<Response, "ok" | "status">>;
+
+export interface RevalidateWebsiteDeps {
+	baseUrl?: string;
+	secret?: string;
+	fetchImpl?: RevalidateFetch;
+	warn?: (...args: unknown[]) => void;
+}
+
+/**
+ * POST the website `/api/revalidate` contract for kinds that actually wrote
+ * rows. Revalidation is deliberately best-effort: the durable metric writes
+ * already happened, and the warning tells the operator which manual flush is
+ * needed when the website cannot be reached.
+ */
+export async function revalidateWebsite(
+	changedKinds: Set<string>,
+	deps: RevalidateWebsiteDeps = {},
+): Promise<void> {
+	const requests = revalidationTargets(changedKinds);
+	if (requests.length === 0) return;
+	const base = (deps.baseUrl ?? process.env.VITE_WEBSITE_URL)?.replace(
+		/\/+$/,
+		"",
+	);
+	const secret = deps.secret ?? process.env.REVALIDATE_SECRET;
+	const warn = deps.warn ?? console.warn;
+	if (!base || !secret) {
+		warn(
+			"website revalidation skipped: VITE_WEBSITE_URL/REVALIDATE_SECRET not configured —",
+			"invalidate manually:",
+			requests,
+		);
+		return;
+	}
+	const fetcher = deps.fetchImpl ?? fetch;
+	for (const request of requests) {
+		const query = new URLSearchParams();
+		if (request.tag) query.set("tag", request.tag);
+		if (request.path) query.set("path", request.path);
+		if (request.type) query.set("type", request.type);
+		try {
+			const response = await fetcher(`${base}/api/revalidate?${query}`, {
+				method: "POST",
+				headers: { "x-revalidate-secret": secret },
+				signal: AbortSignal.timeout(5000),
+			});
+			if (!response.ok) {
+				warn(`website revalidation failed: HTTP ${response.status}`, request);
+			}
+		} catch (error) {
+			warn("website revalidation request failed", request, error);
+		}
+	}
+}

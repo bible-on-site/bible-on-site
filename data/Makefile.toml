@@ -76,7 +76,7 @@ args = [
     "--",
     "--format",
     "sqlite",
-    "--output-to-dependant-modules",
+    "--output-to-dependent-modules",
 ]
 
 [tasks.generate-tanah-view-sqlite-from-json]
@@ -89,9 +89,25 @@ args = [
     "--",
     "--format",
     "sqlite",
-    "--output-to-dependant-modules",
+    "--output-to-dependent-modules",
     "--from-json",
     "../../../../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+]
+
+[tasks.verify-tanah-view-sqlite-from-json]
+description = "Verify the app-packaged tanah_view SQLite matches the checked-in website JSON corpus and current generators"
+cwd = "./sefaria/pipelines/tanah-view"
+command = "cargo"
+args = [
+    "run",
+    "--release",
+    "--",
+    "--format",
+    "sqlite",
+    "--from-json",
+    "../../../../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+    "--verify-against",
+    "../../../../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 ]
 
 [tasks.generate-compass-stages]
@@ -206,7 +222,7 @@ args = [
     "--",
     "--format",
     "mysql",
-    "--output-to-dependant-modules",
+    "--output-to-dependent-modules",
 ]
 
 # =============================================================================

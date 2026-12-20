@@ -1,5 +1,6 @@
-//! Decorate an existing v2 notes SQLite with the shared reading-metrics
-//! tables (issue #2607) — `tanah_note_metric` + `tanah_perush_metric`.
+//! Shared perush reading-metrics derivation (issue #2607), plus a command
+//! that decorates an existing v2 notes SQLite with `tanah_note_metric` +
+//! `tanah_perush_metric`.
 //!
 //! Fresh generations write the tables through `perushim_notes_structure.sql`
 //! + `insert_note_metrics`.
@@ -15,8 +16,124 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-use crate::commands::{note_blob, sqlite};
+use crate::commands::note_blob;
 use crate::data::extract::Note;
+
+/// One derived note-level reading-metric row (#2607), before any storage
+/// adapter writes it. `cumulative_words` is scoped to `(perush_id, perek_id)`
+/// and ordered by `(pasuk, note_idx)` — the shared MySQL/SQLite contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteMetricRow {
+    pub(crate) perush_id: i64,
+    pub(crate) perek_id: i64,
+    pub(crate) pasuk: i64,
+    pub(crate) note_idx: i64,
+    pub(crate) word_count: i64,
+    pub(crate) cumulative_words: i64,
+    pub(crate) source_hash: String,
+}
+
+/// One derived perush×perek aggregate row (#2607), before storage adaptation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PerushMetricRow {
+    pub(crate) perush_id: i64,
+    pub(crate) perek_id: i64,
+    pub(crate) word_count: i64,
+    pub(crate) estimated_seconds: i64,
+    pub(crate) source_hash: String,
+}
+
+/// Calculate the shared reading-metrics rows from note bodies. This pure
+/// calculation feeds both delivery writers — the MySQL import and the notes
+/// SQLite pack — so their rows cannot drift while using the same input text.
+pub(crate) fn calculate_note_metrics(notes: &[Note]) -> (Vec<NoteMetricRow>, Vec<PerushMetricRow>) {
+    use std::collections::BTreeMap;
+
+    // Group by (perush, perek); order members by (pasuk, note_idx) — the
+    // canonical scope order the MySQL contract uses.
+    let mut groups: BTreeMap<(i64, i64), Vec<&Note>> = BTreeMap::new();
+    for note in notes {
+        groups
+            .entry((note.perush_id, note.perek_id))
+            .or_default()
+            .push(note);
+    }
+
+    let mut note_rows = Vec::with_capacity(notes.len());
+    let mut perush_rows = Vec::with_capacity(groups.len());
+    for ((perush_id, perek_id), mut group) in groups {
+        group.sort_by_key(|n| (n.pasuk, n.note_idx));
+        let mut cumulative: i64 = 0;
+        let mut hashes: Vec<String> = Vec::with_capacity(group.len());
+        for note in group {
+            let plain = reading_metrics::html_to_plain_text(&note.note_content);
+            let word_count = reading_metrics::count_text_words(&plain);
+            let hash = reading_metrics::metric_source_hash(&plain);
+            cumulative += word_count;
+            note_rows.push(NoteMetricRow {
+                perush_id: note.perush_id,
+                perek_id: note.perek_id,
+                pasuk: note.pasuk,
+                note_idx: note.note_idx,
+                word_count,
+                cumulative_words: cumulative,
+                source_hash: hash.clone(),
+            });
+            hashes.push(hash);
+        }
+        let group_hash = reading_metrics::metric_source_hash(&hashes.join("\n"));
+        perush_rows.push(PerushMetricRow {
+            perush_id,
+            perek_id,
+            word_count: cumulative,
+            estimated_seconds: reading_metrics::estimate_reading_seconds(cumulative),
+            source_hash: group_hash,
+        });
+    }
+    (note_rows, perush_rows)
+}
+
+/// Write the shared reading-metrics rows (#2607) — the identical contract
+/// the MySQL import and backfill produce from the same note bodies.
+/// source_hash parity lets the app detect a stale pack against the online copy.
+pub(crate) fn insert_note_metrics(tx: &rusqlite::Transaction, notes: &[Note]) -> Result<()> {
+    let (note_rows, perush_rows) = calculate_note_metrics(notes);
+    let mut note_stmt = tx.prepare(
+        "INSERT INTO tanah_note_metric
+         (perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    )?;
+    let mut perush_stmt = tx.prepare(
+        "INSERT INTO tanah_perush_metric
+         (perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?;
+
+    for row in note_rows {
+        note_stmt.execute(rusqlite::params![
+            row.perush_id,
+            row.perek_id,
+            row.pasuk,
+            row.note_idx,
+            row.word_count,
+            row.cumulative_words,
+            reading_metrics::READING_METRICS_CALC_VERSION,
+            row.source_hash,
+        ])?;
+    }
+    for row in perush_rows {
+        perush_stmt.execute(rusqlite::params![
+            row.perush_id,
+            row.perek_id,
+            row.word_count,
+            row.estimated_seconds,
+            reading_metrics::READING_WORDS_PER_MINUTE,
+            reading_metrics::READING_METRICS_CALC_VERSION,
+            row.source_hash,
+        ])?;
+    }
+    Ok(())
+}
 
 const METRICS_DDL: &str = r#"
 DROP TABLE IF EXISTS tanah_note_metric;
@@ -94,7 +211,7 @@ pub fn apply(input: &Path) -> Result<()> {
     // back too, leaving an already-decorated pack's previous metrics intact.
     let tx = conn.transaction()?;
     tx.execute_batch(METRICS_DDL)?;
-    sqlite::insert_note_metrics(&tx, &notes)?;
+    insert_note_metrics(&tx, &notes)?;
     tx.commit()?;
     conn.execute_batch("VACUUM")?;
     println!(
@@ -127,6 +244,69 @@ mod tests {
             conn.query_row("SELECT COUNT(*) FROM tanah_perush_metric", [], |r| r.get(0))
                 .unwrap(),
         )
+    }
+
+    #[test]
+    fn calculate_note_metrics_orders_scopes_and_counts_plain_html_text() {
+        let notes = vec![
+            // Deliberately unordered input: cumulative positions and aggregate
+            // hashes must still follow the canonical (pasuk, note_idx) order.
+            note(7, 1, 2, 0, "<p>second <b>note</b></p>"),
+            note(7, 2, 1, 0, "next perek"),
+            note(7, 1, 1, 1, "first&nbsp;note"),
+            note(7, 1, 1, 0, "opening"),
+        ];
+
+        let (note_rows, perush_rows) = calculate_note_metrics(&notes);
+
+        let positions: Vec<_> = note_rows
+            .iter()
+            .map(|row| {
+                (
+                    row.perush_id,
+                    row.perek_id,
+                    row.pasuk,
+                    row.note_idx,
+                    row.word_count,
+                    row.cumulative_words,
+                )
+            })
+            .collect();
+        assert_eq!(
+            positions,
+            vec![
+                (7, 1, 1, 0, 1, 1),
+                (7, 1, 1, 1, 2, 3),
+                (7, 1, 2, 0, 2, 5),
+                (7, 2, 1, 0, 2, 2),
+            ]
+        );
+        assert_eq!(
+            note_rows[1].source_hash,
+            reading_metrics::metric_source_hash("first\u{a0}note")
+        );
+
+        let aggregates: Vec<_> = perush_rows
+            .iter()
+            .map(|row| {
+                (
+                    row.perush_id,
+                    row.perek_id,
+                    row.word_count,
+                    row.estimated_seconds,
+                )
+            })
+            .collect();
+        assert_eq!(aggregates, vec![(7, 1, 5, 2), (7, 2, 2, 1)]);
+        let first_group_hashes = [
+            reading_metrics::metric_source_hash("opening"),
+            reading_metrics::metric_source_hash("first\u{a0}note"),
+            reading_metrics::metric_source_hash("second note"),
+        ];
+        assert_eq!(
+            perush_rows[0].source_hash,
+            reading_metrics::metric_source_hash(&first_group_hashes.join("\n"))
+        );
     }
 
     #[test]

@@ -42,10 +42,11 @@ database identities are allocated above the existing maxima.
 Catalogs and notes first load into temporary staging tables. An explicit
 transaction locks the existing catalogs, validates the identity maps, and
 replaces changed work/chapter notes. Published works and chapters absent from
-the incoming snapshot remain available. Derived note and commentary metrics
-for changed chapters are invalidated when those tables exist; metrics for
-unchanged chapters are retained. Ambiguous names and invalid references abort
-the import instead of attaching text to another work.
+the incoming snapshot remain available. When the optional metric tables exist,
+derived note and commentary metrics for changed chapters are recomputed and
+replaced in the same transaction; metrics for unchanged chapters are retained.
+Ambiguous names and invalid references abort the import instead of attaching
+text to another work.
 
 Website builds clone the production commentary catalogs and notes before
 replaying the same import. This keeps prerendered work IDs and retained

@@ -1,16 +1,17 @@
 """Run real Rust-generated imports through the actual Lambda against disposable MySQL DBs."""
 
 import argparse
-from contextlib import contextmanager
+import hashlib
 import os
-from pathlib import Path
 import re
 import shlex
 import types
 import unittest
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote, unquote, urlparse
-import uuid
 
 import pymysql
 
@@ -111,8 +112,16 @@ QUERIES = {
     "article_work": "SELECT p.name FROM tanahpedia_tanah_source s JOIN perush p ON p.id=s.perush_id",
     "note_count": "SELECT COUNT(*) FROM note",
     "orphan_count": "SELECT COUNT(*) FROM note n LEFT JOIN perush p ON p.id=n.perush_id WHERE p.id IS NULL",
-    "note_metric_pairs": "SELECT perush_id,perek_id FROM tanah_note_metric ORDER BY 1,2",
+    "note_metric_pairs": "SELECT DISTINCT perush_id,perek_id FROM tanah_note_metric ORDER BY 1,2",
     "work_metric_pairs": "SELECT perush_id,perek_id FROM tanah_perush_metric ORDER BY 1,2",
+    "note_metrics_for_pair": (
+        "SELECT pasuk,note_idx,word_count,cumulative_words,calc_version,source_hash "
+        "FROM tanah_note_metric WHERE perush_id=%s AND perek_id=%s ORDER BY pasuk,note_idx"
+    ),
+    "work_metric_for_pair": (
+        "SELECT word_count,estimated_seconds,words_per_minute,calc_version,source_hash "
+        "FROM tanah_perush_metric WHERE perush_id=%s AND perek_id=%s"
+    ),
     "metric_table_count": (
         "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
         "AND TABLE_NAME IN ('tanah_note_metric','tanah_perush_metric')"
@@ -422,6 +431,50 @@ class MysqlImportRegression(unittest.TestCase):
         self.assertEqual(actual["notes"], expected["notes"], "SSG snapshot must preserve notes by work name")
         self.assertEqual(actual["pairs"], expected["pairs"], "SSG snapshot must preserve published work/chapter pairs")
 
+    @staticmethod
+    def metric_source_hash(text):
+        """The shared metric contract's sha256 over the counted plain text."""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def metric_group_hash(cls, texts):
+        """Hash the ordered member note hashes exactly as the shared contract does."""
+        return cls.metric_source_hash("\n".join(cls.metric_source_hash(text) for text in texts))
+
+    @staticmethod
+    def estimated_seconds(words):
+        return 0 if words == 0 else (words * 60 + 219) // 220
+
+    def assert_generated_metric_pair(self, name, work, chapter, notes):
+        """Assert exact generated metrics for one changed work/chapter pair.
+
+        `notes` is canonical-order `(pasuk, note_idx, plain_text, words)` fixture
+        data. The harness pins calc version 2 / 220 wpm deliberately: a contract
+        bump must update the generator, backfill and this cross-language proof
+        together rather than drifting silently.
+        """
+        cumulative = 0
+        expected_notes = []
+        for pasuk, note_idx, text, words in notes:
+            cumulative += words
+            expected_notes.append((
+                pasuk,
+                note_idx,
+                words,
+                cumulative,
+                2,
+                self.metric_source_hash(text),
+            ))
+        self.assertEqual(
+            self.execute(name, "note_metrics_for_pair", (work, chapter)),
+            tuple(expected_notes),
+        )
+        group_hash = self.metric_group_hash([note[2] for note in notes])
+        self.assertEqual(
+            self.execute(name, "work_metric_for_pair", (work, chapter)),
+            ((cumulative, self.estimated_seconds(cumulative), 220, 2, group_hash),),
+        )
+
     def assert_imported(self, name):
         self.assertEqual(self.execute(name, "rashi_identity", (RASHI,)), ((84, 7),))
         self.assertEqual(self.execute(name, "other_identity"), ((85, 1),))
@@ -429,13 +482,40 @@ class MysqlImportRegression(unittest.TestCase):
         self.assertEqual(self.execute(name, "changed_chapter"), ((FRESH_RASHI,), ("fresh second verse",)))
         self.assertEqual(self.execute(name, "absent_chapter"), (("published chapter",),))
         self.assertEqual(self.execute(name, "removal_chapter"), (("common removal chapter",),))
-        self.assertEqual(self.execute(name, "addition_chapter"), (("common addition chapter",), ("added note",)))
+        self.assertEqual(self.execute(name, "addition_chapter"), (("common addition chapter",), ("<p>added <b>note</b></p>",)))
         self.assertEqual(self.execute(name, "absent_work"), (("published work",),))
         self.assertEqual(self.execute(name, "article_work"), ((RASHI,),))
         self.assertEqual(self.execute(name, "note_count"), ((9,),))
         self.assertEqual(self.execute(name, "orphan_count"), ((0,),))
+        expected_pairs = ((84, 1), (84, 2), (84, 3), (84, 4), (85, 3), (200, 8), (201, 1))
         for query in ("note_metric_pairs", "work_metric_pairs"):
-            self.assertEqual(self.execute(name, query), ((84, 2), (85, 3), (200, 8)))
+            self.assertEqual(self.execute(name, query), expected_pairs)
+        self.assert_generated_metric_pair(
+            name,
+            84,
+            1,
+            ((1, 1, FRESH_RASHI, 4), (2, 1, "fresh second verse", 3)),
+        )
+        self.assert_generated_metric_pair(name, 84, 3, ((1, 1, "common removal chapter", 3),))
+        self.assert_generated_metric_pair(
+            name,
+            84,
+            4,
+            ((1, 1, "common addition chapter", 3), (2, 1, "added note", 2)),
+        )
+        self.assert_generated_metric_pair(name, 201, 1, ((1, 1, "fresh New", 2),))
+        # Byte-identical incoming pairs and published pairs outside the
+        # incoming snapshot are not rewritten: their existing rows remain
+        # whatever the already-maintained lifecycle stored for them.
+        for work, chapter in ((84, 2), (85, 3), (200, 8)):
+            self.assertEqual(
+                self.execute(name, "note_metrics_for_pair", (work, chapter)),
+                ((1, 1, 2, 2, 1, "a" * 64),),
+            )
+            self.assertEqual(
+                self.execute(name, "work_metric_for_pair", (work, chapter)),
+                ((2, 1, 120, 1, "b" * 64),),
+            )
 
     def test_invalid_database_name_is_rejected_before_connecting(self):
         invalid_uuid = types.SimpleNamespace(hex="invalid_database_name")
@@ -469,11 +549,8 @@ class MysqlImportRegression(unittest.TestCase):
                 self.seed(name, streaming)
                 self.deploy(name, streaming)
                 self.assert_imported(name)
-                # Simulate metrics computed for the newly imported current text.
-                self.seed_metric(name, 84, 1)
-                self.seed_metric(name, 84, 3)
-                self.seed_metric(name, 84, 4)
-                self.seed_metric(name, 201, 1)
+                # A byte-identical rerun must preserve the exact rows the first
+                # import published atomically — including the generated metrics.
                 before = self.snapshot(name)
                 self.deploy(name, streaming)
                 self.assertEqual(self.snapshot(name), before)

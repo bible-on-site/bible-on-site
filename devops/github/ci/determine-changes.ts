@@ -23,8 +23,8 @@ interface ModuleRule {
 	/**
 	 * Files — or directory prefixes — outside `directory` whose change also
 	 * changes the module. Entries match like `directory` (exact path or
-	 * path prefix); every existing entry is a single file, so prefix
-	 * semantics only take effect for the shared contract trees below.
+	 * path prefix), so single generated artifacts and shared input trees use
+	 * the same routing contract.
 	 */
 	extraModulePaths?: string[];
 	/** Files matching this pattern outside `directory` also change the module
@@ -318,8 +318,31 @@ export const MODULES = {
 	perushim_pipeline: {
 		directory: "data/sefaria/pipelines/perushim-view",
 		// The delivered FTS index also includes the app's bundled scripture.
+		// The shared Rust counting contract is compiled into both the MySQL
+		// importer and the offline metric rows, so a contract bump must regenerate
+		// the perushim SQL/pack artifacts rather than only run generic data CI.
+		// The remaining entries are the logical inputs of that bundled scripture:
+		// its canonical JSON corpus, reading-division sources, generator and schema.
+		// Their changes must run the verification that fails until the checked-in
+		// sqlite is regenerated and committed. The tanah-view generator entries
+		// are exactly the sources the `--from-json` pack build executes — the CLI
+		// loader, the sqlite writer, the corpus model and the reading-unit rows.
+		// The MongoDB aggregation, recitation merge and the other output commands
+		// stay out: the checked-in corpus JSON already carries their output, so
+		// their edits cannot drift the pack (verified by the calendar-repair
+		// routing test, which keeps mysql.rs on the data-only path).
 		extraModulePaths: [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+			"data/reading-metrics",
+			"data/sefaria/pipelines/tanah-view/src/main.rs",
+			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
+			"data/sefaria/pipelines/tanah-view/src/models.rs",
+			"data/sefaria/pipelines/tanah-view/src/reading_units.rs",
+			"data/sefaria/pipelines/tanah-view/Cargo.toml",
+			"data/sqlite/tanah_structure.sql",
+			"web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+			"web/bible-on-site/src/data/parasha/parasha-division.json",
+			"web/bible-on-site/src/data/parasha/parasha-aliyot.json",
 		],
 		ciPaths: SHARED_CI_PATHS,
 	},
