@@ -134,8 +134,10 @@ def recover_chapter(manifest, report, words, recognized, audio, aligner, duratio
     updated_report = deepcopy(report)
     reviews = replacement_reviews(report["review"], recovered)
     evidence = recovery_evidence(manifest.get("boundaryRecovery"), requirements)
+    # Recovery never accepts its own output: even when no warning remains, the
+    # versioned evidence must pass trusted acceptance before any timing publishes.
     updated_manifest.update(words=rows, boundaryRecovery=evidence,
-                            alignmentStatus="needs_review" if reviews else "ready")
+                            alignmentStatus="needs_review")
     updated_report.update(words=deepcopy(rows), review=reviews, boundaryRecovery=deepcopy(evidence))
     summary = {"recovered": sorted(recovered), "held": held,
                "words": sum(len(item[1]) for item in recovered.values())}

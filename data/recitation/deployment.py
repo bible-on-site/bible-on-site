@@ -54,8 +54,7 @@ def verify(origin, version, database=DATABASE, check_audio=False, check_playback
         if actual != reference:
             raise ValueError(f"{pid}: deployed metadata or canonical word intervals differ at "
                              f"{difference_path(reference, actual)}")
-        if not valid_audio_url(audio_url, pid, expected["audioSha256"]):
-            raise ValueError(f"{pid}: invalid recording URL")
+        verify_audio_key(audio_url, expected, pid)
         if playback is not None or check_playback:
             verify_playback(pid, expected["audioSha256"], playback, origin, check_audio)
         if check_audio and expected["alignmentStatus"] == "ready":
@@ -71,14 +70,22 @@ def verify(origin, version, database=DATABASE, check_audio=False, check_playback
     if extension.get("version") != 1 or not isinstance(extension.get("tracks"), list):
         raise ValueError("App recitation extension is invalid")
     actual_tracks = []
+    actual_keys = []
     for track in extension["tracks"]:
         audio_url = track.get("audioUrl")
-        if not valid_audio_url(audio_url, track.get("perekId"), track.get("audioSha256")):
+        key = audio_object_key(audio_url, track.get("perekId"), track.get("audioSha256"))
+        if key is None:
             raise ValueError("App recitation extension contains an invalid recording URL")
+        actual_keys.append((track.get("perekId"), key))
         actual_tracks.append({k: v for k, v in track.items() if k != "audioUrl"})
     if expected_tracks != actual_tracks:
         raise ValueError("App recitation extension differs from the canonical DB at " +
                          difference_path(expected_tracks, actual_tracks))
+    # Track equality fixes each position, so compare every delivered object key
+    # with its own canonical record independently of the delivery origin.
+    for record, (pid, key) in zip(records, actual_keys, strict=True):
+        if key != audio_object_key(record["audioUrl"], pid, record["audioSha256"]):
+            raise ValueError(f"{pid}: app recitation extension links the wrong recording object")
     print(f"Website {version}: {len(approved)} approved chapters have exact deployed word timings; "
           f"app extension has {len(records)} recordings")
 
@@ -112,15 +119,30 @@ def verify_original_audio(pid, audio_url, source_sha, origin):
             raise ValueError(f"{pid}: deployed recording hash differs from approved audio")
 
 
-def valid_audio_url(url, perek_id, audio_sha256):
+def audio_object_key(url, perek_id, audio_sha256):
+    """Canonical object key of a structurally valid public recording URL, or None."""
     if not isinstance(url, str) or not isinstance(audio_sha256, str):
-        return False
+        return None
     parts = urlsplit(url)
-    suffixes = (f"/recordings/{perek_id}_record.mp3",
-                f"/recordings/corrected/{audio_sha256}/{perek_id}_record.mp3")
-    return (parts.scheme in ("http", "https") and bool(parts.hostname) and
-            not (parts.username or parts.password or parts.query or parts.fragment) and
-            parts.path.endswith(suffixes))
+    if (parts.scheme not in ("http", "https") or not parts.hostname
+            or parts.username or parts.password or parts.query or parts.fragment):
+        return None
+    corrected = f"recordings/corrected/{audio_sha256}/{perek_id}_record.mp3"
+    archival = f"recordings/{perek_id}_record.mp3"
+    if parts.path.endswith("/" + corrected):
+        return corrected
+    if parts.path.endswith("/" + archival):
+        return archival
+    return None
+
+
+def verify_audio_key(url, expected, perek_id):
+    """The delivered object key must be the canonical record's key, at any origin."""
+    key = audio_object_key(url, perek_id, expected["audioSha256"])
+    if key is None:
+        raise ValueError(f"{perek_id}: invalid recording URL")
+    if key != audio_object_key(expected["audioUrl"], perek_id, expected["audioSha256"]):
+        raise ValueError(f"{perek_id}: deployed recording object differs from the approved edition")
 
 
 def valid_playback_url(url, key):

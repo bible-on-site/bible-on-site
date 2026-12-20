@@ -47,7 +47,10 @@ def main():
             raise ValueError("Recording changed after alignment")
         reviewed = accept_review(manifest, json.loads(args.corrections.read_text(encoding="utf-8")), words)
         write_json(path, reviewed)
-        export_database(args.manifests, Path(__file__).parent / "recitation.sqlite")
+        # Only the chapter listened to in this review may perform an edition
+        # transition; every other cached manifest replays with full protection.
+        export_database(args.manifests, Path(__file__).parent / "recitation.sqlite",
+                        allow_edition_transition={args.perek})
         publish(Path(__file__).parent / "recitation.sqlite")
         print(f"{args.perek}: published all {len(words)} reviewed word timings")
     else:

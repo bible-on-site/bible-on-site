@@ -9,6 +9,7 @@ from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import ssl
@@ -135,14 +136,29 @@ def audio_cache_key(platform, intermediate=None):
 
 
 def recording_key(track):
-    """Return the validated flat/nested local name for an archival or corrected edition."""
-    url = urlsplit(track["audioUrl"])
-    legacy = f'/recordings/{track["perekId"]}_record.mp3'
-    corrected = f'/recordings/corrected/{track["audioSha256"]}/{track["perekId"]}_record.mp3'
-    if (url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment
-            or url.path not in (legacy, corrected)):
+    """Flat/nested object key for an archival or corrected edition, at any delivery origin."""
+    perek_id = track["perekId"]
+    try:
+        path = urlsplit(track["audioUrl"]).path
+    except ValueError as error:
+        raise ValueError("Build recording URLs must identify a chapter recording object") from error
+    corrected = re.search(rf"/recordings/corrected/([0-9a-f]{{64}})/{re.escape(str(perek_id))}_record\.mp3\Z", path)
+    if corrected:
+        if corrected.group(1) == track["audioSha256"]:
+            return f'corrected/{track["audioSha256"]}/{perek_id}_record.mp3'
+    elif re.search(rf"/recordings/{re.escape(str(perek_id))}_record\.mp3\Z", path):
+        return f"{perek_id}_record.mp3"
+    raise ValueError("Build recording URLs must identify a chapter recording object")
+
+
+def download_recording_url(track):
+    """Exact HTTPS object URL for an actual build download; never used for offline input."""
+    url = track["audioUrl"]
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+            or parts.query or parts.fragment or parts.path != f"/recordings/{recording_key(track)}"):
         raise ValueError("Build recording URLs must be HTTPS chapter assets")
-    return url.path.removeprefix("/recordings/")
+    return url
 
 
 def local_recording_source(track, recordings, local_key):
@@ -166,11 +182,13 @@ def recording(track, cache, recordings=None):
         return destination
     temporary = temporary_cache_path(destination)
     try:
-        local_key = recording_key(track)
         if recordings is not None:
+            # Offline input never uses remote transport: derive the local key from
+            # the source identity alone and keep the byte hash check below.
+            local_key = recording_key(track)
             shutil.copyfile(local_recording_source(track, recordings, local_key), temporary)
         else:
-            download_original(track["audioUrl"], temporary, track['perekId'])
+            download_original(download_recording_url(track), temporary, track['perekId'])
         if digest(temporary) != track["audioSha256"]:
             raise ValueError(f'{track["perekId"]}: recording checksum mismatch')
         replace_verified(temporary, destination, track["audioSha256"])

@@ -198,7 +198,7 @@ def approve_chapter(manifest, report, cached, words, recording, duration_ms, cas
     return accepted
 
 
-def overlay_reviews(staged, database, withdrawn):
+def overlay_reviews(staged, database, withdrawn, validated=()):
     """Withdraw only this policy's approvals, atomically with the validated overlay."""
     # The lock spans snapshot to replace so a concurrent exporter's committed
     # rows cannot be silently overwritten; _export_database never re-locks it.
@@ -212,7 +212,7 @@ def overlay_reviews(staged, database, withdrawn):
                     raise ValueError("Cannot withdraw an independent prior approval")
                 db.execute("UPDATE recitation_track SET alignment_status='needs_review' WHERE perek_id=?", (pid,))
             db.commit()
-        _export_database(staged, temporary)
+        _export_database(staged, temporary, allow_edition_transition=validated)
         temporary.replace(database)
 
 
@@ -272,7 +272,8 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
                     summary["withdrawn"].append(pid)
         # Ignore stale files in the output directory: export only this validated pass.
         if summary["accepted"] or summary["updatedReviews"] or summary["withdrawn"]:
-            overlay_reviews(staged, database, summary["withdrawn"])
+            overlay_reviews(staged, database, summary["withdrawn"],
+                            validated=set(summary["accepted"]) | set(summary["updatedReviews"]))
     write_json(output / "summary.json", summary)
     return summary
 

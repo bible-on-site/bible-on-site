@@ -235,7 +235,7 @@ def align_track(audio, words, recognized, aligner, args):
     return list(candidates.values()), reviews
 
 
-def export_database(output, database, allow_source_replacement=False):
+def export_database(output, database, allow_source_replacement=(), allow_edition_transition=()):
     """Atomically update the durable intermediate DB; a partial run preserves other tracks."""
     database.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=database.parent, suffix=".sqlite", delete=False) as handle:
@@ -244,13 +244,13 @@ def export_database(output, database, allow_source_replacement=False):
     try:
         if database.exists():
             shutil.copy2(database, temporary)
-        _export_database(output, temporary, allow_source_replacement)
+        _export_database(output, temporary, allow_source_replacement, allow_edition_transition)
         temporary.replace(database)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def _export_database(output, database, allow_source_replacement=False):
+def _export_database(output, database, allow_source_replacement=(), allow_edition_transition=()):
     with closing(sqlite3.connect(database)) as db:
         if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
             raise ValueError("Unsupported recitation database version")
@@ -270,19 +270,25 @@ def _export_database(output, database, allow_source_replacement=False):
               CHECK (start_ms >= 0 AND end_ms > start_ms));
         """)
         core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words"}
+        archival_override = set(allow_source_replacement)
+        validated_transition = set(allow_edition_transition)
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
             existing = db.execute("SELECT alignment_status,audio_url,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
             if existing and existing[0] == "ready":
                 if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
+                    # An unapproved rerun must not delete approved timings for the same source.
                     continue
-                pinned = corrected_identity({"perekId": perek, "audioUrl": existing[1], "audioSha256": existing[2]})
-                incoming = corrected_identity(manifest)
-                if pinned and not allow_source_replacement and (manifest["alignmentStatus"] != "ready" or incoming is None):
-                    # A corrected edition is pinned by its hash-bound object identity. An
-                    # unapproved candidate or archival recording must not delete its approved timings.
-                    continue
+                if existing[2] != manifest["audioSha256"]:
+                    # Switching the approved recording of a ready track is an edition
+                    # transition. Replay of stale cache artifacts must never perform it:
+                    # corrected editions change only through the validated publication
+                    # path, and archival bytes only through the explicit per-perek override.
+                    archival_replacement = perek in archival_override and corrected_identity(manifest) is None
+                    accepted_edition = perek in validated_transition and manifest["alignmentStatus"] == "ready"
+                    if not (archival_replacement or accepted_edition):
+                        continue
             db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
             db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(perek_id) DO UPDATE SET audio_url=excluded.audio_url,
@@ -343,22 +349,24 @@ def parse_arguments():
 
 def scan_corrected_pin(perek_id, args, chapters):
     """Mirror process-time pin precedence for disambiguating local corrected editions."""
+    # An in-progress corrected candidate in the work cache outranks the published
+    # edition: a routine refresh must not destroy its review evidence by
+    # reprocessing the older source, and both use the same precedence here.
+    output = getattr(args, "output", None)
+    if output is not None:
+        try:
+            cached = output / f"{perek_id}.json"
+            if cached.is_file():
+                pinned = corrected_identity(json.loads(cached.read_text(encoding="utf-8")))
+                if pinned:
+                    return pinned
+        except (OSError, ValueError):
+            pass
     chapter = chapters.get(perek_id)
     published = chapter.get("recitation") if isinstance(chapter, dict) else None
     if isinstance(published, dict):
-        pinned = corrected_identity({**published, "perekId": perek_id})
-        if pinned:
-            return pinned
-    output = getattr(args, "output", None)
-    if output is None:
-        return None
-    try:
-        cached = output / f"{perek_id}.json"
-        if not cached.is_file():
-            return None
-        return corrected_identity(json.loads(cached.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return None
+        return corrected_identity({**published, "perekId": perek_id})
+    return None
 
 
 def select_source(perek_id, flat, editions, explicit_corrected_sha, args, chapters, parser):
@@ -434,8 +442,11 @@ def resolve_track_source(path, published, existing, args):
     if explicit_corrected_sha:
         # A corrected object base is an explicit operator choice, including a new corrected edition.
         return path, candidate_url, explicit_corrected_sha
+    # An in-progress corrected candidate in the work cache is pinned ahead of the
+    # published edition. Reprocessing the older published source during a routine
+    # refresh would overwrite the candidate manifest and destroy its review work.
     pinned = None if getattr(args, "allow_archival_replacement", False) else (
-        corrected_identity(published) or corrected_identity(existing))
+        corrected_identity(existing) or corrected_identity(published))
     if pinned:
         source = local_corrected_source(args.recordings, pinned)
         if source is None:
@@ -555,20 +566,26 @@ def run_batch():
               "minCoverage": args.min_coverage}
     failures = []
     # Recover completed cache artifacts even when the previous run was interrupted.
-    export_database(args.output, args.database,
-                    allow_source_replacement=getattr(args, "allow_archival_replacement", False))
+    # Generic replay never performs an archival replacement: the explicit override
+    # applies only to sources verified during this run, never to stale cache files.
+    export_database(args.output, args.database)
+    verified = set()
+    replacement = getattr(args, "allow_archival_replacement", False)
     for path in files:
+        perek_id = int(path.stem.split("_")[0])
         try:
             error = process_track(path, chapters, config, args)
         except MemoryError as error:
-            failures.append({"perekId": int(path.stem.split("_")[0]), "error": str(error)})
+            failures.append({"perekId": perek_id, "error": str(error)})
             write_json(args.cache / "failures.json", failures)
             break
+        if error is None:
+            verified.add(perek_id)
         # Save durable progress before starting another expensive inference.
         export_database(args.output, args.database,
-                    allow_source_replacement=getattr(args, "allow_archival_replacement", False))
+                        allow_source_replacement=verified if replacement else ())
         if error is not None:
-            failures.append({"perekId": int(path.stem.split("_")[0]), "error": error})
+            failures.append({"perekId": perek_id, "error": error})
             write_json(args.cache / "failures.json", failures)
     publish(args.database, args.text)
     write_json(args.cache / "failures.json", failures)

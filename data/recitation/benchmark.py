@@ -47,7 +47,7 @@ APPROVED_WHISPER_MEMORY_HASHES = {
 # benchmark baseline.
 APPROVED_RECITE_HASHES = {
     "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
-    "344a521bbbe497e9240fabc3a62fb52bbe50b0d2c987f6ee9092c71e11bfd1f3",
+    "7bbd9d4239d6a43a680a38ee7f55b0f317a781466efb817caac0193c97974c69",
 }
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}

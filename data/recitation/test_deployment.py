@@ -8,8 +8,13 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from deployment import http_response, valid_audio_url, verify
+from deployment import audio_object_key, http_response, verify
 from publish import extract
+
+
+def recording_url(origin, record):
+    """Reattach a delivery origin while preserving the canonical object key."""
+    return f"{origin}/{audio_object_key(record['audioUrl'], record['perekId'], record['audioSha256'])}"
 
 
 class DeploymentTests(unittest.TestCase):
@@ -23,10 +28,11 @@ class DeploymentTests(unittest.TestCase):
         self.version = "0.2.433"
         self.chapter = {"pesukim": [{"segments": [{"type": "qri", "value": "ברא",
             "recordingTimeFrame": {"from": "00:00:00.101", "to": "00:00:00.599"}}]}],
-            "recitation": {"version": 1, "alignmentStatus": "ready", "audioUrl": "https://example.com/1_record.mp3",
+            "recitation": {"version": 1, "alignmentStatus": "ready", "audioUrl": "https://example.com/recordings/1_record.mp3",
                 "audioSha256": hashlib.sha256(self.audio).hexdigest(), "textSha256": "canonical", "durationMs": 1000}}
         pending = copy.deepcopy(self.chapter)
         pending["recitation"]["alignmentStatus"] = "pending"
+        pending["recitation"]["audioUrl"] = "https://example.com/recordings/2_record.mp3"
         pending["pesukim"][0]["segments"][0]["recordingTimeFrame"] = {"from": "00:00:00", "to": "00:00:00"}
         self.database.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter, pending]}]), encoding="utf-8")
         self.records = {1: extract(1, self.chapter), 2: extract(2, pending)}
@@ -44,14 +50,14 @@ class DeploymentTests(unittest.TestCase):
                     self.send_header("Content-Type", "application/json")
                     fields = ("perekId", "audioSha256", "textSha256", "durationMs", "alignmentStatus")
                     package = {"version": 1, "tracks": [{**{k: r[k] for k in fields},
-                        "audioUrl": f"{fixture.origin}/recordings/{r['perekId']}_record.mp3",
+                        "audioUrl": recording_url(fixture.origin, r),
                         "words": r["words"] if r["alignmentStatus"] == "ready" else []} for r in fixture.records.values()]}
                     body = json.dumps(fixture.extension_mutation(copy.deepcopy(package))).encode()
                 elif self.path.startswith("/api/recitation/"):
                     pid = int(self.path.split("/")[-1].split("?")[0])
                     self.send_header("X-Website-Version", fixture.version)
                     self.send_header("Content-Type", "application/json")
-                    data = {**fixture.records[pid], "audioUrl": f"{fixture.origin}/recordings/{pid}_record.mp3"}
+                    data = {**fixture.records[pid], "audioUrl": recording_url(fixture.origin, fixture.records[pid])}
                     body = json.dumps(data).encode()
                 else:
                     is_opus = "/opus-24k/" in self.path
@@ -172,10 +178,32 @@ class DeploymentTests(unittest.TestCase):
     def test_corrected_edition_recording_url_is_hash_bound(self):
         sha = self.records[1]["audioSha256"]
         corrected = f"https://example.com/recordings/corrected/{sha}/1_record.mp3"
-        self.assertTrue(valid_audio_url(corrected, 1, sha))
-        self.assertFalse(valid_audio_url(corrected, 2, sha))
-        self.assertFalse(valid_audio_url(corrected, 1, "0" * 64))
-        self.assertFalse(valid_audio_url(f"{corrected}?token=bad", 1, sha))
+        self.assertEqual(audio_object_key(corrected, 1, sha), f"recordings/corrected/{sha}/1_record.mp3")
+        self.assertIsNone(audio_object_key(corrected, 2, sha))
+        self.assertIsNone(audio_object_key(corrected, 1, "0" * 64))
+        self.assertIsNone(audio_object_key(f"{corrected}?token=bad", 1, sha))
+        self.assertEqual(audio_object_key("https://cdn.example.com/recordings/1_record.mp3", 1, sha),
+                         "recordings/1_record.mp3")
+
+    def test_extension_archival_key_for_a_corrected_perek_fails_deployment(self):
+        sha = self.records[1]["audioSha256"]
+        corrected = f"https://example.com/recordings/corrected/{sha}/1_record.mp3"
+        self.chapter["recitation"]["audioUrl"] = corrected
+        pending = copy.deepcopy(self.chapter)
+        pending["recitation"].update(alignmentStatus="pending", audioUrl="https://example.com/recordings/2_record.mp3")
+        pending["pesukim"][0]["segments"][0]["recordingTimeFrame"] = {"from": "00:00:00", "to": "00:00:00"}
+        self.database.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter, pending]}]), encoding="utf-8")
+        self.records[1] = extract(1, self.chapter)
+        # The per-perek endpoint keeps the corrected object; only the extension
+        # links the archival key while retaining the corrected hash and metadata.
+        verify(self.origin, "0.2.433", self.database)
+
+        def archival(package):
+            package["tracks"][0]["audioUrl"] = f"{self.origin}/recordings/1_record.mp3"
+            return package
+        self.extension_mutation = archival
+        with self.assertRaisesRegex(ValueError, "wrong recording object"):
+            verify(self.origin, "0.2.433", self.database)
 
     def test_app_extension_requires_playable_public_recording_urls(self):
         for url in ("file:///recordings/1_record.mp3", "ftp://example.com/recordings/1_record.mp3",

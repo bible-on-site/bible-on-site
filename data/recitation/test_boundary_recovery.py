@@ -1,7 +1,9 @@
 from copy import deepcopy
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -10,7 +12,7 @@ import numpy as np
 
 from alignment import Word, reconcile, text_hash
 from boundary_recovery import BOUNDARY_WARNING, recover_chapter, recover_file
-from recite import audio_hash
+from recite import audio_hash, export_database, write_json
 from source_identity import corrected_key
 from trusted import (AUDIO_BASE, BOUNDARY_RECOVERY_METHOD, TRUSTED_PIPELINE,
                      approve_alignment, boundary_recovery_requirement)
@@ -69,8 +71,6 @@ class BoundaryRecoveryTests(unittest.TestCase):
                 "pesukim": {"2": deepcopy(self.requirement)}}
 
     def manifest(self, rows=None):
-        import tempfile
-        from pathlib import Path
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         audio = Path(temporary.name) / "1_record.mp3"
@@ -168,9 +168,9 @@ class BoundaryRecoveryTests(unittest.TestCase):
             reports = root / "reports"
             manifests.mkdir()
             reports.mkdir()
-            (manifests / "1.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-            (reports / "1.review.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
-            (reports / "1.asr.json").write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
+            write_json(manifests / "1.json", manifest)
+            write_json(reports / "1.review.json", report)
+            write_json(reports / "1.asr.json", cached)
             with patch("boundary_recovery.duration", return_value=1000):
                 summary = recover_file(recordings, manifests, reports, text, 1)
             self.assertEqual(summary, {"recovered": [], "held": [], "unchanged": [1]})
@@ -191,11 +191,32 @@ class BoundaryRecoveryTests(unittest.TestCase):
             FakeAligner(), 5000)
         self.assertEqual(summary, {"recovered": [2], "held": [], "words": 8})
         self.assertEqual(updated_report["review"], [])
-        self.assertEqual(updated_manifest["alignmentStatus"], "ready")
+        # Clearing the last warning never accepts the chapter by itself: trusted
+        # acceptance must verify the versioned recovery evidence before publication.
+        self.assertEqual(updated_manifest["alignmentStatus"], "needs_review")
         verse = [row for row in updated_manifest["words"] if row["pasuk"] == 2]
         self.assertEqual(len(verse), 8)
         self.assertEqual((verse[0]["startMs"], verse[-1]["endMs"]), (450, 3200))
         self.assertEqual(updated_manifest["boundaryRecovery"]["pesukim"]["2"], self.requirement)
+
+    def test_fully_recovered_candidate_cannot_publish_through_cache_replay(self):
+        manifest, report = self.pending_chapter()
+        manifest.update(version=1, perekId=1, audioUrl=f"{AUDIO_BASE}/1_record.mp3",
+                        audioSha256="a" * 64, textSha256=text_hash(self.words), durationMs=5000,
+                        alignmentStatus="needs_review")
+        updated_manifest, _, summary = recover_chapter(
+            manifest, report, self.words, self.recognized, np.zeros(5 * 16000, dtype=np.float32),
+            FakeAligner(), 5000)
+        self.assertEqual(summary["recovered"], [2])
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "alignments"
+            write_json(output / "1.json", updated_manifest)
+            database = Path(temporary) / "recitation.sqlite"
+            export_database(output, database)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual(db.execute("SELECT alignment_status FROM recitation_track WHERE perek_id=1").fetchone(),
+                                 ("needs_review",))
+                self.assertEqual(db.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0], 0)
 
     def test_low_acoustic_boundary_remains_held_without_replacing_rows(self):
         manifest, report = self.pending_chapter()

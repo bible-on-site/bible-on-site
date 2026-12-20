@@ -292,7 +292,9 @@ def stage_completed(manifests, reports, recordings, text, output, database):
             write_json(output / path.name, accepted)
             summary["accepted"].append(pid)
         if summary["accepted"]:
-            export_database(staged, database)
+            # Only chapters validated in this run may perform an edition transition;
+            # stale artifacts in the alignment cache never acquire that privilege.
+            export_database(staged, database, allow_edition_transition=set(summary["accepted"]))
     write_json(output / "summary.json", summary)
     return summary
 

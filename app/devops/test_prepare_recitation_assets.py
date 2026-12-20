@@ -241,8 +241,25 @@ class RecitationAssetsTests(unittest.TestCase):
             transport.assert_called_once_with(track["audioUrl"])
         bad = {**track, "audioUrl": f"https://example.com/recordings/corrected/{'0' * 64}/1_record.mp3"}
         (self.cache / (self.sha + ".mp3")).unlink()
-        with self.assertRaisesRegex(ValueError, "HTTPS"):
+        with self.assertRaisesRegex(ValueError, "chapter recording object"):
             recording(bad, self.cache)
+
+    def test_offline_packaging_resolves_path_style_rustfs_corrected_urls(self):
+        local = self.recordings / "corrected" / self.sha / "1_record.mp3"
+        local.parent.mkdir(parents=True)
+        local.write_bytes(self.audio)
+        (self.recordings / "1_record.mp3").write_bytes(b"defective archival MP3")
+        for base in (f"http://localhost:4566/bible-on-site-assets-dev/recordings/corrected/{self.sha}",
+                     f"http://localhost:4566/recordings/corrected/{self.sha}"):
+            with self.subTest(base=base):
+                track = {**self.track, "audioUrl": f"{base}/1_record.mp3"}
+                self.assertEqual(recording(track, self.cache, self.recordings).read_bytes(), self.audio)
+                (self.cache / (self.sha + ".mp3")).unlink()
+        # Remote transport still requires the exact HTTPS object URL.
+        track = {**self.track,
+                 "audioUrl": f"http://localhost:4566/bible-on-site-assets-dev/recordings/corrected/{self.sha}/1_record.mp3"}
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            recording(track, self.cache)
 
     def test_corrected_edition_accepts_exact_flat_bytes_and_rejects_archival_flat_bytes(self):
         track = {**self.track,
@@ -340,9 +357,12 @@ class RecitationAssetsTests(unittest.TestCase):
 
     def test_build_rejects_non_https_and_non_chapter_urls(self):
         for url in ["file:///recordings/1_record.mp3", "http://example.com/recordings/1_record.mp3",
-                    "https://example.com/other.mp3", "https://user:password@example.com/recordings/1_record.mp3"]:
+                    "https://user:password@example.com/recordings/1_record.mp3"]:
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, "HTTPS"):
                 recording({**self.track, "audioUrl": url}, self.cache)
+        # HTTPS transport alone is insufficient: the object path must identify the chapter.
+        with self.assertRaisesRegex(ValueError, "chapter recording object"):
+            recording({**self.track, "audioUrl": "https://example.com/other.mp3"}, self.cache)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_end_to_end_packs_native_books_and_only_approved_exact_timings(self):

@@ -14,7 +14,7 @@ from unittest.mock import patch
 from alignment import text_hash, words_for
 import playback
 from publish import publish
-from recite import export_database, process_track, source_files, write_json
+from recite import export_database, process_track, run_batch, source_files, write_json
 from source_identity import corrected_key, local_corrected_source, corrected_identity
 from trusted import recording_for_manifest
 
@@ -120,10 +120,123 @@ class CorrectedEditionTests(unittest.TestCase):
                 words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
             self.assertEqual(row, (self.corrected_sha, "ready"))
             self.assertEqual(words, 1)
-        export_database(self.output, database, allow_source_replacement=True)
+        export_database(self.output, database, allow_source_replacement={2})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (self.corrected_sha,))
+        export_database(self.output, database, allow_source_replacement={1})
         with closing(sqlite3.connect(database)) as connection:
             row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.archival_sha, "ready"))
+
+    def test_cache_replay_never_transitions_a_ready_track_to_another_corrected_edition(self):
+        database = self.seed_corrected_database()
+        replacement = hashlib.sha256(b"superseded corrected edition").hexdigest()
+        replacement_url = f"https://example.com/recordings/corrected/{replacement}/1_record.mp3"
+        for status in ("needs_review", "ready"):
+            write_json(self.output / "1.json", self.track(replacement_url, replacement, status))
+            export_database(self.output, database)
+            with closing(sqlite3.connect(database)) as connection:
+                row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+                words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
+            self.assertEqual(row, (self.corrected_sha, "ready"))
+            self.assertEqual(words, 1)
+        # The archival override never unlocks a corrected-to-corrected transition.
+        export_database(self.output, database, allow_source_replacement={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (self.corrected_sha,))
+        # Only the validated publication path may transition the approved edition.
+        export_database(self.output, database, allow_edition_transition={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (replacement, "ready"))
+
+    def test_cache_replay_preserves_approved_archival_timings_until_correction_acceptance(self):
+        archival_track = self.track(self.archival_url, self.archival_sha, "ready", reviewMethod="trusted-process")
+        seed = self.root / "archival-seed"
+        write_json(seed / "1.json", archival_track)
+        database = self.root / "archival.sqlite"
+        export_database(seed, database)
+        for status in ("needs_review", "ready"):
+            write_json(self.output / "1.json", self.track(self.corrected_url, self.corrected_sha, status))
+            export_database(self.output, database)
+            with closing(sqlite3.connect(database)) as connection:
+                row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+                words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
+            self.assertEqual(row, (self.archival_sha, "ready"))
+            self.assertEqual(words, 1)
+        # Acceptance through the validated publication path transitions atomically.
+        export_database(self.output, database, allow_edition_transition={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
+        self.assertEqual(row, (self.corrected_sha, "ready"))
+        self.assertEqual(words, 1)
+
+    def test_catalog_refresh_preserves_an_in_progress_corrected_candidate(self):
+        replacement = b"in-progress corrected edition narration"
+        replacement_sha = hashlib.sha256(replacement).hexdigest()
+        replacement_path = self.recordings / corrected_key(1, replacement_sha)
+        replacement_path.parent.mkdir(parents=True)
+        replacement_path.write_bytes(replacement)
+        replacement_url = f"https://example.com/recordings/corrected/{replacement_sha}/1_record.mp3"
+        candidate = self.track(replacement_url, replacement_sha, "needs_review",
+                               pipeline={"version": 3}, review=[{"pasuk": 1, "reason": "evidence"}])
+        candidate["words"] = [{"pasuk": 1, "segment": 1, "text": "אור", "startMs": 100, "endMs": 600,
+                               "acousticScore": .9, "textScore": 1.0}]
+        write_json(self.output / "1.json", candidate)
+        before = (self.output / "1.json").read_bytes()
+        output_log = io.StringIO()
+        with patch("recite.duration", return_value=1000), redirect_stdout(output_log):
+            self.assertIsNone(process_track(self.recordings / "1_record.mp3", self.chapters, {}, self.args()))
+        self.assertIn("already processed", output_log.getvalue())
+        self.assertEqual((self.output / "1.json").read_bytes(), before)
+        persisted = json.loads((self.output / "1.json").read_text(encoding="utf-8"))
+        self.assertEqual(persisted["audioSha256"], replacement_sha)
+        self.assertEqual(persisted["words"][0]["startMs"], 100)
+
+    def test_batch_override_replaces_only_the_selected_verified_perek(self):
+        # Both perakim hold approved corrected editions with published timings, and a
+        # stale pending archival manifest for the unselected perek sits in the cache.
+        database = self.root / "recitation.sqlite"
+        canonical = self.root / "perakim.json"
+        corrected_url2 = f"https://example.com/recordings/corrected/{self.corrected_sha}/2_record.mp3"
+        archival_url2 = "https://example.com/recordings/2_record.mp3"
+        other_chapter = json.loads(json.dumps(self.chapter))
+        other_chapter["recitation"]["audioUrl"] = corrected_url2
+        canonical.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter, other_chapter]}],
+                                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        (self.recordings / "2_record.mp3").write_bytes(self.archival)
+        nested2 = self.recordings / corrected_key(2, self.corrected_sha)
+        nested2.parent.mkdir(parents=True, exist_ok=True)
+        nested2.write_bytes(self.corrected)
+        seed = self.root / "seed"
+        for pid, url in ((1, self.corrected_url), (2, corrected_url2)):
+            write_json(seed / f"{pid}.json", {**self.track(url, self.corrected_sha, "ready",
+                                                           reviewMethod="trusted-process"), "perekId": pid})
+        export_database(seed, database)
+        write_json(self.output / "2.json", {**self.track(archival_url2, self.archival_sha, "pending"), "perekId": 2})
+        args = SimpleNamespace(recordings=self.recordings, text=canonical, output=self.output, cache=self.cache,
+                               database=database, audio_base_url="https://example.com/recordings", prepare_only=True,
+                               force=False, allow_archival_replacement=True, shortest_first=False, perek=[1],
+                               asr_model="asr", asr_revision="a" * 40, align_model="ctc", align_revision="b" * 40,
+                               min_text_score=.6, min_acoustic_score=.5, min_coverage=.85)
+        with (patch("recite.parse_arguments", return_value=(None, args)),
+              patch("recite.duration", return_value=1000), redirect_stdout(io.StringIO())):
+            run_batch()
+        with closing(sqlite3.connect(database)) as connection:
+            rows = {pid: (audio, status) for pid, audio, status in
+                    connection.execute("SELECT perek_id,audio_sha256,alignment_status FROM recitation_track")}
+            words = dict(connection.execute("SELECT perek_id,count(*) FROM recitation_word GROUP BY perek_id"))
+        # The selected perek's archival source was verified in this run, so the explicit
+        # override replaces its corrected edition and drops the now-invalid timings.
+        self.assertEqual(rows[1], (self.archival_sha, "pending"))
+        self.assertIsNone(words.get(1))
+        # The unselected perek keeps its approved corrected edition and timings even
+        # though a stale archival manifest for it sat in the cache throughout the run.
+        self.assertEqual(rows[2], (self.corrected_sha, "ready"))
+        self.assertEqual(words[2], 1)
 
     def test_reprocessing_corrected_bytes_preserves_their_source_edition_provenance(self):
         args = self.args()
