@@ -37,9 +37,11 @@ The workflow additionally refuses to run unless the event is
 `workflow_dispatch`, the repository is `bible-on-site/bible-on-site` with
 immutable repository id `810119373` and owner id `171557592`, the selected ref
 is exactly `master`, the executing actor is `doradsoft` with immutable actor id
-`5598420`, and the re-run triggering actor is `doradsoft`.
-These workflow checks are defense in depth; they do not replace the
-environment approval boundary.
+`5598420`, the triggering actor is `doradsoft`, and the run is the first
+attempt. The first-attempt check means GitHub's re-run button cannot reuse a
+prior operator-approved attempt; a retry requires a fresh explicit dispatch and
+fresh environment approval. These workflow checks are defense in depth; they do
+not replace the environment approval boundary.
 
 ### Pre-dispatch prerequisites
 
@@ -136,8 +138,9 @@ running services continue to use their current deployed revisions while the
 release pipeline is recovered.
 
 If the manual corrected-recitation upload fails after a conditional create,
-do not overwrite either object. Re-run the same workflow later: exact S3 bytes
-and metadata make the upload idempotently skip mutation, while any occupied key
-whose content cannot be proven exact remains a fail-closed operator incident.
-The separate public propagation job may be retried after CloudFront propagation
-without changing the overwrite decision.
+do not overwrite either object. Dispatch a fresh workflow run later rather than
+using GitHub's re-run button: exact S3 bytes and metadata make the upload
+idempotently skip mutation, while any occupied key whose content cannot be
+proven exact remains a fail-closed operator incident. A fresh dispatch can
+therefore retry the separate public propagation stage after CloudFront
+propagation without changing the overwrite decision.

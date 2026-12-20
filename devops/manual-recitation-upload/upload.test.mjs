@@ -615,6 +615,8 @@ test("the manual workflow is owner-gated, environment-gated, pinned, and write-s
 	assert.match(workflow, /github\.actor == 'doradsoft'/);
 	assert.match(workflow, /github\.actor_id == '5598420'/);
 	assert.match(workflow, /github\.triggering_actor == 'doradsoft'/);
+	assert.match(workflow, /github\.run_attempt == '1'/);
+	assert.match(workflow, /test "\$GITHUB_RUN_ATTEMPT" = "1"/);
 	assert.match(workflow, /test "\$GITHUB_REPOSITORY_ID" = "810119373"/);
 	assert.match(workflow, /test "\$GITHUB_REPOSITORY_OWNER_ID" = "171557592"/);
 	assert.match(workflow, /test "\$GITHUB_ACTOR_ID" = "5598420"/);
@@ -742,6 +744,8 @@ test("the production-access documentation preserves the sequencing and Dorad-onl
 	assert.ok(documentation.includes("immutable repository id `810119373`"));
 	assert.ok(documentation.includes("repository owner id\n     `171557592`"));
 	assert.ok(documentation.includes("trust actor id exactly `5598420`"));
+	assert.ok(documentation.includes("run is the first\nattempt"));
+	assert.ok(documentation.includes("fresh explicit dispatch"));
 	assert.ok(documentation.includes("`dry_run` defaults to `true`"));
 	assert.ok(documentation.includes("never calls `PutObject`"));
 	assert.ok(documentation.includes("separate non-mutating verification stage"));

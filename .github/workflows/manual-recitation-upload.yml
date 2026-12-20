@@ -47,7 +47,8 @@ jobs:
         github.ref == 'refs/heads/master' &&
         github.actor == 'doradsoft' &&
         github.actor_id == '5598420' &&
-        github.triggering_actor == 'doradsoft'
+        github.triggering_actor == 'doradsoft' &&
+        github.run_attempt == '1'
       }}
     name: Upload authorized perek 294 audio objects
     runs-on: ubuntu-latest
@@ -63,7 +64,7 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - name: Require the authorized operator, master ref, exact payload, and explicit write mode
+      - name: Require the authorized operator, first attempt, master ref, exact payload, and explicit write mode
         id: operator
         env:
           CONFIRMED_MP3_SHA256: ${{ inputs.confirm_corrected_mp3_sha256 }}
@@ -77,6 +78,7 @@ jobs:
           test "$GITHUB_REPOSITORY_ID" = "810119373"
           test "$GITHUB_REPOSITORY_OWNER_ID" = "171557592"
           test "$GITHUB_REF" = "refs/heads/master"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
           test "$CONFIRMED_MP3_SHA256" = "$EXPECTED_MP3_SHA256"
           test "$DRY_RUN_INPUT" = "true" || test "$DRY_RUN_INPUT" = "false"
           write_enabled=false
