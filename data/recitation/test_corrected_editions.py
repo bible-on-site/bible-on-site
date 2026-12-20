@@ -129,6 +129,35 @@ class CorrectedEditionTests(unittest.TestCase):
             row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
         self.assertEqual(row, (self.archival_sha, "ready"))
 
+    def test_validated_acceptance_does_not_roll_back_a_corrected_edition_to_archival(self):
+        database = self.seed_corrected_database()
+        write_json(self.output / "1.json", self.track(self.archival_url, self.archival_sha, "ready",
+                                                      reviewMethod="trusted-process"))
+        export_database(self.output, database, allow_edition_transition={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT count(*) FROM recitation_word WHERE perek_id=1").fetchone()[0]
+        self.assertEqual(row, (self.corrected_sha, "ready"))
+        self.assertEqual(words, 1)
+        export_database(self.output, database, allow_edition_transition={1}, allow_source_replacement={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (self.archival_sha, "ready"))
+
+    def test_validated_acceptance_does_not_rekey_identical_corrected_bytes_as_archival(self):
+        corrected_url = f"https://example.com/recordings/corrected/{self.archival_sha}/1_record.mp3"
+        seed = self.root / "identical-seed"
+        write_json(seed / "1.json", self.track(corrected_url, self.archival_sha, "ready",
+                                               reviewMethod="trusted-process"))
+        database = self.root / "identical.sqlite"
+        export_database(seed, database)
+        write_json(self.output / "1.json", self.track(self.archival_url, self.archival_sha, "ready",
+                                                      reviewMethod="trusted-process"))
+        export_database(self.output, database, allow_edition_transition={1})
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_url,audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (corrected_url, self.archival_sha, "ready"))
+
     def test_cache_replay_never_transitions_a_ready_track_to_another_corrected_edition(self):
         database = self.seed_corrected_database()
         replacement = hashlib.sha256(b"superseded corrected edition").hexdigest()

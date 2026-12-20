@@ -15,7 +15,7 @@ from recite import ROOT, audio_hash, cached_transcript, duration, export_databas
 from source_identity import archival_key, corrected_identity, local_corrected_source
 
 POLICY_VERSION = 2
-TRUSTED_PIPELINE = {
+ACCEPTANCE_PIPELINE = {
     "version": 3, "asrModel": ASR_MODEL, "asrRevision": ASR_REVISION,
     "alignModel": ALIGN_MODEL, "alignRevision": ALIGN_REVISION,
     "minTextScore": .6, "minAcousticScore": .5, "minCoverage": .85,
@@ -34,7 +34,7 @@ def valid_score(value):
 
 
 def verify_source(manifest, words, recording, duration_ms):
-    if manifest.get("pipeline") != TRUSTED_PIPELINE:
+    if manifest.get("pipeline") != ACCEPTANCE_PIPELINE:
         raise ValueError("Alignment does not use the approved pinned process")
     if manifest.get("alignmentStatus") not in ("ready", "needs_review"):
         raise ValueError("Alignment has not completed")
@@ -100,7 +100,7 @@ def imperfect_boundary_context(words, matches, recognized, pasuk, boundary, land
     if boundary not in ("start", "end"):
         raise ValueError(f"Unknown verse boundary: {boundary}")
     if landmarks is None:
-        landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+        landmarks = verse_landmarks(words, matches, ACCEPTANCE_PIPELINE["minTextScore"])
     indices, anchors = landmarks[pasuk]
     if not anchors:
         return None
@@ -145,10 +145,10 @@ def boundary_recovery_requirement(words, matches, recognized, pasuk, duration_ms
     # verse anchor keep the complete ASR sequence monotonic. The pinned acoustic
     # aligner must then find the canonical edge word inside that bounded window.
     if landmarks is None:
-        landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+        landmarks = verse_landmarks(words, matches, ACCEPTANCE_PIPELINE["minTextScore"])
     indices, anchors = landmarks[pasuk]
     coverage = len(anchors) / len(indices)
-    if coverage < TRUSTED_PIPELINE["minCoverage"]:
+    if coverage < ACCEPTANCE_PIPELINE["minCoverage"]:
         raise ValueError(f"Insufficient ASR anchors in pasuk {pasuk}")
     missing = []
     for boundary, index in (("start", indices[0]), ("end", indices[-1])):
@@ -183,8 +183,8 @@ def boundary_recovery_entries(manifest):
         return {}
     expected = {"version": 1, "method": BOUNDARY_RECOVERY_METHOD,
                 "device": "cuda", "dtype": "float32", "threads": 2,
-                "alignModel": TRUSTED_PIPELINE["alignModel"],
-                "alignRevision": TRUSTED_PIPELINE["alignRevision"],
+                "alignModel": ACCEPTANCE_PIPELINE["alignModel"],
+                "alignRevision": ACCEPTANCE_PIPELINE["alignRevision"],
                 "sameWindowReplayTwiceExactly": True}
     if (set(evidence) != {*expected, "pesukim"}
             or any(evidence.get(key) != value for key, value in expected.items())
@@ -195,11 +195,11 @@ def boundary_recovery_entries(manifest):
 
 def verify_anchors(rows, words, recognized, recovery, duration_ms):
     matches = reconcile([word.speech for word in words], [word["text"] for word in recognized])
-    landmarks = verse_landmarks(words, matches, TRUSTED_PIPELINE["minTextScore"])
+    landmarks = verse_landmarks(words, matches, ACCEPTANCE_PIPELINE["minTextScore"])
     used_recovery = set()
     for pasuk in sorted({word.pasuk for word in words}):
         indices, anchors = landmarks[pasuk]
-        if len(anchors) / len(indices) < TRUSTED_PIPELINE["minCoverage"]:
+        if len(anchors) / len(indices) < ACCEPTANCE_PIPELINE["minCoverage"]:
             raise ValueError(f"Insufficient ASR anchors in pasuk {pasuk}")
         missing_boundaries = [boundary for boundary, index in (("start", indices[0]), ("end", indices[-1]))
                               if all(anchor[0] != index for anchor in anchors)]
@@ -215,7 +215,7 @@ def verify_anchors(rows, words, recognized, recovery, duration_ms):
                 raise ValueError(f"Recovered pasuk {pasuk} escapes its bounded acoustic window")
             for boundary in missing_boundaries:
                 index = indices[0] if boundary == "start" else indices[-1]
-                if rows[index]["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]:
+                if rows[index]["acousticScore"] < ACCEPTANCE_PIPELINE["minAcousticScore"]:
                     raise ValueError(f"Recovered boundary in pasuk {pasuk} lacks acoustic confirmation")
         for i in indices:
             if rows[i]["textScore"] != round(matches[i][1], 4):
@@ -229,13 +229,13 @@ def verify_warnings(rows, warnings):
         if warning.get("reason") != SOFT_WARNING:
             raise ValueError(f"Unresolved alignment failure: {warning.get('reason')}")
         verse = [row for row in rows if row["pasuk"] == warning.get("pasuk")]
-        suspect = [row for row in verse if row["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]
+        suspect = [row for row in verse if row["acousticScore"] < ACCEPTANCE_PIPELINE["minAcousticScore"]
                    or implausible_duration(row)]
         if (not suspect or warning.get("candidateWords") != verse
                 or warning.get("suspectWords") != suspect
                 or any(implausible_duration(row) and not extended_duration_allowed(row) for row in suspect)
                 or not valid_score(warning.get("anchorCoverage"))
-                or warning["anchorCoverage"] < TRUSTED_PIPELINE["minCoverage"]):
+                or warning["anchorCoverage"] < ACCEPTANCE_PIPELINE["minCoverage"]):
             raise ValueError("Diagnostic warning contains more than a low acoustic score or verified extended duration")
 
 
@@ -269,7 +269,7 @@ def stage_completed(manifests, reports, recordings, text, output, database):
     with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as db:
         existing = {pid: (status, audio, canonical) for pid, status, audio, canonical in db.execute(
             "SELECT perek_id,alignment_status,audio_sha256,text_sha256 FROM recitation_track")}
-    summary = {"accepted": [], "held": [], "alreadyPublished": []}
+    summary = {"accepted": [], "held": [], "alreadyPublished": [], "skippedTransitions": []}
     with tempfile.TemporaryDirectory() as folder:
         staged = Path(folder)
         for path in sorted(manifests.glob("[0-9]*.json"), key=lambda p: int(p.stem)):
@@ -294,7 +294,14 @@ def stage_completed(manifests, reports, recordings, text, output, database):
         if summary["accepted"]:
             # Only chapters validated in this run may perform an edition transition;
             # stale artifacts in the alignment cache never acquire that privilege.
-            export_database(staged, database, allow_edition_transition=set(summary["accepted"]))
+            skipped = export_database(staged, database, allow_edition_transition=set(summary["accepted"]))
+            for pid in skipped:
+                if pid in summary["accepted"]:
+                    summary["accepted"].remove(pid)
+                    summary["skippedTransitions"].append({
+                        "perekId": pid,
+                        "reason": "archival rollback requires the explicit per-perek override",
+                    })
     write_json(output / "summary.json", summary)
     return summary
 

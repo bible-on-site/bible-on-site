@@ -8,7 +8,7 @@ from pathlib import Path
 from alignment import load_chapters, reconcile, validate_timings, words_for
 from model_versions import ALIGN_MODEL, ALIGN_REVISION
 from recite import ROOT, cached_transcript, decode, duration, write_json
-from trusted import (BOUNDARY_RECOVERY_METHOD, SOFT_WARNING, TRUSTED_PIPELINE,
+from trusted import (BOUNDARY_RECOVERY_METHOD, SOFT_WARNING, ACCEPTANCE_PIPELINE,
                      boundary_recovery_requirement, recording_for_manifest, verify_source)
 
 BOUNDARY_WARNING = "verse boundary words lack reliable ASR anchors"
@@ -23,7 +23,7 @@ def verify_inputs(manifest, report, cached, words, recording, duration_ms):
     if report.get("totalWords") != len(words) or not isinstance(report.get("review"), list):
         raise ValueError("Incomplete diagnostic report")
     if not cached_transcript(cached, manifest["audioSha256"],
-                             TRUSTED_PIPELINE["asrModel"], TRUSTED_PIPELINE["asrRevision"]):
+                             ACCEPTANCE_PIPELINE["asrModel"], ACCEPTANCE_PIPELINE["asrRevision"]):
         raise ValueError("ASR evidence has a different source or model snapshot")
 
 
@@ -63,7 +63,7 @@ def align_recovered_verse(audio, words, matches, pasuk, requirement, aligner, du
             raise ValueError(f"Recovered pasuk {pasuk} has an implausible word duration")
     for context in requirement["boundaries"]:
         row = rows[0] if context["boundary"] == "start" else rows[-1]
-        if row["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]:
+        if row["acousticScore"] < ACCEPTANCE_PIPELINE["minAcousticScore"]:
             raise ValueError(f"Recovered boundary in pasuk {pasuk} lacks acoustic confirmation")
     return indices, rows
 
@@ -87,7 +87,7 @@ def replacement_reviews(reviews, recovered):
               if not (warning.get("pasuk") in recovered
                       and warning.get("reason") in (BOUNDARY_WARNING, SOFT_WARNING))]
     for pasuk, (_, rows, coverage) in sorted(recovered.items()):
-        suspect = [row for row in rows if row["acousticScore"] < TRUSTED_PIPELINE["minAcousticScore"]
+        suspect = [row for row in rows if row["acousticScore"] < ACCEPTANCE_PIPELINE["minAcousticScore"]
                    or row["endMs"] - row["startMs"] < 40 or row["endMs"] - row["startMs"] > 3000]
         if suspect:
             result.append({"pasuk": pasuk, "reason": SOFT_WARNING, "anchorCoverage": coverage,
@@ -100,8 +100,8 @@ def recovery_evidence(existing, requirements):
     entries.update({str(pasuk): deepcopy(requirement) for pasuk, requirement in requirements.items()})
     return {"version": 1, "method": BOUNDARY_RECOVERY_METHOD,
             "device": "cuda", "dtype": "float32", "threads": 2,
-            "alignModel": TRUSTED_PIPELINE["alignModel"],
-            "alignRevision": TRUSTED_PIPELINE["alignRevision"],
+            "alignModel": ACCEPTANCE_PIPELINE["alignModel"],
+            "alignRevision": ACCEPTANCE_PIPELINE["alignRevision"],
             "sameWindowReplayTwiceExactly": True, "pesukim": entries}
 
 

@@ -14,7 +14,7 @@ from alignment import Word, reconcile, text_hash
 from boundary_recovery import BOUNDARY_WARNING, recover_chapter, recover_file
 from recite import audio_hash, export_database, write_json
 from source_identity import corrected_key
-from trusted import (AUDIO_BASE, BOUNDARY_RECOVERY_METHOD, TRUSTED_PIPELINE,
+from trusted import (AUDIO_BASE, BOUNDARY_RECOVERY_METHOD, ACCEPTANCE_PIPELINE,
                      approve_alignment, boundary_recovery_requirement)
 
 
@@ -65,8 +65,8 @@ class BoundaryRecoveryTests(unittest.TestCase):
     def evidence(self):
         return {"version": 1, "method": BOUNDARY_RECOVERY_METHOD,
                 "device": "cuda", "dtype": "float32", "threads": 2,
-                "alignModel": TRUSTED_PIPELINE["alignModel"],
-                "alignRevision": TRUSTED_PIPELINE["alignRevision"],
+                "alignModel": ACCEPTANCE_PIPELINE["alignModel"],
+                "alignRevision": ACCEPTANCE_PIPELINE["alignRevision"],
                 "sameWindowReplayTwiceExactly": True,
                 "pesukim": {"2": deepcopy(self.requirement)}}
 
@@ -79,13 +79,13 @@ class BoundaryRecoveryTests(unittest.TestCase):
         evidence = self.evidence()
         manifest = {"version": 1, "perekId": 1, "audioUrl": "https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings/1_record.mp3",
                     "audioSha256": audio_hash(audio), "textSha256": text_hash(self.words),
-                    "durationMs": 5000, "alignmentStatus": "needs_review", "pipeline": deepcopy(TRUSTED_PIPELINE),
+                    "durationMs": 5000, "alignmentStatus": "needs_review", "pipeline": deepcopy(ACCEPTANCE_PIPELINE),
                     "words": rows, "boundaryRecovery": evidence}
         report = {key: deepcopy(manifest[key]) for key in
                   ("perekId", "audioSha256", "textSha256", "pipeline", "words", "boundaryRecovery")}
         report.update(totalWords=len(self.words), review=[])
-        cached = {"audioSha256": manifest["audioSha256"], "model": TRUSTED_PIPELINE["asrModel"],
-                  "revision": TRUSTED_PIPELINE["asrRevision"], "words": deepcopy(self.recognized)}
+        cached = {"audioSha256": manifest["audioSha256"], "model": ACCEPTANCE_PIPELINE["asrModel"],
+                  "revision": ACCEPTANCE_PIPELINE["asrRevision"], "words": deepcopy(self.recognized)}
         return manifest, report, cached, audio
 
     def test_requirement_binds_imperfect_edge_between_interior_and_next_verse(self):
@@ -142,9 +142,9 @@ class BoundaryRecoveryTests(unittest.TestCase):
             recordings = root / "recordings"
             recordings.mkdir()
             corrected = b"corrected boundary recovery source"
-            corrected_sha = hashlib.sha256(corrected).hexdigest()
+            corrected_digest = hashlib.sha256(corrected).hexdigest()
             (recordings / "1_record.mp3").write_bytes(b"defective archival source")
-            nested = recordings / corrected_key(1, corrected_sha)
+            nested = recordings / corrected_key(1, corrected_digest)
             nested.parent.mkdir(parents=True)
             nested.write_bytes(corrected)
             chapter = {"pesukim": [{"segments": [{"type": "qri", "value": "אור"}]}]}
@@ -155,15 +155,15 @@ class BoundaryRecoveryTests(unittest.TestCase):
             row = {"pasuk": 1, "segment": 1, "text": "אור", "startMs": 100, "endMs": 600,
                    "acousticScore": .9, "textScore": 1.0}
             manifest = {"version": 1, "perekId": 1,
-                        "audioUrl": f"{AUDIO_BASE}/corrected/{corrected_sha}/1_record.mp3",
-                        "audioSha256": corrected_sha, "textSha256": text_hash(words),
+                        "audioUrl": f"{AUDIO_BASE}/corrected/{corrected_digest}/1_record.mp3",
+                        "audioSha256": corrected_digest, "textSha256": text_hash(words),
                         "durationMs": 1000, "alignmentStatus": "needs_review",
-                        "pipeline": deepcopy(TRUSTED_PIPELINE), "words": [row]}
+                        "pipeline": deepcopy(ACCEPTANCE_PIPELINE), "words": [row]}
             report = {key: deepcopy(manifest[key]) for key in
                       ("perekId", "audioSha256", "textSha256", "pipeline", "words")}
             report.update(totalWords=1, review=[])
-            cached = {"audioSha256": corrected_sha, "model": TRUSTED_PIPELINE["asrModel"],
-                      "revision": TRUSTED_PIPELINE["asrRevision"], "words": []}
+            cached = {"audioSha256": corrected_digest, "model": ACCEPTANCE_PIPELINE["asrModel"],
+                      "revision": ACCEPTANCE_PIPELINE["asrRevision"], "words": []}
             manifests = root / "manifests"
             reports = root / "reports"
             manifests.mkdir()

@@ -1,5 +1,6 @@
 from contextlib import closing
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 from alignment import text_hash, words_for
 from awake import CONTINUOUS, SYSTEM_REQUIRED, keep_awake
 from recite import audio_hash, export_database, write_json
-from trusted import AUDIO_BASE, SOFT_WARNING, TRUSTED_PIPELINE, approve_alignment, stage_completed
+from trusted import AUDIO_BASE, SOFT_WARNING, ACCEPTANCE_PIPELINE, approve_alignment, stage_completed
 
 
 class TrustedTests(unittest.TestCase):
@@ -31,14 +32,14 @@ class TrustedTests(unittest.TestCase):
         ]
         self.manifest = {"version": 1, "perekId": 1, "audioUrl": f"{AUDIO_BASE}/1_record.mp3",
             "audioSha256": audio_hash(self.audio), "textSha256": text_hash(self.words),
-            "durationMs": 1000, "alignmentStatus": "needs_review", "pipeline": deepcopy(TRUSTED_PIPELINE),
+            "durationMs": 1000, "alignmentStatus": "needs_review", "pipeline": deepcopy(ACCEPTANCE_PIPELINE),
             "words": deepcopy(self.rows)}
         self.report = {key: deepcopy(self.manifest[key]) for key in
                        ("perekId", "audioSha256", "textSha256", "pipeline", "words")}
         self.report.update(totalWords=2, review=[{"pasuk": 1, "reason": SOFT_WARNING,
             "anchorCoverage": 1.0, "suspectWords": [deepcopy(self.rows[0])], "candidateWords": deepcopy(self.rows)}])
-        self.cached = {"audioSha256": self.manifest["audioSha256"], "model": TRUSTED_PIPELINE["asrModel"],
-            "revision": TRUSTED_PIPELINE["asrRevision"], "words": [
+        self.cached = {"audioSha256": self.manifest["audioSha256"], "model": ACCEPTANCE_PIPELINE["asrModel"],
+            "revision": ACCEPTANCE_PIPELINE["asrRevision"], "words": [
                 {"text": "בראשית", "start": .1, "end": .45}, {"text": "ברא", "start": .5, "end": .9}]}
 
     def accept(self):
@@ -85,7 +86,7 @@ class TrustedTests(unittest.TestCase):
         original = deepcopy(self.manifest)
         for key, value in (("audioSha256", "other"), ("textSha256", "other"),
                            ("audioUrl", "https://example.com/other.mp3"), ("durationMs", 2000),
-                           ("pipeline", {**TRUSTED_PIPELINE, "version": 2})):
+                           ("pipeline", {**ACCEPTANCE_PIPELINE, "version": 2})):
             with self.subTest(key=key):
                 self.manifest = {**deepcopy(original), key: value}
                 with self.assertRaises(ValueError):
@@ -109,7 +110,7 @@ class TrustedTests(unittest.TestCase):
         self.cached["revision"] = "changed"
         with self.assertRaisesRegex(ValueError, "ASR evidence"):
             self.accept()
-        self.cached["revision"] = TRUSTED_PIPELINE["asrRevision"]
+        self.cached["revision"] = ACCEPTANCE_PIPELINE["asrRevision"]
         self.cached["words"] = [{"text": "אחר", "start": .1, "end": .9}]
         with self.assertRaisesRegex(ValueError, "Insufficient ASR anchors"):
             self.accept()
@@ -129,6 +130,32 @@ class TrustedTests(unittest.TestCase):
         self.report["review"][0].update(suspectWords=[deepcopy(self.rows[0])], candidateWords=deepcopy(self.rows))
         with self.assertRaisesRegex(ValueError, "Implausible word duration"):
             approve_alignment(self.manifest, self.report, self.cached, self.words, self.audio, 4000)
+
+    def test_validated_archival_rollback_is_reported_as_skipped_not_accepted(self):
+        manifests, output = self.root / "manifests", self.root / "staged"
+        database, canonical = self.root / "recitation.sqlite", self.root / "perakim.json"
+        write_json(canonical, [{"perekFrom": 1, "perakim": [self.chapter]}])
+        corrected_sha = hashlib.sha256(b"corrected recording").hexdigest()
+        corrected = deepcopy(self.manifest)
+        corrected.update(audioUrl=f"{AUDIO_BASE}/corrected/{corrected_sha}/1_record.mp3",
+                         audioSha256=corrected_sha, alignmentStatus="ready",
+                         reviewMethod="trusted-process")
+        seed = self.root / "seed"
+        write_json(seed / "1.json", corrected)
+        export_database(seed, database)
+        write_json(manifests / "1.json", self.manifest)
+        write_json(self.root / "1.review.json", self.report)
+        write_json(self.root / "1.asr.json", self.cached)
+        with patch("trusted.duration", return_value=1000):
+            summary = stage_completed(manifests, self.root, self.root, canonical, output, database)
+        self.assertEqual(summary["accepted"], [])
+        self.assertEqual(summary["skippedTransitions"], [{
+            "perekId": 1,
+            "reason": "archival rollback requires the explicit per-perek override",
+        }])
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute("SELECT audio_sha256,alignment_status FROM recitation_track WHERE perek_id=1").fetchone()
+        self.assertEqual(row, (corrected_sha, "ready"))
 
     def test_incremental_publication_is_idempotent_and_ignores_stale_staging(self):
         from audit import audit

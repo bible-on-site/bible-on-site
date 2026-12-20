@@ -10,7 +10,7 @@ import benchmark
 import recite
 from alignment import load_chapters, text_hash, words_for
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
-from trusted import TRUSTED_PIPELINE, approve_alignment
+from trusted import ACCEPTANCE_PIPELINE, approve_alignment
 
 DIGEST = "5455071eaeaaee886c75367a9dd959aa95a49eae224c1b5e7753cebfd28eefb5"
 PROFILE = "selected-heads-resident-self"
@@ -125,7 +125,7 @@ def run(recordings, output):
     fixture = load_fixture()
     benchmark.require_frozen_sources(fixture["sourceHashes"], benchmark.source_hashes(recite.ROOT),
                                      "Original held-control pipeline changed")
-    if fixture["pipeline"] != TRUSTED_PIPELINE:
+    if fixture["pipeline"] != ACCEPTANCE_PIPELINE:
         raise ValueError("Original held-control pipeline changed")
     with benchmark.exclusive_run(output), keep_awake():
         environment = runtime_environment()

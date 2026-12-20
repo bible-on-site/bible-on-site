@@ -244,8 +244,10 @@ def export_database(output, database, allow_source_replacement=(), allow_edition
     try:
         if database.exists():
             shutil.copy2(database, temporary)
-        _export_database(output, temporary, allow_source_replacement, allow_edition_transition)
+        skipped_archival_rollbacks = _export_database(
+            output, temporary, allow_source_replacement, allow_edition_transition)
         temporary.replace(database)
+        return skipped_archival_rollbacks
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -272,6 +274,7 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
         core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words"}
         archival_override = set(allow_source_replacement)
         validated_transition = set(allow_edition_transition)
+        skipped_archival_rollbacks = set()
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
@@ -280,14 +283,26 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                 if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
                     # An unapproved rerun must not delete approved timings for the same source.
                     continue
-                if existing[2] != manifest["audioSha256"]:
-                    # Switching the approved recording of a ready track is an edition
-                    # transition. Replay of stale cache artifacts must never perform it:
-                    # corrected editions change only through the validated publication
-                    # path, and archival bytes only through the explicit per-perek override.
-                    archival_replacement = perek in archival_override and corrected_identity(manifest) is None
-                    accepted_edition = perek in validated_transition and manifest["alignmentStatus"] == "ready"
+                incoming_corrected = corrected_identity(manifest) is not None
+                existing_corrected = corrected_identity({
+                    "perekId": perek,
+                    "audioUrl": existing[1],
+                    "audioSha256": existing[2],
+                }) is not None
+                archival_rollback = existing_corrected and not incoming_corrected
+                if existing[2] != manifest["audioSha256"] or archival_rollback:
+                    # Switching the approved recording or dropping its corrected object
+                    # identity is an edition transition. Replay of stale cache artifacts
+                    # must never perform it: corrected editions change only through the
+                    # validated publication path, and archival keys only through the
+                    # explicit per-perek override.
+                    archival_replacement = perek in archival_override and not incoming_corrected
+                    accepted_edition = (perek in validated_transition
+                                        and manifest["alignmentStatus"] == "ready"
+                                        and not archival_rollback)
                     if not (archival_replacement or accepted_edition):
+                        if archival_rollback:
+                            skipped_archival_rollbacks.add(perek)
                         continue
             db.execute("DELETE FROM recitation_word WHERE perek_id=?", (perek,))
             db.execute("""INSERT INTO recitation_track VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -306,6 +321,7 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
                                [(perek, w["pasuk"], w["segment"], w["startMs"], w["endMs"])
                                 for w in manifest["words"]])
         db.commit()
+        return sorted(skipped_archival_rollbacks)
 
 
 def parse_arguments():
@@ -360,8 +376,8 @@ def scan_corrected_pin(perek_id, args, chapters):
                 pinned = corrected_identity(json.loads(cached.read_text(encoding="utf-8")))
                 if pinned:
                     return pinned
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as error:
+            print(f"{perek_id}: ignoring unreadable corrected-edition cache pin: {error}", flush=True)
     chapter = chapters.get(perek_id)
     published = chapter.get("recitation") if isinstance(chapter, dict) else None
     if isinstance(published, dict):

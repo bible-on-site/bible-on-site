@@ -24,7 +24,7 @@ from alignment import load_chapters, text_hash, validate_timings, words_for
 from awake import keep_awake
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, align_track, audio_hash, decode, duration, transcribe, write_json
-from trusted import TRUSTED_PIPELINE, approve_alignment
+from trusted import ACCEPTANCE_PIPELINE, approve_alignment
 from whisper_experiment import PROFILES, experimental_memory
 
 BASELINE_TAG = "recitation-baseline-2026-10-12"
@@ -40,17 +40,18 @@ BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py
 APPROVED_WHISPER_MEMORY_HASHES = {
     "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
 }
-# These exact reviewed recite.py revisions add corrected-edition source pinning
-# and unambiguous hash-bound source selection around catalog/export bookkeeping.
-# Their decode, transcription and alignment implementations are unchanged; any
-# further file hash requires explicit review rather than silently joining the
-# benchmark baseline.
+# These exact reviewed recite.py revisions add corrected-edition source pinning,
+# unambiguous hash-bound source selection, and validated-transition rollback
+# guards around catalog/export bookkeeping. Their decode, transcription and
+# alignment implementations are unchanged; any further file hash requires
+# explicit review rather than silently joining the benchmark baseline.
 APPROVED_RECITE_HASHES = {
     "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
     "7bbd9d4239d6a43a680a38ee7f55b0f317a781466efb817caac0193c97974c69",
+    "ffb75e91d399a3b9a351af7989e254bc6c43ae25ddad2f0b80c5b1decb5f409a",
 }
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
-            "nativeLongForm": True, "pipeline": TRUSTED_PIPELINE}
+            "nativeLongForm": True, "pipeline": ACCEPTANCE_PIPELINE}
 TEXT = Path("web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json")
 TOLERANCE_MS = 5
 ACOUSTIC_TOLERANCE = .001
@@ -120,7 +121,7 @@ def snapshot(root, recordings, output):
             recording = recordings / f"{pid}_record.mp3"
             if text_hash(words) != text_sha or audio_hash(recording) != audio_sha or duration(recording) != ms:
                 raise ValueError(f"Golden source changed: {pid}")
-            track["eligible"] = track["provenance"].get("pipeline") == TRUSTED_PIPELINE
+            track["eligible"] = track["provenance"].get("pipeline") == ACCEPTANCE_PIPELINE
             if track["eligible"]:
                 manifest = json.loads((cache / "alignments" / f"{pid}.json").read_text(encoding="utf-8"))
                 report = json.loads((cache / f"{pid}.review.json").read_text(encoding="utf-8"))
@@ -342,7 +343,7 @@ def run(goldens, recordings, output, profiles, ids, baseline_ids=None):
                 torch.cuda.empty_cache()
                 manifest = {key: deepcopy(golden[key]) for key in
                             ("perekId", "audioUrl", "audioSha256", "textSha256", "durationMs")}
-                manifest.update(words=rows, pipeline=TRUSTED_PIPELINE, alignmentStatus="needs_review" if warnings else "ready")
+                manifest.update(words=rows, pipeline=ACCEPTANCE_PIPELINE, alignmentStatus="needs_review" if warnings else "ready")
                 report = {key: deepcopy(manifest[key]) for key in ("perekId", "audioSha256", "textSha256", "words", "pipeline")}
                 report.update(totalWords=len(canonical), review=warnings)
                 quality_error = None
