@@ -297,7 +297,7 @@ class TestLocalLoading(unittest.TestCase):
         torch = types.SimpleNamespace(__version__="2.14.1+cu126")
         with (mock.patch.dict("sys.modules", torch=torch, transformers=loaders),
               mock.patch.object(llm.encoders.sys, "platform", "win32")):
-            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.15.0"):
+            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.16.0"):
                 llm.load_generate_fn(device="cpu", dtype="float32")
         loaders.AutoTokenizer.from_pretrained.assert_not_called()
         loaders.AutoModelForCausalLM.from_pretrained.assert_not_called()

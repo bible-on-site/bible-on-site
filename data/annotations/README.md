@@ -30,13 +30,16 @@ official `chat_template.jinja` with the tokenizer when prefetching LLM files. Se
 `HF_HOME` to a suitable local cache; after download `HF_HUB_OFFLINE=1` makes
 the benchmark entirely offline. No paid API or remote inference service is used.
 
-For CPU inference, use a separate environment with `torch==2.15.0+cpu` from
+For CPU inference, use a separate environment with `torch==2.16.0` from
 the official CPU wheel index, then install `requirements-encoders.txt`.
-Its DictaBERT base counts and metrics match the GPU FP32 reports on both
-curated splits. The Windows `torch==2.14.1+cu126` build is qualified for CUDA;
-CPU inference in that build hit native access violations and now fails with
-an explanatory error before loading weights. The CPU profile and CUDA profile
-remain separate so the older GPU driver can keep its compatible CUDA wheel.
+The CPU index resolves that public pin to `2.16.0+cpu` on Windows/Linux and
+to the unsuffixed CPU-only macOS wheel, so the requirements install keeps the
+selected CPU build. The earlier `torch==2.15.0+cpu` CPU profile's DictaBERT
+base counts and metrics match the GPU FP32 reports on both curated splits.
+The Windows `torch==2.14.1+cu126` build is qualified for CUDA; CPU inference
+in that build hit native access violations and now fails with an explanatory
+error before loading weights. The CPU profile and CUDA profile remain
+separate so the older GPU driver can keep its compatible CUDA wheel.
 
 ## Reproducible comparison
 
