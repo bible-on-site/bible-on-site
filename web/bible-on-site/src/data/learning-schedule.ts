@@ -83,8 +83,10 @@ interface ScheduleEntry {
 interface ConfirmedCycle {
 	start: HebrewDate;
 	end: HebrewDate;
-	/** Entries in schedule order, which is also chronological order. */
-	entries: ScheduleEntry[];
+	/** Numeric schedule entries in perek-assignment order. */
+	entryInputs: Omit<ScheduleEntry, "date">[];
+	/** Chronological entries, parsed only when a day in this cycle is resolved. */
+	entries?: ScheduleEntry[];
 }
 
 let confirmedCycles: ConfirmedCycle[] | undefined;
@@ -93,30 +95,39 @@ function getConfirmedCycles(): ConfirmedCycle[] {
 	if (confirmedCycles) {
 		return confirmedCycles;
 	}
-	const perCycle: ScheduleEntry[][] = cycles.map(() => []);
+	const perCycle: Omit<ScheduleEntry, "date">[][] = cycles.map(() => []);
 	for (const { perekId, date } of catalog.schedule) {
 		date.forEach((dateNumber, cycleIndex) => {
 			perCycle[cycleIndex]?.push({
 				perekId,
 				dateNumber,
-				date: parseNumericalDateToHebcalDate(dateNumber),
 			});
 		});
 	}
 	confirmedCycles = cycles.map((startNumber, index) => {
 		const start = parseNumericalDateToHebcalDate(startNumber);
-		// perCycle is built with exactly cycles.length slots.
-		const entries = perCycle[index];
-		// Keep entries in chronological order; the source arrays are in perek
-		// order which is the schedule's assignment order.
-		entries.sort((a, b) => a.date.deltaDays(b.date));
 		return {
 			start,
 			end: start.add(CYCLE_DAYS - 1),
-			entries,
+			// perCycle is built with exactly cycles.length slots.
+			entryInputs: perCycle[index],
 		};
 	});
 	return confirmedCycles;
+}
+
+function cycleEntries(cycle: ConfirmedCycle): ScheduleEntry[] {
+	if (!cycle.entries) {
+		cycle.entries = cycle.entryInputs
+			.map((entry) => ({
+				...entry,
+				date: parseNumericalDateToHebcalDate(entry.dateNumber),
+			}))
+			// Keep entries in chronological order; the source arrays are in perek
+			// order which is the schedule's assignment order.
+			.sort((a, b) => a.date.deltaDays(b.date));
+	}
+	return cycle.entries;
 }
 
 /** Number of cycles backed by confirmed schedule data. */
@@ -288,16 +299,17 @@ function resolveInCycle(
 	cycle: ConfirmedCycle,
 	cycleNumber: number,
 ): CalendarDay {
+	const entries = cycleEntries(cycle);
 	// Index of the first entry dated on/after the bound. Entries are sorted
 	// chronologically; the numeric date format is NOT chronological in leap
 	// years (Adar II's uniform month 14 sorts above Nisan 7), so bounds must be
 	// computed on the HebrewDate values, not the numbers.
 	const lowerBound = (bound: HebrewDate): number => {
 		let lo = 0;
-		let hi = cycle.entries.length;
+		let hi = entries.length;
 		while (lo < hi) {
 			const mid = (lo + hi) >> 1;
-			if (cycle.entries[mid].date.deltaDays(bound) < 0) {
+			if (entries[mid].date.deltaDays(bound) < 0) {
 				lo = mid + 1;
 			} else {
 				hi = mid;
@@ -307,7 +319,7 @@ function resolveInCycle(
 	};
 
 	const dayIndex = lowerBound(date);
-	const dayEntry = cycle.entries[dayIndex];
+	const dayEntry = entries[dayIndex];
 	if (dayEntry?.dateNumber === base.dateNumber) {
 		return {
 			...base,
@@ -320,7 +332,7 @@ function resolveInCycle(
 	// (Sunday of this week through yesterday), not just the last perek (#2365).
 	const weekStart = date.add(-base.dayOfWeek);
 	const weekStartIndex = lowerBound(weekStart);
-	const weekPerekIds = cycle.entries
+	const weekPerekIds = entries
 		.slice(weekStartIndex, dayIndex)
 		.map((entry) => entry.perekId);
 	/* istanbul ignore else: confirmed cycles never leave a study-less week */
@@ -335,7 +347,7 @@ function resolveInCycle(
 	}
 	// A gap that left no study day this week: fall back to the last perek.
 	/* istanbul ignore next: defensive fallback, unreachable in confirmed data */
-	const previousEntry = cycle.entries[dayIndex - 1];
+	const previousEntry = entries[dayIndex - 1];
 	/* istanbul ignore next: defensive fallback, unreachable in confirmed data */
 	if (previousEntry !== undefined) {
 		return {

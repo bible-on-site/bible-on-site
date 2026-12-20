@@ -43,6 +43,11 @@ public class AppFixture : IAsyncLifetime
     private const string WindowsRuntime = "win-x64";
     private const int MaxHitTestChainElements = 8;
     private const int MaxDiagnosticChapterRows = 3;
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmKeyUp = 0x0101;
+    private const uint ExtendedKeyFlag = 1u << 24;
+    private const uint PreviousKeyStateFlag = 1u << 30;
+    private const uint KeyTransitionFlag = 1u << 31;
 
     /// <summary>
     /// The FlaUI Application instance for UI automation.
@@ -570,6 +575,50 @@ public class AppFixture : IAsyncLifetime
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd); //NOSONAR — UIA physical-pixel resizing needs the window's exact DPI.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowName); //NOSONAR — WinUI's composition input site is only reachable through its HWND class chain.
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint uCode, uint uMapType); //NOSONAR — Win32 keyboard messages require the scan code in lParam.
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); //NOSONAR — targeted keyboard-message injection has no managed API.
+
+    /// <summary>
+    /// Sends one navigation key into WinUI's composition input site. Unlike
+    /// OS-level SendInput this does not require foreground activation or move
+    /// the user's cursor, while still exercising the app's WinUI KeyDown and
+    /// keyboard-accelerator pipeline. Use the guarded native-input helpers
+    /// when a scenario needs real pointer/keyboard delivery instead.
+    /// </summary>
+    public void PostKeyToInputSite(VirtualKeyShort key)
+    {
+        var top = new IntPtr(MainWindow.Properties.NativeWindowHandle.Value);
+        if (top == IntPtr.Zero)
+        {
+            throw new InvalidOperationException("The main window exposes no native handle.");
+        }
+        var bridge = FindWindowEx(top, IntPtr.Zero, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
+        var inputSite = bridge == IntPtr.Zero
+            ? IntPtr.Zero
+            : FindWindowEx(bridge, IntPtr.Zero, "InputSiteWindowClass", null);
+        if (inputSite == IntPtr.Zero)
+        {
+            throw new InvalidOperationException("The WinUI composition input site is missing.");
+        }
+
+        var virtualKey = (uint)key;
+        var scan = MapVirtualKeyW(virtualKey, 0) & 0xff;
+        var extended = virtualKey is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2d or 0x2e
+            ? ExtendedKeyFlag
+            : 0;
+        var down = 1u | (scan << 16) | extended;
+        var up = down | PreviousKeyStateFlag | KeyTransitionFlag;
+        if (!PostMessage(inputSite, WmKeyDown, (IntPtr)virtualKey, (IntPtr)down)
+            || !PostMessage(inputSite, WmKeyUp, (IntPtr)virtualKey, (IntPtr)up))
+        {
+            throw new InvalidOperationException($"Posting {key} to the WinUI input site failed.");
+        }
+    }
+
     /// <summary>Explicit activation before a native gesture scenario. Every
     /// gesture still verifies foreground and hit-test ownership, so a user
     /// switching applications stops input rather than clicking another app.</summary>
@@ -625,7 +674,10 @@ public class AppFixture : IAsyncLifetime
     /// Waits for the centered reader pasuk and captures nested-collection
     /// geometry when carousel virtualization leaves none.
     /// </summary>
-    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync(null);
+    public Task<AutomationElement?> WaitForRealizedPasukAsync() => WaitForRealizedPasukAsync((Action?)null);
+
+    public Task<AutomationElement?> WaitForRealizedPasukAsync(string requiredSourceName) =>
+        WaitForRealizedPasukAsync(null, requiredSourceName);
 
     public Task<AutomationElement?> WaitForRealizedPasukAsync(Action? captureTimeout) =>
         WaitForRealizedPasukAsync(captureTimeout, null);
@@ -1246,8 +1298,8 @@ public class AppFixture : IAsyncLifetime
         selectionFound.Should().BeTrue("a chapter search result row exposes the SelectionItem activation pattern");
         (await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
-            .FirstOrDefault(element => !element.IsOffscreen), TimeSpan.FromSeconds(30)))
-            .Should().NotBeNull("selecting the search result opens the requested chapter");
+            .FirstOrDefault(element => !element.IsOffscreen && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30)))
+            .Should().NotBeNull("selecting the search result opens the requested chapter as the centered reader unit");
     }
 
     /// <summary>

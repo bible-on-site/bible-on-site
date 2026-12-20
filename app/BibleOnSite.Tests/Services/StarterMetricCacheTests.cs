@@ -33,6 +33,21 @@ public sealed class StarterMetricCacheTests
     }
 
     [Fact]
+    public void StarterCache_RoundTripsTheArticleRevision()
+    {
+        var response = new StarterService.StarterResponse(
+            new StarterService.StarterData(
+                [],
+                [new StarterService.ArticleData(7, 9, 1, null, "name", 10, Revision: 3)],
+                []));
+
+        var json = JsonSerializer.Serialize(response, StarterJsonContext.Default.StarterResponse);
+        var restored = JsonSerializer.Deserialize(json, StarterJsonContext.Default.StarterResponse);
+
+        restored!.Starter.Articles[0].Revision.Should().Be(3);
+    }
+
+    [Fact]
     public void StarterCache_ToleratesMissingMetricOnOlderSnapshots()
     {
         // A cache written before #2607 deserializes with a null metric —

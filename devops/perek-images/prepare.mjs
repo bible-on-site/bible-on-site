@@ -88,6 +88,20 @@ export async function prepareImage({
 	if (pathsMatch(manifestPath, sourcePath)) {
 		throw new Error("The output manifest must not overwrite the source image.");
 	}
+	async function protectEditorial() {
+		let existing;
+		try {
+			existing = JSON.parse(await readFile(manifestPath, "utf8"));
+		} catch (error) {
+			if (error.code === "ENOENT") return;
+			throw error;
+		}
+		if (existing.editorial)
+			throw new Error(
+				"This version already has editorial metadata. Choose a new --output version to preserve the saved captions and verse ranges.",
+			);
+	}
+	await protectEditorial();
 	const keyPrefix = `perakim/${perek === undefined ? "" : `${perek}/`}${sourceHash.slice(0, 16)}`;
 	// Orient and crop once, then use identical pixels for every delivery format.
 	const master = await sharp(source, { limitInputPixels: 40_000_000 })
@@ -158,6 +172,8 @@ export async function prepareImage({
 		variants: assets.map(({ variant }) => variant),
 	};
 	await mkdir(outputDirectory, { recursive: true });
+	// An editor may have added metadata while encoding was running.
+	await protectEditorial();
 	for (const { data, variant } of assets)
 		await writeFile(join(outputDirectory, variant.file), data);
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);

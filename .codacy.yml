@@ -12,6 +12,13 @@ engines:
   tsqllint:
     exclude_paths:
       - "devops/github/ci/native-api-fixture-rows.sql"
+  # SQLint parses a PostgreSQL-oriented dialect and rejects this migration's
+  # valid MySQL session variables, PREPARE DDL and CREATE TRIGGER IF NOT EXISTS.
+  # Keep the engine-scoped entry as well as the global one: Codacy gives the
+  # default branch's existing global list precedence while a PR is open.
+  sqlint:
+    exclude_paths:
+      - "data/mysql/tanah_article_revision_upgrade.sql"
   # Prospector enforces D213 (summary on line two) while the repo's ruff
   # config enforces the contradictory D212 (summary on line one). The repo
   # gate wins; prospector is excluded on these files only — Bandit and the
@@ -95,6 +102,9 @@ exclude_paths:
   - "data/mysql/tanah_article_link_proposal_upgrade.sql"
   - "data/mysql/tanah_article_hebrew_date_upgrade.sql"
   - "data/mysql/tanah_article_content_hash_upgrade.sql"
+  # Same guarded MySQL @-variable/PREPARE idiom plus trigger DDL; exercised
+  # against MySQL by the db-populator integration test and Lambda parser tests.
+  - "data/mysql/tanah_article_revision_upgrade.sql"
   # MySQL generated-column DDL and session variables are exercised on MySQL.
   - "devops/deploy/data-deploy/manual/mysql-97-article-fingerprint.sql"
   - "data/mysql/tanah_article_index_upgrade.sql"

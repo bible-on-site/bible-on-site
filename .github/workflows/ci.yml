@@ -1338,7 +1338,7 @@ jobs:
         # exact same image on every run (packaging jobs are master-only).
         # Mount read-only and copy inside so the install writes nothing to the
         # checkout.
-        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
+        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
 
       # The launcher tests exercise short subprocess deadlines. Run their
       # preflight at normal priority before starting the parallel CI work.
@@ -1804,7 +1804,7 @@ jobs:
         # exact same image on every run (packaging jobs are master-only).
         # Mount read-only and copy inside so the install writes nothing to the
         # checkout.
-        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
+        run: docker run --rm -v "$PWD":/src:ro oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 sh -c "mkdir /app && cp /src/package.json /src/bun.lock /src/bunfig.toml /app/ && cd /app && bun install --frozen-lockfile --ignore-scripts"
 
       # The browser install only needs node_modules; it runs in the background
       # across lint/typecheck/unit/build and is gated before E2E. On a
@@ -2855,7 +2855,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26.15.0"
+          node-version: "26.15.1"
 
       # The generated bulletin text contract lives here, not in
       # recitation_ci: bulletin-only extractor edits and native SQLite
@@ -2948,7 +2948,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "26.15.0"
+          node-version: "26.15.1"
       - name: Install CI policy and storage test dependencies
         run: bun install --cwd devops --frozen-lockfile
       - name: Test alignment invariants without downloading GPU models

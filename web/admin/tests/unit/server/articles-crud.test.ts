@@ -402,6 +402,17 @@ describe("article write validation", () => {
 		);
 	});
 
+	it("leaves revision incrementing to the database trigger so pre-migration saves still work", async () => {
+		mocks.txQueryOne.mockResolvedValue({ id: 7, name: "מאמר" });
+
+		await updateArticle({ data: { ...article, id: 7 } });
+
+		const update = mocks.txExecute.mock.calls.find(([, sql]) =>
+			String(sql).includes("UPDATE tanah_article"),
+		);
+		expect(String(update?.[1])).not.toContain("revision");
+	});
+
 	it("persists null/0 fallbacks for empty optional fields on update", async () => {
 		mocks.txExecute.mockResolvedValue({ insertId: 0 });
 		mocks.txQueryOne.mockResolvedValue({ id: 7, name: "מאמר" });

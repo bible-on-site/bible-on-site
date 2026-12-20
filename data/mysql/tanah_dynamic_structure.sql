@@ -68,6 +68,9 @@ CREATE TABLE `tanah_article` (
     -- column) for every row on each sweep. Keep the expression identical to
     -- tanah_article_content_hash_upgrade.sql.
     `content_hash` binary(16) GENERATED ALWAYS AS (UNHEX(LEFT(SHA2(CONCAT_WS(X'01', IFNULL(`name`, ''), IFNULL(`abstract`, ''), IFNULL(`content`, ''), `perek_id`, `author_id`), 256), 32))) STORED,
+    -- Article-row revision for the native app's durable content cache. The
+    -- paired BEFORE UPDATE trigger lives in tanah_article_revision_upgrade.sql.
+    `revision` int NOT NULL DEFAULT 1,
     PRIMARY KEY (`id`),
     KEY `idx_article_perek` (`perek_id`, `priority`),
     KEY `idx_article_author` (`author_id`)

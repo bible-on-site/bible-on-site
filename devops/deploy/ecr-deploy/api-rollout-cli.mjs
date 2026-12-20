@@ -46,7 +46,12 @@ export async function deployAPIWithHandover({
 			record,
 		});
 	} catch (error) {
-		record("cli-failed", { name: error.name, code: error.code ?? null });
+		record("cli-failed", {
+			name: error.name,
+			code: error.code ?? null,
+			operation: error.operation ?? null,
+			phase: error.phase ?? null,
+		});
 		// No SDK response, task-definition body, environment or chained error is logged.
 		throw new Error(
 			`API deployment failed (${error.name}); inspect the API handover journal`,
