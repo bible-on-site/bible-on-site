@@ -12,7 +12,7 @@ import {
 	parseCliOptions,
 	parseWorkflowRunPullRequests,
 	publishPrContext,
-	pullRequestWasOpenAt,
+	pullRequestExistedAt,
 	renderContext,
 	runFromEnvironment,
 	selectWorkflowRunPullRequest,
@@ -94,6 +94,8 @@ function pullCandidatesEndpoint(owner = "fork-owner", page = 1) {
 	const query = new URLSearchParams({
 		state: "all",
 		head: `${owner}:${headBranch}`,
+		sort: "created",
+		direction: "asc",
 		per_page: "100",
 		page: String(page),
 	});
@@ -432,38 +434,36 @@ test("selects exactly one trusted workflow pull request and skips ambiguity", ()
 });
 
 test("checks whether a fork fallback candidate existed at the source run start", () => {
-	assert.equal(pullRequestWasOpenAt(pull(), runCreatedAt), true);
+	assert.equal(pullRequestExistedAt(pull(), runCreatedAt), true);
 	assert.equal(
-		pullRequestWasOpenAt(
+		pullRequestExistedAt(
 			pull({ created_at: "2026-12-20T01:00:01Z" }),
 			runCreatedAt,
 		),
 		false,
 	);
 	assert.equal(
-		pullRequestWasOpenAt(
-			pull({ closed_at: "2026-12-19T23:59:59Z" }),
-			runCreatedAt,
-		),
-		false,
-	);
-	assert.equal(
-		pullRequestWasOpenAt(
-			pull({ closed_at: "2026-12-20T01:00:00Z" }),
+		pullRequestExistedAt(
+			pull({ created_at: "2026-12-20T01:00:00Z" }),
 			runCreatedAt,
 		),
 		true,
+		"the inclusive boundary keeps same-second candidates conservative",
 	);
-	for (const timing of [
-		{ created_at: "not a date" },
-		{ closed_at: 42 },
-		{ closed_at: "not a date" },
-	])
+	assert.equal(
+		pullRequestExistedAt(
+			pull({ state: "closed", closed_at: "2026-12-19T23:59:59Z" }),
+			runCreatedAt,
+		),
+		true,
+		"current close state never erases a candidate that already existed",
+	);
+	for (const timing of [{ created_at: "not a date" }, { created_at: 42 }])
 		assert.throws(
-			() => pullRequestWasOpenAt(pull(timing), runCreatedAt),
+			() => pullRequestExistedAt(pull(timing), runCreatedAt),
 			/timing metadata/,
 		);
-	assert.throws(() => pullRequestWasOpenAt(pull(), "not a date"), /valid timestamp/);
+	assert.throws(() => pullRequestExistedAt(pull(), "not a date"), /valid timestamp/);
 });
 
 test("neutralizes markup, markdown control characters, and line breaks", () => {
@@ -823,18 +823,116 @@ test("publishes the validated snapshot against its exact event commit", async ()
 	assert.match(publication.options.body.body, /# PR context/);
 });
 
-test("skips a resolved pull request that did not exist when the source run started", async () => {
-	const latePull = pull({ created_at: "2026-12-20T01:00:01Z" });
-	const { request, calls } = requestRouter({
-		[pullEndpoint]: [latePull, latePull],
+test("ignores fork candidates created after the source run started", async () => {
+	const openSource = forkPull();
+	const lateSibling = forkPull({
+		number: pullNumber + 1,
+		created_at: "2026-12-20T01:00:01Z",
+	});
+	const { request } = requestRouter({
+		[pullCandidatesEndpoint()]: [[openSource, lateSibling]],
+		[pullEndpoint]: [openSource, openSource],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(8)],
 	});
 	const result = await publishPrContext({
-		...publicationInput(),
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
 		request,
 	});
-	assert.equal(result.status, "skipped");
-	assert.match(result.reason, /not open when the source run started/);
+	assert.equal(result.status, "published");
+	assert.equal(result.pullNumber, pullNumber);
+	assert.equal(result.artifactNumber, 8);
+});
+
+test("stops fork fallback pagination at post-run history", async () => {
+	const olderHistory = Array.from({ length: 100 }, (_, index) =>
+		forkPull({
+			number: pullNumber + 100 + index,
+			created_at: "2026-12-19T22:00:00Z",
+			head: { sha: otherHeadSha },
+		}),
+	);
+	const openSource = forkPull();
+	const postRunSibling = forkPull({
+		number: pullNumber + 1,
+		created_at: "2026-12-20T01:00:01Z",
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [olderHistory],
+		[pullCandidatesEndpoint("fork-owner", 2)]: [[openSource, postRunSibling]],
+		[pullEndpoint]: [openSource, openSource],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(9)],
+	});
+	const result = await publishPrContext({
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
+		request,
+	});
+	assert.equal(result.status, "published");
+	assert.equal(result.pullNumber, pullNumber);
+	assert.deepEqual(
+		calls
+			.map((call) => call.endpoint)
+			.filter((endpoint) => endpoint.startsWith(`repos/${repository}/pulls?`)),
+		[pullCandidatesEndpoint(), pullCandidatesEndpoint("fork-owner", 2)],
+	);
+});
+
+test("rejects malformed fork candidate timing before fallback selection", async () => {
+	const malformed = forkPull({
+		created_at: "not a date",
+		head: { sha: otherHeadSha },
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[malformed]],
+	});
+	await assert.rejects(
+		publishPrContext({
+			...publicationInput({
+				headRepository: forkRepository,
+				headRepositoryId: forkRepositoryId,
+				workflowPullRequests: [],
+			}),
+			request,
+		}),
+		/timing metadata/,
+	);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
+});
+
+test("rejects unordered fork candidate history before fallback selection", async () => {
+	const newer = forkPull({
+		number: pullNumber + 1,
+		created_at: "2026-12-19T23:30:00Z",
+		head: { sha: otherHeadSha },
+	});
+	const older = forkPull({
+		number: pullNumber + 2,
+		created_at: "2026-12-19T22:30:00Z",
+		head: { sha: otherHeadSha },
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[newer, older]],
+	});
+	await assert.rejects(
+		publishPrContext({
+			...publicationInput({
+				headRepository: forkRepository,
+				headRepositoryId: forkRepositoryId,
+				workflowPullRequests: [],
+			}),
+			request,
+		}),
+		/malformed pull request candidate metadata/,
+	);
 	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
 });
 
@@ -889,16 +987,16 @@ test("publishes a fork run only through a unique exact-head trusted API candidat
 	assert.equal(calls[0].endpoint, pullCandidatesEndpoint());
 });
 
-test("skips fork fallback when zero or multiple candidates were open at the source start", async () => {
+test("skips fork fallback when zero or multiple candidates existed at the source start", async () => {
 	for (const [candidates, message] of [
-		[[], /no pull request that was open when the source run started/],
+		[[], /no pull request that existed when the source run started/],
 		[
 			[forkPull(), forkPull({ number: pullNumber + 1 })],
-			/multiple pull requests that were open when the source run started/,
+			/multiple pull requests that existed when the source run started/,
 		],
 		[
 			[forkPull({ created_at: "2026-12-20T01:00:01Z" })],
-			/no pull request that was open when the source run started/,
+			/no pull request that existed when the source run started/,
 		],
 	]) {
 		const { request, calls } = requestRouter({
@@ -987,7 +1085,7 @@ test("counts a closed source pull request in fork fallback ambiguity", async () 
 	assert.equal(result.status, "skipped");
 	assert.match(
 		result.reason,
-		/multiple pull requests that were open when the source run started/,
+		/multiple pull requests that existed when the source run started/,
 	);
 	assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
 	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
@@ -1015,18 +1113,23 @@ test("skips a unique fork fallback target that closed before publication", async
 	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
 });
 
-test("ignores fork siblings that were not open when the source run started", async () => {
-	const openSource = forkPull();
-	const previouslyClosedSibling = forkPull({
-		number: pullNumber + 1,
+test("counts same-head fork siblings whose close and reopen history is unavailable", async () => {
+	// The source closed quickly enough that its single closed_at precedes the
+	// queued run's creation. The sibling is open now with closed_at null, but
+	// GitHub does not say whether it was closed at the source event and later
+	// reopened. Treat both pre-existing exact heads as ambiguous rather than
+	// redirecting the artifact to the sibling.
+	const closedSource = forkPull({
 		state: "closed",
-		closed_at: "2026-12-19T23:30:00Z",
+		closed_at: "2026-12-19T23:59:30Z",
 	});
-	const { request } = requestRouter({
-		[pullCandidatesEndpoint()]: [[openSource, previouslyClosedSibling]],
-		[pullEndpoint]: [openSource, openSource],
-		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
-		[artifactEndpoint]: [artifactResponse(14)],
+	const reopenedSibling = forkPull({
+		number: pullNumber + 1,
+		state: "open",
+		closed_at: null,
+	});
+	const { request, calls } = requestRouter({
+		[pullCandidatesEndpoint()]: [[closedSource, reopenedSibling]],
 	});
 	const result = await publishPrContext({
 		...publicationInput({
@@ -1036,9 +1139,13 @@ test("ignores fork siblings that were not open when the source run started", asy
 		}),
 		request,
 	});
-	assert.equal(result.status, "published");
-	assert.equal(result.pullNumber, pullNumber);
-	assert.equal(result.artifactNumber, 14);
+	assert.equal(result.status, "skipped");
+	assert.match(
+		result.reason,
+		/multiple pull requests that existed when the source run started/,
+	);
+	assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
 });
 
 test("skips publication when a resolved pull request closes during collection", async () => {

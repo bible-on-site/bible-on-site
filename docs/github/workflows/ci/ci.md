@@ -55,12 +55,15 @@ head repository, branch, commit, actor and pull-request references from the
 trusted `workflow_run` payload, never from a cross-boundary artifact, claim,
 or legacy environment input. A target must exactly match that trusted head
 identity; ambiguous or stale matches are skipped. Fork-origin runs, whose
-`workflow_run.pull_requests` list is empty, use a bounded `state=all` API
-search for exact-head candidates. Closed pull requests count in the historical
-uniqueness check; exactly one candidate may have been open when the source run
-started, and publication proceeds only while that candidate remains open. The
-rendered artifact is bounded, metadata-only Markdown and does not run or
-replace CI verification.
+`workflow_run.pull_requests` list is empty, use a bounded creation-ascending
+`state=all` API search for exact-head candidates, stopping at the first pull
+request created after the source run. Because the list endpoint does not expose
+close/reopen intervals, every exact-head pull request that already existed when
+the source run started counts in the uniqueness check. Publication proceeds
+only for exactly one such candidate and only while that candidate remains open.
+This can skip artifacts for reused fork branches, but it cannot redirect one to
+a same-head sibling. The rendered artifact is bounded, metadata-only Markdown
+and does not run or replace CI verification.
 
 ### Explicit service release recovery
 

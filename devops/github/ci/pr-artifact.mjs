@@ -282,21 +282,19 @@ export function selectWorkflowRunPullRequest(
 	return { status: "missing" };
 }
 
-export function pullRequestWasOpenAt(pull, runCreatedAt) {
+function pullRequestCreatedTime(pull) {
+	const createdTime =
+		typeof pull?.created_at === "string"
+			? Date.parse(pull.created_at)
+			: Number.NaN;
+	if (Number.isNaN(createdTime))
+		throw new Error("GitHub returned malformed pull request timing metadata");
+	return createdTime;
+}
+
+export function pullRequestExistedAt(pull, runCreatedAt) {
 	const runTime = Date.parse(validateRunCreatedAt(runCreatedAt));
-	if (
-		typeof pull?.created_at !== "string" ||
-		Number.isNaN(Date.parse(pull.created_at))
-	)
-		throw new Error("GitHub returned malformed pull request timing metadata");
-	const createdTime = Date.parse(pull.created_at);
-	if (
-		pull.closed_at !== null &&
-		(typeof pull.closed_at !== "string" || Number.isNaN(Date.parse(pull.closed_at)))
-	)
-		throw new Error("GitHub returned malformed pull request timing metadata");
-	const closedTime = pull.closed_at === null ? null : Date.parse(pull.closed_at);
-	return createdTime <= runTime && (closedTime === null || closedTime >= runTime);
+	return pullRequestCreatedTime(pull) <= runTime;
 }
 
 export function buildRunUrl({ serverUrl, repository, runId }) {
@@ -490,32 +488,44 @@ async function findPullRequestCandidates({
 	headRepository,
 	headRepositoryId,
 	headBranch,
+	runCreatedAt,
 	request,
 	maximumPages,
 }) {
 	const owner = headRepository.split("/")[0];
+	const runTime = Date.parse(validateRunCreatedAt(runCreatedAt));
 	const matches = new Map();
 	let complete = false;
+	let previousCreatedTime = null;
 	for (let page = 1; page <= maximumPages; page += 1) {
 		const query = new URLSearchParams({
 			state: "all",
 			head: `${owner}:${headBranch}`,
+			sort: "created",
+			direction: "asc",
 			per_page: "100",
 			page: String(page),
 		});
 		const chunk = await request(`repos/${repository}/pulls?${query}`);
 		if (!Array.isArray(chunk))
 			throw new Error("GitHub returned malformed pull request candidate metadata");
+		let reachedPostRunHistory = false;
 		for (const candidate of chunk.map(assertPullListItem)) {
+			const createdTime = pullRequestCreatedTime(candidate);
+			if (previousCreatedTime !== null && createdTime < previousCreatedTime)
+				throw new Error("GitHub returned malformed pull request candidate metadata");
+			previousCreatedTime = createdTime;
 			if (
+				createdTime <= runTime &&
 				candidate.head.sha === headSha &&
 				candidate.head.ref === headBranch &&
 				candidate.head.repo.id === headRepositoryId &&
 				candidate.head.repo.full_name === headRepository
 			)
 				matches.set(candidate.number, candidate);
+			if (createdTime > runTime) reachedPostRunHistory = true;
 		}
-		if (chunk.length < 100) {
+		if (reachedPostRunHistory || chunk.length < 100) {
 			complete = true;
 			break;
 		}
@@ -549,16 +559,21 @@ async function resolveTrustedPullNumber({
 		};
 
 	// GitHub leaves workflow_run.pull_requests empty for fork-origin pull_request
-	// runs. Recover only a candidate that was uniquely eligible when the source
-	// run started and is still open now. Closed pull requests must participate in
-	// that historical ambiguity check: otherwise closing the source pull request
-	// can make a same-head sibling look unique and redirect the artifact.
+	// runs. The list endpoint exposes only the current state and one closed_at
+	// instant, not the close/reopen interval that existed when this run started.
+	// Count every exact-head pull request that already existed then: otherwise
+	// closing the source pull request and reopening a same-head sibling can make
+	// that sibling look unique and redirect the artifact. Creation-ascending
+	// pagination keeps later pull requests from displacing that pre-run history.
+	// This deliberately sacrifices fork branch-reuse availability whenever
+	// exact-head history is indistinguishable.
 	const { candidates, complete } = await findPullRequestCandidates({
 		repository,
 		headSha,
 		headRepository,
 		headRepositoryId,
 		headBranch,
+		runCreatedAt,
 		request,
 		maximumPages,
 	});
@@ -569,7 +584,7 @@ async function resolveTrustedPullNumber({
 				"the bounded pull request search could not establish a unique trusted workflow run target",
 		};
 	const eligible = candidates.filter((candidate) =>
-		pullRequestWasOpenAt(candidate, runCreatedAt),
+		pullRequestExistedAt(candidate, runCreatedAt),
 	);
 	const matches = [...new Set(eligible.map((candidate) => candidate.number))];
 	if (matches.length === 1) {
@@ -585,8 +600,8 @@ async function resolveTrustedPullNumber({
 		status: "skipped",
 		reason:
 			matches.length === 0
-				? "no pull request that was open when the source run started exactly matches the trusted workflow run head"
-				: "multiple pull requests that were open when the source run started exactly match the trusted workflow run head",
+				? "no pull request that existed when the source run started exactly matches the trusted workflow run head"
+				: "multiple pull requests that existed when the source run started exactly match the trusted workflow run head",
 	};
 }
 
@@ -704,12 +719,6 @@ export async function publishPrContext({
 		headRepositoryId: validatedHeadRepositoryId,
 		headBranch,
 	});
-	if (!pullRequestWasOpenAt(snapshot.pull, runCreatedAt))
-		return {
-			status: "skipped",
-			reason: "the matched pull request was not open when the source run started",
-		};
-
 	const body = renderContext({
 		pull: snapshot.pull,
 		files: snapshot.files,
