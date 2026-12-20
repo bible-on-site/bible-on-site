@@ -19,15 +19,18 @@ function parseCaption(text) {
 		}
 	}
 	offsets[text.length] = plain.length;
-	return { plain: plain, bold: bold, offsets: offsets };
+	// The legacy PMD parser mistakes returned object literals for lone blocks.
+	const parsed = { plain, bold, offsets };
+	return parsed;
 }
 
 export const toggleBold = (text, start, end) => {
-	if (start === end) return { text: text, start: start, end: end };
+	const unchanged = { text, start, end };
+	if (start === end) return unchanged;
 	const { plain, bold, offsets } = parseCaption(text);
 	const first = offsets[start],
 		last = offsets[end];
-	if (first === last) return { text: text, start: start, end: end };
+	if (first === last) return unchanged;
 	const remove = bold.slice(first, last).every(Boolean);
 	bold.fill(!remove, first, last);
 	let output = "",
@@ -48,15 +51,13 @@ export const toggleBold = (text, start, end) => {
 	if (
 		checked.plain !== plain ||
 		checked.bold.some((value, index) => value !== bold[index])
-	)
-		return {
-			text: text,
-			start: start,
-			end: end,
-			warning:
-				"לא ניתן להדגיש את הבחירה בלי לשנות כוכביות בטקסט. יש לבחור מילים בלבד",
-		};
-	return { text: output, start: starts[first], end: ends[last] };
+	) {
+		unchanged.warning =
+			"לא ניתן להדגיש את הבחירה בלי לשנות כוכביות בטקסט. יש לבחור מילים בלבד";
+		return unchanged;
+	}
+	const formatted = { text: output, start: starts[first], end: ends[last] };
+	return formatted;
 };
 
 // Compare the exact stored recovery record, not a revision from another tab.
