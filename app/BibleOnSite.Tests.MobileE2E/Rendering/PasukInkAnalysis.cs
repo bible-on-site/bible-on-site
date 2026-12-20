@@ -208,24 +208,25 @@ internal static class PasukInkAnalysis
         // bodies distinct even when their vowel and accent rows nearly touch.
         var bands = new List<(int Rows, int Left, int Right, long Ink)>();
         var previousEnd = 0;
-        for (var y = 0; y < height;)
+        var rowIndex = 0;
+        while (rowIndex < height)
         {
-            if (!hasInk[y])
+            if (!hasInk[rowIndex])
             {
-                y++;
+                rowIndex++;
                 continue;
             }
-            var start = y;
-            int left = rowLeft[y], right = rowRight[y];
+            var start = rowIndex;
+            int left = rowLeft[start], right = rowRight[start];
             long ink = 0;
-            while (y < height && hasInk[y])
+            while (rowIndex < height && hasInk[rowIndex])
             {
-                left = Math.Min(left, rowLeft[y]);
-                right = Math.Max(right, rowRight[y]);
-                ink += rowInk[y];
-                y++;
+                left = Math.Min(left, rowLeft[rowIndex]);
+                right = Math.Max(right, rowRight[rowIndex]);
+                ink += rowInk[rowIndex];
+                rowIndex++;
             }
-            var run = (Rows: y - start, Left: left, Right: right, Ink: ink);
+            var run = (Rows: rowIndex - start, Left: left, Right: right, Ink: ink);
             if (bands.Count > 0 && start - previousEnd <= MaxMarkGap
                 && (!IsTextLine(bands[^1]) || !IsTextLine(run)))
             {
@@ -237,7 +238,7 @@ internal static class PasukInkAnalysis
             {
                 bands.Add(run);
             }
-            previousEnd = y;
+            previousEnd = rowIndex;
         }
 
         var kinds = new List<string>(bands.Count);
