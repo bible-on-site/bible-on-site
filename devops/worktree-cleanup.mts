@@ -885,11 +885,34 @@ export function trackedFiles(
  * directory. Returns false on a `.git` anywhere inside (foreign repo or
  * live worktree) and on budget/verification failure.
  */
+/**
+ * A `.git` *file* at a debris dir's root whose gitdir target points inside
+ * our own repository's worktree admin area is linkage metadata of our own
+ * partially deleted worktree — content-free positive evidence, not a foreign
+ * repo. Anything else (a `.git` directory, a file pointing elsewhere, an
+ * unreadable marker) is foreign and must keep blocking.
+ */
+export function ownGitlinkRemnant(repo: string, child: string): boolean {
+	const marker = join(child, ".git");
+	try {
+		if (!lstatSync(marker).isFile()) return false;
+		const m = /^gitdir:\s*(.+)\s*$/m.exec(readFileSync(marker, "utf8"));
+		if (!m) return false;
+		const common = tryGit(repo, ["rev-parse", "--git-common-dir"]);
+		if (common === null) return false;
+		const admin = join(resolve(repo, common.trim()), "worktrees");
+		const norm = (s: string) => resolve(s).replace(/\\/g, "/").toLowerCase();
+		return norm(resolve(child, m[1].trim())).startsWith(`${norm(admin)}/`);
+	} catch {
+		return false;
+	}
+}
+
 export function isCheckoutRemnant(
 	repo: string,
 	root: string,
 	tracked: ReadonlyMap<string, string>,
-	maxEntries = 5000,
+	maxEntries = 12000,
 ): boolean {
 	const candidates: [string, string][] = []; // [relpath, abspath]
 	const stack = [""];
@@ -904,14 +927,28 @@ export function isCheckoutRemnant(
 		}
 		for (const e of entries) {
 			if (++seen > maxEntries) return false;
-			if (e.name === ".git") return false;
+			if (e.name === ".git") {
+				// Our own dangling gitlink at the debris root is proof of
+				// origin, not foreign content; anything nested or foreign
+				// means live worktree / foreign repo.
+				if (rel === "" && ownGitlinkRemnant(repo, root)) continue;
+				return false;
+			}
 			const rp = rel ? `${rel}/${e.name}` : e.name;
-			if (e.isDirectory()) stack.push(rp);
-			else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
+			if (e.isDirectory()) {
+				// Wholly disposable output subtrees carry no evidence either
+				// way: the heavy-prune pass already deletes them wholesale
+				// without inspection, and a husk's node_modules remnant alone
+				// exceeds the walk budget — unprovable, forever unswept.
+				if (!isRegenerableIgnored(`${rp}/`, root)) stack.push(rp);
+			} else if (tracked.has(rp)) candidates.push([rp, join(root, rp)]);
 			else if (!isRecoverableOutput(root, rp, tracked)) return false; // unexplained file
 		}
 	}
-	if (candidates.length === 0) return false;
+	// Zero candidates means the walk found nothing outside wholly disposable
+	// output subtrees and verified recoverable output — pure residue whose
+	// deletion loses no information, so positive tracked-file evidence is
+	// not required. (Anything unexplained already returned false above.)
 	const out = tryGit(
 		repo,
 		["hash-object", "--stdin-paths"],
@@ -1307,7 +1344,13 @@ function processRepo(
 			// A dir that is an ancestor of a registered worktree (nested
 			// containers like hfb-wt/hfb-wt) is not debris.
 			if ([...registered].some((p) => p.startsWith(rchild + sep))) continue;
-			if (existsSync(join(child, ".git"))) continue; // foreign repo, not ours
+			// Foreign repos are not debris — but our own dangling gitlink is
+			// positive evidence of a partially deleted worktree of this repo.
+			if (
+				existsSync(join(child, ".git")) &&
+				!ownGitlinkRemnant(repo, child)
+			)
+				continue;
 			const empty = readdirSync(child).length === 0;
 			if (!empty) {
 				const idleMs = now - newestTopLevelMtime(child);

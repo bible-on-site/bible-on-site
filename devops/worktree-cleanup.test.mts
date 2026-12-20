@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
+	renameSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -25,6 +26,7 @@ import {
 	headInMergedScanRefs,
 	isRemoteDone,
 	nonRecoverableSurvivors,
+	ownGitlinkRemnant,
 	parseDays,
 	parseWorktrees,
 	splitStatus,
@@ -822,7 +824,9 @@ describe("isCheckoutRemnant", () => {
 			copyFileSync(join(repo, source), join(root, icon));
 			assert.deepEqual(nonRecoverableSurvivors(root, null), [icon]);
 			assert.deepEqual(nonRecoverableSurvivors(root, tracked), []);
-			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+			// Verified recoverable output alone is already lossless residue —
+			// positive tracked-file evidence is not required.
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
 			copyFileSync(join(repo, "tracked"), join(root, "tracked"));
 			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
 			writeFileSync(join(root, icon), Buffer.from([0, 43, 255]));
@@ -880,6 +884,95 @@ describe("isCheckoutRemnant", () => {
 			// A .git anywhere inside means foreign repo / live worktree.
 			mkdirSync(join(root, "sub", ".git"), { recursive: true });
 			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("proves a remnant whose disposable output remnant dwarfs the entry budget", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-budget-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-budget-debris-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			writeFileSync(join(root, "tracked"), "tracked-content");
+			// A node_modules remnant with more entries than the walk budget
+			// must not defeat the proof: output subtrees carry no evidence.
+			const nm = join(root, "web/bible-on-site/node_modules/junk-pkg");
+			mkdirSync(nm, { recursive: true });
+			for (let i = 0; i < 200; i++)
+				writeFileSync(join(nm, `f${i}.js`), "module.exports = {};\n");
+			assert.equal(isCheckoutRemnant(repo, root, tracked, 50), true);
+			// The same mass outside any disposable output dir is walked, and
+			// an unexplained file inside it still blocks the sweep.
+			renameSync(join(root, "web/bible-on-site/node_modules"), join(root, "not-output"));
+			assert.equal(isCheckoutRemnant(repo, root, tracked, 50), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("treats our own dangling root gitlink as evidence, foreign markers as blockers", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-link-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-link-remnant-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			writeFileSync(join(root, "tracked"), "tracked-content");
+
+			// A gitlink file pointing inside our own worktree admin dir does
+			// not block — it is proof the debris was one of our worktrees.
+			const adminTarget = join(repo, ".git", "worktrees", "some-husk");
+			writeFileSync(join(root, ".git"), `gitdir: ${adminTarget}\n`);
+			assert.equal(ownGitlinkRemnant(repo, root), true);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+
+			// A gitlink pointing anywhere else is a foreign worktree.
+			writeFileSync(join(root, ".git"), "gitdir: /somewhere/else/.git\n");
+			assert.equal(ownGitlinkRemnant(repo, root), false);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+
+			// A .git directory is a foreign repo regardless of anything.
+			rmSync(join(root, ".git"));
+			mkdirSync(join(root, ".git"));
+			assert.equal(ownGitlinkRemnant(repo, root), false);
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("proves output-only residue with no tracked-file candidates at all", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-res-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-res-remnant-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+
+			// A husk whose entire content is a node_modules remnant loses no
+			// information when swept.
+			const nm = join(root, "web/bible-on-site/node_modules/pkg");
+			mkdirSync(nm, { recursive: true });
+			writeFileSync(join(nm, "index.js"), "module.exports = 1;\n");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
 			rmSync(root, { recursive: true, force: true });
