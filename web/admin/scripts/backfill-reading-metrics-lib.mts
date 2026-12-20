@@ -156,10 +156,80 @@ export function planPerushGroupMetrics(
 	};
 }
 
+export interface PerushGroupWriteResult {
+	notesWritten: number;
+	totalWritten: boolean;
+}
+
+/**
+ * Write one planned perush×perek group through the given executor: every
+ * changed note row in canonical order, then the aggregate row when it
+ * drifted. The caller owns the transaction boundary — pass a connection
+ * inside a begun transaction so the note rows and their aggregate commit or
+ * roll back together; an autocommit executor would let a mid-group failure
+ * strand note rows whose cumulative positions no longer match the total.
+ */
+export async function executePerushGroupPlan(
+	db: Executor,
+	plan: PerushGroupMetricPlan,
+): Promise<PerushGroupWriteResult> {
+	let notesWritten = 0;
+	for (const row of plan.noteRows) {
+		if (!row.write) continue;
+		await db.execute(
+			`INSERT INTO tanah_note_metric
+				(perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			 ON DUPLICATE KEY UPDATE
+				word_count = VALUES(word_count), cumulative_words = VALUES(cumulative_words),
+				calc_version = VALUES(calc_version), source_hash = VALUES(source_hash)`,
+			[
+				row.perushId,
+				row.perekId,
+				row.pasuk,
+				row.noteIdx,
+				row.wordCount,
+				row.cumulativeWords,
+				READING_METRICS_CALC_VERSION,
+				row.sourceHash,
+			],
+		);
+		notesWritten += 1;
+	}
+	if (!plan.total.write) return { notesWritten, totalWritten: false };
+	const first = plan.noteRows[0];
+	if (!first) {
+		throw new Error("cannot write an empty perush×perek group");
+	}
+	await db.execute(
+		`INSERT INTO tanah_perush_metric
+			(perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE
+			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
+			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
+			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
+		[
+			first.perushId,
+			first.perekId,
+			plan.total.wordCount,
+			plan.total.estimatedSeconds,
+			plan.total.wordsPerMinute,
+			plan.total.calcVersion,
+			plan.total.sourceHash,
+		],
+	);
+	return { notesWritten, totalWritten: true };
+}
+
 /**
  * Remove metric rows whose source notes or groups vanished. These coordinate
  * tables deliberately carry no FK, so this repair cannot be delegated to the
  * database engine. Returns the number of rows pruned across both tables.
+ *
+ * The caller owns the transaction boundary: both deletes should commit or
+ * roll back together, or a crash between them leaves note-level orphans
+ * without their aggregate (or the reverse) until the next run.
  */
 export async function pruneOrphanedPerushMetrics(
 	db: Executor,

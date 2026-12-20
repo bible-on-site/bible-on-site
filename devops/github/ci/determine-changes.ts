@@ -493,7 +493,12 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	);
 	if (
 		changedFiles.some((file) =>
-			MODULES.perushim_pipeline.extraModulePaths.includes(file),
+			// extraModulePaths entries match like `directory` — exact path or
+			// path prefix — so the `data/reading-metrics` directory entry covers
+			// every nested contract source, not just a path equal to it.
+			MODULES.perushim_pipeline.extraModulePaths.some((path) =>
+				isAt(file, path),
+			),
 		)
 	)
 		return false;

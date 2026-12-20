@@ -99,6 +99,40 @@ describe("recomputeArticleMetrics", () => {
 		await expect(
 			recomputeArticleMetrics(conn, 9, "<p>x</p>"),
 		).resolves.toBeUndefined();
+		// The failed upsert is the schema probe: nothing else may be attempted,
+		// because no metric state exists to maintain on a pre-upgrade database.
+		expect(mocks.txExecute).toHaveBeenCalledTimes(1);
+	});
+
+	it("degrades on a missing column in a pre-upgrade metric table", async () => {
+		mocks.txExecute.mockRejectedValueOnce({ code: "ER_BAD_FIELD_ERROR" });
+		await expect(
+			recomputeArticleMetrics(conn, 9, "<p>x</p>"),
+		).resolves.toBeUndefined();
+		expect(mocks.txExecute).toHaveBeenCalledTimes(1);
+	});
+
+	it("propagates a missing block table after the metric upsert succeeds", async () => {
+		// A partial migration that created the aggregate table but not the
+		// block table is operator breakage, not a pre-upgrade database. The
+		// failure must abort the save: swallowing it would commit the metric
+		// row without its positional blocks.
+		mocks.txExecute
+			.mockResolvedValueOnce({ affectedRows: 1 })
+			.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+		await expect(recomputeArticleMetrics(conn, 9, "<p>x</p>")).rejects.toEqual(
+			{ code: "ER_NO_SUCH_TABLE" },
+		);
+	});
+
+	it("propagates a schema-looking failure from a mid-loop block insert", async () => {
+		mocks.txExecute
+			.mockResolvedValueOnce({ affectedRows: 1 })
+			.mockResolvedValueOnce({ affectedRows: 1 })
+			.mockRejectedValueOnce({ errno: 1054 });
+		await expect(
+			recomputeArticleMetrics(conn, 9, "<p>אחת שתים</p><p>שלוש</p>"),
+		).rejects.toEqual({ errno: 1054 });
 	});
 
 	it("propagates real write failures", async () => {
@@ -118,6 +152,23 @@ describe("recomputeEntryMetrics", () => {
 		expect(calls[0]).toContain("INSERT INTO tanahpedia_entry_metric");
 		expect(mocks.txExecute.mock.calls[0][2]?.[0]).toBe("entry-uuid");
 		expect(calls[1]).toContain("DELETE FROM tanahpedia_entry_metric_block");
+	});
+
+	it("degrades only when the very first write hits a missing schema", async () => {
+		mocks.txExecute.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+		await expect(
+			recomputeEntryMetrics(conn, "entry-uuid", "<p>x</p>"),
+		).resolves.toBeUndefined();
+		expect(mocks.txExecute).toHaveBeenCalledTimes(1);
+	});
+
+	it("propagates a missing block table after the metric upsert succeeds", async () => {
+		mocks.txExecute
+			.mockResolvedValueOnce({ affectedRows: 1 })
+			.mockRejectedValueOnce({ code: "ER_NO_SUCH_TABLE" });
+		await expect(
+			recomputeEntryMetrics(conn, "entry-uuid", "<p>x</p>"),
+		).rejects.toEqual({ code: "ER_NO_SUCH_TABLE" });
 	});
 
 	it("propagates real write failures", async () => {

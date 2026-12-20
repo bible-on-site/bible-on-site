@@ -960,6 +960,42 @@ describe("detectChanges", () => {
 		}
 	});
 
+	test("the reading-metrics directory entry matches nested sources as a prefix", () => {
+		// extraModulePaths entries share the `directory` matching contract —
+		// exact path or path prefix — so every contract source nested under
+		// data/reading-metrics selects the pipeline, at any depth. Exact-match
+		// lookup would silently drop all of them because git diffs never list
+		// the directory itself.
+		for (const file of [
+			"data/reading-metrics/src/count.rs",
+			"data/reading-metrics/src/nested/deep/word_split.rs",
+			"data/reading-metrics/tests/integration.rs",
+		]) {
+			const changes = detectChanges([file]);
+			assert.equal(changes.perushim_pipeline.module_changed, true, file);
+			assert.equal(
+				isSchemaOnlyDataChange([
+					"data/mysql/tanahpedia_alter_mention_decoration.sql",
+					file,
+				]),
+				false,
+				file,
+			);
+		}
+		// Sibling names share only a string prefix, not a path segment: they
+		// must not select the pipeline.
+		for (const file of [
+			"data/reading-metrics-extra/src/lib.rs",
+			"data/reading-metrics2/Cargo.toml",
+		]) {
+			assert.equal(
+				detectChanges([file]).perushim_pipeline.module_changed,
+				false,
+				file,
+			);
+		}
+	});
+
 	test("bundled scripture input changes verify and regenerate the offline pack", () => {
 		for (const file of [
 			"data/sefaria/pipelines/tanah-view/src/main.rs",

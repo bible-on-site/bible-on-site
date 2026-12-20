@@ -7,6 +7,7 @@ import {
 } from "../../../../shared/reading-metrics/index";
 import {
 	type Executor,
+	executePerushGroupPlan,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
@@ -215,6 +216,119 @@ describe("planPerushGroupMetrics", () => {
 describe("sha256", () => {
 	it("matches the persisted sha256 hex contract", () => {
 		expect(sha256("אבג\nד")).toBe(independentSha256("אבג\nד"));
+	});
+});
+
+describe("executePerushGroupPlan", () => {
+	function recordingExecutor() {
+		const calls: { sql: string; params?: unknown[] }[] = [];
+		const db: Executor = {
+			execute: (sql, params) => {
+				calls.push({ sql, params });
+				return Promise.resolve([{ affectedRows: 1 }, undefined]);
+			},
+		};
+		return { calls, db };
+	}
+
+	it("writes every planned note row then the aggregate through the given executor", async () => {
+		const plan = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const { calls, db } = recordingExecutor();
+
+		const result = await executePerushGroupPlan(db, plan);
+
+		expect(result).toEqual({ notesWritten: 2, totalWritten: true });
+		expect(calls).toHaveLength(3);
+		expect(calls[0]?.sql).toContain("INSERT INTO tanah_note_metric");
+		expect(calls[0]?.sql).toContain("ON DUPLICATE KEY UPDATE");
+		expect(calls[0]?.params).toEqual([
+			10,
+			20,
+			1,
+			0,
+			2,
+			2,
+			READING_METRICS_CALC_VERSION,
+			independentSha256(htmlToPlainText(FIRST_HTML)),
+		]);
+		expect(calls[1]?.params).toEqual([
+			10,
+			20,
+			2,
+			0,
+			4,
+			6,
+			READING_METRICS_CALC_VERSION,
+			independentSha256(htmlToPlainText(SECOND_HTML)),
+		]);
+		expect(calls[2]?.sql).toContain("INSERT INTO tanah_perush_metric");
+		expect(calls[2]?.params).toEqual([
+			10,
+			20,
+			6,
+			2,
+			READING_WORDS_PER_MINUTE,
+			READING_METRICS_CALC_VERSION,
+			plan.total.sourceHash,
+		]);
+	});
+
+	it("skips unchanged note rows and an unchanged aggregate", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			{
+				calcVersion: READING_METRICS_CALC_VERSION,
+				sourceHash: initial.total.sourceHash,
+			},
+		);
+		const { calls, db } = recordingExecutor();
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 0, totalWritten: false });
+		expect(calls).toHaveLength(0);
+	});
+
+	it("writes only the drifted note while still refreshing a drifted aggregate", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const changedNotes = [
+			note(1, 0, FIRST_HTML),
+			note(2, 0, "<p>שלוש ארבע שונה</p><p>שש</p>"),
+		];
+		const replay = planPerushGroupMetrics(
+			changedNotes,
+			storedRowsFromPlan(initial),
+			{
+				calcVersion: READING_METRICS_CALC_VERSION,
+				sourceHash: initial.total.sourceHash,
+			},
+		);
+		const { calls, db } = recordingExecutor();
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 1, totalWritten: true });
+		expect(calls).toHaveLength(2);
+		expect(calls[0]?.sql).toContain("INSERT INTO tanah_note_metric");
+		expect(calls[0]?.params?.[2]).toBe(2);
+		expect(calls[1]?.sql).toContain("INSERT INTO tanah_perush_metric");
+	});
+
+	it("propagates a mid-group failure instead of silently continuing", async () => {
+		const plan = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		let call = 0;
+		const db: Executor = {
+			execute: () => {
+				call += 1;
+				return call === 2
+					? Promise.reject(new Error("deadlock"))
+					: Promise.resolve([{ affectedRows: 1 }, undefined]);
+			},
+		};
+
+		await expect(executePerushGroupPlan(db, plan)).rejects.toThrow("deadlock");
 	});
 });
 

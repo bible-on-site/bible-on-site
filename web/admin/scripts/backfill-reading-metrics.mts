@@ -48,6 +48,7 @@ import {
 import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
 import {
 	type Executor,
+	executePerushGroupPlan,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
@@ -183,36 +184,6 @@ async function upsertEntryMetric(
 			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
 			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
 		metricParams(entryId, wordCount, hash),
-	);
-}
-
-/**
- * Upsert the perush×perek totals row — the one two-key metric table.
- */
-async function upsertPerushMetric(
-	conn: Executor,
-	perushId: number,
-	perekId: number,
-	wordCount: number,
-	hash: string,
-): Promise<void> {
-	await conn.execute(
-		`INSERT INTO tanah_perush_metric
-			(perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
-		 ON DUPLICATE KEY UPDATE
-			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
-			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
-			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
-		[
-			perushId,
-			perekId,
-			wordCount,
-			estimateReadingSeconds(wordCount),
-			READING_WORDS_PER_MINUTE,
-			READING_METRICS_CALC_VERSION,
-			hash,
-		],
 	);
 }
 
@@ -501,40 +472,31 @@ async function backfillPerushim(): Promise<number> {
 			existingTotals.get(groupKey),
 			force,
 		);
-		for (const row of plan.noteRows) {
-			if (!row.write) continue;
-			await db.execute(
-				`INSERT INTO tanah_note_metric
-					(perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-				 ON DUPLICATE KEY UPDATE
-					word_count = VALUES(word_count), cumulative_words = VALUES(cumulative_words),
-					calc_version = VALUES(calc_version), source_hash = VALUES(source_hash)`,
-				[
-					row.perushId,
-					row.perekId,
-					row.pasuk,
-					row.noteIdx,
-					row.wordCount,
-					row.cumulativeWords,
-					READING_METRICS_CALC_VERSION,
-					row.sourceHash,
-				],
-			);
-			notesWritten += 1;
-		}
-		if (plan.total.write) {
-			const first = groupNotes[0];
-			await upsertPerushMetric(
-				db,
-				first.perushId,
-				first.perekId,
-				plan.total.wordCount,
-				plan.total.sourceHash,
-			);
-			totalsWritten += 1;
-		} else {
+		// Unchanged groups plan no writes at all, so they need no transaction.
+		if (!plan.total.write && plan.noteRows.every((row) => !row.write)) {
 			totalsUnchanged += 1;
+			return;
+		}
+		// Note rows and their perush×perek total are one logical unit: a
+		// mid-group failure must not commit rewritten cumulative positions
+		// against a stale aggregate, so the group flush runs in its own
+		// transaction — the same pattern the perek/article/entry kinds use.
+		const conn = await pool.getConnection();
+		try {
+			await conn.beginTransaction();
+			const result = await executePerushGroupPlan(executor(conn), plan);
+			await conn.commit();
+			notesWritten += result.notesWritten;
+			if (result.totalWritten) {
+				totalsWritten += 1;
+			} else {
+				totalsUnchanged += 1;
+			}
+		} catch (err) {
+			await conn.rollback();
+			throw err;
+		} finally {
+			conn.release();
 		}
 	};
 
@@ -611,8 +573,22 @@ async function backfillPerushim(): Promise<number> {
 
 	// Metric rows can predate import-time maintenance or drift when notes
 	// vanish outside it; the metric tables carry no FK on those coordinates,
-	// so orphaned rows would survive forever without this repair.
-	const pruned = await pruneOrphanedPerushMetrics(db);
+	// so orphaned rows would survive forever without this repair. Both prune
+	// statements run in one transaction: a crash between autocommitted
+	// deletes would otherwise strand note-level orphans without their
+	// aggregate (or the reverse) until the operator reruns the backfill.
+	let pruned = 0;
+	const pruneConn = await pool.getConnection();
+	try {
+		await pruneConn.beginTransaction();
+		pruned = await pruneOrphanedPerushMetrics(executor(pruneConn));
+		await pruneConn.commit();
+	} catch (err) {
+		await pruneConn.rollback();
+		throw err;
+	} finally {
+		pruneConn.release();
+	}
 	console.log(
 		`perush: ${notesWritten} notes changed, ${totalsWritten} perush×perek totals written, ${totalsUnchanged} unchanged, ${pruned} stale rows pruned`,
 	);
@@ -625,23 +601,29 @@ async function backfillPerushim(): Promise<number> {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-	const changed = new Set<string>();
-	if (kinds.has("perek") && (await backfillPerakim()) > 0) {
-		changed.add("perek");
+	try {
+		const changed = new Set<string>();
+		if (kinds.has("perek") && (await backfillPerakim()) > 0) {
+			changed.add("perek");
+		}
+		if (kinds.has("article")) {
+			const touched = await backfillHtmlContent("article");
+			if (touched > 0) changed.add("article");
+		}
+		if (kinds.has("perush") && (await backfillPerushim()) > 0) {
+			changed.add("perush");
+		}
+		if (kinds.has("entry")) {
+			const touched = await backfillHtmlContent("entry");
+			if (touched > 0) changed.add("entry");
+		}
+		await revalidateWebsite(changed);
+	} finally {
+		// End the pool on failure too: idle pooled connections keep the event
+		// loop alive, so skipping this turns every failed run into a hang
+		// instead of the non-zero exit automation waits for.
+		await pool.end();
 	}
-	if (kinds.has("article")) {
-		const touched = await backfillHtmlContent("article");
-		if (touched > 0) changed.add("article");
-	}
-	if (kinds.has("perush") && (await backfillPerushim()) > 0) {
-		changed.add("perush");
-	}
-	if (kinds.has("entry")) {
-		const touched = await backfillHtmlContent("entry");
-		if (touched > 0) changed.add("entry");
-	}
-	await revalidateWebsite(changed);
-	await pool.end();
 }
 
 main().catch((err) => {

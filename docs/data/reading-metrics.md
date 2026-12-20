@@ -68,8 +68,12 @@ whose source notes (or whole groups) no longer exist.
 - **Admin write path** (`web/admin/src/server/reading-metrics.ts`):
   article create/update and Tanahpedia entry create/revision-apply/
   restore recompute metrics inside the same transaction — the content
-  change and its metric commit atomically. Missing-schema errors degrade
-  (pre-upgrade databases); unrelated failures abort the write.
+  change and its metric commit atomically. The metric upsert doubles as
+  the schema probe: its missing-schema failure degrades on pre-upgrade
+  databases, before anything was written. Once it succeeds the schema is
+  present, so any later failure — including a missing block table from a
+  partial migration — aborts the write instead of committing a metric
+  without its positional blocks.
 - **Perushim MySQL import** (`data/sefaria/pipelines/perushim-view`):
   the Rust generator computes note and perush×perek rows with the shared
   `data/reading-metrics` counter and stages them beside the incoming notes.
