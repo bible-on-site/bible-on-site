@@ -44,6 +44,11 @@ test("upgrades existing raw reader assets to Brotli without rewriting compressed
 			join(process.cwd(), "scripts/generate-client-catalog.mjs"),
 			script,
 		);
+		// The generator shares the runtime corpus transform with its sibling module.
+		copyFileSync(
+			join(process.cwd(), "scripts/compress-canonical-data.mjs"),
+			join(fixture, "scripts/compress-canonical-data.mjs"),
+		);
 		const payload = `${JSON.stringify(source)}\n`;
 		const digest = createHash("sha256").update(payload).digest("hex");
 		const asset = join(fixture, "public/generated/sefarim", `1.${digest}.json`);

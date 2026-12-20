@@ -6,6 +6,7 @@ import { Temporal } from "temporal-polyfill/full";
 const JERUSALEM_LAT = 31.778;
 const JERUSALEM_LON = 35.235;
 const JERUSALEM_TIMEZONE = "Asia/Jerusalem";
+const HEBREW_MONTH_NAMES = new Map<string, string>();
 
 /**
  * Map from uniform month number (used in our date number format) to Temporal month code
@@ -236,12 +237,18 @@ export class HebrewDate {
 	 * Hebrew month name with ASCII punctuation (e.g. "חשוון", "אדר א'").
 	 */
 	toMonthName(): string {
-		return this.date
-			.toLocaleString("he-IL-u-ca-hebrew", {
-				month: "long",
-			})
-			.replace(/׳/g, "'")
-			.replace(/״/g, '"');
+		const key = `${this.date.monthCode}:${this.date.inLeapYear}`;
+		let month = HEBREW_MONTH_NAMES.get(key);
+		if (month === undefined) {
+			month = this.date
+				.toLocaleString("he-IL-u-ca-hebrew", {
+					month: "long",
+				})
+				.replace(/׳/g, "'")
+				.replace(/״/g, '"');
+			HEBREW_MONTH_NAMES.set(key, month);
+		}
+		return month;
 	}
 
 	/**
