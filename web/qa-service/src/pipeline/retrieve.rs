@@ -193,6 +193,13 @@ mod tests {
     }
 
     #[test]
+    fn maqaf_remains_a_word_boundary_instead_of_joining_false_matches() {
+        let chunks = vec![chunk(1, "ויהי־כן")];
+        assert!(retrieve(&chunks, None, "היכן", 10).is_empty());
+        assert_eq!(retrieve(&chunks, None, "ויהי", 10).len(), 1);
+    }
+
+    #[test]
     fn returns_empty_for_stop_word_only_or_empty_questions() {
         let chunks = vec![chunk(1, "מה של")];
         assert!(retrieve(&chunks, None, "מה של", 10).is_empty());

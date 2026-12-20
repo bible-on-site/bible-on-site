@@ -50,7 +50,18 @@ interface QaWidgetProps {
 	seferPerekIds: number[];
 }
 
-interface QaWidgetContentProps extends QaWidgetProps {
+interface QaSession {
+	question: string;
+	setQuestion: (question: string) => void;
+	loading: boolean;
+	response: QaAskResponse | null;
+	error: boolean;
+	scope: SearchScope;
+	changeScope: (nextScope: SearchScope) => void;
+	handleAsk: () => Promise<void>;
+}
+
+interface QaWidgetContentProps extends QaWidgetProps, QaSession {
 	open: boolean;
 	closeWidget: () => void;
 	toggleWidget: () => void;
@@ -107,19 +118,85 @@ function citationLabel(source: QaAnswerSource): string {
 	return `${kind}: ${source.name} - ${source.author}`;
 }
 
-function QaWidgetContent({
-	perekId,
-	seferPerekIds,
-	open,
-	closeWidget,
-	toggleWidget,
-	portalTarget,
-}: QaWidgetContentProps) {
+function useQaSession(
+	perekId: number,
+	seferPerekIds: number[],
+): QaSession {
 	const [question, setQuestion] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [response, setResponse] = useState<QaAskResponse | null>(null);
 	const [error, setError] = useState(false);
 	const [scope, setScope] = useState<SearchScope>("perek");
+
+	const handleAsk = useCallback(async () => {
+		const q = question.trim();
+		if (!q || loading) return;
+		setLoading(true);
+		setResponse(null);
+		setError(false);
+
+		const payload: Record<string, unknown> = { question: q };
+		if (scope === "perek") {
+			// In book view the server-rendered perek prop is stale after a page
+			// turn, so read the chapter the flipbook publishes at click time.
+			payload.perekIds = [currentReaderPerekId(perekId)];
+		} else if (scope === "sefer") {
+			payload.perekIds = [...seferPerekIds].sort((a, b) => a - b);
+		}
+
+		const controller = new AbortController();
+		const timeout = setTimeout(() => controller.abort(), QA_ASK_TIMEOUT_MS);
+		try {
+			const res = await fetch("/api/qa/ask", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(payload),
+				signal: controller.signal,
+			});
+			if (!res.ok) throw new Error(`QA ask failed with status ${res.status}`);
+			setResponse((await res.json()) as QaAskResponse);
+		} catch (askError) {
+			console.warn("QA ask failed", askError);
+			setError(true);
+		} finally {
+			clearTimeout(timeout);
+			setLoading(false);
+		}
+	}, [question, loading, perekId, seferPerekIds, scope]);
+
+	const changeScope = useCallback((nextScope: SearchScope) => {
+		setScope(nextScope);
+		setResponse(null);
+		setError(false);
+	}, []);
+
+	return {
+		question,
+		setQuestion,
+		loading,
+		response,
+		error,
+		scope,
+		changeScope,
+		handleAsk,
+	};
+}
+
+function QaWidgetContent({
+	seferPerekIds,
+	open,
+	closeWidget,
+	toggleWidget,
+	portalTarget,
+	question,
+	setQuestion,
+	loading,
+	response,
+	error,
+	scope,
+	changeScope,
+	handleAsk,
+}: QaWidgetContentProps) {
 	const [inBookView, setInBookView] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
@@ -191,42 +268,6 @@ function QaWidgetContent({
 		return () => observer.disconnect();
 	}, []);
 
-	const handleAsk = useCallback(async () => {
-		const q = question.trim();
-		if (!q || loading) return;
-		setLoading(true);
-		setResponse(null);
-		setError(false);
-
-		const payload: Record<string, unknown> = { question: q };
-		if (scope === "perek") {
-			// In book view the server-rendered perek prop is stale after a page
-			// turn, so read the chapter the flipbook publishes at click time.
-			payload.perekIds = [currentReaderPerekId(perekId)];
-		} else if (scope === "sefer") {
-			payload.perekIds = [...seferPerekIds].sort((a, b) => a - b);
-		}
-
-		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), QA_ASK_TIMEOUT_MS);
-		try {
-			const res = await fetch("/api/qa/ask", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-				signal: controller.signal,
-			});
-			if (!res.ok) throw new Error(`QA ask failed with status ${res.status}`);
-			setResponse((await res.json()) as QaAskResponse);
-		} catch (askError) {
-			console.warn("QA ask failed", askError);
-			setError(true);
-		} finally {
-			clearTimeout(timeout);
-			setLoading(false);
-		}
-	}, [question, loading, perekId, seferPerekIds, scope]);
-
 	const handleCitationClick = useCallback(
 		(source: QaAnswerSource) => {
 			document.dispatchEvent(
@@ -236,12 +277,6 @@ function QaWidgetContent({
 		},
 		[closeWidget],
 	);
-
-	const changeScope = useCallback((nextScope: SearchScope) => {
-		setScope(nextScope);
-		setResponse(null);
-		setError(false);
-	}, []);
 
 	const hasResults =
 		response && !response.noAnswer && response.answers.length > 0;
@@ -410,6 +445,7 @@ export function QaWidget(props: QaWidgetProps) {
 	const [open, setOpen] = useState(false);
 	const [portalTarget, setPortalTarget] = useState<Element | null>(null);
 	const restoreFocusRef = useRef<HTMLElement | null>(null);
+	const session = useQaSession(props.perekId, props.seferPerekIds);
 
 	useEffect(() => {
 		setMounted(true);
@@ -434,7 +470,6 @@ export function QaWidget(props: QaWidgetProps) {
 	}, []);
 	const closeWidget = useCallback(() => {
 		setOpen(false);
-		setPortalTarget(document.body);
 	}, []);
 	const toggleWidget = useCallback(() => {
 		if (open) closeWidget();
@@ -470,6 +505,7 @@ export function QaWidget(props: QaWidgetProps) {
 	return createPortal(
 		<QaWidgetContent
 			{...props}
+			{...session}
 			open={open}
 			closeWidget={closeWidget}
 			toggleWidget={toggleWidget}

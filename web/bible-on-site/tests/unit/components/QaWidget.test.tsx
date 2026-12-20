@@ -180,6 +180,33 @@ describe("QaWidget", () => {
 		expect(underlying).not.toHaveAttribute("inert");
 	});
 
+	it("keeps the fullscreen question, scope, and answers after closing and reopening", async () => {
+		const fullscreenHost = document.createElement("div");
+		document.body.appendChild(fullscreenHost);
+		setFullscreenElement(fullscreenHost);
+		mockFetchJson(okResponse);
+
+		await renderAndOpen();
+		fireEvent.click(screen.getByLabelText("בספר זה"));
+		await ask("שאלה נשמרת");
+		expect(screen.getByText("תשובה ראשונה")).toBeTruthy();
+
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(screen.queryByRole("dialog", { name: "שאלה על הפרק" })).toBeNull();
+
+		act(() => {
+			document.dispatchEvent(new Event("qa-widget-toggle"));
+		});
+		expect(screen.getByRole("dialog", { name: "שאלה על הפרק" }).parentElement).toBe(
+			fullscreenHost,
+		);
+		expect(screen.getByRole("textbox", { name: "שאלה על הפרק" })).toHaveValue(
+			"שאלה נשמרת",
+		);
+		expect(screen.getByLabelText("בספר זה")).toBeChecked();
+		expect(screen.getByText("תשובה ראשונה")).toBeTruthy();
+	});
+
 	it("closes a body-level dialog when another element enters fullscreen", async () => {
 		await renderAndOpen();
 		expect(
