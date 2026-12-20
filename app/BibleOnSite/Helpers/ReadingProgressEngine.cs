@@ -5,9 +5,10 @@ namespace BibleOnSite.Helpers;
 
 /// <summary>
 /// Word-weighted reading-position progress over persisted unit metrics
-/// (issue #2607) — the app twin of the website's progress engine, at
-/// display-item granularity (no per-line text boxes are measurable inside a
-/// virtualized native list).
+/// (issue #2607) — the app twin of the website's progress engine. Each
+/// reader chooses its anchor granularity: article and entry readers measure
+/// readable blocks, while the perek axis anchors on display items because
+/// per-line text boxes are not measurable inside a virtualized native list.
 ///
 /// Units before the reading anchor contribute their stored words; the anchor
 /// unit contributes a partial share (<c>insideUnitFraction</c>) of its own

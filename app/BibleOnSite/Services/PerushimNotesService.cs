@@ -1,6 +1,7 @@
 using BibleOnSite.Models;
 using SQLite;
 using BibleOnSite.Helpers;
+using System.Globalization;
 using System.Text.Json;
 
 namespace BibleOnSite.Services;
@@ -1358,6 +1359,65 @@ public class PerushimNotesService : IReaderNotesAvailability
         }
     }
 
+    /// <summary>
+    /// Ordered stored note units for the requested perushim on a perek (issue
+    /// #2607). One batched IN-read keeps the reader off per-perush queries while
+    /// still using the metric table's (perush, perek) primary key instead of
+    /// scanning every commentary note in the pack. A pack predating the metric
+    /// tables degrades to an empty map.
+    /// </summary>
+    public virtual async Task<IReadOnlyDictionary<int, IReadOnlyList<ReadingProgressUnit>>> GetNoteProgressUnitsForPerekAsync(
+        int perekId, IEnumerable<int> perushIds)
+    {
+        var ids = perushIds.Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>();
+        }
+
+        await InitializeAsync();
+        if (_connection == null)
+        {
+            return new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>();
+        }
+
+        try
+        {
+            // Only the placeholder count is dynamic; every id remains a bound
+            // sqlite parameter. Constraining the primary key's leading perush_id
+            // lets sqlite service each IN term as an index search.
+            var placeholders = string.Join(",", Enumerable.Repeat("?", ids.Length));
+            var parameters = new object[ids.Length + 1];
+            for (var i = 0; i < ids.Length; i++)
+            {
+                parameters[i] = ids[i];
+            }
+            parameters[^1] = perekId;
+            var rows = await _connection.QueryAsync<NoteMetricRow>(
+                "SELECT perush_id, pasuk, note_idx, word_count, cumulative_words " +
+                $"FROM tanah_note_metric WHERE perush_id IN ({placeholders}) AND perek_id = ? " +
+                "ORDER BY perush_id, pasuk, note_idx",
+                parameters);
+            return rows
+                .GroupBy(row => row.PerushId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<ReadingProgressUnit>)group
+                        .Select(row => new ReadingProgressUnit
+                        {
+                            Key = row.Pasuk.ToString(CultureInfo.InvariantCulture) + ":" +
+                                row.NoteIdx.ToString(CultureInfo.InvariantCulture),
+                            WordCount = row.WordCount,
+                            CumulativeWords = row.CumulativeWords
+                        })
+                        .ToList());
+        }
+        catch (SQLiteException)
+        {
+            return new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>();
+        }
+    }
+
     private class MetadataRow
     {
         [Column("Value")]
@@ -1383,6 +1443,24 @@ public class PerushimNotesService : IReaderNotesAvailability
 
         [Column("source_hash")]
         public string? SourceHash { get; set; }
+    }
+
+    private class NoteMetricRow
+    {
+        [Column("perush_id")]
+        public int PerushId { get; set; }
+
+        [Column("pasuk")]
+        public int Pasuk { get; set; }
+
+        [Column("note_idx")]
+        public int NoteIdx { get; set; }
+
+        [Column("word_count")]
+        public int WordCount { get; set; }
+
+        [Column("cumulative_words")]
+        public int CumulativeWords { get; set; }
     }
 
     private class IdRow

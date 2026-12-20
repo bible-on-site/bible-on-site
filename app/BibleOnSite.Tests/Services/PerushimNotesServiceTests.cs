@@ -1376,6 +1376,78 @@ public sealed class PerushimNotesServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetNoteProgressUnitsForPerekAsync_ReturnsOrderedUnitsGroupedByPerush()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(GetNoteProgressUnitsForPerekAsync_ReturnsOrderedUnitsGroupedByPerush));
+        Directory.CreateDirectory(dataDir);
+        await CreateNotesDatabaseFromStatementsAsync(
+            dataDir,
+            [.. BibleOnSite.Tests.Support.NotesDbV2.Statements((5, 2, 3, 0, "a"), (5, 2, 3, 1, "b")),
+                .. MetricDdl,
+                "INSERT INTO tanah_note_metric VALUES " +
+                "(5, 2, 3, 1, 25, 55, 1, 'h2')," +
+                "(5, 2, 3, 0, 30, 30, 1, 'h1')," +
+                "(7, 2, 2, 0, 10, 10, 1, 'h7')," +
+                "(5, 8, 1, 0, 99, 99, 1, 'other-perek')"]);
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var units = await service.GetNoteProgressUnitsForPerekAsync(2, [5, 7]);
+
+        units.Should().HaveCount(2);
+        units[5].Select(unit => unit.Key).Should().Equal("3:0", "3:1");
+        units[5].Select(unit => unit.CumulativeWords).Should().Equal(30, 55);
+        units[7].Should().ContainSingle().Which.Key.Should().Be("2:0");
+    }
+
+    [Fact]
+    public async Task GetNoteProgressUnitsForPerekAsync_OnlyReadsTheRequestedPerushim()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(GetNoteProgressUnitsForPerekAsync_OnlyReadsTheRequestedPerushim));
+        Directory.CreateDirectory(dataDir);
+        await CreateNotesDatabaseFromStatementsAsync(
+            dataDir,
+            [.. BibleOnSite.Tests.Support.NotesDbV2.Statements((5, 2, 3, 0, "a"), (5, 2, 3, 1, "b")),
+                .. MetricDdl,
+                "INSERT INTO tanah_note_metric VALUES " +
+                "(5, 2, 3, 0, 30, 30, 1, 'h1')," +
+                "(7, 2, 2, 0, 10, 10, 1, 'h7')"]);
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var units = await service.GetNoteProgressUnitsForPerekAsync(2, [7, 7]);
+
+        units.Should().ContainKey(7).And.NotContainKey(5,
+            "the perush filter feeds sqlite's leading primary-key index and keeps unrelated chapters out of the result");
+        units[7].Should().ContainSingle().Which.WordCount.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task GetNoteProgressUnitsForPerekAsync_NoRequestedPerushim_ReturnsEmptyWithoutOpening()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(GetNoteProgressUnitsForPerekAsync_NoRequestedPerushim_ReturnsEmptyWithoutOpening));
+        Directory.CreateDirectory(dataDir);
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var units = await service.GetNoteProgressUnitsForPerekAsync(2, []);
+
+        units.Should().BeEmpty();
+        service.IsInitialized.Should().BeFalse(
+            "an empty selection has no data to query, so it must not trigger the expensive pack materialization");
+    }
+
+    [Fact]
+    public async Task GetNoteProgressUnitsForPerekAsync_ReturnsEmpty_WhenMetricTablesAreAbsent()
+    {
+        var dataDir = Path.Join(_tempRoot, nameof(GetNoteProgressUnitsForPerekAsync_ReturnsEmpty_WhenMetricTablesAreAbsent));
+        Directory.CreateDirectory(dataDir);
+        await CreateNotesDatabaseAsync(dataDir, (5, 2, 3, 0, "a"));
+        var service = PerushimNotesService.CreateForTesting(new FakePadDeliveryService(), dataDir);
+
+        var units = await service.GetNoteProgressUnitsForPerekAsync(2, [5]);
+
+        units.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task MetricReads_WhenNoNotesDb_ReturnEmptyWithoutOpening()
     {
         // No notes file anywhere — each metric API must degrade to its empty
@@ -1386,6 +1458,7 @@ public sealed class PerushimNotesServiceTests : IDisposable
 
         (await service.GetPerushReadingMetricAsync(5, 2)).Should().BeNull();
         (await service.GetPerushMetricsForPerekAsync(2)).Should().BeEmpty();
+        (await service.GetNoteProgressUnitsForPerekAsync(2, [5])).Should().BeEmpty();
     }
 
     [Fact]

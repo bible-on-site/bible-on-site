@@ -58,7 +58,7 @@ public partial class PerekPage
             }
         };
 #endif
-        ReadingProgressBar.TranslationY = -SharedTopBar.BarHeight;
+        ReadingProgressLayer.TranslationY = -SharedTopBar.BarHeight;
         ArticlesCollection.Margin = new Thickness(0, SharedTopBar.BarHeight, 0, 0);
         PerekCarousel.PropertyChanged += (_, e) =>
         {

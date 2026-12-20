@@ -43,8 +43,8 @@ public class ReadingProgressPlacementContractTests
     public void Perek_registers_its_reading_progress_indicator()
     {
         CodeBehind("PerekPage.xaml.cs")
-            .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*ReadingProgressBar\b"),
-                "the coordinator hides the perek hairline while the articles view replaces the reader content");
+            .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*ReadingProgressLayer\b"),
+                "the coordinator hides the perek/commentary hairlines while the articles view replaces the reader content");
     }
 
     [Theory]
@@ -55,6 +55,21 @@ public class ReadingProgressPlacementContractTests
         CodeBehind(codeFile)
             .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*null\b"),
                 "the required surface forces each reader to state it has no reading indicator");
+    }
+
+    [Fact]
+    public void Perek_declares_a_bound_commentary_progress_indicator()
+    {
+        var bar = Source("Pages", "PerekPage.xaml")
+            .Descendants(Xaml + "ProgressBar")
+            .SingleOrDefault(e => (string?)e.Attribute("AutomationId") == "PerushReadingProgressBar");
+
+        bar.Should().NotBeNull(
+            "selected inline commentary is a native reading surface and carries its stored-metric position (#2607)");
+        bar!.Attribute("IsVisible")?.Value.Should().Be("{Binding ShowPerushReadingProgress}",
+            "unknown or incomplete commentary metrics hide the bar, and תיקון קוראים hides it on its scripture-only surface");
+        bar.Attribute("Progress")?.Value.Should().Be("{Binding PerushReadingProgress}");
+        bar.Attribute("SemanticProperties.Description")?.Value.Should().Be("התקדמות קריאת הפירושים המוצגים");
     }
 
     // — The article reading view keeps its own bound indicator ———————————————

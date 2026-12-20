@@ -470,6 +470,12 @@ public partial class PerekPage
                 stableFrames = landed ? stableFrames + 1 : 0;
                 if (stableFrames >= 4)
                 {
+                    // A programmatic landing does not owe its reading position
+                    // to a user-scroll tick on every platform. The requested
+                    // pasuk is the intentional anchor once the row has stayed
+                    // landed; the native scroller still decides end completion.
+                    PublishReadingProgress(list, item,
+                        ReaderScrollMetrics.IsContentEndVisible(list) == true);
                     return;
                 }
             }

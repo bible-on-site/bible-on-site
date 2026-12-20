@@ -30,6 +30,12 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private int _pressedPasukNum = -1;
     private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
+    private readonly Dictionary<CollectionView, IDisposable> _readerEndLayoutObservers = new();
+    private static readonly IReadOnlyDictionary<int, double> NoPerushBlockFractions =
+        new Dictionary<int, double>();
+    private CollectionView? _lastProgressList;
+    private PasukDisplayItem? _lastProgressAnchorItem;
+    private ReaderCellBorder? _progressMeasureRow;
 
     // Articles view state is owned by the shared reader chrome (#2573).
     private ReaderChrome _chrome = null!;
@@ -139,9 +145,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 // The ⋮ menu follows the articles/text swap — articles show
                 // only הסתר שם השם (#3401).
                 MenuPanel = ReaderMenuOverlay,
-                // The perek hairline rides the reading content — the swap
-                // hides it while the articles view is up (#3364).
-                ReadingProgressIndicator = ReadingProgressBar,
+                // The perek/commentary hairlines ride the reading content — the
+                // swap hides the layer while the articles view is up (#3364).
+                ReadingProgressIndicator = ReadingProgressLayer,
                 Toolbar = ReaderToolbar,
                 Host = MainGrid,
                 ContentArea = ContentArea,
@@ -369,9 +375,131 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             return;
         }
-        var anchorIndex = Math.Clamp(e.FirstVisibleItemIndex, 0, items.Count - 1);
-        var contentEndVisible = e.LastVisibleItemIndex >= items.Count - 1;
-        _viewModel.UpdateReadingProgress(items[anchorIndex].PasukNum, contentEndVisible);
+        if (list.BindingContext is Perek perek && perek.PerekId != _viewModel.PerekId)
+        {
+            return;
+        }
+        // Virtualized Android lists can transiently report -1 while their
+        // adapter is being replaced. Treating that as pasuk 0 would erase the
+        // reader's real anchor; a genuine scroll back to the top still arrives
+        // as index 0 after the adapter settles.
+        if (e.FirstVisibleItemIndex < 0)
+        {
+            return;
+        }
+        var anchorIndex = Math.Min(e.FirstVisibleItemIndex, items.Count - 1);
+        // A partially realized final row is not the content tail. Prefer the
+        // native scroller's bottom-edge answer; the item index is only the
+        // pre-layout/platform fallback.
+        var contentEndVisible = ReaderScrollMetrics.IsContentEndVisible(list) ??
+            e.LastVisibleItemIndex >= items.Count - 1;
+        PublishReadingProgress(list, items[anchorIndex], contentEndVisible);
+    }
+
+    private void PublishReadingProgress(CollectionView list, PasukDisplayItem anchorItem,
+        bool contentEndVisible)
+    {
+        _lastProgressList = list;
+        _lastProgressAnchorItem = anchorItem;
+        _viewModel.UpdateReadingProgress(anchorItem.PasukNum, contentEndVisible,
+            MeasurePerushBlockFractions(list, anchorItem));
+    }
+
+    /// <summary>
+    /// Measures only the rendered commentary blocks inside the anchor row.
+    /// Row lookup is cached while virtualization keeps the same binding, so a
+    /// scroll frame does not walk the realized row tree; an unrealized,
+    /// recycled or still-empty block simply contributes no interpolation.
+    /// </summary>
+    private IReadOnlyDictionary<int, double> MeasurePerushBlockFractions(
+        CollectionView list, PasukDisplayItem anchorItem)
+    {
+        if (!anchorItem.IsLastCopy || anchorItem.PerushNotes.Count == 0)
+        {
+            return NoPerushBlockFractions;
+        }
+        if (_progressMeasureRow?.BindingContext is not PasukDisplayItem boundItem ||
+            !ReferenceEquals(boundItem, anchorItem))
+        {
+            _progressMeasureRow = list.GetVisualTreeDescendants()
+                .OfType<ReaderCellBorder>()
+                .FirstOrDefault(row => ReferenceEquals(row.BindingContext, anchorItem));
+        }
+        if (_progressMeasureRow is null)
+        {
+            return NoPerushBlockFractions;
+        }
+
+        var fractions = new Dictionary<int, double>();
+        foreach (var htmlView in _progressMeasureRow.GetVisualTreeDescendants().OfType<HtmlView>())
+        {
+            if (htmlView.BindingContext is not PerushNoteDisplay display ||
+                !anchorItem.PerushNotes.Contains(display))
+            {
+                continue;
+            }
+            if (ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, htmlView) is { } fraction)
+            {
+                fractions[display.PerushId] = fraction;
+            }
+        }
+        return fractions;
+    }
+
+    private void ApplyReadingProgressMeasurement(CollectionView? list, bool contentEndVisible)
+    {
+        if (list?.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId &&
+            ReferenceEquals(list, _lastProgressList) &&
+            _lastProgressAnchorItem is { } anchorItem &&
+            anchorItem.Pasuk.PerekId == perek.PerekId)
+        {
+            PublishReadingProgress(list, anchorItem, contentEndVisible);
+            return;
+        }
+        _viewModel.RefreshReadingProgressContentEnd(contentEndVisible);
+    }
+
+    /// <summary>
+    /// Re-reads only the native scroller's bottom-edge capability after a row
+    /// layout change. This covers short chapters and commentary growth without
+    /// scanning visual rows or adding a scroll listener per row.
+    /// </summary>
+    private void OnPasukRowLoaded(object? sender, EventArgs e)
+    {
+        if (sender is VisualElement row)
+        {
+            QueuePasukRowEndMeasurement(row);
+        }
+    }
+
+    private void OnPasukRowSizeChanged(object? sender, EventArgs e)
+    {
+        if (sender is VisualElement row)
+        {
+            QueuePasukRowEndMeasurement(row);
+        }
+    }
+
+    private void QueuePasukRowEndMeasurement(VisualElement row)
+    {
+        // Rows inside the Android/iOS virtualizers do not reliably expose the
+        // managed CollectionView as a logical/visual parent. Measure their
+        // direct native parent chain instead; this walks a few containers,
+        // never the laid-out row set. Row load/resize is raised while the
+        // platform row is still being attached, so re-read on the next UI turn
+        // instead of treating that transient null parent as a layout fact.
+        Dispatcher.Dispatch(() =>
+        {
+            if (row.BindingContext is not PasukDisplayItem current ||
+                current.Pasuk.PerekId != _viewModel.PerekId)
+            {
+                return;
+            }
+            if (ReaderScrollMetrics.IsContentEndVisibleForRow(row) is { } contentEndVisible)
+            {
+                ApplyReadingProgressMeasurement(_lastProgressList, contentEndVisible);
+            }
+        });
     }
 
     protected override async void OnAppearing()
@@ -455,7 +583,57 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             Dispatcher.Dispatch(() => ConfigureHomeUxReadingSurface(list));
         }
+        if (sender is CollectionView progressList)
+        {
+            AttachReaderEndLayoutObserver(progressList);
+            // A non-scrollable chapter never emits a scroll tick. Re-read the
+            // native end edge once this direct surface finishes its first
+            // layout; the helper drops the call if recycling rebinds it first.
+            Dispatcher.Dispatch(() => RefreshReadingProgressSurface(progressList));
+        }
         _platformChrome.ReaderSurfaceRealized();
+    }
+
+    private void AttachReaderEndLayoutObserver(CollectionView list)
+    {
+        if (_readerEndLayoutObservers.ContainsKey(list))
+        {
+            return;
+        }
+        var observer = ReaderScrollMetrics.ObserveContentEndLayout(list, contentEndVisible =>
+        {
+            Dispatcher.Dispatch(() =>
+            {
+                if (list.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId)
+                {
+                    ApplyReadingProgressMeasurement(list, contentEndVisible);
+                }
+            });
+        });
+        if (observer is not null)
+        {
+            _readerEndLayoutObservers[list] = observer;
+        }
+    }
+
+    private void OnReaderListUnloaded(object? sender, EventArgs e)
+    {
+        if (sender is CollectionView list && _readerEndLayoutObservers.Remove(list, out var observer))
+        {
+            observer.Dispose();
+        }
+    }
+
+    private void RefreshReadingProgressSurface(CollectionView list)
+    {
+        if (list.BindingContext is not Perek perek || perek.PerekId != _viewModel.PerekId)
+        {
+            return;
+        }
+        if (ReaderScrollMetrics.IsContentEndVisible(list) is { } contentEndVisible)
+        {
+            ApplyReadingProgressMeasurement(list, contentEndVisible);
+        }
     }
 
     /// <summary>
@@ -1385,10 +1563,24 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         // A timed-out fresh-load attempt may still be running detached — it is
         // now obsolete and must not overwrite the perek this swipe landed on.
         _viewModel.InvalidatePendingLoads();
+        _lastProgressList = null;
+        _lastProgressAnchorItem = null;
+        _progressMeasureRow = null;
 
         // Synchronous state update — fast, no guard needed.
         // The carousel collection is NEVER modified here, so no re-entrancy risk.
         _viewModel.Perek = perek;
+        // The rows of an already-realized carousel page may have sized before
+        // the ViewModel caught up with the swipe. Re-read the end edge once
+        // after the ownership change; this navigation-time lookup is not part
+        // of the per-scroll path.
+        Dispatcher.Dispatch(() =>
+        {
+            if (FindReaderPasukList() is { } readerList)
+            {
+                RefreshReadingProgressSurface(readerList);
+            }
+        });
         _viewModel.ClearSelected();
         UpdateSelectionBar();
         SetAnalyticsScreenForPerek();
