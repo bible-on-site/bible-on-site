@@ -12,8 +12,8 @@ public class BaseGraphQLServiceTests
     {
         public Task<Result?> Query(CancellationToken token = default) =>
             QueryAsync<Result>("query Value($id: Int!) { value(id: $id) }", "Value", new Dictionary<string, object?> { ["id"] = 7 }, token);
-        public Task<Result?> QueryRevision() =>
-            QueryAsync<Result>(
+        public Task<Result?> QueryRevisionWithTimeout(TimeSpan timeout) =>
+            QueryWithTimeoutAsync<Result>(
                 """
                 query {
                   starter {
@@ -24,12 +24,11 @@ public class BaseGraphQLServiceTests
                   }
                 }
                 """,
-                "Revision",
-                null,
-                TestContext.Current.CancellationToken);
+                timeout,
+                "Revision");
 
-        public Task<Result?> QueryInlineRevision() =>
-            QueryAsync<Result>("query { value revision }", "Revision", null, TestContext.Current.CancellationToken);
+        public Task<Result?> QueryInlineRevisionWithTimeout() =>
+            QueryWithTimeoutAsync<Result>("query { value revision }", TimeSpan.FromSeconds(5), "Revision");
         public Task<Result?> QueryWithTimeout(TimeSpan timeout) =>
             QueryWithTimeoutAsync<Result>("query { value }", timeout, null);
     }
@@ -64,7 +63,7 @@ public class BaseGraphQLServiceTests
     }
 
     [Fact]
-    public async Task Query_UnknownRevisionSelectionRetriesOnceWithoutIt()
+    public async Task QueryWithTimeout_UnknownRevisionSelectionRetriesOnceWithoutIt()
     {
         using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
         var responses = new Queue<string>([
@@ -73,7 +72,7 @@ public class BaseGraphQLServiceTests
         ]);
         http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
 
-        var result = await new QueryService(http.Client).QueryRevision();
+        var result = await new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromSeconds(5));
 
         result!.Value.Should().Be(42);
         http.Requests.Should().HaveCount(2);
@@ -82,13 +81,34 @@ public class BaseGraphQLServiceTests
     }
 
     [Fact]
-    public async Task Query_UnknownRevisionWithoutARemovableSelectionThrows()
+    public async Task QueryWithTimeout_UnknownRevisionRetryGetsAFreshTimeout()
+    {
+        using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var calls = 0;
+        http.Respond = async token =>
+        {
+            calls++;
+            await Task.Delay(200, token);
+            var json = calls == 1
+                ? "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}"
+                : "{\"data\":{\"value\":42}}";
+            return GraphQLTransport.JsonResponse(json);
+        };
+
+        var result = await new QueryService(http.Client).QueryRevisionWithTimeout(TimeSpan.FromMilliseconds(300));
+
+        result!.Value.Should().Be(42);
+        http.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownRevisionWithoutARemovableSelectionThrows()
     {
         using var http = new GraphQLTransport(
             "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}",
             ResultTypes);
 
-        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryInlineRevision())
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryInlineRevisionWithTimeout())
             .Should().ThrowAsync<GraphQLException>()
             .WithMessage("Unknown field*revision*");
         http.Requests.Should().ContainSingle("only an exact revision selection line can be retried safely");

@@ -78,13 +78,6 @@ public abstract class BaseGraphQLService
             if (response.Errors?.Any() == true)
             {
                 var errorMessages = string.Join(", ", response.Errors.Select(e => e.Message));
-                var legacyQuery = WithoutRevisionSelections(query);
-                if (IsUnknownRevisionFieldError(errorMessages) && legacyQuery != query)
-                {
-                    Console.WriteLine("GraphQL API does not support revision; retrying without revision selections");
-                    return await QueryAsync<T>(legacyQuery, operationName, variables, cancellationToken);
-                }
-
                 Console.Error.WriteLine($"GraphQL errors: {errorMessages}");
                 throw new GraphQLException(errorMessages);
             }
@@ -110,7 +103,21 @@ public abstract class BaseGraphQLService
     protected async Task<T?> QueryWithTimeoutAsync<T>(string query, TimeSpan timeout, string? operationName, Dictionary<string, object?>? variables)
     {
         using var cts = new CancellationTokenSource(timeout);
-        return await QueryAsync<T>(query, operationName, variables, cts.Token);
+        try
+        {
+            return await QueryAsync<T>(query, operationName, variables, cts.Token);
+        }
+        catch (GraphQLException ex) when (IsUnknownRevisionFieldError(ex.Message))
+        {
+            var legacyQuery = WithoutRevisionSelections(query);
+            if (legacyQuery == query)
+            {
+                throw;
+            }
+
+            Console.WriteLine("GraphQL API does not support revision; retrying without revision selections");
+            return await QueryWithTimeoutAsync<T>(legacyQuery, timeout, operationName, variables);
+        }
     }
 
     private static bool IsUnknownRevisionFieldError(string message) =>
