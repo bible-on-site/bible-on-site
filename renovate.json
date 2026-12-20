@@ -7,6 +7,37 @@
 	"minimumReleaseAge": "1 day",
 	"packageRules": [
 		{
+			"description": "Renovate's branch-stage stability check does not propagate the matched-version timestamp used to age digest and pinDigest updates; timestamp-required can therefore leave already-aged updates pending forever. Scope timestamp-optional to these Docker Hub images because Docker Hub lookup aging uses tag_last_pushed. Registries without release timestamps, such as the GHCR RustFS image, must not bypass the one-day gate. Extend this allowlist only with dependencies verified to expose lookup timestamps. Remove after the upstream fix: https://github.com/renovatebot/renovate/issues/45236",
+			"matchDatasources": [
+				"docker"
+			],
+			"matchUpdateTypes": [
+				"digest",
+				"pinDigest"
+			],
+			"matchDepNames": [
+				"alpine",
+				"mongo",
+				"mysql",
+				"node",
+				"oven/bun",
+				"rust"
+			],
+			"minimumReleaseAgeBehaviour": "timestamp-optional"
+		},
+		{
+			"description": "Apply the same missing branch-stage timestamp workaround only to GitHub digest datasources whose lookup timestamps are derived from commit, tag, or release dates. Unlike the Docker datasource, these datasources expose timestamps independently of registry host. Remove after the upstream fix: https://github.com/renovatebot/renovate/issues/45236",
+			"matchDatasources": [
+				"github-digest",
+				"github-tags"
+			],
+			"matchUpdateTypes": [
+				"digest",
+				"pinDigest"
+			],
+			"minimumReleaseAgeBehaviour": "timestamp-optional"
+		},
+		{
 			"matchUpdateTypes": [
 				"minor",
 				"patch",
