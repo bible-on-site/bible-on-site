@@ -176,6 +176,12 @@ forces a full recovery run that republishes it). `needs` results are checked
 explicitly (`always()` + `!failure()`) so a skipped prerequisite cannot
 silently green a suite.
 
+`app_android_ci_changed` is deliberately not a module-release flag. It selects
+the isolated Kotlin scaffold for `app-android/**`, its reusable workflow, or
+the central workflow/routing inputs that can invoke it, without selecting the
+MAUI `app` module. The scaffold can therefore block merges without entering
+MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
+
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|
 | Website CI | `website_e2e` | `web/bible-on-site` | Lint, unit, E2E (coverage) — dev-server E2E, no production build |
@@ -185,6 +191,7 @@ silently green a suite.
 | App CI | `app_ci` | `app` | Lint, unit, integration (coverage) |
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
 | App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
+| Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
 | Recitation alignment and RustFS | `recitation_ci` | `data`/`website` decoder | Alignment invariants, preprocessor, deploy-routing and RustFS storage tests |
@@ -221,6 +228,8 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
     non-`push` event (PR, merge queue, dispatch) where that module's
     `module_changed` or `ci_changed` fired — the release Docker build is a
     pre-merge check.
+  - `native_android_ci` is required whenever `app_android_ci_changed` fired;
+    it is validation-only, so it has no coverage, package, or release tail.
   - `recitation_ci` is required when data/website-affecting changes exist;
     `perushim_data` must succeed when the pipeline changed or a perushim
     baseline is missing.

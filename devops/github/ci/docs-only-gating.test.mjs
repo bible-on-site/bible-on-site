@@ -284,6 +284,28 @@ test("Cross Module CI gates the rehearsals when data deploy inputs change", () =
 	);
 });
 
+test("Cross Module CI gates native Android validation when selected", () => {
+	const workflow = load("ci-app-android.yml");
+	assert.ok(Object.hasOwn(workflow.on, "workflow_call"));
+	const nativeAndroid = jobs.native_android_ci;
+	assert.equal(nativeAndroid.uses, "./.github/workflows/ci-app-android.yml");
+	assert.equal(nativeAndroid.needs, "determine_changes");
+	assert.ok(
+		job_if_includes(
+			"native_android_ci",
+			"app_android_ci_changed == 'true'",
+		),
+	);
+	assert.ok(jobs.cross_module_ci.needs.includes("native_android_ci"));
+	const check = jobs.cross_module_ci.steps.find(
+		(step) => step.id === "check_prerequisites",
+	);
+	assert.match(
+		String(check.run),
+		/app_android_ci_changed }}" = "true" \]; then\s+if \[ "\$\{\{ needs\.native_android_ci\.result }}" != "success"/,
+	);
+});
+
 test("auxiliary workflows gate merge-group work through the shared router", () => {
 	for (const [file, downstream] of [
 		["perek-images.yml", ["prepare-images"]],
