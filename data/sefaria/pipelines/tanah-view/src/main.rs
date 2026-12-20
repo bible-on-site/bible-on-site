@@ -322,6 +322,14 @@ mod tests {
     }
 
     #[test]
+    fn output_option_validation_requires_sedarim_reference() {
+        let cli = cli_from(&["--format", "sedarim-report"]);
+
+        let err = validate_output_options(&OutputFormat::SedarimReport, &cli).unwrap_err();
+        assert!(err.to_string().contains("--sedarim-reference"));
+    }
+
+    #[test]
     fn load_from_json_reads_checked_in_corpus() {
         let corpus_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
             "../../../../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",

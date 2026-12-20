@@ -881,6 +881,104 @@ mod tests {
         assert!(format!("{err:#}").contains("generated_at"), "{err:#}");
     }
 
+    #[test]
+    fn same_value_compares_real_blob_and_mismatched_types() {
+        use rusqlite::types::ValueRef;
+
+        assert!(same_value(ValueRef::Real(1.5), ValueRef::Real(1.5)));
+        assert!(same_value(
+            ValueRef::Blob(&b"blob"[..]),
+            ValueRef::Blob(&b"blob"[..])
+        ));
+        assert!(!same_value(ValueRef::Null, ValueRef::Integer(1)));
+    }
+
+    #[test]
+    fn verification_reports_unreadable_sqlite_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.sqlite");
+
+        let err = verify_logical_match(&missing, &missing).unwrap_err();
+        assert!(format!("{err:#}").contains("open sqlite"), "{err:#}");
+    }
+
+    #[test]
+    fn table_comparison_rejects_column_list_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute("ALTER TABLE tanah_helek ADD COLUMN extra INTEGER", [])
+                .unwrap();
+        }
+        let candidate_conn = Connection::open(&candidate).unwrap();
+        let reference_conn = Connection::open(&reference).unwrap();
+
+        let err = compare_table(&candidate_conn, &reference_conn, "tanah_helek").unwrap_err();
+        assert!(err.to_string().contains("column list differs"));
+    }
+
+    #[test]
+    fn logical_verification_rejects_tables_without_stable_columns() {
+        let (_dir, candidate, reference) = verification_pair();
+        for path in [&candidate, &reference] {
+            let conn = Connection::open(path).unwrap();
+            conn.execute("CREATE TABLE volatile_only (computed_at TEXT)", [])
+                .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(format!("{err:#}").contains("no stable columns"), "{err:#}");
+    }
+
+    #[test]
+    fn logical_verification_rejects_row_count_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute("DELETE FROM tanah_helek WHERE id = 1", [])
+                .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(format!("{err:#}").contains("row count differs"), "{err:#}");
+    }
+
+    #[test]
+    fn logical_verification_rejects_schema_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute(
+                "CREATE INDEX idx_extra_schema_drift ON tanah_helek(name)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("sqlite schema objects differ"),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn table_comparison_propagates_metadata_probe_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let candidate = dir.path().join("candidate.sqlite");
+        let reference = dir.path().join("reference.sqlite");
+        for path in [&candidate, &reference] {
+            let conn = Connection::open(path).unwrap();
+            conn.execute("CREATE TABLE _metadata (generated_at TEXT)", [])
+                .unwrap();
+        }
+        let candidate_conn = Connection::open(&candidate).unwrap();
+        let reference_conn = Connection::open(&reference).unwrap();
+
+        let err = compare_table(&candidate_conn, &reference_conn, "_metadata").unwrap_err();
+        assert!(err.to_string().contains("no such column: key"));
+    }
+
     /// The outputs-dir path writes a real database under the crate's
     /// gitignored .output directory.
     #[test]
