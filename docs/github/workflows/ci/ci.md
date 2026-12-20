@@ -17,6 +17,8 @@
 | [`dependency-review.yml`](../../../../.github/workflows/dependency-review.yml) | PR dependency review (independent check) |
 | [`dependency-submission.yml`](../../../../.github/workflows/dependency-submission.yml) | Dependency snapshot submission |
 | [`xcode-mcpbridge-poc.yml`](../../../../.github/workflows/xcode-mcpbridge-poc.yml) | Diagnostic PoC for Xcode's mcpbridge device driver (dispatch only) |
+| [`pr-artifacts.yml`](../../../../.github/workflows/pr-artifacts.yml) | Unprivileged `pull_request` trigger for PR context artifact publication |
+| [`pr-artifacts-publish.yml`](../../../../.github/workflows/pr-artifacts-publish.yml) | Trusted `workflow_run` publisher for metadata-only PR context artifacts |
 
 ## Triggers and concurrency
 
@@ -37,6 +39,25 @@ branch activity to recreate completed or deliberately closed work.
 concurrency group `ci-<event>-<pr-or-run-id>` cancels superseded runs of the
 same pull request only; `master`, dispatched and merge-queue runs are unique
 groups and are never cancelled by this rule.
+
+### Pull request context artifacts
+
+`pr-artifacts.yml` is only the unprivileged `pull_request` trigger half of
+PR context publication. It has empty workflow and job permissions, does not
+check out or execute the pull request head, and does not upload an artifact or
+other attacker-controlled claim. Its successful completion exists solely to
+create the trusted `workflow_run` signal consumed by
+`pr-artifacts-publish.yml`.
+
+The publisher runs from the trusted default-branch commit and is the only
+half with write access, job-scoped to `pull-requests: write`. It derives the
+head repository, branch, commit, actor and pull-request references from the
+trusted `workflow_run` payload, never from a cross-boundary artifact, claim, or legacy environment input. A target
+must exactly match that trusted head identity; ambiguous or stale matches are
+skipped. Fork-origin runs, whose `workflow_run.pull_requests` list is empty,
+use only a unique exact-head open-pull-request API candidate that already
+existed when the source run started. The rendered artifact is bounded,
+metadata-only Markdown and does not run or replace CI verification.
 
 ### Explicit service release recovery
 

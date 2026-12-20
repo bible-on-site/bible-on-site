@@ -1,39 +1,28 @@
 import assert from "node:assert/strict";
-import {
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseDocument } from "yaml";
 import {
 	ARTIFACT_NAME,
-	CLAIM_ARTIFACT_NAME,
-	CLAIM_FILE_NAME,
-	CLAIM_KIND,
 	MAX_BODY_BYTES,
-	MAX_CLAIM_BYTES,
 	buildRunUrl,
 	collectPullContext,
 	createGitHubRequest,
-	createPrContextClaim,
 	formatUtc,
 	parseCliOptions,
-	parsePrContextClaim,
+	parseWorkflowRunPullRequests,
 	publishPrContext,
-	readPrContextClaimFile,
+	pullRequestWasOpenAt,
 	renderContext,
-	runClaimCollectionFromEnvironment,
 	runFromEnvironment,
+	selectWorkflowRunPullRequest,
 	validateCommitOid,
 	validateHeadBranch,
-	validatePrContextClaim,
 	validatePullMatchesProvenance,
 	validatePullNumber,
 	validateRepository,
+	validateRepositoryId,
+	validateRunCreatedAt,
 } from "./pr-artifact.mjs";
 
 const headSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -42,10 +31,14 @@ const baseSha = "cccccccccccccccccccccccccccccccccccccccc";
 const newerBaseSha = "dddddddddddddddddddddddddddddddddddddddd";
 const repository = "octo-org/octo-repo";
 const headRepository = repository;
+const headRepositoryId = 810119373;
+const forkRepository = "fork-owner/octo-repo";
+const forkRepositoryId = 910119373;
 const headBranch = "feature";
 const pullNumber = 123;
 const publisherRunId = "42";
 const sourceRunId = "4242";
+const runCreatedAt = "2026-12-20T01:00:00Z";
 const pullEndpoint = `repos/${repository}/pulls/${pullNumber}`;
 const artifactEndpoint = `repos/${repository}/pulls/${pullNumber}/artifacts/PR%20context`;
 const generatedAt = new Date("2026-12-20T01:02:03Z");
@@ -61,13 +54,16 @@ function pull(overrides = {}) {
 		ref: headBranch,
 		sha: headSha,
 		label: "octo-org:feature",
-		repo: { full_name: headRepository },
+		repo: { id: headRepositoryId, full_name: headRepository },
 		...(overrides.head ?? {}),
 	};
 	const user = { login: "octocat", ...(overrides.user ?? {}) };
 	return {
 		number: pullNumber,
 		title: "Improve review evidence",
+		state: "open",
+		created_at: "2026-12-19T23:00:00Z",
+		closed_at: null,
 		draft: false,
 		mergeable: true,
 		mergeable_state: "clean",
@@ -80,6 +76,28 @@ function pull(overrides = {}) {
 		head,
 		user,
 	};
+}
+
+function forkPull(overrides = {}) {
+	const headOverrides = overrides.head ?? {};
+	return pull({
+		...overrides,
+		head: {
+			label: "fork-owner:feature",
+			repo: { id: forkRepositoryId, full_name: forkRepository },
+			...headOverrides,
+		},
+	});
+}
+
+function openPullsEndpoint(owner = "fork-owner", page = 1) {
+	const query = new URLSearchParams({
+		state: "open",
+		head: `${owner}:${headBranch}`,
+		per_page: "100",
+		page: String(page),
+	});
+	return `repos/${repository}/pulls?${query}`;
 }
 
 function changedFile(overrides = {}) {
@@ -102,58 +120,55 @@ function artifactResponse(number, overrides = {}) {
 	};
 }
 
-function claimPayload(overrides = {}) {
+function workflowPullRequest(overrides = {}) {
 	return {
-		schema_version: 1,
-		kind: CLAIM_KIND,
-		repository,
-		pull_number: pullNumber,
-		head_sha: headSha,
-		run_id: Number(sourceRunId),
-		event_action: "synchronize",
-		actor: "event-actor",
+		number: pullNumber,
+		headSha,
+		headBranch,
+		headRepositoryId,
 		...overrides,
 	};
 }
 
-function normalizedClaim() {
+function workflowPullRequestPayload(overrides = {}) {
 	return {
-		schemaVersion: 1,
-		kind: CLAIM_KIND,
-		repository,
-		pullNumber,
-		headSha,
-		runId: sourceRunId,
-		eventAction: "synchronize",
-		actor: "event-actor",
+		url: `https://api.github.com/${repository}/pulls/${pullNumber}`,
+		id: 5927387404,
+		number: pullNumber,
+		head: {
+			ref: headBranch,
+			sha: headSha,
+			repo: {
+				id: headRepositoryId,
+				name: "octo-repo",
+				url: `https://api.github.com/${headRepository}`,
+			},
+		},
+		base: {
+			ref: "master",
+			sha: baseSha,
+			repo: {
+				id: headRepositoryId,
+				name: "octo-repo",
+				url: `https://api.github.com/${repository}`,
+			},
+		},
+		...overrides,
 	};
-}
-
-function writeClaimFile(t, payload = claimPayload()) {
-	const directory = mkdtempSync(join(tmpdir(), "pr-artifact-claim-"));
-	t.after(() => rmSync(directory, { recursive: true, force: true }));
-	const file = join(directory, CLAIM_FILE_NAME);
-	writeFileSync(
-		file,
-		typeof payload === "string"
-			? payload
-			: `${JSON.stringify(payload, null, 2)}\n`,
-		"utf8",
-	);
-	return { directory, file };
 }
 
 function publicationInput(overrides = {}) {
 	return {
 		repository,
-		pullNumber,
 		headSha,
 		headRepository,
+		headRepositoryId,
 		headBranch,
 		serverUrl: "https://github.com",
 		runId: publisherRunId,
 		sourceRunId,
-		eventAction: "pull_request",
+		workflowPullRequests: [workflowPullRequest()],
+		runCreatedAt,
 		actor: "octocat",
 		generatedAt,
 		...overrides,
@@ -191,15 +206,15 @@ function loadWorkflow(name) {
 	return { source, workflow: document.toJS() };
 }
 
-const collector = loadWorkflow("pr-artifacts.yml");
+const triggerWorkflow = loadWorkflow("pr-artifacts.yml");
 const publisher = loadWorkflow("pr-artifacts-publish.yml");
 
 function pinnedUses(steps) {
 	return steps.filter((step) => step.uses).map((step) => step.uses);
 }
 
-test("collector uses the unprivileged pull_request trigger without audit suppression", () => {
-	assert.deepEqual(collector.workflow.on.pull_request.types, [
+test("the trigger workflow uses unprivileged pull_request events without audit suppression", () => {
+	assert.deepEqual(triggerWorkflow.workflow.on.pull_request.types, [
 		"opened",
 		"synchronize",
 		"reopened",
@@ -207,41 +222,32 @@ test("collector uses the unprivileged pull_request trigger without audit suppres
 		"converted_to_draft",
 		"edited",
 	]);
-	assert.equal(collector.workflow.on.pull_request_target, undefined);
-	assert.equal(collector.workflow.on.workflow_run, undefined);
-	assert.doesNotMatch(collector.source, /zizmor:\s*ignore/);
+	assert.equal(triggerWorkflow.workflow.on.pull_request_target, undefined);
+	assert.equal(triggerWorkflow.workflow.on.workflow_run, undefined);
+	assert.doesNotMatch(triggerWorkflow.source, /zizmor:\s*ignore/);
 	assert.doesNotMatch(publisher.source, /zizmor:\s*ignore/);
 });
 
-test("collector has no write token and uploads only an ordinary Actions artifact claim", () => {
-	assert.deepEqual(collector.workflow.permissions, {});
-	const job = collector.workflow.jobs.collect;
-	assert.ok(job, "collector job is missing");
+test("the trigger workflow stays unprivileged without artifact or head access", () => {
+	assert.deepEqual(triggerWorkflow.workflow.permissions, {});
+	const job = triggerWorkflow.workflow.jobs.trigger;
+	assert.ok(job, "trigger job is missing");
+	assert.equal(job.name, "Signal PR context publication");
 	assert.equal(job.if, undefined);
-	assert.deepEqual(job.permissions, { contents: "read" });
+	assert.deepEqual(job.permissions, {});
 	assert.equal(job["timeout-minutes"], 5);
-	assert.doesNotMatch(collector.source, /pull-requests:\s*write/);
-	assert.doesNotMatch(collector.source, /contents:\s*write|actions:\s*write|checks:\s*write/);
-
-	const steps = job.steps;
-	for (const uses of pinnedUses(steps))
-		assert.match(uses, /^actions\/[a-z-]+@[a-f0-9]{40}$/);
-	const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-	assert.equal(checkout.with["persist-credentials"], false);
-	const write = steps.find((step) => step.name === "Write context claim");
-	assert.equal(
-		write.run,
-		"node devops/github/ci/pr-artifact.mjs --collect-claim",
+	assert.doesNotMatch(triggerWorkflow.source, /pull-requests:\s*write/);
+	assert.doesNotMatch(triggerWorkflow.source, /contents:\s*write|actions:\s*write|checks:\s*write/);
+	assert.doesNotMatch(triggerWorkflow.source, /actions\/(checkout|upload-artifact)|CLAIM_|pr-artifact\.mjs/);
+	assert.deepEqual(
+		job.steps.map((step) => step.name),
+		["Complete publication trigger"],
 	);
-	assert.equal(write.env.CLAIM_OUTPUT, CLAIM_FILE_NAME);
-	const upload = steps.find((step) => step.name === "Upload context claim");
-	assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/);
-	assert.equal(upload.with.name, CLAIM_ARTIFACT_NAME);
-	assert.equal(upload.with.path, CLAIM_FILE_NAME);
-	assert.equal(upload.with["if-no-files-found"], "error");
+	assert.equal(job.steps[0].uses, undefined);
+	assert.equal(job.steps[0].run, 'echo "pull_request artifact trigger completed"');
 });
 
-test("publisher uses workflow_run, checks out only trusted default-branch code, and binds the exact claim", () => {
+test("publisher uses workflow_run trusted metadata without a cross-boundary artifact", () => {
 	assert.deepEqual(publisher.workflow.on.workflow_run, {
 		workflows: ["PR artifacts"],
 		types: ["completed"],
@@ -256,7 +262,6 @@ test("publisher uses workflow_run, checks out only trusted default-branch code, 
 		"github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'",
 	);
 	assert.deepEqual(job.permissions, {
-		actions: "read",
 		contents: "read",
 		"pull-requests": "write",
 	});
@@ -270,22 +275,25 @@ test("publisher uses workflow_run, checks out only trusted default-branch code, 
 	assert.equal(checkout.with["allow-unsafe-pr-checkout"], undefined);
 	assert.doesNotMatch(publisher.source, /refs\/pull|allow-unsafe-pr-checkout/);
 
-	const download = job.steps.find((step) => step.name === "Download context claim");
-	assert.match(download.uses, /^actions\/download-artifact@[a-f0-9]{40}$/);
-	assert.equal(download.with.name, CLAIM_ARTIFACT_NAME);
-	assert.equal(download.with.path, "${{ runner.temp }}/pr-context-claim");
 	assert.equal(
-		download.with["run-id"],
-		"${{ github.event.workflow_run.id }}",
+		job.steps.some((step) => step.name === "Download context claim"),
+		false,
 	);
-	assert.equal(download.with["github-token"], "${{ github.token }}");
+	assert.doesNotMatch(publisher.source, /download-artifact|CLAIM_FILE/);
 
 	const publish = job.steps.find((step) => step.name === "Publish context artifact");
 	assert.equal(publish.run, "node devops/github/ci/pr-artifact.mjs");
-	assert.equal(
-		publish.env.CLAIM_FILE,
-		"${{ runner.temp }}/pr-context-claim/pr-context-claim.json",
-	);
+	assert.deepEqual(Object.keys(publish.env).sort(), [
+		"GITHUB_TOKEN",
+		"SOURCE_ACTOR",
+		"SOURCE_HEAD_BRANCH",
+		"SOURCE_HEAD_REPOSITORY",
+		"SOURCE_HEAD_REPOSITORY_ID",
+		"SOURCE_HEAD_SHA",
+		"SOURCE_PULL_REQUESTS",
+		"SOURCE_RUN_CREATED_AT",
+		"SOURCE_RUN_ID",
+	]);
 	assert.equal(
 		publish.env.SOURCE_RUN_ID,
 		"${{ github.event.workflow_run.id }}",
@@ -299,8 +307,16 @@ test("publisher uses workflow_run, checks out only trusted default-branch code, 
 		"${{ github.event.workflow_run.head_repository.full_name }}",
 	);
 	assert.equal(
+		publish.env.SOURCE_HEAD_REPOSITORY_ID,
+		"${{ github.event.workflow_run.head_repository.id }}",
+	);
+	assert.equal(
 		publish.env.SOURCE_HEAD_BRANCH,
 		"${{ github.event.workflow_run.head_branch }}",
+	);
+	assert.equal(
+		publish.env.SOURCE_RUN_CREATED_AT,
+		"${{ github.event.workflow_run.created_at }}",
 	);
 	assert.equal(
 		publish.env.SOURCE_PULL_REQUESTS,
@@ -336,250 +352,118 @@ test("is wired into workflow-contract and release regression coverage", () => {
 	assert.ok(coverage.includes('"devops/github/ci/pr-artifact.mjs"'));
 });
 
-test("creates the minimal collector claim from pull request event data", () => {
-	const event = {
-		action: "synchronize",
-		repository: { full_name: repository },
-		pull_request: { number: pullNumber, head: { sha: headSha } },
-	};
+test("parses trusted workflow_run pull request references strictly", () => {
 	assert.deepEqual(
-		createPrContextClaim({
-			event,
-			repository,
-			runId: sourceRunId,
-			actor: "event-actor",
-		}),
-		claimPayload(),
+		parseWorkflowRunPullRequests(JSON.stringify([workflowPullRequestPayload()])),
+		[workflowPullRequest()],
 	);
-	assert.throws(
-		() =>
-			createPrContextClaim({
-				event: {
-					action: "synchronize",
-					repository: { full_name: "other-org/other-repo" },
-					pull_request: { number: pullNumber, head: { sha: headSha } },
-				},
-				repository,
-				runId: sourceRunId,
-				actor: "event-actor",
-			}),
-		/not for this repository/,
-	);
-	assert.throws(
-		() =>
-			createPrContextClaim({
-				event: {
-					action: "synchronize",
-					repository: { full_name: repository },
-					pull_request: null,
-				},
-				repository,
-				runId: sourceRunId,
-				actor: "event-actor",
-			}),
-		/positive integer/,
-	);
-	assert.throws(
-		() =>
-			createPrContextClaim({
-				event: {
-					repository: { full_name: repository },
-					pull_request: { number: pullNumber, head: { sha: headSha } },
-				},
-				repository,
-				runId: sourceRunId,
-				actor: "event-actor",
-			}),
-		/event_action must be bounded text/,
-	);
-});
-
-test("strictly validates the exact claim schema and trusted run binding", () => {
-	assert.deepEqual(
-		validatePrContextClaim(claimPayload(), {
-			repository,
-			runId: sourceRunId,
-			headSha,
-		}),
-		normalizedClaim(),
-	);
-	const missingKey = claimPayload();
-	delete missingKey.run_id;
-	for (const invalid of [
-		null,
-		[],
-		"claim",
-		{ ...claimPayload(), extra: true },
-		missingKey,
-		claimPayload({ schema_version: 2 }),
-		claimPayload({ kind: "other" }),
-		claimPayload({ repository: "bad" }),
-		claimPayload({ pull_number: String(pullNumber) }),
-		claimPayload({ pull_number: 0 }),
-		claimPayload({ head_sha: headSha.toUpperCase() }),
-		claimPayload({ run_id: sourceRunId }),
-		claimPayload({ run_id: 0 }),
-		claimPayload({ event_action: null }),
-		claimPayload({ event_action: "x".repeat(300) }),
-		claimPayload({ actor: 42 }),
-		claimPayload({ actor: "" }),
+	assert.deepEqual(parseWorkflowRunPullRequests("[]"), []);
+	for (const [source, message] of [
+		[undefined, /must be JSON text/],
+		["", /must be JSON text/],
+		["not json", /must be valid JSON/],
+		["{}", /must be a bounded array/],
+		["[null]", /must be an object/],
+		[JSON.stringify([workflowPullRequestPayload({ number: 0 })]), /positive integer/],
+		[
+			JSON.stringify([
+				workflowPullRequestPayload({
+					head: {
+						ref: headBranch,
+						sha: headSha.toUpperCase(),
+						repo: { id: headRepositoryId },
+					},
+				}),
+			]),
+			/lowercase hexadecimal/,
+		],
+		[
+			JSON.stringify([
+				workflowPullRequestPayload({
+					head: {
+						ref: headBranch,
+						sha: headSha,
+						repo: { id: 0 },
+					},
+				}),
+			]),
+			/positive integer/,
+		],
 	])
-		assert.throws(() => validatePrContextClaim(invalid));
-	for (const [expected, message] of [
-		[{ repository: "other-org/other-repo" }, /not bound to this repository/],
-		[{ runId: "4243" }, /not bound to the collector run/],
-		[{ headSha: otherHeadSha }, /not bound to the trusted head commit/],
+		assert.throws(() => parseWorkflowRunPullRequests(source), message);
+	assert.throws(
+		() => parseWorkflowRunPullRequests(" ".repeat(16_385)),
+		/valid JSON|size limit/,
+	);
+});
+
+test("selects exactly one trusted workflow pull request and skips ambiguity", () => {
+	const identity = { headSha, headRepositoryId, headBranch };
+	assert.deepEqual(selectWorkflowRunPullRequest([workflowPullRequest()], identity), {
+		status: "resolved",
+		pullNumber,
+	});
+	assert.deepEqual(
+		selectWorkflowRunPullRequest(
+			[workflowPullRequest(), workflowPullRequest()],
+			identity,
+		),
+		{ status: "resolved", pullNumber },
+		"duplicate references to the same pull request are not ambiguous",
+	);
+	for (const reference of [
+		workflowPullRequest({ headSha: otherHeadSha }),
+		workflowPullRequest({ headBranch: "other-branch" }),
+		workflowPullRequest({ headRepositoryId: headRepositoryId + 1 }),
 	])
-		assert.throws(() => validatePrContextClaim(claimPayload(), expected), message);
-});
-
-test("binds the claim pull number to the trusted collector pull requests", () => {
-	assert.deepEqual(
-		validatePrContextClaim(claimPayload(), { pullNumbers: [pullNumber, 456] }),
-		normalizedClaim(),
+		assert.deepEqual(selectWorkflowRunPullRequest([reference], identity), {
+			status: "missing",
+		});
+	const ambiguous = selectWorkflowRunPullRequest(
+		[workflowPullRequest(), workflowPullRequest({ number: pullNumber + 1 })],
+		identity,
 	);
+	assert.equal(ambiguous.status, "skipped");
+	assert.match(ambiguous.reason, /shared by multiple pull requests/);
 	assert.throws(
-		() => validatePrContextClaim(claimPayload(), { pullNumbers: [456] }),
-		/not bound to a pull request of the collector run/,
-	);
-	assert.deepEqual(
-		validatePrContextClaim(claimPayload(), { pullNumbers: [] }),
-		normalizedClaim(),
-		"an empty trusted list is the fork case and skips enforcement",
+		() => selectWorkflowRunPullRequest([{ number: pullNumber }], identity),
+		/malformed/,
 	);
 });
 
-test("parses only bounded valid claim JSON", () => {
-	assert.deepEqual(
-		parsePrContextClaim(JSON.stringify(claimPayload()), {
-			repository,
-			runId: sourceRunId,
-			headSha,
-		}),
-		normalizedClaim(),
+test("checks whether a fork fallback candidate existed at the source run start", () => {
+	assert.equal(pullRequestWasOpenAt(pull(), runCreatedAt), true);
+	assert.equal(
+		pullRequestWasOpenAt(
+			pull({ created_at: "2026-12-20T01:00:01Z" }),
+			runCreatedAt,
+		),
+		false,
 	);
-	assert.throws(() => parsePrContextClaim(null), /UTF-8 JSON text/);
-	assert.throws(() => parsePrContextClaim("{"), /valid JSON/);
-	assert.throws(
-		() => parsePrContextClaim(" ".repeat(MAX_CLAIM_BYTES + 1)),
-		/size limit/,
+	assert.equal(
+		pullRequestWasOpenAt(
+			pull({ closed_at: "2026-12-19T23:59:59Z" }),
+			runCreatedAt,
+		),
+		false,
 	);
-});
-
-test("reads a single regular bounded claim file from the download directory", (t) => {
-	const { file } = writeClaimFile(t);
-	assert.deepEqual(
-		readPrContextClaimFile(file, {
-			expected: { repository, runId: sourceRunId, headSha },
-		}),
-		normalizedClaim(),
+	assert.equal(
+		pullRequestWasOpenAt(
+			pull({ closed_at: "2026-12-20T01:00:00Z" }),
+			runCreatedAt,
+		),
+		true,
 	);
-});
-
-test("rejects extra artifact files, non-json content, and oversized claims", (t) => {
-	const extra = writeClaimFile(t);
-	writeFileSync(join(extra.directory, "extra.txt"), "unexpected", "utf8");
-	assert.throws(
-		() => readPrContextClaimFile(extra.file),
-		/exactly one JSON file/,
-	);
-
-	const invalid = writeClaimFile(t, "not json");
-	assert.throws(() => readPrContextClaimFile(invalid.file), /valid JSON/);
-
-	const oversized = writeClaimFile(t, ` ${"x".repeat(MAX_CLAIM_BYTES)}`);
-	assert.throws(() => readPrContextClaimFile(oversized.file), /size limit/);
-});
-
-test("collector command writes the exact claim JSON without requiring a token", async () => {
-	const event = {
-		action: "synchronize",
-		repository: { full_name: repository },
-		pull_request: { number: pullNumber, head: { sha: headSha } },
-	};
-	const writes = [];
-	const logs = [];
-	const result = await runFromEnvironment({
-		environment: {
-			GITHUB_EVENT_PATH: "event.json",
-			GITHUB_REPOSITORY: repository,
-			GITHUB_RUN_ID: sourceRunId,
-			GITHUB_TRIGGERING_ACTOR: "event-actor",
-		},
-		argv: ["--collect-claim", "--output", "claim.json"],
-		readFile: (file, encoding) => {
-			assert.equal(file, "event.json");
-			assert.equal(encoding, "utf8");
-			return JSON.stringify(event);
-		},
-		writeFile: (file, body, encoding) =>
-			writes.push({ file, body, encoding }),
-		log: (line) => logs.push(line),
-	});
-	assert.deepEqual(result, claimPayload());
-	assert.equal(writes.length, 1);
-	assert.deepEqual(writes[0], {
-		file: "claim.json",
-		body: `${JSON.stringify(claimPayload(), null, 2)}\n`,
-		encoding: "utf8",
-	});
-	assert.deepEqual(logs, ["Wrote the PR context claim to claim.json."]);
-});
-
-test("claim collection falls back to the event sender and then the workflow actor", async () => {
-	const event = {
-		action: "opened",
-		repository: { full_name: repository },
-		pull_request: { number: pullNumber, head: { sha: headSha } },
-		sender: { login: "sender-login" },
-	};
-	const baseEnvironment = {
-		GITHUB_EVENT_PATH: "event.json",
-		GITHUB_REPOSITORY: repository,
-		GITHUB_RUN_ID: sourceRunId,
-	};
-	const senderClaim = await runFromEnvironment({
-		environment: baseEnvironment,
-		argv: ["--collect-claim"],
-		readFile: () => JSON.stringify(event),
-		writeFile: () => {},
-		log: () => {},
-	});
-	assert.equal(senderClaim.actor, "sender-login");
-	const workflowActorClaim = await runFromEnvironment({
-		environment: { ...baseEnvironment, GITHUB_ACTOR: "workflow-actor" },
-		argv: ["--collect-claim"],
-		readFile: () =>
-			JSON.stringify({
-				...event,
-				sender: undefined,
-			}),
-		writeFile: () => {},
-		log: () => {},
-	});
-	assert.equal(workflowActorClaim.actor, "workflow-actor");
-});
-
-test("claim collection validates event JSON and output selection", () => {
-	assert.throws(
-		() =>
-			runClaimCollectionFromEnvironment({
-				environment: {},
-			}),
-		/GITHUB_EVENT_PATH is required/,
-	);
-	assert.throws(
-		() =>
-			runClaimCollectionFromEnvironment({
-				environment: {
-					GITHUB_EVENT_PATH: "event.json",
-					GITHUB_REPOSITORY: repository,
-					GITHUB_RUN_ID: sourceRunId,
-				},
-				readFile: () => "not json",
-			}),
-		/valid JSON/,
-	);
+	for (const timing of [
+		{ created_at: "not a date" },
+		{ closed_at: 42 },
+		{ closed_at: "not a date" },
+	])
+		assert.throws(
+			() => pullRequestWasOpenAt(pull(timing), runCreatedAt),
+			/timing metadata/,
+		);
+	assert.throws(() => pullRequestWasOpenAt(pull(), "not a date"), /valid timestamp/);
 });
 
 test("neutralizes markup, markdown control characters, and line breaks", () => {
@@ -590,7 +474,7 @@ test("neutralizes markup, markdown control characters, and line breaks", () => {
 		files: [],
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "pull_request",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -623,7 +507,7 @@ test("renders deterministic code-span-protected pull request context", () => {
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
 		sourceRunUrl: `https://github.com/${repository}/actions/runs/${sourceRunId}`,
-		eventAction: "pull_request",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -631,7 +515,7 @@ test("renders deterministic code-span-protected pull request context", () => {
 	assert.match(body, /Generated `2026-12-20 01:02:03 UTC`/);
 	assert.match(
 		body,
-		/by \[this publisher run\]\(https:\/\/github\.com\/octo-org\/octo-repo\/actions\/runs\/42\) from \[collector run\]\(https:\/\/github\.com\/octo-org\/octo-repo\/actions\/runs\/4242\)/,
+		/by \[this publisher run\]\(https:\/\/github\.com\/octo-org\/octo-repo\/actions\/runs\/42\) from \[source run\]\(https:\/\/github\.com\/octo-org\/octo-repo\/actions\/runs\/4242\)/,
 	);
 	assert.match(body, /- Title: `` <img src=x> `\*_\|\\: ``/);
 	assert.ok(
@@ -642,7 +526,7 @@ test("renders deterministic code-span-protected pull request context", () => {
 	assert.match(body, /` conflicts reported \(dirty\) `/);
 	assert.match(
 		body,
-		/Trigger: ` pull_request ` \(collector-reported\) by ` @octocat `/,
+		/Trigger: ` pull_request ` by ` @octocat `/,
 	);
 	assert.match(
 		body,
@@ -656,7 +540,7 @@ test("renders pipes and backslashes in file names exactly without escaping", () 
 		files: [changedFile({ filename: "inject\\|cell.md" })],
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "synchronize",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -668,6 +552,22 @@ test("renders pipes and backslashes in file names exactly without escaping", () 
 	assert.ok(
 		!row.includes("&#"),
 		`no escaping or encoding machinery should appear in file rows: ${row}`,
+	);
+});
+
+test("keeps literal entity text in file names undecoded inside code spans", () => {
+	const body = renderContext({
+		pull: pull(),
+		files: [changedFile({ filename: "before-&#64-after.md" })],
+		headSha,
+		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
+		eventName: "pull_request",
+		actor: "octocat",
+		generatedAt,
+	});
+	assert.ok(
+		body.includes("` before-&#64-after.md `"),
+		"entity-shaped input must remain literal source text inside a code span",
 	);
 });
 
@@ -683,7 +583,7 @@ test("keeps mentions, issue references, and URLs inside inert metadata code span
 		files: [changedFile({ filename: "docs/@victim-#123.md" })],
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "synchronize",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -693,11 +593,11 @@ test("keeps mentions, issue references, and URLs inside inert metadata code span
 	assert.ok(body.includes("` docs/@victim-#123.md `"));
 	assert.match(
 		body,
-		/- Trigger: ` synchronize ` \(collector-reported\) by ` @octocat `/,
+		/- Trigger: ` pull_request ` by ` @octocat `/,
 	);
 });
 
-test("omits changed-file rows beyond the deterministic table budget", () => {
+test("omits changed-file rows beyond the deterministic list budget", () => {
 	const files = Array.from({ length: 201 }, (_, index) =>
 		changedFile({ filename: `file-${index}.md` }),
 	);
@@ -705,7 +605,7 @@ test("omits changed-file rows beyond the deterministic table budget", () => {
 		files,
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "pull_request",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	};
@@ -734,7 +634,7 @@ test("keeps oversized artifacts within the UTF-8 budget without cutting code spa
 		files,
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "pull_request",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -753,7 +653,7 @@ test("bounds metadata by UTF-8 bytes without splitting Unicode code points", () 
 		files: [],
 		headSha,
 		runUrl: `https://github.com/${repository}/actions/runs/${publisherRunId}`,
-		eventAction: "pull_request",
+		eventName: "pull_request",
 		actor: "octocat",
 		generatedAt,
 	});
@@ -884,25 +784,22 @@ test("rejects malformed changed-file metadata instead of publishing it", async (
 test("validates pull request provenance against the trusted workflow run head", () => {
 	const validPull = pull();
 	assert.equal(
-		validatePullMatchesProvenance(validPull, { headRepository, headBranch }),
+		validatePullMatchesProvenance(validPull, {
+			headRepository,
+			headRepositoryId,
+			headBranch,
+		}),
 		validPull,
 	);
-	assert.throws(
-		() =>
-			validatePullMatchesProvenance(pull(), {
-				headRepository: "other-org/other-repo",
-				headBranch,
-			}),
-		/does not match the trusted workflow run head/,
-	);
-	assert.throws(
-		() =>
-			validatePullMatchesProvenance(pull(), {
-				headRepository,
-				headBranch: "other-branch",
-			}),
-		/does not match the trusted workflow run head/,
-	);
+	for (const provenance of [
+		{ headRepository: "other-org/other-repo", headRepositoryId, headBranch },
+		{ headRepository, headRepositoryId: headRepositoryId + 1, headBranch },
+		{ headRepository, headRepositoryId, headBranch: "other-branch" },
+	])
+		assert.throws(
+			() => validatePullMatchesProvenance(pull(), provenance),
+			/does not match the trusted workflow run head/,
+		);
 });
 
 test("publishes the validated snapshot against its exact event commit", async () => {
@@ -913,18 +810,113 @@ test("publishes the validated snapshot against its exact event commit", async ()
 		[artifactEndpoint]: [publishedResponse],
 	});
 	const result = await publishPrContext({
-		...publicationInput({ pullNumber: String(pullNumber) }),
-		eventAction: "pull_request",
+		...publicationInput(),
 		request,
 	});
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 9);
-	assert.match(result.body, /from \[collector run\]/);
+	assert.match(result.body, /from \[source run\]/);
 	const publication = calls.find((call) => call.endpoint === artifactEndpoint);
 	assert.equal(publication.options.method, "PUT");
 	assert.equal(publication.options.body.type, "generic");
 	assert.equal(publication.options.body.commit_oid, headSha);
 	assert.match(publication.options.body.body, /# PR context/);
+});
+
+test("skips a resolved pull request that did not exist when the source run started", async () => {
+	const latePull = pull({ created_at: "2026-12-20T01:00:01Z" });
+	const { request, calls } = requestRouter({
+		[pullEndpoint]: [latePull, latePull],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+	});
+	const result = await publishPrContext({
+		...publicationInput(),
+		request,
+	});
+	assert.equal(result.status, "skipped");
+	assert.match(result.reason, /not open when the source run started/);
+	assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
+});
+
+test("skips ambiguous same-head workflow pull requests before any API or artifact write", async () => {
+	const { request, calls } = requestRouter({});
+	const result = await publishPrContext({
+		...publicationInput({
+			workflowPullRequests: [
+				workflowPullRequest(),
+				workflowPullRequest({ number: pullNumber + 1 }),
+			],
+		}),
+		request,
+	});
+	assert.equal(result.status, "skipped");
+	assert.match(result.reason, /shared by multiple pull requests|exactly one matching/);
+	assert.deepEqual(calls, []);
+});
+
+test("skips a nonempty trusted list with no exact workflow head match", async () => {
+	const { request, calls } = requestRouter({});
+	const result = await publishPrContext({
+		...publicationInput({
+			workflowPullRequests: [workflowPullRequest({ headSha: otherHeadSha })],
+		}),
+		request,
+	});
+	assert.equal(result.status, "skipped");
+	assert.match(result.reason, /exactly one matching pull request/);
+	assert.deepEqual(calls, []);
+});
+
+test("publishes a fork run only through a unique exact-head trusted API candidate", async () => {
+	const forked = forkPull();
+	const { request, calls } = requestRouter({
+		[openPullsEndpoint()]: [[forked]],
+		[pullEndpoint]: [forked, forked],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(12)],
+	});
+	const result = await publishPrContext({
+		...publicationInput({
+			headRepository: forkRepository,
+			headRepositoryId: forkRepositoryId,
+			workflowPullRequests: [],
+		}),
+		request,
+	});
+	assert.equal(result.status, "published");
+	assert.equal(result.pullNumber, pullNumber);
+	assert.equal(result.artifactNumber, 12);
+	assert.equal(calls[0].endpoint, openPullsEndpoint());
+});
+
+test("skips fork fallback when zero or multiple exact-head candidates are open", async () => {
+	for (const [candidates, message] of [
+		[[], /no eligible open pull request/],
+		[
+			[forkPull(), forkPull({ number: pullNumber + 1 })],
+			/multiple open pull requests/,
+		],
+		[
+			[forkPull({ created_at: "2026-12-20T01:00:01Z" })],
+			/no eligible open pull request/,
+		],
+	]) {
+		const { request, calls } = requestRouter({
+			[openPullsEndpoint()]: [candidates],
+		});
+		const result = await publishPrContext({
+			...publicationInput({
+				headRepository: forkRepository,
+				headRepositoryId: forkRepositoryId,
+				workflowPullRequests: [],
+			}),
+			request,
+		});
+		assert.equal(result.status, "skipped");
+		assert.match(result.reason, message);
+		assert.equal(calls.some((call) => call.endpoint === artifactEndpoint), false);
+		assert.equal(calls.some((call) => call.endpoint === pullEndpoint), false);
+	}
 });
 
 test("rejects malformed or misassociated artifact publication responses", async () => {
@@ -983,6 +975,11 @@ test("validates repository, pull number, commit, branch, and run URL inputs", ()
 	assert.throws(() => validateRepository("owner/.."), /owner\/repository/);
 	assert.equal(validatePullNumber("123"), 123);
 	assert.throws(() => validatePullNumber("123x"), /positive integer/);
+	assert.equal(validateRepositoryId(String(headRepositoryId)), headRepositoryId);
+	for (const invalid of ["123x", "0", -1, null])
+		assert.throws(() => validateRepositoryId(invalid), /positive integer/);
+	assert.equal(validateRunCreatedAt(runCreatedAt), runCreatedAt);
+	assert.throws(() => validateRunCreatedAt("not a date"), /valid timestamp/);
 	assert.equal(validateCommitOid(headSha), headSha);
 	assert.equal(
 		validateCommitOid("0123456789abcdef0123456789abcdef01234567"),
@@ -1073,44 +1070,37 @@ test("rejects invalid JSON success responses", async () => {
 	await assert.rejects(request("repos/octo-org/octo-repo"), /invalid JSON/);
 });
 
-test("parses collector, dry-run, and output CLI options strictly", () => {
+test("parses dry-run and output CLI options strictly", () => {
 	assert.deepEqual(parseCliOptions([]), {
 		dryRun: false,
 		output: undefined,
-		collectClaim: false,
 	});
 	assert.deepEqual(parseCliOptions(["--dry-run", "--output", "out.md"]), {
 		dryRun: true,
 		output: "out.md",
-		collectClaim: false,
 	});
-	assert.deepEqual(parseCliOptions(["--collect-claim", "--output=out.json"]), {
+	assert.deepEqual(parseCliOptions(["--output=out.md"]), {
 		dryRun: false,
-		output: "out.json",
-		collectClaim: true,
+		output: "out.md",
 	});
 	assert.throws(() => parseCliOptions(["--output"]), /requires a file path/);
+	assert.throws(() => parseCliOptions(["--output="]), /requires a file path/);
 	assert.throws(() => parseCliOptions(["--unknown"]), /Unknown argument/);
-	assert.throws(
-		() => parseCliOptions(["--dry-run", "--collect-claim"]),
-		/cannot be combined/,
-	);
+	assert.throws(() => parseCliOptions(["--collect-claim"]), /Unknown argument/);
 });
 
 function environment(overrides = {}) {
 	return {
 		GITHUB_REPOSITORY: repository,
-		PR_NUMBER: String(pullNumber),
-		HEAD_SHA: headSha,
 		GITHUB_SERVER_URL: "https://github.com",
 		GITHUB_RUN_ID: publisherRunId,
 		SOURCE_RUN_ID: sourceRunId,
 		SOURCE_HEAD_SHA: headSha,
 		SOURCE_HEAD_REPOSITORY: headRepository,
+		SOURCE_HEAD_REPOSITORY_ID: String(headRepositoryId),
 		SOURCE_HEAD_BRANCH: headBranch,
-		EVENT_ACTION: "pull_request",
-		ACTOR: "octocat",
-		SOURCE_PULL_REQUESTS: JSON.stringify([{ number: pullNumber }]),
+		SOURCE_RUN_CREATED_AT: runCreatedAt,
+		SOURCE_PULL_REQUESTS: JSON.stringify([workflowPullRequestPayload()]),
 		SOURCE_ACTOR: "trusted-actor",
 		GITHUB_TOKEN: "token-value",
 		GITHUB_API_URL: "https://api.test",
@@ -1131,8 +1121,7 @@ function fetchRouter(routes) {
 	return { fetchImpl, calls: router.calls };
 }
 
-test("runs the publication command from a validated workflow-run claim", async (t) => {
-	const { file } = writeClaimFile(t);
+test("runs the publication command from trusted workflow-run metadata", async () => {
 	const { fetchImpl } = fetchRouter({
 		[pullEndpoint]: [pull(), pull()],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
@@ -1140,17 +1129,17 @@ test("runs the publication command from a validated workflow-run claim", async (
 	});
 	const logs = [];
 	const result = await runFromEnvironment({
-		environment: environment({ CLAIM_FILE: file }),
+		environment: environment(),
 		argv: [],
 		fetchImpl,
 		log: (line) => logs.push(line),
 	});
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 11);
-	assert.match(result.body, /from \[collector run\]/);
+	assert.match(result.body, /from \[source run\]/);
 	assert.match(
 		result.body,
-		/Trigger: ` synchronize ` \(collector-reported\) by ` @trusted-actor `/,
+		/Trigger: ` pull_request ` by ` @trusted-actor `/,
 	);
 	assert.equal(result.body.includes("@event-actor"), false);
 	assert.ok(
@@ -1169,55 +1158,45 @@ test("runs the publication command from a validated workflow-run claim", async (
 	);
 });
 
-test("rejects a claim bound to another run before any API or publication call", async (t) => {
-	const { file } = writeClaimFile(
-		t,
-		claimPayload({ run_id: Number(sourceRunId) + 1 }),
-	);
-	let fetched = false;
-	await assert.rejects(
-		runFromEnvironment({
-			environment: environment({ CLAIM_FILE: file }),
-			argv: [],
-			fetchImpl: async () => {
-				fetched = true;
-				throw new Error("unexpected fetch");
-			},
-			log: () => {},
-		}),
-		/not bound to the collector run/,
-	);
-	assert.equal(fetched, false);
-});
-
-test("rejects a claim for a pull request outside the trusted list before any API call", async (t) => {
-	const { file } = writeClaimFile(t, claimPayload({ pull_number: 456 }));
-	let fetched = false;
-	await assert.rejects(
-		runFromEnvironment({
-			environment: environment({ CLAIM_FILE: file }),
-			argv: [],
-			fetchImpl: async () => {
-				fetched = true;
-				throw new Error("unexpected fetch");
-			},
-			log: () => {},
-		}),
-		/not bound to a pull request of the collector run/,
-	);
-	assert.equal(fetched, false);
-});
-
-test("publishes for fork collector runs whose trusted pull request list is empty", async (t) => {
-	const { file } = writeClaimFile(t);
+test("ignores legacy cross-boundary artifact, target, and trigger environment inputs", async () => {
 	const { fetchImpl } = fetchRouter({
 		[pullEndpoint]: [pull(), pull()],
+		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
+		[artifactEndpoint]: [artifactResponse(13)],
+	});
+	const result = await runFromEnvironment({
+		environment: environment({
+			CLAIM_FILE: "missing-claim.json",
+			PR_NUMBER: String(pullNumber + 1),
+			HEAD_SHA: otherHeadSha,
+			EVENT_ACTION: "opened",
+			ACTOR: "impersonated",
+			GITHUB_TRIGGERING_ACTOR: "impersonated",
+		}),
+		argv: [],
+		fetchImpl,
+		log: () => {},
+	});
+	assert.equal(result.status, "published");
+	assert.equal(result.pullNumber, pullNumber);
+	assert.equal(result.artifactNumber, 13);
+	assert.equal(result.body.includes("impersonated"), false);
+	assert.equal(result.body.includes("opened"), false);
+	assert.match(result.body, /Trigger: ` pull_request ` by ` @trusted-actor `/);
+});
+
+test("publishes for fork source runs through the unique trusted fallback candidate", async () => {
+	const forked = forkPull();
+	const { fetchImpl, calls } = fetchRouter({
+		[openPullsEndpoint()]: [[forked]],
+		[pullEndpoint]: [forked, forked],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
 		[artifactEndpoint]: [artifactResponse(12)],
 	});
 	const result = await runFromEnvironment({
 		environment: environment({
-			CLAIM_FILE: file,
+			SOURCE_HEAD_REPOSITORY: forkRepository,
+			SOURCE_HEAD_REPOSITORY_ID: String(forkRepositoryId),
 			SOURCE_PULL_REQUESTS: "[]",
 		}),
 		argv: [],
@@ -1226,22 +1205,27 @@ test("publishes for fork collector runs whose trusted pull request list is empty
 	});
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 12);
+	assert.equal(calls[0].endpoint, openPullsEndpoint());
 });
 
-test("requires trusted workflow-run pull requests and actor for claim publication", async (t) => {
-	const { file } = writeClaimFile(t);
+test("requires complete trusted workflow-run provenance for publication", async () => {
 	for (const [overrides, message] of [
-		[{ SOURCE_PULL_REQUESTS: undefined }, /SOURCE_PULL_REQUESTS is required/],
+		[{ SOURCE_PULL_REQUESTS: undefined }, /must be JSON text/],
 		[{ SOURCE_ACTOR: undefined }, /SOURCE_ACTOR is required/],
+		[{ SOURCE_HEAD_REPOSITORY_ID: undefined }, /positive integer/],
+		[{ SOURCE_HEAD_REPOSITORY_ID: "0" }, /positive integer/],
+		[{ SOURCE_RUN_CREATED_AT: undefined }, /valid timestamp/],
+		[{ SOURCE_RUN_CREATED_AT: "not a date" }, /valid timestamp/],
 		[{ SOURCE_PULL_REQUESTS: "not json" }, /must be valid JSON/],
-		[{ SOURCE_PULL_REQUESTS: "{}" }, /must be a JSON array/],
-		[{ SOURCE_PULL_REQUESTS: '[{"number":0}]' }, /positive pull request number/],
-		[{ SOURCE_PULL_REQUESTS: "[null]" }, /positive pull request number/],
+		[{ SOURCE_PULL_REQUESTS: "{}" }, /must be a bounded array/],
+		[{ SOURCE_PULL_REQUESTS: '[{"number":0}]' }, /positive integer/],
+		[{ SOURCE_PULL_REQUESTS: "[null]" }, /must be an object/],
+		[{ SOURCE_PULL_REQUESTS: '[{"number":123}]' }, /lowercase hexadecimal/],
 		[{ SOURCE_ACTOR: "" }, /must be bounded text/],
 	])
 		await assert.rejects(
 			runFromEnvironment({
-				environment: environment({ CLAIM_FILE: file, ...overrides }),
+				environment: environment({ ...overrides }),
 				argv: [],
 				fetchImpl: async () => {
 					throw new Error("unexpected fetch");
@@ -1252,22 +1236,7 @@ test("requires trusted workflow-run pull requests and actor for claim publicatio
 		);
 });
 
-test("requires the downloaded claim for trusted non-dry-run publication", async () => {
-	await assert.rejects(
-		runFromEnvironment({
-			environment: environment(),
-			argv: [],
-			fetchImpl: async () => {
-				throw new Error("unexpected fetch");
-			},
-			log: () => {},
-		}),
-		/CLAIM_FILE is required/,
-	);
-});
-
-test("runs dry-run generation and writes the rendered body without publishing", async (t) => {
-	const { file } = writeClaimFile(t);
+test("runs dry-run generation and writes the rendered body without publishing", async () => {
 	const { fetchImpl, calls } = fetchRouter({
 		[pullEndpoint]: [pull(), pull()],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
@@ -1275,7 +1244,7 @@ test("runs dry-run generation and writes the rendered body without publishing", 
 	const writes = [];
 	const logs = [];
 	const result = await runFromEnvironment({
-		environment: environment({ CLAIM_FILE: file }),
+		environment: environment(),
 		argv: ["--dry-run", "--output", "context.md"],
 		fetchImpl,
 		writeFile: (path, body, encoding) => writes.push({ path, body, encoding }),
@@ -1290,15 +1259,14 @@ test("runs dry-run generation and writes the rendered body without publishing", 
 	assert.deepEqual(logs, ["Wrote the PR context artifact body to context.md."]);
 });
 
-test("runs dry-run generation to the log when no output file is requested", async (t) => {
-	const { file } = writeClaimFile(t);
+test("runs dry-run generation to the log when no output file is requested", async () => {
 	const { fetchImpl } = fetchRouter({
 		[pullEndpoint]: [pull(), pull()],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
 	});
 	const logs = [];
 	const result = await runFromEnvironment({
-		environment: environment({ CLAIM_FILE: file }),
+		environment: environment(),
 		argv: ["--dry-run"],
 		fetchImpl,
 		writeFile: () => {
@@ -1310,14 +1278,13 @@ test("runs dry-run generation to the log when no output file is requested", asyn
 	assert.deepEqual(logs, [result.body]);
 });
 
-test("reports stale-run skips as a notice rather than an artifact write", async (t) => {
-	const { file } = writeClaimFile(t);
+test("reports stale-run skips as a notice rather than an artifact write", async () => {
 	const { fetchImpl, calls } = fetchRouter({
 		[pullEndpoint]: [pull({ head: { sha: otherHeadSha } })],
 	});
 	const logs = [];
 	const result = await runFromEnvironment({
-		environment: environment({ CLAIM_FILE: file }),
+		environment: environment(),
 		argv: [],
 		fetchImpl,
 		log: (line) => logs.push(line),

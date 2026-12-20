@@ -1,9 +1,9 @@
 name: PR artifact publisher
 
-# The collector is untrusted and unprivileged. This trusted downstream half is
+# The pull_request trigger is untrusted and unprivileged. This trusted downstream half is
 # the only place with pull-requests write. It must never check out or execute
-# the triggering head; the downloaded claim is data and is strictly validated
-# before use.
+# the triggering head; every target and trigger input comes from the trusted
+# workflow_run payload or from live GitHub API metadata.
 on:
   workflow_run:
     workflows: [PR artifacts]
@@ -24,7 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read # Needed to download the collector run's claim artifact
       contents: read # Needed to check out the trusted default-branch publisher
       pull-requests: write # Needed to publish the PR context artifact
     steps:
@@ -37,21 +36,15 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: devops/package.json
-      - name: Download context claim
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pr-context-claim
-          path: ${{ runner.temp }}/pr-context-claim
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
       - name: Publish context artifact
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CLAIM_FILE: ${{ runner.temp }}/pr-context-claim/pr-context-claim.json
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          SOURCE_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
           SOURCE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
           SOURCE_PULL_REQUESTS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
           SOURCE_ACTOR: ${{ github.event.workflow_run.actor.login }}
         run: node devops/github/ci/pr-artifact.mjs

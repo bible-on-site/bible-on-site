@@ -1,34 +1,16 @@
-import {
-	lstatSync,
-	readdirSync,
-	readFileSync,
-	writeFileSync,
-} from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ARTIFACT_NAME = "PR context";
-export const CLAIM_ARTIFACT_NAME = "pr-context-claim";
-export const CLAIM_FILE_NAME = "pr-context-claim.json";
-export const CLAIM_KIND = "pr-context-claim";
-export const CLAIM_SCHEMA_VERSION = 1;
 export const MAX_BODY_BYTES = 55_000;
-export const MAX_CLAIM_BYTES = 16_384;
 const MAX_METADATA_BYTES = 1_024;
-const MAX_CLAIM_METADATA_BYTES = 256;
+const MAX_SOURCE_METADATA_BYTES = 256;
+const MAX_WORKFLOW_PULL_REQUESTS = 100;
+const MAX_WORKFLOW_PULL_REQUESTS_BYTES = 16_384;
 const API_VERSION = "2026-03-10";
 const REPOSITORY_PART_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const RUN_ID_PATTERN = /^\d+$/;
-const CLAIM_KEYS = [
-	"schema_version",
-	"kind",
-	"repository",
-	"pull_number",
-	"head_sha",
-	"run_id",
-	"event_action",
-	"actor",
-];
 
 function normalizedMetadata(value) {
 	return String(value)
@@ -113,11 +95,23 @@ export function validateRepository(repository) {
 	return repository;
 }
 
-export function validatePullNumber(value) {
+export function validatePullNumber(value, name = "PR_NUMBER") {
 	const pullNumber = Number(value);
 	if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0)
-		throw new Error("PR_NUMBER must be a positive integer");
+		throw new Error(`${name} must be a positive integer`);
 	return pullNumber;
+}
+
+function isPositiveInteger(value) {
+	return Number.isSafeInteger(value) && value > 0;
+}
+
+export function validateRepositoryId(value, name = "SOURCE_HEAD_REPOSITORY_ID") {
+	const textValue = String(value ?? "");
+	const numeric = Number(textValue);
+	if (!RUN_ID_PATTERN.test(textValue) || !isPositiveInteger(numeric))
+		throw new Error(`${name} must be a positive integer`);
+	return numeric;
 }
 
 function isLowercaseHexadecimal(value) {
@@ -156,194 +150,153 @@ export function validateRunId(value) {
 	return textValue;
 }
 
-export function validateHeadBranch(value) {
-	if (
-		typeof value !== "string" ||
-		value.length === 0 ||
-		value.length > 255 ||
-		Array.from(value).some((character) => {
+function isHeadBranchValue(value) {
+	return (
+		typeof value === "string" &&
+		value.length > 0 &&
+		value.length <= 255 &&
+		!Array.from(value).some((character) => {
 			const code = character.charCodeAt(0);
 			return code <= 31 || code === 127;
 		})
-	)
+	);
+}
+
+export function validateHeadBranch(value) {
+	if (!isHeadBranchValue(value))
 		throw new Error("SOURCE_HEAD_BRANCH must be a non-empty branch name");
 	return value;
 }
 
-function validateClaimMetadataText(value, name) {
+function validateBoundedText(value, name) {
 	if (
 		typeof value !== "string" ||
 		value.length === 0 ||
-		utf8Bytes(value) > MAX_CLAIM_METADATA_BYTES
+		utf8Bytes(value) > MAX_SOURCE_METADATA_BYTES
 	)
-		throw new Error(`PR context claim ${name} must be bounded text`);
+		throw new Error(`${name} must be bounded text`);
 	return value;
 }
 
-function validateClaimShape(payload) {
-	if (!payload || typeof payload !== "object" || Array.isArray(payload))
-		throw new Error("PR context claim must be a JSON object");
-	const actualKeys = Object.keys(payload).sort();
-	const expectedKeys = [...CLAIM_KEYS].sort();
-	if (
-		actualKeys.length !== expectedKeys.length ||
-		actualKeys.some((key, index) => key !== expectedKeys[index])
-	)
-		throw new Error("PR context claim has an unexpected JSON schema");
-	if (payload.schema_version !== CLAIM_SCHEMA_VERSION)
-		throw new Error("PR context claim has an unsupported schema version");
-	if (payload.kind !== CLAIM_KIND)
-		throw new Error("PR context claim has an unexpected kind");
-	validateRepository(payload.repository);
-	if (
-		!Number.isSafeInteger(payload.pull_number) ||
-		payload.pull_number <= 0
-	)
-		throw new Error("PR context claim pull_number must be a positive integer");
-	validateCommitOid(payload.head_sha, "head_sha");
-	if (!Number.isSafeInteger(payload.run_id) || payload.run_id <= 0)
-		throw new Error("PR context claim run_id must be a positive integer");
+function validateTimestamp(value, name) {
+	if (typeof value !== "string" || Number.isNaN(Date.parse(value)))
+		throw new Error(`${name} must be a valid timestamp`);
+	return value;
+}
+
+export function validateRunCreatedAt(value) {
+	return validateTimestamp(value, "SOURCE_RUN_CREATED_AT");
+}
+
+function validateWorkflowPullRequestReference(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value))
+		throw new Error("workflow_run pull request metadata must be an object");
 	return {
-		schemaVersion: payload.schema_version,
-		kind: payload.kind,
-		repository: payload.repository,
-		pullNumber: payload.pull_number,
-		headSha: payload.head_sha,
-		runId: String(payload.run_id),
-		eventAction: validateClaimMetadataText(payload.event_action, "event_action"),
-		actor: validateClaimMetadataText(payload.actor, "actor"),
+		number: validatePullNumber(
+			value.number,
+			"workflow_run pull request number",
+		),
+		headSha: validateCommitOid(
+			value.head?.sha,
+			"workflow_run pull request head.sha",
+		),
+		headBranch: validateHeadBranch(value.head?.ref),
+		headRepositoryId: validateRepositoryId(
+			value.head?.repo?.id,
+			"workflow_run pull request head.repo.id",
+		),
 	};
 }
 
-export function validatePrContextClaim(payload, expected = {}) {
-	const claim = validateClaimShape(payload);
-	if (
-		expected.repository !== undefined &&
-		claim.repository !== validateRepository(expected.repository)
-	)
-		throw new Error("PR context claim is not bound to this repository");
-	if (
-		expected.runId !== undefined &&
-		claim.runId !== validateRunId(expected.runId)
-	)
-		throw new Error("PR context claim is not bound to the collector run");
-	if (
-		expected.headSha !== undefined &&
-		claim.headSha !== validateCommitOid(expected.headSha, "SOURCE_HEAD_SHA")
-	)
-		throw new Error("PR context claim is not bound to the trusted head commit");
-	// The trusted pull request list comes from the workflow_run payload, which
-	// GitHub generates. Same-repository collector runs always populate it, so a
-	// contributor cannot claim a sibling pull request that merely shares their
-	// head. Fork collector runs leave it empty; enforcement is vacuous there by
-	// design because the cross-pull-request attack requires same-repository
-	// branch control.
-	if (
-		expected.pullNumbers !== undefined &&
-		expected.pullNumbers.length > 0 &&
-		!expected.pullNumbers.includes(claim.pullNumber)
-	)
-		throw new Error(
-			"PR context claim is not bound to a pull request of the collector run",
-		);
-	return claim;
-}
-
-export function parsePrContextClaim(source, expected = {}) {
-	if (typeof source !== "string")
-		throw new Error("PR context claim must be UTF-8 JSON text");
-	if (Buffer.byteLength(source, "utf8") > MAX_CLAIM_BYTES)
-		throw new Error("PR context claim exceeds the size limit");
+export function parseWorkflowRunPullRequests(source) {
+	if (typeof source !== "string" || source.length === 0)
+		throw new Error("SOURCE_PULL_REQUESTS must be JSON text");
+	if (utf8Bytes(source) > MAX_WORKFLOW_PULL_REQUESTS_BYTES)
+		throw new Error("SOURCE_PULL_REQUESTS exceeds the size limit");
 	let payload;
 	try {
 		payload = JSON.parse(source);
 	} catch (error) {
-		throw new Error("PR context claim must be valid JSON", { cause: error });
+		throw new Error("SOURCE_PULL_REQUESTS must be valid JSON", { cause: error });
 	}
-	return validatePrContextClaim(payload, expected);
+	if (!Array.isArray(payload) || payload.length > MAX_WORKFLOW_PULL_REQUESTS)
+		throw new Error("SOURCE_PULL_REQUESTS must be a bounded array");
+	return payload.map(validateWorkflowPullRequestReference);
 }
 
-export function readPrContextClaimFile(
-	filePath,
-	{ expected = {}, filesystem } = {},
+function matchesTrustedWorkflowHead(
+	reference,
+	{ headSha, headRepositoryId, headBranch },
 ) {
-	if (typeof filePath !== "string" || filePath.length === 0)
-		throw new Error("CLAIM_FILE must name the downloaded claim JSON file");
-	const fs = {
-		lstatSync,
-		readdirSync,
-		readFileSync,
-		...filesystem,
-	};
-	const stats = fs.lstatSync(filePath);
-	if (!stats?.isFile?.())
-		throw new Error("PR context claim must be a regular file");
-	if (
-		!Number.isSafeInteger(stats.size) ||
-		stats.size <= 0 ||
-		stats.size > MAX_CLAIM_BYTES
-	)
-		throw new Error("PR context claim exceeds the size limit");
-	const basename = path.basename(filePath);
-	const entries = fs.readdirSync(path.dirname(filePath));
-	if (
-		!Array.isArray(entries) ||
-		entries.length !== 1 ||
-		entries[0] !== basename
-	)
-		throw new Error("PR context claim artifact must contain exactly one JSON file");
-	return parsePrContextClaim(fs.readFileSync(filePath, "utf8"), expected);
+	return (
+		reference.headSha === headSha &&
+		reference.headBranch === headBranch &&
+		reference.headRepositoryId === headRepositoryId
+	);
 }
 
-export function createPrContextClaim({ event, repository, runId, actor }) {
-	const validatedRepository = validateRepository(repository);
-	const validatedRunId = validateRunId(runId);
-	const eventRepository = validateRepository(event?.repository?.full_name);
-	if (eventRepository !== validatedRepository)
-		throw new Error("The pull request event is not for this repository");
-	return {
-		schema_version: CLAIM_SCHEMA_VERSION,
-		kind: CLAIM_KIND,
-		repository: validatedRepository,
-		pull_number: validatePullNumber(event?.pull_request?.number),
-		head_sha: validateCommitOid(event?.pull_request?.head?.sha),
-		run_id: Number(validatedRunId),
-		event_action: validateClaimMetadataText(event?.action, "event_action"),
-		actor: validateClaimMetadataText(actor, "actor"),
-	};
+function validateWorkflowPullRequestList(value) {
+	if (
+		!Array.isArray(value) ||
+		value.length > MAX_WORKFLOW_PULL_REQUESTS ||
+		value.some(
+			(reference) =>
+				!isPositiveInteger(reference?.number) ||
+				!isCommitOid(reference.headSha) ||
+				typeof reference.headBranch !== "string" ||
+				!isPositiveInteger(reference.headRepositoryId),
+		)
+	)
+		throw new Error("workflow_run pull request metadata is malformed");
+	return value;
 }
 
-export function runClaimCollectionFromEnvironment({
-	environment = process.env,
-	output,
-	readFile = readFileSync,
-	writeFile = writeFileSync,
-	log = console.log,
-} = {}) {
-	const eventPath = environment.GITHUB_EVENT_PATH;
-	if (typeof eventPath !== "string" || eventPath.length === 0)
-		throw new Error("GITHUB_EVENT_PATH is required to collect a context claim");
-	let event;
-	try {
-		event = JSON.parse(readFile(eventPath, "utf8"));
-	} catch (error) {
-		throw new Error("GITHUB_EVENT_PATH must contain valid JSON", {
-			cause: error,
-		});
-	}
-	const claim = createPrContextClaim({
-		event,
-		repository: environment.GITHUB_REPOSITORY,
-		runId: environment.GITHUB_RUN_ID,
-		actor:
-			environment.GITHUB_TRIGGERING_ACTOR ??
-			event?.sender?.login ??
-			environment.GITHUB_ACTOR,
-	});
-	const outputPath = output ?? environment.CLAIM_OUTPUT ?? CLAIM_FILE_NAME;
-	writeFile(outputPath, `${JSON.stringify(claim, null, 2)}\n`, "utf8");
-	log(`Wrote the PR context claim to ${outputPath}.`);
-	return claim;
+export function selectWorkflowRunPullRequest(
+	workflowPullRequests,
+	{ headSha, headRepositoryId, headBranch },
+) {
+	validateWorkflowPullRequestList(workflowPullRequests);
+	validateCommitOid(headSha, "SOURCE_HEAD_SHA");
+	const validatedHeadRepositoryId = validateRepositoryId(headRepositoryId);
+	validateHeadBranch(headBranch);
+	const matches = [
+		...new Set(
+			workflowPullRequests
+				.filter((reference) =>
+					matchesTrustedWorkflowHead(reference, {
+						headSha,
+						headRepositoryId: validatedHeadRepositoryId,
+						headBranch,
+					}),
+				)
+				.map((reference) => reference.number),
+		),
+	];
+	if (matches.length === 1)
+		return { status: "resolved", pullNumber: matches[0] };
+	if (matches.length > 1)
+		return {
+			status: "skipped",
+			reason: "the trusted workflow run head is shared by multiple pull requests",
+		};
+	return { status: "missing" };
+}
+
+export function pullRequestWasOpenAt(pull, runCreatedAt) {
+	const runTime = Date.parse(validateRunCreatedAt(runCreatedAt));
+	if (
+		typeof pull?.created_at !== "string" ||
+		Number.isNaN(Date.parse(pull.created_at))
+	)
+		throw new Error("GitHub returned malformed pull request timing metadata");
+	const createdTime = Date.parse(pull.created_at);
+	if (
+		pull.closed_at !== null &&
+		(typeof pull.closed_at !== "string" || Number.isNaN(Date.parse(pull.closed_at)))
+	)
+		throw new Error("GitHub returned malformed pull request timing metadata");
+	const closedTime = pull.closed_at === null ? null : Date.parse(pull.closed_at);
+	return createdTime <= runTime && (closedTime === null || closedTime >= runTime);
 }
 
 export function buildRunUrl({ serverUrl, repository, runId }) {
@@ -367,7 +320,7 @@ export function renderContext({
 	headSha,
 	runUrl,
 	sourceRunUrl,
-	eventAction,
+	eventName,
 	actor,
 	generatedAt,
 }) {
@@ -403,13 +356,13 @@ export function renderContext({
 		const base = pull.base ?? {};
 		const head = pull.head ?? {};
 		const user = pull.user ?? {};
-		const collector = sourceRunUrl
-			? ` from [collector run](${sourceRunUrl})`
+		const source = sourceRunUrl
+			? ` from [source run](${sourceRunUrl})`
 			: "";
 		const lines = [
 			"# PR context",
 			"",
-			`Generated \`${formatUtc(generatedAt)}\` for commit \`${headSha}\` by [this publisher run](${runUrl})${collector}.`,
+			`Generated \`${formatUtc(generatedAt)}\` for commit \`${headSha}\` by [this publisher run](${runUrl})${source}.`,
 			"",
 			"## Pull request",
 			"",
@@ -420,7 +373,7 @@ export function renderContext({
 			`- Diff: ${count(pull.changed_files, files.length)} changed file(s), +${count(pull.additions)} / -${count(pull.deletions)} lines`,
 			`- Draft: ${pull.draft ? "yes" : "no"}`,
 			`- Mergeability at generation time: ${metadataText(mergeText)}`,
-			`- Trigger: ${metadataText(eventAction)} (collector-reported) by ${metadataText(`@${actor}`)}`,
+			`- Trigger: ${metadataText(eventName)} by ${metadataText(`@${actor}`)}`,
 			"",
 			"## Changed files",
 			"",
@@ -480,6 +433,7 @@ function assertPull(pull) {
 		!isCommitOid(pull.base.sha) ||
 		typeof pull.head.ref !== "string" ||
 		pull.head.ref.length === 0 ||
+		!isPositiveInteger(pull.head.repo?.id) ||
 		!isRepositoryName(pull.head.repo?.full_name) ||
 		!isRepositoryName(pull.base.repo?.full_name)
 	)
@@ -495,19 +449,128 @@ function assertPullTarget(pull, { repository, pullNumber }) {
 
 export function validatePullMatchesProvenance(
 	pull,
-	{ headRepository, headBranch },
+	{ headRepository, headRepositoryId, headBranch },
 ) {
 	validateRepository(headRepository);
+	const validatedHeadRepositoryId = validateRepositoryId(headRepositoryId);
 	validateHeadBranch(headBranch);
 	assertPull(pull);
 	if (
 		pull.head.ref !== headBranch ||
-		pull.head.repo.full_name !== headRepository
+		pull.head.repo.full_name !== headRepository ||
+		pull.head.repo.id !== validatedHeadRepositoryId
 	)
 		throw new Error(
 			"The pull request does not match the trusted workflow run head",
 		);
 	return pull;
+}
+
+function assertPullListItem(candidate) {
+	if (
+		!candidate ||
+		typeof candidate !== "object" ||
+		!isPositiveInteger(candidate.number) ||
+		candidate.state !== "open" ||
+		!candidate.head ||
+		typeof candidate.head !== "object" ||
+		!isCommitOid(candidate.head.sha) ||
+		!isHeadBranchValue(candidate.head.ref) ||
+		!isPositiveInteger(candidate.head.repo?.id) ||
+		!isRepositoryName(candidate.head.repo?.full_name)
+	)
+		throw new Error("GitHub returned malformed pull request candidate metadata");
+	return candidate;
+}
+
+async function findOpenPullRequestCandidates({
+	repository,
+	headSha,
+	headRepository,
+	headRepositoryId,
+	headBranch,
+	request,
+	maximumPages,
+}) {
+	const owner = headRepository.split("/")[0];
+	const matches = new Map();
+	for (let page = 1; page <= maximumPages; page += 1) {
+		const query = new URLSearchParams({
+			state: "open",
+			head: `${owner}:${headBranch}`,
+			per_page: "100",
+			page: String(page),
+		});
+		const chunk = await request(`repos/${repository}/pulls?${query}`);
+		if (!Array.isArray(chunk))
+			throw new Error("GitHub returned malformed pull request candidate metadata");
+		for (const candidate of chunk.map(assertPullListItem)) {
+			if (
+				candidate.head.sha === headSha &&
+				candidate.head.ref === headBranch &&
+				candidate.head.repo.id === headRepositoryId &&
+				candidate.head.repo.full_name === headRepository
+			)
+				matches.set(candidate.number, candidate);
+		}
+		if (chunk.length < 100) break;
+	}
+	return [...matches.values()];
+}
+
+async function resolveTrustedPullNumber({
+	repository,
+	headSha,
+	headRepository,
+	headRepositoryId,
+	headBranch,
+	workflowPullRequests,
+	runCreatedAt,
+	request,
+	maximumPages = 10,
+}) {
+	const selection = selectWorkflowRunPullRequest(workflowPullRequests, {
+		headSha,
+		headRepositoryId,
+		headBranch,
+	});
+	if (selection.status === "resolved")
+		return { status: "ready", pullNumber: selection.pullNumber };
+	if (selection.status === "skipped" || workflowPullRequests.length > 0)
+		return {
+			status: "skipped",
+			reason:
+				"the trusted workflow run does not identify exactly one matching pull request",
+		};
+
+	// GitHub leaves workflow_run.pull_requests empty for fork-origin pull_request
+	// runs. Recover only a unique exact-head candidate that already existed when
+	// the source run started. Ambiguity is safer to skip than to guess.
+	const candidates = await findOpenPullRequestCandidates({
+		repository,
+		headSha,
+		headRepository,
+		headRepositoryId,
+		headBranch,
+		request,
+		maximumPages,
+	});
+	const matches = [
+		...new Set(
+			candidates
+				.filter((candidate) => pullRequestWasOpenAt(candidate, runCreatedAt))
+				.map((candidate) => candidate.number),
+		),
+	];
+	if (matches.length === 1)
+		return { status: "ready", pullNumber: matches[0] };
+	return {
+		status: "skipped",
+		reason:
+			matches.length === 0
+				? "no eligible open pull request exactly matches the trusted workflow run head"
+				: "multiple open pull requests exactly match the trusted workflow run head",
+	};
 }
 
 export async function collectPullContext({
@@ -568,30 +631,45 @@ export async function collectPullContext({
 
 export async function publishPrContext({
 	repository,
-	pullNumber,
 	headSha,
 	headRepository,
+	headRepositoryId,
 	headBranch,
 	serverUrl,
 	runId,
 	sourceRunId,
-	eventAction,
+	workflowPullRequests,
+	runCreatedAt,
 	actor,
 	request,
 	generatedAt = new Date(),
 	dryRun = false,
 }) {
 	validateRepository(repository);
-	const validatedPullNumber = validatePullNumber(pullNumber);
 	const validatedHeadSha = validateCommitOid(headSha);
 	validateRepository(headRepository);
+	const validatedHeadRepositoryId = validateRepositoryId(headRepositoryId);
 	validateHeadBranch(headBranch);
+	validateRunCreatedAt(runCreatedAt);
+	const validatedActor = validateBoundedText(actor, "SOURCE_ACTOR");
 	const runUrl = buildRunUrl({ serverUrl, repository, runId });
 	const sourceRunUrl = buildRunUrl({
 		serverUrl,
 		repository,
 		runId: sourceRunId,
 	});
+	const resolution = await resolveTrustedPullNumber({
+		repository,
+		headSha: validatedHeadSha,
+		headRepository,
+		headRepositoryId: validatedHeadRepositoryId,
+		headBranch,
+		workflowPullRequests,
+		runCreatedAt,
+		request,
+	});
+	if (resolution.status === "skipped") return resolution;
+	const validatedPullNumber = resolution.pullNumber;
 	const snapshot = await collectPullContext({
 		repository,
 		pullNumber: validatedPullNumber,
@@ -599,7 +677,16 @@ export async function publishPrContext({
 		request,
 	});
 	if (snapshot.status === "skipped") return snapshot;
-	validatePullMatchesProvenance(snapshot.pull, { headRepository, headBranch });
+	validatePullMatchesProvenance(snapshot.pull, {
+		headRepository,
+		headRepositoryId: validatedHeadRepositoryId,
+		headBranch,
+	});
+	if (!pullRequestWasOpenAt(snapshot.pull, runCreatedAt))
+		return {
+			status: "skipped",
+			reason: "the matched pull request was not open when the source run started",
+		};
 
 	const body = renderContext({
 		pull: snapshot.pull,
@@ -607,11 +694,17 @@ export async function publishPrContext({
 		headSha: validatedHeadSha,
 		runUrl,
 		sourceRunUrl,
-		eventAction,
-		actor,
+		eventName: "pull_request",
+		actor: validatedActor,
 		generatedAt,
 	});
-	if (dryRun) return { status: "dry-run", body, pull: snapshot.pull };
+	if (dryRun)
+		return {
+			status: "dry-run",
+			body,
+			pull: snapshot.pull,
+			pullNumber: validatedPullNumber,
+		};
 
 	const artifactKey = encodeURIComponent(ARTIFACT_NAME);
 	const published = await request(
@@ -626,8 +719,7 @@ export async function publishPrContext({
 		},
 	);
 	if (
-		!Number.isSafeInteger(published?.number) ||
-		published.number <= 0 ||
+		!isPositiveInteger(published?.number) ||
 		published.name !== ARTIFACT_NAME ||
 		published.type !== "generic" ||
 		published.commit_oid !== validatedHeadSha
@@ -637,6 +729,7 @@ export async function publishPrContext({
 		status: "published",
 		body,
 		pull: snapshot.pull,
+		pullNumber: validatedPullNumber,
 		artifactNumber: published.number,
 		published,
 	};
@@ -685,59 +778,40 @@ export function createGitHubRequest({
 	};
 }
 
-function parseTrustedPullNumbers(value) {
-	if (value === undefined) return undefined;
-	let entries;
-	try {
-		entries = JSON.parse(value);
-	} catch (error) {
-		throw new Error("SOURCE_PULL_REQUESTS must be valid JSON", { cause: error });
-	}
-	if (!Array.isArray(entries))
-		throw new Error("SOURCE_PULL_REQUESTS must be a JSON array");
-	return entries.map((entry) => {
-		if (!entry || typeof entry !== "object" || !Number.isSafeInteger(entry.number) || entry.number <= 0)
-			throw new Error("SOURCE_PULL_REQUESTS entries must carry a positive pull request number");
-		return entry.number;
-	});
-}
-
 function parseTrustedActor(value) {
-	if (value === undefined) return undefined;
-	return validateClaimMetadataText(value, "actor");
+	if (value === undefined)
+		throw new Error(
+			"SOURCE_ACTOR is required for trusted PR context publication",
+		);
+	return validateBoundedText(value, "SOURCE_ACTOR");
 }
 
 export function readEnvironmentConfig(environment) {
 	const repository = validateRepository(
 		environment.REPO ?? environment.GITHUB_REPOSITORY,
 	);
-	const config = {
+	return {
 		repository,
 		serverUrl: environment.SERVER_URL ?? environment.GITHUB_SERVER_URL,
 		runId: validateRunId(environment.RUN_ID ?? environment.GITHUB_RUN_ID),
 		sourceRunId: validateRunId(environment.SOURCE_RUN_ID),
 		sourceHeadSha: validateCommitOid(environment.SOURCE_HEAD_SHA),
 		headRepository: validateRepository(environment.SOURCE_HEAD_REPOSITORY),
+		headRepositoryId: validateRepositoryId(environment.SOURCE_HEAD_REPOSITORY_ID),
 		headBranch: validateHeadBranch(environment.SOURCE_HEAD_BRANCH),
-		eventAction: environment.EVENT_ACTION ?? "unknown",
-		actor: environment.ACTOR ?? environment.GITHUB_TRIGGERING_ACTOR ?? "unknown",
-		claimFile: environment.CLAIM_FILE,
-		sourcePullNumbers: parseTrustedPullNumbers(environment.SOURCE_PULL_REQUESTS),
+		runCreatedAt: validateRunCreatedAt(environment.SOURCE_RUN_CREATED_AT),
+		workflowPullRequests: parseWorkflowRunPullRequests(
+			environment.SOURCE_PULL_REQUESTS,
+		),
 		sourceActor: parseTrustedActor(environment.SOURCE_ACTOR),
 	};
-	if (!config.claimFile) {
-		config.pullNumber = validatePullNumber(environment.PR_NUMBER);
-		config.headSha = validateCommitOid(environment.HEAD_SHA);
-	}
-	return config;
 }
 
 export function parseCliOptions(argv) {
-	const options = { dryRun: false, output: undefined, collectClaim: false };
+	const options = { dryRun: false, output: undefined };
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index];
 		if (argument === "--dry-run") options.dryRun = true;
-		else if (argument === "--collect-claim") options.collectClaim = true;
 		else if (argument === "--output") {
 			index += 1;
 			if (!argv[index]) throw new Error("--output requires a file path");
@@ -747,8 +821,6 @@ export function parseCliOptions(argv) {
 			if (!options.output) throw new Error("--output requires a file path");
 		} else throw new Error(`Unknown argument: ${argument}`);
 	}
-	if (options.dryRun && options.collectClaim)
-		throw new Error("--dry-run cannot be combined with --collect-claim");
 	return options;
 }
 
@@ -756,55 +828,11 @@ export async function runFromEnvironment({
 	environment = process.env,
 	argv = process.argv.slice(2),
 	fetchImpl = fetch,
-	readFile = readFileSync,
 	writeFile = writeFileSync,
 	log = console.log,
 } = {}) {
 	const cli = parseCliOptions(argv);
-	if (cli.collectClaim)
-		return runClaimCollectionFromEnvironment({
-			environment,
-			output: cli.output,
-			readFile,
-			writeFile,
-			log,
-		});
-
 	const config = readEnvironmentConfig(environment);
-	let pullNumber = config.pullNumber;
-	let headSha = config.headSha;
-	let eventAction = config.eventAction;
-	let actor = config.actor;
-	if (config.claimFile) {
-		if (config.sourcePullNumbers === undefined)
-			throw new Error(
-				"SOURCE_PULL_REQUESTS is required for trusted PR context publication",
-			);
-		if (config.sourceActor === undefined)
-			throw new Error(
-				"SOURCE_ACTOR is required for trusted PR context publication",
-			);
-		const claim = readPrContextClaimFile(config.claimFile, {
-			expected: {
-				repository: config.repository,
-				runId: config.sourceRunId,
-				headSha: config.sourceHeadSha,
-				pullNumbers: config.sourcePullNumbers,
-			},
-		});
-		pullNumber = claim.pullNumber;
-		headSha = claim.headSha;
-		// The event action is display-only collector-reported claim data and the
-		// renderer labels it as such. The actor is instead taken from the trusted
-		// workflow_run payload so a controlled collector cannot impersonate the
-		// triggering user in a bot-authored artifact.
-		eventAction = claim.eventAction;
-		actor = config.sourceActor;
-	} else if (!cli.dryRun) {
-		throw new Error(
-			"CLAIM_FILE is required for trusted PR context publication",
-		);
-	}
 
 	const request = createGitHubRequest({
 		token: environment.GITHUB_TOKEN ?? environment.GH_TOKEN,
@@ -813,15 +841,16 @@ export async function runFromEnvironment({
 	});
 	const result = await publishPrContext({
 		repository: config.repository,
-		pullNumber,
-		headSha,
+		headSha: config.sourceHeadSha,
 		headRepository: config.headRepository,
+		headRepositoryId: config.headRepositoryId,
 		headBranch: config.headBranch,
 		serverUrl: config.serverUrl,
 		runId: config.runId,
 		sourceRunId: config.sourceRunId,
-		eventAction,
-		actor,
+		workflowPullRequests: config.workflowPullRequests,
+		runCreatedAt: config.runCreatedAt,
+		actor: config.sourceActor,
 		request,
 		dryRun: cli.dryRun,
 	});
@@ -841,7 +870,7 @@ export async function runFromEnvironment({
 		return result;
 	}
 	log(
-		`Published ${ARTIFACT_NAME} artifact #${result.artifactNumber} on ${config.repository}#${pullNumber}.`,
+		`Published ${ARTIFACT_NAME} artifact #${result.artifactNumber} on ${config.repository}#${result.pullNumber}.`,
 	);
 	if (result.pull?.html_url)
 		log(`Artifact URL: ${result.pull.html_url}/artifacts/${result.artifactNumber}`);

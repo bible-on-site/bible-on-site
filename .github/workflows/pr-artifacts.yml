@@ -1,7 +1,9 @@
 name: PR artifacts
 
-# This half stays unprivileged for every head, including forks and Dependabot.
-# Its only output is a small data claim consumed by the trusted publisher.
+# This trigger half stays unprivileged for every head, including forks and Dependabot.
+# It only converts the pull_request event into a workflow_run completion that
+# the trusted publisher can consume; no attacker-controlled artifact or claim
+# needs to cross the privilege boundary.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
@@ -13,29 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  collect:
-    name: Collect PR context claim
+  trigger:
+    name: Signal PR context publication
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
+    permissions: {}
     steps:
-      - name: Checkout pull request merge
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: devops/package.json
-      - name: Write context claim
-        env:
-          CLAIM_OUTPUT: pr-context-claim.json
-        run: node devops/github/ci/pr-artifact.mjs --collect-claim
-      - name: Upload context claim
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: pr-context-claim
-          path: pr-context-claim.json
-          retention-days: 1
-          if-no-files-found: error
+      - name: Complete publication trigger
+        run: echo "pull_request artifact trigger completed"
