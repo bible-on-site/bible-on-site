@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveModule, type ModuleName } from "../../get-module-version.ts";
 import { withApiRetries } from "../release/gh-api.mjs";
+import { detectChanges } from "./determine-changes.ts";
 import {
 	executeVersionBumpsWithIdleQueue,
 	moduleNames,
@@ -19,6 +20,8 @@ const repoRoot = path.resolve(
 
 type ReleaseLookup = (tag: string) => { draft?: unknown } | null;
 type ContainsCommit = (tag: string, sourceSha: string) => boolean;
+type TagExists = (tag: string) => boolean;
+type ChangedFilesSince = (tag: string, sourceSha: string) => string[];
 type ReconcileExecutor = (
 	needs: ReleaseNeeds,
 	mode: "all",
@@ -30,6 +33,8 @@ export interface ReconcileVersionBumpDeps {
 	fetchTags?: () => void;
 	releaseForTag?: ReleaseLookup;
 	containsCommit?: ContainsCommit;
+	tagExists?: TagExists;
+	changedFilesSince?: ChangedFilesSince;
 	execute?: ReconcileExecutor;
 	log?: (message: string) => void;
 }
@@ -50,6 +55,33 @@ export function tagContainsCommit(
 	throw new Error(`Cannot compare ${tag} ancestry: ${result.stderr}`);
 }
 
+export function gitTagExists(tag: string, cwd = repoRoot): boolean {
+	const result = spawnSync(
+		"git",
+		["show-ref", "--verify", "--quiet", `refs/tags/${tag}`],
+		{ cwd, encoding: "utf8" },
+	);
+	if (result.status === 0) return true;
+	if (result.status === 1) return false;
+	throw new Error(`Cannot inspect ${tag}: ${result.stderr}`);
+}
+
+/** Net file changes since a tag, with literal non-ASCII paths. */
+export function filesChangedSince(
+	tag: string,
+	sourceSha: string,
+	cwd = repoRoot,
+): string[] {
+	// --no-renames keeps a path that leaves the module visible as a deletion;
+	// -z keeps non-ASCII paths literal instead of Git's C-quoted form.
+	const diff = execFileSync(
+		"git",
+		["diff", "--name-only", "-z", "--no-renames", tag, sourceSha],
+		{ cwd, encoding: "utf8" },
+	);
+	return diff.split("\0").filter((file) => file.length > 0);
+}
+
 function currentVersion(name: ModuleName, cwd: string): string {
 	const module = resolveModule(name);
 	const content = readFileSync(path.join(cwd, module.versionFile), "utf8");
@@ -58,33 +90,48 @@ function currentVersion(name: ModuleName, cwd: string): string {
 	return version;
 }
 
+export interface ReconciliationStateDeps {
+	containsCommit?: ContainsCommit;
+	tagExists?: TagExists;
+	changedFilesSince?: ChangedFilesSince;
+}
+
 /**
- * Reconstruct the release outcomes from durable version/tag state. A published
- * release for the exact current version means the post-release bookkeeping bump
- * is missing; when that tag no longer contains the current master commit, the
- * same missing bump is the collision-retry kind and must keep CI enabled.
+ * Reconstruct release outcomes from durable version/tag state. Release-input
+ * changes after any current-version tag make the missing bump a collision
+ * retry, including when a bare or draft tag hides that collision. Without
+ * those changes a published tag needs only bookkeeping, while an unpublished
+ * tag can still resume the release of the same module content.
  */
 export function reconciliationNeeds(
 	cwd: string,
 	sourceSha: string,
 	releaseForTag: ReleaseLookup,
-	containsCommit: ContainsCommit = (tag, sha) =>
-		tagContainsCommit(tag, sha, cwd),
+	deps: ReconciliationStateDeps = {},
 ): ReleaseNeeds {
 	if (!/^[a-f0-9]{40}$/.test(sourceSha)) {
 		throw new Error("Version reconciliation requires an immutable source SHA");
 	}
+	const containsCommit =
+		deps.containsCommit ?? ((tag, sha) => tagContainsCommit(tag, sha, cwd));
+	const tagExists = deps.tagExists ?? ((tag) => gitTagExists(tag, cwd));
+	const changedFilesSince =
+		deps.changedFilesSince ?? ((tag, sha) => filesChangedSince(tag, sha, cwd));
 	const needs: ReleaseNeeds = {};
 	for (const name of moduleNames) {
 		const module = resolveModule(name);
 		const tag = `${module.tagPrefix}${currentVersion(name, cwd)}`;
 		const release = releaseForTag(tag);
-		if (!release || release.draft !== false) continue;
+		const published = release?.draft === false;
+		if (!tagExists(tag)) continue;
+		const covered = containsCommit(tag, sourceSha);
+		const retry =
+			!covered &&
+			detectChanges(changedFilesSince(tag, sourceSha))[name].module_changed;
+		if (!retry && !published) continue;
 		needs[`release_${name}`] = {
 			result: "success",
-			outputs: containsCommit(tag, sourceSha)
-				? { released: "true" }
-				: { needs_bump: "true" },
+			outputs: retry ? { needs_bump: "true" } : { released: "true" },
 		};
 	}
 	return needs;
@@ -192,11 +239,15 @@ export async function reconcileVersionBumps(
 		cwd,
 		sourceSha,
 		deps.releaseForTag ?? createReleaseLookup(repository, cwd),
-		deps.containsCommit,
+		{
+			containsCommit: deps.containsCommit,
+			tagExists: deps.tagExists,
+			changedFilesSince: deps.changedFilesSince,
+		},
 	);
 	const count = Object.keys(needs).length;
 	if (count === 0) {
-		log("No published current-version release needs a version bump");
+		log("No current-version release state needs a version bump");
 		return 0;
 	}
 	const execute =

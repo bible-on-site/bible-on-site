@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { describe, it, test } from "node:test";
 import {
 	createReleaseLookup,
+	filesChangedSince,
+	gitTagExists,
 	reconcileVersionBumps,
 	reconciliationNeeds,
 	tagContainsCommit,
@@ -48,12 +50,14 @@ function publishedWebsite(tag: string) {
 }
 
 describe("reconciliationNeeds", () => {
+	const present = { tagExists: (tag: string) => tag === "website-v1.0.0" };
+
 	it("classifies a covered published current-version release as bookkeeping", (t) => {
 		const needs = reconciliationNeeds(
 			fixture(t),
 			sourceSha,
 			publishedWebsite,
-			() => true,
+			{ ...present, containsCommit: () => true },
 		);
 		assert.deepEqual(needs, {
 			release_website: {
@@ -63,12 +67,35 @@ describe("reconciliationNeeds", () => {
 		});
 	});
 
-	it("classifies an uncovered published current-version release as a collision retry", (t) => {
+	it("classifies unchanged content after a published release as bookkeeping", (t) => {
 		const needs = reconciliationNeeds(
 			fixture(t),
 			sourceSha,
 			publishedWebsite,
-			() => false,
+			{
+				...present,
+				containsCommit: () => false,
+				changedFilesSince: () => ["docs/guide.md"],
+			},
+		);
+		assert.deepEqual(needs, {
+			release_website: {
+				result: "success",
+				outputs: { released: "true" },
+			},
+		});
+	});
+
+	it("classifies release-input changes after a published release as a collision retry", (t) => {
+		const needs = reconciliationNeeds(
+			fixture(t),
+			sourceSha,
+			publishedWebsite,
+			{
+				...present,
+				containsCommit: () => false,
+				changedFilesSince: () => ["web/bible-on-site/src/page.tsx"],
+			},
 		);
 		assert.deepEqual(needs, {
 			release_website: {
@@ -78,11 +105,65 @@ describe("reconciliationNeeds", () => {
 		});
 	});
 
-	it("ignores missing and draft releases", (t) => {
-		const root = fixture(t);
-		assert.deepEqual(reconciliationNeeds(root, sourceSha, () => null), {});
+	it("reconstructs a retry from a bare collision tag", (t) => {
+		const needs = reconciliationNeeds(fixture(t), sourceSha, () => null, {
+			...present,
+			containsCommit: () => false,
+			changedFilesSince: () => ["web/bible-on-site/src/page.tsx"],
+		});
+		assert.deepEqual(needs, {
+			release_website: {
+				result: "success",
+				outputs: { needs_bump: "true" },
+			},
+		});
+	});
+
+	it("reconstructs a retry from a draft collision tag", (t) => {
+		const needs = reconciliationNeeds(
+			fixture(t),
+			sourceSha,
+			() => ({ draft: true }),
+			{
+				...present,
+				containsCommit: () => false,
+				changedFilesSince: () => ["web/bible-on-site/src/page.tsx"],
+			},
+		);
+		assert.deepEqual(needs, {
+			release_website: {
+				result: "success",
+				outputs: { needs_bump: "true" },
+			},
+		});
+	});
+
+	it("leaves an unchanged unpublished tag for its release retry", (t) => {
 		assert.deepEqual(
-			reconciliationNeeds(root, sourceSha, () => ({ draft: true })),
+			reconciliationNeeds(fixture(t), sourceSha, () => null, {
+				...present,
+				containsCommit: () => false,
+				changedFilesSince: () => ["docs/guide.md"],
+			}),
+			{},
+		);
+	});
+
+	it("leaves a same-commit unpublished tag for its release retry", (t) => {
+		assert.deepEqual(
+			reconciliationNeeds(fixture(t), sourceSha, () => null, {
+				...present,
+				containsCommit: () => true,
+			}),
+			{},
+		);
+	});
+
+	it("ignores versions with no tag", (t) => {
+		assert.deepEqual(
+			reconciliationNeeds(fixture(t), sourceSha, publishedWebsite, {
+				tagExists: () => false,
+			}),
 			{},
 		);
 	});
@@ -112,6 +193,8 @@ describe("reconcileVersionBumps", () => {
 				},
 				releaseForTag: publishedWebsite,
 				containsCommit: () => false,
+				tagExists: (tag: string) => tag === "website-v1.0.0",
+				changedFilesSince: () => ["web/bible-on-site/src/page.tsx"],
 				execute: async (...args) => {
 					calls.push(args);
 				},
@@ -139,6 +222,7 @@ describe("reconcileVersionBumps", () => {
 			{
 				fetchTags: () => {},
 				releaseForTag: () => null,
+				tagExists: () => false,
 				execute: async () => {
 					executions++;
 				},
@@ -225,4 +309,34 @@ test("tagContainsCommit treats the tag commit and its ancestors as covered", (t)
 		tagContainsCommit("website-v1.0.0", git("rev-parse", "HEAD").trim(), root),
 		false,
 	);
+});
+
+test("filesChangedSince keeps literal Unicode paths and rename deletions visible", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "version-diff-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const git = (...args: string[]) =>
+		execFileSync("git", args, { cwd: root, encoding: "utf8" });
+	git("init", "-b", "master");
+	git("config", "user.name", "Test");
+	git("config", "user.email", "test@example.invalid");
+	mkdirSync(join(root, "web/bible-on-site/src"), { recursive: true });
+	writeFileSync(join(root, "web/bible-on-site/src/old.tsx"), "old");
+	git("add", ".");
+	git("commit", "-m", "base");
+	git("tag", "website-v1.0.0");
+	mkdirSync(join(root, "app-android/src"), { recursive: true });
+	git("mv", "web/bible-on-site/src/old.tsx", "app-android/src/old.tsx");
+	writeFileSync(join(root, "web/bible-on-site/src/אב.tsx"), "new");
+	git("add", ".");
+	git("commit", "-m", "head");
+
+	assert.equal(gitTagExists("website-v1.0.0", root), true);
+	assert.equal(gitTagExists("website-v0.9.0", root), false);
+	const files = filesChangedSince(
+		"website-v1.0.0",
+		git("rev-parse", "HEAD").trim(),
+		root,
+	);
+	assert.ok(files.includes("web/bible-on-site/src/old.tsx"));
+	assert.ok(files.includes("web/bible-on-site/src/אב.tsx"));
 });

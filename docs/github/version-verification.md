@@ -14,10 +14,12 @@ GraphQL reads). The wait is bounded at 45 minutes within the 60-minute job; if t
 queue never empties, the bump is skipped with a warning rather than invalidating
 that validation. A version bump is never urgent on the scale of a validation cycle.
 The hourly `Version bump reconciliation` workflow is the safety net for a skipped
-or otherwise missed publication. It reconstructs the required normal or
-collision-retry bump from each module's current version, the published release for
-that exact version, and the tag's ancestry relative to current `master`, then publishes
-behind the same empty-merge-queue gate.
+or otherwise missed publication. It reconstructs each module's missing normal or
+collision-retry bump from the exact current-version tag: a published tag with no
+later release-input change needs only bookkeeping, while release-input changes
+after a published, draft or bare tag need a collision retry. An unchanged draft
+or bare tag can still resume the same release content, so reconciliation leaves
+it to that recovery path. Publication then uses the same empty-merge-queue gate.
 
 If a release tag already exists but belongs to another commit, the release job warns,
 skips tag creation and release, and sets `needs_bump`. The master bump job then increments
