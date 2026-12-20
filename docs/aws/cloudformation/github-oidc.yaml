@@ -4,7 +4,7 @@
 # ============================================================================
 
 AWSTemplateFormatVersion: "2010-09-09"
-Description: GitHub Actions OIDC provider and ECR deployment role (documentation only).
+Description: GitHub Actions OIDC provider and deployment roles (documentation only).
 
 # This template sets up OpenID Connect (OIDC) authentication between GitHub Actions
 # and AWS, allowing GitHub workflows to assume an IAM role without storing long-lived
@@ -16,12 +16,13 @@ Description: GitHub Actions OIDC provider and ECR deployment role (documentation
 # |---|---|---|
 # | `<AWS_ACCOUNT_ID>` | AWS Account ID | `aws sts get-caller-identity --query Account --output text` |
 #
-# GITHUB REPOSITORY SECRETS:
-# | Name                | Value                                                            | Description       |
-# |---------------------|------------------------------------------------------------------|-------------------|
-# | AWS_DEPLOY_ROLE_ARN | arn:aws:iam::<AWS_ACCOUNT_ID>:role/GitHubActionsECRDeployRole    | IAM role for OIDC |
-# | AWS_REGION          | il-central-1                                                     | AWS region        |
-# | AWS_ACCOUNT_ID      | <AWS_ACCOUNT_ID>                                                 | AWS account ID    |
+# GITHUB REPOSITORY/ENVIRONMENT SECRETS:
+# | Name | Scope | Value | Description |
+# |---|---|---|---|
+# | AWS_DEPLOY_ROLE_ARN | repository | arn:aws:iam::<AWS_ACCOUNT_ID>:role/GitHubActionsECRDeployRole | Shared master deploy role |
+# | AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN | manual-recitation-upload-production environment | arn:aws:iam::<AWS_ACCOUNT_ID>:role/GitHubActionsManualRecitationUploadRole | Exact-key one-off upload role |
+# | AWS_REGION | repository | il-central-1 | AWS region |
+# | AWS_ACCOUNT_ID | repository | <AWS_ACCOUNT_ID> | AWS account ID |
 
 Parameters:
   GitHubOrg:
@@ -134,7 +135,7 @@ Resources:
               - s3:PutObject
               - s3:DeleteObject
             Resource:
-              - !Sub "arn:aws:s3:::bible-on-site-data-deploy/*"
+              - "arn:aws:s3:::bible-on-site-data-deploy/*"
 
           # S3 - publish pre-generated calendar-PDF artifacts (#2608).
           # Object-level only, scoped to the generated/calendar-pdf/ prefix:
@@ -147,7 +148,7 @@ Resources:
               - s3:GetObject
               - s3:PutObject
             Resource:
-              - !Sub "arn:aws:s3:::bible-on-site-assets/generated/calendar-pdf/*"
+              - "arn:aws:s3:::bible-on-site-assets/generated/calendar-pdf/*"
 
           # Lambda - invoke data deploy function; the deployer delivers the
           # DB URL inside the invoke payload (see data-deploy/data-deploy.yaml),
@@ -235,6 +236,89 @@ Resources:
           Value: bible-on-site
         - Key: Purpose
           Value: github-actions-ecr-deploy
+
+  # =============================================================================
+  # IAM Role: one-off manual corrected-recitation upload
+  # =============================================================================
+  # This role is deliberately separate from the broad shared deploy role. Its
+  # subject is the protected GitHub environment, not the branch, and its object
+  # permissions are limited to the two owner-authorized keys. Dorad creates the
+  # live role manually before storing AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN in
+  # the protected environment; this reference is not deployed as a stack.
+  GitHubActionsManualRecitationUploadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: GitHubActionsManualRecitationUploadRole
+      Description: Protected-environment exact-key corrected-recitation upload
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !GetAtt GitHubOIDCProvider.Arn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Accept the current name-only environment subject and the exact
+                # opted-in immutable-subject form. The separate numeric id checks
+                # keep the mutable form bound to this repository.
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:manual-recitation-upload-production"
+                  - !Sub "repo:${GitHubOrg}@171557592/${GitHubRepo}@810119373:environment:manual-recitation-upload-production"
+                token.actions.githubusercontent.com:ref: refs/heads/master
+                # Immutable GitHub ids survive repository, owner and user renames.
+                token.actions.githubusercontent.com:repository_id: "810119373"
+                token.actions.githubusercontent.com:repository_owner_id: "171557592"
+                # GitHub user id 5598420 is doradsoft.
+                token.actions.githubusercontent.com:actor_id: "5598420"
+      Tags:
+        - Key: Project
+          Value: bible-on-site
+        - Key: Purpose
+          Value: github-actions-manual-recitation-upload
+
+  GitHubActionsManualRecitationUploadPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: GitHubActionsManualRecitationUpload
+      Roles: [!Ref GitHubActionsManualRecitationUploadRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # STS - allows the workflow to verify the expected production account.
+          - Sid: STSGetCallerIdentity
+            Effect: Allow
+            Action:
+              - sts:GetCallerIdentity
+            Resource: "*"
+
+          # S3 - read back the exact authorized objects. HeadObject uses the
+          # same permission. ListBucket is intentionally absent, so a missing
+          # key can remain an ambiguous 403 and only the conditional write may
+          # resolve vacancy.
+          - Sid: S3CorrectedPerek294RecitationRead
+            Effect: Allow
+            Action:
+              - s3:GetObject
+            Resource:
+              - "arn:aws:s3:::bible-on-site-assets/recordings/corrected/cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa/294_record.mp3"
+              - "arn:aws:s3:::bible-on-site-assets/recordings/opus-24k/0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1.ogg"
+
+          # S3 - create-only publication of the exact authorized keys. The
+          # conditional-write requirement makes overwrite impossible at the IAM
+          # layer even if workflow logic is regressed.
+          - Sid: S3CorrectedPerek294RecitationConditionalPut
+            Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource:
+              - "arn:aws:s3:::bible-on-site-assets/recordings/corrected/cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa/294_record.mp3"
+              - "arn:aws:s3:::bible-on-site-assets/recordings/opus-24k/0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1.ogg"
+            Condition:
+              StringEquals:
+                s3:if-none-match: "*"
 
   # API releases use a dedicated master role with API-specific permissions.
   GitHubActionsAPIDeployRole:
@@ -552,21 +636,34 @@ Outputs:
     Export:
       Name: !Sub "${AWS::StackName}-PolicyArn"
 
+  ManualRecitationUploadRoleArn:
+    Description: |
+      ARN of the exact-key manual corrected-recitation upload role.
+      Add this to the manual-recitation-upload-production environment secrets as
+      AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN only after Dorad creates and reviews
+      the live role.
+    Value: !GetAtt GitHubActionsManualRecitationUploadRole.Arn
+
   # =============================================================================
   # GitHub Repository Configuration
   # =============================================================================
-  # After configuring the IAM role, configure your GitHub repository:
+  # After configuring the IAM roles, configure GitHub:
   #
   # 1. Go to: Repository Settings → Secrets and variables → Actions
   #
-  # 2. Add these secrets:
+  # 2. Keep these repository secrets:
   #    - AWS_DEPLOY_ROLE_ARN: (use the RoleArn output above)
   #    - AWS_REGION: il-central-1
   #    - AWS_ACCOUNT_ID: (run: aws sts get-caller-identity --query Account --output text)
   #
-  # 3. In a GitHub Actions job running on master:
+  # 3. In the manual-recitation-upload-production environment, keep the exact-key
+  #    upload role ARN as AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN. The environment
+  #    requires doradsoft review, disallows admin bypass, and permits only the
+  #    master branch.
+  #
+  # 4. In a GitHub Actions job running on master:
   #    ```yaml
-  #    - uses: aws-actions/configure-aws-credentials@v4
+  #    - uses: aws-actions/configure-aws-credentials@v6
   #      with:
   #        role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
   #        aws-region: ${{ secrets.AWS_REGION }}

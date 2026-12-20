@@ -1,0 +1,197 @@
+name: Manual recitation asset upload
+
+# One controlled operator path for the owner-authorized corrected perek 294
+# payloads kept in the draft release below. This workflow never runs from a
+# push or pull request. It is intentionally inert until the corrected-edition
+# consumption contract reaches master, the protected environment approves the
+# dispatch, and doradsoft explicitly disables the default dry run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_corrected_mp3_sha256:
+        description: >-
+          Type the exact corrected perek 294 MP3 SHA-256 to authorize upload:
+          cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa
+        required: true
+        type: string
+      dry_run:
+        description: >-
+          Validate the payload and inspect the exact remote keys without
+          PutObject. Only an explicit false value permits the conditional write.
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-recitation-asset-upload
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: il-central-1
+  RELEASE_TAG: temp-audio-upload-3974-20261214
+  EXPECTED_MP3_SHA256: cb2d9426fab4986eb80fbfe0d768d2f994f0d517e46196a6238d662ddc8b4ffa
+  EXPECTED_OPUS_SHA256: 0ec34979ed2d5bbff328e6f26c478ceb2874a51b62a7ab79c989af4819db5ca1
+
+jobs:
+  upload:
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' &&
+        github.repository == 'bible-on-site/bible-on-site' &&
+        github.repository_id == '810119373' &&
+        github.repository_owner_id == '171557592' &&
+        github.ref == 'refs/heads/master' &&
+        github.actor == 'doradsoft' &&
+        github.actor_id == '5598420' &&
+        github.triggering_actor == 'doradsoft' &&
+        github.run_attempt == '1'
+      }}
+    name: Upload authorized perek 294 audio objects
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: manual-recitation-upload-production
+    outputs:
+      write_enabled: ${{ steps.operator.outputs.write_enabled }}
+    permissions:
+      # Draft release listings are visible only to push-capable tokens, so
+      # contents:write is required for the transport download. GH_TOKEN is
+      # exposed only to that download step, checkout does not persist it, and
+      # the workflow never pushes or mutates repository contents.
+      contents: write
+      id-token: write
+    steps:
+      - name: Require the authorized operator, first attempt, master ref, exact payload, and explicit write mode
+        id: operator
+        env:
+          CONFIRMED_MP3_SHA256: ${{ inputs.confirm_corrected_mp3_sha256 }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+        run: |
+          test "${GITHUB_ACTOR,,}" = "doradsoft"
+          test "$GITHUB_ACTOR_ID" = "5598420"
+          test "${GITHUB_TRIGGERING_ACTOR,,}" = "doradsoft"
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+          test "$GITHUB_REPOSITORY" = "bible-on-site/bible-on-site"
+          test "$GITHUB_REPOSITORY_ID" = "810119373"
+          test "$GITHUB_REPOSITORY_OWNER_ID" = "171557592"
+          test "$GITHUB_REF" = "refs/heads/master"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
+          test "$CONFIRMED_MP3_SHA256" = "$EXPECTED_MP3_SHA256"
+          test "$DRY_RUN_INPUT" = "true" || test "$DRY_RUN_INPUT" = "false"
+          write_enabled=false
+          if [ "$DRY_RUN_INPUT" = "false" ]; then
+            write_enabled=true
+          fi
+          echo "write_enabled=$write_enabled" >> "$GITHUB_OUTPUT"
+
+      - name: Require the dedicated exact-key AWS role secret
+        id: aws_role
+        env:
+          ROLE_ARN: ${{ secrets.AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN }}
+        run: |
+          test -n "$ROLE_ARN"
+          case "$ROLE_ARN" in
+            arn:aws:iam::*:role/GitHubActionsManualRecitationUploadRole) ;;
+            *)
+              echo "AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN must name GitHubActionsManualRecitationUploadRole" >&2
+              exit 1
+              ;;
+          esac
+          account_id=$(printf '%s' "$ROLE_ARN" | cut -d: -f5)
+          test "${#account_id}" -eq 12
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup the pinned Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          token: ""
+
+      - name: Require the corrected-edition consumption contract
+        run: node devops/manual-recitation-upload/upload.mjs --check-contract
+
+      - name: Download exact payload transport assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir payload
+          gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets > release-assets.json
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir payload \
+            --pattern "$EXPECTED_MP3_SHA256.mp3" \
+            --pattern "$EXPECTED_OPUS_SHA256.ogg"
+
+      - name: Verify payload transport without repository token
+        run: |
+          node devops/manual-recitation-upload/upload.mjs --verify-release-assets=release-assets.json
+          node devops/manual-recitation-upload/upload.mjs payload --verify-only
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: devops/package.json
+          token: ""
+
+      - name: Install AWS SDK dependencies
+        run: bun install --cwd devops --frozen-lockfile --ignore-scripts
+
+      - name: Configure AWS credentials
+        id: upload_credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_MANUAL_RECITATION_UPLOAD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ steps.aws_role.outputs.account_id }}
+          role-session-name: manual-recitation-upload-${{ github.run_id }}
+          role-duration-seconds: 900
+          output-credentials: true
+          output-env-credentials: false
+
+      - name: Run the guarded dry run or conditional upload
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.upload_credentials.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.upload_credentials.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.upload_credentials.outputs.aws-session-token }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}" "${AWS_SESSION_TOKEN:?}"
+          if [ "$DRY_RUN_INPUT" = "false" ]; then
+            node devops/manual-recitation-upload/upload.mjs payload --write
+          else
+            test "$DRY_RUN_INPUT" = "true"
+            node devops/manual-recitation-upload/upload.mjs payload --dry-run
+          fi
+
+  verify-publication:
+    if: needs.upload.outputs.write_enabled == 'true'
+    name: Verify public propagation without mutations
+    needs: upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup the pinned Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          token: ""
+
+      # CloudFront is deliberately verified only after authoritative S3 success.
+      # The read-only probe is bounded in upload.mjs; it never participates in
+      # the create/overwrite decision, so a negative edge response cannot make
+      # an already exact object look unrecoverable.
+      - name: Verify bounded public propagation
+        run: node devops/manual-recitation-upload/upload.mjs --verify-public
