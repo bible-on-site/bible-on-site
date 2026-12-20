@@ -23,7 +23,7 @@ Evidence: [`Services/PreferencesService.cs`](../../../app/BibleOnSite/Services/P
   with a UTC-ms timestamp (+ tombstone flag for deletes) in a parallel
   stamp store — the raw material of cloud sync.
 - **Bookmark names** additionally live in a file in the app-data directory
-  (`perek-bookmark-names.json` — the path is injected as
+  (`bookmarked-perek-names.json` — the path is injected as
   `bookmarkNamesPath`), because user-authored names can exceed platform
   preference-size comfort; a legacy migration path reads older storage.
 - All preference changes raise a single `PreferencesChanged` event;

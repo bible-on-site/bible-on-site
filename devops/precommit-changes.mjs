@@ -17,16 +17,26 @@ export function getStagedChanges() {
 	const comparisonRef =
 		mergeHead.status === 0 ? mergeHead.stdout.trim() : "HEAD";
 
+	// -z keeps non-ASCII and whitespace-bearing paths literal instead of
+	// Git's quoted display form. Include renames so moving a file into a
+	// module cannot bypass that module's hooks.
 	const diff = spawnSync(
 		"git",
-		["diff", "--cached", "--name-only", "--diff-filter=ACM", comparisonRef],
+		[
+			"diff",
+			"--cached",
+			"--name-only",
+			"-z",
+			"--diff-filter=ACMR",
+			comparisonRef,
+		],
 		{ encoding: "utf8" },
 	);
 	if (diff.status !== 0) {
 		process.stderr.write(diff.stderr ?? "");
 		process.exit(diff.status ?? 1);
 	}
-	return (diff.stdout ?? "").split("\n").filter(Boolean);
+	return (diff.stdout ?? "").split("\0").filter(Boolean);
 }
 
 /** Run argv command inside dir, inheriting stdio. @returns {number} exit code */

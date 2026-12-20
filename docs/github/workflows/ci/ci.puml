@@ -82,6 +82,13 @@ fork again
   :App iOS native audio CI;
   note right: PR only — WebKit/Chromium
 fork again
+  :Native Android CI;
+  note right
+    reusable Kotlin scaffold validation:
+    unit tests, Android lint, debug assemble
+    (no MAUI package or release work)
+  end note
+fork again
   :Bulletin CI;
   note right: Lint, Fmt, Unit
 fork again

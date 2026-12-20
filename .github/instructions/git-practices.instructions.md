@@ -30,7 +30,7 @@ Inspect **all** modified, staged, and untracked files (`git status`, `git diff`)
 1. Review staged changes for PII (AWS IDs, API keys, passwords, emails): `git diff --cached`.
 2. Commit, then **always** run `git status` — pre-commit hooks often auto-fix files.
 3. If files changed, restage and amend, repeating until the tree is clean:
-   `git diff-tree --no-commit-id --name-only -r HEAD | xargs git add && git commit --amend --no-edit`
+   `git diff-tree --no-commit-id --name-only -z -r HEAD | xargs -0 git add -- && git commit --amend --no-edit`
 4. Push only from a clean tree.
 
 You run every git command yourself; never hand git (or AWS/docker/npm) commands to the user.
