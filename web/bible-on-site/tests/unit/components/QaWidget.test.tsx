@@ -161,6 +161,37 @@ describe("QaWidget", () => {
 		expect(document.activeElement).toBe(close);
 	});
 
+	it("does not hijack Tab pressed in the middle of the focus order", async () => {
+		await renderAndOpen();
+		const input = screen.getByRole("textbox", { name: "שאלה על הפרק" });
+		// A non-empty question enables the send button, so the input is no
+		// longer the last focusable element in the panel.
+		fireEvent.change(input, { target: { value: "שאלה" } });
+		input.focus();
+		const event = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+		document.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(false);
+	});
+
+	it("pulls focus back into the dialog when it escaped outside the panel", async () => {
+		await renderAndOpen();
+		fireEvent.change(screen.getByRole("textbox", { name: "שאלה על הפרק" }), {
+			target: { value: "שאלה" },
+		});
+		const close = screen.getByRole("button", { name: "סגור חלון התשובות" });
+		const send = screen.getByRole("button", { name: "שליחת שאלה" });
+
+		(document.activeElement as HTMLElement).blur();
+		expect(document.activeElement).toBe(document.body);
+
+		fireEvent.keyDown(document, { key: "Tab" });
+		expect(document.activeElement).toBe(close);
+
+		(document.activeElement as HTMLElement).blur();
+		fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+		expect(document.activeElement).toBe(send);
+	});
+
 	it("toggles the panel open and closed via the qa-widget-toggle event", async () => {
 		render(<QaWidget perekId={5} seferPerekIds={[5, 6, 7]} />);
 		await screen.findByRole("button", { name: "שאלה על הפרק" });

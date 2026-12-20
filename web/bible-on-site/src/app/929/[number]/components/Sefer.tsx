@@ -300,12 +300,14 @@ const Sefer = (props: {
 			if (!detail || !perekIds) return;
 			const perekIdx = perekIds.indexOf(detail.perekId);
 			if (perekIdx < 0) return;
-			if (detail.type === "article" && detail.articleId == null) return;
-			if (detail.type === "perush" && !detail.perushSlug) return;
-			const slug =
-				detail.type === "article"
-					? String(detail.articleId)
-					: (detail.perushSlug ?? "");
+			let slug: string;
+			if (detail.type === "article") {
+				if (detail.articleId == null) return;
+				slug = String(detail.articleId);
+			} else {
+				if (!detail.perushSlug) return;
+				slug = detail.perushSlug;
+			}
 			const pasuk =
 				typeof detail.pasuk === "number" &&
 				Number.isSafeInteger(detail.pasuk) &&

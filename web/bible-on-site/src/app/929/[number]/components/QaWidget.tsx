@@ -112,9 +112,11 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 
 	const openWidget = useCallback(() => {
 		restoreFocusRef.current =
+			// activeElement is null only when the document itself is unfocused,
+			// and SVGElements are not HTMLElements; neither is a restore target.
 			document.activeElement instanceof HTMLElement
 				? document.activeElement
-				: null;
+				: /* istanbul ignore next -- unfocused-document edge, see comment above */ null;
 		setOpen(true);
 	}, []);
 	const closeWidget = useCallback(() => setOpen(false), []);
@@ -141,6 +143,7 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 					'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
 				),
 			);
+			/* istanbul ignore if -- the panel always renders its close button */
 			if (focusable.length === 0) return;
 			const first = focusable[0];
 			const last = focusable[focusable.length - 1];

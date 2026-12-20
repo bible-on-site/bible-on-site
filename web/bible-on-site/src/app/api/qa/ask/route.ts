@@ -103,7 +103,7 @@ function validServiceResponse(data: unknown): boolean {
 	);
 }
 
-function noAnswer(unavailable = false, status = 200): NextResponse {
+function noAnswer(unavailable: boolean, status = 200): NextResponse {
 	return NextResponse.json(
 		{ answers: [], noAnswer: true, ...(unavailable ? { unavailable } : {}) },
 		{ status, headers: NO_STORE_HEADERS },

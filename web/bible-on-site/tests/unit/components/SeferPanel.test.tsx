@@ -48,6 +48,21 @@ jest.mock("isomorphic-dompurify", () => ({
 	default: { sanitize: (html: string) => html },
 }));
 
+// scrollToPerushNote stays real by default; individual QA tests simulate the
+// element-not-yet-mounted window where it reports failure.
+jest.mock(
+	"../../../src/app/929/[number]/components/sefer-pasuk-navigation",
+	() => {
+		const actual = jest.requireActual(
+			"../../../src/app/929/[number]/components/sefer-pasuk-navigation",
+		);
+		return {
+			...actual,
+			scrollToPerushNote: jest.fn(actual.scrollToPerushNote),
+		};
+	},
+);
+
 import {
 	act,
 	fireEvent,
@@ -64,7 +79,10 @@ import {
 	getPerushNotesForPerekBatch,
 } from "../../../src/app/929/[number]/actions";
 import { SeferPanel } from "../../../src/app/929/[number]/components/SeferPanel";
-import { getSeferOpenPerush } from "../../../src/app/929/[number]/components/sefer-pasuk-navigation";
+import {
+	getSeferOpenPerush,
+	scrollToPerushNote,
+} from "../../../src/app/929/[number]/components/sefer-pasuk-navigation";
 import {
 	getSeferPasukSelection,
 	isSeferPasukSelectionMode,
@@ -92,6 +110,9 @@ const mockGetNoteProgressUnitsBatch =
 	getNoteProgressUnitsForPerekBatch as jest.MockedFunction<
 		typeof getNoteProgressUnitsForPerekBatch
 	>;
+const mockScrollToPerushNote = scrollToPerushNote as jest.MockedFunction<
+	typeof scrollToPerushNote
+>;
 
 const RASHI = { id: 1, name: 'רש"י', parshanName: 'רש"י', noteCount: 10 };
 const IBN_EZRA = {
@@ -210,6 +231,11 @@ beforeEach(() => {
 	mockGetPerushNotesBatch.mockResolvedValue({});
 	mockGetArticleProgressUnits.mockResolvedValue([]);
 	mockGetNoteProgressUnitsBatch.mockResolvedValue({});
+	mockScrollToPerushNote.mockImplementation(
+		jest.requireActual(
+			"../../../src/app/929/[number]/components/sefer-pasuk-navigation",
+		).scrollToPerushNote,
+	);
 });
 
 describe("tabs and date header", () => {
@@ -643,6 +669,35 @@ describe("QA citation expansion", () => {
 		expect(scrollIntoView).not.toHaveBeenCalled();
 		expect(
 			document.querySelector('[data-reading-unit="1:3:0"]'),
+		).not.toHaveAttribute("data-pasuk-highlight");
+	});
+
+	it("survives the exact-note element not being mounted yet, without scrolling", async () => {
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 3, noteIdx: 1, noteContent: "<p>הערה מדויקת</p>" }],
+		});
+		mockScrollToPerushNote.mockReturnValue(false);
+		const onExpandConsumed = jest.fn();
+		await renderPanel(
+			<SeferPanel
+				{...PROPS}
+				expandSlug={'רש"י'}
+				expandToken={1}
+				expandNotePasuk={3}
+				expandNoteIdx={1}
+				onExpandConsumed={onExpandConsumed}
+			/>,
+		);
+
+		await screen.findByText("הערה מדויקת");
+		await flushAsync();
+		expect(mockScrollToPerushNote).toHaveBeenCalledWith(1, 1, 3, 1);
+		// The expansion itself still consumes the one-shot token; the pending
+		// note retry is the panel's local concern after that.
+		expect(onExpandConsumed).toHaveBeenCalledWith(1);
+		expect(scrollIntoView).not.toHaveBeenCalled();
+		expect(
+			document.querySelector('[data-reading-unit="1:3:1"]'),
 		).not.toHaveAttribute("data-pasuk-highlight");
 	});
 

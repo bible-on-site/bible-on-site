@@ -135,6 +135,68 @@ describe("POST /api/qa/ask", () => {
 		expect(global.fetch).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		["a JSON array", "[1,2]"],
+		["a JSON string", '"just a string"'],
+		["a JSON number", "42"],
+		["null", "null"],
+	])("returns 400 for %s body without calling upstream", async (_name, raw) => {
+		const res = await POST(request(raw));
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ answers: [], noAnswer: true });
+		expect(global.fetch).not.toHaveBeenCalled();
+	});
+
+	it("accepts a valid article source in the upstream response", async () => {
+		const articleBody = {
+			answers: [
+				{
+					text: "תשובה ממאמר",
+					confidence: 0.7,
+					source: {
+						type: "article",
+						name: "מאמר",
+						author: "מחבר",
+						perekId: 3,
+						articleId: 42,
+					},
+					context: "הקשר",
+				},
+			],
+			noAnswer: false,
+		};
+		mockUpstream(articleBody);
+
+		const res = await POST(request({ question: "q" }));
+
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual(articleBody);
+	});
+
+	it.each([
+		["null data", null],
+		["non-object data", [1, 2]],
+		["non-boolean noAnswer", { answers: [], noAnswer: "yes" }],
+		["non-array answers", { answers: "nope", noAnswer: false }],
+		["null answer entry", { answers: [null], noAnswer: false }],
+		["source missing fields", { answers: [{ text: "t", confidence: 0.5, context: "c", source: { type: "perush" } }], noAnswer: false }],
+		["non-object source", { answers: [{ text: "t", confidence: 0.5, context: "c", source: 7 }], noAnswer: false }],
+		["out-of-range source perekId", { answers: [{ text: "t", confidence: 0.5, context: "c", source: { type: "perush", name: "n", author: "a", perekId: 930, perushSlug: "s", pasuk: 1, noteIdx: 0 } }], noAnswer: false }],
+		["article source without articleId", { answers: [{ text: "t", confidence: 0.5, context: "c", source: { type: "article", name: "n", author: "a", perekId: 3 } }], noAnswer: false }],
+		["unknown source type", { answers: [{ text: "t", confidence: 0.5, context: "c", source: { type: "unknown", name: "n", author: "a", perekId: 3 } }], noAnswer: false }],
+		["perush source with negative noteIdx", { answers: [{ text: "t", confidence: 0.5, context: "c", source: { type: "perush", name: "n", author: "a", perekId: 3, perushSlug: "s", pasuk: 1, noteIdx: -1 } }], noAnswer: false }],
+		["answer with out-of-range confidence", { answers: [{ text: "t", confidence: 1.5, context: "c", source: validServiceBody.answers[0].source }], noAnswer: false }],
+	])("returns explicit unavailability for a malformed upstream body: %s", async (_name, body) => {
+		mockUpstream(body);
+		const res = await POST(request({ question: "q" }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({
+			answers: [],
+			noAnswer: true,
+			unavailable: true,
+		});
+	});
+
 	it("returns explicit unavailability for an upstream error status", async () => {
 		mockUpstream({ error: "busy" }, 503);
 		const res = await POST(request({ question: "q" }));

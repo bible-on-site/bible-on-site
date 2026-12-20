@@ -240,6 +240,7 @@ type CapturedSeferPanelProps = {
 	expandToken?: number;
 	expandNotePasuk?: number;
 	expandNoteIdx?: number;
+	onExpandConsumed?: (token: number) => void;
 };
 let capturedSeferPanelProps: CapturedSeferPanelProps[] = [];
 jest.mock("@/app/929/[number]/components/SeferPanel", () => ({
@@ -1988,6 +1989,90 @@ describe("Sefer component", () => {
 			expandSlug: undefined,
 			expandToken: undefined,
 		});
+	});
+
+	it("ignores QA navigation events without a detail", () => {
+		render(
+			<Sefer
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1]}
+			/>,
+		);
+		act(() => {
+			document.dispatchEvent(new Event("qa-navigate-sefer"));
+		});
+		expect(mockRestorePage).not.toHaveBeenCalled();
+	});
+
+	it("ignores QA navigation events when the chapter list is unavailable", () => {
+		const original = getSeferByName(minimalPerek.sefer);
+		const chapter =
+			"perakim" in original
+				? original.perakim[0]
+				: original.additionals[0].perakim[0];
+		render(
+			<SeferContents
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={undefined}
+				sefer={{ ...original, perakim: [chapter] }}
+			/>,
+		);
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: { type: "perush", perekId: 1, perushSlug: "rashi" },
+				}),
+			);
+		});
+		expect(mockRestorePage).not.toHaveBeenCalled();
+	});
+
+	it("clears the QA expansion only when the consuming token matches", () => {
+		const original = getSeferByName(minimalPerek.sefer);
+		const chapter =
+			"perakim" in original
+				? original.perakim[0]
+				: original.additionals[0].perakim[0];
+		render(
+			<SeferContents
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1, 2]}
+				sefer={{ ...original, perakim: [chapter, chapter] }}
+			/>,
+		);
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: {
+						type: "perush",
+						perekId: 2,
+						perushSlug: "rashi",
+						pasuk: 3,
+						noteIdx: 1,
+					},
+				}),
+			);
+		});
+		const target = () =>
+			capturedSeferPanelProps
+				.filter((panel) => panel.perekId === 2)
+				.at(-1);
+		const token = target()?.expandToken as number;
+		const consume = target()?.onExpandConsumed as (token: number) => void;
+		expect(token).toEqual(expect.any(Number));
+
+		act(() => consume(token + 1));
+		expect(target()?.expandSlug).toBe("rashi");
+
+		act(() => consume(token));
+		expect(target()?.expandSlug).toBeUndefined();
+		expect(target()?.expandToken).toBeUndefined();
 	});
 
 	it("clears QA expansion props when the chapter list is lost", async () => {
