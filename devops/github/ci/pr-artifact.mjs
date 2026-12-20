@@ -425,6 +425,7 @@ function assertPull(pull) {
 		typeof pull !== "object" ||
 		!Number.isSafeInteger(pull.number) ||
 		pull.number <= 0 ||
+		!["open", "closed"].includes(pull.state) ||
 		!pull.head ||
 		typeof pull.head !== "object" ||
 		!pull.base ||
@@ -494,6 +495,7 @@ async function findPullRequestCandidates({
 }) {
 	const owner = headRepository.split("/")[0];
 	const matches = new Map();
+	let complete = false;
 	for (let page = 1; page <= maximumPages; page += 1) {
 		const query = new URLSearchParams({
 			state: "all",
@@ -513,9 +515,12 @@ async function findPullRequestCandidates({
 			)
 				matches.set(candidate.number, candidate);
 		}
-		if (chunk.length < 100) break;
+		if (chunk.length < 100) {
+			complete = true;
+			break;
+		}
 	}
-	return [...matches.values()];
+	return { candidates: [...matches.values()], complete };
 }
 
 async function resolveTrustedPullNumber({
@@ -544,10 +549,11 @@ async function resolveTrustedPullNumber({
 		};
 
 	// GitHub leaves workflow_run.pull_requests empty for fork-origin pull_request
-	// runs. Recover only a candidate that was uniquely open when the source
-	// run started and is still open now, counting candidates that have since
-	// closed. Ambiguity is safer to skip than to guess.
-	const candidates = await findPullRequestCandidates({
+	// runs. Recover only a candidate that was uniquely eligible when the source
+	// run started and is still open now. Closed pull requests must participate in
+	// that historical ambiguity check: otherwise closing the source pull request
+	// can make a same-head sibling look unique and redirect the artifact.
+	const { candidates, complete } = await findPullRequestCandidates({
 		repository,
 		headSha,
 		headRepository,
@@ -556,30 +562,31 @@ async function resolveTrustedPullNumber({
 		request,
 		maximumPages,
 	});
-	const openAtRunStart = candidates.filter((candidate) =>
-		pullRequestWasOpenAt(candidate, runCreatedAt),
-	);
-	const matches = [
-		...new Set(openAtRunStart.map((candidate) => candidate.number)),
-	];
-	if (matches.length === 1) {
-		const selected = openAtRunStart.find(
-			(candidate) => candidate.number === matches[0],
-		);
-		if (selected.closed_at === null)
-			return { status: "ready", pullNumber: matches[0] };
+	if (!complete)
 		return {
 			status: "skipped",
 			reason:
-				"the pull request matching the trusted workflow run head is now closed",
+				"the bounded pull request search could not establish a unique trusted workflow run target",
 		};
+	const eligible = candidates.filter((candidate) =>
+		pullRequestWasOpenAt(candidate, runCreatedAt),
+	);
+	const matches = [...new Set(eligible.map((candidate) => candidate.number))];
+	if (matches.length === 1) {
+		const selected = eligible.find((candidate) => candidate.number === matches[0]);
+		if (selected.state !== "open")
+			return {
+				status: "skipped",
+				reason: "the trusted workflow run target is no longer open",
+			};
+		return { status: "ready", pullNumber: matches[0] };
 	}
 	return {
 		status: "skipped",
 		reason:
 			matches.length === 0
-				? "no eligible open pull request exactly matches the trusted workflow run head"
-				: "multiple pull requests were open at the source run start for the trusted workflow run head",
+				? "no pull request that was open when the source run started exactly matches the trusted workflow run head"
+				: "multiple pull requests that were open when the source run started exactly match the trusted workflow run head",
 	};
 }
 
@@ -687,6 +694,11 @@ export async function publishPrContext({
 		request,
 	});
 	if (snapshot.status === "skipped") return snapshot;
+	if (snapshot.pull.state !== "open")
+		return {
+			status: "skipped",
+			reason: "the trusted workflow run target is no longer open",
+		};
 	validatePullMatchesProvenance(snapshot.pull, {
 		headRepository,
 		headRepositoryId: validatedHeadRepositoryId,

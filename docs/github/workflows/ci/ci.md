@@ -52,12 +52,15 @@ create the trusted `workflow_run` signal consumed by
 The publisher runs from the trusted default-branch commit and is the only
 half with write access, job-scoped to `pull-requests: write`. It derives the
 head repository, branch, commit, actor and pull-request references from the
-trusted `workflow_run` payload, never from a cross-boundary artifact, claim, or legacy environment input. A target
-must exactly match that trusted head identity; ambiguous or stale matches are
-skipped. Fork-origin runs, whose `workflow_run.pull_requests` list is empty,
-use only a unique exact-head open-pull-request API candidate that already
-existed when the source run started. The rendered artifact is bounded,
-metadata-only Markdown and does not run or replace CI verification.
+trusted `workflow_run` payload, never from a cross-boundary artifact, claim,
+or legacy environment input. A target must exactly match that trusted head
+identity; ambiguous or stale matches are skipped. Fork-origin runs, whose
+`workflow_run.pull_requests` list is empty, use a bounded `state=all` API
+search for exact-head candidates. Closed pull requests count in the historical
+uniqueness check; exactly one candidate may have been open when the source run
+started, and publication proceeds only while that candidate remains open. The
+rendered artifact is bounded, metadata-only Markdown and does not run or
+replace CI verification.
 
 ### Explicit service release recovery
 
