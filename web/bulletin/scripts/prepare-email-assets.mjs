@@ -114,7 +114,7 @@ await addAsset(
 	"web/shared/branding/derived/logo_header.jpg",
 	"jpg",
 	async (source) => source,
-	`Al Heperek Yehuda ${fontVersion} outlined wordmark, shared with the native application, website and PDF header.`,
+	`Al Heperek Font ${fontVersion} outlined wordmark, shared with the native application, website and PDF header.`,
 );
 
 const sources = {

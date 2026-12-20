@@ -10,16 +10,16 @@
 		{
 			"id": "logo-header",
 			"sourcePath": "web/shared/branding/derived/logo_header.jpg",
-			"sourceSha256": "ab5ee264e1e018611224245f091d27f79a88c8156ba36965eddc6149bbf2fdbf",
-			"sha256": "ab5ee264e1e018611224245f091d27f79a88c8156ba36965eddc6149bbf2fdbf",
-			"file": "logo-header-ab5ee264e1e0.jpg",
-			"s3Key": "branding/daily-bulletin/logo-header-ab5ee264e1e0.jpg",
+			"sourceSha256": "bbf20926f6b0a1a158156a73242fd074f228d6dce5986696ac1b78367e14df96",
+			"sha256": "bbf20926f6b0a1a158156a73242fd074f228d6dce5986696ac1b78367e14df96",
+			"file": "logo-header-bbf20926f6b0.jpg",
+			"s3Key": "branding/daily-bulletin/logo-header-bbf20926f6b0.jpg",
 			"url": "https://xn--febl3a.co.il/images/logos/header-logo.jpg",
 			"contentType": "image/jpeg",
 			"width": 1040,
 			"height": 313,
-			"bytes": 38283,
-			"attribution": "Al Heperek Yehuda 0.9.11 outlined wordmark, shared with the native application, website and PDF header."
+			"bytes": 39154,
+			"attribution": "Al Heperek Font 1.0.2 outlined wordmark, shared with the native application, website and PDF header."
 		},
 		{
 			"id": "envelope",

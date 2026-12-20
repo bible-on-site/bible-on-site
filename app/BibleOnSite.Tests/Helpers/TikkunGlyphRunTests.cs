@@ -7,12 +7,10 @@ namespace BibleOnSite.Tests.Helpers;
 public class TikkunGlyphRunTests
 {
     [Fact]
-    public void marked_runs_keep_base_glyphs_where_the_bare_word_places_them()
+    public void marks_without_contextual_spacing_preserve_bare_word_geometry()
     {
-        // The marks in this word have zero advance. Stripping them preserves
-        // the base glyph geometry that HideMarks relies on (#3265).
-        var marked = TikkunFont.Shape("וַיַּ֧רְא", 18);
-        var bare = TikkunFont.Shape("וירא", 18);
+        var marked = TikkunFont.Shape("בְּרֵאשִׁ֖ית", 18);
+        var bare = TikkunFont.Shape("בראשית", 18);
         marked.Glyphs.Where(g => g.Advance > 0)
             .Select(g => (g.Name, g.X, g.Y, g.Advance))
             .Should().Equal(bare.Glyphs.Select(g => (g.Name, g.X, g.Y, g.Advance)));
@@ -20,6 +18,30 @@ public class TikkunGlyphRunTests
         marked.Bases.Count.Should().BeGreaterThan(0);
         marked.Marks.Count.Should().BeGreaterThan(0);
         bare.Marks.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void adjacent_patahs_add_clearance_only_between_the_yod_and_vav()
+    {
+        // Measure the pair in isolation. The marked run keeps this clearance
+        // even when TikkunFlowView hides its annotation layer.
+        var clearance = TikkunFont.Shape("וַיַ", 18).Width - TikkunFont.Shape("וי", 18).Width;
+        clearance.Should().BePositive();
+        var marked = TikkunFont.Shape("וַיַּ֧רְא", 18);
+        var bare = TikkunFont.Shape("וירא", 18);
+        marked.Glyphs.Where(g => g.Advance <= 0).Select(g => g.Advance)
+            .Should().Equal(Enumerable.Repeat(0f, 5));
+        var bases = marked.Glyphs.Where(g => g.Advance > 0).ToArray();
+        bases.Select(g => (g.Name, g.Y)).Should().Equal(bare.Glyphs.Select(g => (g.Name, g.Y)));
+        foreach (var (letter, original) in bases.Zip(bare.Glyphs))
+        {
+            // In visual order the yod gains advance and only the vav moves.
+            var shift = original.Cluster == 0 ? clearance : 0;
+            var extra = original.Cluster == 1 ? clearance : 0;
+            letter.X.Should().BeApproximately(original.X + shift, 0.001f);
+            letter.Advance.Should().BeApproximately(original.Advance + extra, 0.001f);
+        }
+        marked.Width.Should().BeApproximately(bare.Width + clearance, 0.001f);
     }
 
     [Theory]
