@@ -76,9 +76,9 @@ switch, which is unset.
 GitHub Actions assumes AWS deployment roles using OIDC and publishes versioned
 images and `latest` to ECR. Each `latest` points to an OCI image index: amd64
 and ARM64 children for the API, the ARM64 child alone for website/admin since
-the amd64 retirement (#3794). Version tags are immutable. The website and
-admin lifecycle policies protect their newest tagged x86 rollback images. The
-API repository has no ECR lifecycle policy.
+the amd64 retirement (#3794). Version tags are immutable. The [website rollback policy](../website-arm64-migration.md#rollback)
+protects the newest qualified ARM64 index. Admin retains its tagged x86
+fallback. The API repository has no ECR lifecycle policy.
 
 | Service | ECR repository | ECS rollout owner |
 | --- | --- | --- |

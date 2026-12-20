@@ -16,15 +16,11 @@ Metadata:
     This Lambda runs in the VPC and can access the RDS MySQL instance.
     It is invoked by GitHub Actions CD workflow to populate the database.
 
-    Transition status, verified 2026-10-23: #2579's deployer sends db_url in
-    the invoke payload, but the LIVE Lambda (last modified 2026-02-15, parser
-    patched 2026-10-25) still reads SSM at runtime. The checked-in handler
-    accepts the payload, a DB_URL env fallback, AND the legacy SSM
-    {SSM_PREFIX}-{host,port,name,username,url} lookup for callers that
-    omit db_url, so it supports both caller contracts. It has NOT replaced that live code. Keep the SSM
-    role grant, SSM_PREFIX and interface endpoint until an approved handler
-    rollout and VPC-wide consumer audit have both succeeded. Public IPs on
-    ECS tasks do not bypass an interface endpoint with private DNS enabled.
+    The production handler accepts db_url from the deployer. If omitted,
+    it checks DB_URL and then SSM. Legacy recovery requests use that fallback.
+    Retain the SSM role grant, SSM_PREFIX and endpoint for this path.
+    ECS also uses the endpoint for task startup while private DNS is enabled.
+    See devops/deploy/README.md for migration checks and rollback.
 
     Lambda code: See data-deploy-lambda.py in this directory.
 
@@ -171,7 +167,7 @@ Resources:
           # omits db_url. Keep until the approved SSM endpoint migration
           # proves no consumer remains.
           SSM_PREFIX: bible-on-site-tanah-db
-          # The proposed handler accepts db_url in the invoke payload, a
+          # The handler accepts db_url in the invoke payload, a
           # DB_URL env fallback, and the SSM lookup above. Never commit or
           # deploy a secret here.
       Code:
@@ -207,7 +203,7 @@ Resources:
   #
   # KEEP the SSM interface endpoint: vpce-0dd7903d30e03208c is available
   # with PrivateDnsEnabled=true and allows HTTPS from the entire VPC.
-  # The live db-populator still uses it. ECS startup secret resolution and
+  # Legacy recovery still uses it. ECS startup secret resolution and
   # other VPC clients must also be inventoried; listing endpoint ENIs does
   # not identify its consumers. Do not delete it based on #2579 alone.
   # See ../../cost-risk-audit-2026-10-23.md for migration/rollback gates.
@@ -336,6 +332,6 @@ Outputs:
 # - Lambda: bible-on-site-db-populator
 # - Lambda SG: sg-0cdca171d4f33dd34 (data-deploy-lambda-sg)
 # - S3 Gateway Endpoint: vpce-0388b3ea36b6a3214
-# - KEPT (verified 2026-10-23): SSM Interface Endpoint vpce-0dd7903d30e03208c
-#   Private DNS enabled; required by live Lambda and potentially ECS startup.
+# - SSM Interface Endpoint vpce-0dd7903d30e03208c
+#   Private DNS enabled for legacy recovery and ECS startup.
 # =============================================================================
