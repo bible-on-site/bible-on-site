@@ -1,4 +1,4 @@
-import { renderPrimaryPanel } from "./primary.js";
+import { mergeReadingUnits, renderPrimaryPanel } from "./primary.js";
 import {
 	toggleBold,
 	clearMatchingDraft,
@@ -526,6 +526,10 @@ async function save(event) {
 		});
 		const data = await response.json();
 		if (!response.ok) throw new Error(data.error || "השמירה נכשלה");
+		catalog.readingUnits = mergeReadingUnits(
+			catalog.readingUnits,
+			data.readingUnits,
+		);
 		catalog.images = catalog.images.map((entry) =>
 			entry.id === id ? data : entry,
 		);
@@ -641,6 +645,7 @@ async function refresh() {
 			return;
 		}
 		const previousPrimary = catalog.primary?.revision ?? catalog.primary?.error;
+		const previousReadingUnits = JSON.stringify(catalog.readingUnits);
 		const previous = image(),
 			previousIds = chapterImages()
 				.map((entry) => entry.id)
@@ -651,6 +656,7 @@ async function refresh() {
 		renderNav();
 		if (primaryChanged) renderGallery();
 		if (
+			previousReadingUnits !== JSON.stringify(catalog.readingUnits) ||
 			previousPrimary !==
 				(catalog.primary?.revision ?? catalog.primary?.error) ||
 			previous?.eligiblePrimaryScopes?.join() !==

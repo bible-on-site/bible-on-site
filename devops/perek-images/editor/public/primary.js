@@ -5,6 +5,30 @@ function element(tag, text, className) {
 	return node;
 }
 
+export function mergeReadingUnits(existing = [], incoming = []) {
+	const units = new Map(
+		existing.map((unit) => [`${unit.division}:${unit.unitId}`, unit]),
+	);
+	for (const unit of incoming)
+		units.set(`${unit.division}:${unit.unitId}`, unit);
+	return [...units.values()];
+}
+
+export function primaryTargets(catalog, image) {
+	return (catalog.readingUnits ?? []).filter(
+		(target) =>
+			image.eligiblePrimaryScopes?.includes(
+				`${target.division}:${target.unitId}`,
+			) ||
+			catalog.primary?.selections.some(
+				(choice) =>
+					choice.division === target.division &&
+					choice.unit_id === target.unitId &&
+					choice.image_id === image.id,
+			),
+	);
+}
+
 export function renderPrimaryPanel(panel, { catalog, image, busy, onSelect }) {
 	panel.replaceChildren(
 		element("h4", "תמונה ראשית"),
@@ -18,18 +42,7 @@ export function renderPrimaryPanel(panel, { catalog, image, busy, onSelect }) {
 		panel.append(element("p", catalog.primary.error, "inline-error"));
 		return;
 	}
-	const targets = (catalog.readingUnits ?? []).filter(
-		(target) =>
-			image.eligiblePrimaryScopes?.includes(
-				`${target.division}:${target.unitId}`,
-			) ||
-			catalog.primary?.selections.some(
-				(choice) =>
-					choice.division === target.division &&
-					choice.unit_id === target.unitId &&
-					choice.image_id === image.id,
-			),
-	);
+	const targets = primaryTargets(catalog, image);
 	if (!targets.length) {
 		panel.append(
 			element(

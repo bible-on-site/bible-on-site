@@ -378,7 +378,15 @@ export async function createStore({ root, from, to, chapters, readingUnits }) {
 						if (!missing(error)) throw error;
 					});
 				}
-				return image(id);
+				const saved = await image(id);
+				return {
+					...saved,
+					readingUnits: readingUnits.filter((unit) =>
+						saved.eligiblePrimaryScopes.includes(
+							`${unit.division}:${unit.unitId}`,
+						),
+					),
+				};
 			});
 		locks.set(id, operation);
 		try {

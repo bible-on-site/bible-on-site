@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createStore } from "./model.mjs";
 import { startEditor } from "./server.mjs";
+import { mergeReadingUnits, primaryTargets } from "./public/primary.js";
 
 const chapters = new Map([
 	[51, { id: 51, label: "שמות א", verses: Array(22).fill("פסוק") }],
@@ -349,4 +350,54 @@ test("HTTP primary saves share the editor origin and request guards", async (t) 
 	});
 	assert.equal(result.status, 200);
 	assert.equal((await result.json()).selections.length, 1);
+});
+
+test("the first qualifying range save supplies new primary controls without a catalogue refresh", async (t) => {
+	const { root } = await fixture(t);
+	const newlyCovered = {
+		division: "masora",
+		unitId: 200,
+		heading: "פרשה חדשה",
+		ranges: [
+			{ start: { perekId: 51, pasuk: 15 }, end: { perekId: 51, pasuk: 18 } },
+		],
+	};
+	const store = await createStore({
+		root,
+		from: 51,
+		to: 51,
+		chapters,
+		readingUnits: [...readingUnits, newlyCovered],
+	});
+	const clientCatalog = await store.catalog();
+	assert.ok(!clientCatalog.readingUnits.some((unit) => unit.unitId === 200));
+	const current = clientCatalog.images[0];
+	const saved = await store.save(
+		current.id,
+		{
+			...current.editorial,
+			verse_ranges: [{ perek_id: 51, pasuk_from: 15, pasuk_to: 15 }],
+		},
+		current.revision,
+	);
+	clientCatalog.readingUnits = mergeReadingUnits(
+		clientCatalog.readingUnits,
+		saved.readingUnits,
+	);
+	assert.ok(
+		primaryTargets(clientCatalog, saved).some(
+			(unit) => unit.division === "masora" && unit.unitId === 200,
+		),
+	);
+	const primary = await store.savePrimary({
+		division: "masora",
+		unit_id: 200,
+		image_id: saved.id,
+		revision: clientCatalog.primary.revision,
+	});
+	assert.equal(primary.selections[0].image_id, saved.id);
+	assert.equal(
+		mergeReadingUnits(clientCatalog.readingUnits, saved.readingUnits).length,
+		clientCatalog.readingUnits.length,
+	);
 });
