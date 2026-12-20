@@ -53,6 +53,9 @@ test("repeating Bold toggles emphasis without adding caption asterisks", () => {
 	});
 	assert.equal(toggleBold(first.text, 0, first.text.length).text, "משה");
 	assert.equal(toggleBold("משה", 0, 0).text, "משה");
+	const mixed = "**משה** פגש את **אהרן**";
+	assert.equal(toggleBold(mixed, 0, mixed.length).text, "**משה פגש את אהרן**");
+	assert.equal(toggleBold("**משה**", 3, 4).text, "**מ**ש**ה**");
 });
 test("range extensions survive a credit-only edit and coordinate changes", () => {
 	const original = [

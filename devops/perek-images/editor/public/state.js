@@ -1,30 +1,45 @@
 export function toggleBold(text, start, end) {
-	const selected = text.slice(start, end);
-	if (!selected) return { text, start, end };
-	if (
-		selected.startsWith("**") &&
-		selected.endsWith("**") &&
-		selected.length > 4
-	)
-		return {
-			text: text.slice(0, start) + selected.slice(2, -2) + text.slice(end),
-			start,
-			end: end - 4,
-		};
-	if (
-		text.slice(start - 2, start) === "**" &&
-		text.slice(end, end + 2) === "**"
-	)
-		return {
-			text: text.slice(0, start - 2) + selected + text.slice(end + 2),
-			start: start - 2,
-			end: end - 2,
-		};
-	return {
-		text: `${text.slice(0, start)}**${selected}**${text.slice(end)}`,
-		start: start + 2,
-		end: end + 2,
-	};
+	if (start === end) return { text, start, end };
+	const markers = new Set(),
+		rawBold = Array(text.length).fill(false);
+	for (const match of text.matchAll(/\*\*(.+?)\*\*/gsu)) {
+		const left = match.index,
+			right = left + match[0].length;
+		for (const index of [left, left + 1, right - 2, right - 1])
+			markers.add(index);
+		rawBold.fill(true, left + 2, right - 2);
+	}
+	let plain = "";
+	const bold = [],
+		offsets = [];
+	for (let index = 0; index < text.length; index++) {
+		offsets[index] = plain.length;
+		if (!markers.has(index)) {
+			plain += text[index];
+			bold.push(rawBold[index]);
+		}
+	}
+	offsets[text.length] = plain.length;
+	const first = offsets[start],
+		last = offsets[end];
+	if (first === last) return { text, start, end };
+	const remove = bold.slice(first, last).every(Boolean);
+	bold.fill(!remove, first, last);
+	let output = "",
+		active = false;
+	const starts = [],
+		ends = [];
+	for (let index = 0; index < plain.length; index++) {
+		if (bold[index] !== active) {
+			output += "**";
+			active = bold[index];
+		}
+		starts[index] = output.length;
+		output += plain[index];
+		ends[index + 1] = output.length;
+	}
+	if (active) output += "**";
+	return { text: output, start: starts[first], end: ends[last] };
 }
 
 // Compare the exact stored recovery record, not a revision from another tab.
