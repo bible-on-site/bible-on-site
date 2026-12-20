@@ -4,6 +4,35 @@ Extractive QA over articles and perushim, no pre-information, full Ingest–Retr
 
 ---
 
+## Phased Delivery: Phase 0 Is Keyword-Only (Current Implementation)
+
+**The shipped first slice deliberately rescopes the pipeline below to a
+dependency-free keyword implementation.** Phase 0 (`web/qa-service/`) contains
+no `ort`/`tokenizers`/ONNX runtime, no vector store, and no model downloads:
+retrieval ranks source chunks by the fraction of distinct meaningful Hebrew
+question terms they contain, and surfacing returns the matched source chunk
+verbatim with its exact citation (perush slug + pasuk + note index, or article
+id). The Ingest → Retrieve → Surface vertical is correct, observable, and
+testable end to end before any model dependency is introduced.
+
+Phase 0 scope decisions:
+
+- **Corpus:** perush notes load from the generated static v2 SQLite pack (the
+  same durable asset the app and website serve), articles from the local MySQL
+  `tanah_article`/`tanah_author` tables.
+- **Local-only:** there is no production deployment yet. The website exposes
+  the widget only when `QA_SERVICE_URL` is explicitly configured (`.dev.env`
+  for local development); the `/api/qa/ask` route degrades to an explicit
+  unavailable response when the service is absent.
+- **Citation navigation:** answer citations deep-link into the reader — in
+  book view through an in-book navigation event that opens the cited perush at
+  the exact note, otherwise through the existing perush deep-link route.
+- **Later phases** (semantic retrieval, extractive answering, validation,
+  learning) are the target architecture described in the rest of this document;
+  they build on this slice rather than replacing its contracts.
+
+---
+
 ## Problem Restatement & Scope
 
 **Inputs:** User question (natural language, Hebrew); optional scope filter (e.g. `perekId`).

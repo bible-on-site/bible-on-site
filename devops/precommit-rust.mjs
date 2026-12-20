@@ -19,6 +19,10 @@ const MODULES = {
 		["cargo", "make", "lint"],
 		["cargo", "make", "fmt-check"],
 	],
+	"web/qa-service": [
+		["cargo", "make", "lint"],
+		["cargo", "make", "fmt-check"],
+	],
 	data: [
 		["cargo", "make", "lint"],
 		["cargo", "make", "fmt-check"],
@@ -29,6 +33,7 @@ const MODULES = {
 const TEST_MODULES = {
 	"web/api": [["cargo", "make", "test-unit"]],
 	"web/bulletin": [["cargo", "make", "test-unit"]],
+	"web/qa-service": [["cargo", "make", "test-unit"]],
 };
 
 const runTests = process.argv.includes("--tests");

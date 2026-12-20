@@ -81,6 +81,8 @@ const ClientWrapper = (props: {
 	perekDedications?: Record<number, string[]>;
 	/** When set, the book view will auto-expand this article/perush on the current perek page */
 	initialSlug?: string;
+	/** Whether the QA service is configured and its widget is mounted. */
+	qaEnabled?: boolean;
 }) => {
 	const isWideEnough = useIsWideEnough(TABLET_MIN_WIDTH);
 	const router = useRouter();
@@ -313,6 +315,7 @@ const ClientWrapper = (props: {
 						initialBookPage={initialBookPage}
 						perekPasukUnits={props.perekPasukUnits}
 						perekMetric={props.perekMetric}
+						qaEnabled={props.qaEnabled}
 						isVisible={currentlyToggled}
 					/>
 				) : currentlyToggled ? (

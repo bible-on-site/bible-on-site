@@ -66,6 +66,7 @@ import {
 import { SeferPanel } from "../../../src/app/929/[number]/components/SeferPanel";
 import { getSeferOpenPerush } from "../../../src/app/929/[number]/components/sefer-pasuk-navigation";
 import {
+	getSeferPasukSelection,
 	isSeferPasukSelectionMode,
 	resetSeferPasukSelectionState,
 	toggleSeferPasuk,
@@ -152,6 +153,9 @@ const renderPanel = async (ui: React.ReactElement) => {
 const renderPanelInLeafScrollport = async (ui: React.ReactElement) =>
 	renderPanel(<div className="flipbook-page-scrollport">{ui}</div>);
 
+const scrollIntoView = jest.fn();
+Element.prototype.scrollIntoView = scrollIntoView;
+
 test("does not repeat commentary eligibility work when panel activation changes", async () => {
 	const readNoteCount = jest.fn(() => RASHI.noteCount);
 	const perushim = [
@@ -199,6 +203,7 @@ test("loads commentary for the visible chapter and keeps completed notes when pa
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	scrollIntoView.mockClear();
 	localStorage.clear();
 	sessionStorage.clear();
 	resetSeferPasukSelectionState();
@@ -535,6 +540,136 @@ describe("deep links", () => {
 		} finally {
 			push.mockRestore();
 		}
+	});
+});
+
+describe("QA citation expansion", () => {
+	it("opens the cited perush, scrolls to the exact note, and consumes the token", async () => {
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 3, noteIdx: 1, noteContent: "<p>הערה מדויקת</p>" }],
+		});
+		const onNavigate = jest.fn();
+		const onExpandConsumed = jest.fn();
+		await renderPanel(
+			<SeferPanel
+				{...PROPS}
+				expandSlug={'רש"י'}
+				expandToken={1}
+				expandNotePasuk={3}
+				expandNoteIdx={1}
+				onNavigate={onNavigate}
+				onExpandConsumed={onExpandConsumed}
+			/>,
+		);
+
+		await screen.findByText("הערה מדויקת");
+		await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+		const note = document.querySelector('[data-reading-unit="1:3:1"]');
+		expect(note).toHaveAttribute("data-pasuk-highlight", "");
+		expect(note).toHaveAttribute("aria-current", "location");
+		expect(onNavigate).toHaveBeenCalledWith('רש"י', false);
+		expect(onExpandConsumed).toHaveBeenCalledWith(1);
+		expect(
+			screen.getByRole("tab", { name: "פירושים" }).getAttribute("aria-selected"),
+		).toBe("true");
+	});
+
+	it("does not reapply the same token but reapplies an incremented token", async () => {
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 3, noteIdx: 1, noteContent: "<p>הערה מדויקת</p>" }],
+		});
+		const onNavigate = jest.fn();
+		const onExpandConsumed = jest.fn();
+		const ui = (token: number) => (
+			<SeferPanel
+				{...PROPS}
+				expandSlug={'רש"י'}
+				expandToken={token}
+				expandNotePasuk={3}
+				expandNoteIdx={1}
+				onNavigate={onNavigate}
+				onExpandConsumed={onExpandConsumed}
+			/>
+		);
+		const view = await renderPanel(ui(1));
+		await screen.findByText("הערה מדויקת");
+		expect(onNavigate).toHaveBeenCalledTimes(1);
+
+		await act(async () => view.rerender(ui(1)));
+		expect(onNavigate).toHaveBeenCalledTimes(1);
+		expect(onExpandConsumed).toHaveBeenCalledTimes(1);
+
+		await act(async () => view.rerender(ui(2)));
+		expect(onNavigate).toHaveBeenCalledTimes(2);
+		expect(onExpandConsumed).toHaveBeenLastCalledWith(2);
+	});
+
+	it("clears a pasuk filter that would hide the explicit cited note", async () => {
+		toggleSeferPasuk(1, 2);
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 3, noteIdx: 1, noteContent: "<p>הערה מחוץ לסינון</p>" }],
+		});
+		await renderPanel(
+			<SeferPanel
+				{...PROPS}
+				expandSlug={'רש"י'}
+				expandToken={1}
+				expandNotePasuk={3}
+				expandNoteIdx={1}
+			/>,
+		);
+
+		await screen.findByText("הערה מחוץ לסינון");
+		await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+		expect(getSeferPasukSelection(1).size).toBe(0);
+	});
+
+	it("does not scroll when the cited note is absent from the loaded perush", async () => {
+		mockGetPerushNotesBatch.mockResolvedValue({
+			1: [{ pasuk: 3, noteIdx: 0, noteContent: "<p>הערה אחרת</p>" }],
+		});
+		await renderPanel(
+			<SeferPanel
+				{...PROPS}
+				expandSlug={'רש"י'}
+				expandToken={1}
+				expandNotePasuk={3}
+				expandNoteIdx={1}
+			/>,
+		);
+
+		await screen.findByText("הערה אחרת");
+		await flushAsync();
+		expect(scrollIntoView).not.toHaveBeenCalled();
+		expect(
+			document.querySelector('[data-reading-unit="1:3:0"]'),
+		).not.toHaveAttribute("data-pasuk-highlight");
+	});
+
+	it("opens a cited article through the same expansion contract", async () => {
+		mockGetArticleForBook.mockResolvedValue({
+			article: mockArticles[0],
+			dedicationLines: [],
+		});
+		const onNavigate = jest.fn();
+		const onExpandConsumed = jest.fn();
+		await renderPanel(
+			<SeferPanel
+				{...PROPS}
+				expandSlug="7"
+				expandToken={1}
+				onNavigate={onNavigate}
+				onExpandConsumed={onExpandConsumed}
+			/>,
+		);
+
+		await screen.findByRole("button", { name: "חזרה למאמרים" });
+		expect(onNavigate).toHaveBeenCalledWith("7", false);
+		expect(onExpandConsumed).toHaveBeenCalledWith(1);
+		expect(
+			screen.getByRole("tab", { name: "מאמרים" }).getAttribute("aria-selected"),
+		).toBe("true");
+		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 });
 

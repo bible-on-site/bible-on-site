@@ -1,0 +1,21 @@
+# QA service task definitions (cargo-make)
+[config]
+skip_core_tasks = true
+default_to_workspace = false
+
+[tasks.lint]
+command = "cargo"
+args = ["clippy", "--all-targets", "--all-features", "--", "-D", "warnings"]
+
+[tasks.fmt-check]
+command = "cargo"
+args = ["fmt", "--all", "--", "--check"]
+
+[tasks.test-unit]
+command = "cargo"
+args = ["test"]
+
+[tasks.run]
+env_files = [".dev.env"]
+command = "cargo"
+args = ["run"]

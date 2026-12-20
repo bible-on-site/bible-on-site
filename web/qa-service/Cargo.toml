@@ -1,0 +1,32 @@
+[package]
+name = "bible-on-site-qa-service"
+description = "Tanah QA service - Phase 0 keyword retrieval"
+license-file = "../../license"
+repository = "https://github.com/bible-on-site/bible-on-site"
+publish = false
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+actix-web = { version = "4.24", default-features = false, features = ["macros"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dotenvy = "0.15"
+rusqlite = { version = "0.44", features = ["bundled"] }
+flate2 = "1"
+# sqlx 0.9 splits runtime and TLS selection and makes the MySQL RSA key
+# exchange opt-in behind `mysql-rsa` (data/mysql/db-populator enables the
+# same): the opt-in line rides rsa 0.10, which carries the constant-time
+# mitigations for the Marvin attack (RUSTSEC-2023-0071) that rsa 0.9 lacks.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-native-tls", "mysql", "mysql-rsa", "derive"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "qa-service"
+path = "src/main.rs"

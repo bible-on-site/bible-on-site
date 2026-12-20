@@ -7,6 +7,7 @@ import {
 	findPerushPasukGroup,
 	findSeferPasuk,
 	getSeferOpenPerush,
+	scrollToPerushNote,
 	scrollToPerushPasuk,
 	scrollToSeferPasuk,
 	setSeferOpenPerush,
@@ -21,15 +22,15 @@ function mountFacingPages() {
 			<span data-sefer-pasuk="2">p1v2</span>
 		</div>
 		<div data-sefer-perush-perek="1" data-sefer-perush="רש&quot;י">
-			<div data-perush-pasuk="1"><span>label</span><p>note a</p><p>note b</p></div>
-			<div data-perush-pasuk="2"><span>label</span><p>note c</p></div>
+			<div data-perush-pasuk="1"><span>label</span><p data-reading-unit="1:1:0">note a</p><p data-reading-unit="1:1:1">note b</p></div>
+			<div data-perush-pasuk="2"><span>label</span><p data-reading-unit="1:2:0">note c</p></div>
 		</div>
 		<div data-sefer-perek="2">
 			<span data-sefer-pasuk="1">p2v1</span>
 			<span data-sefer-pasuk="2">p2v2</span>
 		</div>
 		<div data-sefer-perush-perek="2" data-sefer-perush="אבן עזרא">
-			<div data-perush-pasuk="1"><span>label</span><p>note d</p></div>
+			<div data-perush-pasuk="1"><span>label</span><p data-reading-unit="2:1:0">note d</p></div>
 		</div>`;
 }
 
@@ -117,6 +118,44 @@ describe("scrollToPerushPasuk", () => {
 		expect(scrollToPerushPasuk(9, 1, detached)).toBe(true);
 		expect(findOpenPerushPanel(9, detached)).not.toBeNull();
 		expect(findPerushPasukGroup(9, 1, detached)).not.toBeNull();
+	});
+});
+
+describe("scrollToPerushNote", () => {
+	it("jumps to the exact note identity inside the same perek's open perush", () => {
+		const note = document.querySelector(
+			'[data-sefer-perush-perek="2"] [data-reading-unit="2:1:0"]',
+		) as Element;
+		expect(scrollToPerushNote(2, 2, 1, 0)).toBe(true);
+		expect(scrollIntoView).toHaveBeenCalledTimes(1);
+		expect(scrollIntoView.mock.contexts[0]).toBe(note);
+		expect(note).toHaveAttribute("data-pasuk-highlight", "");
+		expect(note).toHaveAttribute("aria-current", "location");
+	});
+
+	it("distinguishes notes on the same pasuk", () => {
+		expect(scrollToPerushNote(1, 1, 1, 1)).toBe(true);
+		const first = document.querySelector('[data-reading-unit="1:1:0"]');
+		const second = document.querySelector('[data-reading-unit="1:1:1"]');
+		expect(first).not.toHaveAttribute("data-pasuk-highlight");
+		expect(second).toHaveAttribute("data-pasuk-highlight", "");
+	});
+
+	it("returns false for the wrong perek, perush, pasuk, or note index", () => {
+		expect(scrollToPerushNote(1, 2, 1, 0)).toBe(false);
+		expect(scrollToPerushNote(2, 2, 2, 0)).toBe(false);
+		expect(scrollToPerushNote(2, 2, 1, 9)).toBe(false);
+		expect(scrollToPerushNote(3, 2, 1, 0)).toBe(false);
+		expect(scrollIntoView).not.toHaveBeenCalled();
+	});
+
+	it("scopes exact-note lookups to the supplied root", () => {
+		const detached = document.createElement("div");
+		detached.innerHTML = `
+			<div data-sefer-perush-perek="9">
+				<p data-reading-unit="4:2:1">detached note</p>
+			</div>`;
+		expect(scrollToPerushNote(9, 4, 2, 1, detached)).toBe(true);
 	});
 });
 

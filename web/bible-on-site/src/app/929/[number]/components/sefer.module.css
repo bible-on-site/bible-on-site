@@ -710,3 +710,8 @@
 		transition: none;
 	}
 }
+
+.qaToolbarButton {
+	font-family: inherit;
+	font-weight: 600;
+}

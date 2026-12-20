@@ -232,17 +232,18 @@ jest.mock("@/app/929/[number]/components/use-daily-article-override", () => ({
 	useDailyArticleOverride: jest.fn(() => null),
 }));
 
-let capturedSeferPanelProps: {
+type CapturedSeferPanelProps = {
 	articles?: unknown[];
 	perekId?: number;
 	hebrewDateStr?: string;
-}[] = [];
+	expandSlug?: string;
+	expandToken?: number;
+	expandNotePasuk?: number;
+	expandNoteIdx?: number;
+};
+let capturedSeferPanelProps: CapturedSeferPanelProps[] = [];
 jest.mock("@/app/929/[number]/components/SeferPanel", () => ({
-	SeferPanel: (props: {
-		articles?: unknown[];
-		perekId?: number;
-		hebrewDateStr?: string;
-	}) => {
+	SeferPanel: (props: CapturedSeferPanelProps) => {
 		capturedSeferPanelProps.push(props);
 		return <div data-testid="blank-page" />;
 	},
@@ -259,6 +260,7 @@ jest.mock("@/app/929/[number]/components/Stuma", () => ({
 import { type ComponentProps, StrictMode } from "react";
 import SeferContents from "@/app/929/[number]/components/Sefer";
 import { setSeferOpenPerush } from "@/app/929/[number]/components/sefer-pasuk-navigation";
+import { CONTENT_OFFSET } from "@/app/929/[number]/components/sefer-page-utils";
 import type { QriSegment } from "@/data/db/tanah-view-types";
 import type { PerekObj } from "@/data/perek-dto";
 import { getSeferByName } from "@/data/sefer-dto";
@@ -1816,5 +1818,221 @@ describe("Sefer component", () => {
 		await act(async () => {
 			await summaries;
 		});
+	});
+
+	it("dispatches qa-widget-toggle from the sefer toolbar button", () => {
+		const events: Event[] = [];
+		const listener = (event: Event) => events.push(event);
+		document.addEventListener("qa-widget-toggle", listener);
+		try {
+			render(
+				<Sefer
+					perekObj={minimalPerek}
+					articles={[]}
+					perushim={[]}
+					perekIds={[1]}
+					qaEnabled
+				/>,
+			);
+			fireEvent.click(
+				screen.getByRole("button", { name: "שאלה על הפרק" }),
+			);
+			expect(events).toHaveLength(1);
+		} finally {
+			document.removeEventListener("qa-widget-toggle", listener);
+		}
+	});
+
+	it("omits the QA toolbar button when the widget is not configured", () => {
+		render(
+			<Sefer
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1]}
+			/>,
+		);
+		expect(
+			screen.queryByRole("button", { name: "שאלה על הפרק" }),
+		).toBeNull();
+	});
+
+	it("jumps to the cited chapter spread and targets only its panel for a perush citation", () => {
+		const original = getSeferByName(minimalPerek.sefer);
+		const chapter =
+			"perakim" in original
+				? original.perakim[0]
+				: original.additionals[0].perakim[0];
+		render(
+			<SeferContents
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1, 2, 3]}
+				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
+			/>,
+		);
+		const lastPanelProps = (perekId: number) =>
+			capturedSeferPanelProps
+				.filter((panel) => panel.perekId === perekId)
+				.at(-1);
+
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: {
+						type: "perush",
+						perekId: 2,
+						perushSlug: "rashi",
+						pasuk: 3,
+						noteIdx: 1,
+					},
+				}),
+			);
+		});
+
+		expect(mockRestorePage).toHaveBeenCalledWith(1 * 2 + CONTENT_OFFSET);
+		const target = lastPanelProps(2);
+		expect(target).toMatchObject({
+			expandSlug: "rashi",
+			expandNotePasuk: 3,
+			expandNoteIdx: 1,
+		});
+		expect(target?.expandToken).toEqual(expect.any(Number));
+		for (const perekId of [1, 3]) {
+			expect(lastPanelProps(perekId)).toMatchObject({
+				expandSlug: undefined,
+				expandToken: undefined,
+				expandNotePasuk: undefined,
+				expandNoteIdx: undefined,
+			});
+		}
+
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: {
+						type: "perush",
+						perekId: 2,
+						perushSlug: "rashi",
+						pasuk: 3,
+						noteIdx: 1,
+					},
+				}),
+			);
+		});
+		expect(lastPanelProps(2)?.expandToken).toBeGreaterThan(
+			target?.expandToken ?? 0,
+		);
+	});
+
+	it("targets the article id on the cited chapter panel for an article citation", () => {
+		const original = getSeferByName(minimalPerek.sefer);
+		const chapter =
+			"perakim" in original
+				? original.perakim[0]
+				: original.additionals[0].perakim[0];
+		render(
+			<SeferContents
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1, 2, 3]}
+				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
+			/>,
+		);
+
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: { type: "article", perekId: 3, articleId: 42 },
+				}),
+			);
+		});
+
+		expect(mockRestorePage).toHaveBeenCalledWith(2 * 2 + CONTENT_OFFSET);
+		const target = capturedSeferPanelProps
+			.filter((panel) => panel.perekId === 3)
+			.at(-1);
+		expect(target).toMatchObject({
+			expandSlug: "42",
+			expandNotePasuk: undefined,
+			expandNoteIdx: undefined,
+		});
+	});
+
+	it("ignores unroutable QA citations and citations outside the sefer", () => {
+		render(
+			<Sefer
+				perekObj={minimalPerek}
+				articles={[]}
+				perushim={[]}
+				perekIds={[1]}
+			/>,
+		);
+		for (const detail of [
+			{ type: "perush", perekId: 99, perushSlug: "rashi" },
+			{ type: "perush", perekId: 1 },
+			{ type: "article", perekId: 1 },
+		]) {
+			act(() => {
+				document.dispatchEvent(
+					new CustomEvent("qa-navigate-sefer", { detail }),
+				);
+			});
+		}
+		expect(mockRestorePage).not.toHaveBeenCalled();
+		expect(
+			capturedSeferPanelProps.at(-1),
+		).toMatchObject({
+			expandSlug: undefined,
+			expandToken: undefined,
+		});
+	});
+
+	it("clears QA expansion props when the chapter list is lost", async () => {
+		const original = getSeferByName(minimalPerek.sefer);
+		const chapter =
+			"perakim" in original
+				? original.perakim[0]
+				: original.additionals[0].perakim[0];
+		const props = {
+			perekObj: minimalPerek,
+			articles: [],
+			perushim: [],
+			perekIds: [1, 2],
+			sefer: { ...original, perakim: [chapter, chapter] },
+		};
+		const view = render(<SeferContents {...props} />);
+		act(() => {
+			document.dispatchEvent(
+				new CustomEvent("qa-navigate-sefer", {
+					detail: {
+						type: "perush",
+						perekId: 2,
+						perushSlug: "rashi",
+						pasuk: 3,
+						noteIdx: 1,
+					},
+				}),
+			);
+		});
+		expect(
+			capturedSeferPanelProps
+				.filter((panel) => panel.perekId === 2)
+				.at(-1)?.expandSlug,
+		).toBe("rashi");
+
+		capturedSeferPanelProps = [];
+		await act(async () =>
+			view.rerender(<SeferContents {...props} perekIds={undefined} />),
+		);
+		expect(capturedSeferPanelProps.length).toBeGreaterThan(0);
+		for (const panel of capturedSeferPanelProps) {
+			expect(panel.expandSlug).toBeUndefined();
+			expect(panel.expandToken).toBeUndefined();
+			expect(panel.expandNotePasuk).toBeUndefined();
+			expect(panel.expandNoteIdx).toBeUndefined();
+		}
 	});
 });

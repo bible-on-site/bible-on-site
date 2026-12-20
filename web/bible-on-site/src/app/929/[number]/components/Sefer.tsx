@@ -74,6 +74,11 @@ import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import { DownloadMaskingHint } from "./DownloadMaskingHint";
 import { ImageCaption } from "./ImageCaption";
 import { Ptuah } from "./Ptuha";
+import {
+	QA_NAVIGATE_SEFER_EVENT,
+	QA_WIDGET_TOGGLE_EVENT,
+	type QaSeferNavigationDetail,
+} from "./qa-navigation";
 import { renderPasukWithEntityRefs } from "./pasuk-renderer";
 import RecitationPlayer, {
 	RecitationHeader,
@@ -214,6 +219,8 @@ const Sefer = (props: {
 	perekPasukUnits?: ReadingProgressUnit[];
 	/** Stored perek metric for the current perek's page badge (#2607). */
 	perekMetric?: ReadingMetric | null;
+	/** Whether the configured QA widget is available to receive toggle events. */
+	qaEnabled?: boolean;
 	/** Whether the reader is shown. A host may keep it mounted but hidden (the
 	 * perek overlay during close animation); while hidden the flat page title
 	 * is restored. Defaults to true for hosts that always show the reader. */
@@ -232,6 +239,7 @@ const Sefer = (props: {
 		initialBookPage,
 		perekPasukUnits,
 		perekMetric,
+		qaEnabled = false,
 		isVisible = true,
 	} = props;
 	const sefer = props.sefer;
@@ -266,6 +274,66 @@ const Sefer = (props: {
 
 	const openBookshelf = useCallback(() => setIsBookshelfOpen(true), []);
 	const closeBookshelf = useCallback(() => setIsBookshelfOpen(false), []);
+	const toggleQaWidget = useCallback(() => {
+		document.dispatchEvent(new Event(QA_WIDGET_TOGGLE_EVENT));
+	}, []);
+
+	// QA citations are owned by the parent because the cited chapter panel may
+	// not be mounted yet. The matching panel consumes this target when it
+	// appears, writes the content route, and retains the exact note target
+	// while its commentary batch loads.
+	const [qaExpandTarget, setQaExpandTarget] = useState<{
+		perekId: number;
+		slug: string;
+		pasuk?: number;
+		noteIdx?: number;
+		token: number;
+	} | null>(null);
+	const qaExpandTokenRef = useRef(0);
+	const consumeQaExpandTarget = useCallback((token: number) => {
+		setQaExpandTarget((target) => (target?.token === token ? null : target));
+	}, []);
+
+	useEffect(() => {
+		const onQaNavigate = (event: Event) => {
+			const detail = (event as CustomEvent<QaSeferNavigationDetail>).detail;
+			if (!detail || !perekIds) return;
+			const perekIdx = perekIds.indexOf(detail.perekId);
+			if (perekIdx < 0) return;
+			if (detail.type === "article" && detail.articleId == null) return;
+			if (detail.type === "perush" && !detail.perushSlug) return;
+			const slug =
+				detail.type === "article"
+					? String(detail.articleId)
+					: (detail.perushSlug ?? "");
+			const pasuk =
+				typeof detail.pasuk === "number" &&
+				Number.isSafeInteger(detail.pasuk) &&
+				detail.pasuk > 0
+					? detail.pasuk
+					: undefined;
+			const noteIdx =
+				typeof detail.noteIdx === "number" &&
+				Number.isSafeInteger(detail.noteIdx) &&
+				detail.noteIdx >= 0
+					? detail.noteIdx
+					: undefined;
+
+			// restorePage suppresses the intermediate chapter URL. The consuming
+			// panel writes the single article/perush history entry below.
+			flipBookRef.current?.restorePage(perekIdx * 2 + CONTENT_OFFSET);
+			setQaExpandTarget({
+				perekId: detail.perekId,
+				slug,
+				pasuk,
+				noteIdx,
+				token: ++qaExpandTokenRef.current,
+			});
+		};
+		document.addEventListener(QA_NAVIGATE_SEFER_EVENT, onQaNavigate);
+		return () =>
+			document.removeEventListener(QA_NAVIGATE_SEFER_EVENT, onQaNavigate);
+	}, [perekIds]);
 
 	const entityRefLookupsByPerekIdx = useMemo(() => {
 		if (!entityRefsByPerek || !perekIds) return {};
@@ -412,6 +480,17 @@ const Sefer = (props: {
 		setActivePerekId(perekIds?.[Math.floor((pageIndex - CONTENT_OFFSET) / 2)]);
 		setBookPageTitle(documentTitleResolver(pageIndex));
 	}, [onContentPageFlipped, documentTitleResolver, perekIds]);
+
+	// Publish the settled chapter so the QA widget's "this perek" scope follows
+	// page turns; the portal-mounted widget cannot receive it as a prop.
+	useEffect(() => {
+		if (activePerekId != null) {
+			document.documentElement.dataset.qaActivePerek = String(activePerekId);
+		}
+		return () => {
+			delete document.documentElement.dataset.qaActivePerek;
+		};
+	}, [activePerekId]);
 
 	const initialTurnedLeaves = useMemo(
 		() =>
@@ -708,6 +787,8 @@ const Sefer = (props: {
 				const pagePerekId = perekIds?.[perekIdx];
 				const perekKeyBase = pagePerekId ?? `idx-${perekIdx + 1}`;
 				const blankKey = `blank-${perekKeyBase}`;
+				const isQaTarget =
+					qaExpandTarget != null && qaExpandTarget.perekId === pagePerekId;
 				return (
 					<React.Fragment key={blankKey}>
 						<MemoSeferPanel
@@ -750,6 +831,11 @@ const Sefer = (props: {
 									: undefined
 							}
 							onNavigate={navigateFromPage?.[perekIdx]}
+							expandSlug={isQaTarget ? qaExpandTarget.slug : undefined}
+							expandToken={isQaTarget ? qaExpandTarget.token : undefined}
+							expandNotePasuk={isQaTarget ? qaExpandTarget.pasuk : undefined}
+							expandNoteIdx={isQaTarget ? qaExpandTarget.noteIdx : undefined}
+							onExpandConsumed={consumeQaExpandTarget}
 							perekTitleParts={seferPerekTitles[perekIdx]}
 							onContentTitle={
 								contentNavigation.content != null &&
@@ -778,6 +864,8 @@ const Sefer = (props: {
 			seferPerekTitles,
 			contentNavigation.content,
 			navigateFromPage,
+			qaExpandTarget,
+			consumeQaExpandTarget,
 		],
 	);
 
@@ -913,6 +1001,15 @@ const Sefer = (props: {
 						<ActionButton onClick={openBookshelf} ariaLabel={'ספרי התנ"ך'}>
 							<BookshelfIcon size={18} />
 						</ActionButton>
+						{qaEnabled ? (
+							<ActionButton
+								onClick={toggleQaWidget}
+								ariaLabel="שאלה על הפרק"
+								className={styles.qaToolbarButton}
+							>
+								?
+							</ActionButton>
+						) : null}
 					</div>
 					<div className="flipbook-toolbar-nav-cluster">
 						<FirstPageButton />

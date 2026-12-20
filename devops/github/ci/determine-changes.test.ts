@@ -807,6 +807,12 @@ describe("detectChanges", () => {
 		});
 	}
 
+	test("QA service changes run website checks without releasing the website", () => {
+		assert.deepEqual(changed(["web/qa-service/src/main.rs"], "website"), [
+			{ module_changed: false, ci_changed: true },
+		]);
+	});
+
 	test("packaged website changes still release alongside test changes", () => {
 		assert.deepEqual(
 			changed(
