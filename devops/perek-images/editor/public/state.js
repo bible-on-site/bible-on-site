@@ -71,5 +71,10 @@ export function replaceMatchingDraft(storage, key, expected, next) {
 	return true;
 }
 export function editedRanges(previous, coordinates) {
-	return coordinates.map((range, index) => ({ ...previous[index], ...range }));
+	// Keep extension keys as data properties, including a literal __proto__ key.
+	return coordinates.map((range, index) =>
+		Object.fromEntries(
+			Object.entries(previous[index] || {}).concat(Object.entries(range)),
+		),
+	);
 }
