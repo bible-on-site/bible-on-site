@@ -18,7 +18,7 @@ the RTX 4070 Laptop GPU (8 GiB) and NVIDIA driver 566.07:
 
 ```powershell
 py -3.12 -m venv .cache/annotations-venv
-.cache/annotations-venv/Scripts/python -m pip install -r data/annotations/requirements-cuda-cu126.txt
+.cache/annotations-venv/Scripts/python -m pip install -r data/annotations/requirements-cuda_cu126.txt
 .cache/annotations-venv/Scripts/python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 

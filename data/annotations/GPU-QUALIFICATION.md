@@ -184,6 +184,25 @@ revision and original raw/quarantine proofs make the distinction auditable.
   BF16 compute and `enable_thinking=False`. Its explicit device map keeps
   the model on CUDA without CPU offload. Both LLM cards declare Apache-2.0.
 
+The recorded runs used the versions above. The current CUDA profile pins
+`transformers==5.27.1`, `accelerate==1.16.0` and `bitsandbytes==0.51.0` on
+the same `torch==2.14.1+cu126` runtime. Torch cannot move past CUDA 12.6 on
+the documented 566.07 driver, because torch 2.15/2.16 publish no cu126 wheel
+and their CUDA 13.2 wheels require a newer driver; requalification is tracked
+in [issue #4180](https://github.com/bible-on-site/bible-on-site/issues/4180).
+Transformers 5.27 downloads unpinned Hub kernels by default when its
+`kernels` dependency is installed, so both loaders pass `use_kernels=False`
+to keep execution on the pinned PyTorch implementation. On 2026-12-20 the
+upgraded pins were validated on a CUDA 12.6 host (RTX 2080, compute
+capability 7.5) with `HF_HUB_OFFLINE=1`: the pinned DictaBERT base retype
+classifier reproduced **both curated splits exactly** through the production
+loader — every link precision/recall/F1 and strict-F1 value matched the
+recorded measurements to six decimals — and the 297-test offline suite
+passed. NF4 linear replacement and CUDA generation also completed with
+kernels disabled. This reproduces the classifier measurements on the new
+dependency versions; the LLM profiles remain validated at smoke level only,
+and neither check reruns the RTX 4070 qualification hardware.
+
 Both LLM profiles fit the tested 8 GiB GPU. Peak PyTorch CUDA allocation
 across the recorded runs was 3461.2 MiB for DictaLM and 6150.5 MiB for Qwen;
 these exclude driver/process overhead. BF16 versus NF4 compares deployable
@@ -277,7 +296,7 @@ accuracy. The article inputs are test fixtures and were never imported.
 ## Reproduction and raw reports
 
 Run from the repository root using an isolated environment installed with
-[the tested CUDA profile](requirements-cuda-cu126.txt). Activate that
+[the tested CUDA profile](requirements-cuda_cu126.txt). Activate that
 environment first, so `python` below names its interpreter. Downloads are
 local model snapshots; there is no paid API or remote inference service.
 The commands do not import generated rows into a database.
