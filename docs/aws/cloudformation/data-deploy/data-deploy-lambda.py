@@ -168,7 +168,7 @@ def handler(event, context):
                     stmts = parse_statements(sql_content)
                     for stmt in stmts:
                         try:
-                            cursor.execute(stmt)
+                            execute_statement(cursor, stmt)
                         except Exception:
                             print(f"Error executing: {stmt[:100]}...")
                             raise
@@ -277,7 +277,7 @@ def execute_sql_streaming(body, connection):
                         f"DROP TABLE IF EXISTS `{table_match.group(1)}`"
                     )
 
-                cursor.execute(stmt)
+                execute_statement(cursor, stmt)
                 count += 1
 
         # Flush the decoder for any remaining partial bytes
@@ -286,7 +286,7 @@ def execute_sql_streaming(body, connection):
         # Process remaining buffer
         stmt = buf.strip()
         if stmt and _should_execute(stmt):
-            cursor.execute(stmt)
+            execute_statement(cursor, stmt)
             count += 1
 
         cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
@@ -317,20 +317,51 @@ def parse_statements(sql_content):
     return statements
 
 
-def _should_execute(stmt):
-    """Return True if *stmt* is a SQL statement that should be executed."""
-    if not stmt:
-        return False
+def _without_leading_comments(stmt):
     # Strip leading SQL line-comments so the real statement is exposed.
     # Comments in our generated SQL are standalone lines (e.g. "-- parshan")
     # that may be glued to the next INSERT when splitting by ";".
     while stmt.startswith("--"):
         newline = stmt.find("\n")
         if newline == -1:
-            return False  # entire content is a comment
+            return ""
         stmt = stmt[newline + 1 :].strip()
-        if not stmt:
-            return False
+    return stmt
+
+
+def execute_statement(cursor, stmt):
+    """Avoid reissuing trigger DDL for a matching, installed migration."""
+    # MySQL checks binary-log privileges before honoring IF NOT EXISTS.
+    # Check the simple, unquoted form used by the revision migrations. Keep
+    # the original SQL for installation and let all permission errors surface.
+    match = re.fullmatch(
+        r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+"
+        r"(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)\s+ON\s+(\w+)\s+"
+        r"FOR\s+EACH\s+ROW\s+(.+)",
+        _without_leading_comments(stmt),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if match:
+        name, timing, event, table, action = match.groups()
+        cursor.execute(
+            "SELECT EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT "
+            "FROM information_schema.TRIGGERS "
+            "WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = %s",
+            (name,),
+        )
+        installed = cursor.fetchone()
+        if installed is not None:
+            if installed != (table, timing.upper(), event.upper(), action):
+                raise ValueError(f"Installed trigger differs from migration: {name}")
+            return
+    cursor.execute(stmt)
+
+
+def _should_execute(stmt):
+    """Return True if *stmt* is a SQL statement that should be executed."""
+    stmt = _without_leading_comments(stmt)
+    if not stmt:
+        return False
     if stmt.upper().startswith("USE "):
         return False
     if stmt.startswith("/*!") or stmt.startswith("/*M!"):
