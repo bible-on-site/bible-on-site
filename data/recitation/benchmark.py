@@ -54,7 +54,7 @@ APPROVED_RECITE_HASHES = {
     "815c4badb0b94b3042770b682788cf4cf72290955c8b717fa2ee5903e3493804",
     "13077d378dbb9c8a0a0a6c83679f46463aa971a1fa167a04afdedbc55eae7083",
     "d3a4e6f1c30a929ba347b388d5e8bdd6c7ea444dc45643da7e9ded35c6f7fdde",
-    "fee5278c40a938eb1c1f00704b1e6c37d9cf23dfcc57727a4fae00f415fe3259",
+    "e06bff45cf6a31889acf682aad376063c7eb6c2cfea94713fe65773c86951946",
 }
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": ACCEPTANCE_PIPELINE}
