@@ -723,6 +723,10 @@ def load_entities_fn(spec, *, device="cpu", dtype="float32"):
         aggregation_strategy="simple",
         device=execution["device"],
         dtype=getattr(torch, execution["dtype"]),
+        # Transformers 5.27 otherwise downloads unpinned Hub kernels even when
+        # trust_remote_code is false. The reproducible offline profile uses the
+        # pinned PyTorch implementation instead.
+        model_kwargs={"use_kernels": False},
     )
     if str(pipe.device) != execution["device"]:
         raise RuntimeError(
