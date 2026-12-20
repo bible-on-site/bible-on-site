@@ -52,6 +52,4 @@ jobs:
           SOURCE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           SOURCE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          EVENT_ACTION: ${{ github.event.workflow_run.event }}
-          ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
         run: node devops/github/ci/pr-artifact.mjs

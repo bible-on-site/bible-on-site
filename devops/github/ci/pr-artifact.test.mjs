@@ -110,6 +110,8 @@ function claimPayload(overrides = {}) {
 		pull_number: pullNumber,
 		head_sha: headSha,
 		run_id: Number(sourceRunId),
+		event_action: "synchronize",
+		actor: "event-actor",
 		...overrides,
 	};
 }
@@ -122,6 +124,8 @@ function normalizedClaim() {
 		pullNumber,
 		headSha,
 		runId: sourceRunId,
+		eventAction: "synchronize",
+		actor: "event-actor",
 	};
 }
 
@@ -298,6 +302,8 @@ test("publisher uses workflow_run, checks out only trusted default-branch code, 
 		publish.env.SOURCE_HEAD_BRANCH,
 		"${{ github.event.workflow_run.head_branch }}",
 	);
+	assert.equal(publish.env.EVENT_ACTION, undefined);
+	assert.equal(publish.env.ACTOR, undefined);
 });
 
 test("is wired into workflow-contract and release regression coverage", () => {
@@ -324,33 +330,59 @@ test("is wired into workflow-contract and release regression coverage", () => {
 
 test("creates the minimal collector claim from pull request event data", () => {
 	const event = {
+		action: "synchronize",
 		repository: { full_name: repository },
 		pull_request: { number: pullNumber, head: { sha: headSha } },
 	};
 	assert.deepEqual(
-		createPrContextClaim({ event, repository, runId: sourceRunId }),
+		createPrContextClaim({
+			event,
+			repository,
+			runId: sourceRunId,
+			actor: "event-actor",
+		}),
 		claimPayload(),
 	);
 	assert.throws(
 		() =>
 			createPrContextClaim({
 				event: {
+					action: "synchronize",
 					repository: { full_name: "other-org/other-repo" },
 					pull_request: { number: pullNumber, head: { sha: headSha } },
 				},
 				repository,
 				runId: sourceRunId,
+				actor: "event-actor",
 			}),
 		/not for this repository/,
 	);
 	assert.throws(
 		() =>
 			createPrContextClaim({
-				event: { repository: { full_name: repository }, pull_request: null },
+				event: {
+					action: "synchronize",
+					repository: { full_name: repository },
+					pull_request: null,
+				},
 				repository,
 				runId: sourceRunId,
+				actor: "event-actor",
 			}),
 		/positive integer/,
+	);
+	assert.throws(
+		() =>
+			createPrContextClaim({
+				event: {
+					repository: { full_name: repository },
+					pull_request: { number: pullNumber, head: { sha: headSha } },
+				},
+				repository,
+				runId: sourceRunId,
+				actor: "event-actor",
+			}),
+		/event_action must be bounded text/,
 	);
 });
 
@@ -379,6 +411,10 @@ test("strictly validates the exact claim schema and trusted run binding", () => 
 		claimPayload({ head_sha: headSha.toUpperCase() }),
 		claimPayload({ run_id: sourceRunId }),
 		claimPayload({ run_id: 0 }),
+		claimPayload({ event_action: null }),
+		claimPayload({ event_action: "x".repeat(300) }),
+		claimPayload({ actor: 42 }),
+		claimPayload({ actor: "" }),
 	])
 		assert.throws(() => validatePrContextClaim(invalid));
 	for (const [expected, message] of [
@@ -433,6 +469,7 @@ test("rejects extra artifact files, non-json content, and oversized claims", (t)
 
 test("collector command writes the exact claim JSON without requiring a token", async () => {
 	const event = {
+		action: "synchronize",
 		repository: { full_name: repository },
 		pull_request: { number: pullNumber, head: { sha: headSha } },
 	};
@@ -443,6 +480,7 @@ test("collector command writes the exact claim JSON without requiring a token", 
 			GITHUB_EVENT_PATH: "event.json",
 			GITHUB_REPOSITORY: repository,
 			GITHUB_RUN_ID: sourceRunId,
+			GITHUB_TRIGGERING_ACTOR: "event-actor",
 		},
 		argv: ["--collect-claim", "--output", "claim.json"],
 		readFile: (file, encoding) => {
@@ -462,6 +500,40 @@ test("collector command writes the exact claim JSON without requiring a token", 
 		encoding: "utf8",
 	});
 	assert.deepEqual(logs, ["Wrote the PR context claim to claim.json."]);
+});
+
+test("claim collection falls back to the event sender and then the workflow actor", async () => {
+	const event = {
+		action: "opened",
+		repository: { full_name: repository },
+		pull_request: { number: pullNumber, head: { sha: headSha } },
+		sender: { login: "sender-login" },
+	};
+	const baseEnvironment = {
+		GITHUB_EVENT_PATH: "event.json",
+		GITHUB_REPOSITORY: repository,
+		GITHUB_RUN_ID: sourceRunId,
+	};
+	const senderClaim = await runFromEnvironment({
+		environment: baseEnvironment,
+		argv: ["--collect-claim"],
+		readFile: () => JSON.stringify(event),
+		writeFile: () => {},
+		log: () => {},
+	});
+	assert.equal(senderClaim.actor, "sender-login");
+	const workflowActorClaim = await runFromEnvironment({
+		environment: { ...baseEnvironment, GITHUB_ACTOR: "workflow-actor" },
+		argv: ["--collect-claim"],
+		readFile: () =>
+			JSON.stringify({
+				...event,
+				sender: undefined,
+			}),
+		writeFile: () => {},
+		log: () => {},
+	});
+	assert.equal(workflowActorClaim.actor, "workflow-actor");
 });
 
 test("claim collection validates event JSON and output selection", () => {
@@ -1023,6 +1095,7 @@ test("runs the publication command from a validated workflow-run claim", async (
 	assert.equal(result.status, "published");
 	assert.equal(result.artifactNumber, 11);
 	assert.match(result.body, /from \[collector run\]/);
+	assert.match(result.body, /Trigger: ` synchronize ` by ` @event-actor `/);
 	assert.ok(
 		logs.some((line) =>
 			line.includes(

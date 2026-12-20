@@ -15,6 +15,7 @@ export const CLAIM_SCHEMA_VERSION = 1;
 export const MAX_BODY_BYTES = 55_000;
 export const MAX_CLAIM_BYTES = 16_384;
 const MAX_METADATA_BYTES = 1_024;
+const MAX_CLAIM_METADATA_BYTES = 256;
 const API_VERSION = "2026-03-10";
 const REPOSITORY_PART_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const RUN_ID_PATTERN = /^\d+$/;
@@ -25,6 +26,8 @@ const CLAIM_KEYS = [
 	"pull_number",
 	"head_sha",
 	"run_id",
+	"event_action",
+	"actor",
 ];
 
 function normalizedMetadata(value) {
@@ -170,6 +173,16 @@ export function validateHeadBranch(value) {
 	return value;
 }
 
+function validateClaimMetadataText(value, name) {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		utf8Bytes(value) > MAX_CLAIM_METADATA_BYTES
+	)
+		throw new Error(`PR context claim ${name} must be bounded text`);
+	return value;
+}
+
 function validateClaimShape(payload) {
 	if (!payload || typeof payload !== "object" || Array.isArray(payload))
 		throw new Error("PR context claim must be a JSON object");
@@ -200,6 +213,8 @@ function validateClaimShape(payload) {
 		pullNumber: payload.pull_number,
 		headSha: payload.head_sha,
 		runId: String(payload.run_id),
+		eventAction: validateClaimMetadataText(payload.event_action, "event_action"),
+		actor: validateClaimMetadataText(payload.actor, "actor"),
 	};
 }
 
@@ -269,7 +284,7 @@ export function readPrContextClaimFile(
 	return parsePrContextClaim(fs.readFileSync(filePath, "utf8"), expected);
 }
 
-export function createPrContextClaim({ event, repository, runId }) {
+export function createPrContextClaim({ event, repository, runId, actor }) {
 	const validatedRepository = validateRepository(repository);
 	const validatedRunId = validateRunId(runId);
 	const eventRepository = validateRepository(event?.repository?.full_name);
@@ -282,6 +297,8 @@ export function createPrContextClaim({ event, repository, runId }) {
 		pull_number: validatePullNumber(event?.pull_request?.number),
 		head_sha: validateCommitOid(event?.pull_request?.head?.sha),
 		run_id: Number(validatedRunId),
+		event_action: validateClaimMetadataText(event?.action, "event_action"),
+		actor: validateClaimMetadataText(actor, "actor"),
 	};
 }
 
@@ -307,6 +324,10 @@ export function runClaimCollectionFromEnvironment({
 		event,
 		repository: environment.GITHUB_REPOSITORY,
 		runId: environment.GITHUB_RUN_ID,
+		actor:
+			environment.GITHUB_TRIGGERING_ACTOR ??
+			event?.sender?.login ??
+			environment.GITHUB_ACTOR,
 	});
 	const outputPath = output ?? environment.CLAIM_OUTPUT ?? CLAIM_FILE_NAME;
 	writeFile(outputPath, `${JSON.stringify(claim, null, 2)}\n`, "utf8");
@@ -718,6 +739,8 @@ export async function runFromEnvironment({
 	const config = readEnvironmentConfig(environment);
 	let pullNumber = config.pullNumber;
 	let headSha = config.headSha;
+	let eventAction = config.eventAction;
+	let actor = config.actor;
 	if (config.claimFile) {
 		const claim = readPrContextClaimFile(config.claimFile, {
 			expected: {
@@ -728,6 +751,10 @@ export async function runFromEnvironment({
 		});
 		pullNumber = claim.pullNumber;
 		headSha = claim.headSha;
+		// Trigger details are display-only claim data; security-critical identity
+		// is bound above and the Markdown renderer neutralizes all metadata text.
+		eventAction = claim.eventAction;
+		actor = claim.actor;
 	} else if (!cli.dryRun) {
 		throw new Error(
 			"CLAIM_FILE is required for trusted PR context publication",
@@ -748,8 +775,8 @@ export async function runFromEnvironment({
 		serverUrl: config.serverUrl,
 		runId: config.runId,
 		sourceRunId: config.sourceRunId,
-		eventAction: config.eventAction,
-		actor: config.actor,
+		eventAction,
+		actor,
 		request,
 		dryRun: cli.dryRun,
 	});
