@@ -26,9 +26,8 @@ def accept_review(manifest, corrections, words):
 
 def publish_review_export(manifests, database, perek):
     """Publish a reviewed export only when its requested edition transition applied."""
-    skipped = export_database(manifests, database, allow_edition_transition={perek})
-    if perek in skipped:
-        raise ValueError(f"{perek}: {skipped[perek]}; reviewed timings were not published")
+    export_database(manifests, database, allow_edition_transition={perek},
+                    only={perek}, fail_on_skipped={perek})
     publish(database)
 
 

@@ -120,8 +120,12 @@ corrected edition (`null` means no corrected edition was published when the
 candidate was produced). A stale cache therefore cannot reuse old review evidence
 or be accepted over a newer corrected publication. Passing a hash-specific
 corrected `--audio-base-url` explicitly revalidates the matching cache against
-the publication visible at that moment and records that new baseline. The worker
-resolves `corrected/{audioSha256}/{perekId}_record.mp3` under `--recordings`
+the publication visible at that moment and records that new baseline. When such
+a cache loses its pin, completion is evaluated against the published manifest,
+so refresh does not re-infer or replace reviewed timings for the same recording.
+The baseline is cache-lineage metadata used before acceptance; it is not copied
+into durable review provenance or the canonical publication.
+The worker resolves `corrected/{audioSha256}/{perekId}_record.mp3` under `--recordings`
 first, or the flat `{perekId}_record.mp3` only when its bytes have that same
 SHA-256. If neither exact source exists, the archival flat file is not treated
 as a replacement: the approved track and timings stay unchanged. Checkpoint
@@ -194,7 +198,9 @@ word reviewed. Export the reviewed JSON, then import it:
 
 Import rechecks the real MP3 hash, canonical text hash, every word identity,
 complete coverage, and nonoverlapping in-range timestamps. It cannot approve a
-partial word list or a review of different audio/text.
+partial word list or a review of different audio/text. The import exports only
+the reviewed perek; if its edition transition is rejected, the durable database
+is left untouched and no publication is attempted.
 
 ### Local preparation and automatic queue refill
 

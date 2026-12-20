@@ -43,15 +43,30 @@ class ReviewPublicationTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db:
             return db.execute("SELECT audio_url,audio_sha256 FROM recitation_track WHERE perek_id=1").fetchone()
 
+    def unrelated_manifest(self):
+        unrelated_sha = hashlib.sha256(b"unrelated narration").hexdigest()
+        unrelated = self.track("https://example.com/recordings/2_record.mp3", unrelated_sha,
+                               reviewMethod="manual")
+        unrelated["perekId"] = 2
+        write_json(self.manifests / "2.json", unrelated)
+
+    def row_count(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            return db.execute("SELECT count(*) FROM recitation_track").fetchone()[0]
+
     def test_archival_import_over_a_corrected_edition_fails_before_publish(self):
         self.seed_corrected_database()
         write_json(self.manifests / "1.json", self.track(self.archival_url, self.archival_sha,
                                                          reviewMethod="manual"))
+        self.unrelated_manifest()
+        before = self.database.read_bytes()
         with patch("review.publish") as publish_mock:
             with self.assertRaisesRegex(ValueError, "archival rollback requires the explicit per-perek override"):
                 publish_review_export(self.manifests, self.database, 1)
             publish_mock.assert_not_called()
         self.assertEqual(self.stored_source(), (self.corrected_url, self.corrected_sha))
+        self.assertEqual(self.database.read_bytes(), before)
+        self.assertEqual(self.row_count(), 1)
 
     def test_validated_corrected_import_is_exported_before_publish(self):
         self.seed_corrected_database()
@@ -60,10 +75,12 @@ class ReviewPublicationTests(unittest.TestCase):
         write_json(self.manifests / "1.json", self.track(replacement_url, replacement_sha,
                                                          reviewMethod="manual",
                                                          correctedBaseline={"audioSha256": self.corrected_sha}))
+        self.unrelated_manifest()
         with patch("review.publish") as publish_mock:
             publish_review_export(self.manifests, self.database, 1)
             publish_mock.assert_called_once_with(self.database)
         self.assertEqual(self.stored_source(), (replacement_url, replacement_sha))
+        self.assertEqual(self.row_count(), 1)
 
 
 if __name__ == "__main__":

@@ -254,6 +254,39 @@ class CorrectedEditionTests(unittest.TestCase):
                 self.assertNotEqual(manifest["audioSha256"], replacement_sha)
                 (self.output / "1.json").unlink()
 
+    def test_full_refresh_uses_reviewed_publication_when_a_stale_cache_loses_its_pin(self):
+        database = self.seed_corrected_database()
+        canonical = self.root / "perakim.json"
+        canonical.write_text(json.dumps([{"perekFrom": 1, "perakim": [self.chapter]}], ensure_ascii=False, indent=2) + "\n",
+                             encoding="utf-8", newline="\n")
+        before_canonical = json.loads(canonical.read_text(encoding="utf-8"))
+        _, _, candidate = self.stale_candidate(None)
+        write_json(self.output / "1.json", candidate)
+        args = SimpleNamespace(recordings=self.recordings, text=canonical, output=self.output, cache=self.cache,
+                               database=database, audio_base_url="https://example.com/recordings", prepare_only=False,
+                               force=False, allow_archival_replacement=False, shortest_first=False, perek=[1],
+                               asr_model="asr", asr_revision="a" * 40, align_model="ctc", align_revision="b" * 40,
+                               min_text_score=.6, min_acoustic_score=.5, min_coverage=.85)
+
+        def automatic_ready(path, words, fingerprint, manifest, report, config, batch_args):
+            manifest["words"] = [{"pasuk": 1, "segment": 1, "text": "אור", "startMs": 200, "endMs": 700}]
+            manifest["alignmentStatus"] = "ready"
+            manifest["pipeline"] = config
+
+        with (patch("recite.parse_arguments", return_value=(None, args)),
+              patch("recite.duration", return_value=1000),
+              patch("recite.align_manifest", side_effect=automatic_ready) as alignment,
+              redirect_stdout(io.StringIO())):
+            run_batch()
+        alignment.assert_not_called()
+        self.assertEqual(json.loads(canonical.read_text(encoding="utf-8")), before_canonical)
+        with closing(sqlite3.connect(database)) as connection:
+            row = connection.execute("SELECT audio_sha256,alignment_status,provenance_json FROM recitation_track WHERE perek_id=1").fetchone()
+            words = connection.execute("SELECT start_ms,end_ms FROM recitation_word WHERE perek_id=1").fetchall()
+        self.assertEqual(row[:2], (self.corrected_sha, "ready"))
+        self.assertEqual(json.loads(row[2])["reviewMethod"], "trusted-process")
+        self.assertEqual(words, [(100, 600)])
+
     def test_explicit_corrected_base_rebases_a_stale_cache_against_the_current_publication(self):
         replacement_sha, _, candidate = self.stale_candidate(None)
         replacement_path = self.recordings / corrected_key(1, replacement_sha)

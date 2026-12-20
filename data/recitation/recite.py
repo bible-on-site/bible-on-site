@@ -236,7 +236,8 @@ def align_track(audio, words, recognized, aligner, args):
     return list(candidates.values()), reviews
 
 
-def export_database(output, database, allow_source_replacement=(), allow_edition_transition=()):
+def export_database(output, database, allow_source_replacement=(), allow_edition_transition=(),
+                    *, only=None, fail_on_skipped=()):
     """Atomically update the durable intermediate DB; a partial run preserves other tracks."""
     database.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=database.parent, suffix=".sqlite", delete=False) as handle:
@@ -246,14 +247,18 @@ def export_database(output, database, allow_source_replacement=(), allow_edition
         if database.exists():
             shutil.copy2(database, temporary)
         skipped_transitions = _export_database(
-            output, temporary, allow_source_replacement, allow_edition_transition)
+            output, temporary, allow_source_replacement, allow_edition_transition, only=only)
+        rejected = set(fail_on_skipped) & skipped_transitions.keys()
+        if rejected:
+            details = "; ".join(f"{perek}: {skipped_transitions[perek]}" for perek in sorted(rejected))
+            raise ValueError(f"edition transition rejected: {details}")
         temporary.replace(database)
         return skipped_transitions
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def _export_database(output, database, allow_source_replacement=(), allow_edition_transition=()):
+def _export_database(output, database, allow_source_replacement=(), allow_edition_transition=(), only=None):
     with closing(sqlite3.connect(database)) as db:
         if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 3):
             raise ValueError("Unsupported recitation database version")
@@ -272,13 +277,17 @@ def _export_database(output, database, allow_source_replacement=(), allow_editio
               PRIMARY KEY (perek_id, pasuk, segment),
               CHECK (start_ms >= 0 AND end_ms > start_ms));
         """)
-        core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words"}
+        core = {"version", "perekId", "audioUrl", "audioSha256", "textSha256", "durationMs", "alignmentStatus", "words",
+                "correctedBaseline"}
         archival_override = set(allow_source_replacement)
         validated_transition = set(allow_edition_transition)
+        selected = None if only is None else set(only)
         skipped_transitions = {}
         for path in sorted(output.glob("[0-9]*.json")):
             manifest = json.loads(path.read_text(encoding="utf-8"))
             perek = manifest["perekId"]
+            if selected is not None and perek not in selected:
+                continue
             existing = db.execute("SELECT alignment_status,audio_url,audio_sha256,text_sha256 FROM recitation_track WHERE perek_id=?", (perek,)).fetchone()
             if existing and existing[0] == "ready":
                 if existing[2:] == (manifest["audioSha256"], manifest["textSha256"]) and manifest["alignmentStatus"] != "ready":
@@ -543,6 +552,15 @@ def process_track(path, chapters, config, args):
         print(f"{perek_id}: corrected edition is unavailable locally; preserving its pinned track", flush=True)
         return None
     same = source_matches(existing, fingerprint, words, url)
+    if not same and source_matches(published, fingerprint, words, url):
+        # A superseded cache must not make the selected published recording look
+        # unprocessed; its own reviewed manifest decides completion and --force.
+        # Repair the cache to that publication as well, so the stale candidate
+        # cannot be exported later after the refresh has already discarded it.
+        existing = deepcopy(published)
+        existing["correctedBaseline"] = corrected_baseline_value(published)
+        write_json(output, existing)
+        same = True
     explicitly_selected = corrected_base_sha(getattr(args, "audio_base_url", None)) == fingerprint
     if same and output.exists() and explicitly_selected:
         baseline = corrected_baseline_value(published)
