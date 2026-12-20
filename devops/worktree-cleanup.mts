@@ -592,19 +592,40 @@ const REGENERABLE_NAMES = new Set([
 	"xcuserdata",
 ]);
 const REGENERABLE_FILE_RE =
-	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+?)(\.(br|gz))?$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts|recitation-catalog\.json)$/i;
-// Provenance-verified generated content, each scoped to the exact path its
-// producer writes:
-//  - .nuke/temp — build-system scratch
-//  - web/bulletin/data — extract-tanach-text.mjs regenerates it from the
-//    committed corpus (and has a freshness-check mode)
-//  - web/bulletin/tests/fixtures — .gitignore documents the pdfs as
-//    cargo-test-generated; the collapsed dir proves everything inside is
-//    ignored, and only pdfs are ignored there
-//  - AssetPacks/recitation_N — prepare_recitation_assets.py rebuilds them
-//    from the recitation database and the sha-pinned upstream audio
-const REGENERABLE_PATH_RE =
-	/(?:^|\/)\.nuke\/temp(?:\/|$)|^web\/bulletin\/(?:data|tests\/fixtures)(?:\/|$)|(?:^|\/)AssetPacks\/recitation[-_]\d+(?:\/|$)/;
+	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
+const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
+
+// Producer-owned generated outputs, verified by exact output path — never
+// by shape or directory. A gitignore rule collapsing a directory says only
+// that its entries match the ignore pattern, not who wrote them: a saved
+// visual baseline next to generated fixture pdfs is ignored too, and a
+// directory-level pattern would condemned it (Devin Review). Each rule
+// scopes exactly what the producer writes:
+//  - extract-tanach-text.mjs → web/bulletin/data/tanach-text.json only
+//  - pdf_integration.rs cargo tests → the two fixture names, nothing else
+//  - prepare_recitation_assets.py → pack zip named after its directory,
+//    Manifest.json on iOS, and the catalog at its one packaging-gated path
+//  - generate-warm-derived.mts → the compressed warm output in the db dir
+const BULLETIN_FIXTURE_NAMES = new Set([
+	"bereshit-aleph.pdf",
+	"bamidbar-aleph-gimel.pdf",
+]);
+
+/** Exact child names a recognized generated directory may hold, or null
+ *  when the directory is not producer-owned. */
+function producerOutputNames(dir: string): Set<string> | null {
+	if (dir === "web/bulletin/tests/fixtures") return BULLETIN_FIXTURE_NAMES;
+	if (dir === "web/bulletin/data") return new Set(["tanach-text.json"]);
+	const pack = dir.match(
+		/^app\/BibleOnSite\/Platforms\/(?:Android|iOS)\/AssetPacks\/(recitation[-_]\d+)$/,
+	);
+	if (pack) return new Set([`${pack[1]}.zip`, "Manifest.json"]);
+	return null;
+}
+
+/** Exact producer output file paths — the uncollapsed forms. */
+const PRODUCER_FILE_RE =
+	/^web\/bulletin\/data\/tanach-text\.json$|^web\/bulletin\/tests\/fixtures\/(?:bereshit-aleph|bamidbar-aleph-gimel)\.pdf$|^app\/BibleOnSite\/Platforms\/(?:Android|iOS)\/AssetPacks\/(recitation[-_]\d+)\/(?:\1\.zip|Manifest\.json)$|^app\/BibleOnSite\/Resources\/Raw\/recitation-catalog\.json$|^web\/bible-on-site\/src\/data\/db\/warm-derived\.generated\.json(?:\.br)?$/;
 const website = "web/bible-on-site";
 const BRANDING_DIR = "web/shared/branding";
 const stagedDirs = new Set([
@@ -747,10 +768,27 @@ export function isRegenerableIgnored(
 					)
 				);
 			}
+			// Producer-owned generated directories: the ignore collapse says
+			// nothing about who wrote the entries, so every direct child must
+			// be a file the producer itself owns — a saved baseline or any
+			// other hand-placed file fails the whole directory closed.
+			const outputs = producerOutputNames(p);
+			if (outputs) {
+				const dir = join(root, p);
+				return (
+					lstatSync(dir).isDirectory() &&
+					readdirSync(dir).every(
+						(name) =>
+							outputs.has(name) &&
+							lstatSync(join(dir, name)).isFile(),
+					)
+				);
+			}
 		} catch {
 			// unreadable — fall through to the negative guard, fail-closed
 		}
 	}
+	if (PRODUCER_FILE_RE.test(p)) return true;
 	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
 	for (const dir of stagedDirs)
 		if (p === dir || p.startsWith(`${dir}/`)) return false;

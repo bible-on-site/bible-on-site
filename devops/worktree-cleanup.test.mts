@@ -535,16 +535,17 @@ describe("isRegenerableIgnored", () => {
 			"web/bible-on-site/next-env.d.ts",
 			"web/bible-on-site/src/data/db/sefaria-dump-1.tanah_view.json.br",
 			"app/BibleOnSite/Platforms/Android/AssetPacks/x/y.perushim_notes.sqlite",
-			// generate-warm-derived.mts output, compressed form included
+			// generate-warm-derived.mts output at its exact output path
 			"web/bible-on-site/src/data/db/warm-derived.generated.json.br",
 			"web/bible-on-site/src/data/db/warm-derived.generated.json",
-			// extract-tanach-text.mjs output (committed-corpus derived)
-			"web/bulletin/data/",
-			// cargo-test-generated pdfs per web/bulletin/.gitignore
-			"web/bulletin/tests/fixtures/",
-			// prepare_recitation_assets.py pipeline output, both platforms
-			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/",
-			"app/BibleOnSite/Platforms/iOS/AssetPacks/recitation-16/",
+			// extract-tanach-text.mjs output at its exact output path
+			"web/bulletin/data/tanach-text.json",
+			// cargo-test-generated pdfs at their exact output paths
+			"web/bulletin/tests/fixtures/bereshit-aleph.pdf",
+			"web/bulletin/tests/fixtures/bamidbar-aleph-gimel.pdf",
+			// prepare_recitation_assets.py outputs at exact paths
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/recitation_16.zip",
+			"app/BibleOnSite/Platforms/iOS/AssetPacks/recitation-16/Manifest.json",
 			// the csproj packaging gate itself requires generating this
 			"app/BibleOnSite/Resources/Raw/recitation-catalog.json",
 		])
@@ -559,11 +560,51 @@ describe("isRegenerableIgnored", () => {
 			"web/admin/tests/fixtures/",
 			// asset packs that are not numbered recitation output
 			"app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/",
+			// the catalog basename anywhere but its producer path
+			"web/admin/recitation-catalog.json",
+			// a zip inside a pack dir that the producer did not write
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/backup.zip",
+			// warm-derived compressed form outside the db dir
+			"web/admin/warm-derived.generated.json.br",
+			// collapsed generated dirs cannot verify without a root
+			"web/bulletin/tests/fixtures/",
+			"web/bulletin/data/",
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/",
 			// hand-created build-time config override — user content in the
 			// same category as .env, never generator output
 			"app/BibleOnSite/Resources/Raw/api-config.txt",
 		])
 			assert.ok(!isRegenerableIgnored(p), p);
+	});
+	it("verifies collapsed generated directories by exact producer output", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-prod-"));
+		const fixtures = "web/bulletin/tests/fixtures";
+		try {
+			mkdirSync(join(root, fixtures), { recursive: true });
+			writeFileSync(join(root, fixtures, "bereshit-aleph.pdf"), "%PDF-gen");
+			writeFileSync(join(root, fixtures, "bamidbar-aleph-gimel.pdf"), "%PDF-gen");
+			// pure generated content verifies
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), true);
+			// Regression (Devin Review): a saved visual baseline beside the
+			// generated pdfs is ignored by git too — the collapsed directory
+			// must fail closed rather than condemn it.
+			writeFileSync(join(root, fixtures, "visual-baseline.pdf"), "%PDF-hand");
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), false);
+			rmSync(join(root, fixtures, "visual-baseline.pdf"));
+			// a subdirectory inside fails closed the same way
+			mkdirSync(join(root, fixtures, "archive"));
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), false);
+			rmSync(join(root, fixtures, "archive"), { recursive: true });
+			// the recitation pack zip must carry its own directory name
+			const pack = "app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16";
+			mkdirSync(join(root, pack), { recursive: true });
+			writeFileSync(join(root, pack, "recitation_16.zip"), "zip");
+			assert.equal(isRegenerableIgnored(pack + "/", root), true);
+			writeFileSync(join(root, pack, "extra.bin"), "hand");
+			assert.equal(isRegenerableIgnored(pack + "/", root), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 	it("checks collapsed ignored brand directories and individual debris against the staging manifest", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));
