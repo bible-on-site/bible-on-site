@@ -194,6 +194,15 @@ class PrecommitRelatedTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PROBE ARGS: related src/בראשית.ts", result.stdout)
 
+    def test_related_includes_rename_destinations(self):
+        (self.repo / "web/mod/src/example.ts").rename(
+            self.repo / "web/mod/src/renamed.ts"
+        )
+        self.git("add", "-A")
+        result = self.related_hook()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PROBE ARGS: related src/renamed.ts", result.stdout)
+
     def test_related_falls_back_for_suite_wide_paths(self):
         # One representative per denylist bucket: module-root file, dotfile,
         # nested *.config.*, setup file, public/ and scripts/ — each must take

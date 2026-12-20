@@ -18,7 +18,8 @@ export function getStagedChanges() {
 		mergeHead.status === 0 ? mergeHead.stdout.trim() : "HEAD";
 
 	// -z keeps non-ASCII and whitespace-bearing paths literal instead of
-	// Git's quoted display form.
+	// Git's quoted display form. Include renames so moving a file into a
+	// module cannot bypass that module's hooks.
 	const diff = spawnSync(
 		"git",
 		[
@@ -26,7 +27,7 @@ export function getStagedChanges() {
 			"--cached",
 			"--name-only",
 			"-z",
-			"--diff-filter=ACM",
+			"--diff-filter=ACMR",
 			comparisonRef,
 		],
 		{ encoding: "utf8" },
