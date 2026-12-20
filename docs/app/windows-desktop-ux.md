@@ -18,6 +18,7 @@ increments.
 | Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates; a unit whose content fits entirely already sits at both edges. Wheel input over fixed reader chrome outside every pane (a unit heading, the column gutters) neither scrolls nor navigates. Horizontal wheel input and modified wheel chords are not repurposed. |
 | `F11` | Toggles the reader fullscreen presentation on Perek, Parasha and Masora (`IWindowsFullscreenSurface`); `Esc`/Back still exit it first. Ignored while the flyout is open or on non-reader pages. |
 | `Tab` / `Enter` / `Space` | Flyout rows are native WinUI buttons on Windows — focusable, activatable, with hover/pressed/focus visuals and automation names. |
+| Unit picker popups | Opening a picker moves keyboard focus to the selected row in its first cascading list. `Tab` and `Shift+Tab` cycle within the modal surface, and dismissal restores focus to the control that opened it. |
 
 Back ordering (title-bar button, `Alt+Left`, mouse Back — one pipeline in
 `Platforms/Windows/DesktopWindowChrome.cs` → `DesktopInputPlan`):
@@ -312,8 +313,7 @@ in the running tree:
 - `Ctrl+F` on the remaining non-reader surfaces and finer arrow-key pasuk
   navigation within a unit.
 - Full Narrator/Accessibility Insights pass (increments 2–3 fixed the
-  UIA names/roles found in tree dumps) and keyboard focus *containment*
-  inside popups.
+  UIA names/roles found in tree dumps).
 - Windows display-scaling matrix (100/125/150/200%) and text-scaling
   verification.
 - Live verification of the remaining gesture-driven in-page tap targets
