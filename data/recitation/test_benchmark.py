@@ -144,6 +144,18 @@ class GoldenComparisonTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Original held-control pipeline changed"):
                         held_controls.run(Path("missing-recordings"), Path("missing-output"))
 
+    def test_source_hashes_are_independent_of_checkout_line_endings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            module = root / "data/recitation"
+            module.mkdir(parents=True)
+            for name in benchmark.BASELINE_FILES:
+                (module / name).write_bytes((name + "\n").encode())
+            (module / "recite.py").write_bytes(b"line-one\nline-two\n")
+            lf_hashes = benchmark.source_hashes(root)
+            (module / "recite.py").write_bytes(b"line-one\r\nline-two\r\n")
+            self.assertEqual(benchmark.source_hashes(root), lf_hashes)
+
     def test_all_preserved_goldens_have_exact_canonical_identities_and_immutable_sources(self):
         snapshot = benchmark.load_snapshot(Path(__file__).with_name("benchmarks").joinpath("golden-2026-10-07.json.gz"))
         self.assertEqual(benchmark.digest_json(snapshot), benchmark.GOLDEN_DIGEST)

@@ -74,8 +74,15 @@ def load_snapshot(path):
     return json.loads(data.decode("utf-8"))
 
 
+def canonical_source_hash(path):
+    # Git stores these behavior-bearing text sources with LF. Python tools on
+    # Windows may rewrite a checkout to CRLF without changing the reviewed blob
+    # or runtime behavior, so validate the canonical LF bytes in both checkouts.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def source_hashes(root):
-    return {name: audio_hash(root / "data/recitation" / name) for name in BASELINE_FILES}
+    return {name: canonical_source_hash(root / "data/recitation" / name) for name in BASELINE_FILES}
 
 
 def changed_frozen_sources(reference, current):
