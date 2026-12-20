@@ -41,9 +41,6 @@ function normalizedMetadata(value) {
 // GitHub autolinks mentions and issue references after entity decoding, but
 // not inside code spans. Use a delimiter longer than every attacker-controlled
 // backtick run and pad both sides so those backticks cannot close the span.
-// Table cells need their backslashes and pipes escaped before inline parsing
-// because GitHub's table splitter does not exempt pipes inside code spans, and
-// escaping pipes alone would let a backslash neutralize the pipe escape.
 function utf8Bytes(value) {
 	return Buffer.byteLength(value, "utf8");
 }
@@ -62,16 +59,32 @@ function truncateUtf8(value, maximum, suffix = "…") {
 	return `${prefix.trimEnd()}${suffix}`;
 }
 
-function metadataText(value, { tableCell = false } = {}) {
-	let plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
+function metadataText(value) {
+	const plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
 	if (!plain) return "";
-	if (tableCell) plain = plain.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 	const longestBacktickRun = Math.max(
 		0,
 		...(plain.match(/`+/g) ?? []).map((run) => run.length),
 	);
 	const delimiter = "`".repeat(longestBacktickRun + 1);
 	return `${delimiter} ${plain} ${delimiter}`;
+}
+
+// Table cells cannot use backtick code spans: GitHub's table splitter does not
+// exempt pipes inside them, and backslash escapes cannot protect the pipe
+// without surviving as extra visible backslashes. HTML code elements keep
+// mention and issue autolinking inert, so entity-encode every ASCII
+// punctuation character; decoding happens too late for the decoded glyphs to
+// reform markup, autolink patterns, or table structure, and exact display
+// fidelity is preserved for backslashes and pipes.
+function tableCellCode(value) {
+	const plain = truncateUtf8(normalizedMetadata(value), MAX_METADATA_BYTES);
+	if (!plain) return "";
+	const encoded = plain.replace(
+		/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g,
+		(character) => `&#${character.charCodeAt(0)};`,
+	);
+	return `<code>${encoded}</code>`;
 }
 
 function short(value) {
@@ -387,8 +400,8 @@ export function renderContext({
 			const previous = item?.previous_filename;
 			if (previous && previous !== filename)
 				filename = `${previous} -> ${filename}`;
-			const statusText = metadataText(item?.status ?? "", { tableCell: true });
-			const filenameText = metadataText(filename, { tableCell: true });
+			const statusText = tableCellCode(item?.status ?? "");
+			const filenameText = tableCellCode(filename);
 			return `| ${statusText} | ${filenameText} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
 		});
 		if (rows.length === 0 && files.length === 0)
