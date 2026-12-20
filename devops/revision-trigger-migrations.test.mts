@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { revisionTriggerMigrations } from "./revision-trigger-migrations.mts";
 
@@ -20,4 +21,28 @@ test("revisionTriggerMigrations creates a missing Hebrew-date table", () => {
 			migrations.indexOf(STARTER_MIGRATION),
 		true,
 	);
+});
+
+test("sync-from-prod decides Hebrew-date seeding from the production snapshot", () => {
+	const source = readFileSync(
+		new URL("./setup-dev-env.mts", import.meta.url),
+		"utf8",
+	);
+
+	assert.match(
+		source,
+		/prodHasHebrewDateTable\s*=\s*mysqlQuery\(\s*prodDb,[\s\S]*?tanah_article_hebrew_date/,
+		"production, not the overwritten development schema, must answer whether the dump contained the table",
+	);
+	assert.match(source, /recreateRevisionTriggers\(devDb, prodHasHebrewDateTable\)/);
+
+	const recreateStart = source.indexOf("function recreateRevisionTriggers");
+	const recreateEnd = source.indexOf("\nfunction mysqlQuery", recreateStart);
+	const recreate = source.slice(recreateStart, recreateEnd);
+	assert.equal(
+		recreate.includes("information_schema.TABLES"),
+		false,
+		"a table left behind in the development schema must not suppress the seed-bearing migration",
+	);
+	assert.match(recreate, /revisionTriggerMigrations\(prodHasHebrewDateTable\)/);
 });
