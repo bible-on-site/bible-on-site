@@ -473,9 +473,10 @@ public partial class PerekPage
                     // A programmatic landing does not owe its reading position
                     // to a user-scroll tick on every platform. The requested
                     // pasuk is the intentional anchor once the row has stayed
-                    // landed; the native scroller still decides end completion.
+                    // landed; the native final-row measurement still decides
+                    // end completion.
                     PublishReadingProgress(list, item,
-                        ReaderScrollMetrics.IsContentEndVisible(list) == true);
+                        MeasureReadingContentEnd(list) == true);
                     return;
                 }
             }

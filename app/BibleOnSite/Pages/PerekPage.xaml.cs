@@ -186,6 +186,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         }
         Shell.SetNavBarIsVisible(this, false);
         _platformChrome.RefreshNativeBack();
+        // The bottom chrome is an overlay, so hiding or restoring it does not
+        // relayout the scroller. Re-measure the final reading row against the
+        // newly unobstructed viewport instead of waiting for another scroll.
+        Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement);
     }
 
     /// <summary>
@@ -388,13 +392,40 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return;
         }
         var anchorIndex = Math.Min(e.FirstVisibleItemIndex, items.Count - 1);
-        // A partially realized final row is not the content tail. Prefer the
-        // native scroller's bottom-edge answer; the item index is only the
-        // pre-layout/platform fallback.
-        var contentEndVisible = ReaderScrollMetrics.IsContentEndVisible(list) ??
-            e.LastVisibleItemIndex >= items.Count - 1;
+        // The item index can only gate the expensive realized-row lookup: it
+        // cannot distinguish a partially visible final row from a fully read
+        // one. Completion itself is the native row edge inside the viewport
+        // left unobstructed by the dock, so the blank footer never counts as
+        // unread reading content.
+        var contentEndVisible = e.LastVisibleItemIndex >= items.Count - 1 &&
+            MeasureReadingContentEnd(list) == true;
         PublishReadingProgress(list, items[anchorIndex], contentEndVisible);
     }
+
+    /// <summary>
+    /// Measures completion at the end of the last reading row, not at the end
+    /// of the blank footer that merely keeps that row clear of the floating
+    /// dock. An unrealized final row cannot be visible and therefore cannot
+    /// complete the reading axes.
+    /// </summary>
+    private bool? MeasureReadingContentEnd(CollectionView list)
+    {
+        if (!list.IsVisible || list.Handler is null || list.Height <= 0 ||
+            list.ItemsSource is not IReadOnlyList<PasukDisplayItem> items || items.Count == 0)
+        {
+            return null;
+        }
+
+        var finalRow = FindPasukRow(list, items[^1]);
+        return finalRow is null
+            ? false
+            : ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, finalRow, BottomBar) ?? false;
+    }
+
+    private static ReaderCellBorder? FindPasukRow(CollectionView list, PasukDisplayItem item) =>
+        list.GetVisualTreeDescendants()
+            .OfType<ReaderCellBorder>()
+            .FirstOrDefault(row => row.BindingContext == item);
 
     private void PublishReadingProgress(CollectionView list, PasukDisplayItem anchorItem,
         bool contentEndVisible)
@@ -419,11 +450,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return NoPerushBlockFractions;
         }
         if (_progressMeasureRow?.BindingContext is not PasukDisplayItem boundItem ||
-            !ReferenceEquals(boundItem, anchorItem))
+            boundItem != anchorItem)
         {
-            _progressMeasureRow = list.GetVisualTreeDescendants()
-                .OfType<ReaderCellBorder>()
-                .FirstOrDefault(row => ReferenceEquals(row.BindingContext, anchorItem));
+            _progressMeasureRow = FindPasukRow(list, anchorItem);
         }
         if (_progressMeasureRow is null)
         {
@@ -449,7 +478,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void ApplyReadingProgressMeasurement(CollectionView? list, bool contentEndVisible)
     {
         if (list?.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId &&
-            ReferenceEquals(list, _lastProgressList) &&
+            list == _lastProgressList &&
             _lastProgressAnchorItem is { } anchorItem &&
             anchorItem.Pasuk.PerekId == perek.PerekId)
         {
@@ -460,9 +489,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     }
 
     /// <summary>
-    /// Re-reads only the native scroller's bottom-edge capability after a row
-    /// layout change. This covers short chapters and commentary growth without
-    /// scanning visual rows or adding a scroll listener per row.
+    /// Re-reads the final row's native bottom edge after any row layout change.
+    /// This covers short chapters and commentary growth without adding a
+    /// scroll listener per row.
     /// </summary>
     private void OnPasukRowLoaded(object? sender, EventArgs e)
     {
@@ -483,11 +512,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void QueuePasukRowEndMeasurement(VisualElement row)
     {
         // Rows inside the Android/iOS virtualizers do not reliably expose the
-        // managed CollectionView as a logical/visual parent. Measure their
-        // direct native parent chain instead; this walks a few containers,
-        // never the laid-out row set. Row load/resize is raised while the
-        // platform row is still being attached, so re-read on the next UI turn
-        // instead of treating that transient null parent as a layout fact.
+        // managed CollectionView as a logical/visual parent. Resolve the active
+        // surface from the reader carousel instead, and re-read on the next UI
+        // turn because row load/resize is raised while the platform row is
+        // still being attached.
         Dispatcher.Dispatch(() =>
         {
             if (row.BindingContext is not PasukDisplayItem current ||
@@ -495,12 +523,32 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             {
                 return;
             }
-            if (ReaderScrollMetrics.IsContentEndVisibleForRow(row) is { } contentEndVisible)
+            var list = CurrentReadingList(current.Pasuk.PerekId);
+            if (list is not null && MeasureReadingContentEnd(list) is { } contentEndVisible)
             {
-                ApplyReadingProgressMeasurement(_lastProgressList, contentEndVisible);
+                ApplyReadingProgressMeasurement(list, contentEndVisible);
             }
         });
     }
+
+    private void RefreshCurrentReadingProgressMeasurement()
+    {
+        var list = CurrentReadingList(_viewModel.PerekId);
+        if (list is not null && MeasureReadingContentEnd(list) is { } contentEndVisible)
+        {
+            ApplyReadingProgressMeasurement(list, contentEndVisible);
+        }
+    }
+
+    private CollectionView? CurrentReadingList(int perekId) =>
+        IsReadingListForPerek(_lastProgressList, perekId)
+            ? _lastProgressList
+            : PerekCarousel.GetVisualTreeDescendants()
+                .OfType<CollectionView>()
+                .FirstOrDefault(list => IsReadingListForPerek(list, perekId));
+
+    private static bool IsReadingListForPerek(CollectionView? list, int perekId) =>
+        list?.BindingContext is Perek perek && perek.PerekId == perekId;
 
     protected override async void OnAppearing()
     {
@@ -600,16 +648,19 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             return;
         }
-        var observer = ReaderScrollMetrics.ObserveContentEndLayout(list, contentEndVisible =>
-        {
-            Dispatcher.Dispatch(() =>
+        var observer = ReaderScrollMetrics.ObserveContentEndLayout(
+            list,
+            () => MeasureReadingContentEnd(list),
+            contentEndVisible =>
             {
-                if (list.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId)
+                Dispatcher.Dispatch(() =>
                 {
-                    ApplyReadingProgressMeasurement(list, contentEndVisible);
-                }
+                    if (list.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId)
+                    {
+                        ApplyReadingProgressMeasurement(list, contentEndVisible);
+                    }
+                });
             });
-        });
         if (observer is not null)
         {
             _readerEndLayoutObservers[list] = observer;
@@ -630,7 +681,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             return;
         }
-        if (ReaderScrollMetrics.IsContentEndVisible(list) is { } contentEndVisible)
+        if (MeasureReadingContentEnd(list) is { } contentEndVisible)
         {
             ApplyReadingProgressMeasurement(list, contentEndVisible);
         }
@@ -1458,7 +1509,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         ReaderScrollTop.NoteScrollOffset(sender, e);
         if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
-            || !ReferenceEquals(owner, _viewModel.Perek))
+            || owner != _viewModel.Perek)
         {
             return;
         }

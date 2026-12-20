@@ -72,6 +72,23 @@ public class ReadingProgressPlacementContractTests
         bar.Attribute("SemanticProperties.Description")?.Value.Should().Be("התקדמות קריאת הפירושים המוצגים");
     }
 
+    [Fact]
+    public void Perek_completion_uses_the_final_reading_row_and_remeasures_fullscreen_chrome()
+    {
+        var code = CodeBehind("PerekPage.xaml.cs");
+
+        code.Should().Contain("IsElementEndVisibleAtViewportBottom(list, finalRow, BottomBar)",
+            "completion belongs at the final reading row's edge inside the unobstructed viewport, never at the blank footer's physical extent");
+        code.Should().Contain("Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement)",
+            "the overlay dock does not relayout the scroller when fullscreen hides it, so completion must be re-evaluated at the chrome transition");
+        code.Should().NotContain("IsContentEndVisible(list)",
+            "the raw content-extent edge includes blank footer padding and must not decide reading completion");
+
+        CodeBehind("PerekPage.HomeUx.cs").Should().Contain(
+            "(_, _) => Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement)",
+            "the preview dock fades without relayout, so its settled opacity must also re-evaluate the unobstructed viewport");
+    }
+
     // — The article reading view keeps its own bound indicator ———————————————
 
     [Fact]

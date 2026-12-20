@@ -166,16 +166,21 @@ public partial class PerekPage
         {
             ReaderToolbar.TranslationY = targetY;
             BottomBar.Opacity = targetOpacity;
+            Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement);
             return;
         }
         var startY = ReaderToolbar.TranslationY;
         var startOpacity = BottomBar.Opacity;
         var duration = targetY > startY || targetOpacity > startOpacity ? 160u : 240u;
+        // The fading dock does not relayout the scroller. Measure when the
+        // opacity transition lands; sampling the transient start state can
+        // otherwise paint a false completion while chrome is fading back in.
         new Animation(progress =>
         {
             ReaderToolbar.TranslationY = startY + (targetY - startY) * progress;
             BottomBar.Opacity = startOpacity + (targetOpacity - startOpacity) * progress;
-        }).Commit(this, HomeUxChromeAnimation, 16, duration, Easing.CubicOut);
+        }).Commit(this, HomeUxChromeAnimation, 16, duration, Easing.CubicOut,
+            (_, _) => Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement));
     }
 
     private void UpdateHomeUxScroll(VisualElement readingSurface, double delta)

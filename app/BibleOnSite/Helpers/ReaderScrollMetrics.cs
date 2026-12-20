@@ -1,96 +1,92 @@
 namespace BibleOnSite.Helpers;
 
 /// <summary>
-/// Small platform measurements for virtualized reader lists. End-edge answers
-/// come from the platform scroller itself; commentary-block shares are measured
-/// directly through realized native views, so scroll handling never re-counts
-/// or re-lays-out the reading content (issue #2607).
+/// Small platform measurements for virtualized reader lists. End answers use
+/// the realized final reading row's native geometry relative to the viewport
+/// unobstructed by bottom chrome, so blank footer padding never counts as
+/// unread text; commentary-block shares are measured directly through realized
+/// native views. Scroll handling never re-counts or re-lays-out the reading
+/// content (issue #2607).
 /// </summary>
 public static class ReaderScrollMetrics
 {
     /// <summary>
-    /// True when the list's content end is inside the viewport (including a
-    /// non-scrollable list); false when more downward scrolling remains; null
-    /// while the native surface has not measured enough to answer honestly.
+    /// True when the bottom edge of a realized reading element is visible
+    /// inside the native scroller viewport, after subtracting the part covered
+    /// by the reader's bottom chrome. False when that edge is still below the
+    /// readable viewport; null while either native surface has not measured
+    /// enough to answer honestly.
     /// </summary>
-    public static bool? IsContentEndVisible(CollectionView list)
+    public static bool? IsElementEndVisibleAtViewportBottom(
+        CollectionView list, VisualElement element, VisualElement? bottomOverlay)
     {
-        if (!list.IsVisible || list.Handler is null || list.Height <= 0)
+        if (!list.IsVisible || !element.IsVisible ||
+            list.Handler?.PlatformView is null || element.Handler?.PlatformView is null)
         {
             return null;
         }
 
 #if ANDROID
-        if (list.Handler.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recycler)
+        if (list.Handler.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recycler &&
+            element.Handler.PlatformView is Android.Views.View nativeElement)
         {
-            return IsContentEndVisible(recycler);
+            if (!IsDescendant(nativeElement, recycler) ||
+                AndroidScreenRect(recycler) is not { } viewportRect ||
+                AndroidScreenRect(nativeElement) is not { } elementRect)
+            {
+                return null;
+            }
+
+            var viewport = viewportRect with
+            {
+                Left = viewportRect.Left + recycler.PaddingLeft,
+                Top = viewportRect.Top + recycler.PaddingTop,
+                Right = viewportRect.Right - recycler.PaddingRight,
+                Bottom = viewportRect.Bottom - recycler.PaddingBottom,
+            };
+            var overlay = AndroidOverlayRect(bottomOverlay);
+            if (OverlayMayCover(bottomOverlay) && overlay is null)
+            {
+                return null;
+            }
+            return ElementEndIsVisible(elementRect, viewport, overlay);
         }
 #elif IOS || MACCATALYST
-        if (SearchMatchLanding.GetNativeReaderCollection(list) is { } collection)
+        if (SearchMatchLanding.GetNativeReaderCollection(list) is { } collection &&
+            element.Handler.PlatformView is UIKit.UIView nativeElement)
         {
-            return IsContentEndVisible(collection);
+            if (!nativeElement.IsDescendantOfView(collection) ||
+                AppleWindowRect(collection) is not { } viewport ||
+                AppleWindowRect(nativeElement) is not { } elementRect)
+            {
+                return null;
+            }
+
+            var overlay = AppleOverlayRect(bottomOverlay);
+            if (OverlayMayCover(bottomOverlay) && overlay is null)
+            {
+                return null;
+            }
+            return ElementEndIsVisible(elementRect, viewport, overlay);
         }
 #elif WINDOWS
         if (list.Handler.PlatformView is Microsoft.UI.Xaml.DependencyObject nativeList &&
-            ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(nativeList) is { } scrollViewer)
+            ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(nativeList) is { } scrollViewer &&
+            element.Handler.PlatformView is Microsoft.UI.Xaml.FrameworkElement nativeElement)
         {
-            return IsContentEndVisible(scrollViewer);
-        }
-#endif
-        return null;
-    }
+            if (!IsDescendant(nativeElement, scrollViewer) ||
+                WindowsScrollViewportRect(scrollViewer) is not { } viewport ||
+                WindowsWindowRect(nativeElement) is not { } elementRect)
+            {
+                return null;
+            }
 
-    /// <summary>
-    /// Measures the owning native scroller of a realized row by walking only
-    /// the row's parent chain. Templated MAUI rows do not reliably expose the
-    /// logical CollectionView as a parent inside virtualized native containers,
-    /// so looking for a managed list here can silently never fire on device.
-    /// </summary>
-    public static bool? IsContentEndVisibleForRow(VisualElement row)
-    {
-        if (!row.IsVisible || row.Handler?.PlatformView is null)
-        {
-            return null;
-        }
-
-#if ANDROID
-        if (row.Handler.PlatformView is Android.Views.View nativeRow)
-        {
-            Android.Views.View? current = nativeRow;
-            while (current is not null)
+            var overlay = WindowsOverlayRect(bottomOverlay);
+            if (OverlayMayCover(bottomOverlay) && overlay is null)
             {
-                if (current is AndroidX.RecyclerView.Widget.RecyclerView recycler)
-                {
-                    return IsContentEndVisible(recycler);
-                }
-                current = current.Parent as Android.Views.View;
+                return null;
             }
-        }
-#elif IOS || MACCATALYST
-        if (row.Handler.PlatformView is UIKit.UIView nativeRow)
-        {
-            UIKit.UIView? current = nativeRow;
-            while (current is not null)
-            {
-                if (current is UIKit.UICollectionView collection)
-                {
-                    return IsContentEndVisible(collection);
-                }
-                current = current.Superview;
-            }
-        }
-#elif WINDOWS
-        if (row.Handler.PlatformView is Microsoft.UI.Xaml.DependencyObject nativeRow)
-        {
-            Microsoft.UI.Xaml.DependencyObject? current = nativeRow;
-            while (current is not null)
-            {
-                if (current is Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer)
-                {
-                    return IsContentEndVisible(scrollViewer);
-                }
-                current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
-            }
+            return ElementEndIsVisible(elementRect, viewport, overlay);
         }
 #endif
         return null;
@@ -142,7 +138,7 @@ public static class ReaderScrollMetrics
             var hostedByScroller = false;
             while (current is not null)
             {
-                if (ReferenceEquals(current, scrollViewer))
+                if (current == scrollViewer)
                 {
                     hostedByScroller = true;
                     break;
@@ -161,14 +157,14 @@ public static class ReaderScrollMetrics
     }
 
     /// <summary>
-    /// Observes the platform scroller's real layout/content-size passes and
-    /// reports every non-null end-edge measurement. Managed row events can be
-    /// raised before the virtualizing native container has consumed the row's
-    /// new size; these native notifications are the first deterministic point
-    /// after that layout has actually happened. The callback still measures
-    /// only the scroller edge, never the row collection.
+    /// Observes the platform scroller's real layout/content-size passes. The
+    /// caller owns the reading-end measurement so the same unobstructed-row
+    /// rule is used by scroll events, row layout and chrome visibility
+    /// changes; this helper only chooses the first deterministic native
+    /// notification points after virtualization consumes those layouts.
     /// </summary>
-    public static IDisposable? ObserveContentEndLayout(CollectionView list, Action<bool> contentEndVisible)
+    public static IDisposable? ObserveContentEndLayout(
+        CollectionView list, Func<bool?> measureContentEndVisible, Action<bool> contentEndVisible)
     {
         if (!list.IsVisible || list.Handler is null)
         {
@@ -178,7 +174,7 @@ public static class ReaderScrollMetrics
 #if ANDROID || IOS || MACCATALYST || WINDOWS
         void Publish()
         {
-            if (IsContentEndVisible(list) is { } measured)
+            if (measureContentEndVisible() is { } measured)
             {
                 contentEndVisible(measured);
             }
@@ -222,44 +218,140 @@ public static class ReaderScrollMetrics
         return null;
     }
 
-#if ANDROID
-    private static bool? IsContentEndVisible(AndroidX.RecyclerView.Widget.RecyclerView recycler)
+    internal static bool ElementEndIsVisible(
+        NativeRect element, NativeRect viewport, NativeRect? bottomOverlay)
     {
-        var itemCount = recycler.GetAdapter()?.ItemCount ?? 0;
-        return itemCount == 0 || recycler.ChildCount == 0
-            ? null
-            : !recycler.CanScrollVertically(1);
+        var occlusion = bottomOverlay is { } overlay
+            ? BottomOverlayOcclusion(viewport, overlay)
+            : 0;
+        return element.Bottom <= viewport.Bottom - occlusion + 0.5;
     }
-#endif
 
-#if IOS || MACCATALYST
-    private static bool? IsContentEndVisible(UIKit.UICollectionView collection)
+    internal static double BottomOverlayOcclusion(NativeRect viewport, NativeRect overlay)
     {
-        if (collection.Bounds.Height <= 0 || collection.ContentSize.Height <= 0)
+        var horizontalOverlap = Math.Min(viewport.Right, overlay.Right) -
+            Math.Max(viewport.Left, overlay.Left);
+        if (horizontalOverlap <= 0)
         {
-            return null;
+            return 0;
         }
-        return IsEndVisible(
-            (double)collection.ContentOffset.Y,
-            (double)collection.Bounds.Height,
-            (double)collection.ContentSize.Height,
-            (double)collection.AdjustedContentInset.Bottom);
+        if (overlay.Bottom < viewport.Bottom)
+        {
+            return 0;
+        }
+        return Math.Max(0, viewport.Bottom - Math.Max(viewport.Top, overlay.Top));
     }
-#endif
-
-#if WINDOWS
-    private static bool? IsContentEndVisible(Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer) =>
-        scrollViewer.ExtentHeight <= 0 || scrollViewer.ViewportHeight <= 0
-            ? null
-            : IsEndVisible(scrollViewer.VerticalOffset, scrollViewer.ViewportHeight, scrollViewer.ExtentHeight);
-#endif
 
     internal static double? PassedFraction(double viewportTop, double itemTop, double itemHeight) =>
         itemHeight <= 0 ? null : Math.Clamp((viewportTop - itemTop) / itemHeight, 0, 1);
 
-    internal static bool IsEndVisible(double scrollOffset, double viewportHeight,
-        double contentHeight, double bottomInset = 0) =>
-        scrollOffset + viewportHeight >= contentHeight + bottomInset - 0.5;
+    internal readonly record struct NativeRect(double Left, double Top, double Right, double Bottom);
+
+    internal static bool OverlayMayCover(VisualElement? overlay) =>
+        overlay is { IsVisible: true, Opacity: > 0 };
+
+#if ANDROID
+    private static NativeRect? AndroidOverlayRect(VisualElement? overlay) =>
+        OverlayMayCover(overlay) && overlay!.Handler?.PlatformView is Android.Views.View nativeOverlay
+            ? AndroidScreenRect(nativeOverlay)
+            : null;
+
+    private static NativeRect? AndroidScreenRect(Android.Views.View view)
+    {
+        if (!view.IsAttachedToWindow || !view.IsShown || view.Width <= 0 || view.Height <= 0)
+        {
+            return null;
+        }
+        var location = new int[2];
+        view.GetLocationOnScreen(location);
+        return new NativeRect(location[0], location[1],
+            location[0] + view.Width, location[1] + view.Height);
+    }
+
+    private static bool IsDescendant(Android.Views.View view, Android.Views.View ancestor)
+    {
+        for (Android.Views.View? current = view; current is not null;
+            current = current.Parent as Android.Views.View)
+        {
+            if (current == ancestor)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+#endif
+
+#if IOS || MACCATALYST
+    private static NativeRect? AppleOverlayRect(VisualElement? overlay) =>
+        OverlayMayCover(overlay) && overlay!.Handler?.PlatformView is UIKit.UIView nativeOverlay
+            ? AppleWindowRect(nativeOverlay)
+            : null;
+
+    private static NativeRect? AppleWindowRect(UIKit.UIView view)
+    {
+        if (view.Window is not { } window || view.Hidden || view.Alpha <= 0 ||
+            view.Bounds.Width <= 0 || view.Bounds.Height <= 0)
+        {
+            return null;
+        }
+        // Bounds.Origin is the scrolling content offset on a UICollectionView;
+        // converting the bounds rect itself accounts for that offset and
+        // yields the viewport's window rectangle rather than content geometry.
+        var rect = view.ConvertRectToView(view.Bounds, window);
+        return new NativeRect((double)rect.X, (double)rect.Y,
+            (double)(rect.X + rect.Width), (double)(rect.Y + rect.Height));
+    }
+#endif
+
+#if WINDOWS
+    private static NativeRect? WindowsOverlayRect(VisualElement? overlay) =>
+        OverlayMayCover(overlay) && overlay!.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement nativeOverlay
+            ? WindowsWindowRect(nativeOverlay)
+            : null;
+
+    private static NativeRect? WindowsScrollViewportRect(Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer)
+    {
+        if (!scrollViewer.IsLoaded || scrollViewer.ViewportWidth <= 0 || scrollViewer.ViewportHeight <= 0)
+        {
+            return null;
+        }
+        var transform = scrollViewer.TransformToVisual(null);
+        return WindowsRect(transform, scrollViewer.ViewportWidth, scrollViewer.ViewportHeight);
+    }
+
+    private static NativeRect? WindowsWindowRect(Microsoft.UI.Xaml.FrameworkElement element)
+    {
+        if (!element.IsLoaded || element.ActualWidth <= 0 || element.ActualHeight <= 0)
+        {
+            return null;
+        }
+        return WindowsRect(element.TransformToVisual(null), element.ActualWidth, element.ActualHeight);
+    }
+
+    private static NativeRect WindowsRect(Microsoft.UI.Xaml.Media.GeneralTransform transform, double width, double height)
+    {
+        var topLeft = transform.TransformPoint(new Windows.Foundation.Point(0, 0));
+        var bottomRight = transform.TransformPoint(new Windows.Foundation.Point(width, height));
+        return new NativeRect(
+            Math.Min(topLeft.X, bottomRight.X), Math.Min(topLeft.Y, bottomRight.Y),
+            Math.Max(topLeft.X, bottomRight.X), Math.Max(topLeft.Y, bottomRight.Y));
+    }
+
+    private static bool IsDescendant(
+        Microsoft.UI.Xaml.DependencyObject view, Microsoft.UI.Xaml.DependencyObject ancestor)
+    {
+        for (Microsoft.UI.Xaml.DependencyObject? current = view; current is not null;
+            current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+        {
+            if (current == ancestor)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+#endif
 
 #if ANDROID
     private sealed class GlobalLayoutListener(Action onGlobalLayout)

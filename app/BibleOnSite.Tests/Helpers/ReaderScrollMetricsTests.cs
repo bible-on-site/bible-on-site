@@ -7,31 +7,86 @@ namespace BibleOnSite.Tests.Helpers;
 public class ReaderScrollMetricsTests
 {
     [Fact]
-    public void IsContentEndVisible_WithoutANativeSurface_ReturnsUnknown() =>
-        ReaderScrollMetrics.IsContentEndVisible(new CollectionView()).Should().BeNull(
-            "an unrealized or unmeasured list must not fabricate short-content completion");
+    public void ReadingEndMeasurement_WithoutANativeSurface_ReturnsUnknown() =>
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(
+                new CollectionView(), new Border(), bottomOverlay: null)
+            .Should().BeNull(
+                "an unrealized or unmeasured row must not fabricate content-tail completion");
 
     [Fact]
-    public void RowBlockAndLayoutMeasurements_WithoutNativeSurfaces_ReturnUnknown()
+    public void BlockAndLayoutMeasurements_WithoutNativeSurfaces_ReturnUnknown()
     {
         var list = new CollectionView();
 
-        ReaderScrollMetrics.IsContentEndVisibleForRow(new Border()).Should().BeNull();
         ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, new Label()).Should().BeNull(
             "an unrealized commentary block contributes no fabricated interpolation");
-        ReaderScrollMetrics.ObserveContentEndLayout(list, _ => { }).Should().BeNull(
+        ReaderScrollMetrics.ObserveContentEndLayout(list, () => null, _ => { }).Should().BeNull(
             "there is no platform layout stream to observe before the handler exists");
     }
 
+    [Fact]
+    public void ElementEndIsVisible_WithoutBottomChrome_CompletesWhenTheTextEndIsVisible()
+    {
+        var viewport = Rect(bottom: 800);
+        var finalReadingRow = Rect(bottom: 700);
+
+        ReaderScrollMetrics.ElementEndIsVisible(finalReadingRow, viewport, bottomOverlay: null)
+            .Should().BeTrue(
+                "fullscreen has no dock covering the viewport, so the reader must not scroll through blank footer padding before completion");
+    }
+
     [Theory]
-    [InlineData(0, 800, 300, 0, true)] // short, non-scrollable content
-    [InlineData(500, 300, 800, 0, true)] // scrolled to the bottom edge
-    [InlineData(499, 300, 800, 0, false)]
-    [InlineData(250, 800, 900, 150, true)] // bottom insets belong to the end edge
-    [InlineData(249, 800, 900, 150, false)]
-    public void IsEndVisible_ComparesTheScrollEndWithTheViewport(
-        double offset, double viewport, double content, double inset, bool expected) =>
-        ReaderScrollMetrics.IsEndVisible(offset, viewport, content, inset).Should().Be(expected);
+    [InlineData(720, false)]
+    [InlineData(710, true)]
+    public void ElementEndIsVisible_WithBottomChrome_UsesTheUnobstructedViewportBottom(
+        double rowBottom, bool expected)
+    {
+        var viewport = Rect(bottom: 800);
+        var dock = Rect(top: 710, bottom: 800);
+        var finalReadingRow = Rect(bottom: rowBottom);
+
+        ReaderScrollMetrics.ElementEndIsVisible(finalReadingRow, viewport, dock)
+            .Should().Be(expected,
+                "the blank footer exists so the final text can clear the dock; completion belongs at the dock edge, not at the physical extent end");
+    }
+
+    [Theory]
+    [InlineData(700, 800, 100)] // the whole bottom strip is covered
+    [InlineData(750, 850, 50)] // a partly offscreen/sliding dock covers only its visible strip
+    [InlineData(100, 200, 0)] // chrome outside the bottom overlap does not reduce the reading viewport
+    public void BottomOverlayOcclusion_MeasuresOnlyTheVisibleOverlap(
+        double overlayTop, double overlayBottom, double expected)
+    {
+        var viewport = Rect(bottom: 800);
+        var overlay = Rect(top: overlayTop, bottom: overlayBottom);
+
+        ReaderScrollMetrics.BottomOverlayOcclusion(viewport, overlay).Should().Be(expected);
+    }
+
+    [Fact]
+    public void BottomOverlayOcclusion_WithoutHorizontalOverlap_DoesNotReduceTheViewport()
+    {
+        var viewport = Rect(left: 0, right: 500, bottom: 800);
+        var overlay = Rect(left: 600, right: 700, top: 700, bottom: 800);
+
+        ReaderScrollMetrics.BottomOverlayOcclusion(viewport, overlay).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 1, false)]
+    public void OverlayMayCover_RequiresVisibleNontransparentChrome(
+        bool isVisible, double opacity, bool expected)
+    {
+        var overlay = new Border { IsVisible = isVisible, Opacity = opacity };
+
+        ReaderScrollMetrics.OverlayMayCover(overlay).Should().Be(expected);
+    }
+
+    [Fact]
+    public void OverlayMayCover_NullChrome_DoesNotReduceTheViewport() =>
+        ReaderScrollMetrics.OverlayMayCover(null).Should().BeFalse();
 
     [Theory]
     [InlineData(0, 100, 200, 0)] // block still below the viewport edge
@@ -61,4 +116,8 @@ public class ReaderScrollMetricsTests
         teardowns.Should().Be(1,
             "a recycled row can detach the same observer twice — the native unsubscribe must not repeat");
     }
+
+    private static ReaderScrollMetrics.NativeRect Rect(
+        double left = 0, double top = 0, double right = 500, double bottom = 0) =>
+        new(left, top, right, bottom);
 }

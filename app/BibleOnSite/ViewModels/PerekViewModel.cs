@@ -368,8 +368,10 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         var selectedPerushim = Perushim
             .Where(perush => CheckedPerushim.Contains(perush.Id))
             .ToList();
-        _perushProgressBlocks = PerushProgressUnits.ForInlineScroller(
-            Perek?.Pasukim, selectedPerushim, _noteProgressUnitsByPerush, out _perushProgressTotalWords);
+        var projection = PerushProgressUnits.ForInlineScroller(
+            Perek?.Pasukim, selectedPerushim, _noteProgressUnitsByPerush);
+        _perushProgressBlocks = projection.Blocks;
+        _perushProgressTotalWords = projection.TotalWords;
         HasPerushReadingProgress = _perushProgressBlocks.Count > 0 && _perushProgressTotalWords > 0;
         if (_lastAnchorPerekId == Perek?.PerekId)
         {

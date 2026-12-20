@@ -14,8 +14,8 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_GroupsNotesIntoTheRenderedPerushBlocks()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
-            Pasukim(4), SelectedPerushim(), NoteUnits(), out var totalWords);
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
+            Pasukim(4), SelectedPerushim(), NoteUnits());
 
         totalWords.Should().Be(150);
         blocks.Should().Equal([
@@ -32,8 +32,8 @@ public class PerushProgressUnitsTests
         var selected = SelectedPerushim();
         selected.Reverse();
 
-        var blocks = PerushProgressUnits.ForInlineScroller(
-            Pasukim(4), selected, NoteUnits(), out _);
+        var (blocks, _) = PerushProgressUnits.ForInlineScroller(
+            Pasukim(4), selected, NoteUnits());
 
         blocks.Where(block => block.PasukNum == 1).Select(block => block.PerushId)
             .Should().Equal(new[] { 2, 1 },
@@ -43,24 +43,23 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_NoSelectionOrPasukim_ReturnsEmpty()
     {
-        PerushProgressUnits.ForInlineScroller(
-                Pasukim(1), [], NoteUnits(), out var withoutSelection)
-            .Should().BeEmpty();
-        withoutSelection.Should().Be(0);
-        PerushProgressUnits.ForInlineScroller(
-                null, SelectedPerushim(), NoteUnits(), out var withoutPasukim)
-            .Should().BeEmpty();
-        withoutPasukim.Should().Be(0);
+        var withoutSelection = PerushProgressUnits.ForInlineScroller(
+            Pasukim(1), [], NoteUnits());
+        withoutSelection.Blocks.Should().BeEmpty();
+        withoutSelection.TotalWords.Should().Be(0);
+        var withoutPasukim = PerushProgressUnits.ForInlineScroller(
+            null, SelectedPerushim(), NoteUnits());
+        withoutPasukim.Blocks.Should().BeEmpty();
+        withoutPasukim.TotalWords.Should().Be(0);
     }
 
     [Fact]
     public void ForInlineScroller_VerifiedEmptySelection_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 0)],
-            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>(),
-            out var totalWords);
+            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>());
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -69,11 +68,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_UnknownMetric_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [new Perush { Id = 1, Name = "רש\"י", Priority = 100 }],
-            UnitsByPerush((1, Unit("1:0", 10, 10))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("1:0", 10, 10))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -82,11 +80,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_MissingNoteRows_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 10)],
-            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>(),
-            out var totalWords);
+            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>());
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -95,11 +92,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_AggregateMismatch_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 11)],
-            UnitsByPerush((1, Unit("1:0", 10, 10))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("1:0", 10, 10))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -108,11 +104,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_CumulativeMismatch_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 10)],
-            UnitsByPerush((1, Unit("1:0", 4, 4)), (1, Unit("1:1", 6, 99))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("1:0", 4, 4)), (1, Unit("1:1", 6, 99))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -121,11 +116,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_NegativeWordCount_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, -1)],
-            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>(),
-            out var totalWords);
+            new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>());
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -134,11 +128,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_NegativeUnitWordCount_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 0)],
-            UnitsByPerush((1, Unit("1:0", -1, -1))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("1:0", -1, -1))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -153,11 +146,10 @@ public class PerushProgressUnitsTests
     [InlineData("1:-1")]
     public void ForInlineScroller_MalformedNoteKey_ReturnsEmpty(string key)
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 10)],
-            UnitsByPerush((1, Unit(key, 10, 10))),
-            out var totalWords);
+            UnitsByPerush((1, Unit(key, 10, 10))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -166,11 +158,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_NoteOutsideThePerek_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 10)],
-            UnitsByPerush((1, Unit("2:0", 10, 10))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("2:0", 10, 10))));
 
         blocks.Should().BeEmpty(
             "an out-of-chapter note row would otherwise be counted without any rendered block to anchor it");
@@ -180,11 +171,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_DuplicateNoteKey_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 4)],
-            UnitsByPerush((1, Unit("1:0", 2, 2)), (1, Unit("1:0", 2, 4))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("1:0", 2, 2)), (1, Unit("1:0", 2, 4))));
 
         blocks.Should().BeEmpty();
         totalWords.Should().Be(0);
@@ -193,11 +183,10 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_UnorderedPasukim_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(2),
             [Perush(1, 10)],
-            UnitsByPerush((1, Unit("2:0", 6, 6)), (1, Unit("1:0", 4, 10))),
-            out var totalWords);
+            UnitsByPerush((1, Unit("2:0", 6, 6)), (1, Unit("1:0", 4, 10))));
 
         blocks.Should().BeEmpty(
             "the stored axis is ordered by pasuk before note index; reversed rows cannot map to visual order");
@@ -207,14 +196,13 @@ public class PerushProgressUnitsTests
     [Fact]
     public void ForInlineScroller_UnorderedZeroWordNotes_ReturnsEmpty()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             Pasukim(1),
             [Perush(1, 10)],
             UnitsByPerush(
                 (1, Unit("1:1", 0, 0)),
                 (1, Unit("1:0", 0, 0)),
-                (1, Unit("1:2", 10, 10))),
-            out var totalWords);
+                (1, Unit("1:2", 10, 10))));
 
         blocks.Should().BeEmpty(
             "zero-word rows do not move the cumulative total, so key order itself must remain verifiable");
@@ -316,7 +304,7 @@ public class PerushProgressUnitsTests
 
     private static IReadOnlyList<PerushProgressBlock> Blocks()
     {
-        var blocks = PerushProgressUnits.ForInlineScroller(Pasukim(4), SelectedPerushim(), NoteUnits(), out var totalWords);
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(Pasukim(4), SelectedPerushim(), NoteUnits());
         totalWords.Should().Be(150);
         return blocks;
     }

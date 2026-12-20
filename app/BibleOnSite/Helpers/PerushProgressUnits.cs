@@ -23,16 +23,14 @@ public static class PerushProgressUnits
     /// pasuk rows in chapter order, then the pasuk's selected perushim in the
     /// same catalog order used by <c>PerushNoteChapter.GetDisplays</c>.
     /// </summary>
-    public static IReadOnlyList<PerushProgressBlock> ForInlineScroller(
+    public static (IReadOnlyList<PerushProgressBlock> Blocks, int TotalWords) ForInlineScroller(
         IReadOnlyList<Pasuk>? pasukim,
         IReadOnlyList<Perush> selectedPerushim,
-        IReadOnlyDictionary<int, IReadOnlyList<ReadingProgressUnit>> noteUnitsByPerush,
-        out int totalWords)
+        IReadOnlyDictionary<int, IReadOnlyList<ReadingProgressUnit>> noteUnitsByPerush)
     {
-        totalWords = 0;
         if (pasukim is not { Count: > 0 } || selectedPerushim.Count == 0)
         {
-            return [];
+            return ([], 0);
         }
 
         var chapterPasukim = pasukim.Select(pasuk => pasuk.PasukNum).ToHashSet();
@@ -41,13 +39,13 @@ public static class PerushProgressUnits
         {
             if (perush.ReadingMetric?.WordCount is not { } expectedWords || expectedWords < 0)
             {
-                return [];
+                return ([], 0);
             }
             noteUnitsByPerush.TryGetValue(perush.Id, out var storedUnits);
             if (!ValidateAndGroupPerushUnits(perush.Id, storedUnits ?? [], expectedWords,
                     chapterPasukim, wordsByBlock))
             {
-                return [];
+                return ([], 0);
             }
         }
 
@@ -68,8 +66,7 @@ public static class PerushProgressUnits
             }
         }
 
-        totalWords = cumulativeWords;
-        return blocks;
+        return (blocks, cumulativeWords);
     }
 
     /// <summary>
