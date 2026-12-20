@@ -1,4 +1,4 @@
-export function toggleBold(text, start, end) {
+export const toggleBold = (text, start, end) => {
 	if (start === end) return { text, start, end };
 	const markers = new Set(),
 		rawBold = Array(text.length).fill(false);
@@ -40,7 +40,7 @@ export function toggleBold(text, start, end) {
 	}
 	if (active) output += "**";
 	return { text: output, start: starts[first], end: ends[last] };
-}
+};
 
 // Compare the exact stored recovery record, not a revision from another tab.
 export function clearMatchingDraft(storage, key, expected) {
