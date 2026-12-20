@@ -142,15 +142,32 @@ export function loadPayload(directory, objects = OBJECTS) {
 	});
 }
 
+function headerTokens(headers, name) {
+	return (headers.get(name) ?? "")
+		.split(",")
+		.map((token) => token.trim().toLowerCase())
+		.filter(Boolean);
+}
+
 function corsAllowsOrigin(headers) {
 	return ["*", ORIGIN].includes(headers.get("access-control-allow-origin") ?? "");
+}
+
+function corsAllowsRangedAudio(headers) {
+	const exposedHeaders = headerTokens(headers, "access-control-expose-headers");
+	return (
+		headerTokens(headers, "access-control-allow-methods").includes("get") &&
+		exposedHeaders.includes("content-range") &&
+		exposedHeaders.includes("accept-ranges")
+	);
 }
 
 function objectHeadersMatch(headers, object) {
 	return (
 		headers.get("content-type") === object.contentType &&
 		headers.get("cache-control") === CACHE_CONTROL &&
-		corsAllowsOrigin(headers)
+		corsAllowsOrigin(headers) &&
+		corsAllowsRangedAudio(headers)
 	);
 }
 

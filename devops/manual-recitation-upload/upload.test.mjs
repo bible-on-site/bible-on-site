@@ -143,6 +143,8 @@ function publicFetch(
 			"content-type": object.contentType,
 			"cache-control": CACHE_CONTROL,
 			"access-control-allow-origin": "*",
+			"access-control-allow-methods": "GET, HEAD",
+			"access-control-expose-headers": "Content-Range, Accept-Ranges",
 			...headers,
 		};
 		const range = init?.headers?.Range;
@@ -540,7 +542,7 @@ test("verifyPublicObjects validates direct S3 and CloudFront without retrying di
 	assert.equal(fetchImpl.calls.filter((call) => call.init.headers.Range === "bytes=0-63").length, 2);
 });
 
-test("verifyPublicObjects rejects incorrect metadata and missing byte-range support", async () => {
+test("verifyPublicObjects rejects incorrect metadata, CORS range exposure, and missing byte-range support", async () => {
 	const { object } = objectFixture();
 	await assert.rejects(
 		verifyPublicObjects({
@@ -549,6 +551,20 @@ test("verifyPublicObjects rejects incorrect metadata and missing byte-range supp
 		}),
 		/bytes, hash, metadata, or CORS do not match/,
 	);
+	for (const corsHeaders of [
+		{ "access-control-allow-methods": "HEAD" },
+		{ "access-control-expose-headers": "ETag" },
+		{ "access-control-expose-headers": "Accept-Ranges" },
+		{ "access-control-expose-headers": "Content-Range" },
+	]) {
+		await assert.rejects(
+			verifyPublicObjects({
+				objects: [object],
+				fetchImpl: publicFetch(object, { headers: corsHeaders }),
+			}),
+			/bytes, hash, metadata, or CORS do not match/,
+		);
+	}
 	await assert.rejects(
 		verifyPublicObjects({
 			objects: [object],
