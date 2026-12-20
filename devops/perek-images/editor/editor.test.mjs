@@ -56,6 +56,21 @@ test("repeating Bold toggles emphasis without adding caption asterisks", () => {
 	const mixed = "**משה** פגש את **אהרן**";
 	assert.equal(toggleBold(mixed, 0, mixed.length).text, "**משה פגש את אהרן**");
 	assert.equal(toggleBold("**משה**", 3, 4).text, "**מ**ש**ה**");
+	const literal = "משה ** אהרן",
+		firstLiteral = toggleBold(literal, 0, 4);
+	const guarded = toggleBold(firstLiteral.text, 8, firstLiteral.text.length);
+	assert.ok(guarded.warning);
+	assert.equal(guarded.text, firstLiteral.text);
+	const caption = guarded.text.replace(/\*\*(.+?)\*\*/gsu, "$1");
+	assert.equal(caption, literal);
+	assert.equal(
+		validateEditorial(
+			{ ...editorial(), caption, caption_markdown: guarded.text },
+			51,
+			chapters,
+		).caption,
+		literal,
+	);
 });
 test("range extensions survive a credit-only edit and coordinate changes", () => {
 	const original = [

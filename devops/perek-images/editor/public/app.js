@@ -291,6 +291,10 @@ function renderWorkspace() {
 	find("#bold").onclick = () => {
 		const field = find("#caption"),
 			next = toggleBold(field.value, field.selectionStart, field.selectionEnd);
+		if (next.warning) {
+			notice(next.warning, true);
+			return;
+		}
 		field.value = next.text;
 		field.setSelectionRange(next.start, next.end);
 		field.focus();

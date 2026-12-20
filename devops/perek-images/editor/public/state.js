@@ -1,5 +1,4 @@
-export const toggleBold = (text, start, end) => {
-	if (start === end) return { text, start, end };
+function parseCaption(text) {
 	const markers = new Set(),
 		rawBold = Array(text.length).fill(false);
 	for (const match of text.matchAll(/\*\*(.+?)\*\*/gsu)) {
@@ -20,6 +19,12 @@ export const toggleBold = (text, start, end) => {
 		}
 	}
 	offsets[text.length] = plain.length;
+	return { plain, bold, offsets };
+}
+
+export const toggleBold = (text, start, end) => {
+	if (start === end) return { text, start, end };
+	const { plain, bold, offsets } = parseCaption(text);
 	const first = offsets[start],
 		last = offsets[end];
 	if (first === last) return { text, start, end };
@@ -39,6 +44,18 @@ export const toggleBold = (text, start, end) => {
 		ends[index + 1] = output.length;
 	}
 	if (active) output += "**";
+	const checked = parseCaption(output);
+	if (
+		checked.plain !== plain ||
+		checked.bold.some((value, index) => value !== bold[index])
+	)
+		return {
+			text,
+			start,
+			end,
+			warning:
+				"לא ניתן להדגיש את הבחירה בלי לשנות כוכביות בטקסט. יש לבחור מילים בלבד",
+		};
 	return { text: output, start: starts[first], end: ends[last] };
 };
 
