@@ -228,7 +228,8 @@ def stage_reviews(queue_path, reviews_path, text, output, database):
     with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as db:
         existing = {pid: (status, audio, canonical, json.loads(metadata)) for pid, status, audio, canonical, metadata in db.execute(
             "SELECT perek_id,alignment_status,audio_sha256,text_sha256,provenance_json FROM recitation_track")}
-    summary = {"policy": POLICY, "accepted": [], "held": [], "alreadyAccepted": [], "updatedReviews": [], "withdrawn": [], "skippedTransitions": [], "words": 0}
+    summary = {"policy": POLICY, "accepted": [], "held": [], "alreadyAccepted": [],
+               "updatedReviews": [], "withdrawn": [], "skippedTransitions": [], "words": 0}
     accepted_word_counts = {}
     with tempfile.TemporaryDirectory() as folder:
         staged = Path(folder)

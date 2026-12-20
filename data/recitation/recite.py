@@ -302,12 +302,10 @@ def store_recitation_manifest(db, perek, manifest):
 
 
 def seed_published_checkpoint(database, chapters):
-    """Reconcile ready canonical publications into a missing or unapproved checkpoint.
-
-    The canonical snapshot is already published evidence. Seeding it before cache
-    replay gives the exporter a ready row to protect, while an existing ready
-    SQLite decision wins because it can contain newer listening-acceptance timings.
-    """
+    """Reconcile ready canonical publications into a missing or unapproved checkpoint."""
+    # The canonical snapshot is already published evidence. Seeding it before cache
+    # replay gives the exporter a ready row to protect, while an existing ready
+    # SQLite decision wins because it can contain newer listening-acceptance timings.
     from publish import extract
     database.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database)) as db:
@@ -549,6 +547,81 @@ def corrected_edition_provenance(published, existing, fingerprint):
     return None
 
 
+def record_verified_archival(verified_archival, perek_id, archival_identity):
+    if verified_archival is not None and archival_identity is not None:
+        verified_archival[perek_id] = archival_identity
+
+
+def refresh_revalidated_baseline(existing, published, output, fingerprint, audio_base_url):
+    if not output.exists() or corrected_base_sha(audio_base_url) != fingerprint:
+        return existing
+    baseline = corrected_baseline_value(published)
+    if existing.get("correctedBaseline") == baseline:
+        return existing
+    # Passing a hash-specific corrected base is the operator's explicit
+    # revalidation of this cache against the publication visible now.
+    refreshed = deepcopy(existing)
+    refreshed["correctedBaseline"] = baseline
+    write_json(output, refreshed)
+    return refreshed
+
+
+def alignment_can_be_reused(existing, config, args):
+    return bool(existing.get("alignmentStatus")
+                and (args.prepare_only or completed_alignment(existing, config, args.force)))
+
+
+def reusable_completed_manifest(existing, published, output, words, fingerprint, url, config, args,
+                                verified_archival, archival_identity):
+    same = source_matches(existing, fingerprint, words, url)
+    if not same and source_matches(published, fingerprint, words, url):
+        # A superseded cache must not make the selected published recording look
+        # unprocessed; its own reviewed manifest decides completion and --force.
+        # Keep that manifest in memory only: replacing the cache with canonical
+        # timings could export them over a newer listening decision in SQLite.
+        existing = deepcopy(published)
+        same = True
+    if not same:
+        return existing, False
+    existing = refresh_revalidated_baseline(
+        existing, published, output, fingerprint, getattr(args, "audio_base_url", None))
+    if not alignment_can_be_reused(existing, config, args):
+        return existing, False
+    if existing["alignmentStatus"] == "ready":
+        validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
+    perek_id = int(output.stem)
+    print(f"{perek_id}: already processed", flush=True)
+    record_verified_archival(verified_archival, perek_id, archival_identity)
+    return existing, True
+
+
+def pending_track_manifest(path, url, fingerprint, words, published, existing):
+    manifest = {"version": 1, "perekId": int(path.stem.split("_")[0]),
+                "audioUrl": url,
+                "audioSha256": fingerprint, "textSha256": text_hash(words),
+                "durationMs": duration(path), "alignmentStatus": "pending",
+                "correctedBaseline": corrected_baseline_value(published),
+                "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
+                           "startMs": None, "endMs": None} for w in words]}
+    edition = corrected_edition_provenance(published, existing, fingerprint)
+    if edition is not None:
+        manifest["correctedEdition"] = edition
+    return manifest
+
+
+def align_or_report_failure(path, words, fingerprint, manifest, report, config, args):
+    try:
+        align_manifest(path, words, fingerprint, manifest, report, config, args)
+    except Exception as error:
+        perek_id = manifest["perekId"]
+        print(f"{perek_id}: FAILED: {error}", flush=True)
+        if isinstance(error, MemoryError) or "out of memory" in str(error).lower():
+            raise MemoryError(f"Perek {perek_id}: inference ran out of memory; stopping the batch without reducing quality") from error
+        # A failed rerun must not replace a previously validated artifact.
+        return str(error)
+    return None
+
+
 def align_manifest(path, words, fingerprint, manifest, report, config, args):
     perek_id = manifest["perekId"]
     audio = decode(path)
@@ -599,57 +672,23 @@ def process_track(path, chapters, config, args, verified_archival=None):
     if (corrected_url_sha(url, perek_id) is None
             and corrected_path_sha(args.recordings, path, perek_id) is None):
         archival_identity = (fingerprint, url)
-    same = source_matches(existing, fingerprint, words, url)
-    if not same and source_matches(published, fingerprint, words, url):
-        # A superseded cache must not make the selected published recording look
-        # unprocessed; its own reviewed manifest decides completion and --force.
-        # Keep that manifest in memory only: replacing the cache with canonical
-        # timings could export them over a newer listening decision in SQLite.
-        existing = deepcopy(published)
-        same = True
-    explicitly_selected = corrected_base_sha(getattr(args, "audio_base_url", None)) == fingerprint
-    if same and output.exists() and explicitly_selected:
-        baseline = corrected_baseline_value(published)
-        if existing.get("correctedBaseline") != baseline:
-            # Passing a hash-specific corrected base is the operator's explicit
-            # revalidation of this cache against the publication visible now.
-            existing = deepcopy(existing)
-            existing["correctedBaseline"] = baseline
-            write_json(output, existing)
-    if same and existing.get("alignmentStatus") and (args.prepare_only or completed_alignment(existing, config, args.force)):
-        if existing["alignmentStatus"] == "ready":
-            validate_timings(words, existing["words"], existing["durationMs"], require_complete=True)
-        print(f"{perek_id}: already processed", flush=True)
-        if verified_archival is not None and archival_identity is not None:
-            verified_archival[perek_id] = archival_identity
+    existing, completed = reusable_completed_manifest(
+        existing, published, output, words, fingerprint, url, config, args,
+        verified_archival, archival_identity)
+    if completed:
         return None
-    manifest = {"version": 1, "perekId": perek_id,
-                "audioUrl": url,
-                "audioSha256": fingerprint, "textSha256": text_hash(words),
-                "durationMs": duration(path), "alignmentStatus": "pending",
-                "correctedBaseline": corrected_baseline_value(published),
-                "words": [{"pasuk": w.pasuk, "segment": w.segment, "text": w.text,
-                           "startMs": None, "endMs": None} for w in words]}
-    edition = corrected_edition_provenance(published, existing, fingerprint)
-    if edition is not None:
-        manifest["correctedEdition"] = edition
+    manifest = pending_track_manifest(path, url, fingerprint, words, published, existing)
     if not args.prepare_only:
-        try:
-            align_manifest(path, words, fingerprint, manifest, report, config, args)
-        except Exception as error:
-            print(f"{perek_id}: FAILED: {error}", flush=True)
-            if isinstance(error, MemoryError) or "out of memory" in str(error).lower():
-                raise MemoryError(f"Perek {perek_id}: inference ran out of memory; stopping the batch without reducing quality") from error
-            # A failed rerun must not replace a previously validated artifact.
-            return str(error)
+        error = align_or_report_failure(path, words, fingerprint, manifest, report, config, args)
+        if error is not None:
+            return error
     if manifest["alignmentStatus"] == "ready":
         validate_timings(words, manifest["words"], manifest["durationMs"], require_complete=True)
     elif len(manifest["words"]) != len(words):
         raise ValueError("Every database word must remain in pending and review outputs")
     write_json(output, manifest)
     print(f"{perek_id}: {len(manifest['words'])}/{len(words)} word identities; {manifest['alignmentStatus']}; {time.monotonic()-began:.1f}s", flush=True)
-    if verified_archival is not None and archival_identity is not None:
-        verified_archival[perek_id] = archival_identity
+    record_verified_archival(verified_archival, perek_id, archival_identity)
     return None
 
 
