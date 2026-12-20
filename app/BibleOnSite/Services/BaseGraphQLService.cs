@@ -78,6 +78,13 @@ public abstract class BaseGraphQLService
             if (response.Errors?.Any() == true)
             {
                 var errorMessages = string.Join(", ", response.Errors.Select(e => e.Message));
+                var legacyQuery = WithoutRevisionSelections(query);
+                if (IsUnknownRevisionFieldError(errorMessages) && legacyQuery != query)
+                {
+                    Console.WriteLine("GraphQL API does not support revision; retrying without revision selections");
+                    return await QueryAsync<T>(legacyQuery, operationName, variables, cancellationToken);
+                }
+
                 Console.Error.WriteLine($"GraphQL errors: {errorMessages}");
                 throw new GraphQLException(errorMessages);
             }
@@ -105,6 +112,13 @@ public abstract class BaseGraphQLService
         using var cts = new CancellationTokenSource(timeout);
         return await QueryAsync<T>(query, operationName, variables, cts.Token);
     }
+
+    private static bool IsUnknownRevisionFieldError(string message) =>
+        message.Contains("revision", StringComparison.OrdinalIgnoreCase)
+        && message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase);
+
+    private static string WithoutRevisionSelections(string query) =>
+        string.Join('\n', query.Split('\n').Where(line => line.Trim() != "revision"));
 }
 
 /// <summary>

@@ -186,24 +186,10 @@ public class StarterService : BaseGraphQLService
     /// </summary>
     private async Task LoadFromApiAsync()
     {
-        StarterResponse? response;
-        try
-        {
-            response = await QueryWithTimeoutAsync<StarterResponse>(
-                GetStarterQuery,
-                TimeSpan.FromSeconds(5),
-                "GetStarter");
-        }
-        catch (GraphQLException ex) when (IsUnknownRevisionFieldError(ex.Message))
-        {
-            // Pre-rollout APIs reject the unknown revision field. Older server
-            // revisions cannot participate in content-cache validation, but the
-            // rest of starter must keep loading rather than taking startup down.
-            response = await QueryWithTimeoutAsync<StarterResponse>(
-                GetStarterLegacyQuery,
-                TimeSpan.FromSeconds(5),
-                "GetStarter");
-        }
+        var response = await QueryWithTimeoutAsync<StarterResponse>(
+            GetStarterQuery,
+            TimeSpan.FromSeconds(5),
+            "GetStarter");
 
         if (response?.Starter == null)
         {
@@ -220,14 +206,6 @@ public class StarterService : BaseGraphQLService
         await SaveCacheAsync(response);
         await TryCleanupArticleContentCacheAsync(response);
     }
-
-    // The pre-rollout schema lacks revision; whitespace-only differences in the
-    // legacy selection are harmless GraphQL whitespace.
-    private static readonly string GetStarterLegacyQuery = string.Join('\n', GetStarterQuery.Split('\n').Where(line => line.Trim() != "revision"));
-
-    private static bool IsUnknownRevisionFieldError(string message) =>
-        message.Contains("revision", StringComparison.OrdinalIgnoreCase)
-        && message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase);
 
     private async Task TryCleanupArticleContentCacheAsync(StarterResponse response)
     {

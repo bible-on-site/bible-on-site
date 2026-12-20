@@ -12,6 +12,24 @@ public class BaseGraphQLServiceTests
     {
         public Task<Result?> Query(CancellationToken token = default) =>
             QueryAsync<Result>("query Value($id: Int!) { value(id: $id) }", "Value", new Dictionary<string, object?> { ["id"] = 7 }, token);
+        public Task<Result?> QueryRevision() =>
+            QueryAsync<Result>(
+                """
+                query {
+                  starter {
+                    revision
+                    articles {
+                      revision
+                    }
+                  }
+                }
+                """,
+                "Revision",
+                null,
+                TestContext.Current.CancellationToken);
+
+        public Task<Result?> QueryInlineRevision() =>
+            QueryAsync<Result>("query { value revision }", "Revision", null, TestContext.Current.CancellationToken);
         public Task<Result?> QueryWithTimeout(TimeSpan timeout) =>
             QueryWithTimeoutAsync<Result>("query { value }", timeout, null);
     }
@@ -43,6 +61,37 @@ public class BaseGraphQLServiceTests
         http.Respond = _ => throw new HttpRequestException("connection lost");
         await FluentActions.Awaiting(() => new QueryService(http.Client).Query())
             .Should().ThrowAsync<HttpRequestException>().WithMessage("connection lost");
+    }
+
+    [Fact]
+    public async Task Query_UnknownRevisionSelectionRetriesOnceWithoutIt()
+    {
+        using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var responses = new Queue<string>([
+            "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}",
+            "{\"data\":{\"value\":42}}"
+        ]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+
+        var result = await new QueryService(http.Client).QueryRevision();
+
+        result!.Value.Should().Be(42);
+        http.Requests.Should().HaveCount(2);
+        http.Requests[0].Should().Contain("revision");
+        http.Requests[1].Should().NotContain("revision");
+    }
+
+    [Fact]
+    public async Task Query_UnknownRevisionWithoutARemovableSelectionThrows()
+    {
+        using var http = new GraphQLTransport(
+            "{\"errors\":[{\"message\":\"Unknown field \\\"revision\\\" on type \\\"Value\\\".\"}]}",
+            ResultTypes);
+
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryInlineRevision())
+            .Should().ThrowAsync<GraphQLException>()
+            .WithMessage("Unknown field*revision*");
+        http.Requests.Should().ContainSingle("only an exact revision selection line can be retried safely");
     }
 
     [Fact]
