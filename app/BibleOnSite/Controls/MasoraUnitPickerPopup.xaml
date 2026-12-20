@@ -97,7 +97,7 @@
                                        Opacity="0"
                                        InputTransparent="True"
                                        VerticalOptions="Start"/>
-                                <CollectionView x:Name="SeferGroupList"
+                                <controls:PickerCollectionView x:Name="SeferGroupList"
                                         SelectionMode="Single"
                                         SelectionChanged="OnSeferGroupSelected"
                                         Scrolled="OnColumnScrolled"
@@ -130,7 +130,7 @@
                                     </Grid>
                                 </DataTemplate>
                             </CollectionView.ItemTemplate>
-                                </CollectionView>
+                                </controls:PickerCollectionView>
                             </Grid>
                             <Label x:Name="SeferGroupDownArrow" Grid.Row="2"
                                    Text="{x:Static fonts:FluentUI.chevron_down_20_regular}"
@@ -167,7 +167,7 @@
                                        Opacity="0"
                                        InputTransparent="True"
                                        VerticalOptions="Start"/>
-                                <CollectionView x:Name="SeferList"
+                                <controls:PickerCollectionView x:Name="SeferList"
                                         SelectionMode="Single"
                                         SelectionChanged="OnSeferSelected"
                                         Scrolled="OnColumnScrolled"
@@ -200,7 +200,7 @@
                                     </Grid>
                                 </DataTemplate>
                             </CollectionView.ItemTemplate>
-                                </CollectionView>
+                                </controls:PickerCollectionView>
                             </Grid>
                             <Label x:Name="SeferDownArrow" Grid.Row="2"
                                    Text="{x:Static fonts:FluentUI.chevron_down_20_regular}"
@@ -237,7 +237,7 @@
                                        Opacity="0"
                                        InputTransparent="True"
                                        VerticalOptions="Start"/>
-                                <CollectionView x:Name="UnitList"
+                                <controls:PickerCollectionView x:Name="UnitList"
                                         SelectionMode="Single"
                                         SelectionChanged="OnUnitSelected"
                                         Scrolled="OnColumnScrolled"
@@ -271,7 +271,7 @@
                                     </Grid>
                                 </DataTemplate>
                             </CollectionView.ItemTemplate>
-                                </CollectionView>
+                                </controls:PickerCollectionView>
                             </Grid>
                             <Label x:Name="UnitDownArrow" Grid.Row="2"
                                    Text="{x:Static fonts:FluentUI.chevron_down_20_regular}"
