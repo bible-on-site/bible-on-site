@@ -470,6 +470,7 @@ export function QaWidget(props: QaWidgetProps) {
 	}, []);
 	const closeWidget = useCallback(() => {
 		setOpen(false);
+		setPortalTarget(document.body);
 	}, []);
 	const toggleWidget = useCallback(() => {
 		if (open) closeWidget();

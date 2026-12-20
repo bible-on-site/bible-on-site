@@ -180,6 +180,23 @@ describe("QaWidget", () => {
 		expect(underlying).not.toHaveAttribute("inert");
 	});
 
+	it("returns the closed widget portal to the body so flat view keeps its launcher", async () => {
+		const fullscreenHost = document.createElement("div");
+		document.body.appendChild(fullscreenHost);
+		setFullscreenElement(fullscreenHost);
+
+		await renderAndOpen();
+		expect(
+			screen.getByRole("dialog", { name: "שאלה על הפרק" }).parentElement,
+		).toBe(fullscreenHost);
+
+		fireEvent.keyDown(document, { key: "Escape" });
+		expect(screen.queryByRole("dialog", { name: "שאלה על הפרק" })).toBeNull();
+		expect(
+			screen.getByRole("button", { name: "שאלה על הפרק" }).parentElement,
+		).toBe(document.body);
+	});
+
 	it("keeps the fullscreen question, scope, and answers after closing and reopening", async () => {
 		const fullscreenHost = document.createElement("div");
 		document.body.appendChild(fullscreenHost);
