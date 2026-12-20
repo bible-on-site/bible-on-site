@@ -65,7 +65,7 @@ fallback rather than dropping the reading.
 | `perushFontPercent` | double | 100 | clamp 50-200 | yes |
 | `articleFontPercent` | double | 100 | clamp 50-200 | yes |
 | `inAppBackButton` | int | 0 (PlatformDefault) | 0/1/2 = default/show/hide; **Android-only device override, explicitly NOT synced** | **no** |
-| `alwaysOnTop` | bool | false | Windows window pinning | yes |
+| `alwaysOnTop` | bool | false | Windows-only window pinning; **explicitly NOT synced so it cannot leak to other platforms** | **no** |
 
 ### Divine-name masking
 

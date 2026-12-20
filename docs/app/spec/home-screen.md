@@ -12,16 +12,18 @@ Evidence: [`Pages/HomePage.xaml`](../../../app/BibleOnSite/Pages/HomePage.xaml),
 
 ## 1. Structure (top to bottom)
 
-1. **Header**: the על הפרק wordmark with book icon.
+1. **Header**: the על הפרק wordmark with book icon, plus the `העדפות`
+   button (`HomePreferences`) that opens Preferences.
 2. **Global search field** (`HomeGlobalSearch`, placeholder `חיפוש בתנ"ך
    ובאפליקציה`) — a tappable fake field that pushes `HomeSearchPage`.
-3. **Hero**: the tagline `פרק אחד. עולם שלם.` (two lines, display size),
-   plus the decorative verse `גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ`
-   attributed `תהלים קיט יח`.
+3. **Hero tagline**: `פרק אחד. עולם שלם.` (two lines, display size) with a
+   small `היום` label.
 4. **Featured perek card** (`HomeDailyPerek`) — see §2.
-5. **Tile grid** (2 columns) — see §3.
-6. **PerekPickerPopup** (`HomeIndexPicker`) — the full 929 index, hosted by
-   the home screen itself.
+5. **Decorative verse**: `גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ`
+   attributed `תהלים קיט יח`.
+6. **Tile grid** (2 columns) — see §3.
+7. **PerekPickerPopup** (`HomeIndexPicker`) — the full 929 index, hosted by
+   the home screen itself and opened by the ניווט בתנ"ך tile.
 
 ## 2. Featured perek card
 
@@ -54,10 +56,11 @@ In grid order (each with icon, Hebrew heading, subtitle):
 
 | Tile | AutomationId | Destination | Copy |
 | --- | --- | --- | --- |
+| ניווט בתנ"ך | `HomeIndex` | 929 index popup | `לפי ספר ופרק` |
 | לוח שנה | `HomeCalendar` | learning calendar | `בקצב של היום שלך` |
 | פרשה על הפרק | `HomeParasha` | parasha list | `סיפורי התורה, לפי פרשות. עוד שבוע, עוד מבט.` — hero-sized card with `לכל הפרשות` action |
 | תנכפדיה | `HomeTanahpedia` | Tanahpedia | `אנשים, מקומות ומושגים` — **spans 2 columns** when the masora tile is hidden |
-| מסורה על הפרק | `HomeMasora` | masora reader | `חלוקה מסורתית` — **visible only when the `masoraMenu` preference is on** |
+| מסורה על הפרק | `HomeMasora` | masora reader | `חלוקה מסורתית` — **visible only when the `masoraMenuEnabled` preference is on** |
 | מועדים על הפרק | `HomeMoadim` | moadim list | hero card: `לימוד התנ"ך במעגל השנה`, `קריאות החגים ומועדים, מקורותיהם בתנ"ך ומאמרים`, action `לחגים ולמועדים`, decorative ט״ו badge |
 | הרבנים הכותבים | `HomeAuthors` | authors | `איתור מאמר לפי המחבר` |
 | עלון יומי | `HomeBulletin` | daily bulletin | `גליון יומי אצלכם בתיבה` |

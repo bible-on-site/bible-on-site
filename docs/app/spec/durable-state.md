@@ -21,7 +21,7 @@ The full key/default/shape inventory is normative in
 `perekToLoad`, `lastLearntPerek`, `inlineCommentaryLimit`, `qriynotEnabled`,
 `masoraMenuEnabled`, `taamimMode`, `aliyahCustom`, `haftaraCustom`,
 `fontFactor`, `readingLetterSpacing`, `pasukFontPercent`,
-`perushFontPercent`, `articleFontPercent`, `alwaysOnTop`,
+`perushFontPercent`, `articleFontPercent`,
 `divineNameMaskingEnabled` + 7 per-name mask keys, `recitationSpeed`,
 `recitationVolume`, `lessonsVolume`, `effectsVolume`,
 `recitationVersePauseMs`, `recitationAutoScroll`, `dailyPerekPushEnabled`,
@@ -32,6 +32,7 @@ The full key/default/shape inventory is normative in
 | Key | Content | Migration note |
 | --- | --- | --- |
 | `inAppBackButton` | Android-only back-button tri-state | device-specific by design — read on Android only |
+| `alwaysOnTop` | Windows-only window pinning | device-specific by design — read on Windows only and never sync it to other platforms |
 | `BibleOnSite.WindowsNavPanePinned` | Windows nav pane collapse | Windows-only; a desktop reimplementation concern |
 | `cloudSyncDeviceId` | sync device identity (GUID-N) | preserve so the device's sync authorship history stays coherent |
 | sync stamp store | per-key timestamps + tombstones (parallel key set written by `SyncStampingPreferencesStorage`) | needed if the rewrite keeps the same sync document semantics; resetting stamps re-uploads everything as new — acceptable but lossy |

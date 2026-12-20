@@ -85,7 +85,7 @@ navigation model. Analytics names are in [analytics.md](analytics.md).
 | `LoadingPage` | (startup content of root route `PerekPage`) | Cold start only | [startup-and-connectivity](startup-and-connectivity.md) |
 | `HomePage` | root content (home-navigation builds) | Startup; capsule home button | [home-screen](home-screen.md) |
 | `HomeSearchPage` | `HomeSearchPage` | Home global-search box | [search](search.md) |
-| `PerekPage` | `PerekPage` (root route name), `CalendarReader`, `SearchReader` | Home featured card/index, calendar, search, deep links | [perek-reader](perek-reader.md) |
+| `PerekPage` | `PerekPage` (root route name), `calendarReader`, `searchReader` | Home featured card/index, calendar, search, deep links | [perek-reader](perek-reader.md) |
 | `ParashaListPage` | `ParashaListPage` | Home/flyout tile | [division-readers](division-readers.md) |
 | `ParashaPage` | `ParashaPage` | Parasha list, deep resume | [division-readers](division-readers.md) |
 | `MasoraPage` | `MasoraPage` | Home tile (opt-in), flyout (opt-in) | [division-readers](division-readers.md) |
@@ -94,10 +94,10 @@ navigation model. Analytics names are in [analytics.md](analytics.md).
 | `LearningCalendarPage` | `LearningCalendarPage` | Home/flyout tile | [learning-calendar](learning-calendar.md) |
 | `AuthorsPage` | `AuthorsPage` | Home/flyout tile | [articles](articles.md) |
 | `ArticlesPage` | `ArticlesPage` | Author rows, reader article panel, search results | [articles](articles.md) |
-| `ArticleDetailPage` | `ArticleDetailPage` | Article rows, search results | [articles](articles.md) |
+| `ArticleDetailPage` | `articleDetail` | Article rows, search results | [articles](articles.md) |
 | `TanahpediaPage` | `TanahpediaPage` | Home/flyout tile | [tanahpedia](tanahpedia.md) |
-| `TanahpediaEntityTypePage` | `TanahpediaCategory` | Tanahpedia categories | [tanahpedia](tanahpedia.md) |
-| `TanahpediaEntryPage` | `TanahpediaEntry` | Entries, in-content `/pedia/` links, search | [tanahpedia](tanahpedia.md) |
+| `TanahpediaEntityTypePage` | `tanahpediaCategory` | Tanahpedia categories | [tanahpedia](tanahpedia.md) |
+| `TanahpediaEntryPage` | `tanahpediaEntry` | Entries, in-content `/pedia/` links, search | [tanahpedia](tanahpedia.md) |
 | `BookmarksPage` | `BookmarksPage` | Preferences → סימניות | [preferences-and-sync](preferences-and-sync.md) |
 | `PreferencesPage` | `PreferencesPage` | Home/flyout; `?section=packs` query swaps to pack management | [preferences-and-sync](preferences-and-sync.md) |
 | `DisplayPreferencesPage` | `DisplayPreferencesPage` | Preferences rows | [preferences-and-sync](preferences-and-sync.md) |
@@ -120,6 +120,31 @@ navigation model. Analytics names are in [analytics.md](analytics.md).
 | Windows | `net11.0-windows10.0.19041.0` (min 10.0.17763) | Microsoft Store | Shipping |
 | MacCatalyst | `net11.0-maccatalyst` (min 17.0) | — | Compiles; not store-shipping at the pinned commit (see [platform-and-release](platform-and-release.md)) |
 | Tizen | (target framework commented out) | — | Not shipping |
+
+## Revision and drift control
+
+The pinned commit is the contract; behavior merged after it does not silently
+amend these files. Before either native reimplementation consumes the spec for
+a milestone, compare the pin with the target app release. If behavior has
+drifted, re-pin the specification in a documentation PR that:
+
+1. reviews the `app/` changes in `PINNED_COMMIT..TARGET_COMMIT`,
+2. updates every affected behavior, acceptance criterion, test mapping and
+   source link,
+3. updates the pinned commit/date/app-version table above, and
+4. appends a short entry to the revision log below.
+
+Preference keys, stored types, defaults and sync eligibility are normative in
+[preferences-and-sync.md](preferences-and-sync.md) and
+[durable-state.md](durable-state.md). Other specs must link to those tables
+rather than maintain a competing copy; if a conflict is found, those two
+documents win until the conflict is corrected.
+
+### Spec revision log
+
+| Revision | Pinned commit | Change |
+| --- | --- | --- |
+| 1 | `7fccbac28a28a37c6749e79935a64f31a487c683` | Initial behavioral inventory for the native reimplementation baseline |
 
 ## Gap register (rolled up)
 

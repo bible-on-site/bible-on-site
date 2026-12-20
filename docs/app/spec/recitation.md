@@ -148,7 +148,7 @@ the selection bar).
 ## 6. Preference keys summary
 
 See [preferences-and-sync.md](preferences-and-sync.md) for the full contract:
-`qriynot` (master toggle, default on), `recitationSpeed`, `recitationVolume`,
+`qriynotEnabled` (master toggle, default on), `recitationSpeed`, `recitationVolume`,
 `lessonsVolume`, `effectsVolume`, `recitationVersePauseMs`,
 `recitationAutoScroll`. All are cloud-synced.
 

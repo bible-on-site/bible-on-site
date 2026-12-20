@@ -67,7 +67,7 @@ endSegmentIndex?}`:
 - Units use segment-level bounds (the only division with intra-pasuk
   coordinates).
 - Visibility is **opt-in**: the masora menu/tile appears only when the
-  `masoraMenu` preference is on ([preferences-and-sync.md](preferences-and-sync.md)).
+  `masoraMenuEnabled` preference is on ([preferences-and-sync.md](preferences-and-sync.md)).
 - Same reader infrastructure: picker, carousel, selection, playback,
   perushim — but no options menu (no taamim/shnayim-mikra rows; those are
   perek/parasha features — the masora reader keeps its direct picker).

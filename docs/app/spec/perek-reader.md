@@ -184,9 +184,10 @@ Evidence: [`Helpers/TaamimVariants.cs`](../../../app/BibleOnSite/Helpers/TaamimV
   source-verified offline data shared with the website; switching modes is
   a pure display transform — it never changes reference identity, search,
   or recitation matching.
-- The choice is global for the session (not persisted as a preference — it
-  lives in the static `TaamimVariants.Mode` and re-renders through the
-  text-display revision).
+- The choice is global and durable: the `taamimMode` preference is persisted
+  and cloud-synced ([preferences-and-sync.md](preferences-and-sync.md)), loaded
+  into the ambient static `TaamimVariants.Mode` at startup, and re-renders
+  through the text-display revision when changed.
 
 ### הסתר שם השם (divine-name masking)
 
