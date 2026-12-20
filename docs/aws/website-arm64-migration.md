@@ -36,7 +36,7 @@ The ARM64 archive is the only release archive:
 artifact. Before publication, verify the published release's source SHA,
 archive length/SHA256 hash, native Linux config, source/version labels and
 every filesystem layer. A dispatch cannot supply a different platform set.
-Historical paired releases keep their amd64 archive readable for rollback.
+Historical paired releases remain readable. Website recovery uses ARM64.
 
 Verified native images receive the immutable `v<version>-arm64` tag.
 `WEBSITE_MULTIARCH_RELEASES` defaults to `false`, which would publish the
@@ -52,9 +52,11 @@ live policy before any child upload or canonical/latest write. No new IAM
 permission is proposed. Record the previous policy for rollback; apply a live
 policy change only within the specific approved scope.
 
-The live lifecycle policy protects the newest image tagged with the
-`rollback-website-arm64-x86-` prefix, ahead of the general 15-image policy.
-Verify that the exact fallback remains available before changing architecture.
+The website [ECR lifecycle policy](cloudformation/ecr-repositories.yaml)
+protects the newest index tagged with the `rollback-website-arm64-v` prefix
+ahead of the general 15-image rule. The [#2997 handover tests](https://github.com/bible-on-site/bible-on-site/issues/2997#issuecomment-7877020769)
+verified the ARM64 release under both a digest pin and `latest`. The old
+x86 fallback failed readiness against the TLS-required database.
 
 Publish new image content under a fresh release version. Existing canonical
 version tags are immutable, and ordinary CD requires the multi-architecture
@@ -82,9 +84,10 @@ index.
    task protection owned by this handover so ECS can retire the old task.
    Wait for steady state and verify the running digest, discovery, and public
    routes again.
-5. Before releasing the queue lock, verify that `bible-on-site:latest` selects
-   the qualified child for the resulting architecture. If the handover used a
-   digest pin, deploy the equivalent release-tag task definition through the
+5. Before resuming normal releases, verify that `bible-on-site:latest` selects
+   the qualified ARM64 child. If it points to a failed release, follow the
+   [rollback procedure](#rollback) and keep the pin. Otherwise, replace
+   any digest pin with the release-tag task definition through the
    readiness, protection release, and steady-state checks in step 4. Restore
    the normal EventBridge rollout owner and clean up temporary qualification
    resources after that deployment is steady. The rollout Lambda reuses the
@@ -95,8 +98,8 @@ index.
 
 The manual `website-handover-lock.yml` workflow shares exactly the ordinary
 website CD concurrency group, with cancellation disabled and every dispatch
-queued. It has no AWS credentials or OIDC permission and cannot perform the
-architecture switch. Its sole purpose is to keep another ordinary release from
+queued. It has no AWS credentials or OIDC permission and cannot perform a
+service update. Its sole purpose is to keep another ordinary release from
 moving `latest` while the separately approved operator performs the handover.
 
 After isolated qualification, create a dedicated GitHub deployment with task
@@ -123,20 +126,31 @@ Only after final public verification, event-owner restoration and lease cleanup
 post a `success` status with description `website-arm64-complete:<nonce>` to that
 dedicated deployment. The lock exits successfully and queued ordinary releases
 resume. A wrong owner, missing marker, failed status or the fixed 30-minute hold
-deadline fails closed; the operator must reconcile and restore the verified x86
-fallback if necessary. Do not extend the hold to conceal a slow/failing handover.
+deadline fails closed; the operator must reconcile and restore the verified ARM64
+index if necessary. Do not extend the hold to conceal a slow/failing handover.
 
 ## Rollback
 
-Use the [protected deployment and release-tag checks](#architecture-handover)
-in steps 3 through 5 with the captured task configuration and verified
-immutable fallback. An x86 fallback deploys by its pinned image reference —
-the immutable `v<version>-amd64` tag or the recorded digest — never by
-resolving `latest` or the canonical `v<version>` index, which now select
-Linux/ARM64 only (#3794). Keep the same queue lock through both the fallback
-deployment and restoration of the release-tag definition; the restored
-definition must carry the same pinned x86 reference so the rollout Lambda
-resumes on it. Ordinary CD resumes when the lock exits.
+Resolve the retained `rollback-website-arm64-v<version>-<digest-prefix>` tag
+in the website repository to its **full index digest**. Check that the
+version tag resolves to the same digest, that the Linux ARM64 image and
+SOCI metadata are pullable, and that the candidate passes isolated readiness
+against the current database. ECR ranks images by push time, so check the
+lifecycle preview before relying on a new rollback tag.
+
+Use the [protected handover](#architecture-handover) under the queue lock.
+Keep the current task settings and ARM64 platform. Pin the task image to
+`bible-on-site@sha256:<full-index-hash>` in the production registry and
+verify both public domains. Keep the pin if `latest` still points to a
+failed release. Reconcile the queue and rollout owner before resuming CD.
+The rollout Lambda reuses the active task definition, so restore the
+`latest` task definition through another protected handover once the
+release tag resolves to a qualified index.
+
+To rotate the rollback image, qualify the new release first. Add the
+immutable rollback tag to its existing index without moving `latest`.
+Verify the tagged digest and check the ECR lifecycle preview for the
+index and its children before retiring the previous rollback tag.
 
 If the hold expires during rollback, retain the verified fallback and treat
 the interrupted rollback as an incident. Reconcile the actual task definition,
