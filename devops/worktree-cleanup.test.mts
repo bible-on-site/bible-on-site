@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
+	existsSync,
 	readFileSync,
 	mkdirSync,
 	mkdtempSync,
@@ -29,6 +30,7 @@ import {
 	ownGitlinkRemnant,
 	parseDays,
 	parseWorktrees,
+	processRepo,
 	splitStatus,
 	sweepableContainer,
 	trackedFiles,
@@ -889,7 +891,7 @@ describe("isCheckoutRemnant", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
-	it("proves a remnant whose disposable output remnant dwarfs the entry budget", () => {
+	it("audits output-named subtrees instead of skipping them wholesale", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-budget-repo-"));
 		const root = mkdtempSync(join(tmpdir(), "wt-budget-debris-"));
 		const git = (args: string[]) =>
@@ -902,13 +904,16 @@ describe("isCheckoutRemnant", () => {
 			const tracked = trackedFiles(repo, "HEAD");
 			assert.ok(tracked);
 			writeFileSync(join(root, "tracked"), "tracked-content");
-			// A node_modules remnant with more entries than the walk budget
-			// must not defeat the proof: output subtrees carry no evidence.
+			// Output-named subtrees are audited, not skipped wholesale: with a
+			// too-small budget the proof fails closed, while a sufficient budget
+			// can still establish the proven remnant without hashing every
+			// regenerable dependency file.
 			const nm = join(root, "web/bible-on-site/node_modules/junk-pkg");
 			mkdirSync(nm, { recursive: true });
 			for (let i = 0; i < 200; i++)
 				writeFileSync(join(nm, `f${i}.js`), "module.exports = {};\n");
-			assert.equal(isCheckoutRemnant(repo, root, tracked, 50), true);
+			assert.equal(isCheckoutRemnant(repo, root, tracked, 50), false);
+			assert.equal(isCheckoutRemnant(repo, root, tracked, 500), true);
 			// The same mass outside any disposable output dir is walked, and
 			// an unexplained file inside it still blocks the sweep.
 			renameSync(join(root, "web/bible-on-site/node_modules"), join(root, "not-output"));
@@ -954,6 +959,149 @@ describe("isCheckoutRemnant", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+	it("verifies tracked source below output-named directories instead of skipping it", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-coverage-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-coverage-remnant-"));
+		const dockerfile = "devops/coverage/lcov-docker/Dockerfile";
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			mkdirSync(join(repo, "devops/coverage/lcov-docker"), { recursive: true });
+			writeFileSync(join(repo, dockerfile), "FROM coverage-tooling\n");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+
+			mkdirSync(join(root, "devops/coverage/lcov-docker"), { recursive: true });
+			// `coverage` is an output-like directory name, but this subtree is
+			// tracked tooling source. An edit there must never disappear into
+			// the output-directory shortcut.
+			writeFileSync(join(root, dockerfile), "FROM edited-local-copy\n");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+
+			// The same shortcut must not hide a nested repository from the
+			// foreign-marker guard, even when the tracked source is pristine.
+			writeFileSync(join(root, dockerfile), "FROM coverage-tooling\n");
+			mkdirSync(join(root, "devops/coverage/lcov-docker/nested/.git"), {
+				recursive: true,
+			});
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("does not treat an unrelated folder of saved logs as a checkout remnant", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-logs-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-logs-remnant-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+
+			// A loose `.log` suffix is not evidence that the directory was a
+			// checkout: saved diagnostics are operator data, not residue.
+			writeFileSync(join(root, "failed-build.log"), "one-off failure");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+
+			// Verified tracked content is independent remnant provenance; in
+			// that context a disposable build log does not block the sweep.
+			writeFileSync(join(root, "tracked"), "tracked-content");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("does not treat a moved locked worktree's live admin link as a remnant", () => {
+		const base = mkdtempSync(join(tmpdir(), "wt-moved-lock-"));
+		const repo = join(base, "repo");
+		const bucket = join(base, "bos-wt");
+		const original = join(bucket, "original");
+		const renamed = join(bucket, "renamed");
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			mkdirSync(repo, { recursive: true });
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			mkdirSync(bucket, { recursive: true });
+			git(["worktree", "add", "-q", "-b", "feat/locked", original]);
+			git(["worktree", "lock", original]);
+			renameSync(original, renamed);
+
+			assert.equal(ownGitlinkRemnant(repo, renamed), false);
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
+	});
+	it("keeps moved worktrees whose admin entries existed before pruning", () => {
+		const base = mkdtempSync(join(tmpdir(), "wt-moved-sweep-"));
+		const repo = join(base, "repo");
+		const bucket = join(base, "bos-wt");
+		const lockedOriginal = join(bucket, "locked-original");
+		const lockedRenamed = join(bucket, "locked-renamed");
+		const unlockedOriginal = join(bucket, "unlocked-original");
+		const unlockedRenamed = join(bucket, "unlocked-renamed");
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			mkdirSync(repo, { recursive: true });
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			// The debris proof reads the default branch through origin/master in
+			// this fixture; no network remote is needed.
+			git(["update-ref", "refs/remotes/origin/master", "HEAD"]);
+			mkdirSync(bucket, { recursive: true });
+			git(["worktree", "add", "-q", "-b", "feat/locked", lockedOriginal]);
+			git(["worktree", "lock", lockedOriginal]);
+			git(["worktree", "add", "-q", "-b", "feat/unlocked", unlockedOriginal]);
+			renameSync(lockedOriginal, lockedRenamed);
+			renameSync(unlockedOriginal, unlockedRenamed);
+
+			const report = processRepo(
+				repo,
+				{
+					repos: [],
+					yes: true,
+					debrisDays: 0,
+					idleDays: 14,
+					heavyIdleDays: 3,
+					heavy: false,
+					keepNames: new Set<string>(),
+				},
+				() => {},
+			);
+
+			// Pruning really did drop the unlocked stale admin entry in the same
+			// run, while Git preserved the locked one. The pre-prune snapshot is
+			// therefore the only thing protecting the unlocked moved checkout.
+			assert.equal(
+				existsSync(join(repo, ".git", "worktrees", "unlocked-original")),
+				false,
+			);
+			assert.equal(
+				existsSync(join(repo, ".git", "worktrees", "locked-original")),
+				true,
+			);
+			assert.equal(existsSync(lockedRenamed), true);
+			assert.equal(existsSync(unlockedRenamed), true);
+			assert.deepEqual(report.debris, []);
+		} finally {
+			rmSync(base, { recursive: true, force: true });
+		}
+	});
 	it("proves output-only residue with no tracked-file candidates at all", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-res-repo-"));
 		const root = mkdtempSync(join(tmpdir(), "wt-res-remnant-"));
@@ -967,12 +1115,51 @@ describe("isCheckoutRemnant", () => {
 			const tracked = trackedFiles(repo, "HEAD");
 			assert.ok(tracked);
 
-			// A husk whose entire content is a node_modules remnant loses no
-			// information when swept.
+			// A node_modules-only directory is just an output-shaped folder
+			// until independent provenance establishes that it was a checkout.
 			const nm = join(root, "web/bible-on-site/node_modules/pkg");
 			mkdirSync(nm, { recursive: true });
 			writeFileSync(join(nm, "index.js"), "module.exports = 1;\n");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+			const adminTarget = join(repo, ".git", "worktrees", "some-husk");
+			writeFileSync(join(root, ".git"), `gitdir: ${adminTarget}\n`);
 			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("recovers files deleted in master since the checkout and older versions", () => {
+		const repo = mkdtempSync(join(tmpdir(), "wt-hist-repo-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-hist-remnant-"));
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		const commit = (msg: string) =>
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", msg]);
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "since-deleted"), "old-feature-bytes");
+			writeFileSync(join(repo, "still-tracked"), "version-one");
+			git(["add", "."]);
+			commit("v1");
+			// Master moves on: the file is deleted, the other rewritten.
+			rmSync(join(repo, "since-deleted"));
+			writeFileSync(join(repo, "still-tracked"), "version-two");
+			git(["add", "."]);
+			commit("v2");
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			assert.ok(!tracked.has("since-deleted"));
+
+			// The husk holds the pre-refactor checkout: a file master no
+			// longer tracks and an old version of a file it still does.
+			writeFileSync(join(root, "since-deleted"), "old-feature-bytes");
+			writeFileSync(join(root, "still-tracked"), "version-one");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+
+			// Bytes never committed anywhere still block.
+			writeFileSync(join(root, "since-deleted"), "never-committed-edit");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
 			rmSync(root, { recursive: true, force: true });
