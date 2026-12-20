@@ -523,7 +523,12 @@ export function nonRecoverableSurvivors(
 			if (e.name === ".git") continue; // linkage remnant, not content
 			const rp = rel ? `${rel}/${e.name}` : e.name;
 			if (e.isDirectory()) {
-				stack.push(rp);
+				// Wholly disposable output subtrees (node_modules, bin, obj)
+				// are never descended: the prune pass already deletes them
+				// wholesale without inspection, so enumerating one here only
+				// burns the walk budget — a partial husk's node_modules
+				// remnant alone exceeds it and fails the verification closed.
+				if (!isRegenerableIgnored(`${rp}/`, root)) stack.push(rp);
 				continue;
 			}
 			if (isRecoverableOutput(root, rp, trackedPaths)) continue;

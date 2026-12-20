@@ -262,6 +262,32 @@ describe("headContainedInPr", () => {
 	});
 });
 
+describe("nonRecoverableSurvivors walk budget", () => {
+	it("never spends the budget inside wholly disposable output subtrees", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-husk-"));
+		try {
+			// A partial husk: node_modules remnant with enough entries to blow
+			// the walk budget if descended, beside clean tracked content.
+			const nm = join(root, "web/x/node_modules/deep/pkg");
+			mkdirSync(nm, { recursive: true });
+			for (let i = 0; i < 40; i++)
+				writeFileSync(join(nm, "f" + i + ".js"), "x");
+			writeFileSync(join(root, "tracked.txt"), "content");
+			const tracked = new Map([["tracked.txt", "deadbeef"]]);
+			// tiny budget: any descent into node_modules exhausts it and
+			// would return null (fail-closed) instead of verifying.
+			const survivors = nonRecoverableSurvivors(root, tracked, 10);
+			assert.deepEqual(survivors, []);
+			// a hand-created source file outside output subtrees still blocks
+			writeFileSync(join(root, "notes.md"), "hand");
+			const offenders = nonRecoverableSurvivors(root, tracked, 10);
+			assert.ok(offenders?.includes("notes.md"));
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("headInMergedScanRefs", () => {
 	function refsFixture() {
 		const root = mkdtempSync(join(tmpdir(), "wt-scanrefs-"));
