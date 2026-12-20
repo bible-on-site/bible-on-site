@@ -1,7 +1,7 @@
 {
   "family": "Al Heperek Font UI",
-  "version": "1.0.0",
-  "tag": "v1.0.0",
+  "version": "1.0.1",
+  "tag": "v1.0.1",
   "defaultHebrewCut": "ss03",
   "cantillation": true,
   "choices": {
@@ -13,42 +13,42 @@
   },
   "finalTsadiFrom": "Moreshet",
   "sourceRepository": "https://github.com/bible-on-site/al-heperek-font",
-  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v1.0.0",
-  "sourceRevision": "d37eb7ec2bea73eb76aab5c5b2ab0afe026e5191",
+  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v1.0.1",
+  "sourceRevision": "56fdcd120ecbd5afb0bfc47de991c41b76830d70",
   "archive": {
-    "file": "AlHeperekFont-v1.0.0.zip",
-    "sha256": "b67a48fa5ae398997aac73daf24ec08e77d3c80445c0d8249de682892c8b9c5c"
+    "file": "AlHeperekFont-v1.0.1.zip",
+    "sha256": "c0078a501618f1cc4d3951caaa47792f2b2fbfaace214025b9a835d475aceb61"
   },
   "files": [
     {
       "file": "AlHeperekUI-Regular.ttf",
       "weight": 400,
-      "sha256": "a9096adf6503cb02a7e50620b0643bb3cacf46692a2b9dc76d8ec795377208e4"
+      "sha256": "0de759e2a2d83cd9096e4309b49a9f0a917a11baf6cfea1c42e12987c7d8a04e"
     },
     {
       "file": "AlHeperekUI-Regular.woff2",
       "weight": 400,
-      "sha256": "8c50465ecf13fa82ca25637777e6a7a2a553fc24b6056b9c2995322d8b27ee19"
+      "sha256": "588cd6ed86d3f50bc455cd75adc9d2941443432e135db9e4004f77c356d2518e"
     },
     {
       "file": "AlHeperekUI-SemiBold.ttf",
       "weight": 600,
-      "sha256": "749b93eec3eafe82d4b2ae3057ace5fcf10e64298fff0a6b5c66728fee0eb23f"
+      "sha256": "48ccbadea06369ff49b860e7cc44c31d6ac4dda5ed8a717aac25ea4db397ef98"
     },
     {
       "file": "AlHeperekUI-SemiBold.woff2",
       "weight": 600,
-      "sha256": "8fe90f013b2cdc8655f49a924a6e8ad7bcb57a36d4d288d64bf62195cf26c2fa"
+      "sha256": "fc7155060849827379ce16a286e78b529ea2c54f2d5496ee25d88e910cee8044"
     },
     {
       "file": "AlHeperekUI-Bold.ttf",
       "weight": 700,
-      "sha256": "8a3a86bbaab1dd12f269395d047a1db7184f05a9d22fda1647f8226581af8368"
+      "sha256": "e9fde2e11bb1b3fcad3fc4204acf4811d5f2b645211f0fb029590edb6944e4fa"
     },
     {
       "file": "AlHeperekUI-Bold.woff2",
       "weight": 700,
-      "sha256": "fd5ff8cf54d049a1220417f2b3cc2651e0b428a837cfbc8e3023ef3ec9d1fe25"
+      "sha256": "44e7e3718948b52685113f751cc6a7d27fac5fa0f468a21e623dd193c37a7eb6"
     }
   ]
 }
