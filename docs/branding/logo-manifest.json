@@ -1,48 +1,48 @@
 {
   "sourceRepository": "https://github.com/bible-on-site/al-heperek-font",
-  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v1.0.1",
-  "fontVersion": "1.0.1",
-  "fontSha256": "523a2cc8a5dc8a7c75b39eaa60ce24427198654e500c8a0e193a285a912f1ff3",
+  "upstreamRelease": "https://github.com/bible-on-site/al-heperek-font/releases/tag/v1.0.2",
+  "fontVersion": "1.0.2",
+  "fontSha256": "7a08a64fa605d84e2088c3d23e06735749e901596f15c2f5b377b0cb000ab4dd",
   "weight": 700,
   "feature": "ss03",
   "generatedBy": "tools/yehuda_logos.py",
-  "fontSourceCommit": "56fdcd120ecbd5afb0bfc47de991c41b76830d70",
+  "fontSourceCommit": "e6242e4ab4c56127a7bf5896905cf507206960f5",
   "canonicalAssets": [
     {
       "file": "web/shared/branding/logos/app-icon.svg",
-      "sha256": "a280903f57e6242e06221f9097d5ea360230a5607992b79a85c35eda89e26a52"
+      "sha256": "cbd8037d0bb9d1c1abb47d60c0cdd6be9f6d65a220dbc3360710c24cd5609940"
     },
     {
       "file": "web/shared/branding/logos/compact.svg",
-      "sha256": "baa0d3aecc207ef5df4e3d3c866870e2a37ec6237cc657c4a5f7f00fa89fa14a"
+      "sha256": "972ae675039c4104784ad06939b3a995104f15280ade45d63eb058503e80692e"
     },
     {
       "file": "web/shared/branding/logos/compact-reversed.svg",
-      "sha256": "4fbd929605653cbcd3b2ce672f6ed49c1317414cf034debc6580230cd96a37eb"
+      "sha256": "5d926f9b50f9044fb12f0c8f3ed6408fee56b9f04e8ba9b7577584d36f04720d"
     },
     {
       "file": "web/shared/branding/logos/favicon-16.svg",
-      "sha256": "1b4d74f1c96bbc81cfc133fe9b6b4001b724345ec167a58c03aa36ed9c8f31ef"
+      "sha256": "9b698555aa87323ddabc4b71e101c8ae1bec6e769b73f8fe50357302ef5bea19"
     },
     {
       "file": "web/shared/branding/logos/favicon-24.svg",
-      "sha256": "d3e312cbc184ab86e11568874b0de0dd4707c051758da45d4167018d8517a993"
+      "sha256": "6c8bd1c63e912a7aab9515b80c92e54e70894410adf687127434e96010a6e8b8"
     },
     {
       "file": "web/shared/branding/logos/favicon-32.svg",
-      "sha256": "ca8f395c4268540ca710729b945b1269cfc325ff4c8e2de2eab2c2f01c77cd4b"
+      "sha256": "a86d72c52eeef3f82cf362e620ef6bf1344c43ca22cce9bf0673142af9d80c05"
     },
     {
       "file": "web/shared/branding/logos/favicon-48.svg",
-      "sha256": "177d7c14255853d5bb0ce8e77d4a406622a8d593dadd8f51deea0624276182b6"
+      "sha256": "6b3c43b914d14d50be690f5b42c7a7f6c64dea4dcc3f2f4b4f32574b60e54c93"
     },
     {
       "file": "web/shared/branding/logos/header-logo-reversed.svg",
-      "sha256": "88ed04f8400afdab4a7c9d628a5846e17a532819dc913c5827c1252d504f7e67"
+      "sha256": "8c0bae214042e56c1049cf93cd0db2b15cf107d6494072c36281a7d7c96d5df5"
     },
     {
       "file": "web/shared/branding/logos/header-logo.svg",
-      "sha256": "02ac844794b73df35da8df8d88a92f5c31d1b0cbe4e941466453a83d25828616"
+      "sha256": "49673777ab02e7227ff81471791202d775fc1aa8cd7807a46520c362790038c9"
     }
   ]
 }
