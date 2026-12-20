@@ -635,18 +635,27 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(pack + "/", root), true);
 			writeFileSync(join(root, pack, "notes.txt"), "hand");
 			assert.equal(isRegenerableIgnored(pack + "/", root), false);
-			// api-config override: provably harmless only as a single
-			// credential-free URL line
+			// api-config override: regenerable only when it exactly matches
+			// a value the repo build targets themselves write
 			const cfgDir = join(root, "app/BibleOnSite/Resources/Raw");
 			mkdirSync(cfgDir, { recursive: true });
 			const cfg = "app/BibleOnSite/Resources/Raw/api-config.txt";
-			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com");
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com");
 			assert.equal(isRegenerableIgnored(cfg, root), true);
-			writeFileSync(join(cfgDir, "api-config.txt"), "https://user:pw@api.example.com");
+			writeFileSync(join(cfgDir, "api-config.txt"), "");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "http://127.0.0.1:1");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\n");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			// token in the query, unknown host, embedded CR notes — all blocking
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://preview.example.com/graphql?token=x");
 			assert.equal(isRegenerableIgnored(cfg, root), false);
-			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com\nextra line");
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com");
 			assert.equal(isRegenerableIgnored(cfg, root), false);
-			writeFileSync(join(cfgDir, "api-config.txt"), "not a url at all");
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\rnotes");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\nextra");
 			assert.equal(isRegenerableIgnored(cfg, root), false);
 		} finally {
 			rmSync(root, { recursive: true, force: true });

@@ -756,24 +756,32 @@ function isRecoverableOutput(
 }
 
 /**
- * The app's build-time api-config override is hand-created, but its whole
- * content is one endpoint line. When that line is a single credential-free
- * http(s) URL the file is provably free of secrets and irreplaceable
- * information — the worst possible loss is retyping a URL — so it must not
- * pin an otherwise removable worktree forever. Anything else (multiple
- * lines, embedded credentials, oversized, unreadable) stays blocking.
+ * The app's api-config override is written by the repo's own build targets
+ * (app/devops/Build.Run.cs WriteApiConfigFile, the smoke/e2e stubs in
+ * Build.Compile.cs) with exactly these values — so a file carrying one of
+ * them is literally generator output the build recreates on demand:
+ *   ""                              — non-prod default
+ *   "https://api.xn--febl3a.com"    — ProdApiUrl
+ *   "http://127.0.0.1:1"            — offline-startup stub
+ * Anything else is a hand-written override: shape-validation cannot prove
+ * it free of credentials (tokens hide in paths and query strings, not just
+ * userinfo) or notes, so it keeps blocking. The file must be a regular
+ * file too — a symlink's target may match while the link itself is the
+ * unrecoverable information.
  */
 function isTrivialApiConfig(root: string, path: string): boolean {
 	if (path !== "app/BibleOnSite/Resources/Raw/api-config.txt") return false;
 	try {
-		const content = readFileSync(join(root, path), "utf8").trim();
-		// Empty is the most trivially safe case — zero information content.
-		if (content.length === 0) return true;
-		if (content.length > 200) return false;
-		if (content.includes("\n")) return false;
-		const url = new URL(content);
-		if (url.protocol !== "https:" && url.protocol !== "http:") return false;
-		return url.username === "" && url.password === "";
+		const target = join(root, path);
+		if (!lstatSync(target).isFile()) return false;
+		// Trimming permits one ordinary trailing line ending; an embedded
+		// CR or LF can never exact-match, so multiline content stays blocking.
+		const content = readFileSync(target, "utf8").trim();
+		return (
+			content === "" ||
+			content === "https://api.xn--febl3a.com" ||
+			content === "http://127.0.0.1:1"
+		);
 	} catch {
 		return false;
 	}
