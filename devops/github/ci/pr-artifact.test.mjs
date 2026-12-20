@@ -1022,7 +1022,7 @@ test("ignores fork siblings that were not open when the source run started", asy
 		state: "closed",
 		closed_at: "2026-12-19T23:30:00Z",
 	});
-	const { request, calls } = requestRouter({
+	const { request } = requestRouter({
 		[pullCandidatesEndpoint()]: [[openSource, previouslyClosedSibling]],
 		[pullEndpoint]: [openSource, openSource],
 		[`${pullEndpoint}/files?per_page=100&page=1`]: [[changedFile()]],
