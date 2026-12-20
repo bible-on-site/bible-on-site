@@ -93,6 +93,22 @@ const unit = (key: string | null, wordCount: number): ReadingProgressUnit => ({
 	cumulativeWords: 0,
 });
 
+const observerEntry = (
+	target: Element,
+	width = 100,
+	height = 100,
+	borderBox = true,
+): ResizeObserverEntry =>
+	({
+		target,
+		contentRect: rect(0, height, width),
+		contentBoxSize: [{ inlineSize: width, blockSize: height }],
+		devicePixelContentBoxSize: [{ inlineSize: width, blockSize: height }],
+		...(borderBox
+			? { borderBoxSize: [{ inlineSize: width, blockSize: height }] }
+			: {}),
+	}) as ResizeObserverEntry;
+
 /** Flush the two animation frames that defer the first measurement. */
 const flushInitialMeasure = async () => {
 	await act(flushRaf);
@@ -250,12 +266,52 @@ describe("ReadingProgress", () => {
 			reads.mock.contexts.filter((element) => element === a).length;
 		reads.mockClear();
 		await act(async () => {
-			resizeCallback?.([], {} as ResizeObserver);
+			resizeCallback?.([observerEntry(content)], {} as ResizeObserver);
 		});
 		expect(unitReads()).toBe(0);
 
 		await act(async () => {
-			resizeCallback?.([], {} as ResizeObserver);
+			resizeCallback?.([observerEntry(content)], {} as ResizeObserver);
+		});
+		expect(unitReads()).toBeGreaterThan(0);
+	});
+
+	it("measures an initial observer notification whose size differs from startup", async () => {
+		let resizeCallback: ResizeObserverCallback | undefined;
+		global.ResizeObserver = jest.fn((cb: ResizeObserverCallback) => {
+			resizeCallback = cb;
+			return {
+				observe: jest.fn(),
+				unobserve: jest.fn(),
+				disconnect: jest.fn(),
+			};
+		}) as unknown as typeof ResizeObserver;
+		const { container } = renderInScroller(
+			<ReadingProgress
+				units={[unit("a", 10)]}
+				scroller=".scroll"
+				content=".content"
+				unitSelector='[data-u="{key}"]'
+			/>,
+		);
+		const scroller = container.querySelector(".scroll") as Element;
+		const content = container.querySelector(".content") as Element;
+		const a = container.querySelector('[data-u="a"]') as Element;
+		setRect(content, 0, 100);
+		setRect(a, 0, 100);
+		rangeLines.set(a, [{ top: 0, height: 100 }]);
+		setScroller(scroller);
+		await flushInitialMeasure();
+
+		const reads = jest.mocked(Element.prototype.getBoundingClientRect);
+		const unitReads = () =>
+			reads.mock.contexts.filter((element) => element === a).length;
+		reads.mockClear();
+		await act(async () => {
+			resizeCallback?.(
+				[observerEntry(content, 120, 100, false)],
+				{} as ResizeObserver,
+			);
 		});
 		expect(unitReads()).toBeGreaterThan(0);
 	});
@@ -292,6 +348,51 @@ describe("ReadingProgress", () => {
 		visible = true;
 		await act(async () => {
 			window.dispatchEvent(new Event("resize"));
+		});
+		expect(unitReads()).toBeGreaterThan(0);
+	});
+
+	it("measures when the first observer notification reveals hidden content", async () => {
+		let resizeCallback: ResizeObserverCallback | undefined;
+		global.ResizeObserver = jest.fn((cb: ResizeObserverCallback) => {
+			resizeCallback = cb;
+			return {
+				observe: jest.fn(),
+				unobserve: jest.fn(),
+				disconnect: jest.fn(),
+			};
+		}) as unknown as typeof ResizeObserver;
+		const { container } = renderInScroller(
+			<ReadingProgress
+				units={[unit("a", 10)]}
+				scroller=".scroll"
+				content=".content"
+				unitSelector='[data-u="{key}"]'
+			/>,
+		);
+		const scroller = container.querySelector(".scroll") as Element;
+		const content = container.querySelector(".content") as Element;
+		const a = container.querySelector('[data-u="a"]') as Element;
+		setRect(content, 0, 100);
+		setRect(a, 0, 100);
+		rangeLines.set(a, [{ top: 0, height: 100 }]);
+		setScroller(scroller);
+		let visible = false;
+		Object.defineProperty(content, "checkVisibility", {
+			value: () => visible,
+			configurable: true,
+		});
+		await flushInitialMeasure();
+
+		const reads = jest.mocked(Element.prototype.getBoundingClientRect);
+		const unitReads = () =>
+			reads.mock.contexts.filter((element) => element === a).length;
+		reads.mockClear();
+		expect(unitReads()).toBe(0);
+
+		visible = true;
+		await act(async () => {
+			resizeCallback?.([observerEntry(content)], {} as ResizeObserver);
 		});
 		expect(unitReads()).toBeGreaterThan(0);
 	});

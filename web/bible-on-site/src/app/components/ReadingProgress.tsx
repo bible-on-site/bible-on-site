@@ -162,6 +162,8 @@ export function ReadingProgress({
 		 * scroll position rather than a layout coordinate.
 		 */
 		let measuredScrollHeight = Number.NaN;
+		let measuredWidth = Number.NaN;
+		let measuredHeight = Number.NaN;
 		let frame = 0;
 		let startFrame = 0;
 		let disposed = false;
@@ -182,17 +184,22 @@ export function ReadingProgress({
 				positioned = [];
 				measuredTop = Number.NaN;
 				measuredScrollHeight = Number.NaN;
+				measuredWidth = Number.NaN;
+				measuredHeight = Number.NaN;
 				return;
 			}
 			const geo = geometry();
 			measuredScrollHeight = geo.scrollHeight;
+			const contentRect = contentEl.getBoundingClientRect();
+			measuredWidth = contentRect.width;
+			measuredHeight = contentRect.height;
 			// A content root identical to the scroller anchors at its own
 			// origin; reading its rect would yield scrollTop, and the drift
 			// detector below keys on scrollHeight for that configuration.
 			measuredTop =
 				contentEl === scrollerEl
 					? 0
-					: geo.toContentY(contentEl.getBoundingClientRect().top);
+					: geo.toContentY(contentRect.top);
 			const geos: {
 				top: number;
 				bottom: number;
@@ -352,14 +359,25 @@ export function ReadingProgress({
 			});
 			window.addEventListener("resize", onResize);
 			// ResizeObserver always reports the initial observation. That entry
-			// carries no new information immediately after measure(), so skip it
-			// instead of querying every text fragment twice during startup.
-			let skipInitialObservation = true;
-			const onObservedResize = () => {
+			// carries no new information immediately after a visible measure() with
+			// the same size, so skip only that redundant acknowledgement. Hidden
+			// content has no measurement; its first delivered entry may be the
+			// reveal itself and must be measured rather than discarded.
+			let skipInitialObservation = Number.isFinite(measuredWidth);
+			const onObservedResize = (entries: ResizeObserverEntry[]) => {
 				if (disposed) return;
 				if (skipInitialObservation) {
 					skipInitialObservation = false;
-					return;
+					const unchanged = entries.some((entry) => {
+						const borderBox = entry.borderBoxSize?.[0];
+						const width = borderBox?.inlineSize ?? entry.contentRect.width;
+						const height = borderBox?.blockSize ?? entry.contentRect.height;
+						return (
+							Math.abs(width - measuredWidth) <= 0.5 &&
+							Math.abs(height - measuredHeight) <= 0.5
+						);
+					});
+					if (unchanged) return;
 				}
 				onResize();
 			};
