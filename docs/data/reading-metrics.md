@@ -76,6 +76,11 @@ whose source notes (or whole groups) no longer exist.
   Its merge replaces those rows for every changed work/chapter pair in the
   same transaction as the note replacement; unchanged pairs keep their rows,
   and pre-upgrade databases without the optional tables still import notes.
+  When notes or effective catalog metadata changed and the website ISR
+  ledger exists, that transaction also publishes the `perushim` invalidation
+  and its warmup work under the website revalidation commit lock. The
+  backfill therefore does not need to write anything for readers to see the
+  import; a byte-identical import publishes nothing.
 - **Backfill** (`web/admin/scripts/backfill-reading-metrics.mts`,
   `bun run metrics:backfill` in `web/admin`): batches all kinds
   (`perek,article,perush,entry`), skips rows whose stored

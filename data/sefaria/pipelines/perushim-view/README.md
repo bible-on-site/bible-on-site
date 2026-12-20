@@ -45,6 +45,10 @@ replaces changed work/chapter notes. Published works and chapters absent from
 the incoming snapshot remain available. When the optional metric tables exist,
 derived note and commentary metrics for changed chapters are recomputed and
 replaced in the same transaction; metrics for unchanged chapters are retained.
+When notes or effective catalog metadata changed and the website ISR ledger
+exists, the transaction also publishes the durable `perushim` invalidation
+and warmup work under the website revalidation commit lock. A byte-identical
+import publishes nothing.
 Ambiguous names and invalid references abort the import instead of attaching
 text to another work.
 

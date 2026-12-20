@@ -226,6 +226,32 @@ LEFT JOIN _perushim_import_note AS incoming
   ON incoming.perush_id = mapped.native_id AND incoming.perek_id = published.perek_id
   AND incoming.pasuk = published.pasuk AND incoming.note_idx = published.note_idx
 WHERE incoming.perush_id IS NULL;
+-- Measure effective metadata writes before applying them. Names are stable
+-- identity keys, while missing incoming metadata deliberately preserves the
+-- published value. The catalog measurements stay in separate statements
+-- because MySQL cannot reopen a temporary table twice within one statement.
+SET @perushim_parshan_dirty =
+    EXISTS(
+        SELECT 1
+        FROM parshan AS published
+        JOIN _perushim_import_parshan_map AS mapped ON mapped.live_id = published.id
+        JOIN _perushim_import_parshan AS incoming ON incoming.id = mapped.native_id
+        WHERE NOT (COALESCE(published.birth_year, incoming.birth_year) <=> published.birth_year)
+           OR GREATEST(published.has_pic, incoming.has_pic) <> published.has_pic
+    );
+SET @perushim_perush_dirty =
+    EXISTS(
+        SELECT 1
+        FROM perush AS published
+        JOIN _perushim_import_perush_map AS mapped ON mapped.live_id = published.id
+        JOIN _perushim_import_perush AS incoming ON incoming.id = mapped.native_id
+        JOIN _perushim_import_parshan_map AS author ON author.native_id = incoming.parshan_id
+        WHERE published.parshan_id <> author.live_id
+           OR NOT (CAST(COALESCE(published.comp_date, incoming.comp_date) AS BINARY) <=> CAST(published.comp_date AS BINARY))
+           OR NOT (CAST(COALESCE(published.pub_date, incoming.pub_date) AS BINARY) <=> CAST(published.pub_date AS BINARY))
+           OR published.priority <> incoming.priority
+    );
+SET @perushim_metadata_dirty = @perushim_parshan_dirty OR @perushim_perush_dirty;
 -- Keep published names, IDs and existing non-null metadata. A curated picture
 -- flag must not disappear because a source catalog has no picture metadata.
 INSERT INTO parshan (id, name, birth_year, has_pic)
@@ -299,7 +325,49 @@ SET @perushim_metric_insert = IF(
 PREPARE perushimMetricInsert FROM @perushim_metric_insert;
 EXECUTE perushimMetricInsert;
 DEALLOCATE PREPARE perushimMetricInsert;
+-- Publish the durable website cross-task invalidation in the same
+-- transaction as the changed content. Changed notes or effective metadata
+-- writes both mutate what the perushim-tagged caches serve (text, counts,
+-- author names and priority ordering), while byte-identical import replays
+-- publish nothing. A later repair job cannot know whether this import
+-- already filled current metric rows. Fresh bootstrap databases may
+-- predate the ISR ledger. Without those tables there is no deployed cache
+-- contract to notify, so the import degrades like the optional metric writes.
+SET @perushim_cache_publish =
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'website_revalidation_publication')
+    AND (EXISTS(SELECT 1 FROM _perushim_import_changed_pairs)
+         OR @perushim_metadata_dirty);
+-- Writers serialize publication commits under the website revalidation lock.
+-- A reader that advances past a newer committed ID must never miss this older
+-- uncommitted ID when the import later commits.
+SET @perushim_cache_lock = IF(
+    @perushim_cache_publish,
+    GET_LOCK('bible-on-site:website-revalidation', 10),
+    1);
+INSERT INTO _perushim_import_guard (id)
+SELECT 1 WHERE @perushim_cache_publish AND COALESCE(@perushim_cache_lock, 0) <> 1;
+SET @perushim_cache_publication = IF(
+    @perushim_cache_publish,
+    'INSERT INTO website_revalidation_publication (tags) VALUES (JSON_ARRAY(''perushim''))',
+    'SELECT 1');
+PREPARE perushimCachePublication FROM @perushim_cache_publication;
+EXECUTE perushimCachePublication;
+DEALLOCATE PREPARE perushimCachePublication;
+SET @perushim_cache_warmup = IF(
+    @perushim_cache_publish
+    AND EXISTS(SELECT 1 FROM information_schema.TABLES
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'website_revalidation_warmup'),
+    'INSERT INTO website_revalidation_warmup (publication_id, work) SELECT LAST_INSERT_ID(), JSON_OBJECT(''tags'', JSON_ARRAY(''perushim''), ''paths'', JSON_ARRAY(), ''patterns'', JSON_ARRAY(), ''urls'', JSON_ARRAY())',
+    'SELECT 1');
+PREPARE perushimCacheWarmup FROM @perushim_cache_warmup;
+EXECUTE perushimCacheWarmup;
+DEALLOCATE PREPARE perushimCacheWarmup;
 COMMIT;
+SET @perushim_cache_lock_release = IF(
+    @perushim_cache_publish AND COALESCE(@perushim_cache_lock, 0) = 1,
+    RELEASE_LOCK('bible-on-site:website-revalidation'),
+    1);
 DROP TEMPORARY TABLE _perushim_import_changed_pairs;
 DROP TEMPORARY TABLE _perushim_import_pairs;
 DROP TEMPORARY TABLE _perushim_import_perush_map;
@@ -712,6 +780,58 @@ mod tests {
         assert!(transaction.contains("JOIN _perushim_import_changed_pairs AS changed"));
         assert!(transaction.contains("incoming.calc_version"));
         assert!(transaction.contains("incoming.source_hash"));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn generated_sql_publishes_changed_perushim_invalidation_in_the_import_transaction() {
+        let dir = temp_dir("mysql_cache_publication");
+        let path = dir.join("perushim.sql");
+
+        generate_sql(&path, &sample_extracted(2), "dump-name").unwrap();
+
+        let sql = fs::read_to_string(&path).unwrap();
+        let begin = sql.find("BEGIN;").unwrap();
+        let commit = sql.find("COMMIT;").unwrap();
+        let transaction = &sql[begin..commit];
+        let metric_insert = transaction.find("INSERT INTO tanah_perush_metric").unwrap();
+        let cache_lock = transaction
+            .find("GET_LOCK('bible-on-site:website-revalidation', 10)")
+            .unwrap();
+        let publication = transaction
+            .find("INSERT INTO website_revalidation_publication")
+            .unwrap();
+        let warmup = transaction
+            .find("INSERT INTO website_revalidation_warmup")
+            .unwrap();
+        assert!(
+            metric_insert < cache_lock && cache_lock < publication && publication < warmup,
+            "cache publication must follow the atomic content write under the cross-task commit lock"
+        );
+        assert!(sql[commit..].contains("RELEASE_LOCK('bible-on-site:website-revalidation')"));
+        assert!(transaction.contains("EXISTS(SELECT 1 FROM _perushim_import_changed_pairs)"));
+        assert!(
+            transaction.contains("OR @perushim_metadata_dirty"),
+            "metadata-only writes reorder or rename cached commentary and must also publish"
+        );
+        assert!(
+            transaction.contains("SET @perushim_metadata_dirty"),
+            "effective metadata drift must be measured before the metadata updates apply"
+        );
+        let dirty_measure = transaction.find("SET @perushim_metadata_dirty").unwrap();
+        let metadata_update = transaction.find("UPDATE perush AS published").unwrap();
+        assert!(
+            dirty_measure < metadata_update,
+            "drift measured after the updates would always read as clean"
+        );
+        assert!(transaction.contains("TABLE_NAME = 'website_revalidation_publication'"));
+        assert!(transaction.contains("TABLE_NAME = 'website_revalidation_warmup'"));
+        assert!(transaction.contains("JSON_ARRAY(''perushim'')"));
+        assert!(
+            !transaction.contains("CREATE TABLE website_revalidation"),
+            "fresh bootstrap compatibility comes from conditional writes, not schema drift"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }
