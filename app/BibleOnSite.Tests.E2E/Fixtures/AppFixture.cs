@@ -1217,7 +1217,7 @@ public class AppFixture : IAsyncLifetime
         (await WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Home returns to the dashboard");
     }
 
-    public async Task OpenHomeTileAsync(string id)
+    public async Task<AutomationElement> ScrollHomeTileIntoViewAsync(string id)
     {
         await OpenHomeAsync();
         var scrollView = FindByAutomationId("HomeScrollView");
@@ -1242,7 +1242,12 @@ public class AppFixture : IAsyncLifetime
             return null;
         }, TimeSpan.FromSeconds(30));
         tile.Should().NotBeNull($"{id} must be reachable on Home");
-        Invoke(tile!);
+        return tile!;
+    }
+
+    public async Task OpenHomeTileAsync(string id)
+    {
+        Invoke(await ScrollHomeTileIntoViewAsync(id));
     }
 
     public async Task OpenDailyPerekAsync()

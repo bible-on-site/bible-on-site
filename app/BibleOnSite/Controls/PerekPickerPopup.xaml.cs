@@ -433,8 +433,8 @@ public partial class PerekPickerPopup : ContentView
     {
         if (_selectedPerek != null)
         {
-            PerekSelected?.Invoke(_selectedPerek.PerekId);
             Hide();
+            PerekSelected?.Invoke(_selectedPerek.PerekId);
         }
     }
 

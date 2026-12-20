@@ -288,10 +288,11 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
         await fixture.OpenHomeAsync();
         fixture.MoveWindowAsideForNativeInput();
         fixture.RaiseWindowInZOrder();
+        await fixture.ScrollHomeTileIntoViewAsync("HomeIndex");
         var trigger = await fixture.WaitForElementAsync(window =>
         {
             var candidate = window.FindFirstDescendant(fixture.CF.ByAutomationId("HomeIndex"));
-            return candidate is { IsOffscreen: false } && fixture.IsRenderedAtCenter(candidate)
+            return candidate is { IsOffscreen: false, IsEnabled: true } && fixture.IsRenderedAtCenter(candidate)
                 ? candidate
                 : null;
         }, TimeSpan.FromSeconds(30));

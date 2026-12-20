@@ -101,8 +101,8 @@ public partial class MasoraUnitPickerPopup : ContentView //NOSONAR
     {
         if (_selectedUnit != null)
         {
-            UnitSelected?.Invoke(this, _selectedUnit.UnitId);
             Hide();
+            UnitSelected?.Invoke(this, _selectedUnit.UnitId);
         }
     }
 }
