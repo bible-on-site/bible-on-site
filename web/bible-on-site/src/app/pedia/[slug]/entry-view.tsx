@@ -36,7 +36,7 @@ import {
 	entryHref,
 	resolveSynonymSlug,
 } from "@/lib/tanahpedia/synonym-resolution";
-import type { CategoryKey, EntityType } from "@/lib/tanahpedia/types";
+import type { EntityType } from "@/lib/tanahpedia/types";
 import { normalizedUniqueNameFromParam } from "@/lib/tanahpedia/unique-name-param";
 import { EntryImageGallery } from "../components/EntryImageGallery";
 import { EntryOccurrencesTable } from "../components/EntryOccurrencesTable";
@@ -99,8 +99,7 @@ export async function EntryView({ slug }: { slug: string }) {
 	}
 
 	const primaryEntity = entry.entities[0] ?? null;
-	const primaryEntityType =
-		(primaryEntity?.entityType as CategoryKey | undefined) ?? null;
+	const primaryEntityType = primaryEntity?.entityType ?? null;
 
 	// A load failure rejects the render rather than caching a page missing
 	// its breadcrumb/family/map/occurrence sections — the last good page
@@ -119,7 +118,7 @@ export async function EntryView({ slug }: { slug: string }) {
 		entityImages,
 	] = await Promise.all([
 		primaryEntityType
-			? getCachedEntityTypeEntrySummaries(primaryEntityType as EntityType)
+			? getCachedEntityTypeEntrySummaries(primaryEntityType)
 			: getAllEntrySummaries(500, 0),
 		personEntity
 			? getPersonFamilySummary(personEntity.entityId, personEntity.entityName)
