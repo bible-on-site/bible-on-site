@@ -301,3 +301,15 @@ public sealed class PickerScrollColumns
         SemanticProperties.SetDescription(arrow, canScroll ? availableText : boundaryText);
     }
 }
+
+/// <summary>
+/// Collection view subtype used by the cascading picker columns. Windows
+/// registers it with the legacy handler in <c>MauiProgram</c>: the .NET 11
+/// Items2 handler can fail-fast with 0xC000027B when keyboard focus enters a
+/// list whose cascading selection replaces item sources before its queued
+/// accessibility-focus callback runs (dotnet/maui#40773). Scoping the
+/// workaround to picker columns keeps the reader collections on the current
+/// handler; remove it once a MAUI service release containing dotnet/maui#40926
+/// is adopted and the popup keyboard E2E passes without it.
+/// </summary>
+public sealed class PickerCollectionView : CollectionView;

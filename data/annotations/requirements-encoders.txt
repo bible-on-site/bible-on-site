@@ -7,9 +7,10 @@
 #
 # Install into a local venv:
 #   python -m venv .venv
-#   .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu
+#   .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
 #   .venv/bin/pip install -r data/annotations/requirements-encoders.txt
-# The explicit CPU wheel keeps this environment CUDA-free. GPU inference
-# uses the separate requirements-cuda-cu126.txt profile.
-torch==2.15.0
+# The CPU index resolves the same public pin to its CPU-only wheel
+# (2.16.0+cpu on Windows/Linux, unsuffixed on macOS), keeping this
+# environment CUDA-free. GPU inference uses requirements-cuda_cu132.txt.
+torch==2.16.0
 transformers==5.27.1

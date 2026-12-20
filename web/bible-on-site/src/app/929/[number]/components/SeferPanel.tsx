@@ -10,7 +10,6 @@ import {
 	memo,
 	useCallback,
 	useEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -376,7 +375,7 @@ export const SeferPanel = memo(function SeferPanel({
 	/* ─── Article fullscreen modal + return-to-grid focus (#2786) ─── */
 	const rootRef = useRef<HTMLElement>(null);
 	const headerRef = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
+	useEffect(() => {
 		const panel = rootRef.current;
 		const header = headerRef.current;
 		if (!isActive || !panel || !header) return;
@@ -397,7 +396,11 @@ export const SeferPanel = memo(function SeferPanel({
 			);
 			panel.style.setProperty("--sefer-picker-offset", `${offset}px`);
 		};
-		alignPicker();
+		// ResizeObserver emits the initial measurement asynchronously. Running
+		// the same read synchronously in a layout effect forces the whole fresh
+		// chapter tree through layout before the first visible spread can paint
+		// (#3972); the passive observer keeps the visual correction off that
+		// critical path.
 		const observer = new ResizeObserver(alignPicker);
 		observer.observe(scriptureHeader, { box: "border-box" });
 		observer.observe(header, { box: "border-box" });

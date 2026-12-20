@@ -1,6 +1,4 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import mysql, { type Connection, type RowDataPacket } from "mysql2/promise";
 import {
 	afterAll,
@@ -12,6 +10,10 @@ import {
 	vi,
 } from "vitest";
 import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
+import {
+	parseDeploymentMigration as parseMigration,
+	parseDeploymentSql as parseStatements,
+} from "../util/deployment-sql-parser";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 
@@ -111,7 +113,6 @@ import {
 } from "~/server/bulletin-rollout-plan";
 import type { SesDeliveryEvent } from "~/server/ses-events.server";
 
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const schema = `bulletin_engagement_${randomBytes(10).toString("hex")}`;
 const bulletinDate = "2026-11-03";
 let admin: Connection;
@@ -122,75 +123,6 @@ let rolloutState: typeof import("~/server/rollout-state.server");
 let admission: typeof import("~/server/rollout-admission.server");
 let created = false;
 
-/** Run only the parser helpers, never import Lambda AWS clients or handler code. */
-function parseMigration(name: string): string[] {
-	const code = `
-import ast, hashlib, json, os, pathlib, re, sys, zipfile
-root = pathlib.Path(sys.argv[1])
-archive = os.environ.get("BULLETIN_MYSQL_LAMBDA_ZIP")
-if archive:
-    content = pathlib.Path(archive).read_bytes()
-    expected = os.environ.get("BULLETIN_MYSQL_LAMBDA_SHA256", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", expected) or hashlib.sha256(content).hexdigest() != expected:
-        raise ValueError("Deployment archive checksum mismatch")
-    with zipfile.ZipFile(archive) as bundle:
-        source = bundle.read("index.py").decode("utf-8")
-else:
-    source = (root / "docs/aws/cloudformation/data-deploy/data-deploy-lambda.py").read_text(encoding="utf-8")
-tree = ast.parse(source)
-names = {"find_statement_end", "_should_execute", "parse_statements", "preprocess_sql"}
-helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
-if {node.name for node in helpers} != names:
-    raise ValueError("Required deployment SQL helpers are missing")
-namespace = {"re": re}
-exec(compile(ast.Module(body=helpers, type_ignores=[]), "sql-parser-helpers", "exec"), namespace)
-sql = (root / "data/mysql" / sys.argv[2]).read_text(encoding="utf-8")
-for line in sql.splitlines():
-    if line.lstrip().startswith("--") and ("'" in line or ";" in line):
-        raise ValueError("Legacy deployment parser cannot safely split this comment")
-print(json.dumps(namespace["parse_statements"](namespace["preprocess_sql"](sql))))
-`;
-	return JSON.parse(
-		execFileSync(process.env.PYTHON ?? "python", ["-c", code, root, name], {
-			encoding: "utf8",
-			timeout: 5000,
-			stdio: ["ignore", "pipe", "pipe"],
-		}),
-	);
-}
-
-/** The same isolated parser helpers, applied to generated SQL text. */
-function parseStatements(sql: string): string[] {
-	const code = `
-import ast, hashlib, json, os, pathlib, re, sys, zipfile
-archive = os.environ.get("BULLETIN_MYSQL_LAMBDA_ZIP")
-if archive:
-    content = pathlib.Path(archive).read_bytes()
-    expected = os.environ.get("BULLETIN_MYSQL_LAMBDA_SHA256", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", expected) or hashlib.sha256(content).hexdigest() != expected:
-        raise ValueError("Deployment archive checksum mismatch")
-    with zipfile.ZipFile(archive) as bundle:
-        source = bundle.read("index.py").decode("utf-8")
-else:
-    source = (pathlib.Path(sys.argv[1]) / "docs/aws/cloudformation/data-deploy/data-deploy-lambda.py").read_text(encoding="utf-8")
-tree = ast.parse(source)
-names = {"find_statement_end", "_should_execute", "parse_statements", "preprocess_sql"}
-helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
-if {node.name for node in helpers} != names:
-    raise ValueError("Required deployment SQL helpers are missing")
-namespace = {"re": re}
-exec(compile(ast.Module(body=helpers, type_ignores=[]), "sql-parser-helpers", "exec"), namespace)
-print(json.dumps(namespace["parse_statements"](namespace["preprocess_sql"](sys.stdin.read()))))
-`;
-	return JSON.parse(
-		execFileSync(process.env.PYTHON ?? "python", ["-c", code, root], {
-			input: sql,
-			encoding: "utf8",
-			timeout: 5000,
-			stdio: ["pipe", "pipe", "pipe"],
-		}),
-	);
-}
 
 async function apply(sql: string): Promise<void> {
 	const url = new URL(process.env.DB_URL ?? "");

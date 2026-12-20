@@ -52,6 +52,18 @@ function errorLocation(error) {
 	);
 }
 
+function safeErrorField(value) {
+	return typeof value === "string" && /^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(value)
+		? value
+		: null;
+}
+
+function tagRolloutError(error, phase) {
+	error.operation = safeErrorField(error.operation);
+	error.phase = safeErrorField(error.phase) ?? phase;
+	return error;
+}
+
 /** Recovery starts with a verified control-plane restore, even if public traffic
  * is currently unhealthy. All failed public samples remain in the journal.
  */
@@ -314,6 +326,7 @@ export async function runAPIRollout({
 }) {
 	assert.match(version, /^\d+\.\d+\.\d+$/);
 	assert.ok(["latest", "pinned"].includes(imageMode));
+	aws.rolloutPhase = "preflight";
 	const initial = await aws.preflight(),
 		task = initial.tasks[0];
 	const currentArchitecture =
@@ -327,6 +340,7 @@ export async function runAPIRollout({
 		throw new Error(
 			"An ARM64-only release requires an already ARM64 API service",
 		);
+	aws.rolloutPhase = "baseline";
 	const oldImage = await aws.image(
 		task.containers[0].imageDigest,
 		currentArchitecture,
@@ -371,11 +385,14 @@ export async function runAPIRollout({
 		target = null,
 		replacement = null;
 	monitor.start();
+	aws.rolloutPhase = "lease";
 	try {
 		await lease.grant();
+		aws.rolloutPhase = "publication";
 		monitor.assertHealthy();
 		await publish();
 		monitor.assertHealthy();
+		aws.rolloutPhase = "target-preparation";
 		const image = await aws.published(version, architecture);
 		const uri =
 			imageMode === "pinned"
@@ -417,12 +434,14 @@ export async function runAPIRollout({
 		monitor.assertHealthy();
 		// Set before the RPC: a lost UpdateService acknowledgement still needs recovery.
 		const started = now();
+		aws.rolloutPhase = "service-update";
 		await aws.update(target, baseline.service, {
 			source: baseline,
 			beforeMutation: () => {
 				attempted = true;
 			},
 		});
+		aws.rolloutPhase = "handover";
 		let candidate = null,
 			candidateInstance = null,
 			observedAt = null,
@@ -496,6 +515,10 @@ export async function runAPIRollout({
 						monitor.sawProcess(version, candidateInstance)
 					) {
 						monitor.assertHealthy();
+						assert.ok(
+							now() - started < LIMITS.overall,
+							"API handover exceeded 300s before source release",
+						);
 						record("replacement-visible", {
 							task: candidate,
 							instance: candidateInstance,
@@ -581,9 +604,12 @@ export async function runAPIRollout({
 		}
 		throw new Error("API handover exceeded 300s");
 	} catch (error) {
+		tagRolloutError(error, aws.rolloutPhase);
 		record("rollout-failed", {
 			name: error.name,
 			code: error.code ?? null,
+			operation: error.operation,
+			phase: error.phase,
 			location: errorLocation(error),
 			attempted,
 			protectedTask: lease.confirmed && !lease.released ? task.taskArn : null,
@@ -592,6 +618,7 @@ export async function runAPIRollout({
 		});
 		if (attempted) {
 			try {
+				aws.rolloutPhase = "recovery";
 				await recover({
 					aws,
 					baseline,
@@ -605,9 +632,12 @@ export async function runAPIRollout({
 					record,
 				});
 			} catch (recoveryError) {
+				tagRolloutError(recoveryError, aws.rolloutPhase);
 				record("recovery-failed", {
 					name: recoveryError.name,
 					code: recoveryError.code ?? null,
+					operation: recoveryError.operation,
+					phase: recoveryError.phase,
 					location: errorLocation(recoveryError),
 					protectedTask:
 						lease.confirmed && !lease.released ? task.taskArn : null,

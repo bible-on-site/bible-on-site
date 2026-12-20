@@ -89,6 +89,14 @@ impl StarterQuery {
         if ctx
             .look_ahead()
             .field("articles")
+            .field("revision")
+            .exists()
+        {
+            super::articles_resolver::attach_article_revisions(db, &mut articles).await?;
+        }
+        if ctx
+            .look_ahead()
+            .field("articles")
             .field("readingMetric")
             .exists()
         {
@@ -153,6 +161,74 @@ mod tests {
             name: format!("Author {id}"),
             details: String::new(),
         }
+    }
+
+    /// Starter article summaries carry the small per-row revision the native
+    /// app uses as its durable content-cache key. The lookup is batched in one
+    /// query rather than becoming part of the heavy article projection.
+    #[tokio::test]
+    async fn starter_exposes_article_revisions_when_selected() {
+        let revision_row: std::collections::BTreeMap<String, sea_orm::Value> = [
+            ("id".to_string(), sea_orm::Value::from(7_i32)),
+            ("revision".to_string(), sea_orm::Value::from(4_i32)),
+        ]
+        .into_iter()
+        .collect();
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
+                .append_query_results::<std::collections::BTreeMap<String, sea_orm::Value>, Vec<_>, _>([vec![revision_row]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id revision } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert_eq!(
+            res.data.into_json().unwrap()["starter"]["articles"][0]["revision"].as_i64(),
+            Some(4)
+        );
+    }
+
+    /// A database before the additive migration leaves `revision` null rather
+    /// than failing the whole startup payload. This is the server half of the
+    /// rollout fallback; the app additionally retries against pre-rollout API
+    /// schemas that do not know the GraphQL field at all.
+    #[tokio::test]
+    async fn starter_revision_degrades_to_null_before_migration() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(7)]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Unknown column 'revision' in 'field list' (1054)".to_string(),
+                )])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id revision } } }")
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        assert!(res.data.into_json().unwrap()["starter"]["articles"][0]["revision"].is_null());
     }
 
     /// Selecting `articles { coveringSources }` on `starter` batch-loads the

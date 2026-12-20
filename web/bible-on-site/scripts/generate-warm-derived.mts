@@ -35,8 +35,8 @@ import {
 // a previously generated artifact from seeding this run's "live" compute.
 process.env.NODE_ENV = "production";
 process.env.IS_TEST_ENV = "1";
-// Recitation URLs are stripped before storage and re-derived at runtime from
-// live storage settings; the placeholder only needs to pass URL validation.
+// Recitation object keys are stored without an origin and re-derived at runtime
+// from live storage settings; the placeholder only needs to pass URL validation.
 process.env.ASSETS_BASE_URL = "https://warm-derived.invalid";
 
 const website = fileURLToPath(new URL("..", import.meta.url));
@@ -46,6 +46,7 @@ const { getPerekIndex, getPasukIndex } = await import(
 	"../src/lib/search/corpus"
 );
 const { getPerekByPerekId } = await import("../src/data/perek-dto");
+const { recordingKey } = await import("../src/lib/recitation");
 const { loadRecitation } = await import("../src/lib/recitation-loader");
 
 const publicFields = new Set([
@@ -70,6 +71,7 @@ for (let perekId = 1; perekId <= 929; perekId++) {
 	recitations.push({
 		perekId,
 		version: data.version,
+		audioKey: recordingKey(perekId, data.audioSha256, data.audioUrl),
 		audioSha256: data.audioSha256,
 		textSha256: data.textSha256,
 		durationMs: data.durationMs,
