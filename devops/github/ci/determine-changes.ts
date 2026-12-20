@@ -209,6 +209,19 @@ export const MODULES = {
 		ciOnlyPattern:
 			/^app\/(BibleOnSite\.Tests[^/]*|BibleOnSite\.DeviceTests|mobile-e2e)\//,
 	},
+	app_ios_swift: {
+		directory: "app-ios",
+		// The lane consumes no local composite action. Keep the scarce macOS
+		// runner off setup-js/lcov-only changes while still validating workflow
+		// and routing edits that can affect it.
+		ciPaths: [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+		],
+		// The Swift rewrite scaffold is not delivered content yet. Every file in
+		// it requires validation but must never package, release, or bump a version.
+		ciOnlyPattern: /^app-ios(?:\/|$)/,
+	},
 	admin: {
 		directory: "web/admin",
 		extraModulePaths: [

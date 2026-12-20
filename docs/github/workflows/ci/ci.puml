@@ -80,7 +80,13 @@ fork again
   end note
 fork again
   :App iOS native audio CI;
-  note right: PR only — WebKit/Chromium
+  note right: PR/queue — WebKit/Chromium
+fork again
+  :App iOS Swift scaffold CI;
+  note right
+    PR/queue unsigned simulator
+    build + XCTest; never ships
+  end note
 fork again
   :Bulletin CI;
   note right: Lint, Fmt, Unit
@@ -98,7 +104,8 @@ note right
   Detection jobs must succeed;
   every triggered suite must report
   success — skipped/failed blocks merge.
-  app_ios_ci skipped OK off-PR.
+  app_ios_ci and app_ios_swift_ci
+  skipped OK outside PR/queue.
 end note
 :Restore Coverage Reports;
 note right
