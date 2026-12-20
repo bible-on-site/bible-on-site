@@ -515,6 +515,10 @@ export async function runAPIRollout({
 						monitor.sawProcess(version, candidateInstance)
 					) {
 						monitor.assertHealthy();
+						assert.ok(
+							now() - started < LIMITS.overall,
+							"API handover exceeded 300s before source release",
+						);
 						record("replacement-visible", {
 							task: candidate,
 							instance: candidateInstance,
