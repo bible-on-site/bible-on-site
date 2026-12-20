@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 export const ARTIFACT_NAME = "PR context";
 export const MAX_BODY_LENGTH = 55_000;
 const API_VERSION = "2026-03-10";
-const COMMIT_OID_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const REPOSITORY_PART_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const RUN_ID_PATTERN = /^\d+$/;
 
@@ -42,10 +41,6 @@ export function inert(value) {
 
 function text(value) {
 	return inert(value);
-}
-
-function code(value) {
-	return `<code>${inert(value)}</code>`;
 }
 
 function short(value) {
@@ -97,8 +92,26 @@ export function validatePullNumber(value) {
 	return pullNumber;
 }
 
+function isLowercaseHexadecimal(value) {
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		const digit = code >= 48 && code <= 57;
+		const lowercaseHexadecimal = code >= 97 && code <= 102;
+		if (!digit && !lowercaseHexadecimal) return false;
+	}
+	return true;
+}
+
+function isCommitOid(value) {
+	return (
+		typeof value === "string" &&
+		(value.length === 40 || value.length === 64) &&
+		isLowercaseHexadecimal(value)
+	);
+}
+
 export function validateCommitOid(value, name = "HEAD_SHA") {
-	if (typeof value !== "string" || !COMMIT_OID_PATTERN.test(value))
+	if (!isCommitOid(value))
 		throw new Error(`${name} must be a lowercase hexadecimal commit object ID`);
 	return value;
 }
@@ -145,7 +158,7 @@ export function renderContext({
 		const previous = item?.previous_filename;
 		if (previous && previous !== filename)
 			filename = `${previous} -> ${filename}`;
-		return `| ${text(item?.status ?? "")} | ${code(filename)} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
+		return `| ${text(item?.status ?? "")} | ${text(filename)} | +${count(item?.additions)} / -${count(item?.deletions)} |`;
 	});
 	if (rows.length === 0) rows.push("| none | No changed files returned |  |");
 
@@ -168,10 +181,10 @@ export function renderContext({
 		"",
 		"## Pull request",
 		"",
-		`- Title: ${code(pull.title ?? "")}`,
+		`- Title: ${text(pull.title ?? "")}`,
 		`- Author: @${text(user.login ?? "unknown")}`,
-		`- Base: ${code(base.ref ?? "")} (${code(short(base.sha))})`,
-		`- Head: ${code(head.label ?? head.ref ?? "")} (${code(short(head.sha))})`,
+		`- Base: ${text(base.ref ?? "")} (${text(short(base.sha))})`,
+		`- Head: ${text(head.label ?? head.ref ?? "")} (${text(short(head.sha))})`,
 		`- Diff: ${count(pull.changed_files, files.length)} changed file(s), +${count(pull.additions)} / -${count(pull.deletions)} lines`,
 		`- Draft: ${pull.draft ? "yes" : "no"}`,
 		`- Mergeability at generation time: ${text(mergeText)}`,
@@ -207,8 +220,8 @@ function assertPull(pull) {
 		typeof pull.head !== "object" ||
 		!pull.base ||
 		typeof pull.base !== "object" ||
-		!COMMIT_OID_PATTERN.test(pull.head.sha ?? "") ||
-		!COMMIT_OID_PATTERN.test(pull.base.sha ?? "")
+		!isCommitOid(pull.head.sha) ||
+		!isCommitOid(pull.base.sha)
 	)
 		throw new Error("GitHub returned malformed pull request metadata");
 	return pull;

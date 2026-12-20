@@ -20,16 +20,15 @@ import {
 	runFromEnvironment,
 } from "./pr-artifact.mjs";
 
-const headSha = "a".repeat(40);
-const otherHeadSha = "b".repeat(40);
-const baseSha = "c".repeat(40);
-const newerBaseSha = "d".repeat(40);
+const headSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const otherHeadSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const baseSha = "cccccccccccccccccccccccccccccccccccccccc";
+const newerBaseSha = "dddddddddddddddddddddddddddddddddddddddd";
 const repository = "octo-org/octo-repo";
 const pullNumber = 123;
 const pullEndpoint = `repos/${repository}/pulls/${pullNumber}`;
 const artifactEndpoint = `repos/${repository}/pulls/${pullNumber}/artifacts/PR%20context`;
 const generatedAt = new Date("2026-12-20T01:02:03Z");
-const backslash = String.fromCharCode(92);
 
 function pull(overrides = {}) {
 	const base = {
@@ -162,25 +161,30 @@ test("is wired into workflow-contract and release regression coverage", () => {
 });
 
 test("neutralizes markup, markdown control characters, and line breaks", () => {
-	const hostile = `<img src=x onerror="1"> \`*_|${backslash}:\n[x](y)\u202e`;
+	const hostile =
+		'<IMG SRC=x onerror="1"><SCRIPT>alert(1)</SCRIPT> `*_|\\:\n[x](y)\u202e';
 	const rendered = inert(hostile);
-	assert.doesNotMatch(rendered, /<img|\r|\n|\u202e/);
-	assert.match(rendered, /&lt;img/);
+	assert.equal(rendered.includes("<"), false);
+	assert.equal(rendered.includes("\r"), false);
+	assert.equal(rendered.includes("\n"), false);
+	assert.equal(rendered.includes("\u202e"), false);
+	assert.match(rendered, /&lt;IMG/);
+	assert.match(rendered, /&lt;SCRIPT&gt;/);
 	assert.match(rendered, /&#96;&#42;&#95;&#124;&#92;&#58;/);
 });
 
 test("renders a deterministic escaped pull request context artifact", () => {
 	const body = renderContext({
 		pull: pull({
-			title: `<img src=x> \`*_|${backslash}:`,
+			title: '<img src=x> `*_|\\:',
 			mergeable: false,
 			mergeable_state: "dirty",
 		}),
 		files: [
 			changedFile({
 				status: "renamed",
-				filename: "new|<script>`.md",
-				previous_filename: "old" + backslash + "name.md",
+				filename: "new|<SCRIPT>`.md",
+				previous_filename: "old\\name.md",
 				additions: 8,
 				deletions: 6,
 			}),
@@ -194,9 +198,13 @@ test("renders a deterministic escaped pull request context artifact", () => {
 	assert.match(body, /^# PR context\n/);
 	assert.match(body, /Generated `2026-12-20 01:02:03 UTC`/);
 	assert.match(body, /&lt;img src=x&gt;/);
-	assert.doesNotMatch(body, /<img|<script>/);
-	assert.match(body, /old&#92;name\.md -&gt; new&#124;&lt;script&gt;&#96;\.md/);
-	assert.match(body, /\| renamed \| <code>/);
+	assert.equal(body.includes("<"), false);
+	assert.match(body, /old&#92;name\.md -&gt; new&#124;&lt;SCRIPT&gt;&#96;\.md/);
+	assert.ok(
+		body.includes(
+			"| renamed | old&#92;name.md -&gt; new&#124;&lt;SCRIPT&gt;&#96;.md | +8 / -6 |",
+		),
+	);
 	assert.match(body, /conflicts reported &#40;dirty&#41;/);
 	assert.match(body, /Trigger: opened by @octocat/);
 	assert.match(
@@ -385,7 +393,19 @@ test("validates repository, pull number, commit, and run URL inputs", () => {
 	assert.equal(validatePullNumber("123"), 123);
 	assert.throws(() => validatePullNumber("123x"), /positive integer/);
 	assert.equal(validateCommitOid(headSha), headSha);
-	assert.throws(() => validateCommitOid("A".repeat(40)), /lowercase hexadecimal/);
+	assert.equal(
+		validateCommitOid("0123456789abcdef0123456789abcdef01234567"),
+		"0123456789abcdef0123456789abcdef01234567",
+	);
+	assert.equal(validateCommitOid("a".repeat(64)), "a".repeat(64));
+	for (const invalid of [
+		"A".repeat(40),
+		"a".repeat(39),
+		"a".repeat(41),
+		`${"a".repeat(39)}g`,
+		null,
+	])
+		assert.throws(() => validateCommitOid(invalid), /lowercase hexadecimal/);
 	assert.equal(
 		buildRunUrl({
 			serverUrl: "https://github.com",
