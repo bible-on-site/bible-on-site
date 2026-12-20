@@ -11,10 +11,13 @@ The app build-number consistency check in `devops/check-app-version.py` remains 
 Any push to `master` invalidates every in-flight merge-group validation, so before
 pushing, the job waits until the merge queue is empty (confirmed by two consecutive
 GraphQL reads). The wait is bounded at 45 minutes within the 60-minute job; if the
-queue never empties, the bump publishes anyway with a warning rather than starving
-the release. A version bump is never urgent on the scale of a validation cycle:
-bookkeeping bumps only prepare a future release, and collision recovery reschedules
-anything missed.
+queue never empties, the bump is skipped with a warning rather than invalidating
+that validation. A version bump is never urgent on the scale of a validation cycle.
+The hourly `Version bump reconciliation` workflow is the safety net for a skipped
+or otherwise missed publication. It reconstructs the required normal or
+collision-retry bump from each module's current version, the published release for
+that exact version, and the tag's ancestry relative to current `master`, then publishes
+behind the same empty-merge-queue gate.
 
 If a release tag already exists but belongs to another commit, the release job warns,
 skips tag creation and release, and sets `needs_bump`. The master bump job then increments
