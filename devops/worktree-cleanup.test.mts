@@ -596,8 +596,8 @@ describe("isRegenerableIgnored", () => {
 			"web/bulletin/tests/fixtures/",
 			"web/bulletin/data/",
 			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/",
-			// hand-created build-time config override — user content in the
-			// same category as .env, never generator output
+			// hand-created build-time config override — unverifiable
+			// without a root, so the bare form stays blocking
 			"app/BibleOnSite/Resources/Raw/api-config.txt",
 		])
 			assert.ok(!isRegenerableIgnored(p), p);
@@ -635,6 +635,19 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(pack + "/", root), true);
 			writeFileSync(join(root, pack, "notes.txt"), "hand");
 			assert.equal(isRegenerableIgnored(pack + "/", root), false);
+			// api-config override: provably harmless only as a single
+			// credential-free URL line
+			const cfgDir = join(root, "app/BibleOnSite/Resources/Raw");
+			mkdirSync(cfgDir, { recursive: true });
+			const cfg = "app/BibleOnSite/Resources/Raw/api-config.txt";
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://user:pw@api.example.com");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com\nextra line");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "not a url at all");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

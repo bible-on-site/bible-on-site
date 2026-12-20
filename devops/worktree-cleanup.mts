@@ -755,6 +755,30 @@ function isRecoverableOutput(
 	}
 }
 
+/**
+ * The app's build-time api-config override is hand-created, but its whole
+ * content is one endpoint line. When that line is a single credential-free
+ * http(s) URL the file is provably free of secrets and irreplaceable
+ * information — the worst possible loss is retyping a URL — so it must not
+ * pin an otherwise removable worktree forever. Anything else (multiple
+ * lines, embedded credentials, oversized, unreadable) stays blocking.
+ */
+function isTrivialApiConfig(root: string, path: string): boolean {
+	if (path !== "app/BibleOnSite/Resources/Raw/api-config.txt") return false;
+	try {
+		const content = readFileSync(join(root, path), "utf8").trim();
+		// Empty is the most trivially safe case — zero information content.
+		if (content.length === 0) return true;
+		if (content.length > 200) return false;
+		if (content.includes("\n")) return false;
+		const url = new URL(content);
+		if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+		return url.username === "" && url.password === "";
+	} catch {
+		return false;
+	}
+}
+
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
 export function isRegenerableIgnored(
 	ignoredPath: string,
@@ -767,6 +791,7 @@ export function isRegenerableIgnored(
 			// branding content is a proven staged copy wherever it sits —
 			// favicon.ico, the touch icon and the manifest destinations alike.
 			if (matchesStagedAsset(root, p)) return true;
+			if (isTrivialApiConfig(root, p)) return true;
 			// Git collapses fully ignored directories into one entry; every
 			// direct child must verify as staged content. Nested subdirs are
 			// not files, fail the check and keep the worktree — fail-closed.
