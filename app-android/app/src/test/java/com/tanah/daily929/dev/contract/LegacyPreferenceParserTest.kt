@@ -3,13 +3,16 @@ package com.tanah.daily929.dev.contract
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+/** Boundary coverage for the durable MAUI bookmark JSON shapes. */
 class LegacyPreferenceParserTest {
+    /** Verifies integer-array decoding and duplicate id canonicalization. */
     @Test
     fun `parseBookmarkedPerakim reads the legacy integer array`() {
         assertEquals(setOf(1, 2, 3), LegacyPreferenceParser.parseBookmarkedPerakim("[1,2,3]"))
         assertEquals(setOf(1, 3), LegacyPreferenceParser.parseBookmarkedPerakim("[3,1,3]"))
     }
 
+    /** Verifies that missing, null, malformed, and wrong-typed arrays reset to empty. */
     @Test
     fun `parseBookmarkedPerakim resets missing null or corrupt values to empty`() {
         for (raw in listOf(null, "", "null", "{{{not-json", "{\"ids\":[1]}", "[\"1\"]", "[1,null]")) {
@@ -17,6 +20,15 @@ class LegacyPreferenceParserTest {
         }
     }
 
+    /** Verifies System.Text.Json integer boundary behavior for array elements. */
+    @Test
+    fun `parseBookmarkedPerakim resets fractional and overflowing array elements`() {
+        for (raw in listOf("[1.5]", "[2147483648]", "[-2147483649]")) {
+            assertEquals(raw, emptySet<Int>(), LegacyPreferenceParser.parseBookmarkedPerakim(raw))
+        }
+    }
+
+    /** Verifies trimming and removal of blank, orphan, and null custom names. */
     @Test
     fun `parseBookmarkedPerekNames trims names and drops blank orphan or null entries`() {
         val names = LegacyPreferenceParser.parseBookmarkedPerekNames(
@@ -27,6 +39,24 @@ class LegacyPreferenceParserTest {
         assertEquals(mapOf(2 to "ההתחלה"), names)
     }
 
+    /** Verifies System.Text.Json object-key edges for signed, zero-padded, and whitespace keys. */
+    @Test
+    fun `parseBookmarkedPerekNames ports integer object key boundary behavior`() {
+        assertEquals(
+            mapOf(1 to "plus"),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"+1\":\"plus\"}", setOf(1)),
+        )
+        assertEquals(
+            mapOf(1 to "zero-padded"),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"01\":\"zero-padded\"}", setOf(1)),
+        )
+        assertEquals(
+            emptyMap<Int, String>(),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("{\" 1\":\"whitespace\"}", setOf(1)),
+        )
+    }
+
+    /** Verifies corrupt name metadata resets without implying bookmark id loss. */
     @Test
     fun `parseBookmarkedPerekNames resets corrupt or wrong typed values without touching ids`() {
         for (raw in listOf("{{{not-json", "[1,2]", "{\"2\":4}", "{\"x\":\"name\"}")) {
@@ -35,12 +65,14 @@ class LegacyPreferenceParserTest {
         assertEquals(setOf(2), LegacyPreferenceParser.parseBookmarkedPerakim("[2]"))
     }
 
+    /** Verifies valid empty and JSON-null name documents. */
     @Test
     fun `parseBookmarkedPerekNames accepts the empty object and null document shapes`() {
         assertEquals(emptyMap<Int, String>(), LegacyPreferenceParser.parseBookmarkedPerekNames("{}", setOf(2)))
         assertEquals(emptyMap<Int, String>(), LegacyPreferenceParser.parseBookmarkedPerekNames("null", setOf(2)))
     }
 
+    /** Pins the durable preference key spellings shared with the MAUI client. */
     @Test
     fun `preference keys remain the durable MAUI names`() {
         assertEquals("bookmarkedPerakim", LegacyPreferenceParser.BOOKMARKED_PERAKIM_KEY)

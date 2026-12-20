@@ -20,7 +20,7 @@ project:
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
-| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula, and the legacy bookmark id/name JSON shapes |
+| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, and the legacy bookmark id/name JSON shapes |
 | CI | The path-scoped `Native Android CI` workflow compiles and lints the debug scaffold and runs host-unit tests without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
 
 The scaffold's `0.1.0` development version is not a release version. Production

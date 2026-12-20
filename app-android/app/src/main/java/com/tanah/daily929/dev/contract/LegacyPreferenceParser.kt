@@ -60,27 +60,21 @@ object LegacyPreferenceParser {
     }
 
     private fun decodeBookmarkArray(element: JsonElement): Set<Int> {
-        val array = element as? JsonArray
-            ?: throw IllegalArgumentException("bookmarkedPerakim must be an array")
+        require(element is JsonArray) { "bookmarkedPerakim must be an array" }
         val result = mutableSetOf<Int>()
-        for (item in array) {
-            val primitive = item as? JsonPrimitive
-                ?: throw IllegalArgumentException("bookmark id must be numeric")
-            if (primitive.isString) {
-                throw IllegalArgumentException("bookmark id must not be a string")
-            }
-            result += primitive.int
+        for (item in element) {
+            require(item is JsonPrimitive) { "bookmark id must be numeric" }
+            require(!item.isString) { "bookmark id must not be a string" }
+            result += item.int
         }
         return result
     }
 
     private fun decodeBookmarkNames(element: JsonElement, bookmarkedPerakim: Set<Int>): Map<Int, String> {
-        val objectElement = element as? JsonObject
-            ?: throw IllegalArgumentException("bookmarkedPerekNames must be an object")
+        require(element is JsonObject) { "bookmarkedPerekNames must be an object" }
         val result = mutableMapOf<Int, String>()
-        for ((key, value) in objectElement) {
-            val perekId = key.toIntOrNull()
-                ?: throw IllegalArgumentException("bookmark-name key must be an integer")
+        for ((key, value) in element) {
+            val perekId = requireNotNull(key.toIntOrNull()) { "bookmark-name key must be an integer" }
             val name = when {
                 value is JsonNull -> null
                 value is JsonPrimitive && value.isString -> value.content

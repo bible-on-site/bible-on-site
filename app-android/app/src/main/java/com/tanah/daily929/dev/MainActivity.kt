@@ -6,6 +6,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.TextView
 
+private const val SCAFFOLD_TEXT_SIZE_SP = 20f
+
 /** Minimal launchable shell for the isolated native rewrite scaffold. */
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,7 +17,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             textDirection = View.TEXT_DIRECTION_RTL
-            textSize = 20f
+            textSize = SCAFFOLD_TEXT_SIZE_SP
         }
         setContentView(message)
     }
