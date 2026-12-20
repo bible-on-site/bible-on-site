@@ -29,8 +29,7 @@ import {
 	nonRecoverableSurvivors,
 	ownGitlinkRemnant,
 	parseDays,
-	parseHistoryLines,
-	parseHistoryZ,
+	parseHistoryRaw,
 	parseWorktrees,
 	processRepo,
 	repositoryDefaultRef,
@@ -1237,45 +1236,36 @@ describe("isCheckoutRemnant", () => {
 	});
 });
 
-describe("history index parsers", () => {
+describe("parseHistoryRaw", () => {
 	const sha1 = "1".repeat(40);
 	const sha2 = "2".repeat(40);
-	it("indexes NUL-format path records paired with their object id", () => {
-		// Real shape: commit records are bare ids, object records alternate
-		// <oid>\0path=<path>\0. Tree entries appear the same way as blobs.
-		const out = `${sha1}\0${sha2}\0path=dir/a file.txt\0${sha1}\0path=\0`;
-		const blobs = parseHistoryZ(out);
+	it("indexes introduced bytes at their verbatim paths", () => {
+		// Real shape: NUL-terminated records alternate the entry header
+		// with the entry path. Modification and addition entries index the
+		// new-side blob; deletions carry the null id and index nothing.
+		const zero = "0".repeat(40);
+		const out =
+			`:100644 100644 ${sha1} ${sha2} M\0dir/a file.txt\0` +
+			`:000000 100644 ${zero} ${sha1} A\0added.txt\0` +
+			`:100644 000000 ${sha2} ${zero} D\0deleted.txt\0`;
+		const blobs = parseHistoryRaw(out);
 		assert.deepEqual([...(blobs.get("dir/a file.txt") ?? [])], [sha2]);
-		// The empty root-tree path and the commit records index nothing.
-		assert.equal(blobs.size, 1);
+		assert.deepEqual([...(blobs.get("added.txt") ?? [])], [sha1]);
+		assert.equal(blobs.has("deleted.txt"), false);
+		assert.equal(blobs.size, 2);
 	});
-	it("rejects NUL-format path records whose object id is not a hash", () => {
-		// A misparsed or corrupt stream must never invent proof: anything
-		// that is not a hex object id is not evidence.
-		const blobs = parseHistoryZ(`garbage\0path=x/y.txt\0`);
-		assert.equal(blobs.size, 0);
-		assert.equal(parseHistoryZ(`${sha1}\0path=\0`).size, 0);
+	it("pairs paths positionally — a path starting with a colon stays exact", () => {
+		const out = `:000000 100644 ${"0".repeat(40)} ${sha1} A\0:colon-name\0`;
+		const blobs = parseHistoryRaw(out);
+		assert.deepEqual([...(blobs.get(":colon-name") ?? [])], [sha1]);
 	});
-	it("line format keeps paths with spaces, leading quotes and trailing spaces", () => {
-		// rev-list never C-quotes object names — the bytes after the first
-		// space ARE the path, so nothing may be trimmed or unescaped. A
-		// quoted-looking or space-padded name is a real provable path.
-		const out = [
-			sha1, // commit record — no path
-			`${sha2} `, // root tree — empty path
-			`${sha1} dir/my file.txt`,
-			`${sha2} "quoted".txt`,
-			`${sha1} trailing `,
-			`not-a-hash skipped.txt`,
-		].join("\n");
-		const blobs = parseHistoryLines(out);
-		assert.deepEqual([...(blobs.get("dir/my file.txt") ?? [])], [sha1]);
-		assert.deepEqual([...(blobs.get('"quoted".txt') ?? [])], [sha2]);
-		assert.deepEqual([...(blobs.get("trailing ") ?? [])], [sha1]);
-		assert.equal(blobs.size, 3);
-		assert.equal(blobs.has("trailing"), false);
+	it("never invents proof from malformed records", () => {
+		assert.equal(parseHistoryRaw(`garbage\0path=x\0`).size, 0);
+		assert.equal(parseHistoryRaw(`:100644 ${sha1}\0x\0`).size, 0);
+		// A header as the final record has no path to pair with.
+		assert.equal(parseHistoryRaw(`${sha1}\0:000000 100644 ${"0".repeat(40)} ${sha1} A\0`).size, 0);
 	});
-	it("both formats index the same real history at the same paths", () => {
+	it("scans real history, including versions of rewritten and deleted files", () => {
 		const repo = mkdtempSync(join(tmpdir(), "wt-histfmt-"));
 		const git = (args: string[]) =>
 			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -1293,28 +1283,74 @@ describe("history index parsers", () => {
 			git(["add", "."]);
 			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "v2"]);
 
-			// The fallback parser must read the same proof out of real Git
-			// output that the `-z` parser does — older Git only has the line
-			// format, and a mismatch there silently loses history proofs.
-			const zout = git(["rev-list", "--objects", "-z", "HEAD"]);
-			const lines = git(["rev-list", "--objects", "HEAD"]);
-			const fromZ = parseHistoryZ(zout);
-			const fromLines = parseHistoryLines(lines);
-			assert.ok(fromZ.size > 0);
-			assert.deepEqual(fromLines, fromZ);
+			const out = git([
+				"-c", "diff.renames=off", "log", "--root", "--format=",
+				"--no-abbrev", "--diff-merges=off", "--raw", "-z", "HEAD",
+			]);
+			const blobs = parseHistoryRaw(out);
 			// The proof-relevant entries: a deleted file's old bytes and both
 			// versions of a surviving file, each at its exact repo path.
-			assert.ok(fromLines.get("old-name.sql")?.has(oldBlob));
-			assert.ok(fromLines.get("dir/spaced name.txt")?.has(spacedBlob));
-			assert.ok(
-				(fromLines.get("dir/spaced name.txt")?.size ?? 0) === 2,
-				"both versions of the rewritten file must be indexed",
-			);
-			// Commit records never become paths in either format.
-			for (const path of fromLines.keys())
-				assert.ok(!/^[0-9a-f]{40}$/.test(path), path);
+			assert.ok(blobs.get("old-name.sql")?.has(oldBlob));
+			assert.ok(blobs.get("dir/spaced name.txt")?.has(spacedBlob));
+			assert.equal(blobs.get("dir/spaced name.txt")?.size, 2);
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+	it("does not launder newline-carrying names into their truncated prefix", () => {
+		// Regression (Devin Review): newline-delimited object listings cut a
+		// historical `notes.txt\ndraft` down to `notes.txt` with no marker —
+		// a same-content file at the shorter path then passed remnant proof
+		// despite never existing there in history. The raw `-z` scan carries
+		// the name verbatim, so the bytes index only at their true path.
+		// Windows cannot create newline filenames on disk, so the commit is
+		// built through plumbing: the tree object never touches a worktree.
+		const repo = mkdtempSync(join(tmpdir(), "wt-histnl-"));
+		const root = mkdtempSync(join(tmpdir(), "wt-histnl-remnant-"));
+		const git = (args: string[], input?: string) =>
+			execFileSync("git", ["-C", repo, ...args], {
+				encoding: "utf8",
+				...(input === undefined ? {} : { input }),
+			});
+		try {
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]);
+			const base = git(["rev-parse", "HEAD"]).trim();
+			// A commit whose tree adds `notes.txt\ndraft` — a newline inside
+			// the filename — beside the tracked file.
+			const newlineBlob = git(["hash-object", "-w", "--stdin"], "shared-bytes").trim();
+			const treeEntries =
+				`100644 blob ${newlineBlob}\tnotes.txt\ndraft\0` +
+				`100644 blob ${git(["rev-parse", "HEAD:tracked"]).trim()}\ttracked\0`;
+			const tree = git(["mktree", "-z"], treeEntries).trim();
+			const evil = git(["commit-tree", tree, "-p", base, "-m", "newline name"]).trim();
+			git(["update-ref", "refs/heads/master", evil]);
+			git(["update-ref", "refs/remotes/origin/master", evil]);
+
+			const out = git([
+				"-c", "diff.renames=off", "log", "--root", "--format=",
+				"--no-abbrev", "--diff-merges=off", "--raw", "-z", "HEAD",
+			]);
+			const blobs = parseHistoryRaw(out);
+			// The bytes index at the true newline-carrying path only — never
+			// at the truncated prefix a line-oriented format would invent.
+			assert.ok(blobs.get("notes.txt\ndraft")?.has(newlineBlob));
+			assert.equal(blobs.has("notes.txt"), false);
+
+			// End to end: a remnant holding those exact bytes at the truncated
+			// path is not a proven checkout remnant, even beside proven
+			// tracked content — while the tracked file alone still proves.
+			const tracked = trackedFiles(repo, "HEAD");
+			assert.ok(tracked);
+			writeFileSync(join(root, "tracked"), "tracked-content");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), true);
+			writeFileSync(join(root, "notes.txt"), "shared-bytes");
+			assert.equal(isCheckoutRemnant(repo, root, tracked), false);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 });

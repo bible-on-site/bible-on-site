@@ -952,15 +952,18 @@ export function repositoryDefaultRef(repo: string): string | null {
 	return null;
 }
 
-// rev-listing history is the expensive part of remnant proof, so cache the
-// path/object index per repository/ref for all sibling debris dirs in one
-// scan. The `-z` format (Git 2.50+) alternates object-id records with
-// `path=` records and is exact for every path. Older Git has no `-z` for
-// rev-list at all, so the scan falls back to the line format, which prints
-// paths raw (never C-quoted) — exact for everything except names carrying
-// newlines, which Git itself declares lossy there. Either way Git may omit
-// duplicate names for identical blobs; that only fails closed, never into
-// a false positive.
+// Scanning history is the expensive part of remnant proof, so cache the
+// path/blob index per repository/ref for all sibling debris dirs in one
+// scan. `log --raw -z` is exact on every Git version: NUL-terminated
+// records pair each entry header with its verbatim path, so even a name
+// carrying a newline indexes at its true path — newline-delimited object
+// listings truncate those names, and a truncated name is not proof the
+// bytes ever lived at the shorter one (Devin Review). Rename detection
+// stays off, so a rename reports as delete+add and the blob indexes at
+// its new path, and every introduction is listed per path — identical
+// blobs at several paths all index, no object-name deduplication gap.
+// Merges are not diffed: bytes appearing only inside a merge resolution
+// itself stay unprovable, failing closed.
 const recoverableHistoryCache = new Map<
 	string,
 	Map<string, Set<string>> | null
@@ -977,29 +980,23 @@ function addHistoryEntry(
 	blobs.set(path, atPath);
 }
 
-export function parseHistoryZ(out: string): Map<string, Set<string>> {
+/** Parse `git log --raw -z` output: records alternate an entry header
+ *  `:<oldmode> <newmode> <oldsha> <newsha> <status>` with the entry's
+ *  verbatim path. Any entry whose new side is a real object id introduced
+ *  those bytes at that path — additions, modifications and type changes
+ *  alike — while deletions carry the null id and introduce nothing. The
+ *  pairing is positional: a path may itself start with `:` or contain
+ *  spaces, so the record following a header is always its path. */
+export function parseHistoryRaw(out: string): Map<string, Set<string>> {
 	const blobs = new Map<string, Set<string>>();
 	const records = out.split("\0");
-	for (let i = 1; i < records.length; i++) {
-		if (!records[i].startsWith("path=")) continue;
-		addHistoryEntry(blobs, records[i - 1], records[i].slice(5));
-	}
-	return blobs;
-}
-
-/** Line-format companion of parseHistoryZ for Git older than 2.50. Object
- *  records are `<oid> SP <path>` with the path printed raw — splitting at
- *  the first space keeps paths containing spaces (or a leading quote)
- *  intact, and the bytes after it are the path exactly, so nothing is
- *  trimmed or unescaped. Commit records carry no space and are skipped, as
- *  is the root tree's trailing-space empty path. The one lossy case is a
- *  newline inside a name, which Git itself mangles in this format. */
-export function parseHistoryLines(out: string): Map<string, Set<string>> {
-	const blobs = new Map<string, Set<string>>();
-	for (const line of out.split("\n")) {
-		const sp = line.indexOf(" ");
-		if (sp < 0) continue; // commit entries carry no path
-		addHistoryEntry(blobs, line.slice(0, sp), line.slice(sp + 1));
+	for (let i = 0; i + 1 < records.length; i++) {
+		const header = records[i];
+		if (!header.startsWith(":")) continue;
+		const fields = header.split(" ");
+		if (fields.length !== 5) continue;
+		if (!/^0+$/.test(fields[3])) addHistoryEntry(blobs, fields[3], records[i + 1]);
+		i++; // the next record is this entry's path, whatever it contains
 	}
 	return blobs;
 }
@@ -1011,19 +1008,19 @@ function recoverableHistoryBlobs(
 	const key = `${resolve(repo)}\0${ref}`;
 	if (recoverableHistoryCache.has(key))
 		return recoverableHistoryCache.get(key) ?? null;
-	let blobs: Map<string, Set<string>> | null = null;
-	const zout = tryGit(repo, ["rev-list", "--objects", "-z", ref]);
-	if (zout !== null) {
-		const parsed = parseHistoryZ(zout);
-		// An empty index from non-empty output means the `-z` shape was not
-		// what the parser expects — fall through to the line format rather
-		// than trust a misparsed scan.
-		if (parsed.size > 0 || zout.trim() === "") blobs = parsed;
-	}
-	if (blobs === null) {
-		const plain = tryGit(repo, ["rev-list", "--objects", ref]);
-		if (plain !== null) blobs = parseHistoryLines(plain);
-	}
+	const out = tryGit(repo, [
+		"-c",
+		"diff.renames=off",
+		"log",
+		"--root",
+		"--format=",
+		"--no-abbrev",
+		"--diff-merges=off",
+		"--raw",
+		"-z",
+		ref,
+	]);
+	const blobs = out === null ? null : parseHistoryRaw(out);
 	recoverableHistoryCache.set(key, blobs);
 	return blobs;
 }
