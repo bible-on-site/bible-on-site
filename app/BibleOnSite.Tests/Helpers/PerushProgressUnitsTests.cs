@@ -51,6 +51,10 @@ public class PerushProgressUnitsTests
             null, SelectedPerushim(), NoteUnits());
         withoutPasukim.Blocks.Should().BeEmpty();
         withoutPasukim.TotalWords.Should().Be(0);
+        var emptyPasukim = PerushProgressUnits.ForInlineScroller(
+            [], SelectedPerushim(), NoteUnits());
+        emptyPasukim.Blocks.Should().BeEmpty();
+        emptyPasukim.TotalWords.Should().Be(0);
     }
 
     [Fact]

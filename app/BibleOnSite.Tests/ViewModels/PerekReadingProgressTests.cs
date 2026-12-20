@@ -280,6 +280,21 @@ public class PerekReadingProgressTests
 	}
 
 	[Fact]
+	public void RefreshReadingProgressContentEnd_WithoutPasukim_IsANoOp()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ReadingMetric = Metric;
+		perek.ProgressUnits = Units;
+		vm.Perek = perek;
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.ReadingProgress.Should().Be(0);
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
 	public void RefreshReadingProgressContentEnd_ScrollableWithoutAnAnchor_StaysAtZero()
 	{
 		var vm = CreatePerushProgressViewModel();

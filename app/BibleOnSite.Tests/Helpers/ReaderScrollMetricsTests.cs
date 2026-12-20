@@ -25,6 +25,52 @@ public class ReaderScrollMetricsTests
     }
 
     [Fact]
+    public void NativeSurfaceMeasurements_WhenEitherElementIsHidden_ReturnUnknown()
+    {
+        var hiddenList = new CollectionView { IsVisible = false };
+        var visibleList = new CollectionView();
+        var hiddenElement = new Border { IsVisible = false };
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(
+                hiddenList, new Border(), bottomOverlay: null)
+            .Should().BeNull();
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(
+                visibleList, hiddenElement, bottomOverlay: null)
+            .Should().BeNull();
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(hiddenList, new Label()).Should().BeNull();
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(visibleList, hiddenElement).Should().BeNull();
+        ReaderScrollMetrics.ObserveContentEndLayout(hiddenList, () => null, _ => { }).Should().BeNull();
+    }
+
+    [Fact]
+    public void NativeSurfaceMeasurements_WithAttachedNonplatformHandlers_ReturnUnknown()
+    {
+        var list = new CollectionView();
+        var element = new Border();
+        AttachObjectHandler(list);
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull(
+                "the element still has no realized native view");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element).Should().BeNull();
+
+        AttachObjectHandler(element);
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull(
+                "a non-platform unit-test object is not a native scroller surface");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element).Should().BeNull();
+        ReaderScrollMetrics.ObserveContentEndLayout(list, () => null, _ => { }).Should().BeNull();
+    }
+
+    private static void AttachObjectHandler(VisualElement element)
+    {
+        var handler = new Mock<IViewHandler>();
+        handler.SetupGet(h => h.PlatformView).Returns(new object());
+        element.Handler = handler.Object;
+    }
+
+    [Fact]
     public void ElementEndIsVisible_WithoutBottomChrome_CompletesWhenTheTextEndIsVisible()
     {
         var viewport = Rect(bottom: 800);
