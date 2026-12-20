@@ -13,33 +13,35 @@ publication qualification. The report includes raw outputs and failures.
 
 ## GPU environment
 
-Use an isolated Python 3.12 environment. The tested CUDA 12.6 profile works with
-the RTX 4070 Laptop GPU (8 GiB) and NVIDIA driver 566.07:
+Use an isolated Python 3.12 environment and an NVIDIA driver that supports
+CUDA 13.2. Check the GPU and driver with `nvidia-smi` before installing.
+The CUDA wheel brings its own runtime. The Windows RTX 4070 Laptop
+configuration uses [NVIDIA Studio 621.47](https://www.nvidia.com/en-us/drivers/details/288954/).
 
 ```powershell
 py -3.12 -m venv .cache/annotations-venv
-.cache/annotations-venv/Scripts/python -m pip install -r data/annotations/requirements-cuda_cu126.txt
-.cache/annotations-venv/Scripts/python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+.cache/annotations-venv/Scripts/python -m pip install -r data/annotations/requirements-cuda_cu132.txt
+.cache/annotations-venv/Scripts/python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))"
 ```
 
-On Linux use the environment's `bin/python`. Select a PyTorch CUDA build that
-supports the installed driver; see the [official wheel matrix](https://pytorch.org/get-started/previous-versions/).
-Do not install the CPU-only wheel from the old research commands when intending
-to use a GPU. Model snapshots are pinned to full content revisions. Keep the
+On Linux use the environment's `bin/python`. Check that the command above
+reports `2.16.0+cu132`, CUDA `13.2` and the intended GPU before running the
+comparison. Model snapshots are pinned to full content revisions. Keep the
 official `chat_template.jinja` with the tokenizer when prefetching LLM files. Set
 `HF_HOME` to a suitable local cache; after download `HF_HUB_OFFLINE=1` makes
 the benchmark entirely offline. No paid API or remote inference service is used.
 
+For Windows CUDA inference with BF16 on GPUs with compute capability 8.0
+or higher, DictaLM and Qwen use PyTorch's memory-efficient scaled dot
+product attention during generation. Older GPUs retain PyTorch's default
+dispatch. The backend is part of the cache key because changing attention
+kernels can change greedy decoding even with identical weights and prompts.
+
 For CPU inference, use a separate environment with `torch==2.16.0` from
 the official CPU wheel index, then install `requirements-encoders.txt`.
-The CPU index resolves that public pin to `2.16.0+cpu` on Windows/Linux and
-to the unsuffixed CPU-only macOS wheel, so the requirements install keeps the
-selected CPU build. The earlier `torch==2.15.0+cpu` CPU profile's DictaBERT
-base counts and metrics match the GPU FP32 reports on both curated splits.
-The Windows `torch==2.14.1+cu126` build is qualified for CUDA; CPU inference
-in that build hit native access violations and now fails with an explanatory
-error before loading weights. The CPU profile and CUDA profile remain
-separate so the older GPU driver can keep its compatible CUDA wheel.
+The CPU index resolves the public pin to the CPU wheel for each platform.
+The adapter still blocks CPU inference with the legacy Windows
+`torch==2.14.1+cu126` build because it caused a native access violation.
 
 ## Reproducible comparison
 

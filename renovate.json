@@ -185,19 +185,6 @@
 			"enabled": false
 		},
 		{
-			"description": "Torch 2.16.0 CUDA wheels use CUDA 13.2, while the qualified annotation host's NVIDIA 566.07 driver supports only the CUDA 12 family. The cu126 index has no torch 2.15.0 or 2.16.0 wheel; requalify a CUDA 13 host before removing this deferral. See https://github.com/bible-on-site/bible-on-site/issues/4180",
-			"matchManagers": [
-				"pip_requirements"
-			],
-			"matchFileNames": [
-				"data/annotations/requirements-cuda_cu126.txt"
-			],
-			"matchPackageNames": [
-				"torch"
-			],
-			"enabled": false
-		},
-		{
 			"description": "Regular cargo-make CLI updates require review for the upstream ZIP gap; vulnerability-alert updates retain the existing repository policy. https://github.com/bible-on-site/bible-on-site/issues/2826",
 			"matchDatasources": [
 				"crate"

@@ -11,7 +11,6 @@
 #   .venv/bin/pip install -r data/annotations/requirements-encoders.txt
 # The CPU index resolves the same public pin to its CPU-only wheel
 # (2.16.0+cpu on Windows/Linux, unsuffixed on macOS), keeping this
-# environment CUDA-free. GPU inference
-# uses the separate requirements-cuda_cu126.txt profile.
+# environment CUDA-free. GPU inference uses requirements-cuda_cu132.txt.
 torch==2.16.0
 transformers==5.27.1
