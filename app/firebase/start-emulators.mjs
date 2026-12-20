@@ -85,9 +85,6 @@ export function discoverJavaHomes({
 			continue;
 		}
 		for (const entry of readdirSync(root, { withFileTypes: true })) {
-			if (!entry.isDirectory()) {
-				continue;
-			}
 			const home = join(root, entry.name, suffix);
 			if (existsSync(javaBinary(home, platform))) {
 				homes.push(home);

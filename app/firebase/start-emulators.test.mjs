@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -145,6 +145,23 @@ test("discovery returns newest-looking installation names first", () => {
 				installationRoots: [[root, ""]],
 			}),
 			[newer, older],
+		);
+	});
+});
+
+test("discovery follows symlinked JDK registrations", () => {
+	withTempRoot((root) => {
+		const target = makeJavaHome(root, "jdk-25-target");
+		const installs = join(root, "installs");
+		mkdirSync(installs, { recursive: true });
+		const link = join(installs, "openjdk-25.jdk");
+		symlinkSync(target, link, "junction");
+		assert.deepEqual(
+			discoverJavaHomes({
+				platform: PLATFORM,
+				installationRoots: [[installs, ""]],
+			}),
+			[link],
 		);
 	});
 });
