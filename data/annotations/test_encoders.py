@@ -8,6 +8,7 @@ views, span snapping, name normalization, and acceptance gating.
 
 import unittest
 import unittest.mock
+from pathlib import Path
 from types import SimpleNamespace
 
 import encoders
@@ -37,6 +38,24 @@ def pasuk(values, types=None):
 
 
 NAMES = {"אברם", "מצרים", "כנעני", "בית אל", "לוט", "יהודה", "דוד", "אור כשדים"}
+
+
+class TestEncoderDependencyProfile(unittest.TestCase):
+    def test_cpu_preinstall_matches_public_torch_pin(self):
+        requirements = Path(__file__).with_name("requirements-encoders.txt").read_text(
+            encoding="utf-8"
+        )
+        pin_line = next(
+            line for line in requirements.splitlines() if line.startswith("torch==")
+        )
+        public_pin = pin_line.removeprefix("torch==")
+        command_line = next(
+            line for line in requirements.splitlines()
+            if "download.pytorch.org/whl/cpu" in line
+        )
+        self.assertTrue(command_line.endswith(f"torch=={public_pin}"), command_line)
+        readme = Path(__file__).with_name("README.md").read_text(encoding="utf-8")
+        self.assertIn(f"torch=={public_pin}` from", readme)
 
 
 class TestNormalizedRun(unittest.TestCase):
@@ -483,7 +502,7 @@ class TestExecutionSelection(unittest.TestCase):
             "tokenizers.decoders": SimpleNamespace(WordPiece=mock.Mock()),
         }
         with mock.patch.dict(encoders.sys.modules, modules), mock.patch.object(encoders.sys, "platform", "win32"):
-            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.15.0"):
+            with self.assertRaisesRegex(RuntimeError, "CPU-only torch 2.16.0"):
                 encoders.load_entities_fn(encoders.CANDIDATES[0])
         factory.assert_not_called()
 
@@ -492,7 +511,7 @@ class TestExecutionSelection(unittest.TestCase):
         backend.__version__ = "2.14.1+cu126"
         with mock.patch.object(encoders.sys, "platform", "win32"):
             encoders.validate_model_runtime({"device": "cuda:0"}, backend)
-            backend.__version__ = "2.15.0+cpu"
+            backend.__version__ = "2.16.0+cpu"
             encoders.validate_model_runtime({"device": "cpu"}, backend)
         backend.__version__ = "2.14.1+cu126"
         with mock.patch.object(encoders.sys, "platform", "linux"):

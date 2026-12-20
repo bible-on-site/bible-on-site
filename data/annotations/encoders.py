@@ -663,7 +663,7 @@ def validate_model_runtime(execution, torch_module):
             and torch_module.__version__ == "2.14.1+cu126"):
         raise RuntimeError(
             "torch 2.14.1+cu126 has a measured native CPU access violation on Windows; "
-            "use the separate CPU-only torch 2.15.0+cpu environment described in "
+            "use the separate CPU-only torch 2.16.0 environment described in "
             "data/annotations/README.md, or select --device cuda:0 in the CUDA environment"
         )
 
