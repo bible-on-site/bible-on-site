@@ -1,6 +1,4 @@
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import mysql, { type Connection, type RowDataPacket } from "mysql2/promise";
 import {
 	afterAll,
@@ -12,6 +10,7 @@ import {
 	vi,
 } from "vitest";
 import { allowLoopbackMysqlPublicKeyRetrieval } from "../../../shared/mysql/loopback-auth";
+import { parseMigration } from "./deployment-sql";
 
 vi.mock("@tanstack/react-start/server-only", () => ({}));
 vi.mock("~/server/render-daily.server", () => ({
@@ -31,7 +30,6 @@ import {
 	WhatsAppDeferredError,
 } from "~/server/whatsapp-client.server";
 
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const schema = `bulletin_wa_native_${randomBytes(10).toString("hex")}`;
 const date = "2026-01-07";
 const pdf = Buffer.from("%PDF-1.7\nimmutable native regression fixture\n%%EOF");
@@ -47,43 +45,6 @@ let settings: typeof import("~/server/whatsapp-settings.server");
 let delivery: typeof import("~/server/whatsapp-delivery.server");
 let migrationStatements: string[];
 let created = false;
-
-/** Run only the parser helpers, never import Lambda AWS clients or handler code. */
-function parseMigration(name: string): string[] {
-	const code = `
-import ast, hashlib, json, os, pathlib, re, sys, zipfile
-root = pathlib.Path(sys.argv[1])
-archive = os.environ.get("BULLETIN_MYSQL_LAMBDA_ZIP")
-if archive:
-    content = pathlib.Path(archive).read_bytes()
-    expected = os.environ.get("BULLETIN_MYSQL_LAMBDA_SHA256", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", expected) or hashlib.sha256(content).hexdigest() != expected:
-        raise ValueError("Deployment archive checksum mismatch")
-    with zipfile.ZipFile(archive) as bundle:
-        source = bundle.read("index.py").decode("utf-8")
-else:
-    source = (root / "docs/aws/cloudformation/data-deploy/data-deploy-lambda.py").read_text(encoding="utf-8")
-tree = ast.parse(source)
-names = {"find_statement_end", "_should_execute", "parse_statements", "preprocess_sql"}
-helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
-if {node.name for node in helpers} != names:
-    raise ValueError("Required deployment SQL helpers are missing")
-namespace = {"re": re}
-exec(compile(ast.Module(body=helpers, type_ignores=[]), "sql-parser-helpers", "exec"), namespace)
-sql = (root / "data/mysql" / sys.argv[2]).read_text(encoding="utf-8")
-for line in sql.splitlines():
-    if line.lstrip().startswith("--") and ("'" in line or ";" in line):
-        raise ValueError("Legacy deployment parser cannot safely split this comment")
-print(json.dumps(namespace["parse_statements"](namespace["preprocess_sql"](sql))))
-`;
-	return JSON.parse(
-		execFileSync(process.env.PYTHON ?? "python", ["-c", code, root, name], {
-			encoding: "utf8",
-			timeout: 5000,
-			stdio: ["ignore", "pipe", "pipe"],
-		}),
-	);
-}
 
 async function migrate(statements: string[]): Promise<void> {
 	const connection = await db.pool.getConnection();
