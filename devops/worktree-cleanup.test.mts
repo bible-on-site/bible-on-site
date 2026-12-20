@@ -602,6 +602,13 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(pack + "/", root), true);
 			writeFileSync(join(root, pack, "extra.bin"), "hand");
 			assert.equal(isRegenerableIgnored(pack + "/", root), false);
+			rmSync(join(root, pack, "extra.bin"));
+			// Finder metadata beside producer output never blocks, but an
+			// unrelated file still fails the directory closed.
+			writeFileSync(join(root, pack, ".DS_Store"), "finder");
+			assert.equal(isRegenerableIgnored(pack + "/", root), true);
+			writeFileSync(join(root, pack, "notes.txt"), "hand");
+			assert.equal(isRegenerableIgnored(pack + "/", root), false);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

@@ -591,6 +591,12 @@ const REGENERABLE_NAMES = new Set([
 	"DerivedData",
 	"xcuserdata",
 ]);
+// Finder/Explorer metadata is disposable wherever it lands — including
+// inside collapsed generated directories, where it never blocks the
+// producer-output verification. The set and the trailing alternation in
+// REGENERABLE_FILE_RE carry the same three names (codacy-gate requires a
+// literal pattern, so they cannot share one source) — keep them in sync.
+const OS_METADATA_SET = new Set(["thumbs.db", ".ds_store", "desktop.ini"]);
 const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
 const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
@@ -779,7 +785,8 @@ export function isRegenerableIgnored(
 					lstatSync(dir).isDirectory() &&
 					readdirSync(dir).every(
 						(name) =>
-							outputs.has(name) &&
+							(outputs.has(name) ||
+								OS_METADATA_SET.has(name.toLowerCase())) &&
 							lstatSync(join(dir, name)).isFile(),
 					)
 				);
