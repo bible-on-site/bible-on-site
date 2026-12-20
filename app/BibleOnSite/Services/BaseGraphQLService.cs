@@ -125,6 +125,7 @@ public class GraphQLException : Exception
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(GraphQLResponse<StarterService.StarterResponse>))]
+[JsonSerializable(typeof(GraphQLResponse<StarterService.StarterRevisionResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticlesByPerekIdResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticleByIdResponse>))]
 [JsonSerializable(typeof(GraphQLResponse<ArticleService.ArticlesByAuthorIdResponse>))]

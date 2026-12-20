@@ -21,6 +21,8 @@ import {
 	isCheckoutRemnant,
 	isIgnoredDir,
 	isRegenerableIgnored,
+	headContainedInPr,
+	headInMergedScanRefs,
 	isRemoteDone,
 	nonRecoverableSurvivors,
 	parseDays,
@@ -165,27 +167,174 @@ describe("isRemoteDone", () => {
 		// must NOT read as remote-done — that signal condemned an actively
 		// used worktree whose commits were minutes old.
 		const remote = new Set<string>();
-		assert.equal(isRemoteDone("validate/x", "h1", remote, undefined), false);
-		assert.equal(isRemoteDone("validate/x", "h1", remote, new Set()), false);
+		assert.equal(isRemoteDone("validate/x", remote, false), false);
 	});
-	it("is done when a closed PR exists at exactly this head", () => {
-		assert.equal(
-			isRemoteDone("feat/x", "h1", new Set(), new Set(["h1"])),
-			true,
-		);
+	it("is done when the head is contained in a closed PR", () => {
+		assert.equal(isRemoteDone("feat/x", new Set(), true), true);
 	});
 	it("self-invalidates when work continues past the closed head", () => {
-		assert.equal(
-			isRemoteDone("feat/x", "h2", new Set(), new Set(["h1"])),
-			false,
-		);
+		// Continued local work is absent from every past PR head, so the
+		// containment probe reports false and the worktree reads as active.
+		assert.equal(isRemoteDone("feat/x", new Set(), false), false);
 	});
 	it("never reports done while the branch exists on the remote", () => {
 		const remote = new Set(["feat/x"]);
-		assert.equal(isRemoteDone("feat/x", "h1", remote, new Set(["h1"])), false);
+		assert.equal(isRemoteDone("feat/x", remote, true), false);
 	});
 	it("never applies to detached worktrees", () => {
-		assert.equal(isRemoteDone(null, "h1", new Set(), new Set(["h1"])), false);
+		assert.equal(isRemoteDone(null, new Set(), true), false);
+	});
+});
+
+describe("headContainedInPr", () => {
+	function gitFixture() {
+		const root = mkdtempSync(join(tmpdir(), "wt-prhead-"));
+		execFileSync("git", ["init", "--quiet", root]);
+		const commit = (file, content, message) => {
+			writeFileSync(join(root, file), content);
+			execFileSync("git", ["-C", root, "add", file]);
+			execFileSync("git", [
+				"-C", root, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", message,
+			]);
+			return execFileSync("git", ["-C", root, "rev-parse", "HEAD"], {
+				encoding: "utf8",
+			}).trim();
+		};
+		return { root, commit };
+	}
+	it("contains an exact head and — critically — a head the PR moved past", () => {
+		const { root, commit } = gitFixture();
+		try {
+			const base = commit("a.txt", "one", "c1");
+			// The PR head advanced beyond the local checkout: review fixes
+			// pushed from elsewhere before the merge. Exact matching keeps
+			// such fully-merged worktrees alive for weeks — containment must not.
+			const prHead = commit("b.txt", "two", "c2 review fix");
+			const pr = { oid: prHead, number: 1 };
+			const fetched = new Set();
+			assert.equal(headContainedInPr(root, prHead, pr, fetched), true);
+			assert.equal(headContainedInPr(root, base, pr, fetched), true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("never contains work the PR has not seen", () => {
+		const { root, commit } = gitFixture();
+		try {
+			const prHead = commit("a.txt", "one", "c1");
+			const localAhead = commit("c.txt", "three", "c3 unpushed local work");
+			const pr = { oid: prHead, number: 1 };
+			assert.equal(headContainedInPr(root, localAhead, pr, new Set()), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("never contains a diverged head (rebased-away commits)", () => {
+		const { root, commit } = gitFixture();
+		try {
+			const prHead = commit("a.txt", "one", "c1");
+			// Rewrite: same tree shape, different lineage — the abandoned
+			// pre-rebase commit is not part of the merged PR.
+			execFileSync("git", ["-C", root, "checkout", "-q", "--orphan", "other"]);
+			execFileSync("git", ["-C", root, "rm", "-q", "-rf", "."]);
+			const diverged = commit("a.txt", "rewritten", "c1 rewritten");
+			const pr = { oid: prHead, number: 1 };
+			assert.equal(headContainedInPr(root, diverged, pr, new Set()), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("fails closed when the PR object is missing and unfetchable", () => {
+		const { root } = gitFixture();
+		try {
+			// No origin remote in this fixture: the lazy pull-ref fetch can
+			// only fail, and an unverifiable object must read as not contained.
+			const missing = "0".repeat(40);
+			const pr = { oid: missing, number: 999999 };
+			assert.equal(
+				headContainedInPr(root, missing, pr, new Set()),
+				false,
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("nonRecoverableSurvivors walk budget", () => {
+	it("never spends the budget inside wholly disposable output subtrees", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-husk-"));
+		try {
+			// A partial husk: node_modules remnant with enough entries to blow
+			// the walk budget if descended, beside clean tracked content.
+			const nm = join(root, "web/x/node_modules/deep/pkg");
+			mkdirSync(nm, { recursive: true });
+			for (let i = 0; i < 40; i++)
+				writeFileSync(join(nm, "f" + i + ".js"), "x");
+			writeFileSync(join(root, "tracked.txt"), "content");
+			const tracked = new Map([["tracked.txt", "deadbeef"]]);
+			// tiny budget: any descent into node_modules exhausts it and
+			// would return null (fail-closed) instead of verifying.
+			const survivors = nonRecoverableSurvivors(root, tracked, 10);
+			assert.deepEqual(survivors, []);
+			// a hand-created source file outside output subtrees still blocks
+			writeFileSync(join(root, "notes.md"), "hand");
+			const offenders = nonRecoverableSurvivors(root, tracked, 10);
+			assert.ok(offenders?.includes("notes.md"));
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("headInMergedScanRefs", () => {
+	function refsFixture() {
+		const root = mkdtempSync(join(tmpdir(), "wt-scanrefs-"));
+		execFileSync("git", ["init", "--quiet", root]);
+		const commit = (file, content, message) => {
+			writeFileSync(join(root, file), content);
+			execFileSync("git", ["-C", root, "add", file]);
+			execFileSync("git", [
+				"-C", root, "-c", "user.email=t@t", "-c", "user.name=t",
+				"commit", "-qm", message,
+			]);
+			return execFileSync("git", ["-C", root, "rev-parse", "HEAD"], {
+				encoding: "utf8",
+			}).trim();
+		};
+		return { root, commit };
+	}
+	it("contains heads of merged content that traveled under another branch", () => {
+		const { root, commit } = refsFixture();
+		try {
+			// The repair/vehicle branch tip: merged under a different branch
+			// name, so the merged-PR ref chain descends from it.
+			const repairTip = commit("a.txt", "repair work", "repair commit");
+			const mergedPrTip = commit("b.txt", "review fix", "pushed to pr branch");
+			execFileSync("git", [
+				"-C", root, "update-ref", "refs/remotes/pr-scan/4091", mergedPrTip,
+			]);
+			assert.equal(headInMergedScanRefs(root, repairTip), true);
+			assert.equal(headInMergedScanRefs(root, mergedPrTip), true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("never contains unmerged work and is empty with no scan refs", () => {
+		const { root, commit } = refsFixture();
+		try {
+			const head = commit("a.txt", "content", "c1");
+			assert.equal(headInMergedScanRefs(root, head), false);
+			execFileSync("git", [
+				"-C", root, "update-ref", "refs/remotes/pr-scan/1", head,
+			]);
+			// New local work on top breaks containment — self-invalidating.
+			const ahead = commit("c.txt", "new work", "c2 unpushed");
+			assert.equal(headInMergedScanRefs(root, ahead), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -412,8 +561,105 @@ describe("isRegenerableIgnored", () => {
 			"web/bible-on-site/next-env.d.ts",
 			"web/bible-on-site/src/data/db/sefaria-dump-1.tanah_view.json.br",
 			"app/BibleOnSite/Platforms/Android/AssetPacks/x/y.perushim_notes.sqlite",
+			// generate-warm-derived.mts output at its exact output path
+			"web/bible-on-site/src/data/db/warm-derived.generated.json.br",
+			"web/bible-on-site/src/data/db/warm-derived.generated.json",
+			// extract-tanach-text.mjs output at its exact output path
+			"web/bulletin/data/tanach-text.json",
+			// cargo-test-generated pdfs at their exact output paths
+			"web/bulletin/tests/fixtures/bereshit-aleph.pdf",
+			"web/bulletin/tests/fixtures/bamidbar-aleph-gimel.pdf",
+			// prepare_recitation_assets.py outputs at exact paths
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/recitation_16.zip",
+			"app/BibleOnSite/Platforms/iOS/AssetPacks/recitation-16/Manifest.json",
+			// the csproj packaging gate itself requires generating this
+			"app/BibleOnSite/Resources/Raw/recitation-catalog.json",
 		])
 			assert.ok(isRegenerableIgnored(p), p);
+	});
+	it("keeps hand-created near-misses blocking", () => {
+		for (const p of [
+			// a renamed or hand-edited derivative is not generator output
+			"web/bible-on-site/src/data/db/warm-derived.generated.json.txt",
+			// fixture dirs elsewhere are usually committed content, and the
+			// unscoped pattern must never reach them
+			"web/admin/tests/fixtures/",
+			// asset packs that are not numbered recitation output
+			"app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/",
+			// the catalog basename anywhere but its producer path
+			"web/admin/recitation-catalog.json",
+			// a zip inside a pack dir that the producer did not write
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/backup.zip",
+			// warm-derived compressed form outside the db dir
+			"web/admin/warm-derived.generated.json.br",
+			// collapsed generated dirs cannot verify without a root
+			"web/bulletin/tests/fixtures/",
+			"web/bulletin/data/",
+			"app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16/",
+			// hand-created build-time config override — unverifiable
+			// without a root, so the bare form stays blocking
+			"app/BibleOnSite/Resources/Raw/api-config.txt",
+		])
+			assert.ok(!isRegenerableIgnored(p), p);
+	});
+	it("verifies collapsed generated directories by exact producer output", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-prod-"));
+		const fixtures = "web/bulletin/tests/fixtures";
+		try {
+			mkdirSync(join(root, fixtures), { recursive: true });
+			writeFileSync(join(root, fixtures, "bereshit-aleph.pdf"), "%PDF-gen");
+			writeFileSync(join(root, fixtures, "bamidbar-aleph-gimel.pdf"), "%PDF-gen");
+			// pure generated content verifies
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), true);
+			// Regression (Devin Review): a saved visual baseline beside the
+			// generated pdfs is ignored by git too — the collapsed directory
+			// must fail closed rather than condemn it.
+			writeFileSync(join(root, fixtures, "visual-baseline.pdf"), "%PDF-hand");
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), false);
+			rmSync(join(root, fixtures, "visual-baseline.pdf"));
+			// a subdirectory inside fails closed the same way
+			mkdirSync(join(root, fixtures, "archive"));
+			assert.equal(isRegenerableIgnored(fixtures + "/", root), false);
+			rmSync(join(root, fixtures, "archive"), { recursive: true });
+			// the recitation pack zip must carry its own directory name
+			const pack = "app/BibleOnSite/Platforms/Android/AssetPacks/recitation_16";
+			mkdirSync(join(root, pack), { recursive: true });
+			writeFileSync(join(root, pack, "recitation_16.zip"), "zip");
+			assert.equal(isRegenerableIgnored(pack + "/", root), true);
+			writeFileSync(join(root, pack, "extra.bin"), "hand");
+			assert.equal(isRegenerableIgnored(pack + "/", root), false);
+			rmSync(join(root, pack, "extra.bin"));
+			// Finder metadata beside producer output never blocks, but an
+			// unrelated file still fails the directory closed.
+			writeFileSync(join(root, pack, ".DS_Store"), "finder");
+			assert.equal(isRegenerableIgnored(pack + "/", root), true);
+			writeFileSync(join(root, pack, "notes.txt"), "hand");
+			assert.equal(isRegenerableIgnored(pack + "/", root), false);
+			// api-config override: regenerable only when it exactly matches
+			// a value the repo build targets themselves write
+			const cfgDir = join(root, "app/BibleOnSite/Resources/Raw");
+			mkdirSync(cfgDir, { recursive: true });
+			const cfg = "app/BibleOnSite/Resources/Raw/api-config.txt";
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "http://127.0.0.1:1");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\n");
+			assert.equal(isRegenerableIgnored(cfg, root), true);
+			// token in the query, unknown host, embedded CR notes — all blocking
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://preview.example.com/graphql?token=x");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.example.com");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\rnotes");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\nextra");
+			assert.equal(isRegenerableIgnored(cfg, root), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 	it("checks collapsed ignored brand directories and individual debris against the staging manifest", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));

@@ -315,18 +315,8 @@ in the running tree:
   inside popups.
 - Windows display-scaling matrix (100/125/150/200%) and text-scaling
   verification.
-- Preferences settings rows (`SettingsDisplayRow`, `SettingsPerekRow`,
-  `SettingsPacksRow`, `RecitationSettingsRow`, `SettingsSoundRow`,
-  `SettingsSupportRow`) are `TapGestureRecognizer` grids surfacing to UIA
-  as `ControlType.Pane` with no Invoke/Legacy pattern — not tab stops and
-  not keyboard-activatable, unlike the flyout rows fixed in increment 1.
-  They need the same button-ification pass (or an equivalent focusable
-  row control) to satisfy keyboard-only navigation on the settings pages.
-- Live verification of gesture-driven controls (settings rows, in-page
-  tap targets) from an automated session: `SendInput`/`mouse_event`/
-  `PostMessage` injection did not reach MAUI `TapGestureRecognizer`s or
-  `KeyboardAccelerator`s in the audit environment, and those rows expose
-  no UIA invoke pattern — so toggle/apply behavior on them was verified
-  at the persistence + platform-API level (`WS_EX_TOPMOST`, unit tests)
-  rather than by a synthesized pointer press. A physical-input pass is
-  still owed for the remaining gesture surfaces.
+- Live verification of the remaining gesture-driven in-page tap targets
+  from an automated session: `SendInput`/`mouse_event`/`PostMessage`
+  injection did not reach MAUI `TapGestureRecognizer`s or
+  `KeyboardAccelerator`s in the audit environment. A physical-input pass
+  is still owed for those remaining gesture surfaces.

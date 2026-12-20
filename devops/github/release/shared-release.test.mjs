@@ -335,6 +335,141 @@ test("release artifact failures remain fatal and queues retain pending releases"
 	assert.doesNotMatch(workflow, /gh run download[^\n]+\|\|/);
 });
 
+test("the upload file list is expanded and deduplicated before the release action runs", () => {
+	// Master run 50565122662 died inside softprops/action-gh-release when the
+	// Windows and iOS payload globs both selected the shared perushim .sqlite
+	// pair. The expansion must happen in Prepare Release, ahead of the action.
+	const prepare = stepScript("Prepare Release");
+	assert.match(prepare, /release-assets\.mjs --files/);
+	assert.ok(
+		workflow.indexOf("release-assets.mjs --files") <
+			workflow.indexOf("name: Create GitHub Release"),
+	);
+});
+
+// The master run 50565122662 failure shape: both platform payload directories
+// stage the byte-identical perushim .sqlite pair so a platform-only release
+// stays self-sufficient, while the release asset namespace is flat.
+for (const scenario of ["identical", "divergent"]) {
+	test(`prepare release collapses byte-identical cross-platform payloads but never divergent ones: ${scenario}`, (t) => {
+		const root = mkdtempSync(join(tmpdir(), "release-prepare-"));
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		mkdirSync(join(root, "devops/github/release"), { recursive: true });
+		for (const file of [
+			"release-assets.mjs",
+			"release-provenance.mjs",
+			"recovery-request.mjs",
+			"gh-api.mjs",
+		])
+			copyFileSync(
+				new URL(`./${file}`, import.meta.url),
+				join(root, "devops/github/release", file),
+			);
+		const notes = "shared perushim notes generation";
+		const index = "shared prebuilt search index generation";
+		for (const platform of ["windows", "ios"]) {
+			mkdirSync(join(root, "app/.artifacts", platform, "payloads"), {
+				recursive: true,
+			});
+			writeFileSync(
+				join(
+					root,
+					"app/.artifacts",
+					platform,
+					"payloads/sefaria-dump-5784-sivan-4.perushim_notes.sqlite",
+				),
+				notes,
+			);
+			writeFileSync(
+				join(
+					root,
+					"app/.artifacts",
+					platform,
+					"payloads/sefaria-dump-5784-sivan-4.hebrew_search.sqlite",
+				),
+				platform === "ios" && scenario === "divergent"
+					? "a different generation"
+					: index,
+			);
+		}
+		writeFileSync(
+			join(root, "app/.artifacts/windows/payloads/recitation_1.zip"),
+			"windows audio pack",
+		);
+		writeFileSync(
+			join(root, "app/.artifacts/ios/payloads/recitation-1.zip"),
+			"ios audio pack",
+		);
+		const artifacts = [
+			{
+				name: "app-windows-v1.0.0",
+				path: "app/.artifacts/windows",
+				glob: "payloads/*",
+				label: "Windows pack payloads",
+			},
+			{
+				name: "app-ios-v1.0.0",
+				path: "app/.artifacts/ios",
+				glob: "payloads/*",
+				label: "iOS pack payloads",
+			},
+		];
+		const output = join(root, "output");
+		const result = spawnSync(
+			shell,
+			["-e", "-o", "pipefail", "-c", stepScript("Prepare Release")],
+			{
+				cwd: root,
+				encoding: "utf8",
+				windowsHide: true,
+				timeout: 15000,
+				env: {
+					...process.env,
+					GITHUB_OUTPUT: output.replace(/\\/g, "/"),
+					RELEASE_ARTIFACTS: JSON.stringify(artifacts),
+					RELEASE_NOTES: "release notes fixture",
+					DELIVERY_PAYLOAD: "{}",
+				},
+			},
+		);
+		if (scenario === "divergent") {
+			// Divergent shared payloads can never collapse into one canonical
+			// asset: the release must fail here rather than publish either copy.
+			assert.notEqual(result.status, 0);
+			assert.match(result.stderr, /Release asset name collision/);
+			assert.match(result.stderr, /hebrew_search\.sqlite/);
+			assert.ok(
+				!existsSync(output) ||
+					!readFileSync(output, "utf8").includes("FILE_PATTERNS"),
+			);
+			return;
+		}
+		assert.equal(result.status, 0, result.stderr || result.error?.message);
+		const values = readFileSync(output, "utf8");
+		const patterns = values
+			.split("FILE_PATTERNS<<EOF\n")[1]
+			.split("\nEOF")[0]
+			.split("\n");
+		assert.equal(patterns.length, 4);
+		assert.equal(new Set(patterns).size, patterns.length);
+		// The shared pair uploads exactly once, under its canonical flat name,
+		// from the first artifact that staged it; both platform-specific audio
+		// packs keep their own entries.
+		for (const shared of [
+			"sefaria-dump-5784-sivan-4.perushim_notes.sqlite",
+			"sefaria-dump-5784-sivan-4.hebrew_search.sqlite",
+		]) {
+			const lines = patterns.filter((line) => line.endsWith(shared));
+			assert.equal(lines.length, 1, `${shared} must collapse to one asset`);
+			assert.equal(lines[0], `app/.artifacts/windows/payloads/${shared}`);
+		}
+		assert.ok(
+			patterns.includes("app/.artifacts/windows/payloads/recitation_1.zip"),
+		);
+		assert.ok(patterns.includes("app/.artifacts/ios/payloads/recitation-1.zip"));
+	});
+}
+
 test("publication stays draft until asset verification, and completed reruns replay original provenance", () => {
 	assert.match(workflow, /draft: true/);
 	assert.ok(

@@ -127,25 +127,87 @@ export function isBenignDirty(
 }
 
 /**
- * "Remote says the work is done" requires positive evidence: a closed or
- * merged PR exists for this branch at exactly this head commit. The evidence
- * is self-invalidating — any new commit changes the head and the signal
- * disappears — so even an aggressive removal can never outrun continued
- * work. The branch being absent from the remote is necessary but NOT
- * sufficient: local-only branches (validation work, stacked checkouts) are
- * absent by construction. Upstream config (branch.X.remote) is deliberately
- * not consulted — it is vestigial, never changes as work continues, and was
- * observed condemning an actively-used validation worktree whose commits
- * were minutes old.
+ * "Remote says the work is done" requires positive evidence: the worktree
+ * head is contained in a closed/merged PR for this branch — either exactly
+ * at the PR head or behind it, since review pushes made elsewhere advance
+ * the PR past what the local checkout ever saw. The evidence is
+ * self-invalidating — any new local commit is absent from every past PR
+ * head, so the signal disappears — and even an aggressive removal can never
+ * outrun continued work. The branch being absent from the remote is
+ * necessary but NOT sufficient: local-only branches (validation work,
+ * stacked checkouts) are absent by construction. Upstream config
+ * (branch.X.remote) is deliberately not consulted — it is vestigial, never
+ * changes as work continues, and was observed condemning an actively-used
+ * validation worktree whose commits were minutes old.
  */
 export function isRemoteDone(
 	branch: string | null,
-	head: string,
 	remoteBranches: ReadonlySet<string>,
-	closedOids: ReadonlySet<string> | undefined,
+	headInClosedPr: boolean,
 ): boolean {
 	if (branch === null || remoteBranches.has(branch)) return false;
-	return closedOids?.has(head) ?? false;
+	return headInClosedPr;
+}
+
+/**
+ * True when head equals or is an ancestor of a closed PR's head. Equality
+ * alone is too strict in practice: review fixes pushed from outside the
+ * worktree (web UI, other sessions) advance the PR past the local checkout,
+ * and exact matching then keeps fully-merged worktrees alive until the idle
+ * threshold. The PR head object is lazy-fetched from the pull ref when
+ * missing locally — branch deletion eventually garbage-collects it. Fails
+ * closed: an unverifiable object means not contained. `fetched` caches pull
+ * refs already fetched this scan so repeated worktrees cost no network.
+ */
+export function headContainedInPr(
+	repo: string,
+	head: string,
+	pr: { oid: string; number: number },
+	fetched: Set<number>,
+): boolean {
+	if (tryGit(repo, ["cat-file", "-e", pr.oid]) === null) {
+		if (!fetched.has(pr.number)) {
+			fetched.add(pr.number);
+			tryGit(repo, [
+				"fetch",
+				"--quiet",
+				"origin",
+				`refs/pull/${pr.number}/head`,
+			]);
+		}
+		if (tryGit(repo, ["cat-file", "-e", pr.oid]) === null) return false;
+	}
+	return tryGit(repo, ["merge-base", "--is-ancestor", head, pr.oid]) !== null;
+}
+
+/**
+ * True when head is contained in any batch-fetched merged-PR ref — the
+ * cross-branch net for content that traveled to merge under a different
+ * branch name. Empty output means no ref contains it. Fails closed.
+ */
+export function headInMergedScanRefs(repo: string, head: string): boolean {
+	const out = tryGit(repo, [
+		"for-each-ref",
+		"--contains",
+		head,
+		"refs/remotes/pr-scan/",
+	]);
+	return out !== null && out.trim() !== "";
+}
+
+/** Drop every ref in the ephemeral scan namespace. */
+function deleteScanRefs(repo: string): void {
+	const existing = (
+		tryGit(repo, [
+			"for-each-ref",
+			"--format=%(refname)",
+			"refs/remotes/pr-scan/",
+		]) ?? ""
+	)
+		.split("\n")
+		.map((r) => r.trim())
+		.filter(Boolean);
+	for (const ref of existing) tryGit(repo, ["update-ref", "-d", ref]);
 }
 
 export function classify(input: ClassifyInput): Disposition {
@@ -194,8 +256,10 @@ function tryGit(repo: string, args: string[], input?: string): string | null {
 
 interface BranchPr {
 	open: boolean;
-	/** headRefOid of each closed/merged PR for this exact branch name. */
-	closedOids: Set<string>;
+	/** Head oid + number of each closed/merged PR for this exact branch
+	 * name. The number enables lazy pull-ref fetches when the head object
+	 * was garbage-collected locally after branch deletion. */
+	closedPrs: { oid: string; number: number }[];
 }
 
 /**
@@ -218,16 +282,20 @@ function branchPr(repo: string, branch: string): BranchPr | null {
 				"--limit",
 				"20",
 				"--json",
-				"headRefOid,state",
+				"headRefOid,state,number",
 			],
 			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
 		);
-		const prs = JSON.parse(out) as { headRefOid: string; state: string }[];
+		const prs = JSON.parse(out) as {
+		headRefOid: string;
+		state: string;
+		number: number;
+		}[];
 		return {
-			open: prs.some((p) => p.state === "OPEN"),
-			closedOids: new Set(
-				prs.filter((p) => p.state !== "OPEN").map((p) => p.headRefOid),
-			),
+		open: prs.some((p) => p.state === "OPEN"),
+		closedPrs: prs
+		.filter((p) => p.state !== "OPEN")
+		.map((p) => ({ oid: p.headRefOid, number: p.number })),
 		};
 	} catch {
 		return null;
@@ -455,7 +523,12 @@ export function nonRecoverableSurvivors(
 			if (e.name === ".git") continue; // linkage remnant, not content
 			const rp = rel ? `${rel}/${e.name}` : e.name;
 			if (e.isDirectory()) {
-				stack.push(rp);
+				// Wholly disposable output subtrees (node_modules, bin, obj)
+				// are never descended: the prune pass already deletes them
+				// wholesale without inspection, so enumerating one here only
+				// burns the walk budget — a partial husk's node_modules
+				// remnant alone exceeds it and fails the verification closed.
+				if (!isRegenerableIgnored(`${rp}/`, root)) stack.push(rp);
 				continue;
 			}
 			if (isRecoverableOutput(root, rp, trackedPaths)) continue;
@@ -523,15 +596,56 @@ const REGENERABLE_NAMES = new Set([
 	"DerivedData",
 	"xcuserdata",
 ]);
+// Finder/Explorer metadata is disposable wherever it lands — including
+// inside collapsed generated directories, where it never blocks the
+// producer-output verification. The set and the trailing alternation in
+// REGENERABLE_FILE_RE carry the same three names (codacy-gate requires a
+// literal pattern, so they cannot share one source) — keep them in sync.
+const OS_METADATA_SET = new Set(["thumbs.db", ".ds_store", "desktop.ini"]);
 const REGENERABLE_FILE_RE =
 	/\.(tsbuildinfo|py[co]|log|tmp|swp|swo|generated\.[^.]+)$|\.tanah_view\.(json|sqlite)(\.br|\.gz)?$|\.perushim_notes\.sqlite(\.gz)?$|(?:^|\/)(?:Thumbs\.db|\.DS_Store|desktop\.ini|next-env\.d\.ts)$/i;
 const REGENERABLE_PATH_RE = /(?:^|\/)\.nuke\/temp(?:\/|$)/;
+
+// Producer-owned generated outputs, verified by exact output path — never
+// by shape or directory. A gitignore rule collapsing a directory says only
+// that its entries match the ignore pattern, not who wrote them: a saved
+// visual baseline next to generated fixture pdfs is ignored too, and a
+// directory-level pattern would condemned it (Devin Review). Each rule
+// scopes exactly what the producer writes:
+//  - extract-tanach-text.mjs → web/bulletin/data/tanach-text.json only
+//  - pdf_integration.rs cargo tests → the two fixture names, nothing else
+//  - prepare_recitation_assets.py → pack zip named after its directory,
+//    Manifest.json on iOS, and the catalog at its one packaging-gated path
+//  - generate-warm-derived.mts → the compressed warm output in the db dir
+const BULLETIN_FIXTURE_NAMES = new Set([
+	"bereshit-aleph.pdf",
+	"bamidbar-aleph-gimel.pdf",
+]);
+
+/** Exact child names a recognized generated directory may hold, or null
+ *  when the directory is not producer-owned. */
+function producerOutputNames(dir: string): Set<string> | null {
+	if (dir === "web/bulletin/tests/fixtures") return BULLETIN_FIXTURE_NAMES;
+	if (dir === "web/bulletin/data") return new Set(["tanach-text.json"]);
+	const pack = dir.match(
+		/^app\/BibleOnSite\/Platforms\/(?:Android|iOS)\/AssetPacks\/(recitation[-_]\d+)$/,
+	);
+	if (pack) return new Set([`${pack[1]}.zip`, "Manifest.json"]);
+	return null;
+}
+
+/** Exact producer output file paths — the uncollapsed forms. */
+const PRODUCER_FILE_RE =
+	/^web\/bulletin\/data\/tanach-text\.json$|^web\/bulletin\/tests\/fixtures\/(?:bereshit-aleph|bamidbar-aleph-gimel)\.pdf$|^app\/BibleOnSite\/Platforms\/(?:Android|iOS)\/AssetPacks\/(recitation[-_]\d+)\/(?:\1\.zip|Manifest\.json)$|^app\/BibleOnSite\/Resources\/Raw\/recitation-catalog\.json$|^web\/bible-on-site\/src\/data\/db\/warm-derived\.generated\.json(?:\.br)?$/;
 const website = "web/bible-on-site";
 const BRANDING_DIR = "web/shared/branding";
 const stagedDirs = new Set([
 	`${website}/public/images/logos`,
 	`${website}/public/fonts`,
 	`${website}/src/lib/download/fonts`,
+	// The admin panel stages the same canonical fonts — verified
+	// byte-identical against web/shared/branding/fonts.
+	"web/admin/public/fonts",
 ]);
 
 // Staged brand assets are verified content-addressed, never by filename:
@@ -641,6 +755,38 @@ function isRecoverableOutput(
 	}
 }
 
+/**
+ * The app's api-config override is written by the repo's own build targets
+ * (app/devops/Build.Run.cs WriteApiConfigFile, the smoke/e2e stubs in
+ * Build.Compile.cs) with exactly these values — so a file carrying one of
+ * them is literally generator output the build recreates on demand:
+ *   ""                              — non-prod default
+ *   "https://api.xn--febl3a.com"    — ProdApiUrl
+ *   "http://127.0.0.1:1"            — offline-startup stub
+ * Anything else is a hand-written override: shape-validation cannot prove
+ * it free of credentials (tokens hide in paths and query strings, not just
+ * userinfo) or notes, so it keeps blocking. The file must be a regular
+ * file too — a symlink's target may match while the link itself is the
+ * unrecoverable information.
+ */
+function isTrivialApiConfig(root: string, path: string): boolean {
+	if (path !== "app/BibleOnSite/Resources/Raw/api-config.txt") return false;
+	try {
+		const target = join(root, path);
+		if (!lstatSync(target).isFile()) return false;
+		// Trimming permits one ordinary trailing line ending; an embedded
+		// CR or LF can never exact-match, so multiline content stays blocking.
+		const content = readFileSync(target, "utf8").trim();
+		return (
+			content === "" ||
+			content === "https://api.xn--febl3a.com" ||
+			content === "http://127.0.0.1:1"
+		);
+	} catch {
+		return false;
+	}
+}
+
 /** Porcelain `--ignored` path → true when it is provably regenerable. */
 export function isRegenerableIgnored(
 	ignoredPath: string,
@@ -653,6 +799,7 @@ export function isRegenerableIgnored(
 			// branding content is a proven staged copy wherever it sits —
 			// favicon.ico, the touch icon and the manifest destinations alike.
 			if (matchesStagedAsset(root, p)) return true;
+			if (isTrivialApiConfig(root, p)) return true;
 			// Git collapses fully ignored directories into one entry; every
 			// direct child must verify as staged content. Nested subdirs are
 			// not files, fail the check and keep the worktree — fail-closed.
@@ -665,10 +812,28 @@ export function isRegenerableIgnored(
 					)
 				);
 			}
+			// Producer-owned generated directories: the ignore collapse says
+			// nothing about who wrote the entries, so every direct child must
+			// be a file the producer itself owns — a saved baseline or any
+			// other hand-placed file fails the whole directory closed.
+			const outputs = producerOutputNames(p);
+			if (outputs) {
+				const dir = join(root, p);
+				return (
+					lstatSync(dir).isDirectory() &&
+					readdirSync(dir).every(
+						(name) =>
+							(outputs.has(name) ||
+								OS_METADATA_SET.has(name.toLowerCase())) &&
+							lstatSync(join(dir, name)).isFile(),
+					)
+				);
+			}
 		} catch {
 			// unreadable — fall through to the negative guard, fail-closed
 		}
 	}
+	if (PRODUCER_FILE_RE.test(p)) return true;
 	// Other cleanup rules (e.g. *.log) must never authorize extra brand files.
 	for (const dir of stagedDirs)
 		if (p === dir || p.startsWith(`${dir}/`)) return false;
@@ -888,6 +1053,58 @@ function processRepo(
 	// check is per-branch below (a failed gh call keeps that worktree too).
 	const remoteOk = fetched && remoteOut !== null;
 
+	// Recently-merged PR heads, batch-fetched into refs/remotes/pr-scan/ so
+	// cross-branch containment costs one local git call per worktree. Repair
+	// and validation branches travel to merge under a different branch name
+	// (renovate repair flows, manual upload vehicles), which the same-branch
+	// query can never vindicate — but containment in ANY merged PR is
+	// positive proof the content landed. The namespace is ephemeral scan
+	// state: leftovers are cleared before the refresh, the refresh must
+	// succeed end-to-end for containment to count at all, and the refs are
+	// deleted again when the scan completes — preview mode must not mutate
+	// which commits the repository retains, and evidence from a stale or
+	// partial refresh must never authorize a removal.
+	deleteScanRefs(repo);
+	let scanRefsReady = false;
+	if (remoteOk) {
+		try {
+			const out = execFileSync(
+				"gh",
+				[
+					"pr",
+					"list",
+					"--repo",
+					repoSlug(repo),
+					"--state",
+					"merged",
+					"--limit",
+					"150",
+					"--json",
+					"number",
+				],
+				{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+			);
+			const nums = (JSON.parse(out) as { number: number }[]).map(
+				(p) => p.number,
+			);
+			// An empty successful listing is an empty evidence set, not a
+			// failure — containment simply finds nothing.
+			scanRefsReady =
+				nums.length === 0 ||
+				tryGit(repo, [
+					"fetch",
+					"--quiet",
+					"origin",
+					...nums.map(
+						(n) => `refs/pull/${n}/head:refs/remotes/pr-scan/${n}`,
+					),
+				]) !== null;
+		} catch {
+			// gh unavailable or query failed — scanRefsReady stays false and
+			// every worktree falls back to the same-branch and idle signals.
+		}
+	}
+
 	const defaultRef = (
 		tryGit(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) ??
 		"origin/master"
@@ -921,6 +1138,9 @@ function processRepo(
 	// content. Uncommitted source alone does not block pruning: the prune
 	// gates only ever match git-ignored, untracked build output.
 	const unprunable = new Set<string>();
+	// Pull refs already fetched this scan — headContainedInPr consults this
+	// before touching the network again.
+	const fetchedPrRefs = new Set<number>();
 
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
@@ -949,6 +1169,20 @@ function processRepo(
 			const merged =
 				tryGit(wpath, ["merge-base", "--is-ancestor", "HEAD", defaultRef]) !==
 				null;
+			const idleMs = now - lastActivityMs(wpath);
+			const sameBranchDone = (bp?.closedPrs ?? []).some((pr) =>
+				headContainedInPr(repo, wt.head, pr, fetchedPrRefs),
+			);
+			// Cross-branch containment cannot distinguish a finished repair
+			// branch from a fresh validation checkout sitting at the merged
+			// head — both are contained by construction. Validation is active
+			// work though: builds and runs touch files daily, so requiring
+			// the heavy-idle horizon separates the two while still reclaiming
+			// abandoned repair branches weeks before the full idle policy.
+			const crossBranchDone =
+				scanRefsReady &&
+				idleMs >= cli.heavyIdleDays * 86400_000 &&
+				headInMergedScanRefs(repo, wt.head);
 			disp = classify({
 				wt,
 				isMain: wpath === resolve(mainPath),
@@ -956,13 +1190,13 @@ function processRepo(
 				openPr: bp?.open ?? false,
 				remoteDone: isRemoteDone(
 					wt.branch,
-					wt.head,
 					remoteBranches,
-					bp?.closedOids,
+					wt.branch !== null &&
+						!remoteBranches.has(wt.branch) &&
+						(sameBranchDone || crossBranchDone),
 				),
 				mergedIntoDefault: merged,
-				idleBeyondThreshold:
-					now - lastActivityMs(wpath) >= cli.idleDays * 86400_000,
+				idleBeyondThreshold: idleMs >= cli.idleDays * 86400_000,
 				statusLines: changes,
 				benignDirtyRe: benignRe,
 			});
@@ -1135,6 +1369,10 @@ function processRepo(
 			}
 		}
 	}
+	// The scan-ref namespace is ephemeral evidence — leaving it behind would
+	// let a stale or partial future refresh authorize removals, and a
+	// preview run must not mutate which commits the repository retains.
+	deleteScanRefs(repo);
 	return report;
 }
 

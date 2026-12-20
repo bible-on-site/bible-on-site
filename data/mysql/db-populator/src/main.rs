@@ -333,6 +333,7 @@ async fn run(cli: Cli) -> Result<()> {
         // Reading-metrics tables last: their FKs reference tanah_article and
         // tanahpedia_entry, which exist only after the structures above ran.
         apply_reading_metrics_upgrade(&mut conn, base_path).await?;
+        apply_starter_revision_upgrade(&mut conn, base_path).await?;
 
         // Dedication expansion (#2731): upgrades the preserved dedication
         // tables and adds the scope link tables; runs after the Tanahpedia
@@ -375,6 +376,7 @@ async fn run(cli: Cli) -> Result<()> {
         // This must precede tanah_test_data.sql: its article fixtures insert
         // metric and metric-block rows (#3876).
         apply_reading_metrics_upgrade(&mut conn, base_path).await?;
+        apply_starter_revision_upgrade(&mut conn, base_path).await?;
 
         if !cli.skip_tanah_test_data {
             let data_path = base_path.join(&cli.data_script);
@@ -769,6 +771,21 @@ async fn apply_reading_metrics_upgrade(conn: &mut MySqlConnection, base_path: &P
         conn,
         &base_path.join("../tanah_reading_metrics_upgrade.sql"),
         "reading-metrics-upgrade",
+    )
+    .await
+}
+
+/// Creates the durable starter-input revision counter and its write triggers.
+/// Runs after every input table exists so local bootstraps expose the same
+/// probe contract as deployed databases.
+async fn apply_starter_revision_upgrade(
+    conn: &mut MySqlConnection,
+    base_path: &Path,
+) -> Result<()> {
+    execute_script(
+        conn,
+        &base_path.join("../tanah_starter_revision_upgrade.sql"),
+        "starter-revision-upgrade",
     )
     .await
 }
