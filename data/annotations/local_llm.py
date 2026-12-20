@@ -132,14 +132,20 @@ def request_schema(schema, messages):
     return result
 
 
-def generation_execution(execution):
+def generation_execution(execution, runtime=None):
     """Include the qualified Windows attention backend in reports and cache keys."""
     settings = dict(execution or {})
+    settings.pop("sdpa_backend", None)
     if (sys.platform == "win32" and settings.get("device", "").startswith("cuda")
             and settings.get("dtype") == "bfloat16"):
-        # PyTorch 2.16 switched these prompts to Flash Attention on Windows.
-        # Keep the previous SDPA implementation for reproducible greedy decoding.
-        settings["sdpa_backend"] = "EFFICIENT_ATTENTION"
+        # Emulated BF16 can pass device validation on Turing, where this SDPA
+        # kernel is unavailable. Keep default dispatch on those devices.
+        if runtime is None:
+            runtime = encoders.runtime_signature(settings)
+        capability = runtime.get("gpu_compute_capability")
+        if capability and capability[0] >= 8:
+            # PyTorch 2.16 switched to Flash Attention on the qualified host.
+            settings["sdpa_backend"] = "EFFICIENT_ATTENTION"
     return settings
 
 
@@ -155,11 +161,12 @@ def revision_tag(spec=None, execution=None, *, constrained_json=False):
     """Cache/row identity includes model, prompt, precision and device."""
     if spec is None:
         spec = CANDIDATE
+    runtime = encoders.runtime_signature(execution)
     identity = {"spec": spec, "prompt": PROMPT_VERSION,
                 "output_normalization_version": OUTPUT_NORMALIZATION_VERSION,
                 "detector": [baseline.MODEL_REVISION, baseline_articles.MODEL_REVISION],
-                "runtime": encoders.runtime_signature(execution),
-                "execution": generation_execution(execution), "input_tokens": MAX_INPUT_TOKENS,
+                "runtime": runtime, "execution": generation_execution(execution, runtime),
+                "input_tokens": MAX_INPUT_TOKENS,
                 "output_tokens": MAX_NEW_TOKENS, "context_chars": MAX_CONTEXT_CHARS,
                 "candidates": MAX_CANDIDATES, "do_sample": False}
     if constrained_json:

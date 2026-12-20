@@ -292,7 +292,8 @@ class TestProvenanceAndCache(unittest.TestCase):
 class TestLocalLoading(unittest.TestCase):
     def test_windows_bf16_backend_is_part_of_the_retype_revision(self):
         cuda = {"device": "cuda:0", "dtype": "bfloat16"}
-        with mock.patch.object(llm.encoders, "runtime_signature", return_value={}):
+        runtime = {"gpu_compute_capability": [8, 9]}
+        with mock.patch.object(llm.encoders, "runtime_signature", return_value=runtime):
             with mock.patch.object(llm.sys, "platform", "linux"):
                 default = llm.revision_tag(execution=cuda)
                 self.assertEqual(llm.generation_execution(cuda), cuda)
@@ -302,6 +303,34 @@ class TestLocalLoading(unittest.TestCase):
                 cpu = {"device": "cpu", "dtype": "float32"}
                 self.assertEqual(llm.generation_execution(cpu), cpu)
         self.assertNotIn("sdpa_backend", cuda)
+
+    def test_emulated_bf16_keeps_default_dispatch_on_the_selected_gpu(self):
+        execution = {"device": "cuda:1", "dtype": "bfloat16"}
+        cuda = mock.Mock()
+        cuda.device_count.return_value = 2
+        cuda.is_available.return_value = True
+        cuda.device.return_value = contextlib.nullcontext()
+        cuda.is_bf16_supported.return_value = True
+        cuda.get_device_capability.side_effect = lambda index: [(8, 9), (7, 5)][index]
+        cuda.get_device_properties.return_value.name = "RTX 2080"
+        torch = mock.MagicMock(cuda=cuda, version=types.SimpleNamespace(cuda="13.2"))
+        torch.__version__ = "2.16.0+cu132"
+        transformers = mock.MagicMock()
+        with mock.patch.dict("sys.modules", torch=torch, transformers=transformers), \
+                mock.patch.object(llm.sys, "platform", "win32"):
+            profile = llm.execution_profile(llm.CANDIDATE, "cuda:1", "bfloat16")
+            self.assertNotIn("sdpa_backend", profile)
+            self.assertIsInstance(llm._attention_context(profile), contextlib.nullcontext)
+            self.assertEqual(llm.generation_execution(dict(execution, sdpa_backend="EFFICIENT_ATTENTION")), execution)
+            generate = llm.load_generate_fn(device="cuda:1", dtype="bfloat16")
+            options = transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs
+            self.assertNotIn("attn_implementation", options)
+            self.assertNotIn("sdpa_backend", generate.execution)
+            self.assertEqual(generate.execution["gpu_compute_capability"], [7, 5])
+            cuda.get_device_capability.assert_called_with(1)
+            windows = llm.revision_tag(execution=execution)
+            with mock.patch.object(llm.sys, "platform", "linux"):
+                self.assertEqual(windows, llm.revision_tag(execution=execution))
 
     def test_known_windows_cuda_wheel_cpu_crash_is_rejected_before_model_or_tokenizer_load(self):
         loaders = types.SimpleNamespace(
@@ -337,6 +366,7 @@ class TestLocalLoading(unittest.TestCase):
         with mock.patch.dict("sys.modules", {"torch.nn.attention": attention},
                              torch=torch, transformers=transformers), \
                 mock.patch.object(llm.sys, "platform", "win32"), \
+                mock.patch.object(llm.encoders, "runtime_signature", return_value={"gpu_compute_capability": [8, 9]}), \
                 mock.patch.object(llm.encoders, "normalize_execution", return_value=execution), \
                 mock.patch.object(llm.encoders, "execution_provenance", side_effect=lambda settings, _: dict(settings)):
             generate = llm.load_generate_fn(llm.MODEL_CANDIDATES["qwen3-8b-retype"])

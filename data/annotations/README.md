@@ -31,10 +31,11 @@ official `chat_template.jinja` with the tokenizer when prefetching LLM files. Se
 `HF_HOME` to a suitable local cache; after download `HF_HUB_OFFLINE=1` makes
 the benchmark entirely offline. No paid API or remote inference service is used.
 
-For Windows CUDA inference with BF16, DictaLM and Qwen use PyTorch's
-memory-efficient scaled dot product attention during generation. The backend
-is part of the cache key because changing attention kernels can change
-greedy decoding even with identical weights and prompts.
+For Windows CUDA inference with BF16 on GPUs with compute capability 8.0
+or higher, DictaLM and Qwen use PyTorch's memory-efficient scaled dot
+product attention during generation. Older GPUs retain PyTorch's default
+dispatch. The backend is part of the cache key because changing attention
+kernels can change greedy decoding even with identical weights and prompts.
 
 For CPU inference, use a separate environment with `torch==2.16.0` from
 the official CPU wheel index, then install `requirements-encoders.txt`.
