@@ -4,5 +4,6 @@
 //! thin keyword slice is correct, observable, and testable end to end.
 
 pub mod ingest;
+pub mod normalize;
 pub mod retrieve;
 pub mod surface;

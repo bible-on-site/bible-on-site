@@ -84,6 +84,7 @@ mod tests {
         Chunk {
             source_type: "perush".into(),
             perek_id: 5,
+            search_text: "context body".into(),
             text: "context body".into(),
             author: "רש\"י".into(),
             perush_id: Some(23),
@@ -99,6 +100,7 @@ mod tests {
         Chunk {
             source_type: "article".into(),
             perek_id: 9,
+            search_text: "article body".into(),
             text: "article body".into(),
             author: "הרב כהן".into(),
             perush_id: None,

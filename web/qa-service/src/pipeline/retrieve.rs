@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use crate::pipeline::ingest::Chunk;
+use crate::pipeline::normalize::normalize_search_text;
 
 /// High-frequency question/function words that otherwise dominate Hebrew
 /// keyword retrieval without identifying the requested content.
@@ -21,18 +22,15 @@ const QUESTION_STOP_WORDS: &[&str] = &[
 /// terms are usually Hebrew prefixes (ב, ה, ו) and are too noisy to search.
 fn tokenize(question: &str) -> Vec<String> {
     // Hebrew niqqud/teamim are combining marks rather than alphanumeric
-    // characters. Strip that Unicode block first so a pointed word stays one
-    // searchable term and matches the usually unpointed commentary corpus.
-    let unpointed: String = question
-        .chars()
-        .filter(|c| !matches!(*c, '\u{0591}'..='\u{05c7}'))
-        .collect();
+    // characters. Normalize exactly like the indexed chunk representation so
+    // pointed and unpointed spellings compare in the same space.
+    let normalized = normalize_search_text(question);
     let mut seen = HashSet::new();
-    unpointed
+    normalized
         .split(|c: char| !c.is_alphanumeric())
         .map(str::trim)
         .filter(|term| term.chars().count() > 1)
-        .map(str::to_lowercase)
+        .map(str::to_string)
         .filter(|term| !QUESTION_STOP_WORDS.contains(&term.as_str()))
         .filter(|term| seen.insert(term.clone()))
         .collect()
@@ -41,7 +39,7 @@ fn tokenize(question: &str) -> Vec<String> {
 fn score_chunk(chunk: &Chunk, terms: &[String]) -> usize {
     terms
         .iter()
-        .filter(|term| chunk.text.contains(term.as_str()))
+        .filter(|term| chunk.search_text.contains(term.as_str()))
         .count()
 }
 
@@ -97,6 +95,7 @@ mod tests {
         Chunk {
             source_type: "perush".into(),
             perek_id,
+            search_text: normalize_search_text(text),
             text: text.into(),
             author: "author".into(),
             perush_id: None,
@@ -171,6 +170,26 @@ mod tests {
         let hits = retrieve(&chunks, None, "מֹשֶׁה דָּבָר", 10);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].score, 1.0);
+    }
+
+    #[test]
+    fn unpointed_and_pointed_questions_match_pointed_source_text() {
+        let chunks = vec![chunk(1, "הנה וַיְעָצַנִי בלילה")];
+        for question in ["ויעצני", "וַיְעָצַנִי"] {
+            let hits = retrieve(&chunks, None, question, 10);
+            assert_eq!(hits.len(), 1, "question {question} must match");
+            assert_eq!(hits[0].score, 1.0);
+            assert_eq!(hits[0].chunk.text, "הנה וַיְעָצַנִי בלילה");
+        }
+    }
+
+    #[test]
+    fn latin_query_case_matches_the_normalized_source_representation() {
+        let chunks = vec![chunk(1, "The Alpha Text")];
+        for question in ["alpha", "ALPHA", "Alpha"] {
+            let hits = retrieve(&chunks, None, question, 10);
+            assert_eq!(hits.len(), 1, "question {question} must match");
+        }
     }
 
     #[test]

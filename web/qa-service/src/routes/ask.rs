@@ -89,6 +89,7 @@ mod tests {
         Chunk {
             source_type: "perush".into(),
             perek_id: 1,
+            search_text: crate::pipeline::normalize::normalize_search_text(text),
             text: text.into(),
             author: "author".into(),
             perush_id: Some(1),

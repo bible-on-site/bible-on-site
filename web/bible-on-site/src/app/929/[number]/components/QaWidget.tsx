@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+	FULLSCREEN_STATE_EVENTS,
+	getFullscreenElement,
+} from "@/lib/fullscreen";
+import {
 	QA_NAVIGATE_SEFER_EVENT,
 	QA_WIDGET_TOGGLE_EVENT,
 } from "./qa-navigation";
@@ -44,6 +48,13 @@ const QA_ASK_TIMEOUT_MS = 8_000;
 interface QaWidgetProps {
 	perekId: number;
 	seferPerekIds: number[];
+}
+
+interface QaWidgetContentProps extends QaWidgetProps {
+	open: boolean;
+	closeWidget: () => void;
+	toggleWidget: () => void;
+	portalTarget: Element;
 }
 
 function isBookView(): boolean {
@@ -96,8 +107,14 @@ function citationLabel(source: QaAnswerSource): string {
 	return `${kind}: ${source.name} - ${source.author}`;
 }
 
-function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
-	const [open, setOpen] = useState(false);
+function QaWidgetContent({
+	perekId,
+	seferPerekIds,
+	open,
+	closeWidget,
+	toggleWidget,
+	portalTarget,
+}: QaWidgetContentProps) {
 	const [question, setQuestion] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [response, setResponse] = useState<QaAskResponse | null>(null);
@@ -107,30 +124,10 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
 	const backdropRef = useRef<HTMLButtonElement>(null);
-	const restoreFocusRef = useRef<HTMLElement | null>(null);
 	const titleId = useId();
 
-	const openWidget = useCallback(() => {
-		restoreFocusRef.current =
-			// activeElement is null only when the document itself is unfocused,
-			// and SVGElements are not HTMLElements; neither is a restore target.
-			document.activeElement instanceof HTMLElement
-				? document.activeElement
-				: /* istanbul ignore next -- unfocused-document edge, see comment above */ null;
-		setOpen(true);
-	}, []);
-	const closeWidget = useCallback(() => setOpen(false), []);
-	const toggleWidget = useCallback(() => {
-		if (open) closeWidget();
-		else openWidget();
-	}, [open, openWidget, closeWidget]);
-
 	useEffect(() => {
-		if (!open) {
-			restoreFocusRef.current?.focus();
-			restoreFocusRef.current = null;
-			return;
-		}
+		if (!open) return;
 		inputRef.current?.focus();
 		function onKey(event: KeyboardEvent) {
 			if (event.key === "Escape") {
@@ -162,8 +159,9 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 	}, [open, closeWidget]);
 
 	// aria-modal does not by itself remove the page underneath from assistive
-	// technology or focus order. The portal's backdrop and panel are direct body
-	// children, so every other body child stays inert while the dialog is open.
+	// technology or focus order. Scope inertness to the portal's real container:
+	// in native fullscreen that container is the fullscreen book element itself,
+	// whose other children must be inert without hiding the portaled dialog.
 	useEffect(() => {
 		if (!open) return;
 		const overlay = new Set<Element>(
@@ -172,7 +170,7 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 			),
 		);
 		const inerted: Element[] = [];
-		for (const sibling of document.body.children) {
+		for (const sibling of portalTarget.children) {
 			if (overlay.has(sibling) || sibling.hasAttribute("inert")) continue;
 			sibling.setAttribute("inert", "");
 			inerted.push(sibling);
@@ -180,7 +178,7 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 		return () => {
 			for (const element of inerted) element.removeAttribute("inert");
 		};
-	}, [open]);
+	}, [open, portalTarget]);
 
 	useEffect(() => {
 		const check = () => setInBookView(isBookView());
@@ -192,14 +190,6 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 		});
 		return () => observer.disconnect();
 	}, []);
-
-	// The sefer toolbar cannot be a parent of this body-level portal, so it
-	// toggles the widget through a document event.
-	useEffect(() => {
-		document.addEventListener(QA_WIDGET_TOGGLE_EVENT, toggleWidget);
-		return () =>
-			document.removeEventListener(QA_WIDGET_TOGGLE_EVENT, toggleWidget);
-	}, [toggleWidget]);
 
 	const handleAsk = useCallback(async () => {
 		const q = question.trim();
@@ -411,12 +401,80 @@ function QaWidgetContent({ perekId, seferPerekIds }: QaWidgetProps) {
 }
 
 /**
- * Renders the QA widget via a React portal on document.body so that
- * fixed-position elements escape all ancestor stacking contexts.
+ * Renders the QA widget inside the active fullscreen element when the book owns
+ * the browser top layer, and on document.body otherwise. Native fullscreen
+ * cannot show a body-portaled dialog that is outside the fullscreen subtree.
  */
 export function QaWidget(props: QaWidgetProps) {
 	const [mounted, setMounted] = useState(false);
-	useEffect(() => setMounted(true), []);
-	if (!mounted) return null;
-	return createPortal(<QaWidgetContent {...props} />, document.body);
+	const [open, setOpen] = useState(false);
+	const [portalTarget, setPortalTarget] = useState<Element | null>(null);
+	const restoreFocusRef = useRef<HTMLElement | null>(null);
+
+	useEffect(() => {
+		setMounted(true);
+		setPortalTarget(document.body);
+	}, []);
+
+	useEffect(() => {
+		if (open) return;
+		restoreFocusRef.current?.focus();
+		restoreFocusRef.current = null;
+	}, [open]);
+
+	const openWidget = useCallback(() => {
+		restoreFocusRef.current =
+			// activeElement is null only when the document itself is unfocused,
+			// and SVGElements are not HTMLElements; neither is a restore target.
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: /* istanbul ignore next -- unfocused-document edge, see comment above */ null;
+		setPortalTarget(getFullscreenElement() ?? document.body);
+		setOpen(true);
+	}, []);
+	const closeWidget = useCallback(() => {
+		setOpen(false);
+		setPortalTarget(document.body);
+	}, []);
+	const toggleWidget = useCallback(() => {
+		if (open) closeWidget();
+		else openWidget();
+	}, [open, openWidget, closeWidget]);
+
+	// The sefer toolbar cannot be a parent of this portal, so it toggles the
+	// widget through a document event.
+	useEffect(() => {
+		document.addEventListener(QA_WIDGET_TOGGLE_EVENT, toggleWidget);
+		return () =>
+			document.removeEventListener(QA_WIDGET_TOGGLE_EVENT, toggleWidget);
+	}, [toggleWidget]);
+
+	// A fullscreen transition moves the previous portal container out of the
+	// browser top layer. Close rather than leaving open state hidden behind it.
+	useEffect(() => {
+		if (!open || portalTarget == null) return;
+		const closeWhenTargetLeavesTopLayer = () => {
+			if (getFullscreenElement() !== portalTarget) closeWidget();
+		};
+		for (const type of FULLSCREEN_STATE_EVENTS) {
+			document.addEventListener(type, closeWhenTargetLeavesTopLayer);
+		}
+		return () => {
+			for (const type of FULLSCREEN_STATE_EVENTS) {
+				document.removeEventListener(type, closeWhenTargetLeavesTopLayer);
+			}
+		};
+	}, [open, portalTarget, closeWidget]);
+
+	if (!mounted || portalTarget == null) return null;
+	return createPortal(
+		<QaWidgetContent
+			{...props}
+			open={open}
+			closeWidget={closeWidget}
+			toggleWidget={toggleWidget}
+			portalTarget={portalTarget}
+		/>,
+		portalTarget,
+	);
 }

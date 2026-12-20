@@ -14,7 +14,7 @@
 	"scripts": {
 		"update": "bun x npm-check-updates --peer --deep -u && bun install && bun run update:playwright",
 		"update:playwright": "bun x playwright install",
-		"predev": "node scripts/kill-port.mjs 3001 && node scripts/kill-port.mjs 3004 && node scripts/ensure-docker-desktop.mjs && node ../../devops/ensure-dev-db.mts --sync-from-prod --tables tanah_sefer,tanahpedia_entry,tanah_article && docker compose -f ../../devops/docker-compose.yml up -d --wait rustfs && docker compose -f ../../devops/docker-compose.yml run --build --rm rustfs-init && node scripts/predev-deps.mjs && node scripts/ensure-qa-service.mjs",
+		"predev": "node scripts/kill-port.mjs 3001 && node scripts/ensure-docker-desktop.mjs && node ../../devops/ensure-dev-db.mts --sync-from-prod --tables tanah_sefer,tanahpedia_entry && docker compose -f ../../devops/docker-compose.yml up -d --wait rustfs && docker compose -f ../../devops/docker-compose.yml run --build --rm rustfs-init && node scripts/predev-deps.mjs && node scripts/ensure-qa-service.mjs",
 		"dev": "dotenv -e .dev.env -- next dev -p 3001",
 		"dev-webpack": "dotenv -e .dev.env -- next dev --webpack -p 3001",
 		"prebuild": "node scripts/copy-local-flip-book.mjs && node scripts/generate-client-catalog.mjs && node scripts/compress-canonical-data.mjs && node --import tsx scripts/generate-warm-derived.mts && node scripts/collect-store-metadata.mts && node scripts/stage-author-portraits.mjs && node --test scripts/compress-canonical-data.test.mjs scripts/verify-public-content.test.mjs scripts/cache-handler.test.mjs scripts/stage-brand-assets.test.mjs scripts/isr-monthly-report.test.mjs scripts/build-isr-warm-targets.test.mjs",
@@ -32,7 +32,7 @@
 		"lint": "biome lint",
 		"test:all": "bun run test:unit && bun run test:e2e && bun run test:perf",
 		"pretest:unit": "node scripts/stage-brand-assets.mjs && node scripts/generate-client-catalog.mjs && node --test tests/stage-author-portraits.test.mjs tests/dedupe-prerender-rsc.test.mjs && bun run test:server-launcher",
-		"test:server-launcher": "node --test --test-concurrency=1 scripts/start-server-drain.test.mjs scripts/start-server-dns.test.mjs scripts/start-server-remote.test.mjs scripts/start-server-signals.test.mjs scripts/start-server-lifecycle.test.mjs scripts/start-server-probe.test.mjs scripts/start-server-fixture.test.mjs scripts/ensure-qa-service.test.mjs",
+		"test:server-launcher": "node --test --test-concurrency=1 scripts/start-server-drain.test.mjs scripts/start-server-dns.test.mjs scripts/start-server-remote.test.mjs scripts/start-server-signals.test.mjs scripts/start-server-lifecycle.test.mjs scripts/start-server-probe.test.mjs scripts/start-server-fixture.test.mjs scripts/ensure-qa-service.test.mjs scripts/predev-contract.test.mjs",
 		"test:unit": "node --expose-gc --no-deprecation --trace-deprecation ./node_modules/jest/bin/jest.js",
 		"test:e2e": "dotenv -e .test.env -- playwright test --config=playwright.e2e.config.ts --project=Desktop",
 		"test:e2e:all": "dotenv -e .test.env -- playwright test --config=playwright.e2e.config.ts",

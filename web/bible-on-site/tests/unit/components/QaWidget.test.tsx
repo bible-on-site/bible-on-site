@@ -71,6 +71,17 @@ function fetchBody(): Record<string, unknown> {
 	return JSON.parse(calls[0][1].body as string) as Record<string, unknown>;
 }
 
+function setFullscreenElement(element: Element | null) {
+	Object.defineProperty(document, "fullscreenElement", {
+		configurable: true,
+		get: () => element,
+	});
+}
+
+function clearFullscreenElementMock() {
+	Reflect.deleteProperty(document, "fullscreenElement");
+}
+
 async function renderAndOpen() {
 	render(<QaWidget perekId={5} seferPerekIds={[5, 6, 7]} />);
 	const fab = await screen.findByRole("button", { name: "שאלה על הפרק" });
@@ -93,6 +104,7 @@ describe("QaWidget", () => {
 		delete document.documentElement.dataset.bookView;
 		delete document.documentElement.dataset.qaActivePerek;
 		document.body.innerHTML = "";
+		clearFullscreenElementMock();
 	});
 
 	afterEach(() => {
@@ -143,6 +155,43 @@ describe("QaWidget", () => {
 		fireEvent.keyDown(document, { key: "Escape" });
 		expect(container).not.toHaveAttribute("inert");
 		expect(fab).not.toHaveAttribute("inert");
+	});
+
+	it("portals into the active fullscreen element without inerting that element", async () => {
+		const fullscreenHost = document.createElement("div");
+		const underlying = document.createElement("div");
+		fullscreenHost.appendChild(underlying);
+		document.body.appendChild(fullscreenHost);
+		setFullscreenElement(fullscreenHost);
+
+		await renderAndOpen();
+		const dialog = screen.getByRole("dialog", { name: "שאלה על הפרק" });
+		expect(dialog.parentElement).toBe(fullscreenHost);
+		expect(fullscreenHost).not.toHaveAttribute("inert");
+		expect(underlying).toHaveAttribute("inert");
+		expect(dialog).not.toHaveAttribute("inert");
+
+		fireEvent(document, new Event("fullscreenchange"));
+		expect(screen.getByRole("dialog", { name: "שאלה על הפרק" })).toBe(dialog);
+
+		setFullscreenElement(null);
+		fireEvent(document, new Event("fullscreenchange"));
+		expect(screen.queryByRole("dialog", { name: "שאלה על הפרק" })).toBeNull();
+		expect(underlying).not.toHaveAttribute("inert");
+	});
+
+	it("closes a body-level dialog when another element enters fullscreen", async () => {
+		await renderAndOpen();
+		expect(
+			screen.getByRole("dialog", { name: "שאלה על הפרק" }).parentElement,
+		).toBe(document.body);
+
+		const fullscreenHost = document.createElement("div");
+		document.body.appendChild(fullscreenHost);
+		setFullscreenElement(fullscreenHost);
+		fireEvent(document, new Event("fullscreenchange"));
+
+		expect(screen.queryByRole("dialog", { name: "שאלה על הפרק" })).toBeNull();
 	});
 
 	it("keeps Tab and Shift+Tab inside the modal dialog", async () => {

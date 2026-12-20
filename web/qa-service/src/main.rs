@@ -1,7 +1,7 @@
 //! QA service: Phase 0 keyword retrieval over Tanah sources.
 //!
-//! The corpus covers every perush note in the generated static SQLite pack and
-//! every public website article in the local MySQL database. Later semantic or
+//! The corpus covers exactly the perush notes and public website articles
+//! the reader resolves from the local MySQL database. Later semantic or
 //! extractive phases can deepen retrieval after this thin vertical slice is correct.
 
 use actix_web::{App, HttpServer, web};
@@ -11,7 +11,7 @@ mod config;
 mod pipeline;
 mod routes;
 
-use config::{bind_address, db_url, perushim_catalog_path, perushim_notes_path};
+use config::{bind_address, db_url};
 use pipeline::ingest;
 
 #[actix_web::main]
@@ -29,10 +29,8 @@ async fn main() -> anyhow::Result<()> {
         .await?;
     info!("Connected to MySQL");
 
-    let notes_path = perushim_notes_path();
-    let catalog_path = perushim_catalog_path();
     let (perushim, articles) = tokio::try_join!(
-        ingest::load_perush_chunks(&notes_path, &catalog_path),
+        ingest::load_perush_chunks(&pool),
         ingest::load_article_chunks(&pool),
     )?;
     info!("Loaded {} perush chunks", perushim.len());

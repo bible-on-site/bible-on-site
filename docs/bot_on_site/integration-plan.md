@@ -17,9 +17,13 @@ testable end to end before any model dependency is introduced.
 
 Phase 0 scope decisions:
 
-- **Corpus:** perush notes load from the generated static v2 SQLite pack (the
-  same durable asset the app and website serve), articles from the local MySQL
-  `tanah_article`/`tanah_author` tables.
+- **Corpus:** perush notes load from the same local MySQL
+  `note`/`perush`/`parshan` rows the website reader resolves, alongside
+  articles from the local MySQL `tanah_article`/`tanah_author` tables. This
+  single source keeps every offered citation openable in the local reader;
+  when a fallback bootstrap has neither production sync nor generated
+  commentary rows, the service reports an empty corpus instead of falling
+  back to citations the reader cannot open.
 - **Local-only:** there is no production deployment yet. The website exposes
   the widget only when `QA_SERVICE_URL` is explicitly configured (`.dev.env`
   for local development); the `/api/qa/ask` route degrades to an explicit

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = fileURLToPath(new URL(".", import.meta.url));
 const qaServiceDir = resolve(scriptDir, "../../qa-service");
+const websiteDir = resolve(scriptDir, "..");
 const QA_HOST = process.env.QA_HOST ?? "127.0.0.1";
 const QA_PORT = parseQaPort(process.env.QA_PORT);
 const STARTUP_TIMEOUT_MS = 15_000;
@@ -168,7 +169,9 @@ async function main() {
 	try {
 		console.info(`  Starting qa-service on ${QA_HOST}:${QA_PORT}...`);
 		child = spawn(binary, [], {
-			cwd: qaServiceDir,
+			// The service resolves .dev.env from its cwd. Give it the website's
+			// directory so QA and the reader always share the same DB_URL.
+			cwd: websiteDir,
 			stdio: ["ignore", logFd, logFd],
 			detached: true,
 			env: {

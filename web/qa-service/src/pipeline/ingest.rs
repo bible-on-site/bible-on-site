@@ -1,22 +1,20 @@
-//! INGEST: Load the Phase 0 perushim SQLite corpus and MySQL articles into unified chunks.
+//! INGEST: Load the Phase 0 perushim and article corpus from MySQL into unified chunks.
 
-use anyhow::{Context, Result, anyhow};
-use flate2::read::{GzDecoder, ZlibDecoder};
-use rusqlite::{Connection, OpenFlags};
+use anyhow::Result;
 use serde::Serialize;
 use sqlx::MySqlPool;
-use std::collections::HashMap;
-use std::fs;
-use std::io::{self, Read};
-use std::ops::Range;
-use std::path::Path;
-use std::thread;
+
+use crate::pipeline::normalize::normalize_search_text;
 
 /// One searchable chunk; source_type distinguishes perush vs article.
 #[derive(Clone, Debug, Serialize)]
 pub struct Chunk {
     pub source_type: String, // "perush" | "article"
     pub perek_id: i32,
+    /// Lowercased, unpointed retrieval representation. `text` remains the
+    /// canonical display form surfaced to readers.
+    #[serde(skip)]
+    pub search_text: String,
     pub text: String,
     pub author: String,
     pub perush_id: Option<i32>,
@@ -30,303 +28,62 @@ pub struct Chunk {
 // ─── Perushim ──────────────────────────────────────────────────────────────
 
 const MAX_CHUNK: usize = 600;
-const BLOB_MAGIC: &[u8; 4] = b"PNB1";
-const NOTES_SCHEMA_VERSION: &str = "2";
-// Real notes peak far below this bound. The cap prevents a corrupt blob length
-// from becoming an oversized read/allocation before truncation validation.
-const MAX_NOTE_CONTENT_BYTES: usize = 64 * 1024 * 1024;
-// The compressed pack is tens of megabytes and expands to hundreds of
-// megabytes of commentary. Decode contiguous, size-balanced ranges in parallel
-// while preserving the pack's perek order in the final corpus.
-const PERUSH_INGEST_WORKERS: usize = 8;
 
-#[derive(Debug)]
-struct PerushMeta {
+/// Load exactly the commentary rows the website reader resolves from MySQL.
+/// QA citations must never point at a static-pack note that the reader cannot
+/// open in this environment.
+pub async fn load_perush_chunks(pool: &MySqlPool) -> Result<Vec<Chunk>> {
+    let rows: Vec<PerushRow> = sqlx::query_as::<_, PerushRow>(
+        r#"
+        SELECT
+            n.perush_id, p.name AS perush_name, a.name AS author,
+            n.perek_id, n.pasuk, n.note_idx, n.note_content AS text
+        FROM note n
+        JOIN perush p ON p.id = n.perush_id
+        JOIN parshan a ON a.id = p.parshan_id
+        ORDER BY n.perek_id, n.pasuk, n.perush_id, n.note_idx
+        "#,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    Ok(perush_chunks_from_rows(rows))
+}
+
+fn perush_chunks_from_rows(rows: Vec<PerushRow>) -> Vec<Chunk> {
+    let mut out = Vec::new();
+    for row in rows {
+        // Long notes get the same chunking as articles: every piece keeps
+        // the note's citation identity so surfacing can still cite it.
+        for piece in chunk_text(&strip_html(&row.text), MAX_CHUNK) {
+            let search_text = normalize_search_text(&piece);
+            out.push(Chunk {
+                source_type: "perush".into(),
+                perek_id: row.perek_id,
+                search_text,
+                text: piece,
+                author: row.author.clone(),
+                perush_id: Some(row.perush_id),
+                perush_name: Some(row.perush_name.clone()),
+                pasuk: Some(row.pasuk),
+                note_idx: Some(row.note_idx),
+                article_id: None,
+                article_name: None,
+            });
+        }
+    }
+    out
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct PerushRow {
+    perush_id: i32,
     perush_name: String,
     author: String,
-}
-
-/// Load the static perushim pack. Production no longer serves this corpus from
-/// MySQL: the durable source is the generated v2 SQLite asset used by the app
-/// and website. Articles remain dynamic website content and still load below.
-pub async fn load_perush_chunks(notes_path: &Path, catalog_path: &Path) -> Result<Vec<Chunk>> {
-    let notes_path = notes_path.to_path_buf();
-    let catalog_path = catalog_path.to_path_buf();
-    tokio::task::spawn_blocking(move || load_perush_chunks_sync(&notes_path, &catalog_path)).await?
-}
-
-fn load_perush_chunks_sync(notes_path: &Path, catalog_path: &Path) -> Result<Vec<Chunk>> {
-    ensure_notes_sqlite(notes_path)?;
-    let catalog = read_perush_catalog(catalog_path)?;
-    let conn = Connection::open_with_flags(notes_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("failed to open notes sqlite {}", notes_path.display()))?;
-    let schema_version: String = conn
-        .query_row(
-            "SELECT value FROM _metadata WHERE key = 'schema_version'",
-            [],
-            |row| row.get(0),
-        )
-        .context("notes pack lacks _metadata.schema_version")?;
-    anyhow::ensure!(
-        schema_version == NOTES_SCHEMA_VERSION,
-        "unsupported notes schema_version '{schema_version}' (expected {NOTES_SCHEMA_VERSION})"
-    );
-
-    let mut stmt = conn.prepare("SELECT perek_id, data FROM note_blob ORDER BY perek_id")?;
-    let mut blob_rows = Vec::new();
-    for row in stmt.query_map([], |row| {
-        Ok((row.get::<_, i32>(0)?, row.get::<_, Vec<u8>>(1)?))
-    })? {
-        blob_rows.push(row?);
-    }
-    drop(stmt);
-    drop(conn);
-
-    let ranges = contiguous_weighted_ranges(
-        &blob_rows
-            .iter()
-            .map(|(_, blob)| blob.len())
-            .collect::<Vec<_>>(),
-        PERUSH_INGEST_WORKERS,
-    );
-    thread::scope(|scope| -> Result<Vec<Chunk>> {
-        let handles = ranges
-            .into_iter()
-            .map(|range| {
-                let rows = &blob_rows[range];
-                let catalog = &catalog;
-                scope.spawn(move || decode_perush_rows(rows, catalog))
-            })
-            .collect::<Vec<_>>();
-        let mut out = Vec::new();
-        for handle in handles {
-            out.extend(
-                handle
-                    .join()
-                    .map_err(|_| anyhow!("perush ingest worker panicked"))??,
-            );
-        }
-        Ok(out)
-    })
-}
-
-/// The repository commits the large notes pack as gzip so Git stays small.
-/// Materialize the SQLite sibling once, refreshing it when the compressed
-/// source is newer. This mirrors devops/setup-dev-env's app setup while keeping
-/// a direct cargo run self-contained for the QA service.
-fn ensure_notes_sqlite(notes_path: &Path) -> Result<()> {
-    let gz_path = notes_path.with_extension("sqlite.gz");
-    let notes_mtime = fs::metadata(notes_path)
-        .and_then(|metadata| metadata.modified())
-        .ok();
-    let gz_mtime = fs::metadata(&gz_path)
-        .and_then(|metadata| metadata.modified())
-        .ok();
-    if notes_mtime
-        .zip(gz_mtime)
-        .is_some_and(|(notes, gz)| notes >= gz)
-    {
-        return Ok(());
-    }
-    if notes_path.exists() && !gz_path.exists() {
-        return Ok(());
-    }
-    anyhow::ensure!(
-        gz_path.exists(),
-        "perushim notes sqlite is missing and no compressed source exists at {}",
-        gz_path.display()
-    );
-
-    let temp_path = notes_path.with_extension(format!("sqlite.tmp-{}", std::process::id()));
-    let decompress_result = (|| -> Result<()> {
-        let input = fs::File::open(&gz_path)
-            .with_context(|| format!("failed to open {}", gz_path.display()))?;
-        let mut decoder = GzDecoder::new(input);
-        let mut output = fs::File::create(&temp_path)
-            .with_context(|| format!("failed to create {}", temp_path.display()))?;
-        io::copy(&mut decoder, &mut output)
-            .with_context(|| format!("failed to decompress {}", gz_path.display()))?;
-        Ok(())
-    })();
-    if let Err(error) = decompress_result {
-        let _ = fs::remove_file(&temp_path);
-        return Err(error);
-    }
-    if notes_path.exists() {
-        fs::remove_file(notes_path)
-            .with_context(|| format!("failed to replace {}", notes_path.display()))?;
-    }
-    fs::rename(&temp_path, notes_path).with_context(|| {
-        format!(
-            "failed to move decompressed notes sqlite into {}",
-            notes_path.display()
-        )
-    })
-}
-
-fn read_perush_catalog(catalog_path: &Path) -> Result<HashMap<i32, PerushMeta>> {
-    let conn = Connection::open_with_flags(catalog_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("failed to open perushim catalog {}", catalog_path.display()))?;
-    let mut stmt = conn.prepare(
-        "SELECT p.id, p.name, a.name
-         FROM perush p
-         JOIN parshan a ON a.id = p.parshan_id",
-    )?;
-    let mut catalog = HashMap::new();
-    for row in stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, i32>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })? {
-        let (id, perush_name, author) = row?;
-        catalog.insert(
-            id,
-            PerushMeta {
-                perush_name,
-                author,
-            },
-        );
-    }
-    Ok(catalog)
-}
-
-fn decode_perush_rows(
-    rows: &[(i32, Vec<u8>)],
-    catalog: &HashMap<i32, PerushMeta>,
-) -> Result<Vec<Chunk>> {
-    let mut out = Vec::new();
-    for (perek_id, blob) in rows {
-        for note in decode_perek_blob(blob)
-            .with_context(|| format!("invalid note blob for perek {perek_id}"))?
-        {
-            // Match the old MySQL inner join: catalog-less rows are not part of
-            // the published corpus. The generated pack is expected to be exact.
-            let Some(meta) = catalog.get(&note.perush_id) else {
-                continue;
-            };
-            let pasuk = i16::try_from(note.pasuk).with_context(|| {
-                format!("pasuk {} out of range in perek {perek_id}", note.pasuk)
-            })?;
-            let note_idx = i16::try_from(note.note_idx).with_context(|| {
-                format!(
-                    "note index {} out of range in perek {perek_id}",
-                    note.note_idx
-                )
-            })?;
-            // Long notes get the same chunking as articles: every piece keeps
-            // the note's citation identity so surfacing can still cite it.
-            for piece in chunk_text(&strip_html(&note.content), MAX_CHUNK) {
-                out.push(Chunk {
-                    source_type: "perush".into(),
-                    perek_id: *perek_id,
-                    text: piece,
-                    author: meta.author.clone(),
-                    perush_id: Some(note.perush_id),
-                    perush_name: Some(meta.perush_name.clone()),
-                    pasuk: Some(pasuk),
-                    note_idx: Some(note_idx),
-                    article_id: None,
-                    article_name: None,
-                });
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// Split ordered rows into contiguous ranges with approximately equal compressed
-/// byte weight. Contiguity preserves corpus order after worker results are
-/// concatenated; weighting avoids leaving one worker with the large early books.
-fn contiguous_weighted_ranges(weights: &[usize], partition_count: usize) -> Vec<Range<usize>> {
-    if weights.is_empty() {
-        return Vec::new();
-    }
-    let partition_count = partition_count.max(1).min(weights.len());
-    let weights = weights
-        .iter()
-        .map(|weight| (*weight).max(1))
-        .collect::<Vec<_>>();
-    let total = weights.iter().sum::<usize>();
-    let target = total.div_ceil(partition_count);
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    let mut current_weight = 0;
-    for (index, weight) in weights.iter().enumerate() {
-        current_weight += weight;
-        if current_weight >= target && ranges.len() + 1 < partition_count {
-            ranges.push(start..index + 1);
-            start = index + 1;
-            current_weight = 0;
-        }
-    }
-    if start < weights.len() {
-        ranges.push(start..weights.len());
-    }
-    ranges
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct DecodedNote {
-    perush_id: i32,
-    pasuk: u32,
-    note_idx: u32,
-    content: String,
-}
-
-// Keep this reader in sync with the PNB1 writer in
-// data/sefaria/pipelines/perushim-view/src/commands/note_blob.rs.
-fn decode_perek_blob(blob: &[u8]) -> Result<Vec<DecodedNote>> {
-    let mut raw = Vec::new();
-    ZlibDecoder::new(blob)
-        .read_to_end(&mut raw)
-        .context("invalid zlib stream in note blob")?;
-
-    let mut cursor: &[u8] = &raw;
-    anyhow::ensure!(
-        cursor.len() >= 4 && &cursor[..4] == BLOB_MAGIC,
-        "bad note blob magic"
-    );
-    cursor = &cursor[4..];
-
-    let count = take_u32(&mut cursor)? as usize;
-    // Every record has a 16-byte header even when its content is empty. This
-    // bound rejects impossible counts before using the count as a capacity.
-    anyhow::ensure!(
-        count <= cursor.len() / 16,
-        "truncated note blob record count"
-    );
-    let mut notes = Vec::with_capacity(count);
-    for _ in 0..count {
-        let perush_id = take_u32(&mut cursor)?;
-        let pasuk = take_u32(&mut cursor)?;
-        let note_idx = take_u32(&mut cursor)?;
-        let len = take_u32(&mut cursor)? as usize;
-        anyhow::ensure!(
-            len <= MAX_NOTE_CONTENT_BYTES,
-            "note blob record is implausibly large"
-        );
-        let (content, tail) = cursor
-            .split_at_checked(len)
-            .context("truncated note blob content")?;
-        cursor = tail;
-        notes.push(DecodedNote {
-            perush_id: i32::try_from(perush_id).context("perush id out of range")?,
-            pasuk,
-            note_idx,
-            content: String::from_utf8(content.to_vec()).context("non-utf8 note content")?,
-        });
-    }
-    Ok(notes)
-}
-
-fn take_u32(cursor: &mut &[u8]) -> Result<u32> {
-    let (head, tail) = cursor
-        .split_first_chunk::<4>()
-        .context("truncated note blob record")?;
-    *cursor = tail;
-    Ok(u32::from_le_bytes(*head))
+    perek_id: i32,
+    pasuk: i16,
+    note_idx: i16,
+    text: String,
 }
 
 // ─── Articles ──────────────────────────────────────────────────────────────
@@ -534,9 +291,11 @@ pub async fn load_article_chunks(pool: &MySqlPool) -> Result<Vec<Chunk>> {
             combined.push_str(&strip_html(c));
         }
         for piece in chunk_text(&combined, MAX_CHUNK) {
+            let search_text = normalize_search_text(&piece);
             out.push(Chunk {
                 source_type: "article".into(),
                 perek_id: r.perek_id,
+                search_text,
                 text: piece,
                 author: r.author.clone(),
                 perush_id: None,
@@ -564,59 +323,37 @@ struct ArticleRow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flate2::Compression;
-    use flate2::write::{GzEncoder, ZlibEncoder};
-    use std::io::Write;
 
-    fn encode_blob(notes: &[(u32, u32, u32, &str)]) -> Vec<u8> {
-        let mut raw = Vec::new();
-        raw.extend_from_slice(BLOB_MAGIC);
-        raw.extend_from_slice(&(notes.len() as u32).to_le_bytes());
-        for (perush_id, pasuk, note_idx, content) in notes {
-            raw.extend_from_slice(&perush_id.to_le_bytes());
-            raw.extend_from_slice(&pasuk.to_le_bytes());
-            raw.extend_from_slice(&note_idx.to_le_bytes());
-            raw.extend_from_slice(&(content.len() as u32).to_le_bytes());
-            raw.extend_from_slice(content.as_bytes());
+    fn perush_row(text: &str) -> PerushRow {
+        PerushRow {
+            perush_id: 7,
+            perush_name: "פירוש".into(),
+            author: "מחבר".into(),
+            perek_id: 1,
+            pasuk: 3,
+            note_idx: 1,
+            text: text.into(),
         }
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
-        encoder.write_all(&raw).unwrap();
-        encoder.finish().unwrap()
     }
 
-    fn gzip_bytes(bytes: &[u8]) -> Vec<u8> {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
-        encoder.write_all(bytes).unwrap();
-        encoder.finish().unwrap()
+    #[test]
+    fn mysql_without_notes_produces_no_perush_corpus() {
+        assert!(perush_chunks_from_rows(Vec::new()).is_empty());
     }
 
-    fn write_catalog_fixture(path: &Path) {
-        let conn = Connection::open(path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE parshan (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-             CREATE TABLE perush (id INTEGER PRIMARY KEY, name TEXT NOT NULL, parshan_id INTEGER NOT NULL);",
-        )
-        .unwrap();
-        conn.execute("INSERT INTO parshan VALUES (1, 'מחבר')", [])
-            .unwrap();
-        conn.execute("INSERT INTO perush VALUES (7, 'פירוש', 1)", [])
-            .unwrap();
-    }
-
-    fn write_notes_fixture(path: &Path, blob: &[u8]) {
-        let conn = Connection::open(path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE _metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE note_blob (perek_id INTEGER PRIMARY KEY, data BLOB NOT NULL);",
-        )
-        .unwrap();
-        conn.execute("INSERT INTO _metadata VALUES ('schema_version', '2')", [])
-            .unwrap();
-        conn.execute(
-            "INSERT INTO note_blob VALUES (1, ?1)",
-            rusqlite::params![blob],
-        )
-        .unwrap();
+    #[test]
+    fn perush_rows_keep_citation_identity_and_normalize_only_search_text() {
+        let chunks = perush_chunks_from_rows(vec![perush_row("<p>הנה <b>וַיְעָצַנִי</b> AbC</p>")]);
+        assert_eq!(chunks.len(), 1);
+        let chunk = &chunks[0];
+        assert_eq!(chunk.text, "הנה וַיְעָצַנִי AbC");
+        assert_eq!(chunk.search_text, "הנה ויעצני abc");
+        assert_eq!(chunk.perush_id, Some(7));
+        assert_eq!(chunk.perush_name.as_deref(), Some("פירוש"));
+        assert_eq!(chunk.author, "מחבר");
+        assert_eq!(chunk.perek_id, 1);
+        assert_eq!(chunk.pasuk, Some(3));
+        assert_eq!(chunk.note_idx, Some(1));
     }
 
     #[test]
@@ -697,90 +434,5 @@ mod tests {
         assert_eq!(strip_html("<p>one</p><p>two</p>").trim(), "one\n\ntwo");
         assert_eq!(strip_html("<div>a</div><div>b</div>").trim(), "a\n\nb");
         assert_eq!(strip_html("line<br/>next").trim(), "line\n\nnext");
-    }
-
-    #[test]
-    fn contiguous_weighted_ranges_preserves_order_and_balances_weight() {
-        assert_eq!(
-            contiguous_weighted_ranges(&[10, 10, 10, 10], 2),
-            vec![0..2, 2..4]
-        );
-        assert_eq!(
-            contiguous_weighted_ranges(&[8, 1, 1, 8], 2),
-            vec![0..2, 2..4]
-        );
-    }
-
-    #[test]
-    fn contiguous_weighted_ranges_handles_edge_counts() {
-        assert!(contiguous_weighted_ranges(&[], 8).is_empty());
-        assert_eq!(contiguous_weighted_ranges(&[1], 0), vec![0..1]);
-        assert_eq!(contiguous_weighted_ranges(&[1, 1], 8), vec![0..1, 1..2]);
-    }
-
-    #[test]
-    fn decode_perek_blob_roundtrips_notes() {
-        let blob = encode_blob(&[(7, 3, 1, "בראשית"), (8, 4, 0, "second")]);
-        let decoded = decode_perek_blob(&blob).unwrap();
-        assert_eq!(
-            decoded,
-            vec![
-                DecodedNote {
-                    perush_id: 7,
-                    pasuk: 3,
-                    note_idx: 1,
-                    content: "בראשית".into(),
-                },
-                DecodedNote {
-                    perush_id: 8,
-                    pasuk: 4,
-                    note_idx: 0,
-                    content: "second".into(),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn decode_perek_blob_rejects_impossible_counts_and_bad_content() {
-        let mut raw = Vec::new();
-        raw.extend_from_slice(BLOB_MAGIC);
-        raw.extend_from_slice(&2_u32.to_le_bytes());
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
-        encoder.write_all(&raw).unwrap();
-        let blob = encoder.finish().unwrap();
-        let error = decode_perek_blob(&blob).unwrap_err();
-        assert!(error.to_string().contains("record count"), "{error}");
-        assert!(decode_perek_blob(b"not a blob").is_err());
-    }
-
-    #[test]
-    fn load_perush_chunks_reads_a_compressed_v2_sqlite_pack() {
-        let dir = tempfile::tempdir().unwrap();
-        let notes_path = dir.path().join("notes.sqlite");
-        let catalog_path = dir.path().join("catalog.sqlite");
-        let blob = encode_blob(&[
-            (7, 3, 1, "<p>בראשית <b>ברא</b></p>"),
-            (99, 1, 0, "catalog-less note"),
-        ]);
-        write_catalog_fixture(&catalog_path);
-        write_notes_fixture(&notes_path, &blob);
-
-        let sqlite_bytes = std::fs::read(&notes_path).unwrap();
-        std::fs::write(
-            notes_path.with_extension("sqlite.gz"),
-            gzip_bytes(&sqlite_bytes),
-        )
-        .unwrap();
-        std::fs::remove_file(&notes_path).unwrap();
-
-        let chunks = load_perush_chunks_sync(&notes_path, &catalog_path).unwrap();
-        assert_eq!(chunks.len(), 1, "catalog-less notes mirror the inner join");
-        assert_eq!(chunks[0].text, "בראשית ברא");
-        assert_eq!(chunks[0].author, "מחבר");
-        assert_eq!(chunks[0].perush_name.as_deref(), Some("פירוש"));
-        assert_eq!(chunks[0].perush_id, Some(7));
-        assert_eq!(chunks[0].pasuk, Some(3));
-        assert_eq!(chunks[0].note_idx, Some(1));
     }
 }

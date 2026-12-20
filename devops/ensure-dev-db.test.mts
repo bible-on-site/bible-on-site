@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import {
 	isCheckpointCurrent,
 	parseTableTimes,
 } from "./dev-db-checkpoint.mts";
+import { checkTanahBootstrapped } from "./ensure-dev-db.mts";
 import { parseDbUrl } from "./website-mysql.mts";
+
+const require = createRequire(import.meta.url);
+const mysql = require("mysql2/promise") as typeof import("mysql2/promise");
 
 const T = "2026-10-24 10:00:00";
 const T2 = "2026-10-24 11:00:00";
@@ -21,6 +26,38 @@ test("dev tools use verified TLS for RDS and preserve local defaults", () => {
 	assert.equal(local.user, "root");
 	assert.equal(local.database, "tanah-dev");
 	assert.equal(local.ssl, undefined);
+});
+
+test("checkTanahBootstrapped accepts an initialized article-free database", async () => {
+	const originalCreateConnection = mysql.createConnection;
+	const queries: string[] = [];
+	const fakeConnection = {
+		execute: async (sql: string) => {
+			queries.push(sql);
+			// The regression this guards is an article row count becoming part of
+			// the destructive-bootstrap predicate. If it returns, this empty result
+			// makes the predicate false and the final assertion fails.
+			return sql.includes("tanah_article") ? [[]] : [[{ ok: 1 }]];
+		},
+		end: async () => {},
+	};
+	mysql.createConnection = (async () =>
+		fakeConnection) as typeof mysql.createConnection;
+	try {
+		assert.equal(
+			await checkTanahBootstrapped("mysql://root:test_123@127.0.0.1/tanah-dev", [
+				"tanah_sefer",
+				"tanahpedia_entry",
+			]),
+			true,
+		);
+		assert.equal(
+			queries.some((sql) => sql.includes("tanah_article")),
+			false,
+		);
+	} finally {
+		mysql.createConnection = originalCreateConnection;
+	}
 });
 
 test("isCheckpointCurrent", async (t) => {
