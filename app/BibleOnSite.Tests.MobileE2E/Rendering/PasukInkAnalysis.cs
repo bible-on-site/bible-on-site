@@ -94,11 +94,9 @@ internal static class PasukInkAnalysis
     private const double MinLineSpanFraction = 0.05;
     private const int MinLineSpanPixels = 10;
 
-    // Marks sit within a couple of empty rows of their line body while the gap
-    // between rendered text lines is wider, so splitting a band only on a run
-    // of three or more empty rows keeps accent rows attached to their line and
-    // still separates Android's tight line spacing.
-    private const int LineGapTolerance = 3;
+    // An accent can be up to two blank rows away from its line. Two complete
+    // text lines can also be just one blank row apart on Android.
+    private const int MaxMarkGap = 2;
 
     // A band must look like a rendered text line — several rows tall, dense,
     // and spanning multiple words — before its edge geometry is judged; a
@@ -199,37 +197,47 @@ internal static class PasukInkAnalysis
             lastInkRow = y;
         }
 
-        // Group ink rows into bands: rows separated by more than the gap
-        // tolerance belong to different lines (or to no line).
+        bool IsTextLine((int Rows, int Left, int Right, long Ink) band)
+        {
+            var span = band.Right - band.Left;
+            var coverage = band.Ink / ((double)band.Rows * Math.Max(1, span));
+            return band.Rows >= minLineRows && coverage >= MinLineCoverage && span >= minLineSpan;
+        }
+
+        // Measure each contiguous run before bridging gaps. Keep two text
+        // bodies distinct even when their vowel and accent rows nearly touch.
         var bands = new List<(int Rows, int Left, int Right, long Ink)>();
-        int bandRows = 0, bandLeft = 0, bandRight = 0, prevInk = -1;
-        long bandInk = 0;
-        for (var y = 0; y < height; y++)
+        var previousEnd = 0;
+        for (var y = 0; y < height;)
         {
             if (!hasInk[y])
             {
+                y++;
                 continue;
             }
-            if (bandRows > 0 && y - prevInk > LineGapTolerance)
+            var start = y;
+            int left = rowLeft[y], right = rowRight[y];
+            long ink = 0;
+            while (y < height && hasInk[y])
             {
-                bands.Add((bandRows, bandLeft, bandRight, bandInk));
-                bandRows = 0;
+                left = Math.Min(left, rowLeft[y]);
+                right = Math.Max(right, rowRight[y]);
+                ink += rowInk[y];
+                y++;
             }
-            if (bandRows == 0)
+            var run = (Rows: y - start, Left: left, Right: right, Ink: ink);
+            if (bands.Count > 0 && start - previousEnd <= MaxMarkGap
+                && (!IsTextLine(bands[^1]) || !IsTextLine(run)))
             {
-                bandLeft = rowLeft[y];
-                bandRight = rowRight[y];
-                bandInk = 0;
+                var previous = bands[^1];
+                bands[^1] = (previous.Rows + run.Rows, Math.Min(previous.Left, left),
+                    Math.Max(previous.Right, right), previous.Ink + ink);
             }
-            bandRows++;
-            bandLeft = Math.Min(bandLeft, rowLeft[y]);
-            bandRight = Math.Max(bandRight, rowRight[y]);
-            bandInk += rowInk[y];
-            prevInk = y;
-        }
-        if (bandRows > 0)
-        {
-            bands.Add((bandRows, bandLeft, bandRight, bandInk));
+            else
+            {
+                bands.Add(run);
+            }
+            previousEnd = y;
         }
 
         var kinds = new List<string>(bands.Count);
@@ -238,9 +246,7 @@ internal static class PasukInkAnalysis
         var lastLine = "none";
         foreach (var band in bands)
         {
-            var span = band.Right - band.Left;
-            var coverage = band.Ink / ((double)band.Rows * Math.Max(1, span));
-            var isText = band.Rows >= minLineRows && coverage >= MinLineCoverage && span >= minLineSpan;
+            var isText = IsTextLine(band);
             string kind;
             if (!isText)
             {
