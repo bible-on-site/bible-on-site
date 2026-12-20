@@ -93,6 +93,71 @@ test("retirement after a protection-clear receipt completes handover without rol
 	);
 });
 
+test("the handover deadline stops a late source protection release", async () => {
+	const f = fixture();
+	let delayed = false;
+	f.backend.hook = async (name) => {
+		if (
+			name === "ListTasks" &&
+			!delayed &&
+			f.backend.updates === 1 &&
+			f.backend.at >= 60000
+		) {
+			delayed = true;
+			f.backend.at += 250000;
+		}
+	};
+	await assert.rejects(
+		runAPIRollout(f),
+		/API handover exceeded 300s before source release/,
+	);
+	assert.equal(delayed, true);
+	const failureIndex = f.backend.records.findIndex(
+		(row) => row.name === "rollout-failed",
+	);
+	assert.notEqual(failureIndex, -1);
+	assert.equal(
+		f.backend.records
+			.slice(0, failureIndex)
+			.some((row) => row.name === "protection-release-intent"),
+		false,
+	);
+	assert.equal(
+		f.backend.records.some((row) => row.name === "rollout-completed"),
+		false,
+	);
+});
+
+test("pre-mutation lease read failures journal their operation and phase", async () => {
+	const f = fixture();
+	f.backend.hook = async (name, input) => {
+		if (name === "ListTagsForResource" && input.resourceArn === f.backend.old.taskArn)
+			throw Object.assign(new Error("reset"), {
+				name: "NetworkingError",
+				code: "ECONNRESET",
+			});
+	};
+	let failure;
+	try {
+		await runAPIRollout(f);
+	} catch (error) {
+		failure = error;
+	}
+	assert.ok(failure);
+	assert.equal(failure.operation, "ListTagsForResource");
+	assert.equal(failure.phase, "lease");
+	const event = f.backend.records.find((row) => row.name === "rollout-failed");
+	assert.equal(event.value.operation, "ListTagsForResource");
+	assert.equal(event.value.phase, "lease");
+	assert.equal(event.value.attempted, false);
+	assert.equal(
+		f.backend.calls.some((row) =>
+			["TagResource", "UpdateTaskProtection", "UpdateService"].includes(row.name),
+		),
+		false,
+	);
+});
+
 function laggingHistoryFixture(successAt = 115000) {
 	const f = fixture();
 	const prefix = "arn:aws:ecs:il-central-1:250598594267:";
