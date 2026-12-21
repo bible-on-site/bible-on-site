@@ -2,8 +2,6 @@ using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Controls;
 
-// The real interaction code runs against the parts of its XAML tree it owns;
-// visual rendering belongs to the targeted platform evidence.
 #pragma warning disable S2333 // Paired with the real view code-behind linked by the test project.
 public partial class PerekIllustrationGallery
 #pragma warning restore S2333

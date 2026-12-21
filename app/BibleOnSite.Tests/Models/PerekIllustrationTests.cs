@@ -37,7 +37,7 @@ public class PerekIllustrationTests
     {
         CreateImage(altText: "טקסט חלופי").AccessibilityDescription.Should().Be("טקסט חלופי");
         CreateImage(altText: " ", description: "תיאור").AccessibilityDescription.Should().Be("תיאור");
-        CreateImage(altText: " ", description: null, caption: "כיתוב").AccessibilityDescription.Should().Be("כיתוב");
+        CreateImage(altText: " ", description: null).AccessibilityDescription.Should().Be("כיתוב");
     }
 
     [Fact]

@@ -101,7 +101,7 @@ public sealed class PerekIllustration : INotifyPropertyChanged
         get => _imageSource;
         private set
         {
-            if (ReferenceEquals(_imageSource, value)) { return; }
+            if (_imageSource == value) { return; }
             _imageSource = value;
             OnPropertyChanged(nameof(ImageSource));
             OnPropertyChanged(nameof(HasImage));
