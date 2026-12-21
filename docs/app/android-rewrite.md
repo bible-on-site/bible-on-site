@@ -20,7 +20,7 @@ project:
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
-| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, and the legacy bookmark id/name JSON shapes |
+| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, and the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration) |
 | CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
 
 The scaffold's `0.1.0` development version is not a release version. Production
@@ -75,7 +75,7 @@ these invariants are implemented and verified:
 
 ### Phase 0 — isolated scaffold
 
-**Status: current.**
+**Status: complete.**
 
 Purpose: establish a safe Kotlin project and deterministic contract beachhead
 with zero ability to reach the production store lane.
@@ -91,6 +91,8 @@ Exit criteria already required for this phase:
 - no MAUI package, version bump, store deployment, or mobile-e2e mutation.
 
 ### Phase 1 — architecture and platform contracts
+
+**Status: current.**
 
 Purpose: choose the native architecture and implement the platform-facing
 contract layer before feature screens.
