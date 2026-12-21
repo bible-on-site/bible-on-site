@@ -4,7 +4,9 @@ const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	getAssetPublicUrl: vi.fn(),
 	readAssetObject: vi.fn(),
+	sharp: vi.fn(),
 }));
+vi.mock("sharp", () => ({ default: mocks.sharp }));
 vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/s3", () => ({
 	getAssetPublicUrl: mocks.getAssetPublicUrl,
@@ -32,6 +34,20 @@ describe("bulletinPerekImages", () => {
 		mocks.query.mockResolvedValue([]);
 		mocks.getAssetPublicUrl.mockImplementation((key: string) => `cdn/${key}`);
 		mocks.readAssetObject.mockResolvedValue(Buffer.from("image"));
+		mocks.sharp.mockImplementation((input: Buffer) => {
+			const chain = {
+				resize: vi.fn(),
+				jpeg: vi.fn(),
+				toBuffer: vi.fn(),
+			};
+			chain.resize.mockReturnValue(chain);
+			chain.jpeg.mockReturnValue(chain);
+			chain.toBuffer.mockResolvedValue({
+				data: Buffer.concat([Buffer.from("jpeg:"), input]),
+				info: { width: 1000, height: 500 },
+			});
+			return chain;
+		});
 	});
 
 	it("returns an empty snapshot for an unillustrated chapter", async () => {
@@ -87,15 +103,15 @@ describe("bulletinPerekImages", () => {
 			caption: "כיתוב 1",
 			captionMarkdown: "**מודגש** 1",
 			credit: "מאייר",
-			dataBase64: Buffer.from("first").toString("base64"),
-			ext: "webp",
+			dataBase64: Buffer.from("jpeg:first").toString("base64"),
+			ext: "jpg",
 			verseRanges: [
 				{ perekId: 1, pasukFrom: 2, pasukTo: 4 },
 				{ perekId: 2, pasukFrom: 1, pasukTo: 2 },
 			],
 		});
 		expect(images[1]).toMatchObject({
-			dataBase64: Buffer.from("second").toString("base64"),
+			dataBase64: Buffer.from("jpeg:second").toString("base64"),
 			captionMarkdown: null,
 			credit: null,
 			verseRanges: [],
@@ -106,6 +122,17 @@ describe("bulletinPerekImages", () => {
 		expect(mocks.readAssetObject).toHaveBeenCalledWith(
 			"perakim/1/b/display.webp",
 		);
+		for (const call of mocks.sharp.mock.results) {
+			const chain = call.value as {
+				resize: ReturnType<typeof vi.fn>;
+				jpeg: ReturnType<typeof vi.fn>;
+			};
+			expect(chain.resize).toHaveBeenCalledWith({
+				width: 1000,
+				withoutEnlargement: true,
+			});
+			expect(chain.jpeg).toHaveBeenCalledWith({ quality: 80 });
+		}
 	});
 
 	it("fails preparation when a published illustration lacks its required display WebP", async () => {

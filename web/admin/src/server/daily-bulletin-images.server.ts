@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import sharp from "sharp";
 import type { BulletinImage } from "~/lib/daily-bulletin";
 import { query } from "./db";
 import { getAssetPublicUrl, readAssetObject } from "./s3";
@@ -29,8 +30,10 @@ interface ImageRangeRow {
 
 /**
  * Snapshot one chapter's published illustrations in editorial order. The
- * display WebP is the required published variant and doubles as the offline
- * PDF payload; its immutable object URL is what email clients load.
+ * display WebP is the required published variant. It is resized to the same
+ * print width as reader PDF exports so multi-image perakim stay inside the
+ * synchronous Lambda payload limit; its immutable object URL is what email
+ * clients load.
  */
 export async function bulletinPerekImages(
 	perekId: number,
@@ -86,6 +89,10 @@ export async function bulletinPerekImages(
 					cause: error,
 				});
 			}
+			const { data: jpeg } = await sharp(data)
+				.resize({ width: 1000, withoutEnlargement: true })
+				.jpeg({ quality: 80 })
+				.toBuffer({ resolveWithObject: true });
 			return {
 				id: row.id,
 				src: getAssetPublicUrl(variant.s3_key),
@@ -95,8 +102,8 @@ export async function bulletinPerekImages(
 				caption: row.caption,
 				captionMarkdown: row.caption_markdown,
 				credit: row.credit,
-				dataBase64: data.toString("base64"),
-				ext: "webp" as const,
+				dataBase64: jpeg.toString("base64"),
+				ext: "jpg" as const,
 				verseRanges: rangeRows
 					.filter((range) => range.image_id === row.id)
 					.map((range) => ({

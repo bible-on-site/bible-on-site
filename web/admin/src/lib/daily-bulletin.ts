@@ -22,8 +22,9 @@ export interface BulletinImage {
 	caption: string;
 	captionMarkdown: string | null;
 	credit: string | null;
+	/** JPEG bytes embedded in the PDF; `src` remains the email asset URL. */
 	dataBase64: string;
-	ext: "webp";
+	ext: "jpg";
 	verseRanges: BulletinImageVerseRange[];
 }
 
