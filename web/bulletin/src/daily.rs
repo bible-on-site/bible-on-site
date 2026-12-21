@@ -215,10 +215,12 @@ fn prepare_images(input: &DailyInput, verse_count: usize) -> Result<Vec<Prepared
                 src: image.src.clone(),
                 width: image.width,
                 height: image.height,
-                alt: normalize_authored(&image.alt),
-                caption: normalize_authored(&image.caption),
-                caption_markdown: image.caption_markdown.as_deref().map(normalize_authored),
-                credit: image.credit.as_deref().map(normalize_authored),
+                // Illustration metadata is editorial database content: preserve its
+                // biblical maqaf and taamim exactly as published.
+                alt: image.alt.clone(),
+                caption: image.caption.clone(),
+                caption_markdown: image.caption_markdown.clone(),
+                credit: image.credit.clone(),
                 bytes,
                 ext: image.ext.as_str(),
                 before_pasuk: first_depicted_pasuk(image, input.perek_id, verse_count),
@@ -762,6 +764,27 @@ mod tests {
         assert!(html.contains("כיתוב&#32;**2**"));
         assert!(html.contains("כיתוב&#32;3"));
         assert!(!html.contains("<strong>2</strong>"));
+    }
+
+    #[test]
+    fn illustration_metadata_preserves_biblical_maqaf_and_taamim() {
+        let mut input = layout_input();
+        let mut image = illustration(1, vec![]);
+        image.alt = "מְאֹורֹת־רְקִיעַ".into();
+        image.caption = "וַיַּרְא־אֱלֹהִים־אֶת־כָּל".into();
+        image.caption_markdown = Some("**וַיַּרְא־אֱלֹהִים**־טוב".into());
+        image.credit = Some("בֵּית־המאייר".into());
+        input.images = vec![image];
+
+        let images = prepare_images(&input, 1).unwrap();
+
+        assert_eq!(images[0].alt, "מְאֹורֹת־רְקִיעַ");
+        assert_eq!(images[0].caption, "וַיַּרְא־אֱלֹהִים־אֶת־כָּל");
+        assert_eq!(
+            images[0].caption_markdown.as_deref(),
+            Some("**וַיַּרְא־אֱלֹהִים**־טוב")
+        );
+        assert_eq!(images[0].credit.as_deref(), Some("בֵּית־המאייר"));
     }
 
     #[test]
