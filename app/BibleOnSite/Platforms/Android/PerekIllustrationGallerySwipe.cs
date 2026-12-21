@@ -37,10 +37,15 @@ internal static class PerekIllustrationGallerySwipe
             }
 
             var visibleBounds = new Android.Graphics.Rect();
-            if (!view.IsShown || !view.GetGlobalVisibleRect(visibleBounds))
+            if (!view.IsShown || !view.GetGlobalVisibleRect(visibleBounds) || view.RootView == null)
             {
                 continue;
             }
+
+            // Raw touch positions are screen coordinates; the visible rect starts in the root view's coordinate space.
+            var rootLocation = new int[2];
+            view.RootView.GetLocationOnScreen(rootLocation);
+            visibleBounds.Offset(rootLocation[0], rootLocation[1]);
             if (x >= visibleBounds.Left && x < visibleBounds.Right &&
                 y >= visibleBounds.Top && y < visibleBounds.Bottom)
             {
