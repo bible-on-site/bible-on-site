@@ -51,7 +51,7 @@
           AutomationId="CalendarContentColumn">
         <Grid.MaximumWidthRequest>
             <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
             </OnPlatform>
         </Grid.MaximumWidthRequest>
 

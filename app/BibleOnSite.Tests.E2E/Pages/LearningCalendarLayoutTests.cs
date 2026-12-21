@@ -24,8 +24,10 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
         var wideTarget = Math.Min(1320, desktopLogicalWidth - 60);
         wideTarget.Should().BeGreaterThan(1100,
             "the rendering evidence must come from a desktop wide enough to exceed the 960-dip cap");
-        fixture.MainWindow.Patterns.Transform.Pattern.Move(0, 0);
         await fixture.ResizeLogicalAsync(wideTarget, 840);
+        // Park the final-sized test window in the virtual screen's quiet right
+        // edge before measuring so capture does not read unrelated windows.
+        fixture.MoveWindowAsideForNativeInput();
         await fixture.OpenHomeTileAsync("HomeCalendar");
 
         var wide = await WaitForCalendarContentAsync();
@@ -42,6 +44,7 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
             "the capped column is centered in the desktop window rather than hugging either RTL edge");
 
         await fixture.ResizeLogicalAsync(620, 840);
+        fixture.MoveWindowAsideForNativeInput();
         var narrow = await WaitForCalendarContentAsync();
         var narrowWindow = fixture.MainWindow.BoundingRectangle;
         CaptureScreenshot("2766-learning-calendar-narrow.png");
@@ -67,6 +70,9 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
 
     private void CaptureScreenshot(string name)
     {
+        // Raise without stealing foreground activation; the window was parked
+        // in a quiet screen region before measurement.
+        fixture.RaiseWindowInZOrder();
         using var capture = Capture.Element(fixture.MainWindow);
         capture.ToFile(Path.Join(ArtifactsDirectory(), name));
     }

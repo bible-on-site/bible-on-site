@@ -28,10 +28,13 @@ public class LearningCalendarLayoutTests
             "mobile platforms keep the existing fill layout");
         ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("x:Double");
 
-        var windows = requiredOnPlatform.Elements(Maui + "On")
-            .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
-        Assert.NotNull(windows);
-        ((string?)windows.Attribute("Value")).Should().Be("{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}");
+        requiredOnPlatform.Elements(Maui + "On").Should().NotContain(
+            on => ((string?)on.Attribute("Platform")) == "Windows",
+            "MAUI XAML uses the case-sensitive WinUI platform name; Windows is ignored at runtime");
+        var winUi = requiredOnPlatform.Elements(Maui + "On")
+            .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "WinUI");
+        winUi.Should().NotBeNull();
+        ((string?)winUi!.Attribute("Value")).Should().Be("{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}");
     }
 
     [Fact]
