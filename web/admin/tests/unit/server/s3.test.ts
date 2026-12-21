@@ -106,6 +106,21 @@ describe("s3 image helpers", () => {
 			Bucket: "bucket-x",
 			Key: "perakim/1/display.webp",
 		});
+		const { writeAssetObject } = await loadS3();
+		await writeAssetObject(
+			"perakim/1/display.jpg",
+			Buffer.from([3, 4]),
+			"image/jpeg",
+		);
+		const write = sendMock.mock.calls[1]?.[0] as {
+			input: Record<string, unknown>;
+		};
+		expect(write.input).toMatchObject({
+			Bucket: "bucket-x",
+			Key: "perakim/1/display.jpg",
+			Body: Buffer.from([3, 4]),
+			ContentType: "image/jpeg",
+		});
 	});
 
 	it("falls back to the default bucket when S3_BUCKET is unset", async () => {

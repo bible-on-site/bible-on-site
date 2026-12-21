@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	getAssetPublicUrl: vi.fn(),
 	readAssetObject: vi.fn(),
+	writeAssetObject: vi.fn(),
 	sharp: vi.fn(),
 }));
 vi.mock("sharp", () => ({ default: mocks.sharp }));
@@ -11,6 +12,7 @@ vi.mock("~/server/db", () => ({ query: mocks.query }));
 vi.mock("~/server/s3", () => ({
 	getAssetPublicUrl: mocks.getAssetPublicUrl,
 	readAssetObject: mocks.readAssetObject,
+	writeAssetObject: mocks.writeAssetObject,
 }));
 
 import { bulletinPerekImages } from "~/server/daily-bulletin-images.server";
@@ -34,6 +36,7 @@ describe("bulletinPerekImages", () => {
 		mocks.query.mockResolvedValue([]);
 		mocks.getAssetPublicUrl.mockImplementation((key: string) => `cdn/${key}`);
 		mocks.readAssetObject.mockResolvedValue(Buffer.from("image"));
+		mocks.writeAssetObject.mockResolvedValue(undefined);
 		mocks.sharp.mockImplementation((input: Buffer) => {
 			const chain = {
 				resize: vi.fn(),
@@ -95,10 +98,12 @@ describe("bulletinPerekImages", () => {
 		const images = await bulletinPerekImages(1);
 
 		expect(images.map((image) => image.id)).toEqual([1, 2]);
+		expect(images[0].src).toMatch(
+			/^cdn\/perakim\/1\/a\/display-[a-f0-9]{64}\.jpg$/,
+		);
 		expect(images[0]).toMatchObject({
-			src: "cdn/perakim/1/a/display.webp",
-			width: 1600,
-			height: 800,
+			width: 1000,
+			height: 500,
 			alt: "איור 1",
 			caption: "כיתוב 1",
 			captionMarkdown: "**מודגש** 1",
@@ -122,6 +127,13 @@ describe("bulletinPerekImages", () => {
 		expect(mocks.readAssetObject).toHaveBeenCalledWith(
 			"perakim/1/b/display.webp",
 		);
+		expect(mocks.writeAssetObject).toHaveBeenCalledTimes(2);
+		const firstWrite = mocks.writeAssetObject.mock.calls[0];
+		expect(firstWrite?.[0]).toMatch(
+			/^perakim\/1\/a\/display-[a-f0-9]{64}\.jpg$/,
+		);
+		expect(firstWrite?.[1]).toEqual(Buffer.from("jpeg:first"));
+		expect(firstWrite?.[2]).toBe("image/jpeg");
 		for (const call of mocks.sharp.mock.results) {
 			const chain = call.value as {
 				resize: ReturnType<typeof vi.fn>;

@@ -62,6 +62,23 @@ export async function readAssetObject(key: string): Promise<Buffer> {
 	return Buffer.from(bytes);
 }
 
+/** Write one immutable asset object to the shared bucket. */
+export async function writeAssetObject(
+	key: string,
+	body: Buffer,
+	contentType: string,
+): Promise<void> {
+	await s3Client.send(
+		new PutObjectCommand({
+			Bucket: S3_BUCKET,
+			Key: key,
+			Body: body,
+			ContentType: contentType,
+			CacheControl: "max-age=31536000", // 1 year
+		}),
+	);
+}
+
 /**
  * Build the public URL for an author image based on their ID.
  * Images live in S3 at: authors/high-res/{id}.jpg
