@@ -79,6 +79,14 @@ function initialStatus(
 	return "idle";
 }
 
+function paramsTypeSelection(params: URLSearchParams): SearchResultType[] {
+	// A blank `type=` is the absent/default filter, not an empty set.
+	const typeValues = params
+		.getAll("type")
+		.filter((value) => value.trim().length > 0);
+	return parseSearchTypes(typeValues.length ? typeValues : null);
+}
+
 function browserUrlState(
 	fallbackQuery: string,
 	fallbackTypes: readonly SearchResultType[],
@@ -87,10 +95,9 @@ function browserUrlState(
 		return { query: fallbackQuery, types: [...fallbackTypes] };
 	}
 	const params = new URLSearchParams(window.location.search);
-	const typeValues = params.getAll("type");
 	return {
 		query: (params.get("q") ?? "").trim(),
-		types: parseSearchTypes(typeValues.length ? typeValues : null),
+		types: paramsTypeSelection(params),
 	};
 }
 
@@ -192,11 +199,10 @@ export function SearchExperience({
 	useEffect(() => {
 		const onPopState = () => {
 			const params = new URLSearchParams(window.location.search);
-			const typeValues = params.getAll("type");
 			lastPushedKey.current = null;
 			setUrlState({
 				query: (params.get("q") ?? "").trim(),
-				types: parseSearchTypes(typeValues.length ? typeValues : null),
+				types: paramsTypeSelection(params),
 			});
 		};
 		window.addEventListener("popstate", onPopState);

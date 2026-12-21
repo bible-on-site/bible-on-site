@@ -278,6 +278,33 @@ describe("SearchExperience", () => {
 		).toBeInTheDocument();
 	});
 
+	it("keeps every filter selected when the restored type parameter is empty", () => {
+		window.history.replaceState(
+			window.history.state,
+			"",
+			"/search?q=%D7%90%D7%AA&type=",
+		);
+		render(
+			<SearchExperience
+				initialQuery="את"
+				initialTypes={ALL_TYPES}
+				initialResults={RESULTS}
+			/>,
+		);
+		for (const label of [
+			"פרקים",
+			"פסוקים",
+			"פירושים",
+			"רבנים",
+			"מאמרים",
+			"תנכפדיה",
+		]) {
+			expect(screen.getByRole("checkbox", { name: label })).toBeChecked();
+		}
+		expect(screen.getByRole("link", { name: /בראשית א/ })).toBeInTheDocument();
+		expect(mockFetch).not.toHaveBeenCalled();
+	});
+
 	it("adds a type filter to the URL and the API call when toggled", async () => {
 		renderSearch();
 		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });
