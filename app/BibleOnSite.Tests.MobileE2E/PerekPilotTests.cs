@@ -112,9 +112,15 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
         Page.WaitFor("PerekSource", element => element.Text == expectedSource, timeout);
         var toolbar = Page.WaitForObservation("ReaderMenuButton", MobilePlatformAdapter.ReadFrame, deadline - DateTime.UtcNow);
         var toolbarBottom = toolbar.Location.Y + toolbar.Size.Height;
-        // Require both readable text and an actual landing near the toolbar. An
-        // unscrolled chapter can already contain the matching verse on screen.
-        var largestAlignedTop = toolbarBottom + toolbar.Size.Height / 2;
+        var list = Page.WaitForObservation("PasukimCollection", MobilePlatformAdapter.ReadFrame, deadline - DateTime.UtcNow);
+        // Fixed chapter chrome can sit between the floating toolbar and the
+        // scroll viewport. The landing contract is the first readable row at
+        // that viewport's top, not a pixel position inside chrome the clipped
+        // list can never occupy.
+        var readableTop = Math.Max(toolbarBottom, list.Location.Y);
+        // Require both readable text and an actual landing near the readable
+        // top. An unscrolled chapter can already contain the matching verse on screen.
+        var largestAlignedTop = readableTop + toolbar.Size.Height / 2;
         int? lastTop = null;
         try
         {
@@ -122,15 +128,15 @@ public sealed class PerekPilotTests(ITestOutputHelper output, MobileDeviceSessio
             {
                 if (!element.Text.StartsWith(versePrefix, StringComparison.Ordinal)) { return false; }
                 lastTop = element.Location.Y;
-                return lastTop >= toolbarBottom && lastTop <= largestAlignedTop;
+                return lastTop >= readableTop && lastTop <= largestAlignedTop;
             }, deadline - DateTime.UtcNow);
-            Output.WriteLine($"Verse {versePrefix.Trim()} starts at {lastTop}; the toolbar ends at {toolbarBottom}.");
+            Output.WriteLine($"Verse {versePrefix.Trim()} starts at {lastTop}; the readable viewport starts at {readableTop}.");
         }
         catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
         {
             throw new WebDriverTimeoutException(
-                $"Verse {versePrefix.Trim()} never landed below the toolbar. Expected text top in " +
-                $"[{toolbarBottom}, {largestAlignedTop}], last observed {lastTop?.ToString() ?? "none"}.", exception);
+                $"Verse {versePrefix.Trim()} never landed at the readable viewport top. Expected text top in " +
+                $"[{readableTop}, {largestAlignedTop}], last observed {lastTop?.ToString() ?? "none"}.", exception);
         }
     }
 
