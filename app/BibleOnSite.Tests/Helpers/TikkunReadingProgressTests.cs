@@ -69,6 +69,19 @@ public class TikkunReadingProgressTests
     }
 
     [Fact]
+    public void anchor_pasuk_returns_null_after_the_final_word()
+    {
+        var words = new[]
+        {
+            new TikkunReadingWord(1, 0, 20),
+            new TikkunReadingWord(2, 20, 40),
+        };
+
+        TikkunReadingProgress.AnchorPasuk(words, viewportTop: 40, viewportHeight: 100)
+            .Should().BeNull("the viewport starts at the unobstructed end of the final pasuk");
+    }
+
+    [Fact]
     public void content_end_requires_the_unobstructed_viewport_to_reach_the_text_end()
     {
         TikkunReadingProgress.ContentEndVisible(

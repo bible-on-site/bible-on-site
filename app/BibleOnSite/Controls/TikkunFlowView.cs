@@ -217,7 +217,7 @@ public class TikkunFlowView : GraphicsView
 #if DEBUG
             _view.NoteTikkunRenderPass();
 #endif
-            if (EnsureReadingLayout(dirtyRect.Width) is null || _layout is not { } layout)
+            if (EnsureReadingLayout(dirtyRect.Width) is null)
             {
                 var empty = (float)(ContentPadding.Top + ContentPadding.Bottom);
                 if (Math.Abs(_view.HeightRequest - empty) > 0.5)
@@ -226,6 +226,7 @@ public class TikkunFlowView : GraphicsView
                 }
                 return;
             }
+            var layout = _layout!;
 
             var isDark = Application.Current?.RequestedTheme == AppTheme.Dark;
             var defaultColor = isDark ? Color.FromArgb("#e0e0e0") : Color.FromArgb("#1a1a1a");

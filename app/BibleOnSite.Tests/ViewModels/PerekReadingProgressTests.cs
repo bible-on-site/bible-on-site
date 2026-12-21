@@ -505,6 +505,71 @@ public class PerekReadingProgressTests
 		vm.PerushReadingProgress.Should().Be(0);
 	}
 
+	[Fact]
+	public void UpdateTikkunReadingProgress_WithoutPerek_StaysHidden()
+	{
+		var vm = CreateViewModel();
+
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a תיקון scroll before the first page has no word-weighted axis to advance");
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_NullUnits_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = null!;
+		perek.ReadingMetric = Metric;
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a legacy or corrupt pack can deserialize without the units collection");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_AnchorFromAnotherPerek_FallsBackToFirstPasuk()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+
+		vm.Perek = CreatePerekWithPasukim(perekId: 2);
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"the old perek's anchor must not move the new page ahead of its first pasuk");
+	}
+
+	[Fact]
+	public void PerushProgress_AnchorFromAnotherPerek_DoesNotReplay()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.Perek = CreatePerekWithPasukim(perekId: 2);
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.PerushReadingProgress.Should().Be(0,
+			"commentary progress replays only an anchor captured on the displayed perek");
+	}
+
+	[Fact]
+	public void PerushProgress_AnchorBeforeAnyPerek_DoesNotFabricateProgress()
+	{
+		var vm = CreateViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.PerushReadingProgress.Should().Be(0,
+			"there is no displayed commentary whose measured blocks could advance");
+	}
+
 	private static PerekViewModel CreatePerushProgressViewModel()
 	{
 		var vm = CreateViewModel();
