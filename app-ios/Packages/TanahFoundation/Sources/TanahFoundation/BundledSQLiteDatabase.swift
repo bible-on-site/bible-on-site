@@ -63,7 +63,7 @@ public enum PackagedDatabaseAdoptionError: Error, Equatable, Sendable {
 private func sha256Hex(contentsOf url: URL) throws -> String {
     let input = try FileHandle(forReadingFrom: url)
     defer {
-        input.closeFile()
+        closeFileHandle(input, path: url.path)
     }
 
     var hasher = SHA256()
@@ -75,6 +75,21 @@ private func sha256Hex(contentsOf url: URL) throws -> String {
         hasher.update(data: chunk)
     }
     return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+}
+
+private func writeStandardErrorDiagnostic(_ diagnostic: String) {
+    // stderr is a best-effort diagnostic sink; there is no remaining reporting
+    // path when the process closes it.
+    try? FileHandle.standardError.write(contentsOf: Data(diagnostic.utf8))
+}
+
+private func closeFileHandle(_ handle: FileHandle, path: String) {
+    do {
+        try handle.close()
+    } catch {
+        let diagnostic = "Failed to close packaged database file '\(path)': \(error.localizedDescription)\n"
+        writeStandardErrorDiagnostic(diagnostic)
+    }
 }
 
 /// Refresh policy shared with the MAUI data contract: a version marker is the
@@ -175,7 +190,7 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
             // The marker only memoizes a verified copy. A failed write costs
             // one content hash on the next launch and must not fail refresh.
             let diagnostic = "Packaged database marker write failed for '\(marker.path)': \(error.localizedDescription)\n"
-            FileHandle.standardError.write(Data(diagnostic.utf8))
+            writeStandardErrorDiagnostic(diagnostic)
         }
     }
 
@@ -310,8 +325,8 @@ private enum AtomicFileReplacement {
             let input = try FileHandle(forReadingFrom: source)
             let output = try FileHandle(forWritingTo: temporary)
             defer {
-                input.closeFile()
-                output.closeFile()
+                closeFileHandle(input, path: source.path)
+                closeFileHandle(output, path: temporary.path)
             }
 
             while true {
@@ -366,7 +381,7 @@ private enum AtomicFileReplacement {
             try FileManager.default.removeItem(at: temporary)
         } catch {
             let diagnostic = "Atomic publication cleanup failed for '\(temporary.path)': \(error.localizedDescription)\n"
-            FileHandle.standardError.write(Data(diagnostic.utf8))
+            writeStandardErrorDiagnostic(diagnostic)
         }
     }
 
