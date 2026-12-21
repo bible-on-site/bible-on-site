@@ -103,5 +103,4 @@ final class SQLiteDatabaseTests: XCTestCase {
         XCTAssertEqual(fixture.resolutionCount, 1)
     }
 
-
 }

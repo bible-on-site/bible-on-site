@@ -135,28 +135,32 @@ public actor SQLiteDatabase {
                 try bind(parameter, at: index, to: statement, handle: handle, allocations: &allocations)
             }
 
-            var rows = [SQLiteRow]()
-            while true {
-                let stepResult = sqlite3_step(statement)
-                if stepResult == SQLITE_DONE {
-                    return rows
-                }
-                guard stepResult == SQLITE_ROW else {
-                    throw SQLiteDatabaseError.stepFailed(
-                        code: stepResult,
-                        message: Self.message(handle: handle)
-                    )
-                }
+            return try readRows(statement: statement, handle: handle)
+        }
+    }
 
-                let columnCount = sqlite3_column_count(statement)
-                var values = [String: SQLiteValue]()
-                values.reserveCapacity(Int(columnCount))
-                for columnIndex in 0..<columnCount {
-                    let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
-                    values[name] = columnValue(statement: statement, columnIndex: columnIndex)
-                }
-                rows.append(SQLiteRow(values: values))
+    private func readRows(statement: OpaquePointer, handle: OpaquePointer) throws -> [SQLiteRow] {
+        var rows = [SQLiteRow]()
+        while true {
+            let stepResult = sqlite3_step(statement)
+            if stepResult == SQLITE_DONE {
+                return rows
             }
+            guard stepResult == SQLITE_ROW else {
+                throw SQLiteDatabaseError.stepFailed(
+                    code: stepResult,
+                    message: Self.message(handle: handle)
+                )
+            }
+
+            let columnCount = sqlite3_column_count(statement)
+            var values = [String: SQLiteValue]()
+            values.reserveCapacity(Int(columnCount))
+            for columnIndex in 0..<columnCount {
+                let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
+                values[name] = columnValue(statement: statement, columnIndex: columnIndex)
+            }
+            rows.append(SQLiteRow(values: values))
         }
     }
 

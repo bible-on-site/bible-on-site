@@ -55,7 +55,6 @@ final class TemporaryDirectory {
     }
 }
 
-
 enum BundledSQLiteTestData {
     static let fileName = "packaged.sqlite"
     static let version = PackagedContentVersion(version: "5.1.93", build: "50100093")
