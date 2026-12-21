@@ -38,6 +38,21 @@ public class BaseGraphQLServiceTests
 
         public Task<Result?> QueryInlineRevisionWithTimeout() =>
             QueryWithTimeoutAsync<Result>("query { value revision }", TimeSpan.FromSeconds(5), "Revision");
+        public Task<Result?> QueryIllustrationsWithTimeout() =>
+            QueryWithTimeoutAsync<Result>(
+                """
+                query {
+                  starter {
+                    perekIllustrations {
+                      id
+                    }
+                  }
+                }
+                """,
+                TimeSpan.FromSeconds(5),
+                "Illustrations");
+        public Task<Result?> QueryInlineIllustrationsWithTimeout() =>
+            QueryWithTimeoutAsync<Result>("query { value perekIllustrations }", TimeSpan.FromSeconds(5), "Illustrations");
         public Task<Result?> QueryWithTimeout(TimeSpan timeout) =>
             QueryWithTimeoutAsync<Result>("query { value }", timeout, null);
     }
@@ -157,6 +172,37 @@ public class BaseGraphQLServiceTests
             .Should().ThrowAsync<GraphQLException>()
             .WithMessage("revision conflict*");
         http.Requests.Should().ContainSingle("only an unknown revision field proves the API predates the selection");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownPerekIllustrationsSelectionRetriesWithoutIt()
+    {
+        using var http = new GraphQLTransport("{\"data\":{\"value\":42}}", ResultTypes);
+        var responses = new Queue<string>([
+            "{\"errors\":[{\"message\":\"Unknown field \\\"perekIllustrations\\\" on type \\\"Starter\\\".\"}]}",
+            "{\"data\":{\"value\":42}}"
+        ]);
+        http.Respond = _ => Task.FromResult(GraphQLTransport.JsonResponse(responses.Dequeue()));
+
+        var result = await new QueryService(http.Client).QueryIllustrationsWithTimeout();
+
+        result!.Value.Should().Be(42);
+        http.Requests.Should().HaveCount(2);
+        http.Requests[0].Should().Contain("perekIllustrations");
+        http.Requests[1].Should().NotContain("perekIllustrations");
+    }
+
+    [Fact]
+    public async Task QueryWithTimeout_UnknownPerekIllustrationsWithoutARemovableSelectionThrows()
+    {
+        using var http = new GraphQLTransport(
+            "{\"errors\":[{\"message\":\"Unknown field \\\"perekIllustrations\\\" on type \\\"Starter\\\".\"}]}",
+            ResultTypes);
+
+        await FluentActions.Awaiting(() => new QueryService(http.Client).QueryInlineIllustrationsWithTimeout())
+            .Should().ThrowAsync<GraphQLException>()
+            .WithMessage("Unknown field*perekIllustrations*");
+        http.Requests.Should().ContainSingle("only a balanced perekIllustrations selection can be retried safely");
     }
 
     [Fact]

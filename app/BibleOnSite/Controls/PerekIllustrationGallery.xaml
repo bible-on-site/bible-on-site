@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:models="clr-namespace:BibleOnSite.Models"
+             xmlns:fonts="clr-namespace:Fonts"
+             x:Class="BibleOnSite.Controls.PerekIllustrationGallery"
+             x:Name="GalleryRoot"
+             FlowDirection="RightToLeft">
+    <VerticalStackLayout MaximumWidthRequest="520"
+                         HorizontalOptions="Center"
+                         Spacing="3">
+        <CarouselView x:Name="ImagesCarousel"
+                      AutomationId="PerekIllustrationsCarousel"
+                      Loop="False"
+                      PeekAreaInsets="0"
+                      PositionChanged="OnImagePositionChanged"
+                      SemanticProperties.Description="איורי הפרק">
+            <CarouselView.ItemTemplate>
+                <DataTemplate x:DataType="models:PerekIllustration">
+                    <VerticalStackLayout>
+                        <controls:AspectRatioFrame AspectRatio="{Binding DisplayAspectRatio}"
+                                                   HorizontalOptions="Fill">
+                            <Grid BackgroundColor="{AppThemeBinding Light=#DCE7F4, Dark=#243C5D}">
+                                <ActivityIndicator IsVisible="{Binding IsImageLoading}"
+                                                   IsRunning="{Binding IsImageLoading}"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center"
+                                                   SemanticProperties.Description="טוען איור"/>
+                                <Label Text="האיור אינו זמין כרגע"
+                                       IsVisible="{Binding IsImageUnavailable}"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center"
+                                       HorizontalTextAlignment="Center"
+                                       FontSize="14"
+                                       TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                                <Image Source="{Binding ImageSource}"
+                                       IsVisible="{Binding HasImage}"
+                                       Aspect="AspectFit"
+                                       HorizontalOptions="Fill"
+                                       VerticalOptions="Fill"
+                                       SemanticProperties.Description="{Binding AccessibilityDescription}"/>
+                            </Grid>
+                        </controls:AspectRatioFrame>
+                        <Label FormattedText="{Binding CaptionFormattedText}"
+                               AutomationId="PerekIllustrationCaption"
+                               FontSize="13"
+                               LineHeight="1.25"
+                               MaxLines="2"
+                               LineBreakMode="TailTruncation"
+                               HorizontalTextAlignment="Start"
+                               Margin="2,3,2,0"
+                               TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </CarouselView.ItemTemplate>
+        </CarouselView>
+        <Grid x:Name="GalleryControls"
+              ColumnDefinitions="Auto,*,Auto"
+              IsVisible="False"
+              Margin="0"
+              Padding="4,0"
+              VerticalOptions="Start">
+            <Button x:Name="PreviousImageButton"
+                    AutomationId="PreviousIllustrationButton"
+                    Style="{x:Static controls:AppButtonStyles.CompactIcon}"
+                    Text="{x:Static fonts:FluentUI.chevron_right_24_regular}"
+                    SemanticProperties.Description="האיור הקודם"
+                    ToolTipProperties.Text="האיור הקודם"
+                    Clicked="OnPreviousImageClicked"/>
+            <Label x:Name="PositionIndicator"
+                   Grid.Column="1"
+                   AutomationId="PerekIllustrationPosition"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"
+                   FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+            <Button x:Name="NextImageButton"
+                    Grid.Column="2"
+                    AutomationId="NextIllustrationButton"
+                    Style="{x:Static controls:AppButtonStyles.CompactIcon}"
+                    Text="{x:Static fonts:FluentUI.chevron_right_24_regular}"
+                    ScaleX="-1"
+                    SemanticProperties.Description="האיור הבא"
+                    ToolTipProperties.Text="האיור הבא"
+                    Clicked="OnNextImageClicked"/>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

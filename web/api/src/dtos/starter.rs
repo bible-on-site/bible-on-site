@@ -2,6 +2,7 @@ use async_graphql::SimpleObject;
 
 use super::article::Article;
 use super::author::Author;
+use super::perek_illustrations::PerekIllustration;
 
 /// One recurring Hebrew-date article assignment (#3098): the article that
 /// alone represents its month/day every Hebrew year. `hebrew_month` uses the
@@ -25,4 +26,6 @@ pub struct Starter {
     pub perek_articles_counters: Vec<i64>,
     #[graphql(name = "articleHebrewDateOverrides")]
     pub article_hebrew_date_overrides: Vec<ArticleHebrewDateOverride>,
+    /// Active editorial illustrations ordered by perek, sort order and id.
+    pub perek_illustrations: Vec<PerekIllustration>,
 }

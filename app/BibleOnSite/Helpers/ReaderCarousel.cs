@@ -664,7 +664,8 @@ public sealed class ReaderCarousel
         if (_readingDrag) { _actions.ReadingDragChanged?.Invoke(false); }
         _readingDrag = false;
         _swipe.Cancel();
-        if (SwipeBlocked || !ContainsTouch(_ui.Carousel, position) || Excluded(_ui.SwipeExcluded, position))
+        if (SwipeBlocked || !ContainsTouch(_ui.Carousel, position) || Excluded(_ui.SwipeExcluded, position) ||
+            BibleOnSite.PerekIllustrationGallerySwipe.HitTest(position.X, position.Y) != null)
         {
             return;
         }

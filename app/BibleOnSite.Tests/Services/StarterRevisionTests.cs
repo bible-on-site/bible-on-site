@@ -12,7 +12,7 @@ public sealed class StarterRevisionTests
         return """
             {"data":{"starter":{REVISION"authors":[{"id":1,"articlesCount":2,"details":"bio","name":"AUTHOR_NAME"}],
             "articles":[{"id":7,"perekId":2,"authorId":1,"abstract":null,"name":"Article","priority":3}],
-            "perekArticlesCounters":[0,1,0]}}}
+            "perekArticlesCounters":[0,1,0],"perekIllustrations":[]}}}
             """
             .Replace("REVISION", revisionJson)
             .Replace("AUTHOR_NAME", authorName);

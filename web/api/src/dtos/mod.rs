@@ -4,6 +4,7 @@ pub mod author;
 pub mod dedication;
 pub mod moed;
 pub mod perek;
+pub mod perek_illustrations;
 pub mod reading_metric;
 pub mod sefer;
 pub mod starter;

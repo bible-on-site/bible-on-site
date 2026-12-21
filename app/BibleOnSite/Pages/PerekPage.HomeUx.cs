@@ -132,13 +132,21 @@ public partial class PerekPage
 
     private void ConfigureHomeUxReadingSurface(CollectionView? list)
     {
-        if (!HomeUxPreview.Enabled || list?.Header is not null || list?.Parent is not Grid page) { return; }
+        if (!HomeUxPreview.Enabled || list?.Parent is not Grid page) { return; }
         var heading = page.Children.OfType<Grid>().FirstOrDefault(child => Grid.GetRow(child) == 0);
         if (heading is null) { return; }
+        var headerContent = list.Header as VerticalStackLayout;
         page.Remove(heading);
         heading.Margin = new Thickness(0, SharedTopBar.BarHeight, 0, 0);
         heading.SetBinding(BindingContextProperty, new Binding(nameof(BindingContext), source: list));
-        list.Header = heading;
+        if (headerContent is not null)
+        {
+            headerContent.Children.Insert(0, heading);
+        }
+        else
+        {
+            list.Header = heading;
+        }
         Grid.SetRow(list, 0);
         Grid.SetRowSpan(list, 2);
         // The alternate continuous-text surface needs the same initial inset.

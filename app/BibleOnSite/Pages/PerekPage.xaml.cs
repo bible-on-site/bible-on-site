@@ -781,6 +781,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         MainThread.BeginInvokeOnMainThread(() =>
         {
             UpdateArticlesCount();
+            _viewModel.RefreshIllustrations();
             if (_chrome.IsShowingArticles)
             {
                 LoadArticles();

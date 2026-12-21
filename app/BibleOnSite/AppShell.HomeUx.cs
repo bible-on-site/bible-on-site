@@ -10,6 +10,7 @@ public partial class AppShell
 {
     private bool _homeUxLinksSubscribed;
     private bool _homeUxLinkNavigationPending;
+    private bool _homeUxContentLoadNavigationQueued;
 
     private void ConfigureHomeUxLinks()
     {
@@ -43,10 +44,16 @@ public partial class AppShell
     {
         // The regular reader already owns links while it is in the stack.
         // The home shell covers calendar/search/settings before a reader exists.
-        if (_homeUxLinkNavigationPending || ReaderContent.Content is LoadingPage ||
+        // Null ShellContent means the loading page has not materialized yet.
+        if (_homeUxLinkNavigationPending || ReaderContent.Content is null or LoadingPage ||
             !ReferenceEquals(Shell.Current, this) || AppLinkHelper.PendingTarget is null ||
             Navigation.NavigationStack.OfType<PerekPage>().Any())
         {
+            return;
+        }
+        if (ReaderContent.Content is Page { IsLoaded: false } startupContent)
+        {
+            QueueNavigationWhenStartupContentLoads(startupContent);
             return;
         }
         _homeUxLinkNavigationPending = true;
@@ -60,5 +67,26 @@ public partial class AppShell
             Console.Error.WriteLine($"[Home] Pending app link could not open: {ex}");
         }
         finally { _homeUxLinkNavigationPending = false; }
+    }
+
+    private void QueueNavigationWhenStartupContentLoads(Page startupContent)
+    {
+        if (_homeUxContentLoadNavigationQueued)
+        {
+            return;
+        }
+        _homeUxContentLoadNavigationQueued = true;
+        startupContent.Loaded += OnHomeUxStartupContentLoaded;
+    }
+
+    private void OnHomeUxStartupContentLoaded(object? sender, EventArgs e)
+    {
+        if (sender is Page page)
+        {
+            page.Loaded -= OnHomeUxStartupContentLoaded;
+        }
+        _homeUxContentLoadNavigationQueued = false;
+        // Keep the dependent reader transition behind Shell's content swap.
+        _ = Dispatcher.DispatchAsync(OpenHomeUxAppLinkAsync);
     }
 }

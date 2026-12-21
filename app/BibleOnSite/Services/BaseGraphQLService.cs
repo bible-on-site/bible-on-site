@@ -114,6 +114,17 @@ public abstract class BaseGraphQLService
         {
             return await QueryAsync<T>(query, operationName, variables, cts.Token);
         }
+        catch (GraphQLException ex) when (IsUnknownFieldError(ex.Message, "perekIllustrations"))
+        {
+            var legacyQuery = WithoutSelection(query, "perekIllustrations");
+            if (legacyQuery == query)
+            {
+                throw;
+            }
+
+            Console.WriteLine("GraphQL API does not support perek illustrations; retrying without that selection");
+            return await QueryWithTimeoutAsync<T>(legacyQuery, timeout, operationName, variables);
+        }
         catch (GraphQLException ex) when (IsUnknownRevisionFieldError(ex.Message))
         {
             var legacyQuery = WithoutRevisionSelections(query);
@@ -128,11 +139,42 @@ public abstract class BaseGraphQLService
     }
 
     private static bool IsUnknownRevisionFieldError(string message) =>
-        message.Contains("revision", StringComparison.OrdinalIgnoreCase)
+        IsUnknownFieldError(message, "revision");
+
+    private static bool IsUnknownFieldError(string message, string fieldName) =>
+        message.Contains(fieldName, StringComparison.OrdinalIgnoreCase)
         && message.Contains("Unknown field", StringComparison.OrdinalIgnoreCase);
 
     private static string WithoutRevisionSelections(string query) =>
         string.Join('\n', query.Split('\n').Where(line => line.Trim() != "revision"));
+
+    /// <summary>Removes one balanced GraphQL selection while preserving the surrounding query.</summary>
+    internal static string WithoutSelection(string query, string fieldName)
+    {
+        var output = new List<string>();
+        var lines = query.Split('\n');
+        var skipping = false;
+        var depth = 0;
+        foreach (var line in lines)
+        {
+            if (!skipping && line.TrimStart().StartsWith(fieldName + " {", StringComparison.Ordinal))
+            {
+                skipping = true;
+            }
+            if (!skipping)
+            {
+                output.Add(line);
+                continue;
+            }
+
+            depth += line.Count(character => character == '{') - line.Count(character => character == '}');
+            if (depth == 0)
+            {
+                skipping = false;
+            }
+        }
+        return string.Join('\n', output);
+    }
 }
 
 /// <summary>

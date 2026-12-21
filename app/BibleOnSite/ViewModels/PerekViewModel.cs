@@ -22,6 +22,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private readonly IFileSystem _fileSystem;
     private readonly IShare _share;
     private readonly IDedicationService _dedicationService;
+    private readonly Func<int, IReadOnlyList<PerekIllustration>> _illustrationsProvider;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Perek> _readerPerakim = new();
 
     /// <summary>Serializes dedication loads so a fast perek flip cannot show a
@@ -489,6 +490,17 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         PerushimNotesService? notesService, IAppNavigator? navigator,
         IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekRecitation,
         IDedicationService? dedicationService)
+        : this(preferencesService, perekLoader, perekDataService, catalogService, notesService,
+            navigator, fileSystem, share, hasPerekRecitation, dedicationService, null)
+    {
+    }
+
+    public PerekViewModel(PreferencesService preferencesService, Func<int, Perek?>? perekLoader,
+        PerekDataService? perekDataService, PerushimCatalogService? catalogService,
+        PerushimNotesService? notesService, IAppNavigator? navigator,
+        IFileSystem? fileSystem, IShare? share, Func<int, bool>? hasPerekRecitation,
+        IDedicationService? dedicationService,
+        Func<int, IReadOnlyList<PerekIllustration>>? illustrationsProvider)
     {
         _preferencesService = preferencesService;
         _perekLoader = perekLoader ?? (_ => null);
@@ -500,6 +512,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         _share = share ?? Share.Default;
         _hasPerekRecitation = hasPerekRecitation;
         _dedicationService = dedicationService ?? DedicationService.Instance;
+        _illustrationsProvider = illustrationsProvider ?? StarterService.Instance.GetPerekIllustrations;
         _perushChapter = null;
 
         // Sync FontFactor from preferences and listen for changes
@@ -666,6 +679,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         var perek = _perekLoader(perekId);
         if (perek != null)
         {
+            ApplyIllustrations(perek);
             SetPerek(perek);
         }
     }
@@ -1451,7 +1465,32 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             return existing;
         }
         var metadata = _perekDataService.GetPerek(perekId);
-        return metadata == null ? null : _readerPerakim.GetOrAdd(perekId, _ => metadata.CreateReaderCopy());
+        if (metadata == null)
+        {
+            return null;
+        }
+        return _readerPerakim.GetOrAdd(perekId, _ =>
+        {
+            var readerCopy = metadata.CreateReaderCopy();
+            ApplyIllustrations(readerCopy);
+            return readerCopy;
+        });
+    }
+
+    private void ApplyIllustrations(Perek perek) =>
+        perek.Illustrations = _illustrationsProvider(perek.PerekId);
+
+    /// <summary>Applies a refreshed offline starter image snapshot to already realized reader pages.</summary>
+    public void RefreshIllustrations()
+    {
+        foreach (var perek in _readerPerakim.Values)
+        {
+            ApplyIllustrations(perek);
+        }
+        if (Perek != null)
+        {
+            ApplyIllustrations(Perek);
+        }
     }
 
     /// <summary>
