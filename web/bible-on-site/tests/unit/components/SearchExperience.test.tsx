@@ -305,6 +305,29 @@ describe("SearchExperience", () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
+	it("does not push a duplicate entry for an equivalent blank type URL", async () => {
+		const pushState = jest.spyOn(window.history, "pushState");
+		try {
+			window.history.replaceState(
+				window.history.state,
+				"",
+				"/search?q=%D7%90%D7%AA&type=",
+			);
+			render(
+				<SearchExperience
+					initialQuery="את"
+					initialTypes={ALL_TYPES}
+					initialResults={RESULTS}
+				/>,
+			);
+			await settle();
+			expect(pushState).not.toHaveBeenCalled();
+			expect(window.location.search).toBe("?q=%D7%90%D7%AA&type=");
+		} finally {
+			pushState.mockRestore();
+		}
+	});
+
 	it("adds a type filter to the URL and the API call when toggled", async () => {
 		renderSearch();
 		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });

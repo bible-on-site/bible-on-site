@@ -182,9 +182,14 @@ export function SearchExperience({
 		(query: string, types: readonly SearchResultType[]) => {
 			const trimmed = query.trim();
 			const href = canonicalHref(trimmed, types);
-			const current = `${window.location.pathname}${window.location.search}`;
-			if (current === href) return;
-			lastPushedKey.current = paramsKey(trimmed, types);
+			const currentParams = new URLSearchParams(window.location.search);
+			const currentKey = paramsKey(
+				(currentParams.get("q") ?? "").trim(),
+				paramsTypeSelection(currentParams),
+			);
+			const nextKey = paramsKey(trimmed, types);
+			if (currentKey === nextKey) return;
+			lastPushedKey.current = nextKey;
 			// Pass the documented empty custom state; Next copies router
 			// internals into the entry itself.
 			window.history.pushState(null, "", href);
