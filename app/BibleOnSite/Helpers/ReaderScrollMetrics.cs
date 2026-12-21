@@ -157,6 +157,42 @@ public static class ReaderScrollMetrics
     }
 
     /// <summary>
+    /// The exact native object whose replacement invalidates a content-end
+    /// layout subscription. Managed CollectionView instances can survive
+    /// handler and native-template recreation, so observer ownership must key
+    /// on this object rather than on the managed list.
+    /// </summary>
+    internal static object? ContentEndLayoutTarget(CollectionView list)
+    {
+        if (list.Handler is null)
+        {
+            return null;
+        }
+
+#if ANDROID
+        // The subscription belongs to the attached window's live tree observer,
+        // not to the managed RecyclerView. Android exposes a floating observer
+        // while detached, merges it into the window observer on attach, and can
+        // hand out a different observer after a later detach/reattach. Resolve
+        // only the live attached observer so the lease drops the old window
+        // subscription instead of leaving it armed after recreation.
+        return list.Handler.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recycler &&
+            recycler.IsAttachedToWindow &&
+            recycler.ViewTreeObserver is { IsAlive: true } observer
+                ? observer
+                : null;
+#elif IOS || MACCATALYST
+        return SearchMatchLanding.GetNativeReaderCollection(list);
+#elif WINDOWS
+        return list.Handler.PlatformView is Microsoft.UI.Xaml.DependencyObject nativeList
+            ? ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(nativeList)
+            : null;
+#else
+        return null;
+#endif
+    }
+
+    /// <summary>
     /// Observes the platform scroller's real layout/content-size passes. The
     /// caller owns the reading-end measurement so the same unobstructed-row
     /// rule is used by scroll events, row layout and chrome visibility
@@ -166,7 +202,7 @@ public static class ReaderScrollMetrics
     public static IDisposable? ObserveContentEndLayout(
         CollectionView list, Func<bool?> measureContentEndVisible, Action<bool> contentEndVisible)
     {
-        if (!list.IsVisible || list.Handler is null)
+        if (list.Handler is null)
         {
             return null;
         }
@@ -182,23 +218,30 @@ public static class ReaderScrollMetrics
 #endif
 
 #if ANDROID
+        // Never subscribe through the floating observer a detached view exposes:
+        // Android merges its listeners into the real window observer on attach,
+        // after which removal through the dead floating object is impossible.
         if (list.Handler.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView recycler &&
-            recycler.ViewTreeObserver is { IsAlive: true })
+            recycler.IsAttachedToWindow &&
+            recycler.ViewTreeObserver is { IsAlive: true } layoutObserver)
         {
             var listener = new GlobalLayoutListener(Publish);
-            recycler.ViewTreeObserver.AddOnGlobalLayoutListener(listener);
+            layoutObserver.AddOnGlobalLayoutListener(listener);
             Publish();
             return new CallbackDisposable(() =>
             {
-                if (recycler.ViewTreeObserver is { IsAlive: true } observer)
+                // Detach from the observer that received the subscription, not
+                // from whichever observer the recycler exposes later; attach /
+                // detach can replace that object before this lease ends.
+                if (layoutObserver.IsAlive)
                 {
-                    observer.RemoveOnGlobalLayoutListener(listener);
+                    layoutObserver.RemoveOnGlobalLayoutListener(listener);
                 }
                 listener.Dispose();
             });
         }
 #elif IOS || MACCATALYST
-        if (SearchMatchLanding.GetNativeReaderCollection(list) is { } collection)
+        if (ContentEndLayoutTarget(list) is UIKit.UICollectionView collection)
         {
             var observer = collection.AddObserver("contentSize",
                 Foundation.NSKeyValueObservingOptions.New, _ => Publish());
@@ -206,8 +249,7 @@ public static class ReaderScrollMetrics
             return observer;
         }
 #elif WINDOWS
-        if (list.Handler.PlatformView is Microsoft.UI.Xaml.DependencyObject nativeList &&
-            ReaderCarousel.FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(nativeList) is { } scrollViewer)
+        if (ContentEndLayoutTarget(list) is Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer)
         {
             EventHandler<object> handler = (_, _) => Publish();
             scrollViewer.LayoutUpdated += handler;

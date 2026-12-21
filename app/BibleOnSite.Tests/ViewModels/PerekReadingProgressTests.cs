@@ -208,6 +208,28 @@ public class PerekReadingProgressTests
 	}
 
 	[Fact]
+	public async Task UpdateTikkunReadingProgress_ScrollBeforeMetricAttach_ReplaysTheTikkunAnchor()
+	{
+		var fake = new FakePerekDataService { StoredUnits = Units };
+		var vm = CreateViewModel(fake);
+		vm.Perek = CreatePerek();
+		vm.IsTikkunKorimEnabled = true;
+
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().Be(0);
+
+		fake.MetricRead.SetResult(Metric);
+		var deadline = DateTime.UtcNow.AddSeconds(5);
+		while (vm.ReadingProgress == 0 && DateTime.UtcNow < deadline)
+		{
+			await Task.Delay(20);
+		}
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"the active תיקון surface replays its own captured anchor");
+	}
+
+	[Fact]
 	public void PerushProgress_MergesSelectedNotesOntoThePasukRows()
 	{
 		var vm = CreatePerushProgressViewModel();
@@ -280,21 +302,6 @@ public class PerekReadingProgressTests
 	}
 
 	[Fact]
-	public void RefreshReadingProgressContentEnd_WithoutPasukim_IsANoOp()
-	{
-		var vm = CreateViewModel();
-		var perek = CreatePerek();
-		perek.ReadingMetric = Metric;
-		perek.ProgressUnits = Units;
-		vm.Perek = perek;
-
-		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
-
-		vm.ReadingProgress.Should().Be(0);
-		vm.PerushReadingProgress.Should().Be(0);
-	}
-
-	[Fact]
 	public void RefreshReadingProgressContentEnd_ScrollableWithoutAnAnchor_StaysAtZero()
 	{
 		var vm = CreatePerushProgressViewModel();
@@ -305,6 +312,34 @@ public class PerekReadingProgressTests
 		vm.ReadingProgress.Should().Be(0,
 			"a scrollable list at rest has not passed any words");
 		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_TikkunAnchor_DoesNotLeakIntoTheRegularList()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"the regular list reopens at its own first pasuk until its scroller publishes an anchor");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_TikkunScroll_KeepsTheRegularListAnchor()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+		vm.UpdateTikkunReadingProgress(1, contentEndVisible: false);
+		vm.ReadingProgress.Should().Be(0);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"switching back to the regular list restores that surface's own anchor");
 	}
 
 	[Fact]
@@ -411,6 +446,128 @@ public class PerekReadingProgressTests
 
 		vm.HasPerushReadingProgress.Should().BeFalse();
 		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_UnitsWithoutMetric_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = Units;
+		// ReadingMetric stays null: a pack predating the metric tables cannot
+		// word-weight the anchor, so the axis hides rather than guessing.
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_NullWordCountMetric_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = Units;
+		perek.ReadingMetric = new ReadingMetric { WordCount = null };
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"an unknown word count is not a verified-empty metric — the axis must hide");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_EmptyPasukim_StaysAtZero()
+	{
+		var vm = CreateViewModel();
+		// CreatePerek leaves Pasukim empty: even a visible content tail owns no
+		// first-pasuk anchor to complete from.
+		vm.Perek = CreatePerek();
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.ReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void PerushProgress_ForcedIndicatorWithoutBlocks_StaysAtZero()
+	{
+		var vm = CreatePerushProgressViewModel();
+		// The indicator flag is public surface for the reader chrome; a forced
+		// or stale flag without the projected blocks must still not fabricate a
+		// commentary position.
+		vm.HasPerushReadingProgress = true;
+
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void UpdateTikkunReadingProgress_WithoutPerek_StaysHidden()
+	{
+		var vm = CreateViewModel();
+
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a תיקון scroll before the first page has no word-weighted axis to advance");
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_NullUnits_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = null!;
+		perek.ReadingMetric = Metric;
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a legacy or corrupt pack can deserialize without the units collection");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_AnchorFromAnotherPerek_FallsBackToFirstPasuk()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+
+		vm.Perek = CreatePerekWithPasukim(perekId: 2);
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"the old perek's anchor must not move the new page ahead of its first pasuk");
+	}
+
+	[Fact]
+	public void PerushProgress_AnchorFromAnotherPerek_DoesNotReplay()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.Perek = CreatePerekWithPasukim(perekId: 2);
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.PerushReadingProgress.Should().Be(0,
+			"commentary progress replays only an anchor captured on the displayed perek");
+	}
+
+	[Fact]
+	public void PerushProgress_AnchorBeforeAnyPerek_DoesNotFabricateProgress()
+	{
+		var vm = CreateViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.PerushReadingProgress.Should().Be(0,
+			"there is no displayed commentary whose measured blocks could advance");
 	}
 
 	private static PerekViewModel CreatePerushProgressViewModel()

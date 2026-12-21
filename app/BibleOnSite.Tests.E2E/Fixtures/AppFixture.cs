@@ -892,7 +892,7 @@ public class AppFixture : IAsyncLifetime
         return IsRenderedAtPoint(element, BoundsCenter(bounds));
     }
 
-    private bool IsRenderedAtPoint(AutomationElement element, Point point)
+    public bool IsRenderedAtPoint(AutomationElement element, Point point)
     {
         try
         {
@@ -1150,15 +1150,17 @@ public class AppFixture : IAsyncLifetime
                     return element;
                 }
             }
-            catch (COMException ex) when (ex.HResult == unchecked((int)0x80131505))
+            catch (COMException)
             {
-                // WinUI can briefly time out while its first visual tree is being built.
+                // WinUI can briefly time out or tear down a queried peer while
+                // its visual tree is being rebuilt; the next poll re-enumerates it.
+                // A persistent provider failure still fails honestly when the
+                // wait's own deadline expires.
             }
-            catch (TimeoutException ex) when (ex.InnerException is COMException { HResult: unchecked((int)0x80131505) })
+            catch (TimeoutException ex) when (ex.InnerException is COMException)
             {
-                // FlaUI wraps the same UIA_TIMEOUT COMException in
-                // System.TimeoutException ("UIA Timeout") — retry it too or a
-                // single transient attach race fails the whole wait.
+                // FlaUI wraps UIA provider failures in System.TimeoutException —
+                // retry them too or a single transient attach race fails the wait.
             }
             await Task.Delay(100);
         }
@@ -1204,9 +1206,12 @@ public class AppFixture : IAsyncLifetime
     public async Task OpenHomeAsync()
     {
         MainWindow.SetForeground();
+        // Shell can leave a hidden page's UIA peers enumerated with plausible
+        // geometry. Hit-testing keeps a stale dashboard below the reader from
+        // masquerading as the visible state the next navigation starts from.
         var home = await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("HomePreferences").Or(CF.ByAutomationId("TopBarHomeButton")))
-            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled));
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled && IsRenderedAtCenter(element)));
         home.Should().NotBeNull("the dashboard or Home action must become available");
         if (home!.AutomationId == "HomePreferences")
         {
@@ -1214,7 +1219,10 @@ public class AppFixture : IAsyncLifetime
         }
 
         Invoke(home);
-        (await WaitForVisibleAsync("HomePreferences")).Should().NotBeNull("Home returns to the dashboard");
+        (await WaitForElementAsync(window => window
+            .FindAllDescendants(CF.ByAutomationId("HomePreferences"))
+            .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled && IsRenderedAtCenter(element))))
+            .Should().NotBeNull("Home returns to the dashboard");
     }
 
     public async Task<AutomationElement> ScrollHomeTileIntoViewAsync(string id)
@@ -1232,7 +1240,7 @@ public class AppFixture : IAsyncLifetime
             var candidate = window.FindFirstDescendant(CF.ByAutomationId(id));
             if (candidate is { IsOffscreen: false })
             {
-                return candidate.IsEnabled ? candidate : null;
+                return candidate.IsEnabled && IsRenderedAtCenter(candidate) ? candidate : null;
             }
 
             if (scroll is not null && scroll.VerticallyScrollable.Value && scroll.VerticalScrollPercent.Value < 100)
@@ -1385,25 +1393,60 @@ public class AppFixture : IAsyncLifetime
             Assert.Fail(HitTestDiagnostics.FormatChapterRowFailureBecause(CaptureChapterRowWaitDiagnostic(rowWait)));
         }
         MainWindow.Focus();
-        // The visible hit is a TextBlock without Invoke; WinUI exposes the
-        // result activation on its ItemContainer ancestor as SelectionItem.
-        // A raw point click can land on the text without selection focus in
-        // the automation session, while this is the row's real activation contract.
-        var selectionFound = false;
+        // The visible hit is a TextBlock without Invoke; its ItemContainer
+        // owns row activation. UIA selection can target a recycled peer after
+        // the result list settles, so activate the row through the same real
+        // pointer path a user does, at a point proven to hit that container.
+        AutomationElement? container = null;
         for (AutomationElement? node = result; node is not null; node = node.Parent)
         {
-            if (node.Patterns.SelectionItem.TryGetPattern(out var selection))
+            if (node.Patterns.SelectionItem.IsSupported)
             {
-                selection.Select();
-                selectionFound = true;
+                container = node;
                 break;
             }
         }
-        selectionFound.Should().BeTrue("a chapter search result row exposes the SelectionItem activation pattern");
-        (await WaitForElementAsync(window => window
+        if (container is null)
+        {
+            Assert.Fail("a chapter search result row exposes its selectable item container");
+            return;
+        }
+        var rowBounds = container.BoundingRectangle;
+        var rowCenterY = (int)(rowBounds.Top + rowBounds.Height / 2);
+        var rowPoint = new[]
+        {
+            new Point((int)rowBounds.Right - 4, rowCenterY),
+            new Point((int)rowBounds.Left + 4, rowCenterY),
+            BoundsCenter(rowBounds),
+        }.FirstOrDefault(point => IsRenderedAtPoint(container, point));
+        rowPoint.Should().NotBe(default(Point),
+            "the settled result row physically renders inside its item container");
+        ClickAt(rowPoint);
+        var opened = await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
-            .FirstOrDefault(element => !element.IsOffscreen && HasCenterInsideWindow(element)), TimeSpan.FromSeconds(30)))
-            .Should().NotBeNull("selecting the search result opens the requested chapter as the centered reader unit");
+            .FirstOrDefault(element => !element.IsOffscreen && HasCenterInsideWindow(element) && IsRenderedAtCenter(element)), TimeSpan.FromSeconds(30));
+        if (opened is null)
+        {
+            var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
+            Directory.CreateDirectory(artifacts);
+            using (var capture = FlaUI.Core.Capturing.Capture.Element(MainWindow))
+            {
+                capture.ToFile(Path.Join(artifacts, "open-chapter-timeout.png"));
+            }
+            try
+            {
+                foreach (var source in MainWindow.FindAllDescendants(CF.ByAutomationId("PerekSource")))
+                {
+                    Console.WriteLine($"PerekSource diagnostic: name='{source.Name}' off={source.IsOffscreen} " +
+                        $"rect={source.BoundingRectangle} centerHit={IsRenderedAtCenter(source)}");
+                }
+            }
+            catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+            {
+                Console.WriteLine($"PerekSource diagnostic unavailable: {HitTestDiagnostics.DescribeException(exception)}");
+            }
+            Assert.Fail("activating the search result opens the requested chapter as the centered reader unit");
+        }
     }
 
     /// <summary>

@@ -51,10 +51,16 @@ public class PerushProgressUnitsTests
             null, SelectedPerushim(), NoteUnits());
         withoutPasukim.Blocks.Should().BeEmpty();
         withoutPasukim.TotalWords.Should().Be(0);
-        var emptyPasukim = PerushProgressUnits.ForInlineScroller(
+    }
+
+    [Fact]
+    public void ForInlineScroller_EmptyPasukimList_ReturnsEmpty()
+    {
+        var (blocks, totalWords) = PerushProgressUnits.ForInlineScroller(
             [], SelectedPerushim(), NoteUnits());
-        emptyPasukim.Blocks.Should().BeEmpty();
-        emptyPasukim.TotalWords.Should().Be(0);
+
+        blocks.Should().BeEmpty("a perek without pesukim renders no commentary blocks to weight");
+        totalWords.Should().Be(0);
     }
 
     [Fact]

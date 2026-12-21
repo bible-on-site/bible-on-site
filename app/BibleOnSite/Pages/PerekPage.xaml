@@ -362,6 +362,7 @@
                                         IsVisible="{Binding BindingContext.IsTikkunKorimEnabled, Source={x:Reference PerekPageRoot}}"
                                         Margin="8,0,8,0"
                                         Loaded="OnTikkunLoaded"
+                                        SizeChanged="OnTikkunScrollSizeChanged"
                                         Scrolled="OnTikkunScrolled">
                                 <VerticalStackLayout>
                                     <!-- MAUI TapGestureRecognizer fails inside CarouselView
@@ -374,7 +375,8 @@
                                                              RepeatEachPasuk="{Binding BindingContext.IsShnayimMikraEnabled, Source={x:Reference PerekPageRoot}}"
                                                              HideMarks="{Binding BindingContext.TikkunMarksHidden, Source={x:Reference PerekPageRoot}}"
                                                              TextDisplayRevision="{Binding BindingContext.TextDisplayRevision, Source={x:Reference PerekPageRoot}}"
-                                                             TextFontSize="{DynamicResource PasukFontSize}">
+                                                             TextFontSize="{DynamicResource PasukFontSize}"
+                                                             SizeChanged="OnTikkunFlowSizeChanged">
                                         <controls:TikkunFlowView.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnTikkunTextTapped"/>
                                         </controls:TikkunFlowView.GestureRecognizers>

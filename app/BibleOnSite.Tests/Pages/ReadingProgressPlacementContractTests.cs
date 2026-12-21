@@ -73,6 +73,41 @@ public class ReadingProgressPlacementContractTests
     }
 
     [Fact]
+    public void Perek_tikkun_surface_feeds_the_live_scripture_progress_axis()
+    {
+        var xaml = Source("Pages", "PerekPage.xaml");
+        var scroll = xaml.Descendants(Xaml + "ScrollView")
+            .SingleOrDefault(e => (string?)e.Attribute("AutomationId") == "TikkunScrollView");
+        var flow = xaml.Descendants()
+            .SingleOrDefault(e => e.Name.LocalName == "TikkunFlowView");
+        var code = CodeBehind("PerekPage.xaml.cs");
+
+        scroll.Should().NotBeNull("תיקון קוראים is a native scripture reading surface");
+        scroll!.Attribute("Scrolled")?.Value.Should().Be("OnTikkunScrolled");
+        scroll.Attribute("SizeChanged")?.Value.Should().Be("OnTikkunScrollSizeChanged",
+            "viewport resize changes completion even when the flow layout itself is unchanged");
+        flow.Should().NotBeNull();
+        flow!.Attribute("SizeChanged")?.Value.Should().Be("OnTikkunFlowSizeChanged",
+            "non-scrollable chapters and font/layout corrections must publish progress before the first scroll gesture");
+        code.Should().Contain("UpdateTikkunReadingProgress(scrollView, e.ScrollY)",
+            "the perek axis is scripture progress, so it stays live rather than freezing in תיקון קוראים");
+        code.Should().Contain("_viewModel.UpdateTikkunReadingProgress(pasukNum, contentEndVisible)");
+    }
+
+    [Fact]
+    public void Perek_measurement_state_follows_native_recreation_and_display_item_rebuilds()
+    {
+        var code = CodeBehind("PerekPage.xaml.cs");
+
+        code.Should().Contain("ReaderScrollMetrics.ContentEndLayoutTarget(list)",
+            "layout subscriptions belong to the exact native scroller object, not merely the managed CollectionView instance");
+        code.Should().Contain("list.HandlerChanged += OnReaderEndLayoutHandlerChanged",
+            "a recreated handler must re-arm the observer even when the managed list survives");
+        code.Should().Contain("ReadingProgressAnchorResolver.ResolvePasukDisplayAnchor",
+            "converter rebuilds create replacement display items, so cached anchors must be re-resolved before reference-based row measurement");
+    }
+
+    [Fact]
     public void Perek_completion_uses_the_final_reading_row_and_remeasures_fullscreen_chrome()
     {
         var code = CodeBehind("PerekPage.xaml.cs");

@@ -114,18 +114,18 @@ public static class TikkunKorimTextBuilder
                     // Qri differs from ktiv: "(קְרִי: value)" with note styling —
                     // the note label pieces glue to the value (no space before ")").
                     AppendText(words, "(קְרִי: ", QriNoteColor, NoteFontScale, bold: false,
-                        joinPrevious);
+                        joinPrevious, pasuk.PasukNum);
                     AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : QriNoteColor,
-                        1f, bold: false, glueToPrevious: false);
+                        1f, bold: false, glueToPrevious: false, pasukNum: pasuk.PasukNum);
                     AppendText(words, ")", QriNoteColor, NoteFontScale, bold: false,
-                        glueToPrevious: true);
+                        glueToPrevious: true, pasukNum: pasuk.PasukNum);
                     break;
 
                 case SegmentType.Ktiv:
                 case SegmentType.Qri: // same-as-ktiv qri — plain text
                     // הסתר שם השם applies at display time only — segments stay canonical.
                     AppendText(words, DivineNameMasking.MaskText(displayValue), reciting ? RecitingColor : null,
-                        1f, bold: false, joinPrevious);
+                        1f, bold: false, joinPrevious, pasuk.PasukNum);
                     break;
 
                 default:
@@ -143,7 +143,7 @@ public static class TikkunKorimTextBuilder
     /// the closing ")" of a qri note); empty pieces emit nothing.
     /// </summary>
     private static void AppendText(List<TikkunWord> words, string? text, Color? color,
-        float scale, bool bold, bool glueToPrevious)
+        float scale, bool bold, bool glueToPrevious, int pasukNum)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -159,7 +159,7 @@ public static class TikkunKorimTextBuilder
             }
             else
             {
-                words.Add(new TikkunWord(piece, color, scale, bold));
+                words.Add(new TikkunWord(piece, color, scale, bold, PasukNum: pasukNum));
             }
             glue = false;
         }

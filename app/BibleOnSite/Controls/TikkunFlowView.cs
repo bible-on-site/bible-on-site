@@ -154,6 +154,14 @@ public class TikkunFlowView : GraphicsView
         set => SetValue(LetterSpacingProperty, value);
     }
 
+    /// <summary>
+    /// Exact reading geometry for the current width. Layout is cached, so scroll
+    /// ticks reuse the shaped/measured pass and only a content or width change
+    /// pays for a new one.
+    /// </summary>
+    internal TikkunReadingLayout? MeasureReadingLayout() =>
+        Width > 0 ? _drawable.EnsureReadingLayout((float)Width) : null;
+
     private void InvalidateContent()
     {
         _contentVersion++;
@@ -191,6 +199,8 @@ public class TikkunFlowView : GraphicsView
         private IReadOnlyList<TikkunWord> _words = [];
         private int _wordsVersion = -1;
         private TikkunFlowLayout.Result? _layout;
+        private TikkunFlowLayout.Result? _readingLayoutSource;
+        private TikkunReadingLayout? _readingLayout;
         private float _laidWidth = -1;
         private readonly Func<string, float, float, TikkunGlyphRun> _shapeWord;
         private readonly Dictionary<(string Text, float FontSize, float Spacing), TikkunGlyphRun> _runs = new();
@@ -207,9 +217,7 @@ public class TikkunFlowView : GraphicsView
 #if DEBUG
             _view.NoteTikkunRenderPass();
 #endif
-            EnsureWords();
-            var textWidth = dirtyRect.Width - (float)(ContentPadding.Left + ContentPadding.Right);
-            if (_words.Count == 0 || textWidth <= 0)
+            if (EnsureReadingLayout(dirtyRect.Width) is null)
             {
                 var empty = (float)(ContentPadding.Top + ContentPadding.Bottom);
                 if (Math.Abs(_view.HeightRequest - empty) > 0.5)
@@ -218,21 +226,14 @@ public class TikkunFlowView : GraphicsView
                 }
                 return;
             }
-
-            if (_layout == null || Math.Abs(_laidWidth - textWidth) > 0.5f)
-            {
-                var baseSize = (float)_view.TextFontSize;
-                _layout = TikkunFlowLayout.Layout(_words, (text, size, _) => GetRun(text, size).Width, baseSize,
-                    textWidth, (float)LineHeightFactor, (float)_view.LetterSpacing);
-                _laidWidth = textWidth;
-            }
+            var layout = _layout!;
 
             var isDark = Application.Current?.RequestedTheme == AppTheme.Dark;
             var defaultColor = isDark ? Color.FromArgb("#e0e0e0") : Color.FromArgb("#1a1a1a");
             var padLeft = (float)ContentPadding.Left;
             var padTop = (float)ContentPadding.Top;
             var lineHeight = (float)_view.TextFontSize * (float)LineHeightFactor;
-            foreach (var word in _layout.Words)
+            foreach (var word in layout.Words)
             {
                 var run = GetRun(word.Text, word.FontSize);
                 // Reserve the marked font's full ascent/descent in both states.
@@ -260,11 +261,49 @@ public class TikkunFlowView : GraphicsView
                 canvas.RestoreState();
             }
 
-            var needed = _layout.Height + padTop + (float)ContentPadding.Bottom;
+            var needed = layout.Height + padTop + (float)ContentPadding.Bottom;
             if (Math.Abs(_view.HeightRequest - needed) > 0.5)
             {
                 _view.Dispatcher.Dispatch(() => _view.HeightRequest = needed);
             }
+        }
+
+        internal TikkunReadingLayout? EnsureReadingLayout(float viewWidth)
+        {
+            EnsureWords();
+            var textWidth = viewWidth - (float)(ContentPadding.Left + ContentPadding.Right);
+            if (_words.Count == 0 || textWidth <= 0)
+            {
+                return null;
+            }
+
+            if (_layout == null || Math.Abs(_laidWidth - textWidth) > 0.5f)
+            {
+                var baseSize = (float)_view.TextFontSize;
+                _layout = TikkunFlowLayout.Layout(_words, (text, size, _) => GetRun(text, size).Width, baseSize,
+                    textWidth, (float)LineHeightFactor, (float)_view.LetterSpacing);
+                _laidWidth = textWidth;
+            }
+
+            if (ReferenceEquals(_readingLayoutSource, _layout) && _readingLayout is not null)
+            {
+                return _readingLayout;
+            }
+
+            var padTop = (float)ContentPadding.Top;
+            var lineHeight = (float)_view.TextFontSize * (float)LineHeightFactor;
+            var readingWords = _layout.Words
+                .Where(word => word.PasukNum > 0)
+                .Select(word => new TikkunReadingWord(
+                    word.PasukNum,
+                    padTop + word.Y,
+                    padTop + word.Y + lineHeight))
+                .ToArray();
+            _readingLayout = new TikkunReadingLayout(
+                readingWords,
+                padTop + _layout.Height + (float)ContentPadding.Bottom);
+            _readingLayoutSource = _layout;
+            return _readingLayout;
         }
 
         private void EnsureWords()
@@ -288,6 +327,8 @@ public class TikkunFlowView : GraphicsView
             }
             _wordsVersion = _view._contentVersion;
             _layout = null;
+            _readingLayout = null;
+            _readingLayoutSource = null;
         }
 
         private void PaintRun(ICanvas canvas, TikkunGlyphRun run)

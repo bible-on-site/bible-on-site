@@ -1,5 +1,6 @@
 using BibleOnSite.Helpers;
 using FluentAssertions;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Tests.Helpers;
@@ -22,52 +23,6 @@ public class ReaderScrollMetricsTests
             "an unrealized commentary block contributes no fabricated interpolation");
         ReaderScrollMetrics.ObserveContentEndLayout(list, () => null, _ => { }).Should().BeNull(
             "there is no platform layout stream to observe before the handler exists");
-    }
-
-    [Fact]
-    public void NativeSurfaceMeasurements_WhenEitherElementIsHidden_ReturnUnknown()
-    {
-        var hiddenList = new CollectionView { IsVisible = false };
-        var visibleList = new CollectionView();
-        var hiddenElement = new Border { IsVisible = false };
-
-        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(
-                hiddenList, new Border(), bottomOverlay: null)
-            .Should().BeNull();
-        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(
-                visibleList, hiddenElement, bottomOverlay: null)
-            .Should().BeNull();
-        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(hiddenList, new Label()).Should().BeNull();
-        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(visibleList, hiddenElement).Should().BeNull();
-        ReaderScrollMetrics.ObserveContentEndLayout(hiddenList, () => null, _ => { }).Should().BeNull();
-    }
-
-    [Fact]
-    public void NativeSurfaceMeasurements_WithAttachedNonplatformHandlers_ReturnUnknown()
-    {
-        var list = new CollectionView();
-        var element = new Border();
-        AttachObjectHandler(list);
-
-        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
-            .Should().BeNull(
-                "the element still has no realized native view");
-        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element).Should().BeNull();
-
-        AttachObjectHandler(element);
-
-        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
-            .Should().BeNull(
-                "a non-platform unit-test object is not a native scroller surface");
-        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element).Should().BeNull();
-        ReaderScrollMetrics.ObserveContentEndLayout(list, () => null, _ => { }).Should().BeNull();
-    }
-
-    private static void AttachObjectHandler(VisualElement element)
-    {
-        var handler = new Mock<IViewHandler>();
-        handler.SetupGet(h => h.PlatformView).Returns(new object());
-        element.Handler = handler.Object;
     }
 
     [Fact]
@@ -161,6 +116,103 @@ public class ReaderScrollMetricsTests
 
         teardowns.Should().Be(1,
             "a recycled row can detach the same observer twice — the native unsubscribe must not repeat");
+    }
+
+    [Fact]
+    public void NativeMeasurements_InvisibleListOrElement_ReturnUnknown()
+    {
+        var list = RealizedList();
+        var element = RealizedElement();
+        list.IsVisible = false;
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull("a hidden reader owns no visible content end");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull("a hidden reader passes no commentary blocks");
+
+        list.IsVisible = true;
+        element.IsVisible = false;
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull("a collapsed or unrealized row is not the reading tail");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull("an invisible block contributes no measured share");
+    }
+
+    [Fact]
+    public void NativeMeasurements_HandlerWithoutPlatformView_ReturnUnknown()
+    {
+        var list = RealizedList();
+        var element = RealizedElement();
+        // A handler mid-connect has not materialized its native view yet.
+        list.Handler = new Mock<IViewHandler>().Object;
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull("the scroller's native surface is not measured yet");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull();
+
+        list.Handler = RealizedHandler();
+        element.Handler = new Mock<IViewHandler>().Object;
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull("a recycled row whose native view detached cannot mark completion");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull("a recycled commentary block contributes no fabricated share");
+    }
+
+    [Fact]
+    public void NativeMeasurements_OnlyTheListRealized_ReturnUnknown()
+    {
+        var list = RealizedList();
+        var element = new Border();
+
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull("virtualization recycles row handlers independently of the scroller");
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void NativeMeasurements_RealizedSurfacesWithoutAPlatformBuild_ReturnUnknown()
+    {
+        var list = RealizedList();
+        var element = RealizedElement();
+
+        // The unit-test host compiles no platform backend, so both surfaces
+        // passing every guard still yields no native geometry — the honest
+        // unknown rather than a fabricated measurement.
+        ReaderScrollMetrics.IsElementEndVisibleAtViewportBottom(list, element, bottomOverlay: null)
+            .Should().BeNull();
+        ReaderScrollMetrics.ElementPassedFractionAtViewportTop(list, element)
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void ContentEndLayoutTarget_TracksOnlyRealizedNativeSurfaces()
+    {
+        ReaderScrollMetrics.ContentEndLayoutTarget(new CollectionView()).Should().BeNull(
+            "a handlerless list owns no native layout stream to subscribe to");
+
+        var list = RealizedList();
+
+        // No platform backend exists in the unit-test host, so no native object
+        // comes back — but the handler guard must not be the rejecting path.
+        ReaderScrollMetrics.ContentEndLayoutTarget(list).Should().BeNull();
+    }
+
+    private static CollectionView RealizedList() => new() { Handler = RealizedHandler() };
+
+    private static Border RealizedElement() => new() { Handler = RealizedHandler() };
+
+    private static IViewHandler RealizedHandler()
+    {
+        // Any non-null object marks a materialized native view; the unit-test
+        // host compiles no platform backends, so the guard logic is all that
+        // consumes it.
+        var handler = new Mock<IViewHandler>();
+        handler.SetupGet(h => h.PlatformView).Returns(new object());
+        return handler.Object;
     }
 
     private static ReaderScrollMetrics.NativeRect Rect(
