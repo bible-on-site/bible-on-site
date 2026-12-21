@@ -329,6 +329,7 @@ const HEAVY_DIRS = new Set([
 	"playwright-report",
 	"android-build",
 	".vs",
+	"build",
 ]);
 
 function newestTopLevelMtime(dir: string): number {
@@ -795,6 +796,15 @@ export function isRegenerableIgnored(
 	root?: string,
 ): boolean {
 	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
+	// Pure string work first: the name/shape rules need no filesystem at all,
+	// and inside a proven checkout they are authoritative — node_modules-scale
+	// scans must never pay a per-file lstat. The staged-dir guard inside the
+	// name check keeps brand content on the verification path, and no
+	// producer output path sits under a regenerable name by design.
+	if (isRegenerableByNameOrPath(p)) return true;
+	// venv proof next: the marker check is memoized, and a venv never
+	// overlaps the staged/producer paths below.
+	if (root && isInsideVenv(root, p)) return true;
 	if (root) {
 		try {
 			// Content-addressed positive: any file whose bytes are canonical
@@ -835,7 +845,45 @@ export function isRegenerableIgnored(
 			// unreadable — fall through to the negative guard, fail-closed
 		}
 	}
-	return isRegenerableByNameOrPath(p);
+	return false;
+}
+
+/** Content-proof venv recognition: `pyvenv.cfg` is written only by venv
+ *  creation (`python -m venv`, `uv venv`), so a directory holding one is a
+ *  venv root and everything at or below it is reproducible package output —
+ *  regardless of how the venv was named (.mysql-test-venv and friends never
+ *  match the exact `.venv`/`venv` names). The path itself may be the
+ *  collapsed venv directory or any entry inside it, so walk every ancestor
+ *  prefix. Runs only after the cheap name checks fail, so node_modules-scale
+ *  scans never pay for it. */
+// venv proofs memoized per process: a scan classifies tens of thousands of
+// entries under the same few roots, and re-statting every ancestor prefix
+// per file is what made real venvs cost minutes. Negative results cache
+// too — most prefixes are never venv roots. Scan processes are one-shot, so
+// mid-scan creation of a venv is not a correctness scenario.
+const venvRootProofs = new Set<string>();
+const venvRootNegative = new Set<string>();
+function isInsideVenv(root: string, p: string): boolean {
+	const segments = p.split("/");
+	// Shallow to deep: once a venv root is proven, every later entry under it
+	// resolves at the shallow cache hit without a single filesystem stat —
+	// the deep-to-leaf direction paid one leaf stat per file instead.
+	for (let i = 1; i <= segments.length; i++) {
+		const key = `${root}\0${segments.slice(0, i).join("/")}`;
+		if (venvRootProofs.has(key)) return true;
+		if (venvRootNegative.has(key)) continue;
+		let isVenv = false;
+		try {
+			isVenv = lstatSync(
+				join(root, ...segments.slice(0, i), "pyvenv.cfg"),
+			).isFile();
+		} catch {
+			// missing or unreadable — keep walking up
+		}
+		(isVenv ? venvRootProofs : venvRootNegative).add(key);
+		if (isVenv) return true;
+	}
+	return false;
 }
 
 /** Name/shape-only regenerable check. This is heuristic evidence: useful
@@ -1076,6 +1124,7 @@ function debrisOutputEvidence(
 	if (isTrivialApiConfig(root, path) || PRODUCER_FILE_RE.test(path))
 		return "verified";
 	if (isRegenerableByNameOrPath(path)) return "heuristic";
+	if (isInsideVenv(root, path)) return "heuristic";
 	try {
 		const target = join(root, path);
 		if (

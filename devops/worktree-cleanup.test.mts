@@ -667,6 +667,45 @@ describe("isRegenerableIgnored", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+	it("proves arbitrarily named venvs by pyvenv.cfg and gradle build output by name", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-venv-"));
+		try {
+			// A venv named nothing like `.venv` still proves regenerable from
+			// its pyvenv.cfg marker — both as the collapsed directory and for
+			// individual entries inside it.
+			const venv = "devops/.mysql-test-venv";
+			mkdirSync(join(root, venv, "Scripts"), { recursive: true });
+			writeFileSync(join(root, venv, "pyvenv.cfg"), "home = python");
+			writeFileSync(join(root, venv, "Scripts", "pip.exe"), "bin");
+			assert.equal(isRegenerableIgnored(`${venv}/`, root), true);
+			assert.equal(
+				isRegenerableIgnored(`${venv}/Scripts/pip.exe`, root),
+				true,
+			);
+			// Without the marker the same shape keeps blocking — a hand-made
+			// directory that merely looks like a venv name is not proof.
+			// (Separate path: venv proofs are memoized per process.)
+			const fake = "devops/.mysql-test-venv-copy";
+			mkdirSync(join(root, fake, "Scripts"), { recursive: true });
+			writeFileSync(join(root, fake, "Scripts", "pip.exe"), "bin");
+			assert.equal(isRegenerableIgnored(`${fake}/`, root), false);
+			assert.equal(
+				isRegenerableIgnored(`${fake}/Scripts/pip.exe`, root),
+				false,
+			);
+			// Gradle module build output is regenerable by name, the same
+			// risk posture as bin/obj/dist.
+			assert.ok(isRegenerableIgnored("app-android/app/build/"));
+			assert.ok(isRegenerableIgnored("app-android/app/build/outputs/apk/app.apk"));
+			// Rootless callers get no venv proof — the marker is content
+			// evidence and needs the checkout root.
+			writeFileSync(join(root, venv, "pyvenv.cfg"), "home = python");
+			assert.equal(isRegenerableIgnored(`${venv}/`), false);
+			assert.equal(isRegenerableIgnored(`${venv}/`, root), true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 	it("checks collapsed ignored brand directories and individual debris against the staging manifest", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-brand-"));
 		const logos = "web/bible-on-site/public/images/logos";
