@@ -105,14 +105,13 @@ public class XamlPlatformTokenTests
                     continue;
                 }
 
-                foreach (var token in platform.Split(',').Select(part => part.Trim()))
+                foreach (var token in platform.Split(',')
+                             .Select(part => part.Trim())
+                             .Where(token => !ValidPlatforms.Contains(token)))
                 {
-                    if (!ValidPlatforms.Contains(token))
-                    {
-                        var line = on is IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 0;
-                        invalidTokens.Add(
-                            $"  {Path.GetRelativePath(AppRoot, file)}:{line} -> {token}");
-                    }
+                    var line = on is IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 0;
+                    invalidTokens.Add(
+                        $"  {Path.GetRelativePath(AppRoot, file)}:{line} -> {token}");
                 }
             }
         }
