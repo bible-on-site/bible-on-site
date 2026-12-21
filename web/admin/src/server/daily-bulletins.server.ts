@@ -10,6 +10,7 @@ import {
 	hebrewBulletinDate,
 	hebrewBulletinMonthDay,
 } from "~/lib/daily-bulletin";
+import { bulletinPerekImages } from "./daily-bulletin-images.server";
 import { pool, query, queryOne } from "./db";
 import { isMysqlSchemaMissing } from "./mysql-errors";
 import { renderDailyBulletin } from "./render-daily.server";
@@ -214,6 +215,7 @@ export async function prepareBulletin(date: string): Promise<PreparedBulletin> {
 	// the expanded schema is not deployed yet, the covering query falls back
 	// to the legacy perek-only join so bulletin preparation keeps working.
 	const dedications = await bulletinDedications(perek.perek_id);
+	const images = await bulletinPerekImages(perek.perek_id);
 	const input: BulletinInput = {
 		date,
 		hebrewDate: hebrewBulletinDate(date),
@@ -227,6 +229,7 @@ export async function prepareBulletin(date: string): Promise<PreparedBulletin> {
 				}
 			: null,
 		dedications: dedications.map((d) => d.subject),
+		images,
 	};
 	const artifacts: BulletinArtifacts = await renderDailyBulletin(input);
 	const connection = await pool.getConnection();

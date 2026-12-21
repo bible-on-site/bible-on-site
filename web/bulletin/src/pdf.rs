@@ -63,12 +63,18 @@ pub struct PdfSegment {
     pub text: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PdfImage {
     pub bytes: Vec<u8>,
     /// File extension Typst uses to pick the decoder (`jpg`, `png`, `webp`, ...).
     pub ext: String,
     pub caption: String,
+    /// Optional bulletin caption markdown; only paired `**` emphasis is rendered.
+    pub caption_markdown: Option<String>,
+    pub credit: Option<String>,
+    /// Daily bulletin placement: the 1-based pasuk before which this image renders.
+    /// `None` keeps the image in the chapter introduction.
+    pub before_pasuk: Option<usize>,
 }
 
 /// Wrap pre-joined pasuk strings (embedded Tanach data) as single-word pesukim.
@@ -567,6 +573,31 @@ fn to_hebrew_letter(n: usize) -> String {
     }
 
     result
+}
+
+/// Split the bulletin caption markdown subset into plain and bold segments.
+/// Only paired non-empty `**` delimiters emphasize; everything else stays literal.
+pub(crate) fn emphasis_parts(text: &str) -> Vec<(String, bool)> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("**") {
+        let content_start = open + 2;
+        let Some(close) = rest[content_start..].find("**") else {
+            break;
+        };
+        if close == 0 {
+            break;
+        }
+        if open > 0 {
+            parts.push((rest[..open].to_string(), false));
+        }
+        parts.push((rest[content_start..content_start + close].to_string(), true));
+        rest = &rest[content_start + close + 2..];
+    }
+    if !rest.is_empty() {
+        parts.push((rest.to_string(), false));
+    }
+    parts
 }
 
 /// Escape special Typst markup characters so literal text is safe to embed.
@@ -1409,6 +1440,7 @@ mod tests {
                     bytes: vec![1, 2, 3],
                     ext: "jpg".to_string(),
                     caption: "ארבעת הנהרות".to_string(),
+                    ..Default::default()
                 }],
                 ..Default::default()
             }],

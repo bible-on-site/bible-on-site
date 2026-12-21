@@ -7,12 +7,34 @@ export interface BulletinArticle {
 	html: string;
 }
 
+export interface BulletinImageVerseRange {
+	perekId: number;
+	pasukFrom: number;
+	pasukTo: number;
+}
+
+export interface BulletinImage {
+	id: number;
+	src: string;
+	width: number;
+	height: number;
+	alt: string;
+	caption: string;
+	captionMarkdown: string | null;
+	credit: string | null;
+	dataBase64: string;
+	ext: "webp";
+	verseRanges: BulletinImageVerseRange[];
+}
+
 export interface BulletinInput {
 	date: string;
 	hebrewDate: string;
 	perekId: number;
 	article: BulletinArticle | null;
 	dedications: string[];
+	/** Ordered editorial illustrations; optional only for snapshots prepared before #4212. */
+	images?: BulletinImage[];
 }
 
 export interface BulletinArtifacts {

@@ -155,6 +155,7 @@ fn content_images(content: &PerekContentInput) -> Result<Vec<pdf::PdfImage>, Str
                 bytes,
                 ext: ext.to_string(),
                 caption: img.caption.clone(),
+                ..Default::default()
             })
         })
         .collect()

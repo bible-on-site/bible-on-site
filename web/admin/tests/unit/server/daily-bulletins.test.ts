@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	query: vi.fn(),
 	queryOne: vi.fn(),
 	render: vi.fn(),
+	images: vi.fn(),
 	getConnection: vi.fn(),
 	beginTransaction: vi.fn(),
 	execute: vi.fn(),
@@ -21,6 +22,9 @@ vi.mock("~/server/db", () => ({
 vi.mock("~/server/render-daily.server", () => ({
 	renderDailyBulletin: mocks.render,
 }));
+vi.mock("~/server/daily-bulletin-images.server", () => ({
+	bulletinPerekImages: mocks.images,
+}));
 
 import {
 	prepareBulletin,
@@ -34,6 +38,7 @@ const input = {
 	perekId: 1,
 	article: { id: 7, title: "מאמר", author: "מחבר", html: "<p>תוכן</p>" },
 	dedications: [],
+	images: [],
 };
 const row = {
 	input_json: input,
@@ -53,6 +58,7 @@ describe("prepared bulletins", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.randomInt.mockReturnValue(0);
+		mocks.images.mockResolvedValue([]);
 		mocks.getConnection.mockResolvedValue(mocks);
 		mocks.render.mockResolvedValue({
 			subject: row.subject,
@@ -70,6 +76,40 @@ describe("prepared bulletins", () => {
 		expect(result.pdfBase64).toBe(row.pdf_data.toString("base64"));
 		expect(mocks.render).not.toHaveBeenCalled();
 		expect(mocks.getConnection).not.toHaveBeenCalled();
+	});
+	it("includes the chapter's ordered illustration snapshot in rendering and storage", async () => {
+		const image = {
+			id: 11,
+			src: "https://assets.example.test/perakim/1/display.webp",
+			width: 1600,
+			height: 900,
+			alt: "איור של בריאת העולם",
+			caption: "בריאת העולם",
+			captionMarkdown: null,
+			credit: "המאייר",
+			dataBase64: "AAAA",
+			ext: "webp" as const,
+			verseRanges: [{ perekId: 1, pasukFrom: 3, pasukTo: 5 }],
+		};
+		mocks.images.mockResolvedValue([image]);
+		mocks.queryOne
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ perek_id: 1 })
+			.mockResolvedValueOnce(null)
+			.mockImplementationOnce(async () => ({
+				...row,
+				input_json: JSON.parse(mocks.execute.mock.calls[0][1][3]),
+			}));
+		mocks.query
+			.mockResolvedValueOnce([
+				{ id: 7, name: "מאמר", author: "מחבר", content: "<p>תוכן</p>" },
+			])
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce(deliveries);
+		const result = await prepareBulletin(input.date);
+		expect(mocks.images).toHaveBeenCalledExactlyOnceWith(1);
+		expect(mocks.render).toHaveBeenCalledWith({ ...input, images: [image] });
+		expect(result.input.images).toEqual([image]);
 	});
 	it("snapshots the selected article and records all three pending channels atomically", async () => {
 		mocks.queryOne
@@ -341,6 +381,7 @@ describe("Hebrew-date article override (#3098)", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.randomInt.mockReturnValue(0);
+		mocks.images.mockResolvedValue([]);
 		mocks.getConnection.mockResolvedValue(mocks);
 		mocks.render.mockResolvedValue({
 			subject: row.subject,

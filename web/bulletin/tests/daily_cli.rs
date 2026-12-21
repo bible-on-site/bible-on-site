@@ -27,7 +27,20 @@ fn local_preview_returns_complete_artifacts_and_rejects_invalid_dates() {
     let mut input = serde_json::json!({
         "date": "2026-10-08", "hebrewDate": "כז תשרי תשפז", "perekId": 1,
         "article": { "id": 7, "title": "מאמר", "author": "מחבר", "html": "<p>תוכן</p>" },
-        "dedications": ["לזכרון"]
+        "dedications": ["לזכרון"],
+        "images": [{
+            "id": 11,
+            "src": "https://assets.example.test/perakim/1/display.webp",
+            "width": 8,
+            "height": 6,
+            "alt": "איור בריאת העולם",
+            "caption": "בריאת העולם",
+            "captionMarkdown": "בריאת **העולם**",
+            "credit": "המאייר",
+            "dataBase64": "UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoIAAYAAUAmJaACdLoABDAAAP7x3I/4DdfFtMv/vYL/3YL/3YL/WwAA",
+            "ext": "webp",
+            "verseRanges": [{ "perekId": 1, "pasukFrom": 2, "pasukTo": 4 }]
+        }]
     });
     let output = preview(&input);
     assert!(
@@ -41,6 +54,15 @@ fn local_preview_returns_complete_artifacts_and_rejects_invalid_dates() {
     assert!(artifacts.subject.contains("כז תשרי תשפז"));
     assert!(artifacts.email_html.contains("<p>תוכן</p>"));
     assert!(artifacts.email_html.contains("לזכרון"));
+    assert_eq!(artifacts.email_html.matches("<figure").count(), 1);
+    let image_at = artifacts
+        .email_html
+        .find("איור&#32;בריאת&#32;העולם")
+        .unwrap();
+    let verse_one_at = artifacts.email_html.find(">א</span>").unwrap();
+    let verse_two_at = artifacts.email_html.find(">ב</span>").unwrap();
+    assert!(verse_one_at < image_at && image_at < verse_two_at);
+    assert!(artifacts.email_html.contains("<strong>העולם</strong>"));
     assert!(
         STANDARD
             .decode(artifacts.pdf_base64)

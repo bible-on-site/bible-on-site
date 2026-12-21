@@ -19,6 +19,9 @@ vi.mock("@aws-sdk/client-s3", () => ({
 	DeleteObjectCommand: class {
 		constructor(public input: Record<string, unknown>) {}
 	},
+	GetObjectCommand: class {
+		constructor(public input: Record<string, unknown>) {}
+	},
 }));
 
 vi.mock("@aws-sdk/s3-request-presigner", () => ({
@@ -79,6 +82,31 @@ describe("s3 image helpers", () => {
 			expect((await getPresignedUploadUrl(7)).publicUrl).toBe(expectedUrl);
 		},
 	);
+
+	it("builds encoded asset URLs and reads asset objects from the shared bucket", async () => {
+		vi.stubEnv("ASSETS_BASE_URL", "https://assets.example.test/");
+		vi.stubEnv("S3_BUCKET", "bucket-x");
+		sendMock.mockResolvedValue({
+			Body: {
+				transformToByteArray: () => Promise.resolve(new Uint8Array([1, 2])),
+			},
+		});
+		const { getAssetPublicUrl, readAssetObject } = await loadS3();
+
+		expect(getAssetPublicUrl("perakim/1/איור x.webp")).toBe(
+			"https://assets.example.test/perakim/1/%D7%90%D7%99%D7%95%D7%A8%20x.webp",
+		);
+		await expect(readAssetObject("perakim/1/display.webp")).resolves.toEqual(
+			Buffer.from([1, 2]),
+		);
+		const command = sendMock.mock.calls[0]?.[0] as {
+			input: Record<string, unknown>;
+		};
+		expect(command.input).toEqual({
+			Bucket: "bucket-x",
+			Key: "perakim/1/display.webp",
+		});
+	});
 
 	it("falls back to the default bucket when S3_BUCKET is unset", async () => {
 		vi.stubEnv("S3_ENDPOINT", "");
