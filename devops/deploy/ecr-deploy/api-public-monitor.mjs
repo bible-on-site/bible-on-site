@@ -91,19 +91,25 @@ export class PublicAPIMonitor {
 					}
 				: {}),
 		});
+		if (response.status !== 200)
+			throw Object.assign(
+				new Error("Public API returned an unsuccessful status"),
+				{
+					code: "PUBLIC_HTTP_STATUS",
+					status: response.status,
+				},
+			);
 		const data = await response.json();
-		assert.ok(
-			this.now() - started <= HTTP_BUDGET_MS,
-			"Public request exceeded 2s",
-		);
-		assert.equal(
-			response.status,
-			200,
-			"Public API returned an unsuccessful status",
-		);
+		if (this.now() - started > HTTP_BUDGET_MS)
+			throw Object.assign(new Error("Public request exceeded 2s"), {
+				code: "PUBLIC_REQUEST_DEADLINE",
+				deadlineMs: HTTP_BUDGET_MS,
+			});
 		if (data.errors !== undefined) {
 			const error = new Error("Public GraphQL returned errors");
 			error.code = "PUBLIC_GRAPHQL_ERRORS";
+			if (Array.isArray(data.errors))
+				error.graphqlErrorCount = data.errors.length;
 			throw error;
 		}
 		return {
@@ -160,6 +166,15 @@ export class PublicAPIMonitor {
 				error: {
 					name: error.name,
 					code: error.code ?? null,
+					...(Number.isSafeInteger(error.status)
+						? { status: error.status }
+						: {}),
+					...(Number.isSafeInteger(error.deadlineMs)
+						? { deadlineMs: error.deadlineMs }
+						: {}),
+					...(Number.isSafeInteger(error.graphqlErrorCount)
+						? { graphqlErrorCount: error.graphqlErrorCount }
+						: {}),
 					...(error.code === "PUBLIC_CHAPTER_IDENTITIES" &&
 					Number.isSafeInteger(error.chapterCount)
 						? { chapterCount: error.chapterCount }

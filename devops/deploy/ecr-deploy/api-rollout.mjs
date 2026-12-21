@@ -43,6 +43,23 @@ function freshRecoveryWindow(monitor, index, version, instance) {
 	);
 }
 
+function assertHandoverHealthy(monitor, releaseIndex, drainStarted) {
+	if (releaseIndex === null) {
+		monitor.assertHealthy();
+		return;
+	}
+	const failures = monitor.rows.slice(releaseIndex).filter((row) => !row.passed);
+	assert.ok(failures.length <= 1, "A public handover sample failed");
+	if (!failures.length) return;
+	// DNS and nginx can keep reaching the draining source for one cache window.
+	assert.ok(
+		Number.isFinite(failures[0].at) &&
+			failures[0].at >= drainStarted &&
+			failures[0].at - drainStarted <= LIMITS.cache,
+		"A public handover sample failed",
+	);
+}
+
 function errorLocation(error) {
 	return (
 		error.stack
@@ -449,9 +466,11 @@ export async function runAPIRollout({
 		let visibleSince = null,
 			exclusiveSince = null,
 			exclusiveIndex = null,
+			releaseIndex = null,
+			drainStarted = null,
 			ecsCompleted = false;
 		while (now() - started < LIMITS.overall) {
-			monitor.assertHealthy();
+			assertHandoverHealthy(monitor, releaseIndex, drainStarted);
 			const state = await aws.snapshot(task.taskArn);
 			unchanged(state, baseline, [target.taskDefinitionArn]);
 			assert.ok(
@@ -527,6 +546,9 @@ export async function runAPIRollout({
 							observedMs: now() - visibleSince,
 						});
 						await lease.release();
+						monitor.assertHealthy();
+						drainStarted = monitor.now();
+						releaseIndex = monitor.rows.length;
 					}
 				}
 				const currentCompletion = await aws.completion(state, next, image);
@@ -574,7 +596,15 @@ export async function runAPIRollout({
 							candidateInstance,
 						);
 						await monitor.stop();
-						monitor.assertHealthy();
+						assert.ok(
+							freshRecoveryWindow(
+								monitor,
+								exclusiveIndex,
+								version,
+								candidateInstance,
+							),
+							"A final public handover sample failed",
+						);
 						assert.ok(
 							now() - started < LIMITS.overall,
 							"API handover exceeded 300s during final verification",
