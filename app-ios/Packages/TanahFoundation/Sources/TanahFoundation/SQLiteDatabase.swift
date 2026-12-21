@@ -51,6 +51,14 @@ private final class SQLiteNativeHandle: @unchecked Sendable {
 /// Serialized host-testable SQLite edge. Production feature services open the
 /// bundled content read-only; write/create mode exists so tests can build
 /// deterministic fixture databases without copying production snapshots.
+private typealias SQLiteBlobBinder = (
+    OpaquePointer?,
+    Int32,
+    UnsafeRawPointer?,
+    Int32,
+    (@convention(c) (UnsafeMutableRawPointer?) -> Void)?
+) -> Int32
+
 public actor SQLiteDatabase {
     private let nativeHandle = SQLiteNativeHandle()
 
@@ -172,7 +180,6 @@ public actor SQLiteDatabase {
                 Array(value.utf8),
                 at: index,
                 to: statement,
-                handle: handle,
                 allocations: &allocations,
                 binder: { statement, index, bytes, length, destructor in
                     sqlite3_bind_text(
@@ -189,7 +196,6 @@ public actor SQLiteDatabase {
                 Array(value),
                 at: index,
                 to: statement,
-                handle: handle,
                 allocations: &allocations,
                 binder: sqlite3_bind_blob
             )
@@ -208,9 +214,8 @@ public actor SQLiteDatabase {
         _ bytes: [UInt8],
         at index: Int32,
         to statement: OpaquePointer,
-        handle: OpaquePointer,
         allocations: inout [UnsafeMutableRawPointer],
-        binder: (OpaquePointer?, Int32, UnsafeRawPointer?, Int32, (@convention(c) (UnsafeMutableRawPointer?) -> Void)?) -> Int32
+        binder: SQLiteBlobBinder
     ) throws -> Int32 {
         guard bytes.count <= Int32.max else {
             throw SQLiteDatabaseError.invalidParameter(index: Int(index), reason: "byte value exceeds Int32 length")
