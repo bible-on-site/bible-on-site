@@ -31,14 +31,36 @@ private actor RecordingGraphQLTransport: GraphQLHTTPTransport {
     }
 }
 
-final class GraphQLOperationTests: XCTestCase {
-    private static let keyID = "poc-key-1"
-    // Test-only signing input — never a real credential.
-    private static let secret = Data("poc-secret-do-not-use-in-prod".utf8) // nosemgrep
-    private static let timestamp: Int64 = 1_770_000_000
-    private static let nonce = "01ab23cd45ef"
-    private static let endpoint = URL(string: "https://api.example.test/")!
+private let graphQLTestKeyID = "poc-key-1"
+// Test-only signing input — never a real credential.
+private let graphQLTestSecret = Data("poc-secret-do-not-use-in-prod".utf8) // nosemgrep
+private let graphQLTestTimestamp: Int64 = 1_770_000_000
+private let graphQLTestNonce = "01ab23cd45ef"
+private let graphQLTestEndpoint = URL(string: "https://api.example.test/")!
 
+private func normalizedQuery(_ query: String) -> String {
+    query.components(separatedBy: .whitespacesAndNewlines)
+        .filter { !$0.isEmpty }
+        .joined(separator: " ")
+}
+
+private func assertOperationError(
+    _ expected: GraphQLOperationError,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    operation: () async throws -> Void
+) async {
+    do {
+        try await operation()
+        XCTFail("Expected \(expected)", file: file, line: line)
+    } catch let error as GraphQLOperationError {
+        XCTAssertEqual(error, expected, file: file, line: line)
+    } catch {
+        XCTFail("Unexpected error: \(error)", file: file, line: line)
+    }
+}
+
+final class GraphQLOperationTests: XCTestCase {
     func testOperationDocumentsMatchTheFirstReaderContractSelections() {
         XCTAssertEqual(normalizedQuery(GetStarterRevisionOperation.query),
             "query GetStarterRevision { starterRevision }")
@@ -97,7 +119,7 @@ final class GraphQLOperationTests: XCTestCase {
 
         let request = try GraphQLRequestFactory.makeURLRequest(
             for: operation,
-            endpoint: Self.endpoint
+            endpoint: graphQLTestEndpoint
         )
 
         XCTAssertEqual(request.httpMethod, "POST")
@@ -206,13 +228,16 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(dedication.scopes.last?.perekIdHigh, 3)
     }
 
+}
+
+final class GraphQLOperationClientTests: XCTestCase {
     func testClientDecodesASuccessfulTypedOperationAndSendsTheConstructedBody() async throws {
         let body = Data(#"""
         {"data":{"articlesByPerekId":[{"id":1,"perekId":9,"authorId":2,"abstract":null,
         "name":"article","priority":10,"readingMetric":null}]}}
         """#.utf8)
         let transport = RecordingGraphQLTransport(body: body)
-        let client = GraphQLOperationClient(endpoint: Self.endpoint, transport: transport)
+        let client = GraphQLOperationClient(endpoint: graphQLTestEndpoint, transport: transport)
 
         let data = try await client.execute(ArticlesByPerekIdOperation(perekId: 9))
 
@@ -233,7 +258,7 @@ final class GraphQLOperationTests: XCTestCase {
         "column":19}],"path":["articleById"],"extensions":{"code":"NOT_FOUND","statusCode":404}}]}
         """#.utf8)
         let client = GraphQLOperationClient(
-            endpoint: Self.endpoint,
+            endpoint: graphQLTestEndpoint,
             transport: RecordingGraphQLTransport(body: body)
         )
 
@@ -258,7 +283,7 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testResponseShapeFailuresMapDeterministically() async throws {
         let missingDataClient = GraphQLOperationClient(
-            endpoint: Self.endpoint,
+            endpoint: graphQLTestEndpoint,
             transport: RecordingGraphQLTransport(body: Data(#"{"data":null}"#.utf8))
         )
         await assertOperationError(.missingData) {
@@ -266,7 +291,7 @@ final class GraphQLOperationTests: XCTestCase {
         }
 
         let malformedClient = GraphQLOperationClient(
-            endpoint: Self.endpoint,
+            endpoint: graphQLTestEndpoint,
             transport: RecordingGraphQLTransport(
                 body: Data(#"""
                 {"data":{"starter":{"authors":[{"id":null,"articlesCount":0,"details":"","name":""}],
@@ -290,7 +315,7 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testNonSuccessHTTPStatusMapsBeforeGraphQLDecoding() async throws {
         let client = GraphQLOperationClient(
-            endpoint: Self.endpoint,
+            endpoint: graphQLTestEndpoint,
             transport: RecordingGraphQLTransport(body: Data(), statusCode: 401)
         )
 
@@ -300,17 +325,17 @@ final class GraphQLOperationTests: XCTestCase {
     }
 
     func testSigningIntegrationUsesTheExactTypedRequestBody() async throws {
-        let credential = ApiSigningCredential(keyID: Self.keyID, secret: Self.secret)
+        let credential = ApiSigningCredential(keyID: graphQLTestKeyID, secret: graphQLTestSecret)
         let operation = ArticlesByPerekIdOperation(perekId: 9)
         let unsigned = try GraphQLRequestFactory.makeURLRequest(
             for: operation,
-            endpoint: Self.endpoint
+            endpoint: graphQLTestEndpoint
         )
         let body = try XCTUnwrap(unsigned.httpBody)
         let transport = ApiSignedURLSessionTransport(
             credentialResolver: { credential },
-            unixTimestamp: { Self.timestamp },
-            nonceFactory: { Self.nonce }
+            unixTimestamp: { graphQLTestTimestamp },
+            nonceFactory: { graphQLTestNonce }
         )
 
         let signed = try await transport.signedRequest(from: unsigned)
@@ -320,8 +345,8 @@ final class GraphQLOperationTests: XCTestCase {
             request: ApiRequestSigner.Request(
                 method: "POST",
                 path: "/",
-                unixTimestamp: Self.timestamp,
-                nonce: Self.nonce,
+                unixTimestamp: graphQLTestTimestamp,
+                nonce: graphQLTestNonce,
                 body: body
             ),
             credential: credential
@@ -336,12 +361,12 @@ final class GraphQLOperationTests: XCTestCase {
         let operation = ArticleByIdOperation(id: 594)
         let unsigned = try GraphQLRequestFactory.makeURLRequest(
             for: operation,
-            endpoint: Self.endpoint
+            endpoint: graphQLTestEndpoint
         )
         let transport = ApiSignedURLSessionTransport(
             credentialResolver: { nil },
-            unixTimestamp: { Self.timestamp },
-            nonceFactory: { Self.nonce }
+            unixTimestamp: { graphQLTestTimestamp },
+            nonceFactory: { graphQLTestNonce }
         )
 
         let passedThrough = try await transport.signedRequest(from: unsigned)
@@ -350,27 +375,5 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(passedThrough.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.keyIDHeader))
         XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader))
-    }
-
-    private func normalizedQuery(_ query: String) -> String {
-        query.components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
-
-    private func assertOperationError(
-        _ expected: GraphQLOperationError,
-        file: StaticString = #filePath,
-        line: UInt = #line,
-        operation: () async throws -> Void
-    ) async {
-        do {
-            try await operation()
-            XCTFail("Expected \(expected)", file: file, line: line)
-        } catch let error as GraphQLOperationError {
-            XCTAssertEqual(error, expected, file: file, line: line)
-        } catch {
-            XCTFail("Unexpected error: \(error)", file: file, line: line)
-        }
     }
 }
