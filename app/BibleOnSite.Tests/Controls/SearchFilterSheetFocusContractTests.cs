@@ -10,7 +10,7 @@ public class SearchFilterSheetFocusContractTests
     private static readonly string ControlsRoot = Path.Join(FindAppRoot(), "Controls");
 
     [Fact]
-    public void FloatingSearchFilterSheet_EntersOnOpenAndExitsBeforeCollapse()
+    public void FloatingSearchFilterSheet_KeepsScopeThroughCollapseAndExitsBeforeHide()
     {
         var construction = ReadControl("FloatingSearchBar.xaml.cs");
         construction.Should().Contain(
@@ -32,7 +32,7 @@ public class SearchFilterSheetFocusContractTests
     }
 
     [Fact]
-    public void TanahpediaSearchFilterSheet_EntersOnOpenAndExitsBeforeCollapse()
+    public void TanahpediaSearchFilterSheet_KeepsScopeThroughCollapseAndExitsBeforeHide()
     {
         var source = ReadControl("TanahpediaSearchPanel.xaml.cs");
         source.Should().Contain(
