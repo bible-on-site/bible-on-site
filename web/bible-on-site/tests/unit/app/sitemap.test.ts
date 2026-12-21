@@ -163,15 +163,19 @@ describe("sitemap", () => {
 			expect(result).toHaveLength(929);
 		});
 
-		it("generates sequential perek URLs from 1 to 929", () => {
+		it("generates sequential perek URLs from 1 to 929 with every published image", () => {
 			const result = generatePerekEntries(mockConfig, {
-				1: [{ src: "https://images.example.com/sample.webp" } as never],
+				1: [
+					{ src: "https://images.example.com/sample.webp" } as never,
+					{ src: "https://images.example.com/second.webp" } as never,
+				],
 			});
 
 			expect(result[0].url).toBe("https://example.com/929/1");
 			expect(result[928].url).toBe("https://example.com/929/929");
 			expect(result[0].images).toEqual([
 				"https://images.example.com/sample.webp",
+				"https://images.example.com/second.webp",
 			]);
 			expect(result[1].images).toBeUndefined();
 		});
@@ -514,15 +518,10 @@ describe("sitemap", () => {
 		});
 
 		it("appends one canonical URL per published moed after the landing", () => {
-			const result = generateSitemapEntries(
-				mockConfig,
-				[],
-				[],
-				[],
-				[],
-				{},
-				["פסח", "חנוכה"],
-			);
+			const result = generateSitemapEntries(mockConfig, [], [], [], [], {}, [
+				"פסח",
+				"חנוכה",
+			]);
 
 			const tail = result.length - PARASHA_STATIC_COUNT;
 			expect(result[tail - 3].url).toBe("https://example.com/מועדים");

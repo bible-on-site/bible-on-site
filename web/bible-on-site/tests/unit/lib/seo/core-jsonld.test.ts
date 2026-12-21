@@ -125,6 +125,22 @@ describe("seo/core-jsonld", () => {
 						description: null,
 						credit: null,
 					},
+					{
+						id: 18,
+						src: "https://images.example.com/second.webp",
+						width: 1600,
+						height: 900,
+						avifSrcSet: "",
+						socialSrc: "https://images.example.com/second-social.jpg",
+						socialWidth: 1600,
+						socialHeight: 900,
+						alt: "איור שני",
+						caption: "כיתוב שני",
+						captionMarkdown: null,
+						verseRanges: [{ perekId: 1, pasukFrom: 10, pasukTo: 12 }],
+						description: null,
+						credit: null,
+					},
 				],
 				recording,
 			);
@@ -133,6 +149,7 @@ describe("seo/core-jsonld", () => {
 			expect(chapter?.isPartOf).toEqual({ "@id": seferId("בראשית") });
 			expect(chapter?.image).toEqual([
 				"https://images.example.com/sample.webp",
+				"https://images.example.com/second.webp",
 			]);
 			const books = nodesOf(graph).filter((n) => n["@type"] === "Book");
 			const tanah = books.find((b) => b["@id"] === TANAH_ID);
