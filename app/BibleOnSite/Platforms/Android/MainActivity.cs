@@ -164,8 +164,11 @@ public class MainActivity : MauiAppCompatActivity
                 _touch.Begin(e.GetX(), e.GetY(), ViewConfiguration.Get(this)?.ScaledTouchSlop ?? 12);
                 _singleTouchActive = true;
                 _galleryOwner = PerekIllustrationGallerySwipe.HitTest(e.RawX, e.RawY);
+                // Native scrollers use the full touch slop before axis-locking.
+                // A lower threshold lets finger/mouse jitter win the vertical
+                // axis before the intended horizontal gallery drag emerges.
                 _gallerySwipe.Begin(e.RawX, e.RawY,
-                    Math.Max(8, (ViewConfiguration.Get(this)?.ScaledTouchSlop ?? 12) / 2f));
+                    Math.Max(8, ViewConfiguration.Get(this)?.ScaledTouchSlop ?? 12));
                 TouchStarted?.Invoke(this, new TouchPosition(e.RawX, e.RawY, e.EventTime));
                 break;
 

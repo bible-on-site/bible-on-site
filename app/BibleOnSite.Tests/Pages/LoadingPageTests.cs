@@ -48,6 +48,26 @@ public class LoadingPageTests
     }
 
     [Fact]
+    public void ColdStartAppLinksWaitForTheStartupContentToMaterialize()
+    {
+        var app = FindAppDirectory();
+        var source = File.ReadAllText(Path.Join(app.FullName, "AppShell.HomeUx.cs"));
+
+        source.Should().Contain("ReaderContent.Content is null or LoadingPage",
+            "a deep link arriving before Shell inflates the loading page must not bypass startup cache initialization");
+    }
+
+    [Fact]
+    public void ColdStartAppLinksOpenTheReaderDirectlyAfterStartup()
+    {
+        var app = FindAppDirectory();
+        var source = File.ReadAllText(Path.Join(app.FullName, "AppShell.xaml.cs"));
+
+        source.Should().Contain("HomeUxPreview.Enabled && AppLinkHelper.PendingTarget is null",
+            "an explicit cold-start perek link must materialize the reader directly instead of routing through Home first");
+    }
+
+    [Fact]
     public async Task StartupNavigationGate_OpensReaderWhileApiRefreshesArePending()
     {
         var perekLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

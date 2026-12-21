@@ -56,6 +56,19 @@ public class PerekIllustrationSwipeGestureTests
     }
 
     [Fact]
+    public void VerticalJitterInsideTheTouchSlopDoesNotStealAHorizontalSwipe()
+    {
+        var swipe = new PerekIllustrationSwipeGesture();
+        swipe.Begin(500, 600, 20);
+
+        swipe.Move(500, 612);
+        swipe.Move(520, 612);
+
+        swipe.IsHorizontal.Should().BeTrue();
+        swipe.End(220, 30).Should().Be(1);
+    }
+
+    [Fact]
     public void HorizontalMovementBelowTheStepThresholdDoesNotChangeImages()
     {
         var swipe = new PerekIllustrationSwipeGesture();

@@ -162,11 +162,11 @@ public partial class PerekIllustrationGallery : ContentView
     /// </summary>
     private void AddFocusedKeyboardNavigation()
     {
-        AddArrowAccelerator(PreviousImageButton, Microsoft.UI.Input.VirtualKey.Right, -1);
-        AddArrowAccelerator(NextImageButton, Microsoft.UI.Input.VirtualKey.Left, 1);
+        AddArrowAccelerator(PreviousImageButton, Windows.System.VirtualKey.Right, -1);
+        AddArrowAccelerator(NextImageButton, Windows.System.VirtualKey.Left, 1);
     }
 
-    private void AddArrowAccelerator(Button button, Microsoft.UI.Input.VirtualKey key, int direction)
+    private void AddArrowAccelerator(Button button, Windows.System.VirtualKey key, int direction)
     {
         var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key };
         accelerator.Invoked += (_, args) =>

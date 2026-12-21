@@ -43,7 +43,8 @@ public partial class AppShell
     {
         // The regular reader already owns links while it is in the stack.
         // The home shell covers calendar/search/settings before a reader exists.
-        if (_homeUxLinkNavigationPending || ReaderContent.Content is LoadingPage ||
+        // Null ShellContent means the loading page has not materialized yet.
+        if (_homeUxLinkNavigationPending || ReaderContent.Content is null or LoadingPage ||
             !ReferenceEquals(Shell.Current, this) || AppLinkHelper.PendingTarget is null ||
             Navigation.NavigationStack.OfType<PerekPage>().Any())
         {
