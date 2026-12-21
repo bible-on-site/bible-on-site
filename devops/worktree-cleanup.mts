@@ -44,11 +44,14 @@ import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
 import {
 	appendFileSync,
+	closeSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
+	openSync,
 	readdirSync,
 	readFileSync,
+	readSync,
 	rmSync,
 	statSync,
 } from "node:fs";
@@ -329,8 +332,16 @@ const HEAVY_DIRS = new Set([
 	"playwright-report",
 	"android-build",
 	".vs",
-	"build",
 ]);
+
+/** Gradle output is producer-owned only at the Android project's configured
+ *  output roots. The bare name `build` is not evidence anywhere else — the
+ *  website has its own ignored /build directory that can hold local files. */
+const GRADLE_BUILD_PATH_RE = /^app-android\/(?:build|app\/build)(?:\/|$)/;
+
+function isRegenerableDirAtPath(name: string, path: string): boolean {
+	return REGENERABLE_NAMES.has(name) || GRADLE_BUILD_PATH_RE.test(path);
+}
 
 function newestTopLevelMtime(dir: string): number {
 	let newest = 0;
@@ -384,8 +395,8 @@ export function deepestMtime(root: string, maxEntries = 20000): number {
 			if (++seen > maxEntries) return Date.now(); // budget — unknown, not idle
 			if (e.name === ".git") continue;
 			if (e.isDirectory()) {
-				if (!REGENERABLE_NAMES.has(e.name))
-					stack.push(rel ? `${rel}/${e.name}` : e.name);
+				const rp = rel ? `${rel}/${e.name}` : e.name;
+				if (!isRegenerableDirAtPath(e.name, rp)) stack.push(rp);
 				continue;
 			}
 			try {
@@ -468,8 +479,15 @@ export function dirContentMtime(
 	return newest;
 }
 
-/** Directories with heavy names inside `root`, searched to `depth` levels. */
-function* heavyDirs(root: string, depth: number): Generator<string> {
+/** Directories with heavy names inside `root`, searched to `depth` levels.
+ *  `rel` is the caller-owned recursion state: the repo-relative prefix of
+ *  `root`, so path-scoped producer output (Gradle `build`) is recognized only
+ *  at the project paths that own it. */
+export function* heavyDirs(
+	root: string,
+	depth: number,
+	rel = "",
+): Generator<string> {
 	if (depth < 0) return;
 	let entries: Dirent[];
 	try {
@@ -479,9 +497,10 @@ function* heavyDirs(root: string, depth: number): Generator<string> {
 	}
 	for (const e of entries) {
 		if (!e.isDirectory()) continue;
+		const childRel = rel ? `${rel}/${e.name}` : e.name;
 		const p = join(root, e.name);
-		if (HEAVY_DIRS.has(e.name)) yield p;
-		else yield* heavyDirs(p, depth - 1);
+		if (HEAVY_DIRS.has(e.name) || GRADLE_BUILD_PATH_RE.test(childRel)) yield p;
+		else yield* heavyDirs(p, depth - 1, childRel);
 	}
 }
 
@@ -796,14 +815,24 @@ export function isRegenerableIgnored(
 	root?: string,
 ): boolean {
 	const p = ignoredPath.replace(/^"|"$/g, "").replace(/\/+$/, "");
+	// A real venv marker at a conventional .venv/venv path outranks the cheap
+	// name rule: once the directory is positively a Python environment, its
+	// contents must prove producer ownership rather than rely on the name.
+	// The probe is restricted to those names here so node_modules-scale scans
+	// still avoid the filesystem entirely; custom-named environments reach the
+	// same proof below precisely because no cheap name rule matches them.
+	if (root && p.split("/").some((s) => s === ".venv" || s === "venv")) {
+		const venvRel = findVenvRoot(root, p);
+		if (venvRel !== null) return validateVenvCached(root, venvRel);
+	}
 	// Pure string work first: the name/shape rules need no filesystem at all,
 	// and inside a proven checkout they are authoritative — node_modules-scale
 	// scans must never pay a per-file lstat. The staged-dir guard inside the
 	// name check keeps brand content on the verification path, and no
 	// producer output path sits under a regenerable name by design.
 	if (isRegenerableByNameOrPath(p)) return true;
-	// venv proof next: the marker check is memoized, and a venv never
-	// overlaps the staged/producer paths below.
+	// Custom-named venv proof next: the marker check is memoized, and a venv
+	// never overlaps the staged/producer paths below.
 	if (root && isInsideVenv(root, p)) return true;
 	if (root) {
 		try {
@@ -848,29 +877,302 @@ export function isRegenerableIgnored(
 	return false;
 }
 
-/** Content-proof venv recognition: `pyvenv.cfg` is written only by venv
- *  creation (`python -m venv`, `uv venv`), so a directory holding one is a
- *  venv root and everything at or below it is reproducible package output —
- *  regardless of how the venv was named (.mysql-test-venv and friends never
- *  match the exact `.venv`/`venv` names). The path itself may be the
- *  collapsed venv directory or any entry inside it, so walk every ancestor
- *  prefix. Runs only after the cheap name checks fail, so node_modules-scale
- *  scans never pay for it. */
+/** Content-proof venv recognition. `pyvenv.cfg` only locates a candidate
+ *  root; it does not prove who wrote the root's contents. A valid candidate
+ *  is bounded-scanned once, package ownership is read from dist-info RECORD
+ *  metadata, RECORD-listed payloads must still hash-match, and only the
+ *  virtualenv constructor's narrow baseline plus generated bytecode caches
+ *  are accepted without a RECORD entry. Unknown files — including a local
+ *  `.env` saved inside the environment — keep the whole checkout blocking. */
+interface VenvScanEntry {
+	rel: string;
+	abs: string;
+	file: boolean;
+	symlink: boolean;
+}
+
+interface VenvRecordEntry {
+	sha256: string | null;
+	size: number | null;
+	record: boolean;
+}
+
+const VENV_SCAN_ENTRY_LIMIT = 100_000;
+const VENV_LAUNCHER_RE =
+	/^(?:activate(?:\.(?:bat|csh|fish|nu|ps1))?|activate_this\.py|deactivate\.bat|pydoc\.bat|python(?:\d+(?:\.\d+)?)?(?:w)?(?:\.exe)?|python\d+(?:\.\d+)?\.dll|pip(?:\d+(?:\.\d+)?)?(?:\.exe)?|easy_install(?:-\d+(?:\.\d+)?)?(?:\.exe)?)$/;
+
+function scanVenvEntries(
+	root: string,
+	venvRel: string,
+): VenvScanEntry[] | null {
+	const base = join(root, ...venvRel.split("/"));
+	const out: VenvScanEntry[] = [];
+	const stack = [""];
+	let seen = 0;
+	while (stack.length) {
+		const rel = stack.pop() as string;
+		let entries: Dirent[];
+		try {
+			entries = readdirSync(join(base, rel), { withFileTypes: true });
+		} catch {
+			return null;
+		}
+		for (const e of entries) {
+			if (++seen > VENV_SCAN_ENTRY_LIMIT) return null;
+			const rp = rel ? `${rel}/${e.name}` : e.name;
+			if (e.isDirectory()) {
+				stack.push(rp);
+				continue;
+			}
+			out.push({
+				rel: rp,
+				abs: join(base, rp),
+				file: e.isFile(),
+				symlink: e.isSymbolicLink(),
+			});
+		}
+	}
+	return out;
+}
+
+function isDistInfoRecordPath(rel: string): boolean {
+	const parts = rel.toLowerCase().split("/");
+	return (
+		parts.at(-1) === "record" && parts.at(-2)?.endsWith(".dist-info") === true
+	);
+}
+
+/** `Lib/site-packages/pkg.dist-info/RECORD` → `Lib/site-packages`; null when
+ *  the file is not the direct RECORD of a top-level dist-info directory. */
+function venvRecordSitePath(rel: string): string | null {
+	if (!isDistInfoRecordPath(rel)) return null;
+	const parts = rel.split("/");
+	const site = parts.findIndex((p) => p.toLowerCase() === "site-packages");
+	if (site < 0 || parts.length !== site + 3) return null;
+	return parts.slice(0, site + 1).join("/");
+}
+
+function parseRecordCsvLine(line: string): string[] | null {
+	const fields: string[] = [];
+	let field = "";
+	let inQuotes = false;
+	for (let i = 0; i < line.length; i++) {
+		const ch = line[i];
+		if (inQuotes) {
+			if (ch !== '"') {
+				field += ch;
+				continue;
+			}
+			if (line[i + 1] === '"') {
+				field += '"';
+				i++;
+			} else {
+				inQuotes = false;
+			}
+			continue;
+		}
+		if (ch === ",") {
+			fields.push(field);
+			field = "";
+			continue;
+		}
+		if (ch === '"') {
+			if (field !== "") return null;
+			inQuotes = true;
+			continue;
+		}
+		field += ch;
+	}
+	if (inQuotes) return null;
+	fields.push(field);
+	return fields;
+}
+
+/** Normalize a RECORD payload path against the site-packages directory that
+ *  declared it. Entries may deliberately cross into Scripts/bin through
+ *  `..`, but absolute paths, backslashes and escapes above the venv root are
+ *  never producer-owned evidence. */
+function normalizeVenvRecordPath(sitePath: string, raw: string): string | null {
+	if (
+		raw === "" ||
+		raw.includes("\\") ||
+		raw.startsWith("/") ||
+		/^[a-z]:[\\/]/i.test(raw)
+	)
+		return null;
+	const parts = sitePath.split("/");
+	for (const segment of raw.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") {
+			if (parts.length === 0) return null;
+			parts.pop();
+		} else {
+			parts.push(segment);
+		}
+	}
+	return parts.length === 0 ? null : parts.join("/");
+}
+
+function parseVenvRecord(
+	abs: string,
+	sitePath: string,
+): Map<string, VenvRecordEntry> | null {
+	let text: string;
+	try {
+		text = readFileSync(abs, "utf8");
+	} catch {
+		return null;
+	}
+	const entries = new Map<string, VenvRecordEntry>();
+	for (const line of text.split(/\r?\n/)) {
+		if (line === "") continue;
+		const fields = parseRecordCsvLine(line);
+		if (fields === null || fields.length === 0) return null;
+		const rel = normalizeVenvRecordPath(sitePath, fields[0]);
+		if (rel === null) return null;
+		const hash = /^sha256=([A-Za-z0-9_-]+)=*$/.exec(fields[1] ?? "");
+		const sizeText = fields[2] ?? "";
+		const size = sizeText === "" ? null : Number(sizeText);
+		if (size !== null && (!Number.isInteger(size) || size < 0)) return null;
+		entries.set(rel, {
+			sha256: hash?.[1] ?? null,
+			size,
+			record: isDistInfoRecordPath(rel),
+		});
+	}
+	return entries;
+}
+
+function fileSha256Base64Url(path: string): string {
+	const fd = openSync(path, "r");
+	try {
+		const hash = createHash("sha256");
+		const buffer = Buffer.allocUnsafe(1024 * 1024);
+		let bytes = 0;
+		while ((bytes = readSync(fd, buffer, 0, buffer.length, null)) > 0)
+			hash.update(buffer.subarray(0, bytes));
+		return hash.digest("base64url").replace(/=+$/, "");
+	} finally {
+		closeSync(fd);
+	}
+}
+
+function smallFileContentEquals(path: string, expected: string): boolean {
+	try {
+		return (
+			lstatSync(path).size === Buffer.byteLength(expected) &&
+			readFileSync(path, "utf8") === expected
+		);
+	} catch {
+		return false;
+	}
+}
+
+function isVenvBaseOutput(entry: VenvScanEntry): boolean {
+	const rel = entry.rel.toLowerCase();
+	if (rel === "pyvenv.cfg") return entry.file;
+	// uv's root metadata has fixed producer content; exact verification keeps
+	// a hand-edited lookalike from riding the venv baseline.
+	if (rel === ".gitignore") return entry.file && smallFileContentEquals(entry.abs, "*");
+	if (rel === "cachedir.tag")
+		return (
+			entry.file &&
+			smallFileContentEquals(
+				entry.abs,
+				"Signature: 8a477f597d28d172789f06886806bc55",
+			)
+		);
+	// uv uses an empty root lock file while mutating the environment.
+	if (rel === ".lock") {
+		try {
+			return entry.file && lstatSync(entry.abs).size === 0;
+		} catch {
+			return false;
+		}
+	}
+	// CPython on POSIX links lib64 to lib. A regular file of that name is not
+	// constructor output and stays blocking.
+	if (rel === "lib64") return entry.symlink;
+	const parts = rel.split("/");
+	if (
+		parts.length === 2 &&
+		(parts[0] === "scripts" || parts[0] === "bin") &&
+		VENV_LAUNCHER_RE.test(parts[1])
+	)
+		return true;
+	const file = parts.at(-1);
+	return (
+		parts.at(-2) === "site-packages" &&
+		(file === "_virtualenv.pth" || file === "_virtualenv.py") &&
+		entry.file
+	);
+}
+
+function isVenvBytecodeCache(rel: string): boolean {
+	const parts = rel.toLowerCase().split("/");
+	const cache = parts.findIndex((p) => p === "__pycache__");
+	return (
+		parts.includes("site-packages") &&
+		cache === parts.length - 2 &&
+		/\.py[co]$/.test(parts.at(-1) ?? "")
+	);
+}
+
+function isProducedVenvEntry(
+	entry: VenvScanEntry,
+	owned: ReadonlyMap<string, VenvRecordEntry>,
+): boolean {
+	if (!entry.file && !entry.symlink) return false;
+	if (isVenvBaseOutput(entry)) return true;
+	// Bytecode caches are written after installation and therefore absent
+	// from RECORD; outside site-packages they are not venv producer output.
+	if (entry.file && isVenvBytecodeCache(entry.rel)) return true;
+	const meta = owned.get(entry.rel);
+	if (!meta || !entry.file) return false;
+	// RECORD is self-describing metadata and intentionally carries no hash of
+	// itself. Every other payload must remain byte-identical to the install.
+	if (meta.record) return true;
+	if (meta.sha256 === null) return false;
+	try {
+		const st = lstatSync(entry.abs);
+		if (!st.isFile()) return false;
+		if (meta.size !== null && st.size !== meta.size) return false;
+		return fileSha256Base64Url(entry.abs) === meta.sha256;
+	} catch {
+		return false;
+	}
+}
+
+function validateVenvRootUncached(root: string, venvRel: string): boolean {
+	const entries = scanVenvEntries(root, venvRel);
+	if (entries === null) return false;
+	const owned = new Map<string, VenvRecordEntry>();
+	for (const entry of entries) {
+		const sitePath = venvRecordSitePath(entry.rel);
+		if (sitePath === null) continue;
+		if (!entry.file) return false;
+		const parsed = parseVenvRecord(entry.abs, sitePath);
+		if (parsed === null) return false;
+		for (const [path, meta] of parsed) owned.set(path, meta);
+	}
+	return entries.every((entry) => isProducedVenvEntry(entry, owned));
+}
+
 // venv proofs memoized per process: a scan classifies tens of thousands of
-// entries under the same few roots, and re-statting every ancestor prefix
-// per file is what made real venvs cost minutes. Negative results cache
-// too — most prefixes are never venv roots. Scan processes are one-shot, so
-// mid-scan creation of a venv is not a correctness scenario.
+// entries under the same few roots, and revalidating every ancestor prefix
+// per file is what made real venvs cost minutes. Negative results cache too.
+// Scan processes are one-shot, so mid-scan mutation is not a correctness
+// scenario; the content validation itself remains fail-closed.
 const venvRootProofs = new Set<string>();
 const venvRootNegative = new Set<string>();
-function isInsideVenv(root: string, p: string): boolean {
+const venvRootValidation = new Map<string, boolean>();
+
+function findVenvRoot(root: string, p: string): string | null {
 	const segments = p.split("/");
-	// Shallow to deep: once a venv root is proven, every later entry under it
-	// resolves at the shallow cache hit without a single filesystem stat —
-	// the deep-to-leaf direction paid one leaf stat per file instead.
 	for (let i = 1; i <= segments.length; i++) {
-		const key = `${root}\0${segments.slice(0, i).join("/")}`;
-		if (venvRootProofs.has(key)) return true;
+		const rel = segments.slice(0, i).join("/");
+		const key = `${root}\0${rel}`;
+		if (venvRootProofs.has(key)) return rel;
 		if (venvRootNegative.has(key)) continue;
 		let isVenv = false;
 		try {
@@ -881,9 +1183,24 @@ function isInsideVenv(root: string, p: string): boolean {
 			// missing or unreadable — keep walking up
 		}
 		(isVenv ? venvRootProofs : venvRootNegative).add(key);
-		if (isVenv) return true;
+		if (isVenv) return rel;
 	}
-	return false;
+	return null;
+}
+
+function validateVenvCached(root: string, venvRel: string): boolean {
+	const key = `${root}\0${venvRel}`;
+	let valid = venvRootValidation.get(key);
+	if (valid === undefined) {
+		valid = validateVenvRootUncached(root, venvRel);
+		venvRootValidation.set(key, valid);
+	}
+	return valid;
+}
+
+function isInsideVenv(root: string, p: string): boolean {
+	const venvRel = findVenvRoot(root, p);
+	return venvRel !== null && validateVenvCached(root, venvRel);
 }
 
 /** Name/shape-only regenerable check. This is heuristic evidence: useful
@@ -897,6 +1214,7 @@ function isRegenerableByNameOrPath(ignoredPath: string): boolean {
 		if (p === dir || p.startsWith(`${dir}/`)) return false;
 	return (
 		p.split("/").some((s) => REGENERABLE_NAMES.has(s)) ||
+		GRADLE_BUILD_PATH_RE.test(p) ||
 		REGENERABLE_FILE_RE.test(p) ||
 		REGENERABLE_PATH_RE.test(p)
 	);
