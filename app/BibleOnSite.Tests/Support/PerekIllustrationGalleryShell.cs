@@ -15,6 +15,7 @@ public partial class PerekIllustrationGallery
     private void InitializeComponent()
     {
         ImagesCarousel = new CarouselView { Loop = false };
+        ImagesCarousel.PositionChanged += OnImagePositionChanged;
         PreviousImageButton = new Button();
         NextImageButton = new Button();
         PositionIndicator = new Label();

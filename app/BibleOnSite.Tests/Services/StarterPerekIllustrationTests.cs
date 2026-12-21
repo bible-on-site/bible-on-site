@@ -65,6 +65,25 @@ public class StarterPerekIllustrationTests
         http.Requests[1].Should().NotContain("perekIllustrations");
         service.GetPerekIllustrations(7).Should().BeEmpty();
     }
+
+    [Fact]
+    public void IllustrationData_WithoutVariants_MapsToAnEmptyVariantList()
+    {
+        var data = new StarterService.PerekIllustrationData(
+            Id: 7,
+            PerekId: 1,
+            SortOrder: 0,
+            AltText: "איור",
+            Caption: "כיתוב",
+            CaptionMarkdown: null,
+            Description: null,
+            Credit: null,
+            Variants: null);
+
+        data.ToModel().Variants.Should().BeEmpty(
+            "legacy offline snapshots predate the variants member");
+    }
+
     [Fact]
     public async Task TryRefresh_WhenCachePredatesPerekIllustrations_DoesNotSkipTheFullRefresh()
     {

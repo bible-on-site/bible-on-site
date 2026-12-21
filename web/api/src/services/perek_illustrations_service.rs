@@ -220,6 +220,25 @@ mod tests {
         assert_ne!(fingerprint_rows(&changed), original);
     }
 
+    #[test]
+    fn fingerprint_distinguishes_absent_optional_metadata_from_empty_values() {
+        let mut sparse = row(7, 1, None, None, None);
+        sparse.caption_markdown = None;
+        sparse.description = None;
+        sparse.credit = None;
+        sparse.s3_key = None;
+        sparse.bytes = None;
+
+        let fingerprint = fingerprint_rows(&[sparse.clone()]);
+        assert_ne!(
+            fingerprint,
+            fingerprint_rows(&[row(7, 1, None, None, None)])
+        );
+        let mut empty = sparse;
+        empty.description = Some(String::new());
+        assert_ne!(fingerprint_rows(&[empty]), fingerprint);
+    }
+
     fn query_row(id: u32, perek_id: i32) -> BTreeMap<String, Value> {
         [
             ("id", Value::Unsigned(Some(id))),
@@ -300,6 +319,20 @@ mod tests {
 
         assert!(matches!(
             find_active(&db).await,
+            Err(ServiceError::InternalServerError(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn schema_revision_fingerprint_surfaces_real_database_errors() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_errors([DbErr::Custom("connection reset".to_string())])
+                .into_connection(),
+        );
+
+        assert!(matches!(
+            schema_revision_fingerprint(&db).await,
             Err(ServiceError::InternalServerError(_))
         ));
     }

@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
+using BibleOnSite.Tests.Models;
 using BibleOnSite.Tests.Services;
 using BibleOnSite.Tests.Support;
 using BibleOnSite.ViewModels;
@@ -156,6 +157,40 @@ public class PerekLoadingTests
         original.Perek.Pasukim.Single().PerushNotes.Single().PerushName.Should().Be("Rashi");
         original.Perek.Pasukim.Single().IsSelected.Should().BeTrue();
         next.Perek.Pasukim.Single().IsSelected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RefreshIllustrations_ReappliesTheSnapshotToEveryRealizedReader()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Initialize(notes: false);
+        IReadOnlyList<PerekIllustration> current =
+        [
+            PerekIllustrationTests.CreateImage(id: 1, perekId: 1),
+            PerekIllustrationTests.CreateImage(id: 10, perekId: 2),
+        ];
+        var vm = new PerekViewModel(PreferencesService.CreateForTesting(new InMemoryPreferencesStorage()), null,
+            fixture.Data, new PerushimCatalogService(fixture.Storage.FileSystem.Object),
+            fixture.Notes, fixture.Navigator.Object, fixture.Storage.FileSystem.Object,
+            null, null, null, perekId => current.Where(image => image.PerekId == perekId).ToList());
+
+        await vm.LoadByPerekIdAsync(1);
+        var first = vm.Perek;
+        await vm.LoadByPerekIdAsync(2);
+        var second = vm.Perek;
+        first.Should().NotBeSameAs(second);
+        first!.Illustrations.Select(image => image.Id).Should().Equal(1);
+        second!.Illustrations.Select(image => image.Id).Should().Equal(10);
+
+        current =
+        [
+            PerekIllustrationTests.CreateImage(id: 2, perekId: 1),
+            PerekIllustrationTests.CreateImage(id: 20, perekId: 2),
+        ];
+        vm.RefreshIllustrations();
+
+        first.Illustrations.Select(image => image.Id).Should().Equal(2);
+        second.Illustrations.Select(image => image.Id).Should().Equal(20);
     }
 
     [Fact]

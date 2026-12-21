@@ -166,8 +166,27 @@ public class PerekIllustrationGalleryTests
         gallery.ImagesCarousel.Position.Should().Be(0, "the first image has no previous image");
         gallery.NextImageButton.SendClicked();
         gallery.NextImageButton.SendClicked();
-
         gallery.ImagesCarousel.Position.Should().BeLessThanOrEqualTo(1);
+
+        gallery.ImagesCarousel.Position = 1;
+        gallery.UpdatePosition(1, 2);
+        gallery.PreviousImageButton.IsEnabled.Should().BeTrue();
+        gallery.PreviousImageButton.SendClicked();
+    }
+
+    [Fact]
+    public void StepImageWithoutMultipleIllustrationsLeavesThePositionAlone()
+    {
+        var gallery = CreateGallery(new FakeLoader());
+
+        gallery.StepImage(1);
+        gallery.ImagesCarousel.Position.Should().Be(0);
+
+        gallery.Illustrations = [PerekIllustrationTests.CreateImage(id: 1)];
+        gallery.StepImage(1);
+
+        gallery.ImagesCarousel.Position.Should().Be(0,
+            "a single illustration leaves horizontal movement to perek navigation");
     }
 
     [Fact]

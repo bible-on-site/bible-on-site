@@ -547,6 +547,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn starter_surfaces_perek_illustration_database_errors() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "illustrations connection reset".to_string(),
+                )])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id } perekIllustrations { id } } }")
+            .await;
+
+        assert!(
+            !res.errors.is_empty(),
+            "the image lookup failure must surface"
+        );
+        assert_eq!(res.errors[0].message, "Internal Server Error");
+    }
+
+    #[tokio::test]
+    async fn starter_surfaces_article_summary_database_errors_after_the_image_lookup() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([Vec::new()])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "articles connection reset".to_string(),
+                )])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute("{ starter { articles { id } perekIllustrations { id } } }")
+            .await;
+
+        assert!(
+            !res.errors.is_empty(),
+            "the article lookup failure must surface"
+        );
+        assert_eq!(res.errors[0].message, "Internal Server Error");
+    }
+
+    #[tokio::test]
     async fn starter_does_not_query_perek_images_without_the_selection() {
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)
