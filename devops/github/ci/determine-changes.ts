@@ -418,6 +418,13 @@ const APP_ANDROID_CI_PATHS = [
 	"devops/github/ci/determine-changes.ts",
 	".github/workflows/ci-app-android.yml",
 	"app-android",
+	// Host contract tests consume the shared canonical schemas and bundled
+	// snapshots directly; changing those inputs must revalidate native access
+	// without making the isolated rewrite part of the MAUI release module.
+	"data/sqlite/tanah_structure.sql",
+	"data/sqlite/perushim_catalog_structure.sql",
+	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+	"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
 ];
 
 // Root docs/ counts as documentation only for inert prose, media and data

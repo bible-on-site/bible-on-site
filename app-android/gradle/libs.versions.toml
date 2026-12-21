@@ -3,10 +3,12 @@ agp = "9.5.3"
 junit = "4.13.2"
 kotlin = "2.5.0"
 kotlinx-serialization-json = "1.13.0"
+sqlite-jdbc = "3.55.0.0"
 
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
