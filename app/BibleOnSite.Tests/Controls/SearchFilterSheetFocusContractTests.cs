@@ -60,6 +60,12 @@ public class SearchFilterSheetFocusContractTests
             "_filterSheetFocusScope.Entered();",
             "return;",
             "_ = FocusInputWhenReadyAsync();");
+        AssertOrder(Section(floating, "private async Task FocusInputWhenReadyAsync()", "#else"),
+            "for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)",
+            "if (FilterSheetOverlay.IsVisible)",
+            "_filterSheetFocusScope.Entered();",
+            "return;",
+            "if (SearchInput.IsFocused || SearchInput.Focus())");
 
         var tanahpedia = ReadControl("TanahpediaSearchPanel.xaml.cs");
         AssertOrder(tanahpedia,

@@ -177,6 +177,13 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         // search surface). Retry briefly, but stop if the surface closes.
         for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
         {
+            if (FilterSheetOverlay.IsVisible)
+            {
+                // A retry already in flight must yield when the modal sheet opens.
+                _filterSheetFocusScope.Entered();
+                return;
+            }
+
             if (SearchInput.IsFocused || SearchInput.Focus())
             {
                 return;
