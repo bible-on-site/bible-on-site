@@ -175,7 +175,10 @@ function main(): void {
 	];
 	logLine(args.log, "[watch] master moved — firing cleanup");
 	try {
-		execFileSync(node, cleanupArgv, { stdio: "inherit" });
+		// cwd must be neutral ground: the cleanup protects any worktree that
+		// contains the process working directory, so spawning from inside the
+		// workspace bucket would silently protect everything it scans.
+		execFileSync(node, cleanupArgv, { stdio: "inherit", cwd: temp });
 	} catch (e) {
 		logLine(args.log, `[watch] cleanup run failed — ${String(e).slice(0, 120)}`);
 	}
