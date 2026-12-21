@@ -42,20 +42,13 @@ final class GraphQLOperationTests: XCTestCase {
     func testOperationDocumentsMatchTheFirstReaderContractSelections() {
         XCTAssertEqual(normalizedQuery(GetStarterRevisionOperation.query),
             "query GetStarterRevision { starterRevision }")
+
         let expectedGetStarter = """
-        query GetStarter {
-            starter {
-                revision
-                authors { id articlesCount details name }
-                articles {
-                    id perekId authorId abstract name priority revision coverageVerified
-                    coveringSources { perekId pasuk }
-                    readingMetric { wordCount estimatedSeconds wordsPerMinute calcVersion sourceHash }
-                }
-                perekArticlesCounters
-                articleHebrewDateOverrides { articleId hebrewMonth hebrewDay }
-            }
-        }
+        query GetStarter { starter { revision authors { id articlesCount details name }
+        articles { id perekId authorId abstract name priority revision coverageVerified
+        coveringSources { perekId pasuk } readingMetric { wordCount estimatedSeconds
+        wordsPerMinute calcVersion sourceHash } } perekArticlesCounters
+        articleHebrewDateOverrides { articleId hebrewMonth hebrewDay } } }
         """
         XCTAssertEqual(
             normalizedQuery(GetStarterOperation.query),
@@ -63,12 +56,9 @@ final class GraphQLOperationTests: XCTestCase {
         )
 
         let expectedArticlesByPerekId = """
-        query ArticlesByPerekId($perekId: Int!) {
-            articlesByPerekId(perekId: $perekId) {
-                id perekId authorId abstract name priority
-                readingMetric { wordCount estimatedSeconds wordsPerMinute calcVersion sourceHash }
-            }
-        }
+        query ArticlesByPerekId($perekId: Int!) { articlesByPerekId(perekId: $perekId) {
+        id perekId authorId abstract name priority readingMetric { wordCount estimatedSeconds
+        wordsPerMinute calcVersion sourceHash } } }
         """
         XCTAssertEqual(
             normalizedQuery(ArticlesByPerekIdOperation.query),
@@ -76,13 +66,9 @@ final class GraphQLOperationTests: XCTestCase {
         )
 
         let expectedArticleById = """
-        query ArticleById($id: Int!) {
-            articleById(id: $id) {
-                id perekId authorId abstract articleContent name priority revision
-                readingMetric { wordCount estimatedSeconds wordsPerMinute calcVersion sourceHash }
-                progressUnits { key wordCount cumulativeWords }
-            }
-        }
+        query ArticleById($id: Int!) { articleById(id: $id) { id perekId authorId abstract
+        articleContent name priority revision readingMetric { wordCount estimatedSeconds
+        wordsPerMinute calcVersion sourceHash } progressUnits { key wordCount cumulativeWords } } }
         """
         XCTAssertEqual(
             normalizedQuery(ArticleByIdOperation.query),
@@ -90,14 +76,9 @@ final class GraphQLOperationTests: XCTestCase {
         )
 
         let expectedDedications = """
-        query Dedications($context: DedicationContextInput!) {
-            dedications(context: $context) {
-                id subject purposes expiresAt
-                scopes {
-                    kind perekIdLow perekIdHigh seferId helekId parashaId articleId entryId expiresAt
-                }
-            }
-        }
+        query Dedications($context: DedicationContextInput!) { dedications(context: $context) {
+        id subject purposes expiresAt scopes { kind perekIdLow perekIdHigh seferId helekId
+        parashaId articleId entryId expiresAt } } }
         """
         XCTAssertEqual(
             normalizedQuery(DedicationsOperation.query),
@@ -141,45 +122,14 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testStarterDecodingCoversAuthorsArticlesCountersMetricsAndDateOverrides() throws {
         let json = #"""
-        {
-            "data": {
-                "starter": {
-                    "revision": "42",
-                    "authors": [
-                        {
-                            "id": 1,
-                            "articlesCount": 4,
-                            "details": "אב\"ד, רב העיר רמת גן",
-                            "name": "הרב יעקב אריאל שליט\"א"
-                        }
-                    ],
-                    "articles": [
-                        {
-                            "id": 594,
-                            "perekId": 1,
-                            "authorId": 7,
-                            "abstract": null,
-                            "name": "התורה - סיפורה של ארץ ישראל",
-                            "priority": 0,
-                            "revision": 3,
-                            "coverageVerified": true,
-                            "coveringSources": [{ "perekId": 1, "pasuk": 2 }],
-                            "readingMetric": {
-                                "wordCount": 361,
-                                "estimatedSeconds": 99,
-                                "wordsPerMinute": 220,
-                                "calcVersion": 2,
-                                "sourceHash": "abc123"
-                            }
-                        }
-                    ],
-                    "perekArticlesCounters": [5, 0, 2],
-                    "articleHebrewDateOverrides": [
-                        { "articleId": 594, "hebrewMonth": 1, "hebrewDay": 1 }
-                    ]
-                }
-            }
-        }
+        {"data":{"starter":{"revision":"42","authors":[{"id":1,"articlesCount":4,
+        "details":"אב\"ד, רב העיר רמת גן","name":"הרב יעקב אריאל שליט\"א"}],
+        "articles":[{"id":594,"perekId":1,"authorId":7,"abstract":null,
+        "name":"התורה - סיפורה של ארץ ישראל","priority":0,"revision":3,"coverageVerified":true,
+        "coveringSources":[{"perekId":1,"pasuk":2}],"readingMetric":{"wordCount":361,
+        "estimatedSeconds":99,"wordsPerMinute":220,"calcVersion":2,"sourceHash":"abc123"}}],
+        "perekArticlesCounters":[5,0,2],"articleHebrewDateOverrides":[{"articleId":594,
+        "hebrewMonth":1,"hebrewDay":1}]}}}
         """#
         let envelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<GetStarterOperation.ResponseData>.self,
@@ -204,21 +154,8 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testArticleOperationsDecodeListDetailProgressAndNullDetail() throws {
         let listJson = #"""
-        {
-            "data": {
-                "articlesByPerekId": [
-                    {
-                        "id": 1,
-                        "perekId": 9,
-                        "authorId": 2,
-                        "abstract": "<H1>ראש</H1>",
-                        "name": "first article",
-                        "priority": 10,
-                        "readingMetric": null
-                    }
-                ]
-            }
-        }
+        {"data":{"articlesByPerekId":[{"id":1,"perekId":9,"authorId":2,
+        "abstract":"<H1>ראש</H1>","name":"first article","priority":10,"readingMetric":null}]}}
         """#
         let listEnvelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<ArticlesByPerekIdOperation.ResponseData>.self,
@@ -227,30 +164,11 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(listEnvelope.data?.articlesByPerekId.first?.abstract, "<H1>ראש</H1>")
 
         let detailJson = #"""
-        {
-            "data": {
-                "articleById": {
-                    "id": 594,
-                    "perekId": 1,
-                    "authorId": 7,
-                    "abstract": "<h1>התורה</h1>",
-                    "articleContent": "<p>body</p>",
-                    "name": "התורה",
-                    "priority": 0,
-                    "revision": 3,
-                    "readingMetric": {
-                        "wordCount": 361,
-                        "estimatedSeconds": 99,
-                        "wordsPerMinute": 220,
-                        "calcVersion": 2,
-                        "sourceHash": "abc123"
-                    },
-                    "progressUnits": [
-                        { "key": "0", "wordCount": 12, "cumulativeWords": 12 }
-                    ]
-                }
-            }
-        }
+        {"data":{"articleById":{"id":594,"perekId":1,"authorId":7,"abstract":"<h1>התורה</h1>",
+        "articleContent":"<p>body</p>","name":"התורה","priority":0,"revision":3,
+        "readingMetric":{"wordCount":361,"estimatedSeconds":99,"wordsPerMinute":220,
+        "calcVersion":2,"sourceHash":"abc123"},"progressUnits":[{"key":"0","wordCount":12,
+        "cumulativeWords":12}]}}}
         """#
         let detailEnvelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<ArticleByIdOperation.ResponseData>.self,
@@ -270,22 +188,9 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testDedicationsDecodeTypedScopesAndExpirations() throws {
         let json = #"""
-        {
-            "data": {
-                "dedications": [
-                    {
-                        "id": 42,
-                        "subject": "מרדכי בן זאב",
-                        "purposes": ["לע\"נ"],
-                        "expiresAt": "2030-06-15T12:34:56Z",
-                        "scopes": [
-                            { "kind": "SEFER", "seferId": 24, "expiresAt": null },
-                            { "kind": "PEREK", "perekIdLow": 1, "perekIdHigh": 3 }
-                        ]
-                    }
-                ]
-            }
-        }
+        {"data":{"dedications":[{"id":42,"subject":"מרדכי בן זאב","purposes":["לע\"נ"],
+        "expiresAt":"2030-06-15T12:34:56Z","scopes":[{"kind":"SEFER","seferId":24,
+        "expiresAt":null},{"kind":"PEREK","perekIdLow":1,"perekIdHigh":3}]}]}}
         """#
         let envelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<DedicationsOperation.ResponseData>.self,
@@ -303,21 +208,8 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testClientDecodesASuccessfulTypedOperationAndSendsTheConstructedBody() async throws {
         let body = Data(#"""
-        {
-            "data": {
-                "articlesByPerekId": [
-                    {
-                        "id": 1,
-                        "perekId": 9,
-                        "authorId": 2,
-                        "abstract": null,
-                        "name": "article",
-                        "priority": 10,
-                        "readingMetric": null
-                    }
-                ]
-            }
-        }
+        {"data":{"articlesByPerekId":[{"id":1,"perekId":9,"authorId":2,"abstract":null,
+        "name":"article","priority":10,"readingMetric":null}]}}
         """#.utf8)
         let transport = RecordingGraphQLTransport(body: body)
         let client = GraphQLOperationClient(endpoint: Self.endpoint, transport: transport)
@@ -337,17 +229,8 @@ final class GraphQLOperationTests: XCTestCase {
 
     func testGraphQLErrorsMapWithLocationsPathAndExtensions() async throws {
         let body = Data(#"""
-        {
-            "data": null,
-            "errors": [
-                {
-                    "message": "Article Not Found",
-                    "locations": [{ "line": 1, "column": 19 }],
-                    "path": ["articleById"],
-                    "extensions": { "code": "NOT_FOUND", "statusCode": 404 }
-                }
-            ]
-        }
+        {"data":null,"errors":[{"message":"Article Not Found","locations":[{"line":1,
+        "column":19}],"path":["articleById"],"extensions":{"code":"NOT_FOUND","statusCode":404}}]}
         """#.utf8)
         let client = GraphQLOperationClient(
             endpoint: Self.endpoint,
@@ -386,18 +269,8 @@ final class GraphQLOperationTests: XCTestCase {
             endpoint: Self.endpoint,
             transport: RecordingGraphQLTransport(
                 body: Data(#"""
-                {
-                    "data": {
-                        "starter": {
-                            "authors": [
-                                { "id": null, "articlesCount": 0, "details": "", "name": "" }
-                            ],
-                            "articles": [],
-                            "perekArticlesCounters": [],
-                            "articleHebrewDateOverrides": []
-                        }
-                    }
-                }
+                {"data":{"starter":{"authors":[{"id":null,"articlesCount":0,"details":"","name":""}],
+                "articles":[],"perekArticlesCounters":[],"articleHebrewDateOverrides":[]}}}
                 """#.utf8)
             )
         )
