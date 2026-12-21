@@ -85,7 +85,7 @@
 		"@aws-sdk/client-s3": "3.1194.0",
 		"@biomejs/biome": "2.6.11",
 		"@playwright/test": "1.66.1",
-		"@swc/core": "1.16.31",
+		"@swc/core": "1.16.32",
 		"@swc/jest": "0.2.39",
 		"@testing-library/dom": "10.4.2",
 		"@testing-library/jest-dom": "8.0.0",
