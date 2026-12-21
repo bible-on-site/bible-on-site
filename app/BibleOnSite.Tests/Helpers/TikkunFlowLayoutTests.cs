@@ -78,6 +78,20 @@ public class TikkunFlowLayoutTests
             result.Height.Should().Be(0);
             result.LineCount.Should().Be(0);
         }
+
+        [Fact]
+        public void placed_words_preserve_canonical_pasuk_metadata_in_reading_order()
+        {
+            var words = Words("aa", "bb", "cc");
+            words[0] = words[0] with { PasukNum = 7 };
+            words[1] = words[1] with { PasukNum = 7 };
+            words[2] = words[2] with { PasukNum = 8 };
+
+            var result = TikkunFlowLayout.Layout(words, Measure, BaseFontSize,
+                maxWidth: 45, LineHeightFactor);
+
+            result.Words.Select(w => w.PasukNum).Should().Equal(7, 7, 8);
+        }
     }
 
     public class Justification

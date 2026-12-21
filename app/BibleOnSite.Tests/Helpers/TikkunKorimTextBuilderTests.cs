@@ -76,6 +76,22 @@ public class TikkunKorimTextBuilderTests
         }
 
         [Fact]
+        public void pasuk_words_carry_their_canonical_pasuk_metadata_while_markers_do_not()
+        {
+            var words = TikkunKorimTextBuilder.BuildWords(TwoPesukim(), false);
+
+            words.Select(w => w.PasukNum).Should().Equal(0, 1, 1, 0, 2);
+        }
+
+        [Fact]
+        public void repeated_reading_copies_keep_the_same_canonical_pasuk_metadata()
+        {
+            var words = TikkunKorimTextBuilder.BuildWords(TwoPesukim(), true);
+
+            words.Select(w => w.PasukNum).Should().Equal(0, 1, 1, 1, 1, 0, 2, 2);
+        }
+
+        [Fact]
         public void styles_the_marker_bold_and_smaller_than_the_base_text()
         {
             var words = TikkunKorimTextBuilder.BuildWords(TwoPesukim(), false);

@@ -34,8 +34,9 @@ public enum TikkunWordKind
 /// <param name="FontSizeScale">Font size as a fraction of the base pasuk size (14/18 for notes and markers).</param>
 /// <param name="IsBold">Whether the word renders bold.</param>
 /// <param name="Kind">Text word or a section-break token.</param>
+/// <param name="PasukNum">Canonical pasuk the word belongs to; 0 for pasuk markers and section-break tokens.</param>
 public sealed record TikkunWord(string Text, Color? TextColor, float FontSizeScale, bool IsBold,
-    TikkunWordKind Kind = TikkunWordKind.Text)
+    TikkunWordKind Kind = TikkunWordKind.Text, int PasukNum = 0)
 {
     /// <summary>The {פ} (פתוחה) paragraph-break token.</summary>
     public static TikkunWord PtuhaBreak { get; } = new(string.Empty, null, 1f, false, TikkunWordKind.Ptuha);

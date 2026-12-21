@@ -12,9 +12,11 @@ namespace BibleOnSite.Tests.Controls;
 [Collection("Application state")]
 public class TikkunFlowViewTests
 {
-    private static Pasuk PasukOf(string text) => new()
+    private static Pasuk PasukOf(string text) => PasukOf(1, text);
+
+    private static Pasuk PasukOf(int pasukNum, string text) => new()
     {
-        PasukNum = 1,
+        PasukNum = pasukNum,
         Text = text,
         Segments = [new PasukSegment { Type = SegmentType.Ktiv, Value = text }]
     };
@@ -99,6 +101,28 @@ public class TikkunFlowViewTests
         rig.View.Pasukim.Should().BeNull();
     }
 
+    [Fact]
+    public void measure_reading_layout_exposes_scripture_positions_in_reading_order()
+    {
+        using var rig = new Rig(null);
+        rig.View.Pasukim = [PasukOf(1, "א ב"), PasukOf(2, "ג")];
+        rig.View.MeasureReadingLayout().Should().BeNull("an unarranged canvas has no honest width");
+
+        rig.View.Arrange(new Rect(0, 0, 360, 600));
+        var layout = rig.View.MeasureReadingLayout();
+        layout.Should().NotBeNull();
+        layout!.Words.Select(w => w.PasukNum).Should().Equal([1, 1, 2],
+            "pasuk markers are visual ink, not counted scripture words");
+        layout.Words.Should().OnlyContain(w => w.Bottom > w.Top && w.Top >= 8);
+        layout.TextEnd.Should().BeApproximately(layout.Words[^1].Bottom, 0.01);
+        rig.View.MeasureReadingLayout().Should().BeSameAs(layout,
+            "scroll ticks reuse the cached shaped layout");
+
+        rig.View.TextDisplayRevision++;
+        var rebuilt = rig.View.MeasureReadingLayout();
+        rebuilt.Should().NotBeSameAs(layout);
+        rebuilt!.Words.Select(w => w.PasukNum).Should().Equal(1, 1, 2);
+    }
 
 #if DEBUG
     [Fact]

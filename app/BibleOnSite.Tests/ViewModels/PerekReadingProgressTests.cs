@@ -280,21 +280,6 @@ public class PerekReadingProgressTests
 	}
 
 	[Fact]
-	public void RefreshReadingProgressContentEnd_WithoutPasukim_IsANoOp()
-	{
-		var vm = CreateViewModel();
-		var perek = CreatePerek();
-		perek.ReadingMetric = Metric;
-		perek.ProgressUnits = Units;
-		vm.Perek = perek;
-
-		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
-
-		vm.ReadingProgress.Should().Be(0);
-		vm.PerushReadingProgress.Should().Be(0);
-	}
-
-	[Fact]
 	public void RefreshReadingProgressContentEnd_ScrollableWithoutAnAnchor_StaysAtZero()
 	{
 		var vm = CreatePerushProgressViewModel();
@@ -410,6 +395,63 @@ public class PerekReadingProgressTests
 		vm.Perek = CreatePerekWithPasukim(perekId: 2);
 
 		vm.HasPerushReadingProgress.Should().BeFalse();
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_UnitsWithoutMetric_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = Units;
+		// ReadingMetric stays null: a pack predating the metric tables cannot
+		// word-weight the anchor, so the axis hides rather than guessing.
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_NullWordCountMetric_StaysHidden()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = Units;
+		perek.ReadingMetric = new ReadingMetric { WordCount = null };
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"an unknown word count is not a verified-empty metric — the axis must hide");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_EmptyPasukim_StaysAtZero()
+	{
+		var vm = CreateViewModel();
+		// CreatePerek leaves Pasukim empty: even a visible content tail owns no
+		// first-pasuk anchor to complete from.
+		vm.Perek = CreatePerek();
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.ReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void PerushProgress_ForcedIndicatorWithoutBlocks_StaysAtZero()
+	{
+		var vm = CreatePerushProgressViewModel();
+		// The indicator flag is public surface for the reader chrome; a forced
+		// or stale flag without the projected blocks must still not fabricate a
+		// commentary position.
+		vm.HasPerushReadingProgress = true;
+
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+
 		vm.PerushReadingProgress.Should().Be(0);
 	}
 

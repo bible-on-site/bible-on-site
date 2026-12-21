@@ -57,9 +57,9 @@ public static class TikkunFlowLayout
 
     private const float Epsilon = 0.01f;
 
-    /// <summary>A word with its drawing position, measured width and resolved style.</summary>
+    /// <summary>A word with its drawing position, measured width, resolved style and canonical pasuk metadata.</summary>
     public sealed record PlacedWord(string Text, float X, float Y, float Width, float FontSize,
-        bool IsBold, Color? TextColor);
+        bool IsBold, Color? TextColor, int PasukNum);
 
     /// <summary>The laid-out words plus the total flow height.</summary>
     public sealed record Result(IReadOnlyList<PlacedWord> Words, float Height, int LineCount);
@@ -133,7 +133,8 @@ public static class TikkunFlowLayout
                 x -= item.Slot + (item.Stretchable ? extra : 0f);
                 x -= item.Width;
                 placed.Add(new PlacedWord(item.Word.Text, x, y, item.Width,
-                    item.Word.FontSizeScale * baseFontSize, item.Word.IsBold, item.Word.TextColor));
+                    item.Word.FontSizeScale * baseFontSize, item.Word.IsBold, item.Word.TextColor,
+                    item.Word.PasukNum));
             }
             y += lineHeight;
             line.Clear();

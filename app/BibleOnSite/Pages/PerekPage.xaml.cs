@@ -30,7 +30,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private int _pressedPasukNum = -1;
     private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
-    private readonly Dictionary<CollectionView, IDisposable> _readerEndLayoutObservers = new();
+    private readonly Dictionary<CollectionView, NativeObserverLease> _readerEndLayoutObservers = new();
     private static readonly IReadOnlyDictionary<int, double> NoPerushBlockFractions =
         new Dictionary<int, double>();
     private CollectionView? _lastProgressList;
@@ -477,9 +477,25 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void ApplyReadingProgressMeasurement(CollectionView? list, bool contentEndVisible)
     {
+        var anchorCandidate = _lastProgressAnchorItem;
+        if (list?.ItemsSource is IEnumerable<PasukDisplayItem> displayItems)
+        {
+            // Converter cache eviction/rebuild creates replacement item objects
+            // even when every pasuk number is unchanged. Row realization and
+            // pasuk measurement are reference-based, so re-resolve the same
+            // logical display row before republishing its anchor. A rebuild in
+            // flight can lack every matching row for one pass; that must not
+            // erase the cached logical anchor permanently.
+            if (ReadingProgressAnchorResolver.ResolvePasukDisplayAnchor(
+                    anchorCandidate, displayItems) is { } resolvedAnchor)
+            {
+                _lastProgressAnchorItem = resolvedAnchor;
+                anchorCandidate = resolvedAnchor;
+            }
+        }
         if (list?.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId &&
             list == _lastProgressList &&
-            _lastProgressAnchorItem is { } anchorItem &&
+            anchorCandidate is { } anchorItem &&
             anchorItem.Pasuk.PerekId == perek.PerekId)
         {
             PublishReadingProgress(list, anchorItem, contentEndVisible);
@@ -533,12 +549,27 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void RefreshCurrentReadingProgressMeasurement()
     {
+        if (_viewModel.IsTikkunKorimEnabled)
+        {
+            if (CurrentTikkunScroll(_viewModel.PerekId) is { } tikkunScroll)
+            {
+                UpdateTikkunReadingProgress(tikkunScroll, tikkunScroll.ScrollY);
+            }
+            return;
+        }
+
         var list = CurrentReadingList(_viewModel.PerekId);
         if (list is not null && MeasureReadingContentEnd(list) is { } contentEndVisible)
         {
             ApplyReadingProgressMeasurement(list, contentEndVisible);
         }
     }
+
+    private ScrollView? CurrentTikkunScroll(int perekId) =>
+        PerekCarousel.GetVisualTreeDescendants()
+            .OfType<ScrollView>()
+            .FirstOrDefault(scrollView => scrollView.AutomationId == "TikkunScrollView" &&
+                scrollView.BindingContext is Perek perek && perek.PerekId == perekId);
 
     private CollectionView? CurrentReadingList(int perekId) =>
         IsReadingListForPerek(_lastProgressList, perekId)
@@ -644,26 +675,53 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void AttachReaderEndLayoutObserver(CollectionView list)
     {
-        if (_readerEndLayoutObservers.ContainsKey(list))
+        if (!_readerEndLayoutObservers.TryGetValue(list, out var lease))
         {
-            return;
-        }
-        var observer = ReaderScrollMetrics.ObserveContentEndLayout(
-            list,
-            () => MeasureReadingContentEnd(list),
-            contentEndVisible =>
-            {
-                Dispatcher.Dispatch(() =>
-                {
-                    if (list.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId)
+            lease = new NativeObserverLease(
+                () => ReaderScrollMetrics.ContentEndLayoutTarget(list),
+                () => ReaderScrollMetrics.ObserveContentEndLayout(
+                    list,
+                    () => MeasureReadingContentEnd(list),
+                    contentEndVisible =>
                     {
-                        ApplyReadingProgressMeasurement(list, contentEndVisible);
-                    }
-                });
-            });
-        if (observer is not null)
+                        Dispatcher.Dispatch(() =>
+                        {
+                            if (list.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId)
+                            {
+                                ApplyReadingProgressMeasurement(list, contentEndVisible);
+                            }
+                        });
+                    }));
+            _readerEndLayoutObservers[list] = lease;
+            list.HandlerChanged += OnReaderEndLayoutHandlerChanged;
+            list.SizeChanged += OnReaderEndLayoutSizeChanged;
+        }
+        lease.EnsureAttached();
+    }
+
+    private void OnReaderEndLayoutHandlerChanged(object? sender, EventArgs e)
+    {
+        RearmReaderEndLayoutObserver(sender);
+        // Handler attachment can precede the platform template pass that
+        // realizes the scroll child. Retry on the next UI turn; the lease is
+        // unlatched until that exact native object exists.
+        Dispatcher.Dispatch(() => RearmReaderEndLayoutObserver(sender));
+    }
+
+    private void OnReaderEndLayoutSizeChanged(object? sender, EventArgs e)
+    {
+        RearmReaderEndLayoutObserver(sender);
+        // Template children are often recreated in the layout pass that the
+        // size change initiates, after this event. Re-resolve once that pass
+        // has had its turn; the lease no-ops while the target is unchanged.
+        Dispatcher.Dispatch(() => RearmReaderEndLayoutObserver(sender));
+    }
+
+    private void RearmReaderEndLayoutObserver(object? sender)
+    {
+        if (sender is CollectionView list && _readerEndLayoutObservers.TryGetValue(list, out var lease))
         {
-            _readerEndLayoutObservers[list] = observer;
+            lease.EnsureAttached();
         }
     }
 
@@ -671,6 +729,8 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     {
         if (sender is CollectionView list && _readerEndLayoutObservers.Remove(list, out var observer))
         {
+            list.HandlerChanged -= OnReaderEndLayoutHandlerChanged;
+            list.SizeChanged -= OnReaderEndLayoutSizeChanged;
             observer.Dispose();
         }
     }
@@ -756,6 +816,11 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         DebugLog.Write("[PerekLoad] stage=initial-search-landing-start");
         await ApplySearchReaderLocationAsync();
         DebugLog.Write("[PerekLoad] stage=initial-search-landing-complete");
+        // A pre-realized תיקון page may have measured while another carousel
+        // item owned the reader. Re-read the active surface now that the load
+        // landed; a not-yet-realized surface still reports through Loaded or
+        // SizeChanged when it appears.
+        Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement);
         // The initial visit's screen_view: NavigatedTo fired before the perek
         // resolved, so the resolved-identity emit lives here (#3378).
         SetAnalyticsScreenForPerek();
@@ -1469,6 +1534,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void OnTikkunKorimTapped(object? sender, EventArgs e)
     {
         _viewModel.IsTikkunKorimEnabled = !_viewModel.IsTikkunKorimEnabled;
+        Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement);
     }
 
     /// <summary>
@@ -1504,31 +1570,109 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         _viewModel.TikkunMarksHidden = !_viewModel.TikkunMarksHidden;
     }
 
-    /// <summary>Feeds the Debug-only תיקון scroll-offset E2E probe (#2624).</summary>
+    /// <summary>Feeds the תיקון reading axis plus the Debug-only scroll-offset E2E probe (#2624).</summary>
     private void OnTikkunScrolled(object? sender, ScrolledEventArgs e)
     {
         ReaderScrollTop.NoteScrollOffset(sender, e);
-        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } flow
+        if (sender is not ScrollView { IsVisible: true, BindingContext: Perek owner } scrollView
             || owner != _viewModel.Perek)
         {
             return;
         }
 
+        UpdateTikkunReadingProgress(scrollView, e.ScrollY);
 #if ANDROID
-        UpdateHomeUxScroll(flow, 0);
+        UpdateHomeUxScroll(scrollView, 0);
 #else
-        UpdateHomeUxScroll(flow, e.ScrollY - _homeUxTikkunOffset);
+        UpdateHomeUxScroll(scrollView, e.ScrollY - _homeUxTikkunOffset);
         _homeUxTikkunOffset = e.ScrollY;
 #endif
     }
 
-    /// <summary>Publishes the initial "tsy:0" so the probe is visible at rest (#2624).</summary>
+    /// <summary>Publishes the initial probe and reading position once the surface exists (#2624).</summary>
     private void OnTikkunLoaded(object? sender, EventArgs e)
     {
-        if (sender is Microsoft.Maui.Controls.ScrollView scrollView)
+        if (sender is ScrollView scrollView)
         {
             ReaderScrollTop.NoteScrollOffset(sender, scrollView.ScrollY);
+            Dispatcher.Dispatch(() => UpdateTikkunReadingProgress(scrollView, scrollView.ScrollY));
         }
+    }
+
+    private void OnTikkunFlowSizeChanged(object? sender, EventArgs e)
+    {
+        if (sender is TikkunFlowView flowView && ContainingTikkunScroll(flowView) is { } scrollView)
+        {
+            UpdateTikkunReadingProgress(scrollView, scrollView.ScrollY);
+        }
+    }
+
+    private void OnTikkunScrollSizeChanged(object? sender, EventArgs e)
+    {
+        // The viewport height is half of the completion measurement; resizing
+        // the window or rotating the device can change it while the already
+        // laid-out flow keeps exactly the same size.
+        if (sender is ScrollView scrollView)
+        {
+            UpdateTikkunReadingProgress(scrollView, scrollView.ScrollY);
+        }
+    }
+
+    /// <summary>
+    /// Feeds the same ViewModel axis the pasuk list uses. The continuous flow is
+    /// scripture content, so its pasuk hairline remains live in תיקון קוראים;
+    /// only commentary interpolation is absent because that surface does not
+    /// render commentary.
+    /// </summary>
+    private void UpdateTikkunReadingProgress(ScrollView scrollView, double scrollY)
+    {
+        if (!scrollView.IsVisible || scrollView.Height <= 0 ||
+            scrollView.BindingContext is not Perek owner || owner != _viewModel.Perek ||
+            FindTikkunFlow(scrollView) is not { } flowView ||
+            flowView.MeasureReadingLayout() is not { } layout)
+        {
+            return;
+        }
+
+        var viewportTop = scrollY -
+            scrollView.GetScrollPositionForElement(flowView, ScrollToPosition.Start).Y;
+        // iOS extends the dock over the home-indicator inset and translates
+        // that strip off screen; only the visible part occludes reading. The
+        // regular list measures the same overlap from native screen geometry.
+        var bottomChromeOcclusion = ReaderScrollMetrics.OverlayMayCover(BottomBar) && BottomBar.Height > 0
+            ? Math.Clamp(BottomBar.Height - BottomBar.TranslationY, 0, BottomBar.Height)
+            : 0;
+        var contentEndVisible = TikkunReadingProgress.ContentEndVisible(
+            layout.TextEnd, viewportTop, scrollView.Height, bottomChromeOcclusion);
+        var anchorPasukNum = TikkunReadingProgress.AnchorPasuk(
+            layout.Words, viewportTop, scrollView.Height);
+        if (anchorPasukNum is null && contentEndVisible && layout.Words.Count > 0)
+        {
+            // The tail can end in intentional paragraph whitespace. Completion
+            // is still authoritative there; use the final pasuk as its anchor.
+            anchorPasukNum = layout.Words[^1].PasukNum;
+        }
+        if (anchorPasukNum is { } pasukNum)
+        {
+            _viewModel.UpdateReadingProgress(pasukNum, contentEndVisible);
+        }
+    }
+
+    private static TikkunFlowView? FindTikkunFlow(ScrollView scrollView) =>
+        (scrollView.Content as VisualElement)?.GetVisualTreeDescendants()
+            .OfType<TikkunFlowView>()
+            .FirstOrDefault();
+
+    private static ScrollView? ContainingTikkunScroll(VisualElement flowView)
+    {
+        for (Element? element = flowView.Parent; element is not null; element = element.Parent)
+        {
+            if (element is ScrollView scrollView)
+            {
+                return scrollView;
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -1621,17 +1765,11 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         // Synchronous state update — fast, no guard needed.
         // The carousel collection is NEVER modified here, so no re-entrancy risk.
         _viewModel.Perek = perek;
-        // The rows of an already-realized carousel page may have sized before
-        // the ViewModel caught up with the swipe. Re-read the end edge once
-        // after the ownership change; this navigation-time lookup is not part
-        // of the per-scroll path.
-        Dispatcher.Dispatch(() =>
-        {
-            if (FindReaderPasukList() is { } readerList)
-            {
-                RefreshReadingProgressSurface(readerList);
-            }
-        });
+        // The rows or continuous flow of an already-realized carousel page may
+        // have sized before the ViewModel caught up with the swipe. Re-read the
+        // active surface once after the ownership change; this navigation-time
+        // lookup is not part of the per-scroll path.
+        Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement);
         _viewModel.ClearSelected();
         UpdateSelectionBar();
         SetAnalyticsScreenForPerek();
