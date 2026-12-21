@@ -72,6 +72,17 @@ test.describe("Section pages", () => {
 		});
 	}
 
+	test("dailyBulletin initial HTML links both bulletin landing pages", async ({
+		request,
+	}) => {
+		const response = await request.get("/dailyBulletin");
+		expect(response.status()).toBe(200);
+		const html = await response.text();
+		expect(html).toContain('href="/dailyBulletin/join/email"');
+		expect(html).toContain('href="/whatsappGroup"');
+		expect(html).toContain('href="/dailyBulletin/join/whatsapp"');
+	});
+
 	test("unknown section returns 404", async ({ page }) => {
 		const response = await page.goto("/no-such-section");
 		expect(response?.status()).toBe(404);

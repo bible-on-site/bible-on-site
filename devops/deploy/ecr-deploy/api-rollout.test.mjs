@@ -57,6 +57,169 @@ test("protected latest handover waits for both public aliases and the unchanged 
 	);
 });
 
+function failPostReleaseSample(f, when, repeat = false) {
+	const sample = f.monitor.sample.bind(f.monitor);
+	let injected = false;
+	f.monitor.sample = () => {
+		sample();
+		if (
+			(injected && !repeat) ||
+			f.backend.releasedAt === null ||
+			f.backend.recovering ||
+			!when()
+		)
+			return;
+		injected = true;
+		const sampleRow = f.monitor.rows.at(-1);
+		delete sampleRow.version;
+		delete sampleRow.instance;
+		sampleRow.passed = false;
+		sampleRow.error = {
+			name: "Error",
+			code: "PUBLIC_GRAPHQL_ERRORS",
+			graphqlErrorCount: 1,
+		};
+	};
+}
+
+test("one draining-source public sample completes after a fresh replacement-only window", async () => {
+	const f = fixture(),
+		drainSampleMs = 14000;
+	failPostReleaseSample(
+		f,
+		() => f.backend.at - f.backend.releasedAt >= drainSampleMs,
+	);
+	const result = await runAPIRollout(f);
+	assert.equal(result.changed, true);
+	assert.equal(result.protectionReleased, true);
+	const failureIndex = f.monitor.rows.findIndex((row) => !row.passed);
+	assert.notEqual(failureIndex, -1);
+	const failure = f.monitor.rows[failureIndex];
+	assert.equal(failure.error.code, "PUBLIC_GRAPHQL_ERRORS");
+	assert.equal(failure.error.graphqlErrorCount, 1);
+	assert.ok(failure.at - f.backend.releasedAt >= drainSampleMs);
+	assert.ok(failure.at - f.backend.releasedAt < LIMITS.cache);
+	assert.ok(result.elapsedMs - failure.at >= LIMITS.cache);
+	const completed = f.backend.records.find(
+		(row) => row.name === "rollout-completed",
+	);
+	const replacementWindow = f.monitor.rows
+		.slice(failureIndex + 1)
+		.filter((row) => row.at <= completed.at);
+	assert.ok(replacementWindow.length * LIMITS.poll >= LIMITS.cache);
+	assert.ok(
+		replacementWindow.every(
+			(row) =>
+				row.passed &&
+				row.version === "0.1.101" &&
+				row.instance === NEW_INSTANCE,
+		),
+	);
+	assert.equal(
+		f.backend.calls.some((row) => row.name === "StopServiceDeployment"),
+		false,
+	);
+});
+
+test("one drain sample during marker cleanup completes", async () => {
+	const f = fixture();
+	let injected = false;
+	f.backend.hook = async (name, input) => {
+		if (
+			injected ||
+			name !== "UntagResource" ||
+			input.resourceArn !== f.backend.old.taskArn
+		)
+			return;
+		injected = true;
+		f.backend.at += 2000;
+		f.monitor.rows.push({
+			passed: false,
+			at: f.backend.at,
+			route: "draining-source-public-sample",
+		});
+	};
+	const result = await runAPIRollout(f);
+	assert.equal(result.changed, true);
+	assert.equal(result.protectionReleased, true);
+	assert.equal(
+		f.monitor.rows.filter((row) => !row.passed).length,
+		1,
+		"the cleanup-window failure was not exercised",
+	);
+});
+
+test("a sample started before source release remains fatal", async () => {
+	const f = fixture();
+	const sample = f.monitor.sample.bind(f.monitor);
+	let injected = false;
+	f.monitor.sample = () => {
+		sample();
+		if (injected || f.backend.releasedAt === null || f.backend.recovering)
+			return;
+		injected = true;
+		f.monitor.rows.push({
+			passed: false,
+			at: f.backend.releasedAt - 1,
+			route: "pre-release-public-sample",
+		});
+	};
+	await assert.rejects(runAPIRollout(f), /sample failed/);
+	assert.ok(
+		f.backend.calls.some((row) => row.name === "StopServiceDeployment"),
+	);
+	assert.ok(f.backend.records.some((row) => row.name === "recovery-completed"));
+	assert.equal(
+		f.backend.records.some((row) => row.name === "rollout-completed"),
+		false,
+	);
+});
+
+for (const [label, everySample] of [
+	["repeated", false],
+	["persistent", true],
+]) {
+	test(`${label} post-release public samples still roll back`, async () => {
+		const f = fixture();
+		let postReleaseSamples = 0;
+		failPostReleaseSample(
+			f,
+			() => everySample || postReleaseSamples++ % 3 === 0,
+			true,
+		);
+		await assert.rejects(runAPIRollout(f), /sample failed/);
+		assert.ok(
+			f.monitor.rows.filter((row) => !row.passed).length >= 2,
+			`the ${label} failure was not exercised`,
+		);
+		assert.ok(
+			f.backend.calls.some((row) => row.name === "StopServiceDeployment"),
+		);
+		assert.ok(
+			f.backend.records.some((row) => row.name === "recovery-completed"),
+		);
+		assert.equal(
+			f.backend.records.some((row) => row.name === "rollout-completed"),
+			false,
+		);
+	});
+}
+
+test("one post-drain public sample remains fatal", async () => {
+	const f = fixture();
+	failPostReleaseSample(
+		f,
+		() => f.backend.at - f.backend.releasedAt > LIMITS.cache,
+	);
+	await assert.rejects(runAPIRollout(f), /sample failed/);
+	assert.equal(f.backend.updates, 2);
+	assert.ok(f.backend.records.some((row) => row.name === "recovery-completed"));
+	assert.equal(
+		f.backend.records.some((row) => row.name === "rollout-completed"),
+		false,
+	);
+});
+
 test("retirement after a protection-clear receipt completes handover without rollback", async () => {
 	const f = fixture();
 	f.backend.hook = async (name, input) => {

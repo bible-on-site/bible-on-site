@@ -43,6 +43,27 @@ function freshRecoveryWindow(monitor, index, version, instance) {
 	);
 }
 
+function assertHandoverHealthy(monitor, drainStarted) {
+	if (drainStarted === null) {
+		monitor.assertHealthy();
+		return;
+	}
+	const failures = monitor.rows.filter((row) => !row.passed);
+	assert.ok(
+		!failures.some(
+			(row) => !Number.isFinite(row.at) || row.at < drainStarted,
+		),
+		"A public handover sample failed",
+	);
+	assert.ok(failures.length <= 1, "A public handover sample failed");
+	if (!failures.length) return;
+	// DNS and nginx can keep reaching the draining source for one cache window.
+	assert.ok(
+		failures[0].at - drainStarted <= LIMITS.cache,
+		"A public handover sample failed",
+	);
+}
+
 function errorLocation(error) {
 	return (
 		error.stack
@@ -380,6 +401,7 @@ export async function runAPIRollout({
 		task: task.taskArn,
 		nonce,
 		record,
+		now: () => monitor.now(),
 	});
 	let attempted = false,
 		target = null,
@@ -449,9 +471,10 @@ export async function runAPIRollout({
 		let visibleSince = null,
 			exclusiveSince = null,
 			exclusiveIndex = null,
+			drainStarted = null,
 			ecsCompleted = false;
 		while (now() - started < LIMITS.overall) {
-			monitor.assertHealthy();
+			assertHandoverHealthy(monitor, drainStarted);
 			const state = await aws.snapshot(task.taskArn);
 			unchanged(state, baseline, [target.taskDefinitionArn]);
 			assert.ok(
@@ -527,6 +550,8 @@ export async function runAPIRollout({
 							observedMs: now() - visibleSince,
 						});
 						await lease.release();
+						drainStarted = lease.clearConfirmedAt;
+						assertHandoverHealthy(monitor, drainStarted);
 					}
 				}
 				const currentCompletion = await aws.completion(state, next, image);
@@ -574,7 +599,15 @@ export async function runAPIRollout({
 							candidateInstance,
 						);
 						await monitor.stop();
-						monitor.assertHealthy();
+						assert.ok(
+							freshRecoveryWindow(
+								monitor,
+								exclusiveIndex,
+								version,
+								candidateInstance,
+							),
+							"A final public handover sample failed",
+						);
 						assert.ok(
 							now() - started < LIMITS.overall,
 							"API handover exceeded 300s during final verification",

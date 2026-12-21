@@ -39,7 +39,13 @@ export function expirySecond(value) {
  * Existing protections and markers are never replaced or cleared.
  */
 export class APITaskProtection {
-	constructor({ call, task, nonce, record = () => {} }) {
+	constructor({
+		call,
+		task,
+		nonce,
+		record = () => {},
+		now = () => performance.now(),
+	}) {
 		assertAPITaskArn(task);
 		assert.match(nonce, leaseNonce);
 		this.call = call;
@@ -47,12 +53,14 @@ export class APITaskProtection {
 		this.key = LEASE_PREFIX + nonce;
 		this.value = `${API_SERVICE}:${nonce}`;
 		this.record = record;
+		this.now = now;
 		this.expiration = null;
 		this.confirmed = false;
 		this.tagAttempted = false;
 		this.grantAttempted = false;
 		this.released = false;
 		this.clearConfirmed = false;
+		this.clearConfirmedAt = null;
 	}
 	async tags() {
 		const result = await this.call("ListTagsForResource", {
@@ -282,6 +290,7 @@ export class APITaskProtection {
 					"Unexpected task protection release receipt",
 				);
 				this.clearConfirmed = true;
+				this.clearConfirmedAt = this.now();
 			} catch (error) {
 				if (
 					![
@@ -300,6 +309,7 @@ export class APITaskProtection {
 					"Lost release acknowledgement has not cleared protection",
 				);
 				this.clearConfirmed = true;
+				this.clearConfirmedAt = this.now();
 			}
 		}
 		assert.equal(

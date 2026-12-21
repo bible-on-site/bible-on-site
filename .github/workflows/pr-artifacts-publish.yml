@@ -1,0 +1,50 @@
+name: PR artifact publisher
+
+# The pull_request trigger is untrusted and unprivileged. This trusted downstream half is
+# the only place with pull-requests write. It must never check out or execute
+# the triggering head; every target and trigger input comes from the trusted
+# workflow_run payload or from live GitHub API metadata.
+on:
+  workflow_run:
+    workflows: [PR artifacts]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: pr-artifact-publish-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish PR context
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # Needed to check out the trusted default-branch publisher
+      pull-requests: write # Needed to publish the PR context artifact
+    steps:
+      - name: Checkout trusted publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: devops/package.json
+      - name: Publish context artifact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          SOURCE_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
+          SOURCE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          SOURCE_PULL_REQUESTS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          SOURCE_ACTOR: ${{ github.event.workflow_run.actor.login }}
+        run: node devops/github/ci/pr-artifact.mjs
