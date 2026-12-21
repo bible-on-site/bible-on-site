@@ -1,3 +1,11 @@
+import { PerekIntro } from "@/app/929/[number]/components/PerekIntro";
+import { JsonLd } from "@/app/components/JsonLd";
+import { buildReadingUnitGraph } from "@/lib/seo/core-jsonld";
+import { getReadingImagesByChapter } from "@/lib/seo/perek-images-data";
+import {
+	imagesForReadingUnit,
+	primaryReadingImage,
+} from "@/lib/seo/perek-illustrations";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -104,9 +112,19 @@ export async function generateMetadata({
 	const unit = resolveCanonicalParasha(unitParam);
 	const title = `פרשת ${unit.heading} | ${PARASHA_DIVISION.menuLabel} | ${SITE_NAME}`;
 	const description = `קריאת פרשת ${unit.heading} (${parashaRefSpan(unit)}) וההפטרה למנהגי הספרדים האשכנזים והתימנים, עם פירושים ומאמרים.`;
+	const images = imagesForReadingUnit(await getReadingImagesByChapter(), unit);
+	const primary = primaryReadingImage(images, unit);
 	return pageMetadata({
 		title,
 		description,
+		image: primary
+			? {
+					url: primary.socialSrc,
+					alt: primary.alt,
+					width: primary.socialWidth,
+					height: primary.socialHeight,
+				}
+			: undefined,
 		canonical: `${PARASHA_DIVISION.rootPath}/${unit.slug}`,
 	});
 }
@@ -177,8 +195,11 @@ export default async function ParashaUnitPage({
 		}),
 	);
 
+	const images = imagesForReadingUnit(await getReadingImagesByChapter(), unit);
+
 	return (
 		<>
+			<JsonLd data={buildReadingUnitGraph(unit, PARASHA_DIVISION, images)} />
 			{/* useSearchParams inside the composite requires a boundary so
 			 * the static shell can prerender (same pattern as /929). The
 			 * overlay stays OUTSIDE .seo-content — book view hides that
@@ -206,6 +227,7 @@ export default async function ParashaUnitPage({
 					<span className={styles.refSpan}>{parashaRefSpan(unit)}</span>
 				</h1>
 				<DedicationLines lines={dedicationsByUnit[unitId] ?? []} />
+				<PerekIntro images={images} />
 				<h2 className={styles.readingLabel}>קריאת התורה</h2>
 				<Suspense>
 					<AliyahLegend

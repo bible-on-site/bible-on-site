@@ -7,12 +7,35 @@ export interface BulletinArticle {
 	html: string;
 }
 
+export interface BulletinImageVerseRange {
+	perekId: number;
+	pasukFrom: number;
+	pasukTo: number;
+}
+
+export interface BulletinImage {
+	id: number;
+	src: string;
+	width: number;
+	height: number;
+	alt: string;
+	caption: string;
+	captionMarkdown: string | null;
+	credit: string | null;
+	/** JPEG bytes embedded in the PDF; `src` remains the email asset URL. */
+	dataBase64: string;
+	ext: "jpg";
+	verseRanges: BulletinImageVerseRange[];
+}
+
 export interface BulletinInput {
 	date: string;
 	hebrewDate: string;
 	perekId: number;
 	article: BulletinArticle | null;
 	dedications: string[];
+	/** Ordered editorial illustrations; optional only for snapshots prepared before #4212. */
+	images?: BulletinImage[];
 }
 
 export interface BulletinArtifacts {

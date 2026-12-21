@@ -1,3 +1,4 @@
+import { primaryPerekImage } from "@/lib/seo/perek-illustrations";
 import { toLetters } from "gematry";
 import DOMPurify from "isomorphic-dompurify";
 import Image from "next/image";
@@ -252,7 +253,10 @@ export async function generateMetadata({
 		// `article:section` enriches previews with the sefer name. The early
 		// range guard above guarantees perekId resolves to a real sefer.
 		const seferName = getPerekByPerekId(perekId)?.sefer;
-		const illustration = (await getPerekImagesByChapter())?.[perekId]?.[0];
+		const illustration = primaryPerekImage(
+			(await getPerekImagesByChapter())?.[perekId] ?? [],
+			perekId,
+		);
 		return pageMetadata({
 			title,
 			description,
@@ -302,7 +306,10 @@ export async function generateMetadata({
 		notesExcerpt ||
 		`פירוש ${perush.name} מאת ${perush.parshanName} על ${perekObj.source}`;
 	const url = perushPath(perekId, perush.name);
-	const illustration = (await getPerekImagesByChapter())?.[perekId]?.[0];
+	const illustration = primaryPerekImage(
+		(await getPerekImagesByChapter())?.[perekId] ?? [],
+		perekId,
+	);
 	return pageMetadata({
 		title,
 		description,

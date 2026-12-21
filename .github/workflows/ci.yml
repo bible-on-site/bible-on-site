@@ -181,10 +181,8 @@ jobs:
     name: Workflow timeout policy
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Docs-only and Renovate-config-only changes cannot alter workflows;
-    # skip the policy checks (#3621, #3795).
-    needs: determine_changes
-    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    # Always runs: this cheap policy guard must stay independent of the
+    # PR-controlled change detector.
     permissions:
       contents: read
     steps:
@@ -203,11 +201,8 @@ jobs:
     timeout-minutes: 5
     name: Root evidence guard
     runs-on: ubuntu-latest
-    # Docs-only changes cannot add repository-root files, and a
-    # Renovate-config-only change is itself an allowed root file; skip the
-    # scan in both cases (#3621, #3795).
-    needs: determine_changes
-    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    # Always runs: this cheap guard must stay independent of the
+    # PR-controlled change detector.
     permissions:
       contents: read
     steps:
@@ -3668,20 +3663,22 @@ jobs:
         # skipped gate to green. Suites that intentionally skip on docs-only
         # runs are gated inside the script by their exact triggers (#3621).
         run: |
+          # These cheap guards always run and are always required. Their results
+          # must never depend on the PR-controlled change detector.
+          if [ "${{ needs.workflow_timeouts.result }}" != "success" ]; then
+            echo "Workflow timeout policy did not pass."
+            exit 1
+          fi
+
+          if [ "${{ needs.root_evidence_guard.result }}" != "success" ]; then
+            echo "Root evidence guard did not pass."
+            exit 1
+          fi
+
           # These suites stay skipped on docs-only and Renovate-config-only
           # runs; baseline recovery re-enables this gate without re-enabling
           # them (#3795).
           if [ "${{ needs.determine_changes.outputs.docs_only }}" != "true" ] && [ "${{ needs.determine_changes.outputs.renovate_config_only }}" != "true" ]; then
-            if [ "${{ needs.workflow_timeouts.result }}" != "success" ]; then
-              echo "Workflow timeout policy did not pass."
-              exit 1
-            fi
-
-            if [ "${{ needs.root_evidence_guard.result }}" != "success" ]; then
-              echo "Root evidence guard did not pass."
-              exit 1
-            fi
-
             if [ "${{ needs.database_backups.result }}" != "success" ]; then
               echo "Database backup and restore validation did not pass."
               exit 1

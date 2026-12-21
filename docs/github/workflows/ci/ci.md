@@ -18,6 +18,8 @@
 | [`dependency-submission.yml`](../../../../.github/workflows/dependency-submission.yml) | Dependency snapshot submission |
 | [`version-bump-reconciliation.yml`](../../../../.github/workflows/version-bump-reconciliation.yml) | Hourly trusted safety net for version bumps skipped while the merge queue stays busy |
 | [`xcode-mcpbridge-poc.yml`](../../../../.github/workflows/xcode-mcpbridge-poc.yml) | Diagnostic PoC for Xcode's mcpbridge device driver (dispatch only) |
+| [`pr-artifacts.yml`](../../../../.github/workflows/pr-artifacts.yml) | Unprivileged `pull_request` trigger for PR context artifact publication |
+| [`pr-artifacts-publish.yml`](../../../../.github/workflows/pr-artifacts-publish.yml) | Trusted `workflow_run` publisher for metadata-only PR context artifacts |
 
 ## Triggers and concurrency
 
@@ -38,6 +40,31 @@ branch activity to recreate completed or deliberately closed work.
 concurrency group `ci-<event>-<pr-or-run-id>` cancels superseded runs of the
 same pull request only; `master`, dispatched and merge-queue runs are unique
 groups and are never cancelled by this rule.
+
+### Pull request context artifacts
+
+`pr-artifacts.yml` is only the unprivileged `pull_request` trigger half of
+PR context publication. It has empty workflow and job permissions, does not
+check out or execute the pull request head, and does not upload an artifact or
+other attacker-controlled claim. Its successful completion exists solely to
+create the trusted `workflow_run` signal consumed by
+`pr-artifacts-publish.yml`.
+
+The publisher runs from the trusted default-branch commit and is the only
+half with write access, job-scoped to `pull-requests: write`. It derives the
+head repository, branch, commit, actor and pull-request references from the
+trusted `workflow_run` payload, never from a cross-boundary artifact, claim,
+or legacy environment input. A target must exactly match that trusted head
+identity; ambiguous or stale matches are skipped. Fork-origin runs, whose
+`workflow_run.pull_requests` list is empty, use a bounded creation-ascending
+`state=all` API search for exact-head candidates, stopping at the first pull
+request created after the source run. Because the list endpoint does not expose
+close/reopen intervals, every exact-head pull request that already existed when
+the source run started counts in the uniqueness check. Publication proceeds
+only for exactly one such candidate and only while that candidate remains open.
+This can skip artifacts for reused fork branches, but it cannot redirect one to
+a same-head sibling. The rendered artifact is bounded, metadata-only Markdown
+and does not run or replace CI verification.
 
 ### Explicit service release recovery
 
@@ -121,16 +148,20 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     changes do not spend scarce macOS runner time on it.
   - `docs_only` (#3621) means every touched path is an inert root
     `docs/` file or a module documentation path listed in the router
-    **and** no module check fired. When
-    it is true the validation surface skips — `workflow_timeouts`,
-    `root_evidence_guard`, the independent suites (`database_backups`,
+    **and** no module check fired. When it is true, the heavy validation
+    surface skips — the independent suites (`database_backups`,
     `transcription_ci`, `perushim_data`) and every module job — so docs-only
-    PRs, master pushes and queue entries cost only detection plus the
-    status-resolution tail. The detection tier (`setup_env`, both
-    availability detectors) still runs, and the prerequisite gate always
-    evaluates their results so a failed detector cannot ride a skipped
-    check to green. A missing coverage baseline keeps its normal recovery
-    path: `baseline_recovery_required` re-fires the owning module job (and
+    PRs, master pushes and queue entries cost only detection, the cheap
+    unconditional guards, and the status-resolution tail.
+    `workflow_timeouts` and `root_evidence_guard` never depend on the
+    PR-controlled change classifier: they run and are enforced on every
+    event because a classification bug or malicious diff must not be able to
+    bypass workflow-policy or repository-root evidence validation. The
+    detection tier (`setup_env`, both availability detectors) still runs,
+    and the prerequisite gate always evaluates their results so a failed
+    detector cannot ride a skipped check to green. A missing coverage
+    baseline keeps its normal recovery path: `baseline_recovery_required`
+    re-fires the owning module job (and
     `build_sefaria_mongo_docker` mirrors every consumer trigger so a
     recovery run never waits on an image nobody built), while the checks
     for suites that stay skipped keep their docs gate inside the gate
@@ -192,6 +223,10 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
   - The detection jobs (`determine_changes`, `determine_baseline_availability`,
     `determine_docker_image_availability`) must succeed — module jobs skip
     silently when they fail, so an unchecked failure would pass untested.
+  - The unconditional `workflow_timeouts` and `root_evidence_guard` jobs
+    must succeed on every event. Their results are checked before the
+    docs-only suite gate so diff classification can never switch off these
+    cheap policy guards.
   - Every suite whose own trigger fired (`<module>_module_changed`,
     `<module>_ci_changed`, or a missing coverage/Docker-image baseline) must
     report `success` — a failed, skipped, or cancelled triggered suite still

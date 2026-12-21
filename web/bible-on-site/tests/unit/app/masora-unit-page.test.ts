@@ -1,4 +1,8 @@
 /** @jest-environment node */
+jest.mock("@/lib/seo/perek-images-data", () => ({
+	getReadingImagesByChapter: jest.fn(async () => ({})),
+}));
+
 jest.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 
 const mockNotFound = jest.fn(() => {
@@ -13,6 +17,28 @@ import {
 	generateStaticParams,
 } from "@/app/masora/[unit]/page";
 import { metadata as sectionMetadata } from "@/app/masora/layout";
+import { getReadingImagesByChapter } from "@/lib/seo/perek-images-data";
+import { sampleImage } from "../components/perek-image-fixture";
+
+it("uses the Masora primary image while retaining the existing indexing policy", async () => {
+	const primary = {
+		...sampleImage,
+		id: 18,
+		socialSrc: "https://images.example.com/masora.jpg",
+		primaryFor: [{ division: "masora" as const, unitId: 1 }],
+	};
+	jest
+		.mocked(getReadingImagesByChapter)
+		.mockResolvedValueOnce({ 1: [sampleImage, primary] });
+	const metadata = await generateMetadata({
+		params: Promise.resolve({ unit: "1" }),
+	});
+	expect(metadata.openGraph).toMatchObject({
+		images: [{ url: primary.socialSrc }],
+	});
+	expect(metadata.alternates?.canonical).toBe("/מסורה/1");
+	expect(sectionMetadata.robots).toBeDefined();
+});
 import { generateMetadata as generateLandingMetadata } from "@/app/masora/page";
 import { getMasoraUnitCount } from "@/data/masora/masora-units";
 
