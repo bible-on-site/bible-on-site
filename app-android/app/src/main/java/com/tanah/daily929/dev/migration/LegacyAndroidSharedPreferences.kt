@@ -2,7 +2,6 @@ package com.tanah.daily929.dev.migration
 
 import java.io.IOException
 import java.io.StringReader
-import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 import org.w3c.dom.Element
@@ -71,7 +70,7 @@ class LegacyAndroidSharedPreferences private constructor(
         const val PRODUCTION_DEFAULT_FILE_NAME = "com.tanah.daily929_preferences.xml"
 
         private const val MAUI_DOUBLE_MAX_SERIALIZED = "1.7976931348623157E+308"
-        private const val DISALLOW_DOCTYPE_FEATURE = "http://apache.org/xml/features/disallow-doctype-decl"
+        private const val DOCTYPE_DECLARATION = "<!DOCTYPE"
         private const val VALUE_ATTRIBUTE = "value"
         private val INVARIANT_NUMBER = Regex(
             "[+-]?(?:\\d[\\d,]*(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?",
@@ -82,19 +81,22 @@ class LegacyAndroidSharedPreferences private constructor(
          * or wrong-root input is a migration read miss rather than a failure.
          */
         fun parse(xml: String?): LegacyAndroidSharedPreferences {
-            val decoded = xml?.takeUnless(String::isBlank)?.let { source ->
-                runCatching { parseDocument(source) }.recover { error ->
-                    when (error) {
-                        is ParserConfigurationException, is SAXException, is IOException -> null
-                        else -> throw error
-                    }
-                }.getOrThrow()
-            }
+            val decoded = xml
+                ?.takeUnless(String::isBlank)
+                ?.takeUnless { it.contains(DOCTYPE_DECLARATION) }
+                ?.let { source ->
+                    runCatching { parseDocument(source) }.recover { error ->
+                        when (error) {
+                            is ParserConfigurationException, is SAXException, is IOException -> null
+                            else -> throw error
+                        }
+                    }.getOrThrow()
+                }
             return decoded ?: LegacyAndroidSharedPreferences(emptyMap())
         }
 
         private fun parseDocument(xml: String): LegacyAndroidSharedPreferences? {
-            val document = secureDocumentBuilder().parse(InputSource(StringReader(xml)))
+            val document = documentBuilder().parse(InputSource(StringReader(xml)))
             val root = document.documentElement
             return if (root?.tagName == "map") decodeMap(root) else null
         }
@@ -113,11 +115,8 @@ class LegacyAndroidSharedPreferences private constructor(
             }
         }
 
-        private fun secureDocumentBuilder() = DocumentBuilderFactory.newInstance().apply {
+        private fun documentBuilder() = DocumentBuilderFactory.newInstance().apply {
             isExpandEntityReferences = false
-            isXIncludeAware = false
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setFeature(DISALLOW_DOCTYPE_FEATURE, true)
         }.newDocumentBuilder()
 
         private fun decodeMap(root: Element): LegacyAndroidSharedPreferences {
