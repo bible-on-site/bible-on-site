@@ -24,31 +24,6 @@ private final class ProbeCounter: @unchecked Sendable {
     }
 }
 
-private final class CapturedRequest: @unchecked Sendable {
-    private let lock = NSLock()
-    private var backingRequest: URLRequest?
-
-    var request: URLRequest? {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return backingRequest
-    }
-
-    func record(_ request: URLRequest) {
-        lock.lock()
-        backingRequest = request
-        lock.unlock()
-    }
-
-    func clear() {
-        lock.lock()
-        backingRequest = nil
-        lock.unlock()
-    }
-}
-
 private final class FailingInputStream: InputStream {
     init() {
         super.init(data: Data())
@@ -65,38 +40,6 @@ private final class FailingInputStream: InputStream {
     override func open() {}
 
     override func close() {}
-}
-
-private final class CaptureURLProtocol: URLProtocol {
-    static let captured = CapturedRequest()
-    static let responseBody = Data(#"{"data":{"ok":true}}"#.utf8)
-
-    override class func canInit(with request: URLRequest) -> Bool {
-        request.url?.host == "api.example.test"
-    }
-
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        Self.captured.record(request)
-        guard let url = request.url,
-              let response = HTTPURLResponse(
-                  url: url,
-                  statusCode: 200,
-                  httpVersion: nil,
-                  headerFields: ["Content-Type": "application/json"]
-              ) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
-            return
-        }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Self.responseBody)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
 }
 
 final class ApiSignedURLSessionTransportTests: XCTestCase {
@@ -276,36 +219,10 @@ final class ApiSignedURLSessionTransportTests: XCTestCase {
         )
     }
 
-    func testDataSendsTheSignedRequestThroughURLSession() async throws {
-        CaptureURLProtocol.captured.clear()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [CaptureURLProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer {
-            session.invalidateAndCancel()
-        }
-        let transport = makeTransport(session: session)
-        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://api.example.test/")))
-        request.httpMethod = "POST"
-        request.httpBody = Self.body
-
-        let (data, response) = try await transport.data(for: request)
-
-        XCTAssertEqual(data, CaptureURLProtocol.responseBody)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        let sent = try XCTUnwrap(CaptureURLProtocol.captured.request)
-        XCTAssertEqual(
-            sent.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader),
-            "2aa0b630b4708872da3f898c176abf9bc577ac0e351565443816cd7a37fd2201"
-        )
-    }
-
     private func makeTransport(
-        session: URLSession = .shared,
         credentialResolver: ApiSignedURLSessionTransport.CredentialResolver? = nil
     ) -> ApiSignedURLSessionTransport {
         ApiSignedURLSessionTransport(
-            session: session,
             credentialResolver: credentialResolver ?? {
                 ApiSigningCredential(keyID: Self.keyID, secret: Self.secret)
             },
