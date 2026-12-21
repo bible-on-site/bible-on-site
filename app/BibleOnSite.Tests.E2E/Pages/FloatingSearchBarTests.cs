@@ -63,7 +63,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             .Should().NotBeNull("the filter chip is keyboard-focusable before invocation");
 
         fixture.Invoke(chip);
-        (await fixture.WaitForVisibleAsync("SearchSheet")).Should().NotBeNull();
+        (await fixture.WaitForVisibleAsync("SearchSheetDismissButton")).Should().NotBeNull();
         (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
             .Should().NotBeNull("opening the filter sheet moves keyboard focus into the modal surface — focused element: {0}", DescribeFocusedElement());
         CapturePreview("search-filter-sheet-focus-open.png");
@@ -87,7 +87,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
         var restored = await fixture.WaitForElementAsync(window =>
         {
-            if (window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheet")).Any(IsLiveSearchElement))
+            if (window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheetDismissButton")).Any(IsLiveSearchElement))
             {
                 return null;
             }
@@ -346,7 +346,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private AutomationElement? FocusInsideSearchSheet()
     {
         var focused = FocusedElement();
-        return focused is not null && IsWithinAutomationId(focused, "SearchSheet") ? focused : null;
+        return focused is not null && IsWithinSearchSheet(focused) ? focused : null;
     }
 
     private AutomationElement? FocusedElement()
@@ -371,11 +371,47 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 
         try
         {
-            return $"{focused.ControlType} id='{focused.AutomationId}' name='{focused.Name}'";
+            return $"{focused.ControlType} id='{focused.Properties.AutomationId.ValueOrDefault}' name='{focused.Properties.Name.ValueOrDefault}'";
         }
         catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             return "<disappearing UIA peer>";
+        }
+    }
+
+    private static bool IsWithinSearchSheet(AutomationElement element)
+    {
+        try
+        {
+            for (AutomationElement? node = element; node is not null; node = node.Parent)
+            {
+                var automationId = SafeAutomationId(node);
+                if (automationId is "SearchSheet" or "SearchSheetDismissButton" or "SearchSheetTitle" or "SearchLimitPicker"
+                    or "SearchSortRelevance" or "SearchSortGeneration"
+                    || automationId is not "SearchKindsTab" && automationId?.StartsWith("SearchKind", StringComparison.Ordinal) == true
+                    || automationId is not "SearchBooksTab" && automationId?.StartsWith("SearchBook", StringComparison.Ordinal) == true)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            // A disappearing peer is an inconclusive focus read, not containment evidence.
+        }
+
+        return false;
+    }
+
+    private static string? SafeAutomationId(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.AutomationId.ValueOrDefault;
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
         }
     }
 
@@ -385,7 +421,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         {
             for (AutomationElement? node = element; node is not null; node = node.Parent)
             {
-                if (node.AutomationId == automationId)
+                if (SafeAutomationId(node) == automationId)
                 {
                     return true;
                 }
