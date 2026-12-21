@@ -85,14 +85,14 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
             JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    private static object LogicalBounds(System.Drawing.Rectangle rectangle, double scale) => new
+    private static Dictionary<string, double> LogicalBounds(System.Drawing.Rectangle rectangle, double scale) => new()
     {
-        left = rectangle.Left / scale,
-        top = rectangle.Top / scale,
-        right = rectangle.Right / scale,
-        bottom = rectangle.Bottom / scale,
-        width = rectangle.Width / scale,
-        height = rectangle.Height / scale,
+        ["left"] = rectangle.Left / scale,
+        ["top"] = rectangle.Top / scale,
+        ["right"] = rectangle.Right / scale,
+        ["bottom"] = rectangle.Bottom / scale,
+        ["width"] = rectangle.Width / scale,
+        ["height"] = rectangle.Height / scale,
     };
 
     private static string ArtifactsDirectory()
