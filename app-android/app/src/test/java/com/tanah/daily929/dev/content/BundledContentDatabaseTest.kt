@@ -12,8 +12,8 @@ class BundledContentDatabaseTest {
     /** Verifies a valid Tanah database opens read-only through the contract surface. */
     @Test
     fun `open validates the tanah schema and exposes bounded queries`() = withTemporaryDirectory { directory ->
-        val packageFile = File(directory, "package.sqlite")
-        createSqliteDatabase(packageFile, "tanah_structure.sql")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
+        createSqliteDatabase(packageFile, TANAH_SCHEMA_FILE)
 
         val result = open(packageFile, directory, BundledContentDatabaseContracts.TANAH_VIEW)
 
@@ -28,10 +28,10 @@ class BundledContentDatabaseTest {
     /** Verifies catalog fingerprint adoption and ordered content access. */
     @Test
     fun `open validates catalog metadata and reads typed rows`() = withTemporaryDirectory { directory ->
-        val packageFile = File(directory, "package.sqlite")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
         createSqliteDatabase(
             packageFile,
-            "perushim_catalog_structure.sql",
+            CATALOG_SCHEMA_FILE,
             listOf(
                 "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', '1700000000')",
                 "INSERT INTO parshan (id, name, birth_year, has_pic) VALUES (1, 'רשי', NULL, 0)",
@@ -55,10 +55,10 @@ class BundledContentDatabaseTest {
     /** Verifies a schema-valid SQLite file with missing client columns is never partially used. */
     @Test
     fun `open rejects schema mismatch as unavailable`() = withTemporaryDirectory { directory ->
-        val packageFile = File(directory, "package.sqlite")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
         createSqliteDatabase(
             packageFile,
-            "tanah_structure.sql",
+            TANAH_SCHEMA_FILE,
             listOf("DROP TABLE tanah_perek"),
         )
 
@@ -72,10 +72,10 @@ class BundledContentDatabaseTest {
     /** Verifies malformed content fingerprint metadata degrades the catalog atomically. */
     @Test
     fun `open rejects malformed catalog build timestamp`() = withTemporaryDirectory { directory ->
-        val packageFile = File(directory, "package.sqlite")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
         createSqliteDatabase(
             packageFile,
-            "perushim_catalog_structure.sql",
+            CATALOG_SCHEMA_FILE,
             listOf("INSERT INTO _metadata (key, value) VALUES ('build_timestamp', 'corrupt')"),
         )
 
@@ -88,8 +88,8 @@ class BundledContentDatabaseTest {
     /** Verifies absent content fingerprint metadata degrades the catalog atomically. */
     @Test
     fun `open rejects a missing catalog build timestamp`() = withTemporaryDirectory { directory ->
-        val packageFile = File(directory, "package.sqlite")
-        createSqliteDatabase(packageFile, "perushim_catalog_structure.sql")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
+        createSqliteDatabase(packageFile, CATALOG_SCHEMA_FILE)
 
         val result = open(packageFile, directory, BundledContentDatabaseContracts.PERUSHIM_CATALOG)
 
@@ -143,8 +143,8 @@ class BundledContentDatabaseTest {
         workingDirectory.mkdirs()
         File(workingDirectory, BundledContentDatabaseContracts.TANAH_VIEW_FILE_NAME)
             .writeBytes("corrupt".toByteArray(Charsets.UTF_8))
-        val packageFile = File(directory, "package.sqlite")
-        createSqliteDatabase(packageFile, "tanah_structure.sql")
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
+        createSqliteDatabase(packageFile, TANAH_SCHEMA_FILE)
 
         val result = open(packageFile, directory, BundledContentDatabaseContracts.TANAH_VIEW, workingDirectory)
 
@@ -174,6 +174,9 @@ class BundledContentDatabaseTest {
     }
 
     private companion object {
+        private const val PACKAGE_FILE_NAME = "package.sqlite"
+        private const val TANAH_SCHEMA_FILE = "tanah_structure.sql"
+        private const val CATALOG_SCHEMA_FILE = "perushim_catalog_structure.sql"
         private const val SOURCE_VERSION = "0.1+100000"
     }
 }

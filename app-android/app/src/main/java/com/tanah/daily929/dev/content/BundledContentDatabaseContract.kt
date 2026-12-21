@@ -52,6 +52,7 @@ data class BundledContentDatabaseContract(
 }
 
 private const val METADATA_TABLE_NAME = "_metadata"
+private const val PEREK_ID_COLUMN = "perek_id"
 private val METADATA_COLUMNS = setOf("key", "value")
 
 /** Exact bundled content database contracts from the Android behavioral specification. */
@@ -75,10 +76,10 @@ object BundledContentDatabaseContracts {
                 "tanah_additional",
                 "id", "sefer_id", "perek_from", "perek_to", "letter", "tanach_us_name",
             ),
-            table("tanah_pasuk_segment", "id", "perek_id", "pasuk_id", "segment_type"),
+            table("tanah_pasuk_segment", "id", PEREK_ID_COLUMN, "pasuk_id", "segment_type"),
             table("tanah_pasuk_segment_value", "id", "value"),
             table("tanah_pasuk_segment_qri_ktiv_offset", "id", "qri_ktiv_offset"),
-            table("tanah_perek_date", "perek_id", "cycle", "date", "hebdate", "star_rise"),
+            table("tanah_perek_date", PEREK_ID_COLUMN, "cycle", "date", "hebdate", "star_rise"),
             table(
                 "tanah_reading_unit",
                 "division_id", "unit_id", "slug", "sefer_id", "unit_order", "heading", "closing_break",
@@ -91,12 +92,12 @@ object BundledContentDatabaseContracts {
             ),
             table(
                 "tanah_perek_metric",
-                "perek_id", "word_count", "estimated_seconds", "words_per_minute",
+                PEREK_ID_COLUMN, "word_count", "estimated_seconds", "words_per_minute",
                 "calc_version", "source_hash",
             ),
             table(
                 "tanah_perek_pasuk_metric",
-                "perek_id", "pasuk", "word_count", "cumulative_words", "calc_version",
+                PEREK_ID_COLUMN, "pasuk", "word_count", "cumulative_words", "calc_version",
             ),
         ),
     )
