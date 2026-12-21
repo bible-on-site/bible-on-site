@@ -346,6 +346,49 @@ WHERE NOT EXISTS (
 );
 
 -- ---------------------------------------------------------------------------
+-- Representative editorial illustrations on בראשית ג. The flipbook gallery
+-- needs more than one image in the local database to exercise keyboard
+-- scrolling in a real browser; perek 1 deliberately stays unillustrated so
+-- the Open Graph fallback fixtures above keep their existing meaning.
+-- ---------------------------------------------------------------------------
+INSERT INTO tanah_perek_image
+    (id, perek_id, sort_order, alt_text, caption, caption_markdown, description, credit, is_active)
+SELECT id, perek_id, sort_order, alt_text, caption, caption_markdown, description, credit, is_active
+FROM (SELECT 901 AS id, 3 AS perek_id, 1 AS sort_order,
+             'איור בדיקה ראשון לבראשית ג' AS alt_text,
+             'איור בדיקה ראשון' AS caption,
+             NULL AS caption_markdown,
+             'איור בדיקה ראשון לבראשית ג' AS description,
+             NULL AS credit,
+             TRUE AS is_active
+      UNION ALL
+      SELECT 902, 3, 2,
+             'איור בדיקה שני לבראשית ג',
+             'איור בדיקה שני',
+             NULL,
+             'איור בדיקה שני לבראשית ג',
+             NULL,
+             TRUE) seed
+WHERE NOT EXISTS (SELECT 1 FROM tanah_perek_image WHERE tanah_perek_image.id = seed.id);
+
+INSERT INTO tanah_perek_image_variant
+    (image_id, role, format, width, height, s3_key)
+SELECT image_id, role, format, width, height, s3_key
+FROM (SELECT 901 AS image_id, 'display' AS role, 'webp' AS format,
+             800 AS width, 500 AS height,
+             'test/perek-illustrations/bereshit-3-first.webp' AS s3_key
+      UNION ALL
+      SELECT 902, 'display', 'webp', 800, 500,
+             'test/perek-illustrations/bereshit-3-second.webp') seed
+WHERE NOT EXISTS (
+    SELECT 1 FROM tanah_perek_image_variant existing
+    WHERE existing.image_id = seed.image_id
+        AND existing.role = seed.role
+        AND existing.format = seed.format
+        AND existing.width = seed.width
+);
+
+-- ---------------------------------------------------------------------------
 -- Mention-decoration fixtures (issue #2516) live in
 -- tanah_mention_test_data.sql instead. Never insert tanahpedia_entry rows in
 -- this file: it runs BEFORE the Tanahpedia seed chain, and the legacy

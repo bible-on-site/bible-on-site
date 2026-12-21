@@ -110,7 +110,9 @@ no key or session.
 - \`results[]\` - ordered by relevance within each type; each hit carries
   \`type\`, \`title\`, \`snippetHtml\` (excerpt, may contain \`<mark>\`),
   \`href\` (site-relative canonical URL - resolve it against the origin)
-  and \`score\`.
+  and \`score\`. Article hits additionally carry \`metric\`, the persisted
+  full-article estimate object (\`wordCount\`, \`estimatedSeconds\`) or
+  null when unknown.
 - \`counts\` - returned result counts keyed by successful result type.
 - \`availability\` - READ THIS even on 200: a nonempty array means one or
   more providers reported partial failure and results are incomplete;
@@ -196,7 +198,7 @@ export const AGENT_SKILLS: AgentSkill[] = [
 	{
 		name: "tanah-corpus-search",
 		description:
-			"Query the תנ\"ך על הפרק anonymous public search API at /api/search - parameters, result types, availability semantics and error handling for corpus-wide Hebrew search.",
+			'Query the תנ"ך על הפרק anonymous public search API at /api/search - parameters, result types, availability semantics and error handling for corpus-wide Hebrew search.',
 		body: CORPUS_SEARCH_BODY,
 		queries: [
 			"search the corpus for a pasuk phrase",

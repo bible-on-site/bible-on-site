@@ -21,7 +21,6 @@ import {
 	TocButton,
 	Toolbar,
 } from "html-flip-book-react/toolbar";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import React, {
 	memo,
@@ -72,14 +71,13 @@ import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import { getCurrentDate } from "@/util/date";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
 import { DownloadMaskingHint } from "./DownloadMaskingHint";
-import { ImageCaption } from "./ImageCaption";
 import { Ptuah } from "./Ptuha";
+import { renderPasukWithEntityRefs } from "./pasuk-renderer";
 import {
 	QA_NAVIGATE_SEFER_EVENT,
 	QA_WIDGET_TOGGLE_EVENT,
 	type QaSeferNavigationDetail,
 } from "./qa-navigation";
-import { renderPasukWithEntityRefs } from "./pasuk-renderer";
 import RecitationPlayer, {
 	RecitationHeader,
 	RecitationLink,
@@ -88,6 +86,7 @@ import RecitationPlayer, {
 	stopRecitation,
 	useRecitationEnabled,
 } from "./RecitationPlayer";
+import { SeferIllustrationGallery } from "./SeferIllustrationGallery";
 import { SeferPanel } from "./SeferPanel";
 import { SeferPasukNumber } from "./SeferPasukNumber";
 import { SeferPasukSelectionBar } from "./SeferPasukSelectionBar";
@@ -182,7 +181,7 @@ const SeferScriptureText = memo(function SeferScriptureText({
 								</RecitationWordControl>
 							)
 						: undefined,
-						pagePerekId,
+					pagePerekId,
 				);
 				return (
 					<RecitationVerse key={pasukKey} pasuk={pasukKey}>
@@ -721,35 +720,10 @@ const Sefer = (props: {
 										content={`.${styles.perekText}`}
 										unitSelector='[data-sefer-pasuk="{key}"]'
 									/>
-									{illustrations.map((illustration) => (
-										<figure
-											key={illustration.id}
-											className={styles.perekIllustrationFigure}
-										>
-											<picture>
-												{illustration.avifSrcSet && (
-													<source
-														type="image/avif"
-														srcSet={illustration.avifSrcSet}
-														sizes="(max-width: 768px) 100vw, 420px"
-													/>
-												)}
-												<Image
-													src={illustration.src}
-													alt={illustration.alt}
-													width={illustration.width}
-													height={illustration.height}
-													sizes="(max-width: 768px) 100vw, 420px"
-													loading="lazy"
-													unoptimized
-													className={styles.perekIllustration}
-												/>
-											</picture>
-											<figcaption>
-												<ImageCaption image={illustration} />
-											</figcaption>
-										</figure>
-									))}
+									<SeferIllustrationGallery
+										key={`illustrations-${pagePerekId ?? perekIdx}`}
+										illustrations={illustrations}
+									/>
 									<SeferScriptureText
 										perek={perek}
 										pagePerekId={pagePerekId ?? 0}

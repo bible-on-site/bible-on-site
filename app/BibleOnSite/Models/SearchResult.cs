@@ -22,6 +22,11 @@ public abstract class SearchResult
     public virtual string? ThumbnailUrl => null;
     public bool HasThumbnail => ThumbnailUrl != null;
 
+    /// <summary>Reading-time metadata for result kinds backed by a persisted
+    /// full-content metric. Null everywhere else, so non-article catalogues
+    /// never gain a badge.</summary>
+    public virtual string? ReadingTimeBadge => null;
+
     protected static string CreateHighlightedResult(string text, string searchPhrase)
     {
         return Helpers.SearchText.Snippet(text, searchPhrase ?? string.Empty);
@@ -111,6 +116,13 @@ public class ArticleSearchResult : SearchResult
     public string AuthorName { get; }
     public string Source { get; }
     public string Excerpt { get; }
+
+    /// <summary>Persisted metric over the full article body — never the
+    /// excerpt — batch-loaded by the API search response (#2607).</summary>
+    public ReadingMetric? ReadingMetric { get; set; }
+
+    public override string? ReadingTimeBadge =>
+        Helpers.ReadingTimeFormatter.FormatReadingTimeLabel(ReadingMetric?.EstimatedSeconds);
 
     public override SearchFilter ResultType => SearchFilter.Articles;
 

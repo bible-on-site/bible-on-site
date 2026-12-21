@@ -302,6 +302,9 @@ export function bumpModuleVersions(
 	return summary.join(", ");
 }
 
+/** Reclassify release state against the exact master head being published. */
+export type VersionBumpPlanRefresh = (headSha: string) => ReleaseNeeds;
+
 /** Recompute after a competing master push; never rebase stale version edits. */
 export function publishVersionBumps(
 	needs: ReleaseNeeds,
@@ -309,6 +312,7 @@ export function publishVersionBumps(
 	cwd = repoRoot,
 	sourceSha?: string,
 	beforePush?: (attempt: number) => void,
+	refreshPlan?: VersionBumpPlanRefresh,
 ): void {
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -353,12 +357,19 @@ export function publishVersionBumps(
 		);
 		git("reset", "--hard", "origin/master");
 		const base = git("rev-parse", "HEAD").trim();
-		const summary = bumpModuleVersions(needs, mode, cwd, sourceSha);
+		const attemptNeeds = refreshPlan?.(base) ?? needs;
+		const attemptSourceSha = refreshPlan ? base : sourceSha;
+		const summary = bumpModuleVersions(
+			attemptNeeds,
+			mode,
+			cwd,
+			attemptSourceSha,
+		);
 		if (!summary) return;
 		const message =
 			mode === "released" ||
 			(mode === "all" &&
-				!modulesToBump(needs, "retry").some((name) =>
+				!modulesToBump(attemptNeeds, "retry").some((name) =>
 					summary.includes(`${name} to `),
 				))
 				? `chore(release): Bump versions (${summary}) [skip ci]`
@@ -610,6 +621,7 @@ export function executeVersionBumps(
 	publish: boolean,
 	cwd = repoRoot,
 	environment = process.env,
+	refreshPlan?: VersionBumpPlanRefresh,
 ): string | undefined {
 	const legacyPublisher =
 		!publish &&
@@ -630,6 +642,7 @@ export function executeVersionBumps(
 			environment.GITHUB_TOKEN
 				? () => assertMergeQueueEmpty(environment)
 				: undefined,
+			refreshPlan,
 		);
 		// No summary: the older workflow must skip its unsafe commit/rebase/push steps.
 		return undefined;
@@ -656,6 +669,7 @@ export async function executeVersionBumpsWithIdleQueue(
 	publish: boolean,
 	environment = process.env,
 	deps?: QueueIdlePublishDeps,
+	refreshPlan?: VersionBumpPlanRefresh,
 ): Promise<string | undefined> {
 	const publishing = publishesToMaster(publish, environment);
 	const log = deps?.log ?? ((message: string) => console.log(message));
@@ -679,6 +693,7 @@ export async function executeVersionBumpsWithIdleQueue(
 				publish,
 				undefined,
 				environment,
+				refreshPlan,
 			));
 	for (let round = 1; ; round++) {
 		if (token) {
