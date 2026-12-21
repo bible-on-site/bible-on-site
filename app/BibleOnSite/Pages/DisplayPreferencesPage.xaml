@@ -376,7 +376,7 @@
             <VerticalStackLayout Spacing="8">
                 <VerticalStackLayout.IsVisible>
                     <OnPlatform x:TypeArguments="x:Boolean" Default="False">
-                        <On Platform="Windows" Value="true"/>
+                        <On Platform="WinUI" Value="true"/>
                     </OnPlatform>
                 </VerticalStackLayout.IsVisible>
                 <Label Text="תצוגת חלון"

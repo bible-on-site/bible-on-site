@@ -1,0 +1,29 @@
+{
+  "scale": 1.25,
+  "window": {
+    "left": 2756.8,
+    "top": 96,
+    "right": 4076.8,
+    "bottom": 936,
+    "width": 1320,
+    "height": 840
+  },
+  "elements": {
+    "readingColumn": {
+      "Left": 2764,
+      "Top": 128,
+      "Right": 4068.8,
+      "Bottom": 928,
+      "Width": 1304.8,
+      "Height": 800
+    },
+    "bottomBar": {
+      "Left": 2764,
+      "Top": 820.8,
+      "Right": 4069.6,
+      "Bottom": 928.8,
+      "Width": 1305.6,
+      "Height": 108
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "scale": 1.25,
+  "window": {
+    "left": 2756.8,
+    "top": 96,
+    "right": 4076.8,
+    "bottom": 936,
+    "width": 1320,
+    "height": 840
+  },
+  "elements": {
+    "preferencesColumn": {
+      "Left": 2936.8,
+      "Top": 212.8,
+      "Right": 3895.2,
+      "Bottom": 915.2,
+      "Width": 958.4,
+      "Height": 702.4
+    }
+  }
+}

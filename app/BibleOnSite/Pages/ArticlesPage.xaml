@@ -128,14 +128,9 @@
                               Margin="8,8,8,0">
                      <CollectionView.MaximumWidthRequest>
                             <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                                   <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                                   <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
                             </OnPlatform>
                      </CollectionView.MaximumWidthRequest>
-                     <CollectionView.HorizontalOptions>
-                            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                                   <On Platform="Windows" Value="Center"/>
-                            </OnPlatform>
-                     </CollectionView.HorizontalOptions>
                      <CollectionView.ItemsLayout>
                             <GridItemsLayout Orientation="Vertical"
                                              Span="2"

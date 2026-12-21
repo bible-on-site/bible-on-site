@@ -141,7 +141,7 @@
                          viewport (#3923); touch keeps the one-dip swipe hint. -->
                     <CarouselView.PeekAreaInsets>
                         <OnPlatform x:TypeArguments="Thickness" Default="1">
-                            <On Platform="Windows" Value="0"/>
+                            <On Platform="WinUI" Value="0"/>
                         </OnPlatform>
                     </CarouselView.PeekAreaInsets>
                 <CarouselView.ItemTemplate>
@@ -156,20 +156,15 @@
                                  capped/centered. Otherwise the cell shrink-wraps
                                  to 920 dips and adjacent chapters peek into the
                                  docked/undocked viewport on Windows (#3923). -->
-                            <Grid RowDefinitions="Auto,*">
+                            <Grid RowDefinitions="Auto,*" AutomationId="PerekReadingColumn">
                             <!-- Default must be PositiveInfinity — an explicit -1
                                  collapses the element on mobile (it counts as a set
                                  maximum, not as "unset"). -->
                             <Grid.MaximumWidthRequest>
                                 <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                                    <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+                                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
                                 </OnPlatform>
                             </Grid.MaximumWidthRequest>
-                            <Grid.HorizontalOptions>
-                                <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                                    <On Platform="Windows" Value="Center"/>
-                                </OnPlatform>
-                            </Grid.HorizontalOptions>
                             <!-- Perek Header (Row 0) with קריינות play button -->
                             <Grid Grid.Row="0">
                                 <VerticalStackLayout>
