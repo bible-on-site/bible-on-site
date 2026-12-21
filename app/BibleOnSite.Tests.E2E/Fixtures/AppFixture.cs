@@ -1406,8 +1406,12 @@ public class AppFixture : IAsyncLifetime
                 break;
             }
         }
-        container.Should().NotBeNull("a chapter search result row exposes its selectable item container");
-        var rowBounds = container!.BoundingRectangle;
+        if (container is null)
+        {
+            Assert.Fail("a chapter search result row exposes its selectable item container");
+            return;
+        }
+        var rowBounds = container.BoundingRectangle;
         var rowCenterY = (int)(rowBounds.Top + rowBounds.Height / 2);
         var rowPoint = new[]
         {
@@ -1442,7 +1446,10 @@ public class AppFixture : IAsyncLifetime
                 Console.WriteLine($"PerekSource diagnostic unavailable: {HitTestDiagnostics.DescribeException(exception)}");
             }
         }
-        opened.Should().NotBeNull("activating the search result opens the requested chapter as the centered reader unit");
+        if (opened is null)
+        {
+            Assert.Fail("activating the search result opens the requested chapter as the centered reader unit");
+        }
     }
 
     /// <summary>

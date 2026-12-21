@@ -208,6 +208,28 @@ public class PerekReadingProgressTests
 	}
 
 	[Fact]
+	public async Task UpdateTikkunReadingProgress_ScrollBeforeMetricAttach_ReplaysTheTikkunAnchor()
+	{
+		var fake = new FakePerekDataService { StoredUnits = Units };
+		var vm = CreateViewModel(fake);
+		vm.Perek = CreatePerek();
+		vm.IsTikkunKorimEnabled = true;
+
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().Be(0);
+
+		fake.MetricRead.SetResult(Metric);
+		var deadline = DateTime.UtcNow.AddSeconds(5);
+		while (vm.ReadingProgress == 0 && DateTime.UtcNow < deadline)
+		{
+			await Task.Delay(20);
+		}
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"the active תיקון surface replays its own captured anchor");
+	}
+
+	[Fact]
 	public void PerushProgress_MergesSelectedNotesOntoThePasukRows()
 	{
 		var vm = CreatePerushProgressViewModel();
@@ -290,6 +312,34 @@ public class PerekReadingProgressTests
 		vm.ReadingProgress.Should().Be(0,
 			"a scrollable list at rest has not passed any words");
 		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_TikkunAnchor_DoesNotLeakIntoTheRegularList()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateTikkunReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"the regular list reopens at its own first pasuk until its scroller publishes an anchor");
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_TikkunScroll_KeepsTheRegularListAnchor()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+		vm.UpdateTikkunReadingProgress(1, contentEndVisible: false);
+		vm.ReadingProgress.Should().Be(0);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"switching back to the regular list restores that surface's own anchor");
 	}
 
 	[Fact]

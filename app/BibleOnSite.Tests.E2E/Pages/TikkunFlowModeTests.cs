@@ -596,8 +596,9 @@ public sealed class TikkunFlowModeTests(TikkunModeFixture fixture)
         if (flow == null)
         {
             DumpTikkunDiagnostics("flow-fail.png");
+            Assert.Fail("תיקון קוראים must replace the pasuk list with the continuous flow");
+            return;
         }
-        flow.Should().NotBeNull("תיקון קוראים must replace the pasuk list with the continuous flow");
 
         // The canvas draws words, not UIA text — the capture is the checkable
         // artifact that lines honor the letter cap and stay intact.

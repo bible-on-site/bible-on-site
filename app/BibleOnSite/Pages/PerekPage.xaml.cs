@@ -478,20 +478,18 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     private void ApplyReadingProgressMeasurement(CollectionView? list, bool contentEndVisible)
     {
         var anchorCandidate = _lastProgressAnchorItem;
-        if (list?.ItemsSource is IEnumerable<PasukDisplayItem> displayItems)
+        // Converter cache eviction/rebuild creates replacement item objects
+        // even when every pasuk number is unchanged. Row realization and
+        // pasuk measurement are reference-based, so re-resolve the same
+        // logical display row before republishing its anchor. A rebuild in
+        // flight can lack every matching row for one pass; that must not
+        // erase the cached logical anchor permanently.
+        if (list?.ItemsSource is IEnumerable<PasukDisplayItem> displayItems &&
+            ReadingProgressAnchorResolver.ResolvePasukDisplayAnchor(
+                anchorCandidate, displayItems) is { } resolvedAnchor)
         {
-            // Converter cache eviction/rebuild creates replacement item objects
-            // even when every pasuk number is unchanged. Row realization and
-            // pasuk measurement are reference-based, so re-resolve the same
-            // logical display row before republishing its anchor. A rebuild in
-            // flight can lack every matching row for one pass; that must not
-            // erase the cached logical anchor permanently.
-            if (ReadingProgressAnchorResolver.ResolvePasukDisplayAnchor(
-                    anchorCandidate, displayItems) is { } resolvedAnchor)
-            {
-                _lastProgressAnchorItem = resolvedAnchor;
-                anchorCandidate = resolvedAnchor;
-            }
+            _lastProgressAnchorItem = resolvedAnchor;
+            anchorCandidate = resolvedAnchor;
         }
         if (list?.BindingContext is Perek perek && perek.PerekId == _viewModel.PerekId &&
             list == _lastProgressList &&
@@ -1636,6 +1634,14 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
         var viewportTop = scrollY -
             scrollView.GetScrollPositionForElement(flowView, ScrollToPosition.Start).Y;
+        // Home navigation overlays the toolbar on the fixed viewport. Its
+        // visible height is part of the raw scroller top but not readable text;
+        // the initial content inset already lives inside viewportTop, so adding
+        // only the currently visible strip does not subtract that inset twice.
+        var topChromeOcclusion = Config.HomeUxPreview.Enabled &&
+            ReaderScrollMetrics.OverlayMayCover(ReaderToolbar) && ReaderToolbar.Height > 0
+            ? Math.Clamp(ReaderToolbar.Height + ReaderToolbar.TranslationY, 0, ReaderToolbar.Height)
+            : 0;
         // iOS extends the dock over the home-indicator inset and translates
         // that strip off screen; only the visible part occludes reading. The
         // regular list measures the same overlap from native screen geometry.
@@ -1645,7 +1651,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         var contentEndVisible = TikkunReadingProgress.ContentEndVisible(
             layout.TextEnd, viewportTop, scrollView.Height, bottomChromeOcclusion);
         var anchorPasukNum = TikkunReadingProgress.AnchorPasuk(
-            layout.Words, viewportTop, scrollView.Height);
+            layout.Words, viewportTop, scrollView.Height, topChromeOcclusion);
         if (anchorPasukNum is null && contentEndVisible && layout.Words.Count > 0)
         {
             // The tail can end in intentional paragraph whitespace. Completion
@@ -1654,7 +1660,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         }
         if (anchorPasukNum is { } pasukNum)
         {
-            _viewModel.UpdateReadingProgress(pasukNum, contentEndVisible);
+            _viewModel.UpdateTikkunReadingProgress(pasukNum, contentEndVisible);
         }
     }
 

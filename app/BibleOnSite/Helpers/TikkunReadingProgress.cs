@@ -18,25 +18,27 @@ internal static class TikkunReadingProgress
     /// First pasuk whose drawable word intersects the viewport. Words are
     /// supplied in reading order with nondecreasing line bottoms, so a
     /// preceding pasuk that shares the line remains the anchor until its last
-    /// reading-order word leaves the viewport. Break tokens and pasuk markers
-    /// carry no pasuk metadata and are absent from this sequence.
+    /// reading-order word leaves the unobstructed viewport. Break tokens and
+    /// pasuk markers carry no pasuk metadata and are absent from this sequence.
     /// </summary>
     public static int? AnchorPasuk(
         IReadOnlyList<TikkunReadingWord> words,
         double viewportTop,
-        double viewportHeight)
+        double viewportHeight,
+        double topChromeOcclusion = 0)
     {
         if (viewportHeight <= 0)
         {
             return null;
         }
+        var readableTop = viewportTop + Math.Max(0, topChromeOcclusion);
         var viewportBottom = viewportTop + viewportHeight;
         var low = 0;
         var high = words.Count;
         while (low < high)
         {
             var middle = low + (high - low) / 2;
-            if (words[middle].Bottom <= viewportTop)
+            if (words[middle].Bottom <= readableTop)
             {
                 low = middle + 1;
             }

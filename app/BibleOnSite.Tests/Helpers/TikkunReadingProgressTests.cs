@@ -37,6 +37,29 @@ public class TikkunReadingProgressTests
     }
 
     [Fact]
+    public void anchor_pasuk_skips_words_covered_by_visible_top_chrome()
+    {
+        var words = new[]
+        {
+            new TikkunReadingWord(1, 0, 20),
+            new TikkunReadingWord(2, 20, 40),
+            new TikkunReadingWord(3, 40, 60),
+        };
+
+        TikkunReadingProgress.AnchorPasuk(words, viewportTop: 10, viewportHeight: 100, topChromeOcclusion: 45)
+            .Should().Be(3, "the first two pesukim end inside the 45-dip toolbar overlay");
+    }
+
+    [Fact]
+    public void anchor_pasuk_applies_top_chrome_to_the_initial_inset_only_once()
+    {
+        var words = new[] { new TikkunReadingWord(1, 0, 20) };
+
+        TikkunReadingProgress.AnchorPasuk(words, viewportTop: -50, viewportHeight: 100, topChromeOcclusion: 50)
+            .Should().Be(1, "the starting inset places the opening words exactly below the overlay");
+    }
+
+    [Fact]
     public void anchor_pasuk_returns_null_in_a_blank_gap_or_before_layout()
     {
         var words = new[] { new TikkunReadingWord(1, 100, 120) };

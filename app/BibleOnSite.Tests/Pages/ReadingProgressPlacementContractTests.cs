@@ -91,7 +91,7 @@ public class ReadingProgressPlacementContractTests
             "non-scrollable chapters and font/layout corrections must publish progress before the first scroll gesture");
         code.Should().Contain("UpdateTikkunReadingProgress(scrollView, e.ScrollY)",
             "the perek axis is scripture progress, so it stays live rather than freezing in תיקון קוראים");
-        code.Should().Contain("_viewModel.UpdateReadingProgress(pasukNum, contentEndVisible)");
+        code.Should().Contain("_viewModel.UpdateTikkunReadingProgress(pasukNum, contentEndVisible)");
     }
 
     [Fact]

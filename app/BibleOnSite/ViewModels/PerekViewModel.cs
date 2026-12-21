@@ -273,10 +273,18 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             perek.ReadingMetric = await _perekDataService.GetReadingMetricAsync(perek.PerekId);
             perek.ProgressUnits = await _perekDataService.GetPasukProgressUnitsAsync(perek.PerekId);
             // Scrolls that arrived while the read was pending computed a zero
-            // anchor — replay the last known anchor now that units exist.
-            if (perek == Perek && _lastAnchorPerekId == perek.PerekId)
+            // anchor — replay the active surface's own anchor now that units exist.
+            var anchor = IsTikkunKorimEnabled ? _tikkunAnchor : _pasukimAnchor;
+            if (perek == Perek && anchor?.PerekId == perek.PerekId)
             {
-                UpdateReadingProgress(_lastAnchorPasukNum, _lastContentEndVisible, _lastPerushBlockFractions);
+                if (IsTikkunKorimEnabled)
+                {
+                    UpdateTikkunReadingProgress(anchor.PasukNum, anchor.ContentEndVisible);
+                }
+                else
+                {
+                    UpdateReadingProgress(anchor.PasukNum, anchor.ContentEndVisible, anchor.PerushBlockFractions);
+                }
             }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: metric read failure degrades to no badge/progress
@@ -288,11 +296,13 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     }
 
     /// <summary>Anchor captured for replay once async metric reads land.</summary>
-    private int? _lastAnchorPerekId;
-    private int _lastAnchorPasukNum;
-    private bool _lastContentEndVisible;
-    private IReadOnlyDictionary<int, double> _lastPerushBlockFractions =
+    private sealed record ReadingProgressAnchor(int? PerekId, int PasukNum, bool ContentEndVisible,
+        IReadOnlyDictionary<int, double> PerushBlockFractions);
+
+    private static readonly IReadOnlyDictionary<int, double> EmptyPerushBlockFractions =
         new Dictionary<int, double>();
+    private ReadingProgressAnchor? _pasukimAnchor;
+    private ReadingProgressAnchor? _tikkunAnchor;
 
     /// <summary>Updates reading progress without any measured commentary-block share.</summary>
     public void UpdateReadingProgress(int anchorPasukNum, bool contentEndVisible) =>
@@ -308,14 +318,31 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     public void UpdateReadingProgress(int anchorPasukNum, bool contentEndVisible,
         IReadOnlyDictionary<int, double>? perushBlockFractions)
     {
-        var perek = Perek;
-        _lastAnchorPerekId = perek?.PerekId;
-        _lastAnchorPasukNum = anchorPasukNum;
-        _lastContentEndVisible = contentEndVisible;
-        _lastPerushBlockFractions = perushBlockFractions is null
-            ? new Dictionary<int, double>()
+        var fractions = perushBlockFractions is null
+            ? EmptyPerushBlockFractions
             : new Dictionary<int, double>(perushBlockFractions);
-        UpdatePerushReadingProgress(anchorPasukNum, contentEndVisible, _lastPerushBlockFractions);
+        _pasukimAnchor = new ReadingProgressAnchor(Perek?.PerekId, anchorPasukNum,
+            contentEndVisible, fractions);
+        PublishReadingProgress(anchorPasukNum, contentEndVisible, fractions, updatePerush: true);
+    }
+
+    /// <summary>Updates the scripture-only תיקון surface without overwriting the regular list's anchor.</summary>
+    public void UpdateTikkunReadingProgress(int anchorPasukNum, bool contentEndVisible)
+    {
+        _tikkunAnchor = new ReadingProgressAnchor(Perek?.PerekId, anchorPasukNum,
+            contentEndVisible, EmptyPerushBlockFractions);
+        PublishReadingProgress(anchorPasukNum, contentEndVisible,
+            EmptyPerushBlockFractions, updatePerush: false);
+    }
+
+    private void PublishReadingProgress(int anchorPasukNum, bool contentEndVisible,
+        IReadOnlyDictionary<int, double> perushBlockFractions, bool updatePerush)
+    {
+        if (updatePerush)
+        {
+            UpdatePerushReadingProgress(anchorPasukNum, contentEndVisible, perushBlockFractions);
+        }
+        var perek = Perek;
         var units = perek?.ProgressUnits;
         if (perek is null || units is null || units.Count == 0 ||
             perek.ReadingMetric?.WordCount is not > 0)
@@ -347,14 +374,11 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             return;
         }
-        var hasAnchor = _lastAnchorPerekId == perek.PerekId;
-        var anchorPasukNum = hasAnchor
-            ? _lastAnchorPasukNum
-            : perek.Pasukim.FirstOrDefault()?.PasukNum ?? 0;
+        var anchor = _pasukimAnchor is { } saved && saved.PerekId == perek.PerekId ? saved : null;
+        var anchorPasukNum = anchor?.PasukNum ?? perek.Pasukim.FirstOrDefault()?.PasukNum ?? 0;
         if (anchorPasukNum > 0)
         {
-            UpdateReadingProgress(anchorPasukNum, contentEndVisible,
-                hasAnchor ? _lastPerushBlockFractions : null);
+            UpdateReadingProgress(anchorPasukNum, contentEndVisible, anchor?.PerushBlockFractions);
         }
     }
 
@@ -373,9 +397,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         _perushProgressBlocks = projection.Blocks;
         _perushProgressTotalWords = projection.TotalWords;
         HasPerushReadingProgress = _perushProgressBlocks.Count > 0 && _perushProgressTotalWords > 0;
-        if (_lastAnchorPerekId == Perek?.PerekId)
+        if (_pasukimAnchor is { } anchor && anchor.PerekId == Perek?.PerekId)
         {
-            UpdatePerushReadingProgress(_lastAnchorPasukNum, _lastContentEndVisible, _lastPerushBlockFractions);
+            UpdatePerushReadingProgress(anchor.PasukNum, anchor.ContentEndVisible, anchor.PerushBlockFractions);
         }
         else
         {
