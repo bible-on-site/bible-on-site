@@ -12,6 +12,15 @@ Platform storage primitives at the pinned commit: Android SharedPreferences,
 iOS NSUserDefaults, Windows LocalSettings (all via MAUI Preferences),
 plus the app-data directory (files) and cache directory per platform.
 
+Android migration fact: MAUI Essentials uses the platform default
+SharedPreferences store when no shared name is supplied. For the production
+application id that XML file is `com.tanah.daily929_preferences.xml`. MAUI
+writes strings, integers, booleans, longs, floats, and string sets using the
+matching Android XML element types; doubles are strings rendered with the
+invariant culture. A migration reader must treat corrupt XML, malformed
+primitive payloads, and wrong-typed entries as unreadable input rather than a
+reason to reset user-authored state.
+
 ## 1. Preference keys (platform key/value store)
 
 ### User settings — cloud-synced, migration-critical
