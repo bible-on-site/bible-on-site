@@ -273,6 +273,7 @@ export function Carousel({
 	children,
 }: CarouselProps) {
 	const ref = useRef<HTMLDivElement>(null);
+	const wrapperRef = useRef<HTMLDivElement>(null);
 	const [state, setState] = useState(INITIAL_STATE);
 	// The latest position this mount is responsible for: read from storage on
 	// first sight of the key and kept current on every scroll. While the items
@@ -377,6 +378,31 @@ export function Carousel({
 
 	// Re-derive after every render: children (loading/empty/cards) may change.
 	useEffect(() => update("render"));
+
+	// Native scrolling keys must not become document-level flipbook hotkeys.
+	// React keydown handlers are delegated too close to the document to beat a
+	// native document listener reliably, so this listener lives on the physical
+	// wrapper. It only stops propagation: the browser still performs its own
+	// scroll or button activation.
+	useEffect(() => {
+		const wrapper = wrapperRef.current;
+		const scroller = ref.current;
+		if (!wrapper || !scroller) return;
+		const keepKeysInside = (event: KeyboardEvent) => {
+			const unmodified =
+				!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+			if (!unmodified) return;
+			const target = event.target;
+			const horizontalScrollKey =
+				target === scroller &&
+				(event.key === "ArrowLeft" || event.key === "ArrowRight");
+			const buttonSpace =
+				target instanceof HTMLButtonElement && event.key === " ";
+			if (horizontalScrollKey || buttonSpace) event.stopPropagation();
+		};
+		wrapper.addEventListener("keydown", keepKeysInside);
+		return () => wrapper.removeEventListener("keydown", keepKeysInside);
+	}, []);
 
 	useEffect(() => {
 		const el = ref.current as HTMLDivElement;
@@ -570,7 +596,7 @@ export function Carousel({
 	const { overflows, canPrev, canNext, first, last, total } = state;
 
 	return (
-		<div className={styles.wrapper}>
+		<div ref={wrapperRef} className={styles.wrapper}>
 			<button
 				type="button"
 				className={`${styles.navButton} ${styles.prev}`}

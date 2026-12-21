@@ -198,6 +198,20 @@ describe("SeferIllustrationGallery", () => {
 		fireEvent.keyDown(next, { key: " " });
 		expect(documentKeyDown).not.toHaveBeenCalled();
 
+		for (const key of ["ArrowLeft", "ArrowRight"]) {
+			documentKeyDown.mockClear();
+			expect(fireEvent.keyDown(scroller as HTMLElement, { key })).toBe(true);
+			expect(documentKeyDown).not.toHaveBeenCalled();
+		}
+
+		documentKeyDown.mockClear();
+		fireEvent.keyDown(scroller as HTMLElement, {
+			key: "ArrowLeft",
+			ctrlKey: true,
+		});
+		expect(documentKeyDown).toHaveBeenCalledTimes(1);
+
+		documentKeyDown.mockClear();
 		fireEvent.keyDown(next, { key: "s", ctrlKey: true });
 		expect(documentKeyDown).toHaveBeenCalledTimes(1);
 		for (const modifier of [
