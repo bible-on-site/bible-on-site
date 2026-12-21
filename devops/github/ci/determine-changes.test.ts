@@ -304,12 +304,18 @@ describe("detectChanges", () => {
 		}
 	});
 
-	test("an action-only change selects every module's checks without releasing it", () => {
+	test("an action-only change checks composite-action consumers without releasing them", () => {
 		// Composite actions under .github/actions are consumed by jobs across
-		// every module — an lcov-image-only PR must still run their consumers.
+		// the release modules — an lcov-image-only PR must still run their
+		// consumers. The scaffold lane has no local composite-action dependency,
+		// so it must not consume the scarce macOS runner for that unrelated edit.
 		const changes = detectChanges([".github/actions/lcov-image/action.yml"]);
 		for (const [key, flags] of Object.entries(changes)) {
-			assert.deepEqual(flags, { module_changed: false, ci_changed: true }, key);
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: key !== "app_ios_swift" },
+				key,
+			);
 		}
 	});
 
@@ -556,9 +562,15 @@ describe("detectChanges", () => {
 			released.set(name, extras ? JSON.parse(extras) : []);
 		}
 		for (const [module, rule] of Object.entries(MODULES)) {
-			// perushim_pipeline and data ship through release_data, which
-			// produces no shared-release notes and takes no extras input.
-			if (module === "perushim_pipeline" || module === "data") continue;
+			// perushim_pipeline and data ship through release_data, which produces
+			// no shared-release notes and takes no extras input. app_ios_swift is
+			// still a CI-only scaffold and intentionally has no shared-release caller.
+			if (
+				module === "perushim_pipeline" ||
+				module === "data" ||
+				module === "app_ios_swift"
+			)
+				continue;
 			assert.deepEqual(
 				[...(released.get(module) ?? [])].sort(),
 				[...(rule.extraModulePaths ?? [])].sort(),
@@ -766,6 +778,61 @@ describe("detectChanges", () => {
 		]);
 	});
 
+	test("native iOS scaffold changes run checks without a store release", () => {
+		const files = [
+			"app-ios/.gitignore",
+			"app-ios/TanahDaily929/ApiRequestSigner.swift",
+			"app-ios/TanahDaily929Tests/ApiRequestSignerTests.swift",
+			"app-ios/TanahDaily929.xcodeproj/project.pbxproj",
+		];
+		const changes = detectChanges(files);
+		for (const [key, flags] of Object.entries(changes)) {
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: key === "app_ios_swift" },
+				key,
+			);
+		}
+	});
+
+	test("native iOS scaffold detection matches path segments, not prefixes", () => {
+		const changes = detectChanges([
+			"app-iosx/TanahDaily929/ApiRequestSigner.swift",
+		]);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: false,
+		});
+		assert.deepEqual(changes.app, {
+			module_changed: false,
+			ci_changed: false,
+		});
+	});
+
+	test("native iOS scaffold project keeps the development identity unsigned", () => {
+		const project = readFileSync(
+			new URL(
+				"../../../app-ios/TanahDaily929.xcodeproj/project.pbxproj",
+				import.meta.url,
+			),
+			"utf8",
+		);
+		assert.match(
+			project,
+			/PRODUCT_BUNDLE_IDENTIFIER = "?com\.tanah\.daily929\.dev"?;/,
+		);
+		assert.doesNotMatch(
+			project,
+			/PRODUCT_BUNDLE_IDENTIFIER = "?com\.tanah\.daily929"?;/,
+			"the pre-cutover scaffold must not claim the production bundle ID",
+		);
+		assert.doesNotMatch(
+			project,
+			/CODE_SIGN_ENTITLEMENTS|PROVISIONING_PROFILE/,
+			"the unsigned scaffold must not carry signing assets",
+		);
+	});
+
 	for (const path of [
 		// The tests/ tree, including its coverage fixtures.
 		"web/bible-on-site/tests/unit/components/TopNav.test.tsx",
@@ -867,7 +934,7 @@ describe("detectChanges", () => {
 		for (const key of ["website", "api", "app", "bulletin", "admin"] as const) {
 			assert.equal(changes[key].ci_changed, true, key);
 		}
-		for (const key of ["data", "perushim_pipeline"] as const) {
+		for (const key of ["data", "perushim_pipeline", "app_ios_swift"] as const) {
 			assert.equal(changes[key].ci_changed, false, key);
 		}
 	});
@@ -1863,6 +1930,26 @@ describe("main", () => {
 		);
 	}
 
+	test("an iOS scaffold push emits CI-only outputs", () => {
+		const { changes, output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"app-ios/TanahDaily929/ApiRequestSigner.swift",
+		);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		assert.deepEqual(changes.app, {
+			module_changed: false,
+			ci_changed: false,
+		});
+		assert.match(output, /^app_ios_swift_module_changed=false$/m);
+		assert.match(output, /^app_ios_swift_ci_changed=true$/m);
+		assert.match(output, /^app_module_changed=false$/m);
+		assert.match(output, /^app_ci_changed=false$/m);
+	});
+
 	test("a timing-only master push schedules native packaging with unchanged app version", () => {
 		const { changes, output } = run(
 			"push",
@@ -2564,17 +2651,48 @@ describe("merge-group workflow contract", () => {
 		}
 	});
 
+	test("iOS scaffold routing cannot select MAUI packaging or release jobs", () => {
+		for (const name of [
+			"package_app",
+			"package_ios_pr",
+			"package_windows_pr",
+			"release_app",
+		]) {
+			assert.doesNotMatch(
+				condition(name),
+				/app_ios_swift_(?:module|ci)_changed/,
+				`${name} must stay bound only to the MAUI app module`,
+			);
+		}
+		assert.ok(
+			!ci.includes("module_name: app_ios_swift"),
+			"the CI-only scaffold must not have a shared-release caller",
+		);
+		const scaffold = condition("app_ios_swift_ci");
+		assert.ok(
+			scaffold.includes("outputs.app_ios_swift_module_changed == 'true'"),
+		);
+		assert.ok(
+			scaffold.includes("outputs.app_ios_swift_ci_changed == 'true'"),
+		);
+		assert.ok(!scaffold.includes("outputs.app_module_changed"));
+		assert.ok(!scaffold.includes("outputs.app_ci_changed"));
+	});
+
 	test("queue perushim and native audio producers have matching required gates", () => {
 		assert.ok(
 			job("perushim_data").includes(
 				"(github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true')",
 			),
 		);
-		assert.ok(
-			condition("app_ios_ci").includes(
-				"(github.event_name == 'pull_request' || github.event_name == 'merge_group')",
-			),
-		);
+		for (const name of ["app_ios_ci", "app_ios_swift_ci"]) {
+			assert.ok(
+				condition(name).includes(
+					"(github.event_name == 'pull_request' || github.event_name == 'merge_group')",
+				),
+				name,
+			);
+		}
 		const prerequisites = job("cross_module_ci")
 			.split("        run: |\n")[1]
 			.split("\n      - name: Checkout")[0]
@@ -2673,6 +2791,7 @@ describe("merge-group workflow contract", () => {
 			"data_ci",
 			"app_mobile_e2e",
 			"app_ios_ci",
+			"app_ios_swift_ci",
 			"perushim_data",
 			"package_windows_pr",
 			"package_api",
@@ -2695,8 +2814,9 @@ describe("merge-group workflow contract", () => {
 		evaluate("pull_request", "package_ios_pr");
 		// Baseline recovery alone never selects the PR native-audio producer.
 		evaluate("pull_request", "app_ios_ci", false, false, true);
+		evaluate("pull_request", "app_ios_swift_ci");
 		for (const event of ["push", "workflow_dispatch"]) {
-			for (const name of ["app_ios_ci", "perushim_data"]) {
+			for (const name of ["app_ios_ci", "app_ios_swift_ci", "perushim_data"]) {
 				evaluate(event, name, true, true, true);
 			}
 		}

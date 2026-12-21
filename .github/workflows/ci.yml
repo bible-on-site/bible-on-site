@@ -392,6 +392,8 @@ jobs:
       api_ci_changed: ${{ steps.determine.outputs.api_ci_changed == 'true' || steps.pending-api.outputs.api_release_pending == 'true' }}
       app_module_changed: ${{ steps.determine.outputs.app_module_changed }}
       app_ci_changed: ${{ steps.determine.outputs.app_ci_changed }}
+      app_ios_swift_module_changed: ${{ steps.determine.outputs.app_ios_swift_module_changed }}
+      app_ios_swift_ci_changed: ${{ steps.determine.outputs.app_ios_swift_ci_changed }}
       admin_module_changed: ${{ steps.determine.outputs.admin_module_changed }}
       admin_ci_changed: ${{ steps.determine.outputs.admin_ci_changed }}
       bulletin_module_changed: ${{ steps.determine.outputs.bulletin_module_changed }}
@@ -2851,6 +2853,69 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-shell-webkit-${{ needs.setup_env.outputs.website_playwright_version }}
 
+  app_ios_swift_ci:
+    timeout-minutes: 20
+    name: App iOS Swift scaffold CI
+    runs-on: xcode-27
+    needs: determine_changes
+    # PR and combined queue heads validate the non-release native scaffold.
+    # Master has no publication path for it, so the scarce macOS lane does not repeat there.
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app-ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Select Xcode 27.2
+        run: |
+          # Pin stable Xcode 27.2 on the runner family. A newest-glob can select
+          # the image's 27.3 beta even when its directory omits "beta".
+          XCODE_PATH=""
+          for app in /Applications/Xcode_27*.app; do
+            ver="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | awk 'NR==1 {print $2}')"
+            case "$ver" in
+              27.2|27.2.*) XCODE_PATH="$app"; break ;;
+            esac
+          done
+          if [ -z "$XCODE_PATH" ]; then
+            echo "::error::No stable Xcode 27.2 installation under /Applications"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          xcodebuild -version
+
+      - name: Select an available iPhone simulator
+        id: simulator
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next((d["udid"] for runtime in json.load(sys.stdin)["devices"].values() for d in runtime if d["name"].startswith("iPhone")), ""))')"
+          if [ -z "$udid" ]; then
+            echo "::error::No available iPhone simulator device"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      # The test action includes the build. Keep the lane artifact-free: Xcode
+      # writes only ignored DerivedData and the workflow uploads nothing.
+      - name: Build and test the Swift scaffold
+        run: |
+          xcodebuild test \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
   bulletin_ci:
     timeout-minutes: 60
     name: Bulletin CI
@@ -3559,6 +3624,7 @@ jobs:
         app_ci,
         admin_ci,
         app_ios_ci,
+        app_ios_swift_ci,
         package_ios_pr,
         package_windows_pr,
         package_api,
@@ -3809,6 +3875,18 @@ jobs:
             # Match app_ios_ci: a triggered PR or queue precision suite must succeed.
             if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ]; } && [ "$APP_IOS_RESULT" != "success" ]; then
               echo "App iOS CI failed"
+              echo "Overall status: failure"
+              exit 1
+            fi
+          fi
+
+          if [ "${{ needs.determine_changes.outputs.app_ios_swift_module_changed }}" = "true" ]; then APP_IOS_SWIFT_MODULE_CHANGED=true; else APP_IOS_SWIFT_MODULE_CHANGED=false; fi
+          if [ "${{ needs.determine_changes.outputs.app_ios_swift_ci_changed }}" = "true" ]; then APP_IOS_SWIFT_CI_CHANGED=true; else APP_IOS_SWIFT_CI_CHANGED=false; fi
+          # Match app_ios_swift_ci exactly: the scaffold has no master
+          # publication path, but a triggered PR or queue lane must succeed.
+          if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_IOS_SWIFT_MODULE_CHANGED" = "true" ] || [ "$APP_IOS_SWIFT_CI_CHANGED" = "true" ]; }; then
+            if [ "${{ needs.app_ios_swift_ci.result }}" != "success" ]; then
+              echo "App iOS Swift scaffold CI failed or did not run"
               echo "Overall status: failure"
               exit 1
             fi

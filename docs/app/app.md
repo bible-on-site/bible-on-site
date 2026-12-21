@@ -23,6 +23,10 @@ The application has evolved through multiple technology stacks:
 | 3rd | Flutter | Cross-platform with Dart |
 | 4th (current) | .NET MAUI | Cross-platform with C#/XAML |
 
+The native iOS rewrite is planned and scaffolded separately under `app-ios/`;
+see [ios-rewrite.md](ios-rewrite.md). The MAUI application remains the shipping
+iOS application until that plan's cutover gate is complete.
+
 ### Data Sources
 
 The app uses a hybrid data strategy:

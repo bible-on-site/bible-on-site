@@ -112,6 +112,13 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     tests or CI runs the module's checks but must not ship a release
     (#2210/#2132 — e.g. `web/bible-on-site/tests/**`,
     `app/BibleOnSite.Tests*/**`, `app/mobile-e2e/**`).
+  - `app_ios_swift` is a CI-only migration module: every `app-ios/**` path
+    matches its `ciOnlyPattern`, so scaffold work runs the native Swift lane
+    while `app_ios_swift_module_changed` remains false. It has no packaging,
+    shared-release, version-bump, TestFlight, or deployment caller, and the
+    MAUI `app` module keeps owning the store release path during the rewrite.
+    Because the lane consumes no local composite action, setup-js/lcov-only
+    changes do not spend scarce macOS runner time on it.
   - `docs_only` (#3621) means every touched path is an inert root
     `docs/` file or a module documentation path listed in the router
     **and** no module check fired. When
@@ -160,7 +167,8 @@ MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
 | Admin CI | `admin_ci` | `web/admin` | Lint, typecheck, unit, E2E (coverage), local S3/RustFS checks |
 | App CI | `app_ci` | `app` | Lint, unit, integration (coverage) |
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
-| App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
+| App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR and merge queue only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
+| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — unsigned simulator build and XCTest contract suite on `xcode-27`; never packages, releases, or uploads artifacts |
 | Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
@@ -188,8 +196,10 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
     `<module>_ci_changed`, or a missing coverage/Docker-image baseline) must
     report `success` — a failed, skipped, or cancelled triggered suite still
     blocks the merge. Only a suite whose trigger did not fire may pass untested.
-  - `app_ios_ci` (native audio) is the one exception: it runs on PRs only, so
-    `skipped` is accepted on other events.
+  - `app_ios_ci` (native audio) and `app_ios_swift_ci` (rewrite scaffold) run
+    on PRs and merge-queue entries only, so `skipped` is accepted on other
+    events. When either lane's own module or CI trigger fires on a PR or queue
+    entry, the gate requires that exact lane to succeed.
   - `package_api` / `package_bulletin` / `package_admin` must succeed on every
     non-`push` event (PR, merge queue, dispatch) where that module's
     `module_changed` or `ci_changed` fired — the release Docker build is a
