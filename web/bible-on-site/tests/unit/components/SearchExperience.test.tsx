@@ -210,6 +210,24 @@ describe("SearchExperience", () => {
 		).toBeInTheDocument();
 	});
 
+	it("writes native search entries without cloning router-owned history state", async () => {
+		const pushState = jest.spyOn(window.history, "pushState");
+		try {
+			renderSearch();
+			fireEvent.change(screen.getByRole("searchbox", { name: "מונח חיפוש" }), {
+				target: { value: "את" },
+			});
+			await settle();
+			expect(pushState).toHaveBeenCalledWith(
+				null,
+				"",
+				"/search?q=%D7%90%D7%AA",
+			);
+		} finally {
+			pushState.mockRestore();
+		}
+	});
+
 	it("restores the previous query and cached results on Back", async () => {
 		renderSearch();
 		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });

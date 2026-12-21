@@ -150,7 +150,9 @@ export function SearchExperience({
 			const current = `${window.location.pathname}${window.location.search}`;
 			if (current === href) return;
 			lastPushedKey.current = paramsKey(trimmed, types);
-			window.history.pushState(window.history.state, "", href);
+			// Next owns stateful router entries; cloning one into a native entry
+			// corrupts Back after a client navigation away from search.
+			window.history.pushState(null, "", href);
 			setUrlState({ query: trimmed, types: [...types] });
 		},
 		[],
