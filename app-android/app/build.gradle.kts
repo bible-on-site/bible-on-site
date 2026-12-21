@@ -8,18 +8,29 @@ val versionPatch = 0
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
 val generatedAssetsDirectory = layout.buildDirectory.dir("generated/bundled-content-assets")
+val bundledContentFileNames = listOf(
+    "sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+    "sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+)
+val validateBundledContentAssets = tasks.register("validateBundledContentAssets") {
+    doLast {
+        val sourceDirectory = sharedRawResources.asFile
+        for (fileName in bundledContentFileNames) {
+            check(File(sourceDirectory, fileName).isFile) {
+                "Missing shared bundled content asset: $fileName"
+            }
+        }
+    }
+}
 val copyBundledContentAssets = tasks.register<Copy>("copyBundledContentAssets") {
-    val contentFileNames = listOf(
-        "sefaria-dump-5784-sivan-4.tanah_view.sqlite",
-        "sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
-    )
+    dependsOn(validateBundledContentAssets)
     from(sharedRawResources) {
-        include(contentFileNames)
+        include(bundledContentFileNames)
     }
     into(generatedAssetsDirectory)
     doLast {
         val outputDirectory = generatedAssetsDirectory.get().asFile
-        for (fileName in contentFileNames) {
+        for (fileName in bundledContentFileNames) {
             check(File(outputDirectory, fileName).isFile) {
                 "Missing generated bundled content asset: $fileName"
             }
