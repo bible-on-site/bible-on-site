@@ -62,6 +62,9 @@
 	margin-top: 24px;
 	letter-spacing: normal;
 	word-spacing: normal;
+	/* Keep copied pesukim contiguous when a selection crosses a figure. */
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 .perekText {
