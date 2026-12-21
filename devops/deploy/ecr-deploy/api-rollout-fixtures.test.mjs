@@ -581,6 +581,7 @@ export class Backend {
 class Monitor {
 	constructor(backend) {
 		this.backend = backend;
+		this.now = () => backend.at;
 		this.rows = [];
 		this.index = 0;
 		this.baselines = 0;
@@ -619,7 +620,7 @@ class Monitor {
 		}
 		const failed = this.failPublic && b.next && !b.recovering;
 		const route = healthRoutes[this.index++ % 4];
-		this.rows.push({ passed: !failed, route, version, instance });
+		this.rows.push({ passed: !failed, at: b.at, route, version, instance });
 	}
 	assertHealthy = PublicAPIMonitor.prototype.assertHealthy;
 	instance = PublicAPIMonitor.prototype.instance;

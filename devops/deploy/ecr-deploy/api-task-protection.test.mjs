@@ -111,6 +111,7 @@ function fixture() {
 		task: TASK,
 		nonce: NONCE,
 		record: (name, value) => aws.events.push({ name, value }),
+		now: () => 42000,
 	});
 	return { aws, lease };
 }
@@ -213,6 +214,7 @@ test("owned grant/release accepts actual legacy ARN and fractional write/whole-s
 	assert.equal(aws.protected, false);
 	assert.deepEqual(aws.tags, { existing: "preserve" });
 	assert.equal(lease.released, true);
+	assert.equal(lease.clearConfirmedAt, 42000);
 	const count = writes(aws).length;
 	await lease.release();
 	assert.equal(writes(aws).length, count);

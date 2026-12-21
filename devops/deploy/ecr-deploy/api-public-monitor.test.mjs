@@ -83,14 +83,18 @@ function fixture() {
 			}
 		}
 		if (f.extraKey) data.extra = true;
-		if (f.graphqlError) data.errors = [{ message: "private canary" }];
+		if (f.graphqlError)
+			data.errors = f.graphqlErrorValue ?? [{ message: "private canary" }];
 		if (f.reverseObjectKeys) data = reverseKeys(data);
 		const headers = new Headers();
 		if (f.instance !== null) headers.set("x-tanahpedia-instance", f.instance);
-		return new Response(JSON.stringify(data), {
-			status: f.status ?? 200,
-			headers,
-		});
+		return new Response(
+			f.status === 502 ? "bad gateway" : JSON.stringify(data),
+			{
+				status: f.status ?? 200,
+				headers,
+			},
+		);
 	};
 	const monitor = new PublicAPIMonitor({
 		request,
@@ -200,8 +204,24 @@ for (const [name, change, route] of [
 		Object.assign(f, change);
 		const row = await f.monitor.sample(route);
 		assert.equal(row.passed, false);
+		if (change.status)
+			assert.deepEqual(row.error, {
+				name: "Error",
+				code: "PUBLIC_HTTP_STATUS",
+				status: 502,
+			});
+		if (change.elapsed)
+			assert.deepEqual(row.error, {
+				name: "Error",
+				code: "PUBLIC_REQUEST_DEADLINE",
+				deadlineMs: 2000,
+			});
 		if (change.graphqlError)
-			assert.equal(row.error.code, "PUBLIC_GRAPHQL_ERRORS");
+			assert.deepEqual(row.error, {
+				name: "Error",
+				code: "PUBLIC_GRAPHQL_ERRORS",
+				graphqlErrorCount: 1,
+			});
 		if (change.chapters)
 			assert.deepEqual(row.error, {
 				name: "Error",
@@ -223,6 +243,19 @@ for (const [name, change, route] of [
 		f.monitor.assertHealthy(1);
 		assert.equal(f.monitor.rows[0].passed, false);
 	});
+
+test("a non-array GraphQL error keeps bounded metadata without content", async () => {
+	const f = fixture();
+	f.graphqlError = true;
+	f.graphqlErrorValue = { message: "private canary" };
+	const row = await f.monitor.sample(2);
+	assert.equal(row.passed, false);
+	assert.deepEqual(row.error, {
+		name: "Error",
+		code: "PUBLIC_GRAPHQL_ERRORS",
+	});
+	assert.equal(JSON.stringify(f.events).includes("private"), false);
+});
 
 test("one background sample per second stops cleanly", async () => {
 	const f = fixture();
