@@ -334,13 +334,16 @@ const HEAVY_DIRS = new Set([
 	".vs",
 ]);
 
-/** Gradle output is producer-owned only at the Android project's configured
- *  output roots. The bare name `build` is not evidence anywhere else — the
- *  website has its own ignored /build directory that can hold local files. */
-const GRADLE_BUILD_PATH_RE = /^app-android\/(?:build|app\/build)(?:\/|$)/;
+/** Build output is producer-owned only at configured project output roots:
+ *  the Android Gradle project and the iOS downloader extension's explicit
+ *  xcodebuild derived-data path. The bare name `build` is not evidence
+ *  anywhere else — the website has its own ignored /build directory that can
+ *  hold local files. */
+const PRODUCER_BUILD_PATH_RE =
+	/^(?:app-android\/(?:build|app\/build)|app\/extensions\/AssetPackDownloader\/build)(?:\/|$)/;
 
 function isRegenerableDirAtPath(name: string, path: string): boolean {
-	return REGENERABLE_NAMES.has(name) || GRADLE_BUILD_PATH_RE.test(path);
+	return REGENERABLE_NAMES.has(name) || PRODUCER_BUILD_PATH_RE.test(path);
 }
 
 function newestTopLevelMtime(dir: string): number {
@@ -499,7 +502,8 @@ export function* heavyDirs(
 		if (!e.isDirectory()) continue;
 		const childRel = rel ? `${rel}/${e.name}` : e.name;
 		const p = join(root, e.name);
-		if (HEAVY_DIRS.has(e.name) || GRADLE_BUILD_PATH_RE.test(childRel)) yield p;
+		if (HEAVY_DIRS.has(e.name) || PRODUCER_BUILD_PATH_RE.test(childRel))
+			yield p;
 		else yield* heavyDirs(p, depth - 1, childRel);
 	}
 }
@@ -1071,9 +1075,21 @@ function smallFileContentEquals(path: string, expected: string): boolean {
 function isVenvBaseOutput(entry: VenvScanEntry): boolean {
 	const rel = entry.rel.toLowerCase();
 	if (rel === "pyvenv.cfg") return entry.file;
-	// uv's root metadata has fixed producer content; exact verification keeps
-	// a hand-edited lookalike from riding the venv baseline.
-	if (rel === ".gitignore") return entry.file && smallFileContentEquals(entry.abs, "*");
+	// uv and CPython root metadata have fixed producer content; exact
+	// verification keeps a hand-edited lookalike from riding the baseline.
+	if (rel === ".gitignore") {
+		const cpythonIgnore =
+			"# Created by venv; see https://docs.python.org/3/library/venv.html\n*\n";
+		return (
+			entry.file &&
+			(smallFileContentEquals(entry.abs, "*") ||
+				smallFileContentEquals(entry.abs, cpythonIgnore) ||
+				smallFileContentEquals(
+					entry.abs,
+					cpythonIgnore.replace(/\n/g, "\r\n"),
+				))
+		);
+	}
 	if (rel === "cachedir.tag")
 		return (
 			entry.file &&
@@ -1214,7 +1230,7 @@ function isRegenerableByNameOrPath(ignoredPath: string): boolean {
 		if (p === dir || p.startsWith(`${dir}/`)) return false;
 	return (
 		p.split("/").some((s) => REGENERABLE_NAMES.has(s)) ||
-		GRADLE_BUILD_PATH_RE.test(p) ||
+		PRODUCER_BUILD_PATH_RE.test(p) ||
 		REGENERABLE_FILE_RE.test(p) ||
 		REGENERABLE_PATH_RE.test(p)
 	);

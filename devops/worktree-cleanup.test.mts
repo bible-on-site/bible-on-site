@@ -402,7 +402,7 @@ describe("deepestMtime", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
-	it("skips only the Android project's own gradle build output", () => {
+	it("skips only configured Android and iOS producer build output", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-mtime-"));
 		try {
 			const old = new Date("2020-01-01");
@@ -415,6 +415,15 @@ describe("deepestMtime", () => {
 				"intermediates",
 				"out.bin",
 			);
+			const extensionFile = join(
+				"app",
+				"extensions",
+				"AssetPackDownloader",
+				"build",
+				"Build",
+				"Products",
+				"out.bin",
+			);
 			const websiteFile = join(
 				"web",
 				"bible-on-site",
@@ -422,14 +431,13 @@ describe("deepestMtime", () => {
 				"visual-baseline.png",
 			);
 			mkdirSync(join(root, "src"), { recursive: true });
-			mkdirSync(join(root, ...gradleFile.split(/[\\/]/).slice(0, -1)), {
-				recursive: true,
-			});
-			mkdirSync(join(root, ...websiteFile.split(/[\\/]/).slice(0, -1)), {
-				recursive: true,
-			});
+			for (const file of [gradleFile, extensionFile, websiteFile])
+				mkdirSync(join(root, ...file.split(/[\\/]/).slice(0, -1)), {
+					recursive: true,
+				});
 			writeFileSync(join(root, "src", "index.ts"), "x");
 			writeFileSync(join(root, gradleFile), "x");
+			writeFileSync(join(root, extensionFile), "x");
 			writeFileSync(join(root, websiteFile), "x");
 			for (const d of [
 				"src",
@@ -437,6 +445,7 @@ describe("deepestMtime", () => {
 				join("app-android", "app"),
 				join("app-android", "app", "build"),
 				join("app-android", "app", "build", "intermediates"),
+				"app",
 				"web",
 				join("web", "bible-on-site"),
 				join("web", "bible-on-site", "build"),
@@ -444,6 +453,7 @@ describe("deepestMtime", () => {
 				utimesSync(join(root, d), old, old);
 			utimesSync(join(root, "src", "index.ts"), old, old);
 			utimesSync(join(root, gradleFile), newest, newest);
+			utimesSync(join(root, extensionFile), newest, newest);
 			utimesSync(join(root, websiteFile), fresh, fresh);
 
 			const m = deepestMtime(root);
@@ -458,12 +468,13 @@ describe("deepestMtime", () => {
 });
 
 describe("heavyDirs", () => {
-	it("discovers gradle output only at configured Android project paths", () => {
+	it("discovers build output only at configured producer project paths", () => {
 		const root = mkdtempSync(join(tmpdir(), "wt-heavy-"));
 		try {
 			for (const dir of [
 				["app-android", "build"],
 				["app-android", "app", "build"],
+				["app", "extensions", "AssetPackDownloader", "build"],
 				["app-android", "unconfigured", "build"],
 				["web", "bible-on-site", "build"],
 			])
@@ -473,6 +484,7 @@ describe("heavyDirs", () => {
 				[
 					join(root, "app-android", "app", "build"),
 					join(root, "app-android", "build"),
+					join(root, "app", "extensions", "AssetPackDownloader", "build"),
 				].sort(),
 			);
 		} finally {
@@ -756,7 +768,7 @@ describe("isRegenerableIgnored", () => {
 				.replace(/=+$/, "");
 			return `sha256=${digest},${bytes.length}`;
 		};
-		const writeProducedVenv = (venv: string) => {
+		const writeProducedVenv = (venv: string, ignoreContent = "*") => {
 			const packageFile = "print('demo')\n";
 			const metadata = "Metadata-Version: 2.1\nName: demo\n";
 			const tool = "entrypoint";
@@ -774,7 +786,7 @@ describe("isRegenerableIgnored", () => {
 			])
 				mkdirSync(join(root, venv, ...dir.split("/")), { recursive: true });
 			writeFileSync(join(root, venv, "pyvenv.cfg"), "home = python");
-			writeFileSync(join(root, venv, ".gitignore"), "*");
+			writeFileSync(join(root, venv, ".gitignore"), ignoreContent);
 			writeFileSync(
 				join(root, venv, "CACHEDIR.TAG"),
 				"Signature: 8a477f597d28d172789f06886806bc55",
@@ -858,6 +870,27 @@ describe("isRegenerableIgnored", () => {
 				true,
 			);
 
+			// CPython writes a documented two-line ignore file, with LF or CRLF
+			// depending on the platform. Both exact producer forms validate;
+			// one local edit keeps the environment blocking.
+			const cpythonIgnore =
+				"# Created by venv; see https://docs.python.org/3/library/venv.html\n*\n";
+			for (const [name, content] of [
+				["cpython-lf", cpythonIgnore],
+				["cpython-crlf", cpythonIgnore.replace(/\n/g, "\r\n")],
+			] as const) {
+				const cpython = `devops/.mysql-test-venv-${name}`;
+				writeProducedVenv(cpython, content);
+				assert.equal(isRegenerableIgnored(`${cpython}/`, root), true);
+			}
+			const editedIgnore = "devops/.mysql-test-venv-ignore-edit";
+			writeProducedVenv(editedIgnore, cpythonIgnore);
+			writeFileSync(
+				join(root, editedIgnore, ".gitignore"),
+				`${cpythonIgnore}local-rule\n`,
+			);
+			assert.equal(isRegenerableIgnored(`${editedIgnore}/`, root), false);
+
 			// The marker alone is never authorization: local files inside the
 			// same environment keep every path blocking. A conventional .venv
 			// name cannot bypass that proof either. Distinct roots are needed
@@ -900,15 +933,23 @@ describe("isRegenerableIgnored", () => {
 				false,
 			);
 
-			// Gradle output is scoped to the Android project paths that produce
-			// it. The website also ignores a bare build/ directory, but that
-			// ignore rule does not make local files there Gradle output.
+			// Build output is scoped to the Android and iOS project paths that
+			// produce it. The website also ignores a bare build/ directory, but
+			// that ignore rule does not make local files there producer output.
 			assert.ok(isRegenerableIgnored("app-android/app/build/"));
 			assert.ok(
 				isRegenerableIgnored("app-android/app/build/outputs/apk/app.apk"),
 			);
 			assert.ok(isRegenerableIgnored("app-android/build/"));
 			assert.ok(isRegenerableIgnored("app-android/build/intermediates/x"));
+			assert.ok(
+				isRegenerableIgnored("app/extensions/AssetPackDownloader/build/"),
+			);
+			assert.ok(
+				isRegenerableIgnored(
+					"app/extensions/AssetPackDownloader/build/Build/Products/Release-iphoneos/AssetPackDownloader.appex",
+				),
+			);
 			assert.equal(
 				isRegenerableIgnored("app-android/unconfigured/build/"),
 				false,
