@@ -104,6 +104,16 @@ const DOCUMENT = {
 														description: "Site-relative result URL.",
 													},
 													score: { type: "number" },
+													metric: {
+														type: ["object", "null"],
+														description:
+															"Article hits only: persisted full-article reading metric; null when unknown.",
+														properties: {
+															wordCount: { type: ["integer", "null"] },
+															estimatedSeconds: { type: ["integer", "null"] },
+														},
+														required: ["wordCount", "estimatedSeconds"],
+													},
 												},
 											},
 										},
@@ -212,8 +222,7 @@ const DOCUMENT = {
 				summary: "Agent Skills discovery index (v0.2.0)",
 				responses: {
 					"200": {
-						description:
-							"Index of skill-md artifacts with sha256 digests.",
+						description: "Index of skill-md artifacts with sha256 digests.",
 						content: { "application/json": {} },
 					},
 				},

@@ -21,9 +21,11 @@ in `src/lib/search/types.ts`:
 | `article`   | מאמרים       | MySQL `tanah_article`                | `/929/{perekId}/{articleId}?q={phrase}`                    |
 | `tanahpedia`| תנכפדיה      | MySQL `tanahpedia_entry` + synonyms  | `/pedia/{uniqueName}`                                      |
 
-Every result is `{ type, title, snippetHtml, href, score }`. `snippetHtml`
-is built server-side with all source bytes HTML-escaped and only `<mark>`
-highlight tags emitted, so clients can render it via
+Every result is `{ type, title, snippetHtml, href, score }`. Article hits
+also carry `metric`, the persisted full-article estimate object (or `null`
+when unknown) displayed beside the preview before article entry.
+`snippetHtml` is built server-side with all source bytes HTML-escaped and
+only `<mark>` highlight tags emitted, so clients can render it via
 `dangerouslySetInnerHTML` with no XSS surface (`src/lib/search/snippet.ts`).
 `title` uses the site's plain-letter source convention (`רש"י בראשית א א`).
 
@@ -172,8 +174,9 @@ GET /api/search?q=&type=&limit=
                           ranked, LIMIT 1000, MAX_EXECUTION_TIME 12000)
                           then normalize+score in JS
         authors         — MySQL REGEXP_LIKE on name/details, same ranking
-        articles        — MySQL REGEXP_LIKE on name/abstract/content
-                          (lexical; see #2039 seam below)
+        articles        — MySQL REGEXP_LIKE on name/abstract/content,
+                          followed by one batched metric read for the emitted
+                          hits (lexical; see #2039 seam below)
         tanahpedia      — MySQL REGEXP_LIKE on title/unique_name/content
                           plus an EXISTS over the synonym tables, then a
                           follow-up name pull for scoring; same ranking

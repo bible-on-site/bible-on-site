@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ReadingTime } from "@/app/components/ReadingTime";
 import { Skeleton } from "@/app/components/Skeleton";
 import { PasukPreviewLink } from "@/app/pedia/components/PasukPreviewLink";
 import {
@@ -78,6 +79,28 @@ function initialStatus(
 	return "idle";
 }
 
+function paramsTypeSelection(params: URLSearchParams): SearchResultType[] {
+	// A blank `type=` is the absent/default filter, not an empty set.
+	const typeValues = params
+		.getAll("type")
+		.filter((value) => value.trim().length > 0);
+	return parseSearchTypes(typeValues.length ? typeValues : null);
+}
+
+function browserUrlState(
+	fallbackQuery: string,
+	fallbackTypes: readonly SearchResultType[],
+): { query: string; types: SearchResultType[] } {
+	if (typeof window === "undefined") {
+		return { query: fallbackQuery, types: [...fallbackTypes] };
+	}
+	const params = new URLSearchParams(window.location.search);
+	return {
+		query: (params.get("q") ?? "").trim(),
+		types: paramsTypeSelection(params),
+	};
+}
+
 export function SearchExperience({
 	initialQuery,
 	initialTypes,
@@ -85,25 +108,40 @@ export function SearchExperience({
 	initialError = false,
 }: SearchExperienceProps) {
 	/**
-	 * Query+filter state carried by the URL. This is owned React state —
-	 * not useSearchParams — because the component settles states with
-	 * native history.pushState, and useSearchParams does not observe
-	 * native history writes. settle() and the popstate listener below are
-	 * the only writers, keeping state and URL atomically in sync.
+	 * Query+filter state carried by the URL. settle() and the popstate
+	 * listener below are the ordinary writers. The first state is read from
+	 * window.location rather than trusting the RSC payload because restoring
+	 * a natively pushed entry can remount this component with the older tree
+	 * Next copied into that entry, while the browser URL is already correct.
 	 */
+	const [boot] = useState(() => {
+		const urlState = browserUrlState(initialQuery, initialTypes);
+		const payloadMatchesUrl =
+			paramsKey(urlState.query, urlState.types) ===
+			paramsKey(initialQuery, initialTypes);
+		const results = payloadMatchesUrl ? initialResults : null;
+		return {
+			urlState,
+			results,
+			status: initialStatus(
+				urlState.query,
+				results,
+				payloadMatchesUrl && initialError,
+			),
+			resolvedFor: results ? paramsKey(urlState.query, urlState.types) : null,
+		};
+	});
 	const [urlState, setUrlState] = useState<{
 		query: string;
 		types: SearchResultType[];
-	}>({ query: initialQuery, types: initialTypes });
+	}>(boot.urlState);
 	const urlQuery = urlState.query;
 	const urlTypes = urlState.types;
 	const urlKey = paramsKey(urlQuery, urlTypes);
 
-	const [input, setInput] = useState(initialQuery);
-	const [results, setResults] = useState<SearchResponse | null>(initialResults);
-	const [status, setStatus] = useState<Status>(() =>
-		initialStatus(initialQuery, initialResults, initialError),
-	);
+	const [input, setInput] = useState(boot.urlState.query);
+	const [results, setResults] = useState<SearchResponse | null>(boot.results);
+	const [status, setStatus] = useState<Status>(boot.status);
 	/**
 	 * Bump to force the URL→results effect to refetch the *unchanged*
 	 * settled state — the retry path for a failed fetch, since settle()
@@ -119,9 +157,7 @@ export function SearchExperience({
 	 * and letting an older response overwrite a newer one (obsolete responses
 	 * are dropped, mirroring the native app's version guard).
 	 */
-	const resolvedFor = useRef(
-		initialResults ? paramsKey(initialQuery, initialTypes) : null,
-	);
+	const resolvedFor = useRef(boot.resolvedFor);
 	const clientCache = useRef(new Map<string, SearchResponse>());
 	/**
 	 * Key of the last history entry this component pushed itself. Lets the
@@ -146,10 +182,17 @@ export function SearchExperience({
 		(query: string, types: readonly SearchResultType[]) => {
 			const trimmed = query.trim();
 			const href = canonicalHref(trimmed, types);
-			const current = `${window.location.pathname}${window.location.search}`;
-			if (current === href) return;
-			lastPushedKey.current = paramsKey(trimmed, types);
-			window.history.pushState(window.history.state, "", href);
+			const currentParams = new URLSearchParams(window.location.search);
+			const currentKey = paramsKey(
+				(currentParams.get("q") ?? "").trim(),
+				paramsTypeSelection(currentParams),
+			);
+			const nextKey = paramsKey(trimmed, types);
+			if (currentKey === nextKey) return;
+			lastPushedKey.current = nextKey;
+			// Pass the documented empty custom state; Next copies router
+			// internals into the entry itself.
+			window.history.pushState(null, "", href);
 			setUrlState({ query: trimmed, types: [...types] });
 		},
 		[],
@@ -161,11 +204,10 @@ export function SearchExperience({
 	useEffect(() => {
 		const onPopState = () => {
 			const params = new URLSearchParams(window.location.search);
-			const typeValues = params.getAll("type");
 			lastPushedKey.current = null;
 			setUrlState({
 				query: (params.get("q") ?? "").trim(),
-				types: parseSearchTypes(typeValues.length ? typeValues : null),
+				types: paramsTypeSelection(params),
 			});
 		};
 		window.addEventListener("popstate", onPopState);
@@ -498,6 +540,10 @@ function SearchResults({
 												}}
 											/>
 										) : null}
+										<ReadingTime
+											estimatedSeconds={item.metric?.estimatedSeconds}
+											className={styles.resultReadingTime}
+										/>
 									</PasukPreviewLink>
 								</li>
 							))}

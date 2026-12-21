@@ -663,6 +663,7 @@ public partial class SearchViewModel : ObservableObject
                     Title = hit.Name,
                     SubtitleHtml = SearchText.Snippet(hit.Excerpt, phrase),
                     Score = (int)Math.Round(hit.Score * 100),
+                    ReadingMetric = hit.ReadingMetric,
                 });
             }
             return new RemoteSearchOutcome { Hits = hits };
