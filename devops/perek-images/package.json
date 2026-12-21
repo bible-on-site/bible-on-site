@@ -7,7 +7,7 @@
 	},
 	"scripts": {
 		"generate": "node prepare.mjs",
-		"test": "node --test prepare.test.mjs editor/editor.test.mjs"
+		"test": "node --test prepare.test.mjs editor/editor.test.mjs editor/primary.test.mjs editor/reading.test.mjs"
 	},
 	"dependencies": {
 		"sharp": "0.35.6"

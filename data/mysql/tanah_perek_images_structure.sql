@@ -16,6 +16,25 @@ CREATE TABLE IF NOT EXISTS `tanah_perek_image` (
     CONSTRAINT `valid_perek_image_chapter` CHECK (`perek_id` BETWEEN 1 AND 929)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Editorial representative images are independent of gallery order. The same
+-- image may represent several reading units; each unit has at most one choice.
+-- Unit identities follow the shared canonical reading contract, not URL slugs.
+CREATE TABLE IF NOT EXISTS `tanah_reading_primary_image` (
+    `division` enum('perek','parasha','masora') NOT NULL,
+    `unit_id` int unsigned NOT NULL,
+    `image_id` int unsigned NOT NULL,
+    `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`division`, `unit_id`),
+    KEY `reading_primary_image_parent` (`image_id`),
+    CONSTRAINT `reading_primary_image_parent` FOREIGN KEY (`image_id`)
+        REFERENCES `tanah_perek_image` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `valid_primary_image_unit` CHECK (
+        `unit_id` >= 1 AND
+        (`division` <> 'perek' OR `unit_id` <= 929) AND
+        (`division` <> 'parasha' OR `unit_id` <= 54)
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Idempotent column upgrade for databases that already hold editorial images.
 SET @has_image_caption_markdown = (
     SELECT COUNT(*) FROM information_schema.COLUMNS

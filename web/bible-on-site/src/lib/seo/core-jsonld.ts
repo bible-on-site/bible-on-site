@@ -16,7 +16,68 @@ import {
 	plainText,
 	WEBSITE_ID,
 } from "./jsonld";
-import type { PerekIllustration } from "./perek-illustrations";
+import {
+	type PerekIllustration,
+	primaryPerekImage,
+	primaryReadingImage,
+} from "./perek-illustrations";
+import type { ReadingUnit, ReadingDivision } from "../reading/contract";
+
+function primaryImageNode(image: PerekIllustration): Record<string, unknown> {
+	return {
+		"@type": "ImageObject",
+		contentUrl: absUrl(image.src),
+		caption: image.caption,
+		width: image.width,
+		height: image.height,
+		description: image.alt,
+		representativeOfPage: true,
+	};
+}
+
+/** Representative images describe the same visible, verse-matched gallery. */
+export function buildReadingUnitGraph(
+	unit: ReadingUnit,
+	division: ReadingDivision,
+	images: PerekIllustration[],
+): Graph {
+	const path = `${division.rootPath}/${unit.slug}`;
+	const contentId = nodeId(path, "reading");
+	const primary = primaryReadingImage(images, unit);
+	const breadcrumb = breadcrumbNode(
+		[
+			{ name: HOME_LABEL, path: "/" },
+			{ name: division.menuLabel, path: division.rootPath },
+			{ name: unit.heading, path },
+		],
+		path,
+	);
+	const content: Record<string, unknown> = {
+		"@type": "CreativeWork",
+		"@id": contentId,
+		name: unit.heading,
+		inLanguage: "he",
+		isPartOf: { "@id": seferId(unit.seferName) },
+		...(images.length ? { image: images.map((image) => image.src) } : {}),
+	};
+	const page: Record<string, unknown> = {
+		"@type": "WebPage",
+		"@id": nodeId(path, "webpage"),
+		url: absUrl(path),
+		name: unit.heading,
+		inLanguage: "he",
+		isPartOf: { "@id": WEBSITE_ID },
+		about: { "@id": contentId },
+		breadcrumb: { "@id": breadcrumb["@id"] },
+		...(primary ? { primaryImageOfPage: primaryImageNode(primary) } : {}),
+	};
+	return buildGraph([
+		...tanahAndSeferNodes(unit.seferName, ""),
+		content,
+		page,
+		breadcrumb,
+	] as Thing[]);
+}
 
 const HOME_LABEL = "בית";
 
@@ -107,7 +168,7 @@ export function buildPerekGraph(
 ): Graph {
 	const path = perekPath(perekObj.perekId);
 	const url = absUrl(path);
-	const illustration = images[0];
+	const illustration = primaryPerekImage(images, perekObj.perekId);
 	const chapterId = nodeId(path, "chapter");
 	const breadcrumb = breadcrumbNode(
 		[
@@ -136,13 +197,7 @@ export function buildPerekGraph(
 		breadcrumb: { "@id": breadcrumb["@id"] },
 		...(illustration
 			? {
-					primaryImageOfPage: {
-						"@type": "ImageObject",
-						contentUrl: absUrl(illustration.src),
-						caption: illustration.caption,
-						width: illustration.width,
-						height: illustration.height,
-					},
+					primaryImageOfPage: primaryImageNode(illustration),
 				}
 			: {}),
 	};

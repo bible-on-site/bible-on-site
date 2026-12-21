@@ -39,11 +39,12 @@ test("determine_changes publishes the renovate_config_only output", () => {
 });
 
 // Jobs allowed to evaluate to a run while docs_only is true: the router, the
-// detection tier that feeds recovery triggers and module outputs, and the
-// required status-resolution aggregator (which restores the trusted master
-// baselines and republishes real coverage so codecov/* and Cross Module CI
-// contexts arrive honestly). Detection is not validation: a missing baseline
-// must still trigger the module recovery run even on docs-only changes.
+// detection tier that feeds recovery triggers and module outputs, the cheap
+// unconditional workflow/root guards, and the required status-resolution
+// aggregator (which restores the trusted master baselines and republishes real
+// coverage so codecov/* and Cross Module CI contexts arrive honestly).
+// Detection is not validation: a missing baseline must still trigger the
+// module recovery run even on docs-only changes.
 // Every other job must carry a gate that can only be true when module flags,
 // baselines or a non-docs gate say so.
 const EXEMPT = new Set([
@@ -51,6 +52,8 @@ const EXEMPT = new Set([
 	"setup_env",
 	"determine_baseline_availability",
 	"determine_docker_image_availability",
+	"workflow_timeouts",
+	"root_evidence_guard",
 	"cross_module_ci",
 ]);
 const DOCS_PROOF =
@@ -71,10 +74,24 @@ test("every non-exempt job is proof-gated off docs-only work", () => {
 	}
 });
 
-test("preamble and independent validation jobs skip through the shared gate", () => {
+test("workflow and root guards always run independently of change detection", () => {
+	for (const name of ["workflow_timeouts", "root_evidence_guard"]) {
+		assert.ok(jobs[name], `missing job ${name}`);
+		assert.equal(
+			jobs[name].if,
+			undefined,
+			`${name} must never be skipped by diff classification`,
+		);
+		assert.equal(
+			String(jobs[name].needs ?? "").includes("determine_changes"),
+			false,
+			`${name} must not depend on the PR-controlled change detector`,
+		);
+	}
+});
+
+test("heavy preamble validation jobs skip through the shared gate", () => {
 	for (const name of [
-		"workflow_timeouts",
-		"root_evidence_guard",
 		"database_backups",
 		"transcription_ci",
 		"perushim_data",
@@ -86,12 +103,7 @@ test("preamble and independent validation jobs skip through the shared gate", ()
 		);
 	}
 	// The same suites skip on Renovate-config-only runs (#3795).
-	for (const name of [
-		"workflow_timeouts",
-		"root_evidence_guard",
-		"database_backups",
-		"transcription_ci",
-	]) {
+	for (const name of ["database_backups", "transcription_ci"]) {
 		assert.ok(
 			job_if_includes(name, "renovate_config_only != 'true'"),
 			`${name} must skip Renovate-config-only runs`,
@@ -139,10 +151,10 @@ test("the required aggregator always evaluates and gates recovered work", () => 
 		(step) => step.id === "check_prerequisites",
 	);
 	assert.ok(check, "cross_module_ci lost its prerequisite gate step");
-	// The gate must always run: detection jobs run on docs-only changes, so a
-	// failed detector may never hide behind a skipped result check (#3621).
-	// Only the suites that intentionally skip on docs-only runs stay gated —
-	// inside the script, by their exact triggers.
+	// The gate must always run: detection jobs and the cheap workflow/root
+	// guards run on docs-only changes, so a failure in any of them may never
+	// hide behind a skipped result check (#3621). Only the suites that
+	// intentionally skip on docs-only runs stay gated inside the script.
 	assert.equal(
 		check.if,
 		undefined,
@@ -162,45 +174,42 @@ test("the required aggregator always evaluates and gates recovered work", () => 
 		assert.equal(step.if, undefined, `${step.name} must not skip docs-only`);
 });
 
-test("detector result checks run unconditionally inside the gate script", () => {
+test("detector and unconditional guard result checks run inside the gate script", () => {
 	const check = jobs.cross_module_ci.steps.find(
 		(step) => step.id === "check_prerequisites",
 	);
 	assert.ok(check, "cross_module_ci lost its prerequisite gate step");
 	const run = String(check.run);
-	// The docs-only suite gate covers only the suites that skip on docs-only
-	// runs; the detection-tier result checks sit outside it, so a failed
-	// detector — with recovery unset or false — still blocks the merge.
+	// The docs-only suite gate covers only the heavy suites that skip on
+	// docs-only runs. Detectors and the cheap guards sit outside it, so a
+	// failure in any of them still blocks the merge.
 	const gatedStart = run.indexOf('docs_only }}" != "true"');
 	assert.ok(gatedStart >= 0, "docs-gated suite block is missing");
 	const gatedSuites = run.slice(
 		gatedStart,
 		run.indexOf("\nfi", gatedStart),
 	);
-	for (const detector of [
+	for (const unconditional of [
+		"workflow_timeouts",
+		"root_evidence_guard",
 		"determine_changes",
 		"determine_baseline_availability",
 		"determine_docker_image_availability",
 	]) {
-		const needle = `needs.${detector}.result`;
+		const needle = `needs.${unconditional}.result`;
 		assert.ok(
 			run.includes(`${needle} }}" != "success"`),
-			`${detector} result is never checked`,
+			`${unconditional} result is never checked`,
 		);
 		assert.ok(
 			!gatedSuites.includes(needle),
-			`${detector} result check must not sit inside the docs-only suite gate`,
+			`${unconditional} result check must not sit inside the docs-only suite gate`,
 		);
 	}
-	for (const suite of [
-		"workflow_timeouts",
-		"root_evidence_guard",
-		"database_backups",
-		"transcription_ci",
-	]) {
+	for (const suite of ["database_backups", "transcription_ci"]) {
 		assert.ok(
 			gatedSuites.includes(`needs.${suite}.result`),
-			`${suite} is not a docs-gated suite and must not hide inside the gate`,
+			`${suite} is a docs-gated suite and must stay inside the gate`,
 		);
 	}
 });

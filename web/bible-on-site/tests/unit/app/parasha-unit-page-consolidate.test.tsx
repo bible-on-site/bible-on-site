@@ -1,3 +1,6 @@
+jest.mock("@/lib/seo/perek-images-data", () => ({
+	getReadingImagesByChapter: jest.fn(async () => ({})),
+}));
 /**
  * @jest-environment jsdom
  *

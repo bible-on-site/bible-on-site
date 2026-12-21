@@ -1,3 +1,11 @@
+import { PerekIntro } from "@/app/929/[number]/components/PerekIntro";
+import { JsonLd } from "@/app/components/JsonLd";
+import { buildReadingUnitGraph } from "@/lib/seo/core-jsonld";
+import { getReadingImagesByChapter } from "@/lib/seo/perek-images-data";
+import {
+	imagesForReadingUnit,
+	primaryReadingImage,
+} from "@/lib/seo/perek-illustrations";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -83,9 +91,19 @@ export async function generateMetadata({
 	const description = `קריאת ${unit.heading} לפי חלוקת המסורה (פתוחה/סתומה) בתנ"ך, עם פירושים ומאמרים.`;
 	// og:url stays aligned with the canonical link even when the canonical
 	// points at the equivalent /929 perek page.
+	const images = imagesForReadingUnit(await getReadingImagesByChapter(), unit);
+	const primary = primaryReadingImage(images, unit);
 	return pageMetadata({
 		title,
 		description,
+		image: primary
+			? {
+					url: primary.socialSrc,
+					alt: primary.alt,
+					width: primary.socialWidth,
+					height: primary.socialHeight,
+				}
+			: undefined,
 		canonical:
 			equivalentPerekId !== null
 				? `/929/${equivalentPerekId}`
@@ -129,8 +147,11 @@ export default async function MasoraUnitPage({
 		bookPerekSources[perekId] = getPerekByPerekId(perekId).source;
 	}
 
+	const images = imagesForReadingUnit(await getReadingImagesByChapter(), unit);
+
 	return (
 		<>
+			<JsonLd data={buildReadingUnitGraph(unit, MASORA_DIVISION, images)} />
 			{/* useSearchParams inside the composite requires a boundary so
 			 * the static shell can prerender (same pattern as /929). */}
 			<Suspense>
@@ -156,6 +177,7 @@ export default async function MasoraUnitPage({
 					)}
 				</h1>
 				<DedicationLines lines={coverDedications} />
+				<PerekIntro images={images} />
 				<UnitText unit={unit} entityRefsByPerek={entityRefsByPerek} />
 				<UnitNav prev={prev} next={next} />
 
