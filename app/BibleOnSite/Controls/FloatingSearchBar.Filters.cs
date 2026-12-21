@@ -111,12 +111,12 @@ public partial class FloatingSearchBar
         {
             return;
         }
-#if WINDOWS
-        _filterSheetFocusScope.Exited();
-#endif
         await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest, 180, Easing.CubicIn);
         if (version == _sheetVersion)
         {
+#if WINDOWS
+            _filterSheetFocusScope.Exited();
+#endif
             FilterSheetOverlay.IsVisible = false;
             FilterSheet.TranslationY = 0;
         }

@@ -158,7 +158,17 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
     }
 
 #if WINDOWS
-    public void FocusInput() => Dispatcher.Dispatch(() => _ = FocusInputWhenReadyAsync());
+    public void FocusInput() => Dispatcher.Dispatch(() =>
+    {
+        if (FilterSheetOverlay.IsVisible)
+        {
+            // Ctrl+F must not reach the covered input while the modal sheet owns input.
+            _filterSheetFocusScope.Entered();
+            return;
+        }
+
+        _ = FocusInputWhenReadyAsync();
+    });
 
     private async Task FocusInputWhenReadyAsync()
     {

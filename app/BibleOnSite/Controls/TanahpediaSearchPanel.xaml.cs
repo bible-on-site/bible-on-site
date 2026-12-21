@@ -56,6 +56,14 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         if (IsVisible)
         {
+#if WINDOWS
+            if (FilterSheetOverlay.IsVisible)
+            {
+                // Ctrl+F must not reach the covered input while the modal sheet owns input.
+                _filterSheetFocusScope.Entered();
+                return;
+            }
+#endif
             // Ctrl+F on an already-open panel is a refocus request: land the
             // keyboard back in the input instead of leaving it in the results
             // (#2766).
@@ -200,12 +208,12 @@ public partial class TanahpediaSearchPanel : ContentView
         {
             return;
         }
-#if WINDOWS
-        _filterSheetFocusScope.Exited();
-#endif
         await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest, 180, Easing.CubicIn);
         if (version == _sheetVersion)
         {
+#if WINDOWS
+            _filterSheetFocusScope.Exited();
+#endif
             FilterSheetOverlay.IsVisible = false;
             FilterSheet.TranslationY = 0;
         }

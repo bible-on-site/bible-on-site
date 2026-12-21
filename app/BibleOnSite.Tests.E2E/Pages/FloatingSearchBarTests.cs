@@ -69,6 +69,14 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         CapturePreview("search-filter-sheet-focus-open.png");
 
         fixture.ActivateWindow();
+        WindowsInputInjection.PressChord([FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL], FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_F);
+        // The covered input's legacy refocus path retries for 500ms; only a
+        // read after that bounded window proves Ctrl+F did not escape the sheet.
+        await Task.Delay(700, TestContext.Current.CancellationToken);
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("Ctrl+F stays inside the modal sheet instead of focusing the covered search input — focused element: {0}", DescribeFocusedElement());
+
+        fixture.ActivateWindow();
         WindowsInputInjection.PressChord([FlaUI.Core.WindowsAPI.VirtualKeyShort.SHIFT], FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
         await Task.Delay(200, TestContext.Current.CancellationToken);
         (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))

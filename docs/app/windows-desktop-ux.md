@@ -320,10 +320,13 @@ the search filter sheets:
   closing did not deterministically restore the opening filter control.
   Both sheets now use the shared Windows `PopupFocusScope` — WinUI tab-cycle
   containment, initial focus on the first operable sheet control, and focus
-  restoration to the captured opener. The animated close transfers focus
-  before the collapse begins, and immediate close paths reset the scope so a
-  later sheet never restores a stale target. Back/Esc ordering, query text,
-  filter state and result navigation are unchanged.
+  restoration to the captured opener. While a sheet is open, `Ctrl+F`
+  re-enters that sheet instead of focusing the covered search input. The
+  animated close keeps modal ownership through the collapse animation, then
+  transfers focus before hiding the overlay; immediate close paths reset the
+  scope so a later sheet never restores a stale target.
+  Back/Esc ordering, query text, filter state and result navigation are
+  unchanged.
 
 ## Deferred
 

@@ -22,10 +22,11 @@ public class SearchFilterSheetFocusContractTests
             "FilterSheetOverlay.IsVisible = true;",
             "_filterSheetFocusScope.Entered();",
             "await FilterSheet.TranslateToAsync(0, 0");
-        AssertOrder(Section(behavior, "private async Task CloseFilterSheetAsync"),
+        AssertOrder(Section(behavior, "private async Task CloseFilterSheetAsync", "private void CloseFilterSheetImmediately"),
+            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest",
             "_filterSheetFocusScope.Exited();",
-            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest");
-        AssertOrder(Section(behavior, "private void CloseFilterSheetImmediately"),
+            "FilterSheetOverlay.IsVisible = false;");
+        AssertOrder(Section(behavior, "private void CloseFilterSheetImmediately", "private void OnSheetPanUpdated"),
             "_filterSheetFocusScope.Exited();",
             "FilterSheetOverlay.IsVisible = false;");
     }
@@ -40,22 +41,46 @@ public class SearchFilterSheetFocusContractTests
         AssertOrder(source,
             "FilterSheetOverlay.IsVisible = true;",
             "_filterSheetFocusScope.Entered();");
-        AssertOrder(Section(source, "private async Task CloseFilterSheetAsync"),
-            "_filterSheetFocusScope.Exited();",
-            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest");
-        AssertOrder(Section(source, "private void CloseFilterSheetImmediately"),
+        AssertOrder(Section(source, "private async Task CloseFilterSheetAsync", "private void CloseFilterSheetImmediately"),
+            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest",
             "_filterSheetFocusScope.Exited();",
             "FilterSheetOverlay.IsVisible = false;");
+        AssertOrder(Section(source, "private void CloseFilterSheetImmediately", "private void OnSheetPanUpdated"),
+            "_filterSheetFocusScope.Exited();",
+            "FilterSheetOverlay.IsVisible = false;");
+    }
+
+    [Fact]
+    public void CtrlFRefocus_StaysInsideOpenFilterSheets()
+    {
+        var floating = ReadControl("FloatingSearchBar.xaml.cs");
+        AssertOrder(floating,
+            "public void FocusInput() => Dispatcher.Dispatch(() =>",
+            "if (FilterSheetOverlay.IsVisible)",
+            "_filterSheetFocusScope.Entered();",
+            "return;",
+            "_ = FocusInputWhenReadyAsync();");
+
+        var tanahpedia = ReadControl("TanahpediaSearchPanel.xaml.cs");
+        AssertOrder(tanahpedia,
+            "public async Task OpenAsync()",
+            "if (IsVisible)",
+            "if (FilterSheetOverlay.IsVisible)",
+            "_filterSheetFocusScope.Entered();",
+            "return;",
+            "SearchInput.Focus();");
     }
 
     private static string ReadControl(string fileName) =>
         File.ReadAllText(Path.Join(ControlsRoot, fileName));
 
-    private static string Section(string source, string startMarker)
+    private static string Section(string source, string startMarker, string endMarker)
     {
         var start = source.IndexOf(startMarker, StringComparison.Ordinal);
         start.Should().BeGreaterThanOrEqualTo(0, $"the source contains {startMarker}");
-        return source[start..];
+        var end = source.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start, $"the source contains {endMarker} after {startMarker}");
+        return source[start..end];
     }
 
     private static void AssertOrder(string source, params string[] orderedFragments)
