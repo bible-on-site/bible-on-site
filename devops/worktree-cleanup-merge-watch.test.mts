@@ -5,11 +5,13 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -98,6 +100,32 @@ describe("watcher path handling", () => {
 			rmSync(second, { recursive: true, force: true });
 		}
 	});
+
+	it(
+		"resolves a symlinked Unix temp root before allocating the chain directory",
+		{ skip: process.platform === "win32" },
+		() => {
+			const fixture = mkdtempSync(join(tmpdir(), "wt-tmp-link-"));
+			const physical = join(fixture, "physical");
+			const link = join(fixture, "scratch");
+			const priorTmpdir = process.env.TMPDIR;
+			try {
+				mkdirSync(physical);
+				symlinkSync(physical, link, "dir");
+				process.env.TMPDIR = link;
+				const dir = createChainTempDir();
+				try {
+					assert.equal(dir.startsWith(`${realpathSync(physical)}${sep}`), true);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
+				}
+			} finally {
+				if (priorTmpdir === undefined) delete process.env.TMPDIR;
+				else process.env.TMPDIR = priorTmpdir;
+				rmSync(fixture, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe("merge-fired chain", () => {

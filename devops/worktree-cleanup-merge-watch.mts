@@ -31,6 +31,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -137,7 +138,11 @@ export function migratePreviousState(
  *  a shared temp root can be pre-created or replaced by another local user;
  *  mkdtemp allocates an unguessable private directory instead. */
 export function createChainTempDir(): string {
-	const dir = mkdtempSync(join(tmpdir(), "worktree-cleanup-chain-"));
+	// Node resolves the extracted module URL to its physical path while the
+	// scripts compare it with argv[1]. A symlinked TMPDIR would otherwise make
+	// both children exit without running their entry-point guard.
+	const tempRoot = realpathSync(tmpdir());
+	const dir = mkdtempSync(join(tempRoot, "worktree-cleanup-chain-"));
 	// mkdtemp starts from 0700 but still applies the process umask; a
 	// restrictive umask can otherwise strip the owner execute bit or leave
 	// group access different from the private directory contract.
