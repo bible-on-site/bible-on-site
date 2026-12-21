@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.Capturing;
 
@@ -29,27 +30,28 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
 
         var wide = await WaitForCalendarContentAsync();
         var wideLogicalWidth = wide.BoundingRectangle.Width / scale;
+        var window = fixture.MainWindow.BoundingRectangle;
+        var logicalCenterDrift = Math.Abs(CenterX(wide.BoundingRectangle) - CenterX(window)) / scale;
+        CaptureScreenshot("2766-learning-calendar-wide.png");
+        WriteMeasurements("2766-learning-calendar-wide-measurements.json", scale, window, wide, logicalCenterDrift);
         wideLogicalWidth.Should().BeGreaterThanOrEqualTo(ContentColumnMaxWidth - 4,
             "the capped column must still use the readable width rather than collapsing to the content minimum");
         wideLogicalWidth.Should().BeLessThanOrEqualTo(ContentColumnMaxWidth + 4,
             "the wide Windows calendar must use the shared 960-dip content column");
-
-        var window = fixture.MainWindow.BoundingRectangle;
-        var logicalCenterDrift = Math.Abs(CenterX(wide.BoundingRectangle) - CenterX(window)) / scale;
         logicalCenterDrift.Should().BeLessThanOrEqualTo(12,
             "the capped column is centered in the desktop window rather than hugging either RTL edge");
-        CaptureScreenshot("2766-learning-calendar-wide.png");
 
         await fixture.ResizeLogicalAsync(620, 840);
         var narrow = await WaitForCalendarContentAsync();
         var narrowWindow = fixture.MainWindow.BoundingRectangle;
+        CaptureScreenshot("2766-learning-calendar-narrow.png");
+        WriteMeasurements("2766-learning-calendar-narrow-measurements.json", scale, narrowWindow, narrow, null);
         narrow.BoundingRectangle.Left.Should().BeGreaterThanOrEqualTo(narrowWindow.Left - 2,
             "the narrow calendar must not clip outside the window");
         narrow.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(narrowWindow.Right + 2,
             "the narrow calendar must not clip outside the window");
         (narrow.BoundingRectangle.Width / scale).Should().BeLessThan(760,
             "the narrow layout continues to use the available window width rather than preserving the wide cap as fixed width");
-        CaptureScreenshot("2766-learning-calendar-narrow.png");
     }
 
     private async Task<AutomationElement> WaitForCalendarContentAsync()
@@ -65,9 +67,38 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
 
     private void CaptureScreenshot(string name)
     {
+        using var capture = Capture.Element(fixture.MainWindow);
+        capture.ToFile(Path.Join(ArtifactsDirectory(), name));
+    }
+
+    private static void WriteMeasurements(string name, double scale, System.Drawing.Rectangle window,
+        AutomationElement content, double? centerDrift)
+    {
+        var payload = new
+        {
+            scale,
+            window = LogicalBounds(window, scale),
+            content = LogicalBounds(content.BoundingRectangle, scale),
+            centerDrift,
+        };
+        File.WriteAllText(Path.Join(ArtifactsDirectory(), name),
+            JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static object LogicalBounds(System.Drawing.Rectangle rectangle, double scale) => new
+    {
+        left = rectangle.Left / scale,
+        top = rectangle.Top / scale,
+        right = rectangle.Right / scale,
+        bottom = rectangle.Bottom / scale,
+        width = rectangle.Width / scale,
+        height = rectangle.Height / scale,
+    };
+
+    private static string ArtifactsDirectory()
+    {
         var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
         Directory.CreateDirectory(artifacts);
-        using var capture = Capture.Element(fixture.MainWindow);
-        capture.ToFile(Path.Join(artifacts, name));
+        return artifacts;
     }
 }
