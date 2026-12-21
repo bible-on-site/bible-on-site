@@ -40,12 +40,16 @@ class AndroidSqliteDatabase private constructor(
         arguments: List<String?>,
         mapper: (SqliteRow) -> T,
     ): List<T> {
-        return database.rawQuery(sql, arguments.toTypedArray()).use { cursor ->
-            val rows = mutableListOf<T>()
-            while (cursor.moveToNext()) {
-                rows += mapper(cursor.toSqliteRow())
+        return try {
+            database.rawQuery(sql, arguments.toTypedArray()).use { cursor ->
+                val rows = mutableListOf<T>()
+                while (cursor.moveToNext()) {
+                    rows += mapper(cursor.toSqliteRow())
+                }
+                rows
             }
-            rows
+        } catch (ex: SQLiteException) {
+            throw SqliteAccessException("Android SQLite query failed", ex)
         }
     }
 

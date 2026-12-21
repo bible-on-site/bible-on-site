@@ -26,8 +26,9 @@ interface SqliteDatabase : AutoCloseable {
     /**
      * Runs [sql] with positional bound text [arguments] and materializes each row through [mapper].
      * Contract queries are bounded schema/metadata/aggregate reads; feature paging remains a
-     * later consumer decision.
+     * later consumer decision. SQLite failures are thrown as [SqliteAccessException].
      */
+    @Throws(SqliteAccessException::class)
     fun <T> query(
         sql: String,
         arguments: List<String?> = emptyList(),
