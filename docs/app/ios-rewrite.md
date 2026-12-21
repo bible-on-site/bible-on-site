@@ -48,9 +48,9 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   development bundle, exact `.srcver` version markers and SHA-256
   content-fingerprint adoption decide whether older copies are kept, changed
   copies publish atomically, schema and catalog build-timestamp validation gate
-  trust, offline copies are retained when packaged bytes are absent or unreadable,
-  and serialized read-only SQLite access degrades missing/corrupt content without
-  crashing;
+  trust before replacement, offline copies are retained when packaged bytes are
+  absent, unreadable, or contract-invalid, and serialized read-only SQLite
+  access degrades missing/corrupt content without crashing;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.

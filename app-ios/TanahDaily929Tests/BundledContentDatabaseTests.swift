@@ -119,6 +119,32 @@ final class BundledContentDatabaseTests: XCTestCase {
         }
     }
 
+    func testBundledContentDatabaseRetainsValidCopyWhenPackagedUpdateIsCorrupt() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: BundledSQLiteTestData.tanahSchemaStatements)
+
+        let firstResult = try await openContentDatabase(contract: contract, fixture: fixture)
+        guard case let .ready(firstDatabase, _) = firstResult else {
+            XCTFail("Expected the valid initial package to open")
+            return
+        }
+        await firstDatabase.close()
+
+        let packagedURL = fixture.packageURL.appendingPathComponent(contract.fileName)
+        try FileManager.default.removeItem(at: packagedURL)
+        try fixture.writePackage(Data("corrupt".utf8))
+
+        let secondResult = try await openContentDatabase(contract: contract, fixture: fixture)
+
+        switch secondResult {
+        case let .ready(database, _):
+            await database.close()
+        case let .unavailable(reason, detail):
+            XCTFail("Expected the valid offline copy to survive a corrupt update, got \(reason): \(detail)")
+        }
+    }
+
     func testBundledContentDatabaseDegradesCorruptOfflineCopyWithoutPackage() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)

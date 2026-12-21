@@ -7,6 +7,15 @@ public enum ContentDatabaseUnavailableReason: Equatable, Sendable {
     case contentFingerprintMismatch
 }
 
+private struct PackagedContentValidationError: Error, LocalizedError {
+    let reason: ContentDatabaseUnavailableReason
+    let detail: String
+
+    var errorDescription: String? {
+        detail
+    }
+}
+
 public enum ContentDatabaseOpenResult {
     case ready(database: SQLiteDatabase, fingerprint: String?)
     case unavailable(reason: ContentDatabaseUnavailableReason, detail: String)
@@ -31,7 +40,10 @@ public actor BundledContentDatabase {
             fileName: contract.fileName,
             applicationDataDirectory: applicationDataDirectory,
             resourceLocator: resourceLocator,
-            sourceVersion: sourceVersion
+            sourceVersion: sourceVersion,
+            packagedContentValidator: { packagedURL in
+                try await BundledContentDatabase.validatePackagedDatabase(at: packagedURL, contract: contract)
+            }
         )
     }
 
@@ -42,6 +54,8 @@ public actor BundledContentDatabase {
         let databaseURL: URL
         do {
             databaseURL = try await bundledDatabase.refresh()
+        } catch let error as PackagedContentValidationError {
+            return .unavailable(reason: error.reason, detail: error.detail)
         } catch {
             return unavailable(
                 .packagedSourceUnavailable,
@@ -57,6 +71,41 @@ public actor BundledContentDatabase {
             return unavailable(.unreadableDatabase, "database open failed", error: error)
         }
         return await validateOpened(database)
+    }
+
+    private static func validatePackagedDatabase(
+        at url: URL,
+        contract: BundledContentDatabaseContract
+    ) async throws {
+        let database: SQLiteDatabase
+        do {
+            database = try SQLiteDatabase(path: url, mode: .readOnly)
+        } catch {
+            throw PackagedContentValidationError(
+                reason: .unreadableDatabase,
+                detail: "database open failed: \(error.localizedDescription)"
+            )
+        }
+
+        let validation: ContentDatabaseValidation
+        do {
+            validation = try await ContentDatabaseValidator.validate(database: database, contract: contract)
+        } catch {
+            await database.close()
+            throw PackagedContentValidationError(
+                reason: .unreadableDatabase,
+                detail: "database schema probe failed: \(error.localizedDescription)"
+            )
+        }
+        await database.close()
+
+        guard case let .invalid(rejection, detail) = validation else {
+            return
+        }
+        throw PackagedContentValidationError(
+            reason: rejection == .schemaMismatch ? .schemaMismatch : .contentFingerprintMismatch,
+            detail: detail
+        )
     }
 
     private func validateOpened(_ database: SQLiteDatabase) async -> ContentDatabaseOpenResult {

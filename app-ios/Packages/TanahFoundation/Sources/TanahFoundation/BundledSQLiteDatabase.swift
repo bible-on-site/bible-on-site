@@ -68,12 +68,14 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
     private let applicationDataDirectory: URL
     private let resourceLocator: any PackagedResourceLocating
     private let sourceVersion: PackagedContentVersion?
+    private let packagedContentValidator: (@Sendable (URL) async throws -> Void)?
 
     init(
         fileName: String,
         applicationDataDirectory: URL,
         resourceLocator: any PackagedResourceLocating,
-        sourceVersion: PackagedContentVersion?
+        sourceVersion: PackagedContentVersion?,
+        packagedContentValidator: (@Sendable (URL) async throws -> Void)? = nil
     ) throws {
         guard BundledContentDatabaseContract.isValidFileName(fileName) else {
             throw PackagedDatabaseAdoptionError.invalidFileName(fileName)
@@ -82,13 +84,14 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
         self.applicationDataDirectory = applicationDataDirectory
         self.resourceLocator = resourceLocator
         self.sourceVersion = sourceVersion
+        self.packagedContentValidator = packagedContentValidator
     }
 
     var destinationURL: URL {
         applicationDataDirectory.appendingPathComponent(fileName, isDirectory: false)
     }
 
-    func refresh() throws -> URL {
+    func refresh() async throws -> URL {
         let destination = destinationURL
         let marker = URL(fileURLWithPath: destination.path + Self.markerSuffix)
 
@@ -122,6 +125,17 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
            try sha256Hex(contentsOf: destination) == packagedFingerprint {
             writeMarker(marker: marker, destination: destination, sourceVersion: sourceVersion)
             return destination
+        }
+
+        if let packagedContentValidator {
+            do {
+                try await packagedContentValidator(packagedURL)
+            } catch {
+                if copyExists {
+                    return destination
+                }
+                throw error
+            }
         }
 
         try AtomicFileReplacement.copyItem(
@@ -224,13 +238,15 @@ public actor BundledSQLiteDatabase {
         fileName: String,
         applicationDataDirectory: URL,
         resourceLocator: any PackagedResourceLocating,
-        sourceVersion: PackagedContentVersion?
+        sourceVersion: PackagedContentVersion?,
+        packagedContentValidator: (@Sendable (URL) async throws -> Void)? = nil
     ) throws {
         adopter = try PackagedSQLiteDatabaseAdopter(
             fileName: fileName,
             applicationDataDirectory: applicationDataDirectory,
             resourceLocator: resourceLocator,
-            sourceVersion: sourceVersion
+            sourceVersion: sourceVersion,
+            packagedContentValidator: packagedContentValidator
         )
     }
 
@@ -246,7 +262,7 @@ public actor BundledSQLiteDatabase {
 
         let adopter = self.adopter
         let task = Task.detached {
-            try adopter.refresh()
+            try await adopter.refresh()
         }
         refreshTask = task
         do {
