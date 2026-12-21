@@ -37,7 +37,7 @@
 	text-align: right;
 }
 
-.perekIntro {
+.perekIllustrationFigure {
 	max-width: 960px;
 	margin: 0 auto 24px;
 	padding: 0 16px;
@@ -51,11 +51,17 @@
 	border-radius: var(--radius-lg);
 }
 
-.perekIntro figcaption {
+.perekIllustrationFigure figcaption {
 	margin-top: 8px;
 	color: var(--muted-text, #666);
 	font-size: 0.85rem;
 	line-height: 1.5;
+}
+
+.perekText .perekIllustrationFigure {
+	margin-top: 24px;
+	letter-spacing: normal;
+	word-spacing: normal;
 }
 
 .perekText {

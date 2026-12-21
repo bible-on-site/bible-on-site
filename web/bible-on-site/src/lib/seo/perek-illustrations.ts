@@ -6,6 +6,12 @@ export interface ImageVerseRange {
 	pasukTo: number;
 }
 
+export interface PerekIllustrationPlacement {
+	introduction: PerekIllustration[];
+	byPasuk: Map<number, PerekIllustration[]>;
+	priorityImageId: number | null;
+}
+
 export interface ImageRangeRow {
 	image_id: number;
 	perek_id: number;
@@ -140,4 +146,42 @@ export function selectPerekImages(
 			.filter((id) => allImages[id]?.length)
 			.map((id) => [id, allImages[id]]),
 	);
+}
+
+/** Split chapter illustrations between the introduction and their first covered pasuk. */
+export function partitionPerekIllustrations(
+	images: PerekIllustration[],
+	perekId: number,
+	pasukCount: number,
+): PerekIllustrationPlacement {
+	const introduction: PerekIllustration[] = [];
+	const byPasuk = new Map<number, PerekIllustration[]>();
+	for (const image of images) {
+		const starts = image.verseRanges
+			.filter(
+				(range) =>
+					range.perekId === perekId &&
+					Number.isInteger(range.pasukFrom) &&
+					Number.isInteger(range.pasukTo) &&
+					range.pasukFrom >= 1 &&
+					range.pasukFrom <= range.pasukTo &&
+					range.pasukTo <= pasukCount,
+			)
+			.map((range) => range.pasukFrom);
+		if (starts.length === 0) {
+			introduction.push(image);
+			continue;
+		}
+		const pasukNumber = Math.min(...starts);
+		const pasukImages = byPasuk.get(pasukNumber) ?? [];
+		pasukImages.push(image);
+		byPasuk.set(pasukNumber, pasukImages);
+	}
+	const firstInlinePasuk = Math.min(...byPasuk.keys());
+	return {
+		introduction,
+		byPasuk,
+		priorityImageId:
+			introduction[0]?.id ?? byPasuk.get(firstInlinePasuk)?.[0]?.id ?? null,
+	};
 }
