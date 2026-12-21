@@ -89,6 +89,33 @@ public sealed class ReadingMetricBadgeTests
     }
 
     [Fact]
+    public void ArticleSearchResult_ReadingTimeBadge_FormatsTheRoundedFullArticleEstimate()
+    {
+        new ArticleSearchResult(1, 2, "author", "בראשית א", "קטע", "q")
+        {
+            ReadingMetric = Metric with { EstimatedSeconds = 61 },
+        }.ReadingTimeBadge.Should().Be("זמן קריאה משוער: 2 דקות");
+    }
+
+    [Fact]
+    public void ArticleSearchResult_ReadingTimeBadge_HidesForMissingOrVerifiedEmptyMetrics()
+    {
+        new ArticleSearchResult(1, 2, "author", "בראשית א", "קטע", "q")
+            .ReadingTimeBadge.Should().BeNull();
+        new ArticleSearchResult(1, 2, "author", "בראשית א", "קטע", "q")
+        {
+            ReadingMetric = Metric with { EstimatedSeconds = 0 },
+        }.ReadingTimeBadge.Should().BeNull();
+    }
+
+    [Fact]
+    public void NonArticleSearchResults_HaveNoReadingTimeBadge()
+    {
+        new AuthorSearchResult(new Author { Id = 1, Name = "author", Details = string.Empty }, "q")
+            .ReadingTimeBadge.Should().BeNull();
+    }
+
+    [Fact]
     public void ReadingTimeBadge_VerifiedEmptyBody_RendersNothing()
     {
         // 0 seconds = verified-empty body — never fabricate a minute.

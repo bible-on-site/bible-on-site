@@ -1,6 +1,6 @@
 import Foundation
+import TanahFoundation
 import XCTest
-@testable import TanahDaily929
 
 final class ApiRequestSignerTests: XCTestCase {
     private let keyID = "poc-key-1"

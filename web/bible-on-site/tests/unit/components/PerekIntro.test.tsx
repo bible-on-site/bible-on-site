@@ -3,7 +3,9 @@ import { PerekIntro } from "../../../src/app/929/[number]/components/PerekIntro"
 import { sampleImage } from "./perek-image-fixture";
 
 it("offers responsive AVIF with a crawlable WebP image and visible context", () => {
-	const { container } = render(<PerekIntro images={[sampleImage]} />);
+	const { container } = render(
+		<PerekIntro images={[sampleImage]} priorityImageId={sampleImage.id} />,
+	);
 
 	expect(screen.queryByRole("heading")).toBeNull();
 	const source = container.querySelector('picture source[type="image/avif"]');
@@ -21,7 +23,9 @@ it("offers responsive AVIF with a crawlable WebP image and visible context", () 
 });
 
 it("adds no extra introduction to other perakim", () => {
-	const { container } = render(<PerekIntro images={[]} />);
+	const { container } = render(
+		<PerekIntro images={[]} priorityImageId={null} />,
+	);
 	expect(container).toBeEmptyDOMElement();
 });
 
@@ -33,9 +37,22 @@ it("renders multiple images with optional formats and credit", () => {
 		avifSrcSet: "",
 		credit: "מאייר",
 	};
-	const { container } = render(<PerekIntro images={[sampleImage, second]} />);
+	const { container } = render(
+		<PerekIntro
+			images={[sampleImage, second]}
+			priorityImageId={sampleImage.id}
+		/>,
+	);
 	expect(screen.getAllByRole("img")).toHaveLength(2);
 	expect(container.querySelectorAll("picture source")).toHaveLength(1);
+	expect(screen.getByRole("img", { name: sampleImage.alt })).toHaveAttribute(
+		"loading",
+		"eager",
+	);
+	expect(screen.getByRole("img", { name: sampleImage.alt })).toHaveAttribute(
+		"fetchpriority",
+		"high",
+	);
 	expect(screen.getByRole("img", { name: "איור שני" })).toHaveAttribute(
 		"loading",
 		"lazy",
@@ -43,11 +60,28 @@ it("renders multiple images with optional formats and credit", () => {
 	expect(screen.getByText(/מאייר/)).toBeInTheDocument();
 });
 
+it("keeps the first introduction image eager when priority is omitted", () => {
+	const second = { ...sampleImage, id: 18, alt: "איור שני" };
+	render(<PerekIntro images={[sampleImage, second]} />);
+
+	expect(screen.getByRole("img", { name: sampleImage.alt })).toHaveAttribute(
+		"loading",
+		"eager",
+	);
+	expect(screen.getByRole("img", { name: second.alt })).toHaveAttribute(
+		"loading",
+		"lazy",
+	);
+});
+
 it("renders caption emphasis while keeping HTML and other markup escaped", () => {
 	const captionMarkdown =
 		"**מילה -** הסבר **מילה שנייה -** <script>alert(1)</script>";
 	const { container } = render(
-		<PerekIntro images={[{ ...sampleImage, captionMarkdown }]} />,
+		<PerekIntro
+			images={[{ ...sampleImage, captionMarkdown }]}
+			priorityImageId={sampleImage.id}
+		/>,
 	);
 	expect(
 		[...container.querySelectorAll("figcaption strong")].map(

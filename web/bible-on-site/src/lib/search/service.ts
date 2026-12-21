@@ -10,6 +10,11 @@
 import { setImmediate } from "node:timers/promises";
 import { toLetters } from "gematry";
 import { getPerekByPerekId } from "@/data/perek-dto";
+import {
+	getArticleMetrics,
+	metricOrFallback,
+} from "@/lib/reading-metrics/service";
+import type { ReadingMetric } from "@/lib/reading-metrics/types";
 import { pasukPlainText } from "@/lib/tanach/pasuk-plain-text";
 import { entryHref } from "@/lib/tanahpedia/synonym-resolution";
 import { searchPerakim, searchPesukim } from "./corpus";
@@ -130,7 +135,15 @@ export async function searchSite(
 	if (types.includes("article")) {
 		tasks.push(
 			searchArticles(phrase, limit)
-				.then((hits) =>
+				.then(async (hits) => {
+					// One IN query decorates the whole hit list with the persisted
+					// full-article metrics (#2607); a metric-read failure only hides
+					// the optional badges, never the article results themselves.
+					const metrics = await metricOrFallback(
+						`article search hits (${hits.length} ids)`,
+						new Map<number, ReadingMetric>(),
+						() => getArticleMetrics(hits.map(({ entry }) => entry.id)),
+					);
 					add(
 						"article",
 						hits.map(({ entry, score }) => ({
@@ -140,9 +153,10 @@ export async function searchSite(
 							// `q` carries the phrase for the in-content match scroll (#2078).
 							href: `/929/${entry.perekId}/${entry.id}?q=${encodeURIComponent(phrase)}`,
 							score,
+							metric: metrics.get(entry.id) ?? null,
 						})),
-					),
-				)
+					);
+				})
 				.catch((error) => fail("article", error)),
 		);
 	}

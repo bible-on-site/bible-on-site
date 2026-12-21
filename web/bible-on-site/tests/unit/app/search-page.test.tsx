@@ -5,6 +5,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
+jest.mock("server-only", () => ({}));
+
 jest.mock("@/lib/search/service", () => ({
 	...jest.requireActual("@/lib/search/service"),
 	searchSite: jest.fn(),
@@ -45,6 +47,18 @@ function paramsFor(search: Record<string, string | string[]>) {
 		Record<string, string | string[] | undefined>
 	>;
 }
+
+function setSearchUrl(query = "") {
+	window.history.replaceState(
+		null,
+		"",
+		query ? `/search?q=${encodeURIComponent(query)}` : "/search",
+	);
+}
+
+beforeEach(() => {
+	setSearchUrl();
+});
 
 describe("metadata", () => {
 	it("marks search pages noindex but allows following result links", () => {
@@ -91,6 +105,7 @@ describe("SearchPage", () => {
 	});
 
 	it("renders the search form and SSR results for the query", async () => {
+		setSearchUrl("בראשית");
 		render(await SearchPage({ searchParams: paramsFor({ q: "בראשית" }) }));
 		expect(mockSearch).toHaveBeenCalledWith(
 			"בראשית",
@@ -106,12 +121,14 @@ describe("SearchPage", () => {
 	});
 
 	it("announces the result count in the live status region", async () => {
+		setSearchUrl("בראשית");
 		render(await SearchPage({ searchParams: paramsFor({ q: "בראשית" }) }));
 		expect(screen.getByRole("status")).toHaveTextContent("נמצאו 1 תוצאות");
 	});
 
 	it("shows the empty state when nothing matches", async () => {
 		mockSearch.mockResolvedValue({ ...RESULTS, results: [], counts: {} });
+		setSearchUrl("זזז");
 		render(await SearchPage({ searchParams: paramsFor({ q: "זזז" }) }));
 		expect(screen.getByText('לא נמצאו תוצאות עבור "זזז"')).toBeInTheDocument();
 	});
@@ -124,6 +141,7 @@ describe("SearchPage", () => {
 
 	it("rejects an overlong query instead of searching truncated results", async () => {
 		const query = "א".repeat(257);
+		setSearchUrl(query);
 		render(await SearchPage({ searchParams: paramsFor({ q: query }) }));
 		expect(mockSearch).not.toHaveBeenCalled();
 		expect(screen.getByRole("status")).toHaveTextContent(
@@ -137,6 +155,7 @@ describe("SearchPage", () => {
 		// The client retries after an SSR failure; jsdom has no fetch, and the
 		// retry failure is logged via console.warn — keep the output clean.
 		jest.spyOn(console, "warn").mockImplementation(() => {});
+		setSearchUrl("בראשית");
 		render(await SearchPage({ searchParams: paramsFor({ q: "בראשית" }) }));
 		expect(screen.getByRole("status")).toHaveTextContent("שגיאה בחיפוש");
 	});
@@ -156,6 +175,7 @@ describe("SearchPage", () => {
 		mockSearch.mockRejectedValue("plain failure");
 		jest.spyOn(console, "error").mockImplementation(() => {});
 		jest.spyOn(console, "warn").mockImplementation(() => {});
+		setSearchUrl("את");
 		render(await SearchPage({ searchParams: paramsFor({ q: "את" }) }));
 		expect(screen.getByRole("status")).toHaveTextContent("שגיאה בחיפוש");
 	});
@@ -170,6 +190,7 @@ describe("SearchPage", () => {
 
 describe("SearchExperience", () => {
 	it("adopts a Back navigation that removes the query", () => {
+		setSearchUrl("בראשית");
 		render(
 			<SearchExperience
 				initialQuery="בראשית"
@@ -190,6 +211,7 @@ describe("SearchExperience", () => {
 		// The settled query triggers a client fetch; jsdom has none, so the
 		// failure warning is silenced here.
 		jest.spyOn(console, "warn").mockImplementation(() => {});
+		setSearchUrl("א");
 		const { rerender } = render(
 			<SearchExperience
 				initialQuery="א"
@@ -210,6 +232,7 @@ describe("SearchExperience", () => {
 	});
 
 	it("leaves result links alone on unhandled keys but refocuses on Escape", () => {
+		setSearchUrl("בראשית");
 		render(
 			<SearchExperience
 				initialQuery="בראשית"

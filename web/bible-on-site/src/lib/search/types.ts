@@ -8,6 +8,8 @@
  * follow-up plugs in once it is available.
  */
 
+import type { ReadingMetric } from "../reading-metrics/types";
+
 export const SEARCH_RESULT_TYPES = [
 	"perek",
 	"pasuk",
@@ -82,6 +84,12 @@ export interface SearchResultItem {
 	href: string;
 	/** Relevance score; higher is better. See score.ts. */
 	score: number;
+	/**
+	 * Persisted full-article metric for article hits (#2607). Absent/null on
+	 * non-article results or while the metric is unknown; a verified-empty
+	 * article carries zeroes and renders no estimate.
+	 */
+	metric?: ReadingMetric | null;
 }
 
 export interface SearchResponse {

@@ -27,6 +27,7 @@ import {
 import { buildPerekGraph } from "../../../lib/seo/core-jsonld";
 import { pageMetadata } from "../../../lib/seo/opengraph";
 import { getPerekImagesByChapter } from "../../../lib/seo/perek-images-data";
+import { partitionPerekIllustrations } from "../../../lib/seo/perek-illustrations";
 import { fetchAllEntityRefs } from "../../../lib/tanahpedia/perek-entity-refs";
 import {
 	DedicationLines,
@@ -201,6 +202,11 @@ export default async function Perek({
 	// Dedications (#2731): the flat page renders the perek's whole
 	// applicable set — direct perek scopes plus sefer/helek ancestors.
 	const flatPageLines = dedicationLines(perekDedications);
+	const illustrationPlacement = partitionPerekIllustrations(
+		imagesByPerek[perekId] ?? [],
+		perekId,
+		perekObj.pesukim.length,
+	);
 
 	return (
 		<>
@@ -237,8 +243,16 @@ export default async function Perek({
 					estimatedSeconds={perekMetric?.estimatedSeconds}
 					className={styles.readingTime}
 				/>
-				<PerekIntro images={imagesByPerek[perekId] ?? []} />
-				<PerekText perekObj={perekObj} entityRefs={entityRefs} />
+				<PerekIntro
+					images={illustrationPlacement.introduction}
+					priorityImageId={illustrationPlacement.priorityImageId}
+				/>
+				<PerekText
+					perekObj={perekObj}
+					entityRefs={entityRefs}
+					imagesByPasuk={illustrationPlacement.byPasuk}
+					priorityImageId={illustrationPlacement.priorityImageId}
+				/>
 				<PerekNav prev={prevPerek} next={nextPerek} />
 
 				<PerekRelatedSections
