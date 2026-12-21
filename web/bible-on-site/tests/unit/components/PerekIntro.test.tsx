@@ -60,6 +60,20 @@ it("renders multiple images with optional formats and credit", () => {
 	expect(screen.getByText(/מאייר/)).toBeInTheDocument();
 });
 
+it("keeps the first introduction image eager when priority is omitted", () => {
+	const second = { ...sampleImage, id: 18, alt: "איור שני" };
+	render(<PerekIntro images={[sampleImage, second]} />);
+
+	expect(screen.getByRole("img", { name: sampleImage.alt })).toHaveAttribute(
+		"loading",
+		"eager",
+	);
+	expect(screen.getByRole("img", { name: second.alt })).toHaveAttribute(
+		"loading",
+		"lazy",
+	);
+});
+
 it("renders caption emphasis while keeping HTML and other markup escaped", () => {
 	const captionMarkdown =
 		"**מילה -** הסבר **מילה שנייה -** <script>alert(1)</script>";

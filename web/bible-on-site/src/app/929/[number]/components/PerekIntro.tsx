@@ -6,15 +6,16 @@ export function PerekIntro({
 	priorityImageId,
 }: {
 	images: PerekIllustration[];
-	priorityImageId: number | null;
+	priorityImageId?: number | null;
 }) {
 	if (images.length === 0) return null;
 
+	const eagerImageId = priorityImageId ?? images[0].id;
 	return images.map((illustration) => (
 		<PerekIllustrationFigure
 			key={illustration.id}
 			illustration={illustration}
-			eager={illustration.id === priorityImageId}
+			eager={illustration.id === eagerImageId}
 		/>
 	));
 }
