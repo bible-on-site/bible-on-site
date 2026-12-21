@@ -12,6 +12,11 @@ public partial class FloatingSearchBar
     private bool _booksExplicit;
     private bool _optionsExplicit;
     private int _sheetVersion;
+#if WINDOWS
+    // The bottom sheet shares the window focus scope with the search page
+    // behind it; the scope owns Tab containment, entry and restoration (#2766).
+    private readonly PopupFocusScope _filterSheetFocusScope;
+#endif
     private readonly Dictionary<string, CheckBox> _filterChecks = new();
 
     public void HandleBack()
@@ -81,6 +86,9 @@ public partial class FloatingSearchBar
         SortFilters.IsVisible = panel == SortFilters;
         SheetTitle.Text = title;
         FilterSheetOverlay.IsVisible = true;
+#if WINDOWS
+        _filterSheetFocusScope.Entered();
+#endif
         ResizeFilterSheet();
         FilterSheet.TranslationY = FilterSheet.HeightRequest;
         await FilterSheet.TranslateToAsync(0, 0, 220, Easing.CubicOut);
@@ -106,6 +114,9 @@ public partial class FloatingSearchBar
         await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest, 180, Easing.CubicIn);
         if (version == _sheetVersion)
         {
+#if WINDOWS
+            _filterSheetFocusScope.Exited();
+#endif
             FilterSheetOverlay.IsVisible = false;
             FilterSheet.TranslationY = 0;
         }
@@ -115,6 +126,9 @@ public partial class FloatingSearchBar
     {
         _sheetVersion++;
         FilterSheet.AbortAnimation("TranslateTo");
+#if WINDOWS
+        _filterSheetFocusScope.Exited();
+#endif
         FilterSheetOverlay.IsVisible = false;
         FilterSheet.TranslationY = 0;
     }
