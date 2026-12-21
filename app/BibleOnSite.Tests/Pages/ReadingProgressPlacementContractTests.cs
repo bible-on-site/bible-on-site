@@ -43,8 +43,8 @@ public class ReadingProgressPlacementContractTests
     public void Perek_registers_its_reading_progress_indicator()
     {
         CodeBehind("PerekPage.xaml.cs")
-            .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*ReadingProgressBar\b"),
-                "the coordinator hides the perek hairline while the articles view replaces the reader content");
+            .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*ReadingProgressLayer\b"),
+                "the coordinator hides the perek/commentary hairlines while the articles view replaces the reader content");
     }
 
     [Theory]
@@ -55,6 +55,38 @@ public class ReadingProgressPlacementContractTests
         CodeBehind(codeFile)
             .Should().MatchRegex(new Regex(@"ReadingProgressIndicator\s*=\s*null\b"),
                 "the required surface forces each reader to state it has no reading indicator");
+    }
+
+    [Fact]
+    public void Perek_declares_a_bound_commentary_progress_indicator()
+    {
+        var bar = Source("Pages", "PerekPage.xaml")
+            .Descendants(Xaml + "ProgressBar")
+            .SingleOrDefault(e => (string?)e.Attribute("AutomationId") == "PerushReadingProgressBar");
+
+        bar.Should().NotBeNull(
+            "selected inline commentary is a native reading surface and carries its stored-metric position (#2607)");
+        bar!.Attribute("IsVisible")?.Value.Should().Be("{Binding ShowPerushReadingProgress}",
+            "unknown or incomplete commentary metrics hide the bar, and תיקון קוראים hides it on its scripture-only surface");
+        bar.Attribute("Progress")?.Value.Should().Be("{Binding PerushReadingProgress}");
+        bar.Attribute("SemanticProperties.Description")?.Value.Should().Be("התקדמות קריאת הפירושים המוצגים");
+    }
+
+    [Fact]
+    public void Perek_completion_uses_the_final_reading_row_and_remeasures_fullscreen_chrome()
+    {
+        var code = CodeBehind("PerekPage.xaml.cs");
+
+        code.Should().Contain("IsElementEndVisibleAtViewportBottom(list, finalRow, BottomBar)",
+            "completion belongs at the final reading row's edge inside the unobstructed viewport, never at the blank footer's physical extent");
+        code.Should().Contain("Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement)",
+            "the overlay dock does not relayout the scroller when fullscreen hides it, so completion must be re-evaluated at the chrome transition");
+        code.Should().NotContain("IsContentEndVisible(list)",
+            "the raw content-extent edge includes blank footer padding and must not decide reading completion");
+
+        CodeBehind("PerekPage.HomeUx.cs").Should().Contain(
+            "(_, _) => Dispatcher.Dispatch(RefreshCurrentReadingProgressMeasurement)",
+            "the preview dock fades without relayout, so its settled opacity must also re-evaluate the unobstructed viewport");
     }
 
     // — The article reading view keeps its own bound indicator ———————————————

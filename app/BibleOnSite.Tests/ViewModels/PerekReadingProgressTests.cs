@@ -2,14 +2,15 @@ using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
 using FluentAssertions;
+using System.Reflection;
 
 namespace BibleOnSite.Tests.ViewModels;
 
 /// <summary>
-/// Perek reading-position progress on the view model (issue #2607): scroll
-/// anchors replay once the async metric attach lands, fractions come from the
-/// stored pasuk units, and missing metrics hide the bar rather than
-/// fabricating a position.
+/// Reading-position progress on the view model (issue #2607): scroll anchors
+/// replay once the async metric attach lands, fractions come from the stored
+/// pasuk/note units, and missing metrics hide the bars rather than fabricating
+/// a position.
 /// </summary>
 public class PerekReadingProgressTests
 {
@@ -87,6 +88,22 @@ public class PerekReadingProgressTests
 		vm.UpdateReadingProgress(2, contentEndVisible: false);
 		// Pasuk 2 anchors → 40 of 100 words passed → 40%.
 		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+	}
+
+	[Fact]
+	public void UpdateReadingProgress_PerekAxis_KeepsPasukGranularity()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ProgressUnits = Units;
+		perek.ReadingMetric = Metric;
+		vm.Perek = perek;
+
+		vm.UpdateReadingProgress(2, contentEndVisible: false,
+			perushBlockFractions: new Dictionary<int, double> { [1] = 0.5 });
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"the measured shares belong only to commentary blocks inside the anchor row");
 	}
 
 	[Fact]
@@ -187,6 +204,261 @@ public class PerekReadingProgressTests
 		}
 
 		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
-			"the captured anchor is replayed once the stored units attach");
+			"the captured anchor replays once the stored units attach");
 	}
+
+	[Fact]
+	public void PerushProgress_MergesSelectedNotesOntoThePasukRows()
+	{
+		var vm = CreatePerushProgressViewModel();
+
+		vm.ToggleCheckedPerush(2);
+		vm.ToggleCheckedPerush(1);
+
+		vm.HasPerushReadingProgress.Should().BeTrue();
+		vm.ShowPerushReadingProgress.Should().BeTrue();
+		vm.UpdateReadingProgress(1, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().Be(0);
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"pasuk 1 carries 40 + 20 of the selected 150 commentary words");
+		vm.UpdateReadingProgress(3, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().BeApproximately(0.8, 1e-9);
+		vm.UpdateReadingProgress(4, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().Be(1,
+			"the zero-word row after the final note keeps the position complete instead of snapping back to zero");
+	}
+
+	[Fact]
+	public void PerushProgress_BlockFractions_WeightOnlyTheirOwnRenderedBlocks()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(2);
+		vm.ToggleCheckedPerush(1);
+
+		vm.UpdateReadingProgress(1, contentEndVisible: false,
+			perushBlockFractions: new Dictionary<int, double> { [1] = 0.5, [2] = 1 });
+
+		vm.PerushReadingProgress.Should().BeApproximately(40.0 / 150.0, 1e-9,
+			"half of the 40-word block plus all of the separate 20-word block passed");
+	}
+
+	[Fact]
+	public void PerushProgress_AnchorPasukFraction_UsesThatPasusksPerushBlock()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+
+		vm.UpdateReadingProgress(2, contentEndVisible: false,
+			perushBlockFractions: new Dictionary<int, double> { [1] = 0.5 });
+
+		vm.PerushReadingProgress.Should().BeApproximately(0.7, 1e-9,
+			"40 words before pasuk 2 plus half of its 60-word block is 70 of 100");
+	}
+
+	[Fact]
+	public void PerushProgress_ContentTailVisible_ReportsFullyRead()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+
+		vm.UpdateReadingProgress(1, contentEndVisible: true);
+
+		vm.PerushReadingProgress.Should().Be(1);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_WithoutALoadedPerek_IsANoOp()
+	{
+		var vm = CreateViewModel();
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a layout pass before the first perek load owns no reading position to complete");
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_WithoutPasukim_IsANoOp()
+	{
+		var vm = CreateViewModel();
+		var perek = CreatePerek();
+		perek.ReadingMetric = Metric;
+		perek.ProgressUnits = Units;
+		vm.Perek = perek;
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.ReadingProgress.Should().Be(0);
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_ScrollableWithoutAnAnchor_StaysAtZero()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().Be(0,
+			"a scrollable list at rest has not passed any words");
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void RefreshReadingProgressContentEnd_ReusesTheStoredBlockShares()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+		vm.UpdateReadingProgress(2, contentEndVisible: false,
+			perushBlockFractions: new Dictionary<int, double> { [1] = 0.5 });
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9);
+		vm.PerushReadingProgress.Should().BeApproximately(0.7, 1e-9);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: false);
+
+		vm.ReadingProgress.Should().BeApproximately(0.4, 1e-9,
+			"the perek axis remains at the pasuk boundary");
+		vm.PerushReadingProgress.Should().BeApproximately(0.7, 1e-9,
+			"a layout refresh is a remeasurement, not a forced jump back to the row boundary");
+	}
+
+	[Fact]
+	public void PerushProgress_ShortContentLayout_CompletesWithoutAScrollTick()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+
+		vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+
+		vm.PerushReadingProgress.Should().Be(1,
+			"a non-scrollable reading surface already exposes all selected commentary");
+	}
+
+	[Fact]
+	public void PerushProgress_DeepLinkAnchor_ReplaysWhenSelectionMetricsAttach()
+	{
+		var vm = CreatePerushProgressViewModel();
+
+		// Search/deep-link scrolling can happen before commentary is selected
+		// or before its packaged note metrics finish attaching.
+		vm.UpdateReadingProgress(2, contentEndVisible: false,
+			perushBlockFractions: new Dictionary<int, double> { [1] = 0.5 });
+		vm.ToggleCheckedPerush(1);
+
+		vm.PerushReadingProgress.Should().BeApproximately(0.7, 1e-9,
+			"the native-list anchor and measured block share replay without waiting for another scroll tick");
+	}
+
+	[Fact]
+	public void PerushProgress_UncheckingLastPerush_HidesAndZeroesTheIndicator()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().BeGreaterThan(0);
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.HasPerushReadingProgress.Should().BeFalse();
+		vm.ShowPerushReadingProgress.Should().BeFalse();
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void PerushProgress_TikkunMode_HidesTheCommentaryIndicatorWithoutLosingProgress()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+
+		vm.IsTikkunKorimEnabled = true;
+
+		vm.HasPerushReadingProgress.Should().BeTrue();
+		vm.ShowPerushReadingProgress.Should().BeFalse(
+			"תיקון קוראים is a scripture-only surface");
+		vm.PerushReadingProgress.Should().BeGreaterThan(0);
+	}
+
+	[Fact]
+	public void PerushProgress_IncompleteStoredRows_HideTheIndicator()
+	{
+		var vm = CreatePerushProgressViewModel();
+		SetNoteProgressUnits(vm, new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>
+		{
+			[1] = [NoteUnit("1:0", 30, 30)],
+			[2] = [NoteUnit("1:0", 20, 20), NoteUnit("3:0", 30, 50)],
+		});
+
+		vm.ToggleCheckedPerush(1);
+
+		vm.HasPerushReadingProgress.Should().BeFalse(
+			"the rows total 30 while the stored perush metric expects 100");
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	[Fact]
+	public void PerushProgress_PerekChange_ResetsTheIndicator()
+	{
+		var vm = CreatePerushProgressViewModel();
+		vm.ToggleCheckedPerush(1);
+		vm.UpdateReadingProgress(2, contentEndVisible: false);
+		vm.PerushReadingProgress.Should().BeGreaterThan(0);
+
+		vm.Perek = CreatePerekWithPasukim(perekId: 2);
+
+		vm.HasPerushReadingProgress.Should().BeFalse();
+		vm.PerushReadingProgress.Should().Be(0);
+	}
+
+	private static PerekViewModel CreatePerushProgressViewModel()
+	{
+		var vm = CreateViewModel();
+		vm.Perek = CreatePerekWithPasukim();
+		vm.Perushim =
+		[
+			Perush(1, 100),
+			Perush(2, 50),
+		];
+		SetNoteProgressUnits(vm, new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>
+		{
+			[1] = [NoteUnit("1:0", 40, 40), NoteUnit("2:0", 60, 100)],
+			[2] = [NoteUnit("1:0", 20, 20), NoteUnit("3:0", 30, 50)],
+		});
+		return vm;
+	}
+
+	private static Perek CreatePerekWithPasukim(int perekId = 1)
+	{
+		var perek = CreatePerek(perekId);
+		perek.ReadingMetric = Metric;
+		perek.ProgressUnits = Units;
+		perek.Pasukim = Enumerable.Range(1, 4)
+			.Select(pasukNum => new Pasuk { PasukNum = pasukNum, Text = "פסוק" })
+			.ToList();
+		return perek;
+	}
+
+	private static Perush Perush(int id, int wordCount) => new()
+	{
+		Id = id,
+		Name = $"פירוש {id}",
+		Priority = id,
+		ReadingMetric = new ReadingMetric { WordCount = wordCount },
+	};
+
+	private static ReadingProgressUnit NoteUnit(string key, int wordCount, int cumulativeWords) => new()
+	{
+		Key = key,
+		WordCount = wordCount,
+		CumulativeWords = cumulativeWords,
+	};
+
+	private static void SetNoteProgressUnits(PerekViewModel vm,
+		IReadOnlyDictionary<int, IReadOnlyList<ReadingProgressUnit>> units) =>
+		typeof(PerekViewModel)
+			.GetField("_noteProgressUnitsByPerush", BindingFlags.Instance | BindingFlags.NonPublic)!
+			.SetValue(vm, units);
 }

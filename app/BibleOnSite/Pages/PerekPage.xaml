@@ -109,19 +109,6 @@
                 Margin="16,16,16,100"
                 ZIndex="100"/>
 
-        <!-- Word-weighted reading position over the stored pasuk metrics
-             (issue #2607): a hairline at the top of the reader viewport. -->
-        <ProgressBar x:Name="ReadingProgressBar"
-                   AutomationId="ReadingProgressBar"
-                   Grid.Row="1"
-                   ZIndex="50"
-                   HeightRequest="3"
-                   Margin="0"
-                   VerticalOptions="Start"
-                   Progress="{Binding ReadingProgress}"
-                   ProgressColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                   BackgroundColor="Transparent"/>
-
         <!-- Main Content Area - fills entire viewport -->
         <Grid x:Name="ContentArea" Grid.Row="1" BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource OffBlack}}"
               ZIndex="0"
@@ -268,6 +255,7 @@
                                             IsVisible="{Binding BindingContext.IsTikkunKorimEnabled, Source={x:Reference PerekPageRoot}, Converter={StaticResource InvertedBoolConverter}}"
                                             SelectionMode="None"
                                             Loaded="OnReaderListLoaded"
+                                            Unloaded="OnReaderListUnloaded"
                                             Scrolled="OnPasukimScrolled"
                                             Margin="8,0,8,0">
                                 <CollectionView.ItemsSource>
@@ -287,6 +275,8 @@
                                     <DataTemplate x:DataType="models:PasukDisplayItem">
                                         <controls:ReaderCellBorder Padding="12,8"
                                                 Margin="0,4"
+                                                Loaded="OnPasukRowLoaded"
+                                                SizeChanged="OnPasukRowSizeChanged"
                                                 StrokeShape="RoundRectangle 8"
                                                 Stroke="Transparent"
                                                 x:Name="PasukBorder"
@@ -404,6 +394,44 @@
                             IsGrouped="True"
                             EmptyText="אין מאמרים לפרק זה"
                             SelectedArticleId="{Binding SelectedArticleId}"/>
+        </Grid>
+
+        <!-- Word-weighted reading positions over the stored pasuk and selected
+             commentary metrics (issue #2607): hairlines at the top of the
+             reader viewport. The second line uses the commentary color so the
+             concurrent axes stay distinguishable without taking reading space.
+             Grouped with the overlay chrome after the content; the platform
+             overlay order itself comes from ZIndex. -->
+        <Grid x:Name="ReadingProgressLayer"
+              AutomationId="ReadingProgressLayer"
+              Grid.Row="1"
+              ZIndex="50"
+              HeightRequest="5"
+              Margin="0"
+              VerticalOptions="Start"
+              InputTransparent="True"
+              BackgroundColor="Transparent">
+            <ProgressBar x:Name="ReadingProgressBar"
+                       AutomationId="ReadingProgressBar"
+                       HeightRequest="3"
+                       Margin="0"
+                       VerticalOptions="Start"
+                       Progress="{Binding ReadingProgress}"
+                       ProgressColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                       BackgroundColor="Transparent"
+                       AutomationProperties.IsInAccessibleTree="True"
+                       SemanticProperties.Description="התקדמות קריאת הפרק"/>
+            <ProgressBar x:Name="PerushReadingProgressBar"
+                       AutomationId="PerushReadingProgressBar"
+                       HeightRequest="2"
+                       Margin="0,3,0,0"
+                       VerticalOptions="Start"
+                       Progress="{Binding PerushReadingProgress}"
+                       IsVisible="{Binding ShowPerushReadingProgress}"
+                       ProgressColor="{AppThemeBinding Light={StaticResource CommentaryTextLight}, Dark={StaticResource CommentaryTextDark}}"
+                       BackgroundColor="Transparent"
+                       AutomationProperties.IsInAccessibleTree="True"
+                       SemanticProperties.Description="התקדמות קריאת הפירושים המוצגים"/>
         </Grid>
 
         <!-- Perushim Panel (slides up from bottom, above content but behind bottom bar) -->

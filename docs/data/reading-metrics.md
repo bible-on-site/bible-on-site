@@ -135,9 +135,9 @@ write outage.
   `tanahpediaEntry` (`web/api`); the MAUI app consumes them — badges on
   article cards/detail, perush rows and Tanahpedia entries — plus
   word-weighted scroll progress on the perek (offline pasuk rows),
-  article and entry readers. Offline scripture/notes packs carry the
-  same metric tables via the tanah-view/perushim-view pipelines
-  (`data/reading-metrics`).
+  selected inline commentary (offline note rows), article and entry
+  readers. Offline scripture/notes packs carry the same metric tables
+  via the tanah-view/perushim-view pipelines (`data/reading-metrics`).
 
 ## Progress semantics
 

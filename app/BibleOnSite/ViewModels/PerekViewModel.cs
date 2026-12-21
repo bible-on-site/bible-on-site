@@ -115,6 +115,10 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
     private List<PerekPerushNote> _perushNotesCache = new();
     private PerushNoteChapter? _perushChapter;
+    private IReadOnlyDictionary<int, IReadOnlyList<ReadingProgressUnit>> _noteProgressUnitsByPerush =
+        new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>();
+    private IReadOnlyList<PerushProgressBlock> _perushProgressBlocks = [];
+    private int _perushProgressTotalWords;
 
     /// <summary>
     /// Pre-loaded perushim data keyed by perekId.
@@ -140,6 +144,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
     /// <summary>תיקון קוראים reading mode — continuous chapter flow with a tap-to-toggle marks.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPerushReadingProgress))]
     private bool _isTikkunKorimEnabled;
 
     /// <summary>Whether niqqud and taamim are currently hidden in תיקון קוראים mode.</summary>
@@ -184,6 +189,25 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private double _readingProgress;
 
     /// <summary>
+    /// Word-weighted fraction of the selected inline commentary already
+    /// scrolled past in the same perek surface (issue #2607).
+    /// </summary>
+    [ObservableProperty]
+    private double _perushReadingProgress;
+
+    /// <summary>Whether the selected commentary has a complete stored metric.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPerushReadingProgress))]
+    private bool _hasPerushReadingProgress;
+
+    /// <summary>
+    /// Whether the inline-commentary hairline belongs on the current surface.
+    /// תיקון קוראים is scripture-only, so a complete metric stays attached but
+    /// its commentary indicator hides rather than freezing over that mode.
+    /// </summary>
+    public bool ShowPerushReadingProgress => HasPerushReadingProgress && !IsTikkunKorimEnabled;
+
+    /// <summary>
     /// True while a Play tap's sefer pack is still downloading (#3704) — the
     /// header button yields its slot to a spinner for the wait.
     /// </summary>
@@ -218,6 +242,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         if (newValue is not null) { newValue.IsOffscreenCarouselPage = false; }
         RefreshRecitationAvailability(newValue);
         ReadingProgress = 0;
+        ResetPerushReadingProgress();
         _ = AttachReadingMetricsAsync(newValue);
         if (newValue is null)
         {
@@ -251,7 +276,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
             // anchor — replay the last known anchor now that units exist.
             if (perek == Perek && _lastAnchorPerekId == perek.PerekId)
             {
-                UpdateReadingProgress(_lastAnchorPasukNum, _lastContentEndVisible);
+                UpdateReadingProgress(_lastAnchorPasukNum, _lastContentEndVisible, _lastPerushBlockFractions);
             }
         }
         #pragma warning disable S2221 // Deliberate failure boundary: metric read failure degrades to no badge/progress
@@ -266,19 +291,31 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
     private int? _lastAnchorPerekId;
     private int _lastAnchorPasukNum;
     private bool _lastContentEndVisible;
+    private IReadOnlyDictionary<int, double> _lastPerushBlockFractions =
+        new Dictionary<int, double>();
+
+    /// <summary>Updates reading progress without any measured commentary-block share.</summary>
+    public void UpdateReadingProgress(int anchorPasukNum, bool contentEndVisible) =>
+        UpdateReadingProgress(anchorPasukNum, contentEndVisible, null);
 
     /// <summary>
     /// Updates the reading-position fraction for the displayed perek from the
-    /// pasuk currently anchored at the viewport top (issue #2607). The last
-    /// visible display item flag carries the web engine's "content tail in
-    /// view → fully read" rule so a chapter that fits the screen reads 100%.
+    /// pasuk currently anchored at the viewport top (issue #2607). The perek
+    /// axis intentionally keeps the shipped display-row granularity; only the
+    /// commentary axis consumes the measured shares of the perush blocks
+    /// inside that row.
     /// </summary>
-    public void UpdateReadingProgress(int anchorPasukNum, bool contentEndVisible)
+    public void UpdateReadingProgress(int anchorPasukNum, bool contentEndVisible,
+        IReadOnlyDictionary<int, double>? perushBlockFractions)
     {
         var perek = Perek;
         _lastAnchorPerekId = perek?.PerekId;
         _lastAnchorPasukNum = anchorPasukNum;
         _lastContentEndVisible = contentEndVisible;
+        _lastPerushBlockFractions = perushBlockFractions is null
+            ? new Dictionary<int, double>()
+            : new Dictionary<int, double>(perushBlockFractions);
+        UpdatePerushReadingProgress(anchorPasukNum, contentEndVisible, _lastPerushBlockFractions);
         var units = perek?.ProgressUnits;
         if (perek is null || units is null || units.Count == 0 ||
             perek.ReadingMetric?.WordCount is not > 0)
@@ -295,6 +332,77 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         ReadingProgress = ReadingProgressEngine.Fraction(
             units, perek.ReadingMetric.WordCount, anchorIndex,
             insideUnitFraction: 0, contentEndVisible: contentEndVisible);
+    }
+
+    /// <summary>
+    /// Re-applies the platform scroller's bottom-edge measurement after the
+    /// virtualized rows lay out. When no scroll anchor exists yet, the first
+    /// pasuk is enough: a visible content end completes every word axis, while
+    /// a scrollable list remains at zero until a real scroll/deep-link anchor.
+    /// </summary>
+    public void RefreshReadingProgressContentEnd(bool contentEndVisible)
+    {
+        var perek = Perek;
+        if (perek is null)
+        {
+            return;
+        }
+        var hasAnchor = _lastAnchorPerekId == perek.PerekId;
+        var anchorPasukNum = hasAnchor
+            ? _lastAnchorPasukNum
+            : perek.Pasukim.FirstOrDefault()?.PasukNum ?? 0;
+        if (anchorPasukNum > 0)
+        {
+            UpdateReadingProgress(anchorPasukNum, contentEndVisible,
+                hasAnchor ? _lastPerushBlockFractions : null);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the commentary axis after a perek load or selection change and
+    /// replays the last native-list anchor. A missing or inconsistent metric
+    /// hides the hairline; it never falls back to rendered-text guesses.
+    /// </summary>
+    private void RebuildPerushReadingProgress()
+    {
+        var selectedPerushim = Perushim
+            .Where(perush => CheckedPerushim.Contains(perush.Id))
+            .ToList();
+        var projection = PerushProgressUnits.ForInlineScroller(
+            Perek?.Pasukim, selectedPerushim, _noteProgressUnitsByPerush);
+        _perushProgressBlocks = projection.Blocks;
+        _perushProgressTotalWords = projection.TotalWords;
+        HasPerushReadingProgress = _perushProgressBlocks.Count > 0 && _perushProgressTotalWords > 0;
+        if (_lastAnchorPerekId == Perek?.PerekId)
+        {
+            UpdatePerushReadingProgress(_lastAnchorPasukNum, _lastContentEndVisible, _lastPerushBlockFractions);
+        }
+        else
+        {
+            PerushReadingProgress = 0;
+        }
+    }
+
+    private void UpdatePerushReadingProgress(int anchorPasukNum, bool contentEndVisible,
+        IReadOnlyDictionary<int, double> anchorBlockFractions)
+    {
+        if (!HasPerushReadingProgress || _perushProgressBlocks.Count == 0 || _perushProgressTotalWords <= 0)
+        {
+            PerushReadingProgress = 0;
+            return;
+        }
+        PerushReadingProgress = PerushProgressUnits.Fraction(
+            _perushProgressBlocks, _perushProgressTotalWords, anchorPasukNum,
+            anchorBlockFractions, contentEndVisible);
+    }
+
+    private void ResetPerushReadingProgress()
+    {
+        _noteProgressUnitsByPerush = new Dictionary<int, IReadOnlyList<ReadingProgressUnit>>();
+        _perushProgressBlocks = [];
+        _perushProgressTotalWords = 0;
+        HasPerushReadingProgress = false;
+        PerushReadingProgress = 0;
     }
 
     /// <summary>
@@ -807,6 +915,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             _perushChapter = null;
             _perushNotesCache = new List<PerekPerushNote>();
+            ResetPerushReadingProgress();
             // Set CheckedPerushim BEFORE Perushim so the CollectionView sees correct state
             CheckedPerushim = new List<int>();
             Perushim = new List<Perush>();
@@ -847,6 +956,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         {
             _perushChapter = null;
             _perushNotesCache = new List<PerekPerushNote>();
+            ResetPerushReadingProgress();
             CheckedPerushim = new List<int>();
             Perushim = new List<Perush>();
             FillFilteredPerushContents();
@@ -867,8 +977,9 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         // mutates nothing observable: every write lives in the publish tail
         // after the final check (#3310).
         var metrics = await _notesService.GetPerushMetricsForPerekAsync(perekId);
-        // The metric await added a second suspension — a swipe or a newer
-        // same-perek reload during it must still discard this load's results
+        var noteProgressUnits = await _notesService.GetNoteProgressUnitsForPerekAsync(perekId, perushIds);
+        // The metric awaits added more suspension points — a swipe or a newer
+        // same-perek reload during them must still discard this load's results
         // before publication.
         if (!IsCurrentPerushimLoad(stamp, perekId))
         {
@@ -884,6 +995,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
         _perushNotesCache = new();
         _perushChapter = chapter;
+        _noteProgressUnitsByPerush = noteProgressUnits;
 
         // Preserve checked perushim that are also available in the new perek —
         // restricted to ids the catalog can render, so a notes-only id cannot
@@ -895,6 +1007,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
 
         Perushim = orderedPerushim;
 
+        RebuildPerushReadingProgress();
         FillFilteredPerushContents();
         OnPropertyChanged(nameof(PerushimEmptyMessage));
         OnPropertyChanged(nameof(ShowDownloadPerushimButton));
@@ -943,6 +1056,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         _perushChapter = new PerushNoteChapter(PerushNoteBlob.Encode(synthetic.Select(n =>
             new PerushNoteBlob.Note(n.PerushId, n.Pasuk, n.NoteIdx, n.NoteContent)).ToList()));
         _perushNotesCache = new();
+        ResetPerushReadingProgress();
         CheckedPerushim = new List<int>();
         Perushim = SyntheticPerushimProvider.Perushim;
         PerushimCatalogAvailable = true;
@@ -1087,6 +1201,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         }
 
         CheckedPerushim = list;
+        RebuildPerushReadingProgress();
         FillFilteredPerushContents();
     }
 
@@ -1581,6 +1696,7 @@ public partial class PerekViewModel : ObservableObject, IPerushimSheetViewModel
         if (CheckedPerushim.Count > _preferencesService.InlineCommentaryLimit)
         {
             CheckedPerushim = CheckedPerushim.Take(_preferencesService.InlineCommentaryLimit).ToList();
+            RebuildPerushReadingProgress();
             FillFilteredPerushContents();
         }
     }

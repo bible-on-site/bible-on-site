@@ -817,7 +817,12 @@ public class PerekLoadingTests
             "word_count INTEGER, estimated_seconds INTEGER, words_per_minute INTEGER NOT NULL, " +
             "calc_version INTEGER NOT NULL, source_hash TEXT NOT NULL, computed_at TEXT NOT NULL DEFAULT '', " +
             "PRIMARY KEY (perush_id, perek_id))",
-            "INSERT INTO tanah_perush_metric VALUES (1, 1, 120, 33, 220, 1, 'h1', '')");
+            "INSERT INTO tanah_perush_metric VALUES (1, 1, 120, 33, 220, 1, 'h1', '')",
+            "CREATE TABLE tanah_note_metric (perush_id INTEGER NOT NULL, perek_id INTEGER NOT NULL, " +
+            "pasuk INTEGER NOT NULL, note_idx INTEGER NOT NULL, word_count INTEGER NOT NULL, " +
+            "cumulative_words INTEGER NOT NULL, calc_version INTEGER NOT NULL, source_hash TEXT NOT NULL, " +
+            "PRIMARY KEY (perush_id, perek_id, pasuk, note_idx))",
+            "INSERT INTO tanah_note_metric VALUES (1, 1, 1, 0, 120, 120, 1, 'h1')");
         var vm = fixture.Model;
 
         await vm.LoadByPerekIdAsync(1);
@@ -829,6 +834,12 @@ public class PerekLoadingTests
         rashi.ReadingMetric.EstimatedSeconds.Should().Be(33);
         rashi.ReadingTimeBadge.Should().NotBeNullOrEmpty();
         vm.Perushim.Single(p => p.Id == 2).ReadingMetric.Should().BeNull("no stored row — the badge hides");
+
+        vm.ToggleCheckedPerush(1);
+        vm.HasPerushReadingProgress.Should().BeTrue(
+            "the same batched notes-pack read carries the ordered note units behind the progress hairline");
+        vm.RefreshReadingProgressContentEnd(contentEndVisible: true);
+        vm.PerushReadingProgress.Should().Be(1);
     }
 
     /// <summary>
