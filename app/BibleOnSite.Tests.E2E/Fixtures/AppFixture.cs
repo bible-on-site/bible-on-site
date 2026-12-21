@@ -1445,9 +1445,6 @@ public class AppFixture : IAsyncLifetime
             {
                 Console.WriteLine($"PerekSource diagnostic unavailable: {HitTestDiagnostics.DescribeException(exception)}");
             }
-        }
-        if (opened is null)
-        {
             Assert.Fail("activating the search result opens the requested chapter as the centered reader unit");
         }
     }

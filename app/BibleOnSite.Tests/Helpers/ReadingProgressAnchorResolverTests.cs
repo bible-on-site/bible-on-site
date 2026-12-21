@@ -53,7 +53,7 @@ public class ReadingProgressAnchorResolverTests
 
         var otherCopyItems = new[]
         {
-            new Row(3, repeatedCopy: false),
+            new Row(3),
             new Row(4, repeatedCopy: true),
         };
         ReadingProgressAnchorResolver.ResolveAnchor(anchor, otherCopyItems, SameDisplayRow)

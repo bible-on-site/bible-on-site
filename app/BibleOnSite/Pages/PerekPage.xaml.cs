@@ -1634,10 +1634,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
         var viewportTop = scrollY -
             scrollView.GetScrollPositionForElement(flowView, ScrollToPosition.Start).Y;
-        // Home navigation overlays the toolbar on the fixed viewport. Its
-        // visible height is part of the raw scroller top but not readable text;
-        // the initial content inset already lives inside viewportTop, so adding
-        // only the currently visible strip does not subtract that inset twice.
+        // Home navigation overlays the toolbar on the fixed viewport. The
+        // initial content inset is already reflected in the measured top
+        // position, so only the currently visible strip adds occlusion.
         var topChromeOcclusion = Config.HomeUxPreview.Enabled &&
             ReaderScrollMetrics.OverlayMayCover(ReaderToolbar) && ReaderToolbar.Height > 0
             ? Math.Clamp(ReaderToolbar.Height + ReaderToolbar.TranslationY, 0, ReaderToolbar.Height)
