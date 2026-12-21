@@ -95,56 +95,60 @@ public actor SQLiteDatabase {
             throw SQLiteDatabaseError.closed
         }
 
-        var statement: OpaquePointer?
-        var tail: UnsafePointer<CChar>?
-        let prepareResult = sqlite3_prepare_v2(handle, sql, -1, &statement, &tail)
-        guard prepareResult == SQLITE_OK, let statement else {
-            throw SQLiteDatabaseError.prepareFailed(
-                code: prepareResult,
-                message: Self.message(handle: handle)
-            )
-        }
-
-        if let tail,
-           !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            sqlite3_finalize(statement)
-            throw SQLiteDatabaseError.multipleStatementsUnsupported
-        }
-
-        var allocations = [UnsafeMutableRawPointer]()
-        defer {
-            sqlite3_finalize(statement)
-            for allocation in allocations {
-                allocation.deallocate()
-            }
-        }
-
-        for (offset, parameter) in parameters.enumerated() {
-            let index = Int32(offset + 1)
-            try bind(parameter, at: index, to: statement, handle: handle, allocations: &allocations)
-        }
-
-        var rows = [SQLiteRow]()
-        while true {
-            let stepResult = sqlite3_step(statement)
-            if stepResult == SQLITE_DONE {
-                return rows
-            }
-            guard stepResult == SQLITE_ROW else {
-                throw SQLiteDatabaseError.stepFailed(
-                    code: stepResult,
+        // sqlite3_prepare_v2's tail pointer addresses the input C string, so
+        // keep that buffer alive until the multi-statement check completes.
+        return try sql.withCString { sqlCString in
+            var statement: OpaquePointer?
+            var tail: UnsafePointer<CChar>?
+            let prepareResult = sqlite3_prepare_v2(handle, sqlCString, -1, &statement, &tail)
+            guard prepareResult == SQLITE_OK, let statement else {
+                throw SQLiteDatabaseError.prepareFailed(
+                    code: prepareResult,
                     message: Self.message(handle: handle)
                 )
             }
 
-            let columnCount = sqlite3_column_count(statement)
-            var values = [String: SQLiteValue]()
-            values.reserveCapacity(Int(columnCount))
-            for columnIndex in 0..<columnCount {
-                let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
-                values[name] = columnValue(statement: statement, columnIndex: columnIndex)
+            if let tail,
+               !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                sqlite3_finalize(statement)
+                throw SQLiteDatabaseError.multipleStatementsUnsupported
             }
-            rows.append(SQLiteRow(values: values))
+
+            var allocations = [UnsafeMutableRawPointer]()
+            defer {
+                sqlite3_finalize(statement)
+                for allocation in allocations {
+                    allocation.deallocate()
+                }
+            }
+
+            for (offset, parameter) in parameters.enumerated() {
+                let index = Int32(offset + 1)
+                try bind(parameter, at: index, to: statement, handle: handle, allocations: &allocations)
+            }
+
+            var rows = [SQLiteRow]()
+            while true {
+                let stepResult = sqlite3_step(statement)
+                if stepResult == SQLITE_DONE {
+                    return rows
+                }
+                guard stepResult == SQLITE_ROW else {
+                    throw SQLiteDatabaseError.stepFailed(
+                        code: stepResult,
+                        message: Self.message(handle: handle)
+                    )
+                }
+
+                let columnCount = sqlite3_column_count(statement)
+                var values = [String: SQLiteValue]()
+                values.reserveCapacity(Int(columnCount))
+                for columnIndex in 0..<columnCount {
+                    let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
+                    values[name] = columnValue(statement: statement, columnIndex: columnIndex)
+                }
+                rows.append(SQLiteRow(values: values))
+            }
         }
     }
 
