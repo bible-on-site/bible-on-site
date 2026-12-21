@@ -15,17 +15,11 @@ public actor ApiSignedURLSessionTransport {
     public typealias UnixTimestampProvider = @Sendable () -> Int64
     public typealias NonceFactory = @Sendable () -> String
 
-    private enum CredentialState {
-        case unresolved
-        case resolving(Task<ApiSigningCredential?, Never>)
-        case resolved(ApiSigningCredential?)
-    }
-
     private let session: URLSession
     private let credentialResolver: CredentialResolver
     private let unixTimestamp: UnixTimestampProvider
     private let nonceFactory: NonceFactory
-    private var credentialState = CredentialState.unresolved
+    private var credentialTask: Task<ApiSigningCredential?, Never>?
 
     public init(
         session: URLSession = .shared,
@@ -84,21 +78,15 @@ public actor ApiSignedURLSessionTransport {
     }
 
     private func resolveCredential() async -> ApiSigningCredential? {
-        switch credentialState {
-        case .resolved(let credential):
-            return credential
-        case .resolving(let task):
-            return await task.value
-        case .unresolved:
-            let resolver = credentialResolver
-            let task = Task<ApiSigningCredential?, Never> {
-                await resolver()
-            }
-            credentialState = .resolving(task)
-            let credential = await task.value
-            credentialState = .resolved(credential)
-            return credential
+        if let credentialTask {
+            return await credentialTask.value
         }
+        let resolver = credentialResolver
+        let task: Task<ApiSigningCredential?, Never> = Task.detached {
+            await resolver()
+        }
+        credentialTask = task
+        return await task.value
     }
 
     private static func canonicalPath(for url: URL?) -> String {
