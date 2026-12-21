@@ -174,7 +174,11 @@ public partial class PerekIllustrationGallery : ContentView
             {
                 return;
             }
-            var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key };
+            // WinUI accelerators are global unless ScopeOwner constrains them.
+            var scopeOwner = Handler?.PlatformView as Microsoft.UI.Xaml.DependencyObject
+                ?? (element as Microsoft.UI.Xaml.FrameworkElement)?.Parent
+                ?? element;
+            var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, ScopeOwner = scopeOwner };
             accelerator.Invoked += (_, args) =>
             {
                 if (button.IsEnabled)
