@@ -165,7 +165,7 @@ MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
 | Recitation alignment and RustFS | `recitation_ci` | `data`/`website` decoder | Alignment invariants, preprocessor, deploy-routing and RustFS storage tests |
-| Perushim Data | `perushim_data` | `data/sefaria/pipelines/perushim-view` | Producer job — regenerates `perushim-data-sql` + `perushim-sqlite-v2-indexed` artifacts consumed by website/app jobs |
+| Perushim Data | `perushim_data` | `data/sefaria/pipelines/perushim-view` plus bundled-scripture inputs | Producer job — verifies the checked-in tanah-view SQLite against the canonical JSON/current generators, then regenerates `perushim-data-sql` + `perushim-sqlite-v2-indexed` artifacts consumed by website/app jobs |
 
 **Differential E2E selection (#2085, shadow mode):** every E2E job downloads the
 suite's coverage-tree baseline and computes a selection manifest while the

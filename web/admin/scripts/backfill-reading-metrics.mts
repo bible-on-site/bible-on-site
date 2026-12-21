@@ -29,12 +29,10 @@
  * sync-from-prod snapshot. VITE_WEBSITE_URL + REVALIDATE_SECRET enable the
  * post-backfill website invalidation.
  */
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import type { ResultSetHeader } from "mysql2";
 import mysql from "mysql2/promise";
 import { allowLoopbackMysqlPublicKeyRetrieval } from "../../shared/mysql/loopback-auth";
 import {
@@ -48,6 +46,18 @@ import {
 	READING_WORDS_PER_MINUTE,
 } from "../../shared/reading-metrics/index";
 import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
+import {
+	type Executor,
+	executePerushGroupPlan,
+	type PerushNoteMetricSource,
+	perushNoteMetricStorageKey,
+	planPerushGroupMetrics,
+	pruneOrphanedPerushMetrics,
+	revalidateWebsite,
+	type StoredPerushNoteMetric,
+	type StoredPerushTotalMetric,
+	sha256,
+} from "./backfill-reading-metrics-lib.mts";
 
 const adminDir = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const DEFAULT_TANAH_VIEW = resolve(
@@ -73,11 +83,6 @@ const BATCH = Math.max(1, Number.parseInt(args.batch, 10) || 500);
 const kinds = new Set(args.kinds.split(",").map((k) => k.trim()));
 const force = args.force;
 
-/** Minimal queryable shape shared by Pool and PoolConnection. */
-interface Executor {
-	execute(sql: string, params?: unknown[]): Promise<[unknown, unknown]>;
-}
-
 function executor(conn: mysql.PoolConnection | mysql.Pool): Executor {
 	const exec = conn.execute.bind(conn) as (
 		sql: string,
@@ -94,10 +99,6 @@ const pool = mysql.createPool({
 	...allowLoopbackMysqlPublicKeyRetrieval(dbUrl.hostname),
 });
 const db = executor(pool);
-
-function sha256(text: string): string {
-	return createHash("sha256").update(text, "utf8").digest("hex");
-}
 
 /** A metric row is fresh only when both the content hash and policy match. */
 function rowIsFresh(
@@ -183,36 +184,6 @@ async function upsertEntryMetric(
 			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
 			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
 		metricParams(entryId, wordCount, hash),
-	);
-}
-
-/**
- * Upsert the perush×perek totals row — the one two-key metric table.
- */
-async function upsertPerushMetric(
-	conn: Executor,
-	perushId: number,
-	perekId: number,
-	wordCount: number,
-	hash: string,
-): Promise<void> {
-	await conn.execute(
-		`INSERT INTO tanah_perush_metric
-			(perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
-		 ON DUPLICATE KEY UPDATE
-			word_count = VALUES(word_count), estimated_seconds = VALUES(estimated_seconds),
-			words_per_minute = VALUES(words_per_minute), calc_version = VALUES(calc_version),
-			source_hash = VALUES(source_hash), computed_at = CURRENT_TIMESTAMP`,
-		[
-			perushId,
-			perekId,
-			wordCount,
-			estimateReadingSeconds(wordCount),
-			READING_WORDS_PER_MINUTE,
-			READING_METRICS_CALC_VERSION,
-			hash,
-		],
 	);
 }
 
@@ -463,10 +434,7 @@ async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 
 /** Rows touched (written or pruned); callers use it to decide revalidation. */
 async function backfillPerushim(): Promise<number> {
-	const existingTotals = new Map<
-		string,
-		{ source_hash: string; calc_version: number }
-	>();
+	const existingTotals = new Map<string, StoredPerushTotalMetric>();
 	{
 		const [rows] = await db.execute(
 			"SELECT perush_id, perek_id, source_hash, calc_version FROM tanah_perush_metric",
@@ -479,8 +447,8 @@ async function backfillPerushim(): Promise<number> {
 			calc_version: number;
 		}[]) {
 			existingTotals.set(`${r.perush_id}:${r.perek_id}`, {
-				source_hash: r.source_hash,
-				calc_version: r.calc_version,
+				sourceHash: r.source_hash,
+				calcVersion: r.calc_version,
 			});
 		}
 	}
@@ -493,19 +461,42 @@ async function backfillPerushim(): Promise<number> {
 	// (perush,perek) groups are contiguous under the PK ordering, so a group is
 	// complete the moment the key changes — regardless of batch boundaries.
 	let groupKey = "";
-	let groupPerush = 0;
-	let groupPerek = 0;
-	let groupHashes: string[] = [];
-	let groupWords = 0;
+	let groupNotes: PerushNoteMetricSource[] = [];
+	let storedGroupNotes = new Map<string, StoredPerushNoteMetric>();
 
 	const flushGroup = async () => {
 		if (groupKey === "") return;
-		const hash = sha256(groupHashes.join("\n"));
-		if (rowIsFresh(existingTotals.get(groupKey), hash)) {
+		const plan = planPerushGroupMetrics(
+			groupNotes,
+			storedGroupNotes,
+			existingTotals.get(groupKey),
+			force,
+		);
+		// Unchanged groups plan no writes at all, so they need no transaction.
+		if (!plan.total.write && plan.noteRows.every((row) => !row.write)) {
 			totalsUnchanged += 1;
-		} else {
-			await upsertPerushMetric(db, groupPerush, groupPerek, groupWords, hash);
-			totalsWritten += 1;
+			return;
+		}
+		// Note rows and their perush×perek total are one logical unit: a
+		// mid-group failure must not commit rewritten cumulative positions
+		// against a stale aggregate, so the group flush runs in its own
+		// transaction — the same pattern the perek/article/entry kinds use.
+		const conn = await pool.getConnection();
+		try {
+			await conn.beginTransaction();
+			const result = await executePerushGroupPlan(executor(conn), plan);
+			await conn.commit();
+			notesWritten += result.notesWritten;
+			if (result.totalWritten) {
+				totalsWritten += 1;
+			} else {
+				totalsUnchanged += 1;
+			}
+		} catch (err) {
+			await conn.rollback();
+			throw err;
+		} finally {
+			conn.release();
 		}
 	};
 
@@ -543,47 +534,31 @@ async function backfillPerushim(): Promise<number> {
 			if (key !== groupKey) {
 				await flushGroup();
 				groupKey = key;
-				groupPerush = note.perush_id;
-				groupPerek = note.perek_id;
-				groupHashes = [];
-				groupWords = 0;
+				groupNotes = [];
+				storedGroupNotes = new Map();
 			}
-			const { wordCount } = countHtmlBlocks(note.note_content);
-			const hash = sha256(htmlToPlainText(note.note_content));
-			groupHashes.push(hash);
-			groupWords += wordCount;
-			// cumulative_words is group-positional, so a mid-group insertion
-			// legitimately rewrites later notes; compare it too — only rows
-			// whose stored values differ get written, and only real writes
-			// count toward the website invalidation signal: ranged perush
-			// readers (#3108) consume these note rows directly, so a
-			// note-only repair must flush the "perushim" tag like any
-			// aggregate change.
-			const unchanged =
-				note.stored_calc_version === READING_METRICS_CALC_VERSION &&
-				note.stored_word_count === wordCount &&
-				note.stored_cumulative === groupWords &&
-				note.stored_source_hash === hash;
-			if (!unchanged) {
-				await db.execute(
-					`INSERT INTO tanah_note_metric
-						(perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					 ON DUPLICATE KEY UPDATE
-						word_count = VALUES(word_count), cumulative_words = VALUES(cumulative_words),
-						calc_version = VALUES(calc_version), source_hash = VALUES(source_hash)`,
-					[
-						note.perush_id,
-						note.perek_id,
-						note.pasuk,
-						note.note_idx,
-						wordCount,
-						groupWords,
-						READING_METRICS_CALC_VERSION,
-						hash,
-					],
+			groupNotes.push({
+				perushId: note.perush_id,
+				perekId: note.perek_id,
+				pasuk: note.pasuk,
+				noteIdx: note.note_idx,
+				noteContent: note.note_content,
+			});
+			if (
+				note.stored_word_count !== null &&
+				note.stored_cumulative !== null &&
+				note.stored_calc_version !== null &&
+				note.stored_source_hash !== null
+			) {
+				storedGroupNotes.set(
+					perushNoteMetricStorageKey(note.pasuk, note.note_idx),
+					{
+						wordCount: note.stored_word_count,
+						cumulativeWords: note.stored_cumulative,
+						calcVersion: note.stored_calc_version,
+						sourceHash: note.stored_source_hash,
+					},
 				);
-				notesWritten += 1;
 			}
 			last = {
 				perush: note.perush_id,
@@ -596,28 +571,24 @@ async function backfillPerushim(): Promise<number> {
 	}
 	await flushGroup();
 
-	// A commentary import can remove notes (or whole perush×perek groups);
-	// the metric tables carry no FK on those coordinates, so orphaned rows
-	// would survive forever. Prune every metric whose source note vanished
-	// and every aggregate whose group vanished.
-	const [prunedNotes] = await db.execute(
-		`DELETE m FROM tanah_note_metric m
-		 LEFT JOIN note n
-		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
-		  AND n.pasuk = m.pasuk AND n.note_idx = m.note_idx
-		 WHERE n.perush_id IS NULL`,
-		[],
-	);
-	const [prunedTotals] = await db.execute(
-		`DELETE m FROM tanah_perush_metric m
-		 LEFT JOIN (SELECT DISTINCT perush_id, perek_id FROM note) n
-		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
-		 WHERE n.perush_id IS NULL`,
-		[],
-	);
-	const pruned =
-		(prunedNotes as ResultSetHeader).affectedRows +
-		(prunedTotals as ResultSetHeader).affectedRows;
+	// Metric rows can predate import-time maintenance or drift when notes
+	// vanish outside it; the metric tables carry no FK on those coordinates,
+	// so orphaned rows would survive forever without this repair. Both prune
+	// statements run in one transaction: a crash between autocommitted
+	// deletes would otherwise strand note-level orphans without their
+	// aggregate (or the reverse) until the operator reruns the backfill.
+	let pruned = 0;
+	const pruneConn = await pool.getConnection();
+	try {
+		await pruneConn.beginTransaction();
+		pruned = await pruneOrphanedPerushMetrics(executor(pruneConn));
+		await pruneConn.commit();
+	} catch (err) {
+		await pruneConn.rollback();
+		throw err;
+	} finally {
+		pruneConn.release();
+	}
 	console.log(
 		`perush: ${notesWritten} notes changed, ${totalsWritten} perush×perek totals written, ${totalsUnchanged} unchanged, ${pruned} stale rows pruned`,
 	);
@@ -628,87 +599,31 @@ async function backfillPerushim(): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
-// Website cache invalidation
-// ---------------------------------------------------------------------------
-
-/**
- * The website caches DB-backed content indefinitely (`unstable_cache` with
- * `revalidate: false`), so metric rows landing after a deploy leave badges
- * missing until the caches that render them expire. After writes, POST the
- * same `/api/revalidate` contract the admin uses
- * (src/server/website-revalidate.ts): `tag`/`path`/`type` params plus the
- * `x-revalidate-secret` header, configured by VITE_WEBSITE_URL +
- * REVALIDATE_SECRET. Unset means no website to invalidate (local runs).
- */
-const KIND_INVALIDATION: Record<
-	string,
-	{ tag?: string; path?: string; type?: "page" }[]
-> = {
-	perek: [{ tag: "reading-metrics" }],
-	article: [{ tag: "articles" }],
-	perush: [{ tag: "perushim" }],
-	// Pedia entry pages are prerendered by path, not tagged cache.
-	entry: [{ path: "/pedia/[slug]", type: "page" }],
-};
-
-async function revalidateWebsite(changedKinds: Set<string>): Promise<void> {
-	const requests = [...changedKinds].flatMap(
-		(kind) => KIND_INVALIDATION[kind] ?? [],
-	);
-	if (requests.length === 0) return;
-	const base = process.env.VITE_WEBSITE_URL?.replace(/\/+$/, "");
-	const secret = process.env.REVALIDATE_SECRET;
-	if (!base || !secret) {
-		console.warn(
-			"website revalidation skipped: VITE_WEBSITE_URL/REVALIDATE_SECRET not configured —",
-			"invalidate manually:",
-			requests,
-		);
-		return;
-	}
-	for (const request of requests) {
-		const query = new URLSearchParams();
-		if (request.tag) query.set("tag", request.tag);
-		if (request.path) query.set("path", request.path);
-		if (request.type) query.set("type", request.type);
-		try {
-			const response = await fetch(`${base}/api/revalidate?${query}`, {
-				method: "POST",
-				headers: { "x-revalidate-secret": secret },
-				signal: AbortSignal.timeout(5000),
-			});
-			if (!response.ok) {
-				console.warn(
-					`website revalidation failed: HTTP ${response.status}`,
-					request,
-				);
-			}
-		} catch (error) {
-			console.warn("website revalidation request failed", request, error);
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-	const changed = new Set<string>();
-	if (kinds.has("perek") && (await backfillPerakim()) > 0) {
-		changed.add("perek");
+	try {
+		const changed = new Set<string>();
+		if (kinds.has("perek") && (await backfillPerakim()) > 0) {
+			changed.add("perek");
+		}
+		if (kinds.has("article")) {
+			const touched = await backfillHtmlContent("article");
+			if (touched > 0) changed.add("article");
+		}
+		if (kinds.has("perush") && (await backfillPerushim()) > 0) {
+			changed.add("perush");
+		}
+		if (kinds.has("entry")) {
+			const touched = await backfillHtmlContent("entry");
+			if (touched > 0) changed.add("entry");
+		}
+		await revalidateWebsite(changed);
+	} finally {
+		// End the pool on failure too: idle pooled connections keep the event
+		// loop alive, so skipping this turns every failed run into a hang
+		// instead of the non-zero exit automation waits for.
+		await pool.end();
 	}
-	if (kinds.has("article")) {
-		const touched = await backfillHtmlContent("article");
-		if (touched > 0) changed.add("article");
-	}
-	if (kinds.has("perush") && (await backfillPerushim()) > 0) {
-		changed.add("perush");
-	}
-	if (kinds.has("entry")) {
-		const touched = await backfillHtmlContent("entry");
-		if (touched > 0) changed.add("entry");
-	}
-	await revalidateWebsite(changed);
-	await pool.end();
 }
 
 main().catch((err) => {

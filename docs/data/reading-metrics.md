@@ -16,8 +16,9 @@ content at request time.
 - Hebrew-aware counting (`web/shared/reading-metrics/`): HTML is converted
   to plain text first — markup, entities, scripts/styles, and
   non-counted decoration are stripped; words split on Hebrew-aware
-  whitespace/word boundaries. The same counters feed admin writes and the
-  backfill, so stored values share one definition.
+  whitespace/word boundaries. The TypeScript counter and its Rust port feed
+  admin writes, imports/packs, and the backfill, so stored values share one
+  definition.
 - `calc_version` pins the counting algorithm version. Version **2** is
   the current article policy: canonical/legacy footnote and endnote
   apparatus (for example `ol.footnotes`, `role="doc-endnotes"`, or a
@@ -54,12 +55,13 @@ Block/pasuk rows carry ordered `word_count` plus `cumulative_words`
 progress.
 
 Foreign-key cascades exist only where the referenced table survives data
-deploys (articles, Tanahpedia entries). Perek/perush tables are recreated
-by deploys, so their metric tables intentionally omit FKs; staleness is
-detected via `source_hash`/`calc_version` and repaired by the backfill.
-Perush note deletions leave no FK trail either, so the perush backfill
-pass also prunes `tanah_note_metric`/`tanah_perush_metric` rows whose
-source notes (or whole groups) no longer exist.
+deploys (articles, Tanahpedia entries). Perek/perush metric tables
+intentionally omit FKs. Perush imports replace metrics transactionally for
+changed work/chapter pairs; remaining staleness is detected via
+`source_hash`/`calc_version` and repaired by the backfill. Perush note
+deletions outside that import path leave no FK trail either, so the perush
+backfill pass also prunes `tanah_note_metric`/`tanah_perush_metric` rows
+whose source notes (or whole groups) no longer exist.
 
 Article metric and block writes also participate in the native article
 cache contract. `AFTER INSERT`/`UPDATE`/`DELETE` triggers on
@@ -79,17 +81,42 @@ write outage.
 - **Admin write path** (`web/admin/src/server/reading-metrics.ts`):
   article create/update and Tanahpedia entry create/revision-apply/
   restore recompute metrics inside the same transaction — the content
-  change and its metric commit atomically. Missing-schema errors degrade
-  (pre-upgrade databases); unrelated failures abort the write.
+  change and its metric commit atomically. The metric upsert doubles as
+  the schema probe: its missing-schema failure degrades on pre-upgrade
+  databases, before anything was written. Once it succeeds the schema is
+  present, so any later failure — including a missing block table from a
+  partial migration — aborts the write instead of committing a metric
+  without its positional blocks.
+- **Perushim MySQL import** (`data/sefaria/pipelines/perushim-view`):
+  the Rust generator computes note and perush×perek rows with the shared
+  `data/reading-metrics` counter and stages them beside the incoming notes.
+  Its merge replaces those rows for every changed work/chapter pair in the
+  same transaction as the note replacement; unchanged pairs keep their rows,
+  and pre-upgrade databases without the optional tables still import notes.
+  When notes or effective catalog metadata changed and the website ISR
+  ledger exists, that transaction also publishes the `perushim` invalidation
+  and its warmup work under the website revalidation commit lock. The
+  backfill therefore does not need to write anything for readers to see the
+  import; a byte-identical import publishes nothing.
 - **Backfill** (`web/admin/scripts/backfill-reading-metrics.mts`,
   `bun run metrics:backfill` in `web/admin`): batches all kinds
   (`perek,article,perush,entry`), skips rows whose stored
   `source_hash`/`calc_version` are still current, `--force` recounts.
-  Kinds that wrote rows then POST the website `/api/revalidate`
-  invalidations (tag `reading-metrics` for perek, `articles`,
-  `perushim`, path `/pedia/[slug]` for entries) when
-  `VITE_WEBSITE_URL` + `REVALIDATE_SECRET` are configured — without it,
-  prerendered pages keep serving metric-less output indefinitely.
+  It remains the repair path for initial population, calc-version bumps and
+  metric rows orphaned outside the import writers. Kinds that wrote rows
+  then POST the website `/api/revalidate` invalidations (tag
+  `reading-metrics` for perek, `articles`, `perushim`, path
+  `/pedia/[slug]` for entries) when `VITE_WEBSITE_URL` +
+  `REVALIDATE_SECRET` are configured — without it, prerendered pages keep
+  serving metric-less output indefinitely.
+- **Offline scripture pack** (`data/sefaria/pipelines/tanah-view`): the
+  bundled SQLite is generated from the checked-in website JSON corpus by
+  `cd data && cargo make generate-tanah-view-sqlite-from-json`.
+  `cargo make verify-tanah-view-sqlite-from-json` builds a fresh candidate
+  outside the checkout and compares schema plus every logical row, ignoring
+  only volatile generation timestamps. CI runs that verification whenever
+  the corpus, scripture schema, generator, or shared Rust counting contract
+  changes, so a stale pack fails until regenerated and committed.
 
 ## Readers
 

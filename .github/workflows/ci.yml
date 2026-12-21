@@ -3340,6 +3340,18 @@ jobs:
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
 
+      - uses: taiki-e/install-action@v2
+        with:
+          # Current CLI ZIP dependency tracking: https://github.com/bible-on-site/bible-on-site/issues/2826
+          tool: cargo-make@0.37.24
+
+      # The checked-in scripture sqlite is an input to the search-index pack.
+      # Verify its logical rows against the canonical website JSON and the
+      # current Rust/schema/metric generators before producing dependent
+      # artifacts; a stale pack fails here with the regeneration command.
+      - name: Verify Bundled Tanah SQLite
+        run: cargo make verify-tanah-view-sqlite-from-json
+
       - name: Wait for Sefaria MongoDB Docker Image
         wait: pull-sefaria-mongo
 

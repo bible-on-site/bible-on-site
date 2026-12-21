@@ -29,7 +29,9 @@ fn generated_import_preserves_live_identity_through_actual_lambda() {
         (85, 1, 2, "fresh second verse"),
         (85, 3, 1, "common removal chapter"),
         (85, 4, 1, "common addition chapter"),
-        (85, 4, 2, "added note"),
+        // HTML markup must feed the shared plain-text counter while the
+        // authored source remains markup in the published note row.
+        (85, 4, 2, "<p>added <b>note</b></p>"),
         (84, 3, 1, "fresh Other"),
         (105, 1, 1, "fresh New"),
     ];

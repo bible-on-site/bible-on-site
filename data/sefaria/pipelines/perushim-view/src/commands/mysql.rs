@@ -8,6 +8,7 @@ use anyhow::Result;
 use std::fs;
 use std::path::Path;
 
+use crate::commands::note_metrics::calculate_note_metrics;
 use crate::data::extract::{Extracted, Note, Parshan, Perush};
 
 pub fn generate(
@@ -53,6 +54,7 @@ pub fn generate_sql(path: &Path, extracted: &Extracted, dump_name: &str) -> Resu
     generate_parshanim_sql(&mut sql, &extracted.parshanim);
     generate_perushim_sql(&mut sql, &extracted.perushim);
     generate_notes_sql(&mut sql, &extracted.notes);
+    generate_reading_metrics_sql(&mut sql, &extracted.notes);
 
     sql.push_str(MERGE_SQL);
 
@@ -69,6 +71,8 @@ const STAGING_SQL: &str = r#"-- Session-local staging. No published data is chan
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_parshan;
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_perush;
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_note;
+DROP TEMPORARY TABLE IF EXISTS _perushim_import_note_metric;
+DROP TEMPORARY TABLE IF EXISTS _perushim_import_perush_metric;
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_parshan_map;
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_perush_map;
 DROP TEMPORARY TABLE IF EXISTS _perushim_import_pairs;
@@ -99,6 +103,27 @@ CREATE TEMPORARY TABLE _perushim_import_note (
     note_idx SMALLINT NOT NULL,
     note_content MEDIUMTEXT NOT NULL,
     PRIMARY KEY (perush_id, perek_id, pasuk, note_idx)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TEMPORARY TABLE _perushim_import_note_metric (
+    perush_id BIGINT NOT NULL,
+    perek_id SMALLINT NOT NULL,
+    pasuk SMALLINT NOT NULL,
+    note_idx SMALLINT NOT NULL,
+    word_count SMALLINT UNSIGNED NOT NULL,
+    cumulative_words MEDIUMINT UNSIGNED NOT NULL,
+    calc_version SMALLINT UNSIGNED NOT NULL,
+    source_hash CHAR(64) NOT NULL,
+    PRIMARY KEY (perush_id, perek_id, pasuk, note_idx)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TEMPORARY TABLE _perushim_import_perush_metric (
+    perush_id BIGINT NOT NULL,
+    perek_id SMALLINT NOT NULL,
+    word_count MEDIUMINT UNSIGNED NOT NULL,
+    estimated_seconds MEDIUMINT UNSIGNED NOT NULL,
+    words_per_minute SMALLINT UNSIGNED NOT NULL,
+    calc_version SMALLINT UNSIGNED NOT NULL,
+    source_hash CHAR(64) NOT NULL,
+    PRIMARY KEY (perush_id, perek_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TEMPORARY TABLE _perushim_import_parshan_map (
     native_id BIGINT NOT NULL PRIMARY KEY,
@@ -201,6 +226,32 @@ LEFT JOIN _perushim_import_note AS incoming
   ON incoming.perush_id = mapped.native_id AND incoming.perek_id = published.perek_id
   AND incoming.pasuk = published.pasuk AND incoming.note_idx = published.note_idx
 WHERE incoming.perush_id IS NULL;
+-- Measure effective metadata writes before applying them. Names are stable
+-- identity keys, while missing incoming metadata deliberately preserves the
+-- published value. The catalog measurements stay in separate statements
+-- because MySQL cannot reopen a temporary table twice within one statement.
+SET @perushim_parshan_dirty =
+    EXISTS(
+        SELECT 1
+        FROM parshan AS published
+        JOIN _perushim_import_parshan_map AS mapped ON mapped.live_id = published.id
+        JOIN _perushim_import_parshan AS incoming ON incoming.id = mapped.native_id
+        WHERE NOT (COALESCE(published.birth_year, incoming.birth_year) <=> published.birth_year)
+           OR GREATEST(published.has_pic, incoming.has_pic) <> published.has_pic
+    );
+SET @perushim_perush_dirty =
+    EXISTS(
+        SELECT 1
+        FROM perush AS published
+        JOIN _perushim_import_perush_map AS mapped ON mapped.live_id = published.id
+        JOIN _perushim_import_perush AS incoming ON incoming.id = mapped.native_id
+        JOIN _perushim_import_parshan_map AS author ON author.native_id = incoming.parshan_id
+        WHERE published.parshan_id <> author.live_id
+           OR NOT (CAST(COALESCE(published.comp_date, incoming.comp_date) AS BINARY) <=> CAST(published.comp_date AS BINARY))
+           OR NOT (CAST(COALESCE(published.pub_date, incoming.pub_date) AS BINARY) <=> CAST(published.pub_date AS BINARY))
+           OR published.priority <> incoming.priority
+    );
+SET @perushim_metadata_dirty = @perushim_parshan_dirty OR @perushim_perush_dirty;
 -- Keep published names, IDs and existing non-null metadata. A curated picture
 -- flag must not disappear because a source catalog has no picture metadata.
 INSERT INTO parshan (id, name, birth_year, has_pic)
@@ -230,8 +281,9 @@ SET published.parshan_id = author.live_id,
     published.comp_date = COALESCE(published.comp_date, incoming.comp_date),
     published.pub_date = COALESCE(published.pub_date, incoming.pub_date),
     published.priority = incoming.priority;
--- Optional metric tables may not exist on a fresh bootstrap. Changed notes
--- invalidate their derived metrics in the same transaction as the replacement.
+-- Optional metric tables may not exist on a fresh bootstrap. When they do,
+-- changed notes replace their derived metrics in the same transaction as the
+-- note replacement, so readers never see new text with missing or stale metrics.
 SET @perushim_metric_delete = IF(
     EXISTS(SELECT 1 FROM information_schema.TABLES
            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_note_metric'),
@@ -257,11 +309,71 @@ FROM _perushim_import_note AS incoming
 JOIN _perushim_import_perush_map AS mapped ON mapped.native_id = incoming.perush_id
 JOIN _perushim_import_changed_pairs AS changed
   ON changed.perush_id = mapped.live_id AND changed.perek_id = incoming.perek_id;
+SET @perushim_metric_insert = IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_note_metric'),
+    'INSERT INTO tanah_note_metric (perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash) SELECT mapped.live_id, incoming.perek_id, incoming.pasuk, incoming.note_idx, incoming.word_count, incoming.cumulative_words, incoming.calc_version, incoming.source_hash FROM _perushim_import_note_metric AS incoming JOIN _perushim_import_perush_map AS mapped ON mapped.native_id = incoming.perush_id JOIN _perushim_import_changed_pairs AS changed ON changed.perush_id = mapped.live_id AND changed.perek_id = incoming.perek_id',
+    'SELECT 1');
+PREPARE perushimMetricInsert FROM @perushim_metric_insert;
+EXECUTE perushimMetricInsert;
+DEALLOCATE PREPARE perushimMetricInsert;
+SET @perushim_metric_insert = IF(
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tanah_perush_metric'),
+    'INSERT INTO tanah_perush_metric (perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash) SELECT mapped.live_id, incoming.perek_id, incoming.word_count, incoming.estimated_seconds, incoming.words_per_minute, incoming.calc_version, incoming.source_hash FROM _perushim_import_perush_metric AS incoming JOIN _perushim_import_perush_map AS mapped ON mapped.native_id = incoming.perush_id JOIN _perushim_import_changed_pairs AS changed ON changed.perush_id = mapped.live_id AND changed.perek_id = incoming.perek_id',
+    'SELECT 1');
+PREPARE perushimMetricInsert FROM @perushim_metric_insert;
+EXECUTE perushimMetricInsert;
+DEALLOCATE PREPARE perushimMetricInsert;
+-- Publish the durable website cross-task invalidation in the same
+-- transaction as the changed content. Changed notes or effective metadata
+-- writes both mutate what the perushim-tagged caches serve (text, counts,
+-- author names and priority ordering), while byte-identical import replays
+-- publish nothing. A later repair job cannot know whether this import
+-- already filled current metric rows. Fresh bootstrap databases may
+-- predate the ISR ledger. Without those tables there is no deployed cache
+-- contract to notify, so the import degrades like the optional metric writes.
+SET @perushim_cache_publish =
+    EXISTS(SELECT 1 FROM information_schema.TABLES
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'website_revalidation_publication')
+    AND (EXISTS(SELECT 1 FROM _perushim_import_changed_pairs)
+         OR @perushim_metadata_dirty);
+-- Writers serialize publication commits under the website revalidation lock.
+-- A reader that advances past a newer committed ID must never miss this older
+-- uncommitted ID when the import later commits.
+SET @perushim_cache_lock = IF(
+    @perushim_cache_publish,
+    GET_LOCK('bible-on-site:website-revalidation', 10),
+    1);
+INSERT INTO _perushim_import_guard (id)
+SELECT 1 WHERE @perushim_cache_publish AND COALESCE(@perushim_cache_lock, 0) <> 1;
+SET @perushim_cache_publication = IF(
+    @perushim_cache_publish,
+    'INSERT INTO website_revalidation_publication (tags) VALUES (JSON_ARRAY(''perushim''))',
+    'SELECT 1');
+PREPARE perushimCachePublication FROM @perushim_cache_publication;
+EXECUTE perushimCachePublication;
+DEALLOCATE PREPARE perushimCachePublication;
+SET @perushim_cache_warmup = IF(
+    @perushim_cache_publish
+    AND EXISTS(SELECT 1 FROM information_schema.TABLES
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'website_revalidation_warmup'),
+    'INSERT INTO website_revalidation_warmup (publication_id, work) SELECT LAST_INSERT_ID(), JSON_OBJECT(''tags'', JSON_ARRAY(''perushim''), ''paths'', JSON_ARRAY(), ''patterns'', JSON_ARRAY(), ''urls'', JSON_ARRAY())',
+    'SELECT 1');
+PREPARE perushimCacheWarmup FROM @perushim_cache_warmup;
+EXECUTE perushimCacheWarmup;
+DEALLOCATE PREPARE perushimCacheWarmup;
 COMMIT;
+SET @perushim_cache_lock_release = IF(
+    @perushim_cache_publish AND COALESCE(@perushim_cache_lock, 0) = 1,
+    RELEASE_LOCK('bible-on-site:website-revalidation'),
+    1);
 DROP TEMPORARY TABLE _perushim_import_changed_pairs;
 DROP TEMPORARY TABLE _perushim_import_pairs;
 DROP TEMPORARY TABLE _perushim_import_perush_map;
 DROP TEMPORARY TABLE _perushim_import_parshan_map;
+DROP TEMPORARY TABLE _perushim_import_note_metric;
+DROP TEMPORARY TABLE _perushim_import_perush_metric;
 DROP TEMPORARY TABLE _perushim_import_note;
 DROP TEMPORARY TABLE _perushim_import_perush;
 DROP TEMPORARY TABLE _perushim_import_parshan;
@@ -344,6 +456,64 @@ fn generate_notes_sql(sql: &mut String, notes: &[Note]) {
                 n.pasuk,
                 n.note_idx,
                 escape_sql(&n.note_content)
+            ));
+        }
+        sql.push_str(";\n");
+    }
+    sql.push('\n');
+}
+
+/// Stage the exact shared reading-metrics rows for the incoming notes. The
+/// counting rules cannot be reimplemented in SQL, so the Rust generator emits
+/// compact derived rows; the merge later maps their native work IDs onto the
+/// destination's preserved live IDs and publishes them atomically with the
+/// notes they describe.
+fn generate_reading_metrics_sql(sql: &mut String, notes: &[Note]) {
+    let (note_rows, perush_rows) = calculate_note_metrics(notes);
+
+    sql.push_str("-- note reading metrics\n");
+    for chunk in note_rows.chunks(NOTES_BATCH_SIZE) {
+        sql.push_str(
+            "INSERT INTO _perushim_import_note_metric (perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash) VALUES\n",
+        );
+        for (i, row) in chunk.iter().enumerate() {
+            if i > 0 {
+                sql.push_str(",\n");
+            }
+            sql.push_str(&format!(
+                "({}, {}, {}, {}, {}, {}, {}, '{}')",
+                row.perush_id,
+                row.perek_id,
+                row.pasuk,
+                row.note_idx,
+                row.word_count,
+                row.cumulative_words,
+                reading_metrics::READING_METRICS_CALC_VERSION,
+                escape_sql(&row.source_hash)
+            ));
+        }
+        sql.push_str(";\n");
+    }
+    sql.push('\n');
+
+    sql.push_str("-- perush reading metrics\n");
+    for chunk in perush_rows.chunks(NOTES_BATCH_SIZE) {
+        sql.push_str(
+            "INSERT INTO _perushim_import_perush_metric (perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash) VALUES\n",
+        );
+        for (i, row) in chunk.iter().enumerate() {
+            if i > 0 {
+                sql.push_str(",\n");
+            }
+            sql.push_str(&format!(
+                "({}, {}, {}, {}, {}, {}, '{}')",
+                row.perush_id,
+                row.perek_id,
+                row.word_count,
+                row.estimated_seconds,
+                reading_metrics::READING_WORDS_PER_MINUTE,
+                reading_metrics::READING_METRICS_CALC_VERSION,
+                escape_sql(&row.source_hash)
             ));
         }
         sql.push_str(";\n");
@@ -440,6 +610,50 @@ mod tests {
     }
 
     #[test]
+    fn generate_reading_metrics_sql_orders_positions_and_emits_shared_rows() {
+        let notes = vec![
+            Note {
+                perush_id: 10,
+                perek_id: 1,
+                pasuk: 2,
+                note_idx: 1,
+                note_content: "second note".to_string(),
+            },
+            Note {
+                perush_id: 10,
+                perek_id: 1,
+                pasuk: 1,
+                note_idx: 1,
+                note_content: "first note".to_string(),
+            },
+            Note {
+                perush_id: 11,
+                perek_id: 1,
+                pasuk: 1,
+                note_idx: 1,
+                note_content: "other work".to_string(),
+            },
+        ];
+        let mut sql = String::new();
+
+        generate_reading_metrics_sql(&mut sql, &notes);
+
+        let first_hash = reading_metrics::metric_source_hash("first note");
+        let second_hash = reading_metrics::metric_source_hash("second note");
+        let first_row = format!("(10, 1, 1, 1, 2, 2, 2, '{first_hash}')");
+        let second_row = format!("(10, 1, 2, 1, 2, 4, 2, '{second_hash}')");
+        let first_pos = sql.find(&first_row).unwrap();
+        let second_pos = sql.find(&second_row).unwrap();
+        assert!(first_pos < second_pos);
+        let group_hash =
+            reading_metrics::metric_source_hash(&format!("{first_hash}\n{second_hash}"));
+        assert!(sql.contains(&format!("(10, 1, 4, 2, 220, 2, '{group_hash}')")));
+        let other_hash = reading_metrics::metric_source_hash("other work");
+        let other_group_hash = reading_metrics::metric_source_hash(&other_hash);
+        assert!(sql.contains(&format!("(11, 1, 2, 1, 220, 2, '{other_group_hash}')")));
+    }
+
+    #[test]
     fn generate_sql_stages_native_ids_and_merges_without_destructive_replacement() {
         let dir = temp_dir("mysql");
         let path = dir.join("perushim.sql");
@@ -457,6 +671,9 @@ mod tests {
         assert!(sql.contains("INSERT INTO parshan"));
         assert!(sql.contains("INSERT INTO perush"));
         assert!(sql.contains("INSERT INTO note"));
+        assert!(sql.contains("INSERT INTO _perushim_import_note_metric"));
+        assert!(sql.contains("INSERT INTO tanah_note_metric"));
+        assert!(sql.contains("INSERT INTO tanah_perush_metric"));
         assert!(sql.contains("SET FOREIGN_KEY_CHECKS = 1;"));
         assert!(sql.contains("BINARY published.name = BINARY incoming.name"));
         assert!(sql.contains("UNIQUE KEY (name_bytes)"));
@@ -471,7 +688,17 @@ mod tests {
             .find("SELECT id FROM perush ORDER BY id FOR UPDATE;")
             .unwrap();
         let allocation = sql.find("SET @perushim_author_id_floor").unwrap();
-        assert!(sql.rfind("INSERT INTO _perushim_import_note").unwrap() < begin);
+        assert!(sql.rfind("INSERT INTO _perushim_import_note (").unwrap() < begin);
+        assert!(
+            sql.rfind("INSERT INTO _perushim_import_note_metric (")
+                .unwrap()
+                < begin
+        );
+        assert!(
+            sql.rfind("INSERT INTO _perushim_import_perush_metric (")
+                .unwrap()
+                < begin
+        );
         assert!(begin < author_lock && author_lock < work_lock && work_lock < allocation);
         let transaction = &sql[begin..commit];
         assert!(!transaction.contains("CREATE "));
@@ -479,6 +706,132 @@ mod tests {
         assert!(transaction.contains("DELETE published FROM note AS published"));
         assert!(transaction.contains("incoming.perek_id = published.perek_id"));
         assert!(transaction.contains("SELECT mapped.live_id, incoming.perek_id"));
+        let metric_delete = transaction
+            .find("DELETE metric FROM tanah_note_metric")
+            .unwrap();
+        let note_delete = transaction
+            .find("DELETE published FROM note AS published")
+            .unwrap();
+        let note_insert = transaction.find("INSERT INTO note").unwrap();
+        let metric_insert = transaction.find("INSERT INTO tanah_note_metric").unwrap();
+        assert!(
+            metric_delete < note_delete && note_delete < note_insert && note_insert < metric_insert
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn generated_sql_replaces_metrics_atomically_with_changed_notes() {
+        let dir = temp_dir("mysql_metrics");
+        let path = dir.join("perushim.sql");
+
+        generate_sql(&path, &sample_extracted(2), "dump-name").unwrap();
+
+        let sql = fs::read_to_string(&path).unwrap();
+        assert!(sql.contains("CREATE TEMPORARY TABLE _perushim_import_note_metric"));
+        assert!(sql.contains("CREATE TEMPORARY TABLE _perushim_import_perush_metric"));
+        assert_eq!(
+            sql.matches("INSERT INTO _perushim_import_note_metric")
+                .count(),
+            1,
+            "two notes in one 500-row batch must stage one metric insert"
+        );
+        assert_eq!(
+            sql.matches("INSERT INTO _perushim_import_perush_metric")
+                .count(),
+            1,
+            "the single fixture perush×perek group must stage one aggregate insert"
+        );
+        assert!(sql.contains("calc_version SMALLINT UNSIGNED NOT NULL"));
+        assert!(sql.contains("source_hash CHAR(64) NOT NULL"));
+
+        let begin = sql.find("BEGIN;").unwrap();
+        let commit = sql.find("COMMIT;").unwrap();
+        assert!(
+            sql.rfind("INSERT INTO _perushim_import_note_metric")
+                .unwrap()
+                < begin
+        );
+        assert!(
+            sql.rfind("INSERT INTO _perushim_import_perush_metric")
+                .unwrap()
+                < begin
+        );
+        let transaction = &sql[begin..commit];
+        let note_metric_delete = transaction
+            .find("DELETE metric FROM tanah_note_metric")
+            .unwrap();
+        let perush_metric_delete = transaction
+            .find("DELETE metric FROM tanah_perush_metric")
+            .unwrap();
+        let note_delete = transaction.find("DELETE published FROM note").unwrap();
+        let note_insert = transaction.find("INSERT INTO note").unwrap();
+        let note_metric_insert = transaction.find("INSERT INTO tanah_note_metric").unwrap();
+        let perush_metric_insert = transaction.find("INSERT INTO tanah_perush_metric").unwrap();
+        assert!(
+            note_metric_delete < note_delete
+                && perush_metric_delete < note_delete
+                && note_delete < note_insert
+                && note_insert < note_metric_insert
+                && note_metric_insert < perush_metric_insert,
+            "metric invalidation and replacement must bracket the note replacement in one transaction"
+        );
+        assert!(transaction.contains("JOIN _perushim_import_changed_pairs AS changed"));
+        assert!(transaction.contains("incoming.calc_version"));
+        assert!(transaction.contains("incoming.source_hash"));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn generated_sql_publishes_changed_perushim_invalidation_in_the_import_transaction() {
+        let dir = temp_dir("mysql_cache_publication");
+        let path = dir.join("perushim.sql");
+
+        generate_sql(&path, &sample_extracted(2), "dump-name").unwrap();
+
+        let sql = fs::read_to_string(&path).unwrap();
+        let begin = sql.find("BEGIN;").unwrap();
+        let commit = sql.find("COMMIT;").unwrap();
+        let transaction = &sql[begin..commit];
+        let metric_insert = transaction.find("INSERT INTO tanah_perush_metric").unwrap();
+        let cache_lock = transaction
+            .find("GET_LOCK('bible-on-site:website-revalidation', 10)")
+            .unwrap();
+        let publication = transaction
+            .find("INSERT INTO website_revalidation_publication")
+            .unwrap();
+        let warmup = transaction
+            .find("INSERT INTO website_revalidation_warmup")
+            .unwrap();
+        assert!(
+            metric_insert < cache_lock && cache_lock < publication && publication < warmup,
+            "cache publication must follow the atomic content write under the cross-task commit lock"
+        );
+        assert!(sql[commit..].contains("RELEASE_LOCK('bible-on-site:website-revalidation')"));
+        assert!(transaction.contains("EXISTS(SELECT 1 FROM _perushim_import_changed_pairs)"));
+        assert!(
+            transaction.contains("OR @perushim_metadata_dirty"),
+            "metadata-only writes reorder or rename cached commentary and must also publish"
+        );
+        assert!(
+            transaction.contains("SET @perushim_metadata_dirty"),
+            "effective metadata drift must be measured before the metadata updates apply"
+        );
+        let dirty_measure = transaction.find("SET @perushim_metadata_dirty").unwrap();
+        let metadata_update = transaction.find("UPDATE perush AS published").unwrap();
+        assert!(
+            dirty_measure < metadata_update,
+            "drift measured after the updates would always read as clean"
+        );
+        assert!(transaction.contains("TABLE_NAME = 'website_revalidation_publication'"));
+        assert!(transaction.contains("TABLE_NAME = 'website_revalidation_warmup'"));
+        assert!(transaction.contains("JSON_ARRAY(''perushim'')"));
+        assert!(
+            !transaction.contains("CREATE TABLE website_revalidation"),
+            "fresh bootstrap compatibility comes from conditional writes, not schema drift"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }

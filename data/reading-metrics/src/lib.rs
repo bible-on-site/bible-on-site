@@ -1,6 +1,7 @@
 //! Shared reading-metrics counting contract (#2607) — the Rust port of
-//! `web/shared/reading-metrics`, used by the packaged-sqlite pipelines so the
-//! app packs carry the exact metric rows MySQL holds. `count_text_words`,
+//! `web/shared/reading-metrics`, used by the packaged-sqlite pipelines and
+//! perushim MySQL imports so both writers emit the exact same metric rows.
+//! `count_text_words`,
 //! `html_to_readable_segments`/`html_to_plain_text` and `pasuk_counted_text`
 //! are byte-for-byte ports of the TypeScript implementations; the counting
 //! policy is versioned (`READING_METRICS_CALC_VERSION`) and must only change

@@ -156,6 +156,16 @@ snapshot. Edits made during the build stay queued. The cache handler
 restores published invalidations for the current snapshot after a website
 task replacement, including work published while that image was building.
 
+Data-only perushim imports cannot atomically combine their note replacement
+with a later HTTP request. When incoming notes or effective catalog metadata
+change and the ledger schema exists, the same MySQL transaction instead
+writes the publication for the `perushim` tag plus its regeneration work.
+The import takes the `bible-on-site:website-revalidation` lock across the
+publication insert and commit, matching the website writers' ordering
+contract; a byte-identical import writes no publication. Databases that
+predate the lazily installed ledger still import notes without creating
+website-owned schema.
+
 The website accepts entity changes as `{ "changes": [...] }`. Requests
 without an action run immediately to support older writers and operators.
 Operators can send `?tag=<tag>`, `?path=<route>`, and repeatable `&url=<path>`

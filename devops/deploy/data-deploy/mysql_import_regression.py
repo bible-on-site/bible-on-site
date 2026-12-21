@@ -1,16 +1,17 @@
 """Run real Rust-generated imports through the actual Lambda against disposable MySQL DBs."""
 
 import argparse
-from contextlib import contextmanager
+import hashlib
 import os
-from pathlib import Path
 import re
 import shlex
 import types
 import unittest
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote, unquote, urlparse
-import uuid
 
 import pymysql
 
@@ -79,6 +80,23 @@ QUERIES = {
         "CREATE TABLE tanahpedia_source_group (id CHAR(36) PRIMARY KEY) "
         "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
     ),
+    "create_cache_publication": (
+        "CREATE TABLE website_revalidation_publication ("
+        "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,"
+        "published_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),"
+        "tags JSON NOT NULL,"
+        "INDEX website_revalidation_publication_time (published_at)"
+        ") ENGINE=InnoDB"
+    ),
+    "create_cache_warmup": (
+        "CREATE TABLE website_revalidation_warmup ("
+        "publication_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,"
+        "work JSON NOT NULL,"
+        "CONSTRAINT website_revalidation_warmup_publication "
+        "FOREIGN KEY (publication_id) REFERENCES website_revalidation_publication (id) "
+        "ON DELETE CASCADE"
+        ") ENGINE=InnoDB"
+    ),
     "seed_source_groups": "INSERT INTO tanahpedia_source_group VALUES ('group')",
     "seed_article_reference": (
         "INSERT INTO tanahpedia_tanah_source (id,source_group_id,perush_id,perek_id,pasuk_number) "
@@ -111,12 +129,36 @@ QUERIES = {
     "article_work": "SELECT p.name FROM tanahpedia_tanah_source s JOIN perush p ON p.id=s.perush_id",
     "note_count": "SELECT COUNT(*) FROM note",
     "orphan_count": "SELECT COUNT(*) FROM note n LEFT JOIN perush p ON p.id=n.perush_id WHERE p.id IS NULL",
-    "note_metric_pairs": "SELECT perush_id,perek_id FROM tanah_note_metric ORDER BY 1,2",
+    "note_metric_pairs": "SELECT DISTINCT perush_id,perek_id FROM tanah_note_metric ORDER BY 1,2",
     "work_metric_pairs": "SELECT perush_id,perek_id FROM tanah_perush_metric ORDER BY 1,2",
+    "note_metrics_for_pair": (
+        "SELECT pasuk,note_idx,word_count,cumulative_words,calc_version,source_hash "
+        "FROM tanah_note_metric WHERE perush_id=%s AND perek_id=%s ORDER BY pasuk,note_idx"
+    ),
+    "work_metric_for_pair": (
+        "SELECT word_count,estimated_seconds,words_per_minute,calc_version,source_hash "
+        "FROM tanah_perush_metric WHERE perush_id=%s AND perek_id=%s"
+    ),
     "metric_table_count": (
         "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
         "AND TABLE_NAME IN ('tanah_note_metric','tanah_perush_metric')"
     ),
+    "cache_publications": (
+        "SELECT id, JSON_UNQUOTE(JSON_EXTRACT(tags, '$[0]')), JSON_LENGTH(tags) "
+        "FROM website_revalidation_publication ORDER BY id"
+    ),
+    "cache_warmups": (
+        "SELECT publication_id, "
+        "JSON_UNQUOTE(JSON_EXTRACT(work, '$.tags[0]')), "
+        "JSON_LENGTH(JSON_EXTRACT(work, '$.tags')), "
+        "JSON_LENGTH(JSON_EXTRACT(work, '$.paths')), "
+        "JSON_LENGTH(JSON_EXTRACT(work, '$.patterns')), "
+        "JSON_LENGTH(JSON_EXTRACT(work, '$.urls')) "
+        "FROM website_revalidation_warmup ORDER BY publication_id"
+    ),
+    "cache_publication_count": "SELECT COUNT(*) FROM website_revalidation_publication",
+    "drift_other_priority": "UPDATE perush SET priority=999 WHERE id=85",
+    "other_priority": "SELECT priority FROM perush WHERE id=85",
     "duplicate_work": "INSERT INTO perush (id,name,parshan_id) VALUES (201,%s,7)",
     "duplicate_author": "INSERT INTO parshan (id,name) VALUES (901,%s)",
     "nontransactional_note_metric": "ALTER TABLE tanah_note_metric ENGINE=MyISAM",
@@ -124,6 +166,10 @@ QUERIES = {
     "reject_import": (
         "CREATE TRIGGER reject_import BEFORE INSERT ON note FOR EACH ROW "
         "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected note failure'"
+    ),
+    "reject_cache_warmup": (
+        "CREATE TRIGGER reject_cache_warmup BEFORE INSERT ON website_revalidation_warmup FOR EACH ROW "
+        "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='injected cache warmup failure'"
     ),
     "clone_parshan": "INSERT INTO parshan (id,name,birth_year,has_pic) VALUES (%s,%s,%s,%s)",
     "clone_perush": "INSERT INTO perush (id,name,parshan_id,comp_date,pub_date,priority) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -397,6 +443,8 @@ class MysqlImportRegression(unittest.TestCase):
                         cursor.execute(statement)
         finally:
             connection.close()
+        self.execute(name, "create_cache_publication")
+        self.execute(name, "create_cache_warmup")
         self.execute(name, "seed_article_reference")
         for work, chapter in ((84, 1), (84, 2), (84, 3), (84, 4), (85, 3), (200, 8)):
             self.seed_metric(name, work, chapter)
@@ -407,6 +455,7 @@ class MysqlImportRegression(unittest.TestCase):
 
     def snapshot(self, name, tables=(
         "parshan", "perush", "note", "tanahpedia_tanah_source", "tanah_note_metric", "tanah_perush_metric",
+        "cache_publications", "cache_warmups",
     )):
         return {table: self.execute(name, table) for table in tables}
 
@@ -422,6 +471,48 @@ class MysqlImportRegression(unittest.TestCase):
         self.assertEqual(actual["notes"], expected["notes"], "SSG snapshot must preserve notes by work name")
         self.assertEqual(actual["pairs"], expected["pairs"], "SSG snapshot must preserve published work/chapter pairs")
 
+    @staticmethod
+    def metric_source_hash(text):
+        """The shared metric contract's sha256 over the counted plain text."""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def metric_group_hash(cls, texts):
+        """Hash the ordered member note hashes exactly as the shared contract does."""
+        return cls.metric_source_hash("\n".join(cls.metric_source_hash(text) for text in texts))
+
+    @staticmethod
+    def estimated_seconds(words):
+        return 0 if words == 0 else (words * 60 + 219) // 220
+
+    def assert_generated_metric_pair(self, name, work, chapter, notes):
+        """Assert exact generated metrics for one changed work/chapter pair."""
+        # `notes` is canonical-order `(pasuk, note_idx, plain_text, words)` fixture
+        # data. The harness pins calc version 2 / 220 wpm deliberately: a contract
+        # bump must update the generator, backfill and this cross-language proof
+        # together rather than drifting silently.
+        cumulative = 0
+        expected_notes = []
+        for pasuk, note_idx, text, words in notes:
+            cumulative += words
+            expected_notes.append((
+                pasuk,
+                note_idx,
+                words,
+                cumulative,
+                2,
+                self.metric_source_hash(text),
+            ))
+        self.assertEqual(
+            self.execute(name, "note_metrics_for_pair", (work, chapter)),
+            tuple(expected_notes),
+        )
+        group_hash = self.metric_group_hash([note[2] for note in notes])
+        self.assertEqual(
+            self.execute(name, "work_metric_for_pair", (work, chapter)),
+            ((cumulative, self.estimated_seconds(cumulative), 220, 2, group_hash),),
+        )
+
     def assert_imported(self, name):
         self.assertEqual(self.execute(name, "rashi_identity", (RASHI,)), ((84, 7),))
         self.assertEqual(self.execute(name, "other_identity"), ((85, 1),))
@@ -429,13 +520,47 @@ class MysqlImportRegression(unittest.TestCase):
         self.assertEqual(self.execute(name, "changed_chapter"), ((FRESH_RASHI,), ("fresh second verse",)))
         self.assertEqual(self.execute(name, "absent_chapter"), (("published chapter",),))
         self.assertEqual(self.execute(name, "removal_chapter"), (("common removal chapter",),))
-        self.assertEqual(self.execute(name, "addition_chapter"), (("common addition chapter",), ("added note",)))
+        self.assertEqual(self.execute(name, "addition_chapter"), (("common addition chapter",), ("<p>added <b>note</b></p>",)))
         self.assertEqual(self.execute(name, "absent_work"), (("published work",),))
         self.assertEqual(self.execute(name, "article_work"), ((RASHI,),))
         self.assertEqual(self.execute(name, "note_count"), ((9,),))
         self.assertEqual(self.execute(name, "orphan_count"), ((0,),))
+        expected_pairs = ((84, 1), (84, 2), (84, 3), (84, 4), (85, 3), (200, 8), (201, 1))
         for query in ("note_metric_pairs", "work_metric_pairs"):
-            self.assertEqual(self.execute(name, query), ((84, 2), (85, 3), (200, 8)))
+            self.assertEqual(self.execute(name, query), expected_pairs)
+        self.assert_generated_metric_pair(
+            name,
+            84,
+            1,
+            ((1, 1, FRESH_RASHI, 4), (2, 1, "fresh second verse", 3)),
+        )
+        self.assert_generated_metric_pair(name, 84, 3, ((1, 1, "common removal chapter", 3),))
+        self.assert_generated_metric_pair(
+            name,
+            84,
+            4,
+            ((1, 1, "common addition chapter", 3), (2, 1, "added note", 2)),
+        )
+        self.assert_generated_metric_pair(name, 201, 1, ((1, 1, "fresh New", 2),))
+        publications = self.execute(name, "cache_publications")
+        self.assertEqual(len(publications), 1)
+        self.assertEqual(publications[0][1:], ("perushim", 1))
+        self.assertEqual(
+            self.execute(name, "cache_warmups"),
+            ((publications[0][0], "perushim", 1, 0, 0, 0),),
+        )
+        # Byte-identical incoming pairs and published pairs outside the
+        # incoming snapshot are not rewritten: their existing rows remain
+        # whatever the already-maintained lifecycle stored for them.
+        for work, chapter in ((84, 2), (85, 3), (200, 8)):
+            self.assertEqual(
+                self.execute(name, "note_metrics_for_pair", (work, chapter)),
+                ((1, 1, 2, 2, 1, "a" * 64),),
+            )
+            self.assertEqual(
+                self.execute(name, "work_metric_for_pair", (work, chapter)),
+                ((2, 1, 120, 1, "b" * 64),),
+            )
 
     def test_invalid_database_name_is_rejected_before_connecting(self):
         invalid_uuid = types.SimpleNamespace(hex="invalid_database_name")
@@ -469,11 +594,8 @@ class MysqlImportRegression(unittest.TestCase):
                 self.seed(name, streaming)
                 self.deploy(name, streaming)
                 self.assert_imported(name)
-                # Simulate metrics computed for the newly imported current text.
-                self.seed_metric(name, 84, 1)
-                self.seed_metric(name, 84, 3)
-                self.seed_metric(name, 84, 4)
-                self.seed_metric(name, 201, 1)
+                # A byte-identical rerun must preserve the exact rows the first
+                # import published atomically — including the generated metrics.
                 before = self.snapshot(name)
                 self.deploy(name, streaming)
                 self.assertEqual(self.snapshot(name), before)
@@ -597,6 +719,54 @@ class MysqlImportRegression(unittest.TestCase):
                     observed.append(True)
 
                 with self.assertRaisesRegex(pymysql.MySQLError, "injected note failure"):
+                    self.deploy(name, streaming, before_close=pending_transaction)
+                self.assertEqual(observed, [True])
+                self.assertEqual(self.snapshot(name), before)
+
+    def test_metadata_only_write_publishes_invalidation_without_rewriting_notes(self):
+        for streaming in (False, True):
+            with self.subTest(streaming=streaming), self.database() as name:
+                self.seed(name, streaming)
+                self.deploy(name, streaming)
+                self.assert_imported(name)
+                converged = self.snapshot(name)
+                # A drifted priority is corrected by the rerun without touching
+                # a single note: changed_pairs stays empty, so the publication
+                # can only come from the effective metadata write. Cached range
+                # summaries order perushim by this column, so it must expire.
+                self.execute(name, "drift_other_priority")
+                self.assertEqual(self.execute(name, "other_priority"), ((999,),))
+                self.deploy(name, streaming)
+                self.assertEqual(self.execute(name, "other_priority"), ((100,),))
+                after = self.snapshot(name)
+                for table in ("parshan", "perush", "note", "tanahpedia_tanah_source", "tanah_note_metric", "tanah_perush_metric"):
+                    self.assertEqual(after[table], converged[table], f"{table} must converge back without extra writes")
+                self.assertEqual(after["cache_publications"][:-1], converged["cache_publications"])
+                self.assertEqual(len(after["cache_publications"]), len(converged["cache_publications"]) + 1)
+                self.assertEqual(after["cache_publications"][-1][1:], ("perushim", 1))
+                self.assertEqual(after["cache_warmups"][:-1], converged["cache_warmups"])
+                self.assertEqual(
+                    after["cache_warmups"][-1],
+                    (after["cache_publications"][-1][0], "perushim", 1, 0, 0, 0),
+                )
+
+    def test_cache_warmup_failure_rolls_back_publication_metrics_and_notes(self):
+        for streaming in (False, True):
+            with self.subTest(streaming=streaming), self.database() as name:
+                self.seed(name, streaming)
+                before = self.snapshot(name)
+                self.execute(name, "reject_cache_warmup")
+                observed = []
+
+                def pending_transaction(connection):
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT COUNT(*) FROM website_revalidation_publication")
+                        self.assertEqual(cursor.fetchone()[0], 1, "The publication insert must precede the injected warmup failure")
+                        cursor.execute("SELECT COUNT(*) FROM note WHERE perush_id=84 AND perek_id=1 AND note_content='old Rashi'")
+                        self.assertEqual(cursor.fetchone()[0], 0, "The note replacement must be part of the same uncommitted transaction")
+                    observed.append(True)
+
+                with self.assertRaisesRegex(pymysql.MySQLError, "injected cache warmup failure"):
                     self.deploy(name, streaming, before_close=pending_transaction)
                 self.assertEqual(observed, [True])
                 self.assertEqual(self.snapshot(name), before)

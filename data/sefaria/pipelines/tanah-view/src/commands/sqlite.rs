@@ -1,7 +1,7 @@
 //! Generate SQLite database from MongoDB aggregation.
 
 use anyhow::{Context, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -85,6 +85,173 @@ fn create_db(path: &Path, sefarim: &[Sefer], dump_name: &str) -> Result<()> {
     )?;
 
     Ok(())
+}
+
+/// Generate a candidate pack outside the checkout and verify that `reference`
+/// carries the same logical content. Volatile generation timestamps are the
+/// only permitted difference: SQLite bytes are not a stable artifact contract,
+/// but every delivered row must be.
+pub fn verify_generated(sefarim: &[Sefer], dump_name: &str, reference: &Path) -> Result<()> {
+    let temp_dir = tempfile::tempdir().context("create tanah_view verification directory")?;
+    let candidate = temp_dir.path().join("candidate.tanah_view.sqlite");
+    create_db(&candidate, sefarim, dump_name)?;
+    verify_logical_match(&candidate, reference)?;
+    println!("✅ bundled tanah_view SQLite matches the canonical corpus");
+    Ok(())
+}
+
+fn open_readonly(path: &Path) -> Result<Connection> {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("open sqlite {} read-only", path.display()))
+}
+
+fn quote_identifier(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+type SchemaRow = (String, String, String, String);
+
+fn schema_rows(conn: &Connection) -> Result<Vec<SchemaRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT type, name, tbl_name, COALESCE(sql, '')
+         FROM sqlite_master
+         WHERE name NOT LIKE 'sqlite_%'
+         ORDER BY type, name",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn table_names(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT name FROM sqlite_master
+         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+         ORDER BY name",
+    )?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", quote_identifier(table)))?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn comparison_sql(table: &str, columns: &[String]) -> String {
+    let quoted = columns
+        .iter()
+        .map(|column| quote_identifier(column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let metadata_filter = if table == "_metadata" {
+        "WHERE \"key\" <> 'generated_at'"
+    } else {
+        ""
+    };
+    format!(
+        "SELECT {quoted} FROM {} {metadata_filter} ORDER BY {quoted}",
+        quote_identifier(table)
+    )
+}
+
+fn same_value(left: rusqlite::types::ValueRef<'_>, right: rusqlite::types::ValueRef<'_>) -> bool {
+    use rusqlite::types::ValueRef;
+    match (left, right) {
+        (ValueRef::Null, ValueRef::Null) => true,
+        (ValueRef::Integer(left), ValueRef::Integer(right)) => left == right,
+        (ValueRef::Real(left), ValueRef::Real(right)) => left == right,
+        (ValueRef::Text(left), ValueRef::Text(right)) => left == right,
+        (ValueRef::Blob(left), ValueRef::Blob(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn compare_table(candidate: &Connection, reference: &Connection, table: &str) -> Result<()> {
+    let candidate_columns = table_columns(candidate, table)?;
+    let reference_columns = table_columns(reference, table)?;
+    if candidate_columns != reference_columns {
+        anyhow::bail!("column list differs in table {table}");
+    }
+    let columns: Vec<String> = candidate_columns
+        .into_iter()
+        // computed_at records when a row was computed, not what the row means.
+        // Comparing it would make every regeneration irreproducible by design.
+        .filter(|column| column != "computed_at")
+        .collect();
+    if columns.is_empty() {
+        anyhow::bail!("table {table} has no stable columns to compare");
+    }
+
+    if table == "_metadata" {
+        for (label, conn) in [("candidate", candidate), ("reference", reference)] {
+            let generated_at_rows: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM _metadata WHERE key = 'generated_at'",
+                [],
+                |row| row.get(0),
+            )?;
+            if generated_at_rows != 1 {
+                anyhow::bail!(
+                    "{label} tanah_view metadata must carry exactly one generated_at row"
+                );
+            }
+        }
+    }
+
+    let sql = comparison_sql(table, &columns);
+    let mut candidate_stmt = candidate.prepare(&sql)?;
+    let mut reference_stmt = reference.prepare(&sql)?;
+    let mut candidate_rows = candidate_stmt.query([])?;
+    let mut reference_rows = reference_stmt.query([])?;
+    let mut row_number = 0usize;
+    loop {
+        let candidate_row = candidate_rows.next()?;
+        let reference_row = reference_rows.next()?;
+        match (candidate_row, reference_row) {
+            (None, None) => return Ok(()),
+            (Some(candidate_row), Some(reference_row)) => {
+                for (column_index, column) in columns.iter().enumerate() {
+                    let candidate_value = candidate_row.get_ref(column_index)?;
+                    let reference_value = reference_row.get_ref(column_index)?;
+                    if !same_value(candidate_value, reference_value) {
+                        anyhow::bail!(
+                            "table {table}, sorted row {row_number}, column {column} differs"
+                        );
+                    }
+                }
+            }
+            _ => anyhow::bail!("row count differs in table {table} at sorted row {row_number}"),
+        }
+        row_number += 1;
+    }
+}
+
+fn verify_logical_match_inner(candidate: &Path, reference: &Path) -> Result<()> {
+    let candidate_conn = open_readonly(candidate)?;
+    let reference_conn = open_readonly(reference)?;
+
+    let candidate_schema = schema_rows(&candidate_conn)?;
+    let reference_schema = schema_rows(&reference_conn)?;
+    if candidate_schema != reference_schema {
+        anyhow::bail!("sqlite schema objects differ");
+    }
+    let candidate_tables = table_names(&candidate_conn)?;
+    let reference_tables = table_names(&reference_conn)?;
+    if candidate_tables != reference_tables {
+        anyhow::bail!("sqlite table list differs");
+    }
+    for table in candidate_tables {
+        compare_table(&candidate_conn, &reference_conn, &table)?;
+    }
+    Ok(())
+}
+
+fn verify_logical_match(candidate: &Path, reference: &Path) -> Result<()> {
+    verify_logical_match_inner(candidate, reference).with_context(|| {
+        "bundled tanah_view SQLite is stale; regenerate it with `cd data && cargo make generate-tanah-view-sqlite-from-json` and commit the updated pack"
+    })
 }
 
 fn insert_metadata(tx: &rusqlite::Transaction, dump_name: &str) -> Result<()> {
@@ -631,6 +798,185 @@ mod tests {
         assert_eq!(pasuk_row, (1, 2, 2));
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    fn verification_pair() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let candidate = dir.path().join("candidate.sqlite");
+        let reference = dir.path().join("reference.sqlite");
+        create_db(&candidate, &sample_sefarim(), "dump-name").unwrap();
+        create_db(&reference, &sample_sefarim(), "dump-name").unwrap();
+        (dir, candidate, reference)
+    }
+
+    #[test]
+    fn logical_verification_ignores_only_volatile_generation_timestamps() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute(
+                "UPDATE _metadata SET value = '2000-01-01 00:00:00 UTC' WHERE key = 'generated_at'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE tanah_perek_metric SET computed_at = '2000-01-01 00:00:00'",
+                [],
+            )
+            .unwrap();
+        }
+
+        verify_logical_match(&candidate, &reference).unwrap();
+    }
+
+    #[test]
+    fn logical_verification_rejects_metric_contract_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute(
+                "UPDATE tanah_perek_metric SET calc_version = calc_version + 1 WHERE perek_id = 1",
+                [],
+            )
+            .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(message.contains("tanah_perek_metric"), "{message}");
+        assert!(message.contains("calc_version"), "{message}");
+        assert!(
+            message.contains("generate-tanah-view-sqlite-from-json"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn logical_verification_rejects_content_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute(
+                "UPDATE tanah_pasuk_segment_value SET value = 'changed' WHERE id = 1",
+                [],
+            )
+            .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(message.contains("tanah_pasuk_segment_value"), "{message}");
+    }
+
+    #[test]
+    fn logical_verification_requires_the_generation_fingerprint_row() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute("DELETE FROM _metadata WHERE key = 'generated_at'", [])
+                .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(format!("{err:#}").contains("generated_at"), "{err:#}");
+    }
+
+    #[test]
+    fn same_value_compares_real_blob_and_mismatched_types() {
+        use rusqlite::types::ValueRef;
+
+        assert!(same_value(ValueRef::Real(1.5), ValueRef::Real(1.5)));
+        assert!(same_value(
+            ValueRef::Blob(&b"blob"[..]),
+            ValueRef::Blob(&b"blob"[..])
+        ));
+        assert!(!same_value(ValueRef::Null, ValueRef::Integer(1)));
+    }
+
+    #[test]
+    fn verification_reports_unreadable_sqlite_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.sqlite");
+
+        let err = verify_logical_match(&missing, &missing).unwrap_err();
+        assert!(format!("{err:#}").contains("open sqlite"), "{err:#}");
+    }
+
+    #[test]
+    fn table_comparison_rejects_column_list_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute("ALTER TABLE tanah_helek ADD COLUMN extra INTEGER", [])
+                .unwrap();
+        }
+        let candidate_conn = Connection::open(&candidate).unwrap();
+        let reference_conn = Connection::open(&reference).unwrap();
+
+        let err = compare_table(&candidate_conn, &reference_conn, "tanah_helek").unwrap_err();
+        assert!(err.to_string().contains("column list differs"));
+    }
+
+    #[test]
+    fn logical_verification_rejects_tables_without_stable_columns() {
+        let (_dir, candidate, reference) = verification_pair();
+        for path in [&candidate, &reference] {
+            let conn = Connection::open(path).unwrap();
+            conn.execute("CREATE TABLE volatile_only (computed_at TEXT)", [])
+                .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(format!("{err:#}").contains("no stable columns"), "{err:#}");
+    }
+
+    #[test]
+    fn logical_verification_rejects_row_count_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute("DELETE FROM tanah_helek WHERE id = 1", [])
+                .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(format!("{err:#}").contains("row count differs"), "{err:#}");
+    }
+
+    #[test]
+    fn logical_verification_rejects_schema_drift() {
+        let (_dir, candidate, reference) = verification_pair();
+        {
+            let conn = Connection::open(&reference).unwrap();
+            conn.execute(
+                "CREATE INDEX idx_extra_schema_drift ON tanah_helek(name)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let err = verify_logical_match(&candidate, &reference).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("sqlite schema objects differ"),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn table_comparison_propagates_metadata_probe_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let candidate = dir.path().join("candidate.sqlite");
+        let reference = dir.path().join("reference.sqlite");
+        for path in [&candidate, &reference] {
+            let conn = Connection::open(path).unwrap();
+            conn.execute("CREATE TABLE _metadata (generated_at TEXT)", [])
+                .unwrap();
+        }
+        let candidate_conn = Connection::open(&candidate).unwrap();
+        let reference_conn = Connection::open(&reference).unwrap();
+
+        let err = compare_table(&candidate_conn, &reference_conn, "_metadata").unwrap_err();
+        assert!(err.to_string().contains("no such column: key"));
     }
 
     /// The outputs-dir path writes a real database under the crate's
