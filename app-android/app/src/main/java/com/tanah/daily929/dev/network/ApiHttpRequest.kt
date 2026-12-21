@@ -1,0 +1,54 @@
+package com.tanah.daily929.dev.network
+
+/**
+ * One immutable HTTP request input for the native API transport layer.
+ *
+ * The body is copied because request-signing must cover exactly the bytes that
+ * are later placed on the wire, even if the caller reuses its original array.
+ *
+ * @property method HTTP method exactly as it will be sent.
+ * @property url absolute request URL.
+ * @property connectTimeoutMillis connect timeout in milliseconds; zero uses the platform infinite timeout.
+ * @property readTimeoutMillis read timeout in milliseconds; zero uses the platform infinite timeout.
+ */
+class ApiHttpRequest(
+    val method: String,
+    val url: String,
+    body: ByteArray = ByteArray(0),
+    headers: Map<String, String> = emptyMap(),
+    val connectTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+    val readTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+) {
+    private val bodyBytes = body.copyOf()
+
+    /** Exact request-body bytes covered by API request signing. */
+    val body: ByteArray
+        get() = bodyBytes.copyOf()
+
+    /** Immutable request headers supplied by the caller before signing. */
+    val headers: Map<String, String> = headers.toMap()
+
+    init {
+        require(method.isNotBlank()) { "HTTP method must not be blank" }
+        require(method.none(Char::isWhitespace)) { "HTTP method must not contain whitespace" }
+        require(url.isNotBlank()) { "request URL must not be blank" }
+        require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
+        require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
+    }
+
+    /** Returns the same request with [newHeaders], preserving every other wire input. */
+    fun withHeaders(newHeaders: Map<String, String>): ApiHttpRequest = ApiHttpRequest(
+        method = method,
+        url = url,
+        body = bodyBytes,
+        headers = newHeaders,
+        connectTimeoutMillis = connectTimeoutMillis,
+        readTimeoutMillis = readTimeoutMillis,
+    )
+
+    /** Shared request-input constants. */
+    companion object {
+        /** Conservative default for API calls whose callers do not specify a tighter budget. */
+        const val DEFAULT_TIMEOUT_MILLIS = 5_000
+    }
+}
