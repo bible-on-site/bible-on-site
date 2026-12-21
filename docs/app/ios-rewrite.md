@@ -31,16 +31,23 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - a standalone SwiftUI Xcode project and shared `TanahDaily929` scheme;
 - a minimal Hebrew/RTL home surface with stable accessibility identifiers for
   future UI tests;
+- a local SwiftPM `TanahFoundation` package for host-testable platform
+  contracts, keeping deterministic services separate from the SwiftUI runtime;
 - byte-exact API signing primitives for the shared `key-id:secret` contract,
   with XCTest golden vectors for canonical strings, SHA-256 body hashes, and
   HMAC-SHA256 signatures;
+- a signed `URLSession` transport that canonicalizes method/path/body bytes,
+  injects timestamp and GUID-N nonce generation behind deterministic test
+  seams, emits the required signing headers, and passes requests through
+  unsigned when no credential exists;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.
 
-The scaffold intentionally does not include networking, persistence, store
-signing, recitation playback, extension packs, Firebase, production bundle
-identity, or migration logic.
+The scaffold intentionally does not include credential packaging or resolution,
+feature networking, GraphQL operation models, persistence, store signing,
+recitation playback, extension packs, Firebase, production bundle identity, or
+migration logic.
 
 ## Phases
 
