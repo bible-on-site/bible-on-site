@@ -92,6 +92,27 @@ it("indexes cross-chapter images by verse coordinates and excludes unrelated or 
 		}).map((image) => image.id),
 	).toEqual([1, 2]);
 });
+it("keeps a cross-chapter image when disjoint unit ranges reject some coordinates", () => {
+	const images = imagesFromRows(
+		[row],
+		[
+			{ image_id: 1, perek_id: 1, pasuk_from: 1, pasuk_to: 2 },
+			{ image_id: 1, perek_id: 2, pasuk_from: 1, pasuk_to: 2 },
+		],
+	);
+	const indexed = indexImagesByVerse(images);
+	const unit = {
+		division: "masora" as const,
+		unitId: 101,
+		ranges: [
+			{ start: { perekId: 2, pasuk: 1 }, end: { perekId: 2, pasuk: 2 } },
+			{ start: { perekId: 1, pasuk: 1 }, end: { perekId: 1, pasuk: 2 } },
+		],
+	};
+	expect(imagesForReadingUnit(indexed, unit).map((image) => image.id)).toEqual([
+		1,
+	]);
+});
 it("keeps weekly choices independent of perek and Masora choices and emits a primary ImageObject", () => {
 	const images = catalog(),
 		unit = getParashaUnitById(1),
