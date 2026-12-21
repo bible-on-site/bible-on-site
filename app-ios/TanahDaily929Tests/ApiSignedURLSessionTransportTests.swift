@@ -5,6 +5,100 @@ import FoundationNetworking
 import TanahFoundation
 import XCTest
 
+private final class ProbeCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var backingValue = 0
+
+    var value: Int {
+        lock.lock()
+        defer {
+            lock.unlock()
+        }
+        return backingValue
+    }
+
+    func increment() {
+        lock.lock()
+        backingValue += 1
+        lock.unlock()
+    }
+}
+
+private final class CapturedRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var backingRequest: URLRequest?
+
+    var request: URLRequest? {
+        lock.lock()
+        defer {
+            lock.unlock()
+        }
+        return backingRequest
+    }
+
+    func record(_ request: URLRequest) {
+        lock.lock()
+        backingRequest = request
+        lock.unlock()
+    }
+
+    func clear() {
+        lock.lock()
+        backingRequest = nil
+        lock.unlock()
+    }
+}
+
+private final class FailingInputStream: InputStream {
+    init() {
+        super.init(data: Data())
+    }
+
+    override var streamStatus: Stream.Status {
+        .open
+    }
+
+    override func read(_ buffer: UnsafeMutablePointer<UInt8>, maxLength len: Int) -> Int {
+        -1
+    }
+
+    override func open() {}
+
+    override func close() {}
+}
+
+private final class CaptureURLProtocol: URLProtocol {
+    static let captured = CapturedRequest()
+    static let responseBody = Data(#"{"data":{"ok":true}}"#.utf8)
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "api.example.test"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        Self.captured.record(request)
+        guard let url = request.url,
+              let response = HTTPURLResponse(
+                  url: url,
+                  statusCode: 200,
+                  httpVersion: nil,
+                  headerFields: ["Content-Type": "application/json"]
+              ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.responseBody)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 final class ApiSignedURLSessionTransportTests: XCTestCase {
     private static let keyID = "poc-key-1"
     // Test-only golden vector for the byte-exact HMAC assertion — never a real credential.
@@ -12,100 +106,6 @@ final class ApiSignedURLSessionTransportTests: XCTestCase {
     private static let timestamp: Int64 = 1_770_000_000
     private static let nonce = "01ab23cd45ef"
     private static let body = Data(#"{"query":"{ starter { generatedAt } }"}"#.utf8)
-
-    private final class ProbeCounter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var backingValue = 0
-
-        var value: Int {
-            lock.lock()
-            defer {
-                lock.unlock()
-            }
-            return backingValue
-        }
-
-        func increment() {
-            lock.lock()
-            backingValue += 1
-            lock.unlock()
-        }
-    }
-
-    private final class CapturedRequest: @unchecked Sendable {
-        private let lock = NSLock()
-        private var backingRequest: URLRequest?
-
-        var request: URLRequest? {
-            lock.lock()
-            defer {
-                lock.unlock()
-            }
-            return backingRequest
-        }
-
-        func record(_ request: URLRequest) {
-            lock.lock()
-            backingRequest = request
-            lock.unlock()
-        }
-
-        func clear() {
-            lock.lock()
-            backingRequest = nil
-            lock.unlock()
-        }
-    }
-
-    private final class FailingInputStream: InputStream {
-        init() {
-            super.init(data: Data())
-        }
-
-        override var streamStatus: Stream.Status {
-            .open
-        }
-
-        override func read(_ buffer: UnsafeMutablePointer<UInt8>, maxLength len: Int) -> Int {
-            -1
-        }
-
-        override func open() {}
-
-        override func close() {}
-    }
-
-    private final class CaptureURLProtocol: URLProtocol {
-        static let captured = CapturedRequest()
-        static let responseBody = Data(#"{"data":{"ok":true}}"#.utf8)
-
-        override class func canInit(with request: URLRequest) -> Bool {
-            request.url?.host == "api.example.test"
-        }
-
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
-            request
-        }
-
-        override func startLoading() {
-            Self.captured.record(request)
-            guard let url = request.url,
-                  let response = HTTPURLResponse(
-                      url: url,
-                      statusCode: 200,
-                      httpVersion: nil,
-                      headerFields: ["Content-Type": "application/json"]
-                  ) else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
-                return
-            }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Self.responseBody)
-            client?.urlProtocolDidFinishLoading(self)
-        }
-
-        override func stopLoading() {}
-    }
 
     func testSignedRequestProducesTheSharedGoldenHeaders() async throws {
         let transport = makeTransport()
