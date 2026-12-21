@@ -57,7 +57,7 @@ repos:
   # hadolint-py ships the hadolint binary as a Python wheel — no docker daemon
   # or manual binary install needed (works on pre-commit.ci and Windows).
   - repo: "https://github.com/AleksaC/hadolint-py"
-    rev: v2.16.1
+    rev: v2.17.0
     hooks:
       - id: hadolint
         priority: 10
@@ -71,7 +71,7 @@ repos:
   # no explanatory comment), RET502 (implicit-None returns mixed with returns —
   # the "Explicit returns mixed with implicit returns" finding).
   - repo: "https://github.com/astral-sh/ruff-pre-commit"
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--select, "F,D2,BLE001,E722,S110,RET502"]
