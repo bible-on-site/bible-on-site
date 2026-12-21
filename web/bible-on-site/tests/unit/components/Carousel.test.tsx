@@ -161,16 +161,16 @@ describe("Carousel", () => {
 		window.matchMedia = original;
 	});
 
-	it("drags horizontally in RTL and swipes to the next card", () => {
+	it("drags right in RTL and swipes to the next card", () => {
 		const scroller = renderCarousel(5);
 		layout(scroller, 5);
 		scroller.scrollTo = jest.fn();
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
+		dispatchTouch(scroller, "touchmove", 260, 100);
 		expect(scroller.scrollLeft).toBe(-60);
 		expect(scroller.style.scrollSnapType).toBe("none");
-		dispatchTouch(scroller, "touchend", 140, 100);
+		dispatchTouch(scroller, "touchend", 260, 100);
 
 		expect(scroller.scrollTo).toHaveBeenCalledWith({
 			left: -CARD_WIDTH,
@@ -195,16 +195,32 @@ describe("Carousel", () => {
 		});
 	});
 
+	it("drags right in LTR back to the previous card", () => {
+		const scroller = renderCarousel(5);
+		layout(scroller, 5, CARD_WIDTH, { dir: "ltr" });
+		scroller.scrollTo = jest.fn();
+
+		dispatchTouch(scroller, "touchstart", 100, 100);
+		dispatchTouch(scroller, "touchmove", 160, 100);
+		expect(scroller.scrollLeft).toBe(CARD_WIDTH - 60);
+		dispatchTouch(scroller, "touchend", 160, 100);
+
+		expect(scroller.scrollTo).toHaveBeenCalledWith({
+			left: 0,
+			behavior: "smooth",
+		});
+	});
+
 	it("continues an active drag through non-cancelable moves", () => {
 		const scroller = renderCarousel(5);
 		layout(scroller, 5);
 		scroller.scrollTo = jest.fn();
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
-		dispatchTouch(scroller, "touchmove", 130, 100, { cancelable: false });
+		dispatchTouch(scroller, "touchmove", 260, 100);
+		dispatchTouch(scroller, "touchmove", 270, 100, { cancelable: false });
 		expect(scroller.scrollLeft).toBe(-70);
-		dispatchTouch(scroller, "touchend", 130, 100);
+		dispatchTouch(scroller, "touchend", 270, 100);
 
 		expect(scroller.scrollTo).toHaveBeenCalledWith({
 			left: -CARD_WIDTH,
@@ -217,10 +233,10 @@ describe("Carousel", () => {
 		layout(scroller, 5, -CARD_WIDTH);
 		scroller.scrollTo = jest.fn();
 
-		dispatchTouch(scroller, "touchstart", 100, 100);
-		dispatchTouch(scroller, "touchmove", 160, 100);
+		dispatchTouch(scroller, "touchstart", 160, 100);
+		dispatchTouch(scroller, "touchmove", 100, 100);
 		expect(scroller.scrollLeft).toBe(-40);
-		dispatchTouch(scroller, "touchend", 160, 100);
+		dispatchTouch(scroller, "touchend", 100, 100);
 
 		expect(scroller.scrollTo).toHaveBeenCalledWith({
 			left: 0,
@@ -241,9 +257,9 @@ describe("Carousel", () => {
 		expect(scroller.scrollTo).not.toHaveBeenCalled();
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 190, 100);
+		dispatchTouch(scroller, "touchmove", 210, 100);
 		expect(scroller.scrollLeft).toBe(-10);
-		dispatchTouch(scroller, "touchend", 190, 100);
+		dispatchTouch(scroller, "touchend", 210, 100);
 		expect(scroller.scrollTo).toHaveBeenCalledWith({
 			left: 0,
 			behavior: "smooth",
@@ -256,8 +272,8 @@ describe("Carousel", () => {
 		scroller.scrollTo = jest.fn();
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 130, 100);
-		dispatchTouch(scroller, "touchend", 130, 100);
+		dispatchTouch(scroller, "touchmove", 270, 100);
+		dispatchTouch(scroller, "touchend", 270, 100);
 		const draggedClick = new MouseEvent("click", {
 			bubbles: true,
 			cancelable: true,
@@ -299,18 +315,18 @@ describe("Carousel", () => {
 		expect(scroller.scrollLeft).toBe(0);
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
+		dispatchTouch(scroller, "touchmove", 260, 100);
 		expect(scroller.style.scrollSnapType).toBe("none");
-		dispatchTouch(scroller, "touchcancel", 140, 100);
+		dispatchTouch(scroller, "touchcancel", 260, 100);
 		expect(scroller.style.scrollSnapType).toBe("");
 
 		scroller.scrollLeft = 0;
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
-		dispatchTouch(scroller, "touchmove", 130, 100, { touchCount: 2 });
+		dispatchTouch(scroller, "touchmove", 260, 100);
+		dispatchTouch(scroller, "touchmove", 270, 100, { touchCount: 2 });
 		expect(scroller.style.scrollSnapType).toBe("");
 		expect(scroller.scrollLeft).toBe(-60);
-		dispatchTouch(scroller, "touchmove", 110, 100);
+		dispatchTouch(scroller, "touchmove", 290, 100);
 		expect(scroller.scrollLeft).toBe(-60);
 		expect(scroller.scrollTo).not.toHaveBeenCalled();
 	});
@@ -320,8 +336,8 @@ describe("Carousel", () => {
 
 		expect(() => {
 			dispatchTouch(scroller, "touchstart", 200, 100);
-			dispatchTouch(scroller, "touchmove", 130, 100);
-			dispatchTouch(scroller, "touchend", 130, 100);
+			dispatchTouch(scroller, "touchmove", 270, 100);
+			dispatchTouch(scroller, "touchend", 270, 100);
 		}).not.toThrow();
 		expect(scroller.style.scrollSnapType).toBe("");
 	});
@@ -332,7 +348,7 @@ describe("Carousel", () => {
 		scroller.scrollTo = jest.fn();
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
+		dispatchTouch(scroller, "touchmove", 260, 100);
 		const end = new Event("touchend", { bubbles: true, cancelable: true });
 		Object.defineProperty(end, "touches", { value: [] });
 		Object.defineProperty(end, "changedTouches", { value: [] });
@@ -361,7 +377,7 @@ describe("Carousel", () => {
 		layout(scroller, 5);
 
 		dispatchTouch(scroller, "touchstart", 200, 100);
-		dispatchTouch(scroller, "touchmove", 140, 100);
+		dispatchTouch(scroller, "touchmove", 260, 100);
 		expect(scroller.style.scrollSnapType).toBe("none");
 		rendered.unmount();
 		expect(scroller.style.scrollSnapType).toBe("");
@@ -375,8 +391,8 @@ describe("Carousel", () => {
 			scroller.scrollTo = jest.fn();
 
 			dispatchTouch(scroller, "touchstart", 200, 100);
-			dispatchTouch(scroller, "touchmove", 130, 100);
-			dispatchTouch(scroller, "touchend", 130, 100);
+			dispatchTouch(scroller, "touchmove", 270, 100);
+			dispatchTouch(scroller, "touchend", 270, 100);
 			jest.advanceTimersByTime(400);
 
 			const click = new MouseEvent("click", {
@@ -399,8 +415,8 @@ describe("Carousel", () => {
 			scroller.scrollTo = jest.fn();
 
 			dispatchTouch(scroller, "touchstart", 200, 100);
-			dispatchTouch(scroller, "touchmove", 140, 100);
-			dispatchTouch(scroller, "touchend", 140, 100);
+			dispatchTouch(scroller, "touchmove", 260, 100);
+			dispatchTouch(scroller, "touchend", 260, 100);
 			expect(scroller.scrollTo).toHaveBeenCalledWith({
 				left: -CARD_WIDTH,
 				behavior: "auto",

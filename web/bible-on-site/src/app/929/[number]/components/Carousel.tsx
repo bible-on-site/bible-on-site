@@ -475,9 +475,9 @@ export function Carousel({
 			// touchDrag exists only after touchstart measured this geometry.
 			const g = geometry.current as Geometry;
 			const maxDistance = Math.max(0, el.scrollWidth - el.clientWidth);
-			// A leftward finger moves forward in both writing directions. In RTL
-			// that forward distance is negative scrollLeft; in LTR it is positive.
-			const desired = drag.startScrollLeft + (g.rtl ? dx : -dx);
+			// Dragged content follows the finger physically in both writing
+			// directions; clampScrollLeft applies the direction's scroll range.
+			const desired = drag.startScrollLeft - dx;
 			el.scrollLeft = clampScrollLeft(g.rtl, desired, maxDistance);
 		};
 
@@ -490,9 +490,10 @@ export function Carousel({
 			armClickSuppression();
 
 			const endX = event.changedTouches[0]?.clientX ?? drag.startX;
-			const forwardDistance = drag.startX - endX;
 			// touchDrag exists only after touchstart measured this geometry.
 			const g = geometry.current as Geometry;
+			const physicalDistance = endX - drag.startX;
+			const forwardDistance = g.rtl ? physicalDistance : -physicalDistance;
 			const cardWidth = g.widths[drag.startIndex] as number;
 			const swipeThreshold = Math.max(24, cardWidth * 0.12);
 			let targetIndex = nearestItemIndex(g.offsets, Math.abs(el.scrollLeft));

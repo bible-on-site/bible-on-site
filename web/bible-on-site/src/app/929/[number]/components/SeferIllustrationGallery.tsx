@@ -63,7 +63,17 @@ export function SeferIllustrationGallery({
 			className={styles.illustrationGallery}
 			data-flipbook-no-flip
 			aria-label="איורי הפרק"
-			onKeyDown={(event) => event.stopPropagation()}
+			onKeyDown={(event) => {
+				if (
+					event.key === " " &&
+					!event.ctrlKey &&
+					!event.metaKey &&
+					!event.altKey &&
+					!event.shiftKey &&
+					event.target instanceof HTMLButtonElement
+				)
+					event.stopPropagation();
+			}}
 		>
 			<Carousel
 				className={styles.illustrationCarousel}

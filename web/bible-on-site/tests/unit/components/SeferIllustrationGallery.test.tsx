@@ -197,6 +197,19 @@ describe("SeferIllustrationGallery", () => {
 		document.addEventListener("keydown", documentKeyDown);
 		fireEvent.keyDown(next, { key: " " });
 		expect(documentKeyDown).not.toHaveBeenCalled();
+
+		fireEvent.keyDown(next, { key: "s", ctrlKey: true });
+		expect(documentKeyDown).toHaveBeenCalledTimes(1);
+		for (const modifier of [
+			{ ctrlKey: true },
+			{ metaKey: true },
+			{ altKey: true },
+			{ shiftKey: true },
+		]) {
+			documentKeyDown.mockClear();
+			fireEvent.keyDown(next, { key: " ", ...modifier });
+			expect(documentKeyDown).toHaveBeenCalledTimes(1);
+		}
 		document.removeEventListener("keydown", documentKeyDown);
 	});
 });
