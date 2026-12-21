@@ -61,11 +61,15 @@ public class SearchFilterSheetFocusContractTests
             "return;",
             "_ = FocusInputWhenReadyAsync();");
         AssertOrder(Section(floating, "private async Task FocusInputWhenReadyAsync()", "#else"),
+            "var baselineCaptured = xamlRoot is not null;",
             "for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)",
             "if (FilterSheetOverlay.IsVisible)",
             "_filterSheetFocusScope.Entered();",
             "return;",
             "if (SearchInput.IsFocused)",
+            "if (!baselineCaptured)",
+            "baseline = FocusManager.GetFocusedElement(xamlRoot);",
+            "baselineCaptured = true;",
             "FocusManager.GetFocusedElement(xamlRoot) is { } current",
             "if (SearchInput.Focus())");
 

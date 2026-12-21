@@ -183,6 +183,7 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         // a result row), that target belongs to the user and the loop yields.
         var xamlRoot = (SearchInput.Handler?.PlatformView as Microsoft.UI.Xaml.UIElement)?.XamlRoot;
         var baseline = xamlRoot is null ? null : FocusManager.GetFocusedElement(xamlRoot);
+        var baselineCaptured = xamlRoot is not null;
         for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
         {
             if (FilterSheetOverlay.IsVisible)
@@ -195,6 +196,16 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
             if (SearchInput.IsFocused)
             {
                 return;
+            }
+
+            if (!baselineCaptured)
+            {
+                xamlRoot = (SearchInput.Handler?.PlatformView as Microsoft.UI.Xaml.UIElement)?.XamlRoot;
+                if (xamlRoot is not null)
+                {
+                    baseline = FocusManager.GetFocusedElement(xamlRoot);
+                    baselineCaptured = true;
+                }
             }
 
             if (xamlRoot is not null
