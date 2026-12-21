@@ -1,3 +1,4 @@
+import { primaryPerekImage } from "@/lib/seo/perek-illustrations";
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
@@ -120,7 +121,10 @@ export async function generateMetadata({
 	const { number } = await params;
 	const perekId = Number.parseInt(number, 10);
 	const perekObj = getPerekByPerekId(perekId);
-	const illustration = (await getPerekImagesByChapter())[perekId]?.[0];
+	const illustration = primaryPerekImage(
+		(await getPerekImagesByChapter())[perekId] ?? [],
+		perekId,
+	);
 	const title = `${perekObj.source} | תנ"ך על הפרק`;
 	const description =
 		illustration?.description ??
