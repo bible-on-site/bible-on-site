@@ -26,17 +26,23 @@ internal static class PerekIllustrationGallerySwipe
             var registration = Registrations[index];
             if (!registration.Carousel.TryGetTarget(out var carousel) ||
                 !registration.Owner.TryGetTarget(out var owner) ||
-                carousel.Handler?.PlatformView is not Android.Views.View view ||
-                !view.IsShown)
+                carousel.Handler?.PlatformView is not Android.Views.View view)
             {
                 Registrations.RemoveAt(index);
                 continue;
             }
+            if (!owner.AllowsGallerySwipe)
+            {
+                continue;
+            }
 
-            var location = new int[2];
-            view.GetLocationOnScreen(location);
-            if (x >= location[0] && x < location[0] + view.Width &&
-                y >= location[1] && y < location[1] + view.Height)
+            var visibleBounds = new Android.Graphics.Rect();
+            if (!view.IsShown || !view.GetGlobalVisibleRect(visibleBounds))
+            {
+                continue;
+            }
+            if (x >= visibleBounds.Left && x < visibleBounds.Right &&
+                y >= visibleBounds.Top && y < visibleBounds.Bottom)
             {
                 return owner;
             }

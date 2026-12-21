@@ -8,7 +8,9 @@ namespace BibleOnSite.Controls;
 /// image position/loading; the metadata itself arrives through StarterService's
 /// offline snapshot, so no scripture rendering path waits on asset bytes.
 /// </summary>
+#pragma warning disable S2333 // MAUI XAML generates the other partial declaration.
 public partial class PerekIllustrationGallery : ContentView
+#pragma warning restore S2333
 {
     public static readonly BindableProperty IllustrationsProperty = BindableProperty.Create(
         nameof(Illustrations),
@@ -16,11 +18,12 @@ public partial class PerekIllustrationGallery : ContentView
         typeof(PerekIllustrationGallery),
         null,
         propertyChanged: (bindable, _, value) =>
-            _ = ((PerekIllustrationGallery)bindable).ApplyIllustrations(value as IReadOnlyList<PerekIllustration>));
+            ((PerekIllustrationGallery)bindable).ApplyIllustrations(value as IReadOnlyList<PerekIllustration>));
 
     private readonly IPerekIllustrationImageLoader _imageLoader;
     private readonly Action<Action> _uiInvoke;
     private int _loadGeneration;
+    private int _illustrationCount;
 
     public PerekIllustrationGallery()
         : this(PerekIllustrationImageLoader.Instance, null)
@@ -46,9 +49,13 @@ public partial class PerekIllustrationGallery : ContentView
         set => SetValue(IllustrationsProperty, value);
     }
 
+    /// <summary>Only multiple illustrations own horizontal gestures; a sole illustration leaves perek navigation intact.</summary>
+    internal bool AllowsGallerySwipe => _illustrationCount > 1;
+
     internal Task ApplyIllustrations(IReadOnlyList<PerekIllustration>? illustrations)
     {
         var generation = ++_loadGeneration;
+        _illustrationCount = illustrations?.Count ?? 0;
         if (illustrations is null || illustrations.Count == 0)
         {
             ImagesCarousel.ItemsSource = null;

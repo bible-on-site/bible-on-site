@@ -139,6 +139,21 @@ public class PerekIllustrationGalleryTests
     }
 
     [Fact]
+    public async Task GallerySwipeOwnershipRequiresMultipleIllustrations()
+    {
+        var gallery = CreateGallery(new FakeLoader());
+
+        await gallery.ApplyIllustrations([PerekIllustrationTests.CreateImage(id: 1)]);
+        gallery.AllowsGallerySwipe.Should().BeFalse();
+
+        await gallery.ApplyIllustrations([
+            PerekIllustrationTests.CreateImage(id: 1),
+            PerekIllustrationTests.CreateImage(id: 2)
+        ]);
+        gallery.AllowsGallerySwipe.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task PreviousNextControlsStepWithinTheCurrentPerekWithoutWrapping()
     {
         var gallery = CreateGallery(new FakeLoader());
@@ -170,6 +185,7 @@ public class PerekIllustrationGalleryTests
 
         public Task<ImageSource?> LoadAsync(PerekIllustration illustration, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Calls.Add(illustration.Id);
             if (DelayedResult != null)
             {
