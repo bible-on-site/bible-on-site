@@ -2896,11 +2896,25 @@ jobs:
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
-      # The test action includes the build. Keep the lane artifact-free: Xcode
-      # writes only ignored DerivedData and the workflow uploads nothing.
-      - name: Build and test the Swift scaffold
+      # Keep the lane artifact-free: Xcode writes only ignored DerivedData and
+      # the workflow uploads nothing. Splitting build and test execution keeps
+      # timeouts attributable to the phase that actually stopped making progress.
+      - name: Build the Swift scaffold for testing
         run: |
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test the Swift scaffold
+        run: |
+          xcodebuild test-without-building \
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
