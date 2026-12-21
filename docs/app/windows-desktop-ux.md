@@ -110,7 +110,7 @@ platforms keep `Fill`):
 | `ReaderColumnMaxWidth` (920) | Scripture columns in Perek/Parasha/Masora carousel pages; expanded search results panel. |
 | `ReaderBarMaxWidth` (560) | Floating reader bottom bar (its actions were scattered to window edges). |
 | `ReaderSheetMaxWidth` (760) | Perushim bottom sheet. |
-| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim and Tanahpedia landing/entity-type content columns. |
+| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim, learning-calendar and Tanahpedia landing/entity-type content columns. |
 | `NavPaneBreakpoint` (1008) | Window width at which the flyout locks into the persistent nav pane. |
 
 `PointerOver` in the shared Button/ImageButton styles now dims to 0.85 —
@@ -308,8 +308,8 @@ in the running tree:
 
 ## Deferred
 
-- Per-page layout beyond column caps (learning calendar, corpus search
-  grids, list pages), and the bottom-bar's absolute layout redesign.
+- Per-page layout beyond column caps (corpus search grids and remaining
+  list pages), and the bottom-bar's absolute layout redesign.
 - `Ctrl+F` on the remaining non-reader surfaces and finer arrow-key pasuk
   navigation within a unit.
 - Full Narrator/Accessibility Insights pass (increments 2–3 fixed the
