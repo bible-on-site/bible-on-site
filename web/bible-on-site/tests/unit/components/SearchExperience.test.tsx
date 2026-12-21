@@ -228,6 +228,32 @@ describe("SearchExperience", () => {
 		}
 	});
 
+	it("boots from the restored browser URL when the RSC payload is older", async () => {
+		window.history.replaceState(
+			window.history.state,
+			"",
+			"/search?q=%D7%91%D7%A8%D7%90%D7%A9%D7%99%D7%AA",
+		);
+		render(
+			<SearchExperience
+				initialQuery=""
+				initialTypes={ALL_TYPES}
+				initialResults={null}
+			/>,
+		);
+		expect(screen.getByRole("searchbox", { name: "מונח חיפוש" })).toHaveValue(
+			"בראשית",
+		);
+		await settle();
+		expect(window.location.search).toBe(
+			"?q=%D7%91%D7%A8%D7%90%D7%A9%D7%99%D7%AA",
+		);
+		expect(mockFetch).toHaveBeenCalledWith(
+			expect.stringContaining("/api/search?q="),
+			expect.anything(),
+		);
+	});
+
 	it("restores the previous query and cached results on Back", async () => {
 		renderSearch();
 		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });
