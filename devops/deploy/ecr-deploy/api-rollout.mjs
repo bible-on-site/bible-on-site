@@ -43,19 +43,23 @@ function freshRecoveryWindow(monitor, index, version, instance) {
 	);
 }
 
-function assertHandoverHealthy(monitor, releaseIndex, drainStarted) {
-	if (releaseIndex === null) {
+function assertHandoverHealthy(monitor, drainStarted) {
+	if (drainStarted === null) {
 		monitor.assertHealthy();
 		return;
 	}
-	const failures = monitor.rows.slice(releaseIndex).filter((row) => !row.passed);
+	const failures = monitor.rows.filter((row) => !row.passed);
+	assert.ok(
+		!failures.some(
+			(row) => !Number.isFinite(row.at) || row.at < drainStarted,
+		),
+		"A public handover sample failed",
+	);
 	assert.ok(failures.length <= 1, "A public handover sample failed");
 	if (!failures.length) return;
 	// DNS and nginx can keep reaching the draining source for one cache window.
 	assert.ok(
-		Number.isFinite(failures[0].at) &&
-			failures[0].at >= drainStarted &&
-			failures[0].at - drainStarted <= LIMITS.cache,
+		failures[0].at - drainStarted <= LIMITS.cache,
 		"A public handover sample failed",
 	);
 }
@@ -397,6 +401,7 @@ export async function runAPIRollout({
 		task: task.taskArn,
 		nonce,
 		record,
+		now: () => monitor.now(),
 	});
 	let attempted = false,
 		target = null,
@@ -466,11 +471,10 @@ export async function runAPIRollout({
 		let visibleSince = null,
 			exclusiveSince = null,
 			exclusiveIndex = null,
-			releaseIndex = null,
 			drainStarted = null,
 			ecsCompleted = false;
 		while (now() - started < LIMITS.overall) {
-			assertHandoverHealthy(monitor, releaseIndex, drainStarted);
+			assertHandoverHealthy(monitor, drainStarted);
 			const state = await aws.snapshot(task.taskArn);
 			unchanged(state, baseline, [target.taskDefinitionArn]);
 			assert.ok(
@@ -546,9 +550,8 @@ export async function runAPIRollout({
 							observedMs: now() - visibleSince,
 						});
 						await lease.release();
-						monitor.assertHealthy();
-						drainStarted = monitor.now();
-						releaseIndex = monitor.rows.length;
+						drainStarted = lease.clearConfirmedAt;
+						assertHandoverHealthy(monitor, drainStarted);
 					}
 				}
 				const currentCompletion = await aws.completion(state, next, image);

@@ -121,6 +121,34 @@ test("one draining-source public sample completes after a fresh replacement-only
 	);
 });
 
+test("one drain sample during marker cleanup completes", async () => {
+	const f = fixture();
+	let injected = false;
+	f.backend.hook = async (name, input) => {
+		if (
+			injected ||
+			name !== "UntagResource" ||
+			input.resourceArn !== f.backend.old.taskArn
+		)
+			return;
+		injected = true;
+		f.backend.at += 2000;
+		f.monitor.rows.push({
+			passed: false,
+			at: f.backend.at,
+			route: "draining-source-public-sample",
+		});
+	};
+	const result = await runAPIRollout(f);
+	assert.equal(result.changed, true);
+	assert.equal(result.protectionReleased, true);
+	assert.equal(
+		f.monitor.rows.filter((row) => !row.passed).length,
+		1,
+		"the cleanup-window failure was not exercised",
+	);
+});
+
 test("a sample started before source release remains fatal", async () => {
 	const f = fixture();
 	const sample = f.monitor.sample.bind(f.monitor);
