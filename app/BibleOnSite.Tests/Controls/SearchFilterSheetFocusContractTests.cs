@@ -1,0 +1,95 @@
+namespace BibleOnSite.Tests.Controls;
+
+/// <summary>
+/// Search filter sheets are in-tree modal surfaces on Windows. Their shared
+/// focus contract is easy to lose because the production wiring is platform
+/// conditional and split across partial controls (#2766).
+/// </summary>
+public class SearchFilterSheetFocusContractTests
+{
+    private static readonly string ControlsRoot = Path.Join(FindAppRoot(), "Controls");
+
+    [Fact]
+    public void FloatingSearchFilterSheet_EntersOnOpenAndExitsBeforeCollapse()
+    {
+        var construction = ReadControl("FloatingSearchBar.xaml.cs");
+        construction.Should().Contain(
+            "_filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);",
+            "the modal sheet must use the shared Windows containment, entry and restoration scope");
+
+        var behavior = ReadControl("FloatingSearchBar.Filters.cs");
+        AssertOrder(behavior,
+            "FilterSheetOverlay.IsVisible = true;",
+            "_filterSheetFocusScope.Entered();",
+            "await FilterSheet.TranslateToAsync(0, 0");
+        AssertOrder(Section(behavior, "private async Task CloseFilterSheetAsync"),
+            "_filterSheetFocusScope.Exited();",
+            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest");
+        AssertOrder(Section(behavior, "private void CloseFilterSheetImmediately"),
+            "_filterSheetFocusScope.Exited();",
+            "FilterSheetOverlay.IsVisible = false;");
+    }
+
+    [Fact]
+    public void TanahpediaSearchFilterSheet_EntersOnOpenAndExitsBeforeCollapse()
+    {
+        var source = ReadControl("TanahpediaSearchPanel.xaml.cs");
+        source.Should().Contain(
+            "_filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);",
+            "the modal sheet must use the shared Windows containment, entry and restoration scope");
+        AssertOrder(source,
+            "FilterSheetOverlay.IsVisible = true;",
+            "_filterSheetFocusScope.Entered();");
+        AssertOrder(Section(source, "private async Task CloseFilterSheetAsync"),
+            "_filterSheetFocusScope.Exited();",
+            "await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest");
+        AssertOrder(Section(source, "private void CloseFilterSheetImmediately"),
+            "_filterSheetFocusScope.Exited();",
+            "FilterSheetOverlay.IsVisible = false;");
+    }
+
+    private static string ReadControl(string fileName) =>
+        File.ReadAllText(Path.Join(ControlsRoot, fileName));
+
+    private static string Section(string source, string startMarker)
+    {
+        var start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0, $"the source contains {startMarker}");
+        return source[start..];
+    }
+
+    private static void AssertOrder(string source, params string[] orderedFragments)
+    {
+        var position = -1;
+        foreach (var fragment in orderedFragments)
+        {
+            var next = source.IndexOf(fragment, position + 1, StringComparison.Ordinal);
+            next.Should().BeGreaterThan(position, $"`{fragment}` appears after the preceding focus-contract fragment");
+            position = next;
+        }
+    }
+
+    private static string FindAppRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null)
+        {
+            var candidate = Path.Join(dir, "BibleOnSite");
+            if (Directory.Exists(candidate) && File.Exists(Path.Join(candidate, "BibleOnSite.csproj")))
+            {
+                return candidate;
+            }
+
+            var siblingCandidate = Path.Join(Path.GetDirectoryName(dir)!, "BibleOnSite");
+            if (Directory.Exists(siblingCandidate) && File.Exists(Path.Join(siblingCandidate, "BibleOnSite.csproj")))
+            {
+                return siblingCandidate;
+            }
+
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        throw new InvalidOperationException(
+            "Could not locate BibleOnSite project root from " + AppContext.BaseDirectory);
+    }
+}

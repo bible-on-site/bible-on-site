@@ -51,6 +51,49 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     }
 
     [Fact]
+    public async Task HomeSearchFilterSheet_ContainsAndRestoresKeyboardFocus()
+    {
+        await fixture.OpenHomeTileAsync("HomeGlobalSearch");
+        var chip = await WaitForVisibleSearchElementAsync("SearchKindsTab");
+        fixture.ActivateWindow();
+        chip.Focus();
+        (await fixture.WaitForElementAsync(window => window
+            .FindAllDescendants(fixture.CF.ByAutomationId("SearchKindsTab"))
+            .FirstOrDefault(element => element.FrameworkAutomationElement.HasKeyboardFocus), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("the filter chip is keyboard-focusable before invocation");
+
+        fixture.Invoke(chip);
+        (await fixture.WaitForVisibleAsync("SearchSheet")).Should().NotBeNull();
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("opening the filter sheet moves keyboard focus into the modal surface — focused element: {0}", DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-open.png");
+
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressChord([FlaUI.Core.WindowsAPI.VirtualKeyShort.SHIFT], FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("Shift+Tab wraps inside the modal sheet instead of reaching the covered search page — focused element: {0}", DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-contained.png");
+
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        var restored = await fixture.WaitForElementAsync(window =>
+        {
+            if (window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheet")).Any(IsLiveSearchElement))
+            {
+                return null;
+            }
+
+            var focused = FocusedElement();
+            return focused is not null && IsWithinAutomationId(focused, "SearchKindsTab") ? focused : null;
+        }, TimeSpan.FromSeconds(8));
+        restored.Should().NotBeNull(
+            "dismissing the filter sheet restores keyboard focus to the chip that opened it — focused element: {0}",
+            DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-restored.png");
+    }
+
+    [Fact]
     public async Task ReaderSearchInputHorizontalArrows_MoveTheCaretInsteadOfSteppingTheUnit()
     {
         await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
@@ -291,6 +334,62 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private static bool SameCaret(ITextRange first, ITextRange second) =>
         first.CompareEndpoints(TextPatternRangeEndpoint.Start, second, TextPatternRangeEndpoint.Start) == 0
         && first.CompareEndpoints(TextPatternRangeEndpoint.End, second, TextPatternRangeEndpoint.End) == 0;
+
+    private AutomationElement? FocusInsideSearchSheet()
+    {
+        var focused = FocusedElement();
+        return focused is not null && IsWithinAutomationId(focused, "SearchSheet") ? focused : null;
+    }
+
+    private AutomationElement? FocusedElement()
+    {
+        try
+        {
+            return fixture.Automation.FocusedElement();
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    private string DescribeFocusedElement()
+    {
+        var focused = FocusedElement();
+        if (focused is null)
+        {
+            return "<unavailable>";
+        }
+
+        try
+        {
+            return $"{focused.ControlType} id='{focused.AutomationId}' name='{focused.Name}'";
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return "<disappearing UIA peer>";
+        }
+    }
+
+    private static bool IsWithinAutomationId(AutomationElement element, string automationId)
+    {
+        try
+        {
+            for (AutomationElement? node = element; node is not null; node = node.Parent)
+            {
+                if (node.AutomationId == automationId)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            // A disappearing peer is an inconclusive focus read, not containment evidence.
+        }
+
+        return false;
+    }
 
     private bool IsLiveSearchElement(AutomationElement candidate) =>
         fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate);

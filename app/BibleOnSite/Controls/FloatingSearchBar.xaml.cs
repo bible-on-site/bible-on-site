@@ -26,6 +26,9 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         DebugLog.Write("[Startup] FloatingSearchBar InitializeComponent");
         InitializeComponent();
         DebugLog.Write("[Startup] FloatingSearchBar XAML initialized");
+#if WINDOWS
+        _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+#endif
         if (Config.HomeUxPreview.Enabled) { ConfigurePreviewSearch(); }
         BindingContext = _viewModel;
         LimitPicker.Value = _viewModel.ResultsLimit;

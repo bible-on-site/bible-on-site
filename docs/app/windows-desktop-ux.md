@@ -19,6 +19,7 @@ increments.
 | `F11` | Toggles the reader fullscreen presentation on Perek, Parasha and Masora (`IWindowsFullscreenSurface`); `Esc`/Back still exit it first. Ignored while the flyout is open or on non-reader pages. |
 | `Tab` / `Enter` / `Space` | Flyout rows are native WinUI buttons on Windows — focusable, activatable, with hover/pressed/focus visuals and automation names. |
 | Unit picker popups | Opening a picker moves keyboard focus to the selected row in its first cascading list. `Tab` and `Shift+Tab` cycle within the modal surface, and dismissal restores focus to the control that opened it. |
+| Search filter sheets | Opening a filter sheet moves keyboard focus to its first operable control. `Tab` and `Shift+Tab` cycle within the modal sheet, and dismissal restores focus to the filter control that opened it. |
 
 Back ordering (title-bar button, `Alt+Left`, mouse Back — one pipeline in
 `Platforms/Windows/DesktopWindowChrome.cs` → `DesktopInputPlan`):
@@ -305,6 +306,24 @@ in the running tree:
 - **Ordinary pages had no initial focus.** `DesktopWindowChrome` now
   falls back to the shared top bar's navigation button when the page
   does not expose a desktop surface (`SharedTopBar` focus helper).
+
+## Audited defects addressed in increment 6
+
+The settings/preference-row deferral was already satisfied by the shared
+`TappableView` migration: current preference rows are native invokable
+WinUI buttons. The remaining source-observed modal defect was instead in
+the search filter sheets:
+
+- The corpus and Tanahpedia filter sheets are in-tree modal overlays, but
+  unlike the unit pickers they had no focus owner: opening one left focus
+  on the covered search page, `Tab` could walk that covered page, and
+  closing did not deterministically restore the opening filter control.
+  Both sheets now use the shared Windows `PopupFocusScope` — WinUI tab-cycle
+  containment, initial focus on the first operable sheet control, and focus
+  restoration to the captured opener. The animated close transfers focus
+  before the collapse begins, and immediate close paths reset the scope so a
+  later sheet never restores a stale target. Back/Esc ordering, query text,
+  filter state and result navigation are unchanged.
 
 ## Deferred
 

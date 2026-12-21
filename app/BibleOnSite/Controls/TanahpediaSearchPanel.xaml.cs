@@ -21,6 +21,11 @@ public partial class TanahpediaSearchPanel : ContentView
     private bool _filtersBuilt;
     private string? _presetKey;
     private int _sheetVersion;
+#if WINDOWS
+    // The bottom sheet shares the window focus scope with the search page
+    // behind it; the scope owns Tab containment, entry and restoration (#2766).
+    private readonly PopupFocusScope _filterSheetFocusScope;
+#endif
 
     /// <summary>Invoked when the user taps a result — the page navigates to the entry.</summary>
     public Action<string>? OnEntrySelected { get; set; }
@@ -33,6 +38,9 @@ public partial class TanahpediaSearchPanel : ContentView
     public TanahpediaSearchPanel()
     {
         InitializeComponent();
+#if WINDOWS
+        _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+#endif
         BindingContext = _viewModel;
         UpdateStatus();
     }
@@ -178,6 +186,9 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         SyncCategoryChecks();
         FilterSheetOverlay.IsVisible = true;
+#if WINDOWS
+        _filterSheetFocusScope.Entered();
+#endif
     }
 
     private async void OnSheetDismissed(object? sender, TappedEventArgs e) => await CloseFilterSheetAsync();
@@ -189,6 +200,9 @@ public partial class TanahpediaSearchPanel : ContentView
         {
             return;
         }
+#if WINDOWS
+        _filterSheetFocusScope.Exited();
+#endif
         await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest, 180, Easing.CubicIn);
         if (version == _sheetVersion)
         {
@@ -204,6 +218,9 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         _sheetVersion++;
         FilterSheet.AbortAnimation("TranslateTo");
+#if WINDOWS
+        _filterSheetFocusScope.Exited();
+#endif
         FilterSheetOverlay.IsVisible = false;
         FilterSheet.TranslationY = 0;
     }
