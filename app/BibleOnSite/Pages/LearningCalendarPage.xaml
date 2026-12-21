@@ -44,7 +44,9 @@
     </ContentPage.Resources>
 
     <!-- Windows: a maximized month grid stretches its seven columns across
-         the monitor — cap and center the shared content column (#2766). -->
+         the monitor. Keep the default Fill alignment: MAUI centers a Fill
+         child capped by MaximumWidthRequest, and Fill lets star columns use
+         the capped width instead of collapsing to their measured minimum (#2766). -->
     <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="8"
           AutomationId="CalendarContentColumn">
         <Grid.MaximumWidthRequest>
@@ -52,11 +54,6 @@
                 <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
             </OnPlatform>
         </Grid.MaximumWidthRequest>
-        <Grid.HorizontalOptions>
-            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                <On Platform="Windows" Value="Center"/>
-            </OnPlatform>
-        </Grid.HorizontalOptions>
 
         <!-- View toggle: monthly / yearly / full cycle (#2364) -->
         <Grid Grid.Row="0" ColumnDefinitions="*,*,*" ColumnSpacing="4" Margin="0,0,0,4">

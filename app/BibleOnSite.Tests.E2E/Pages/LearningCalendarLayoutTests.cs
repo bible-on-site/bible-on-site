@@ -29,6 +29,8 @@ public sealed class LearningCalendarLayoutTests(OfflineReaderFixture fixture)
 
         var wide = await WaitForCalendarContentAsync();
         var wideLogicalWidth = wide.BoundingRectangle.Width / scale;
+        wideLogicalWidth.Should().BeGreaterThanOrEqualTo(ContentColumnMaxWidth - 4,
+            "the capped column must still use the readable width rather than collapsing to the content minimum");
         wideLogicalWidth.Should().BeLessThanOrEqualTo(ContentColumnMaxWidth + 4,
             "the wide Windows calendar must use the shared 960-dip content column");
 

@@ -35,18 +35,10 @@ public class LearningCalendarLayoutTests
     }
 
     [Fact]
-    public void Windows_wide_layout_centers_the_capped_column_without_changing_mobile_fill()
+    public void Windows_wide_layout_keeps_fill_alignment_so_star_columns_use_the_capped_width()
     {
-        var onPlatform = ContentColumn.Element(Maui + "Grid.HorizontalOptions")?.Element(Maui + "OnPlatform");
-        Assert.NotNull(onPlatform);
-        var requiredOnPlatform = onPlatform;
-        ((string?)requiredOnPlatform.Attribute("Default")).Should().Be("Fill");
-        ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("LayoutOptions");
-
-        var windows = requiredOnPlatform.Elements(Maui + "On")
-            .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
-        Assert.NotNull(windows);
-        ((string?)windows.Attribute("Value")).Should().Be("Center");
+        ContentColumn.Element(Maui + "Grid.HorizontalOptions").Should().BeNull(
+            "MAUI centers a Fill child capped by MaximumWidthRequest; overriding Center makes star columns collapse to their measured minimum");
     }
 
     private static string FindAppRoot()
