@@ -22,31 +22,31 @@ public class LearningCalendarLayoutTests
     public void Windows_wide_layout_caps_the_calendar_column_at_the_shared_content_width()
     {
         var onPlatform = ContentColumn.Element(Maui + "Grid.MaximumWidthRequest")?.Element(Maui + "OnPlatform");
-        onPlatform.Should().NotBeNull("the calendar needs the Windows desktop width cap");
-        var requiredOnPlatform = onPlatform!;
+        Assert.NotNull(onPlatform);
+        var requiredOnPlatform = onPlatform;
         ((string?)requiredOnPlatform.Attribute("Default")).Should().Be("{x:Static x:Double.PositiveInfinity}",
             "mobile platforms keep the existing fill layout");
         ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("x:Double");
 
         var windows = requiredOnPlatform.Elements(Maui + "On")
             .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
-        windows.Should().NotBeNull("Windows needs the adaptive desktop exception");
-        ((string?)windows!.Attribute("Value")).Should().Be("{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}");
+        Assert.NotNull(windows);
+        ((string?)windows.Attribute("Value")).Should().Be("{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}");
     }
 
     [Fact]
     public void Windows_wide_layout_centers_the_capped_column_without_changing_mobile_fill()
     {
         var onPlatform = ContentColumn.Element(Maui + "Grid.HorizontalOptions")?.Element(Maui + "OnPlatform");
-        onPlatform.Should().NotBeNull("the capped calendar must center instead of hugging one side");
-        var requiredOnPlatform = onPlatform!;
+        Assert.NotNull(onPlatform);
+        var requiredOnPlatform = onPlatform;
         ((string?)requiredOnPlatform.Attribute("Default")).Should().Be("Fill");
         ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("LayoutOptions");
 
         var windows = requiredOnPlatform.Elements(Maui + "On")
             .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
-        windows.Should().NotBeNull("Windows needs the centered desktop presentation");
-        ((string?)windows!.Attribute("Value")).Should().Be("Center");
+        Assert.NotNull(windows);
+        ((string?)windows.Attribute("Value")).Should().Be("Center");
     }
 
     private static string FindAppRoot()
