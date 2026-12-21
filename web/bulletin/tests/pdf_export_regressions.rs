@@ -99,6 +99,7 @@ fn content_rich_toc_links_follow_final_pagination() {
         bytes: base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG_1X1).unwrap(),
         ext: "png".to_string(),
         caption: "איור".to_string(),
+        ..Default::default()
     });
     let buf = pdf::build_pdf(&full_sefer("בראשית", perakim), &fonts_dir()).unwrap();
     let targets = internal_link_targets(&buf);
@@ -118,6 +119,7 @@ fn image_free_and_single_image_ranges_render() {
         bytes: base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG_1X1).unwrap(),
         ext: "png".to_string(),
         caption: String::new(),
+        ..Default::default()
     });
     for perakim in [
         vec![perek_input(1, vec![])],
@@ -143,6 +145,7 @@ fn corrupt_image_is_reported_not_dropped() {
         bytes: vec![0, 1, 2, 3],
         ext: "jpg".to_string(),
         caption: String::new(),
+        ..Default::default()
     });
     let req = pdf::PdfRequest {
         sefer_name: "בראשית".to_string(),

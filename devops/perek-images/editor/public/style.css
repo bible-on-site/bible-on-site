@@ -12,6 +12,48 @@
 	background: var(--wash);
 	font-size: 15px;
 }
+#primary-panel {
+	margin-top: 24px;
+	padding-top: 18px;
+	border-top: 1px solid var(--line);
+}
+#primary-panel h4 {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+.primary-group {
+	margin: 14px 0;
+}
+.primary-group h5 {
+	margin: 8px 0;
+	font-size: 12px;
+	color: var(--muted);
+}
+.primary-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	justify-content: space-between;
+	margin: 8px 0;
+	font-size: 12px;
+}
+.primary-row button {
+	padding: 7px 10px;
+	font-size: 11px;
+}
+.primary-row .primary-selected {
+	background: #e4ebdf;
+	border-color: #70957f;
+	color: var(--accent);
+}
+.primary-badge {
+	position: absolute;
+	top: 6px;
+	right: 7px;
+	color: #dba239;
+	text-shadow: 0 1px 2px #384633;
+	font-style: normal;
+}
 * {
 	box-sizing: border-box;
 }

@@ -1,4 +1,5 @@
 //! Render an immutable daily bulletin input into matching email and PDF artifacts.
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
@@ -18,6 +19,46 @@ pub struct DailyArticle {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DailyImageVerseRange {
+    pub perek_id: i32,
+    pub pasuk_from: u32,
+    pub pasuk_to: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DailyImageExt {
+    #[serde(alias = "jpeg")]
+    Jpg,
+}
+
+impl DailyImageExt {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Jpg => "jpg",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyImage {
+    pub id: i32,
+    pub src: String,
+    pub width: u32,
+    pub height: u32,
+    pub alt: String,
+    pub caption: String,
+    pub caption_markdown: Option<String>,
+    pub credit: Option<String>,
+    pub data_base64: String,
+    pub ext: DailyImageExt,
+    #[serde(default)]
+    pub verse_ranges: Vec<DailyImageVerseRange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DailyInput {
     pub date: String,
     pub hebrew_date: String,
@@ -25,6 +66,22 @@ pub struct DailyInput {
     pub article: Option<DailyArticle>,
     #[serde(default)]
     pub dedications: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<DailyImage>,
+}
+
+#[derive(Debug, Clone)]
+struct PreparedImage {
+    src: String,
+    width: u32,
+    height: u32,
+    alt: String,
+    caption: String,
+    caption_markdown: Option<String>,
+    credit: Option<String>,
+    bytes: Vec<u8>,
+    ext: &'static str,
+    before_pasuk: Option<usize>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -114,17 +171,123 @@ const LOGO_URL: &str = "https://xn--febl3a.co.il/images/logos/header-logo.jpg";
 // The transport replaces this tbody-level slot with the native unsubscribe and
 // public contact row. Keeping it inside the card gives every section one edge.
 const EMAIL_FOOTER_MARKER: &str = "<!--BULLETIN_EMAIL_FOOTER-->";
+const EMAIL_CONTENT_WIDTH: u32 = 624;
+
+fn first_depicted_pasuk(image: &DailyImage, perek_id: i32, verse_count: usize) -> Option<usize> {
+    image
+        .verse_ranges
+        .iter()
+        .filter(|range| {
+            range.perek_id == perek_id
+                && range.pasuk_from >= 1
+                && range.pasuk_to >= range.pasuk_from
+                && range.pasuk_from as usize <= verse_count
+        })
+        .map(|range| range.pasuk_from as usize)
+        .min()
+}
+
+fn prepare_images(input: &DailyInput, verse_count: usize) -> Result<Vec<PreparedImage>> {
+    input
+        .images
+        .iter()
+        .map(|image| {
+            ensure!(
+                image.width > 0 && image.height > 0,
+                "Invalid image dimensions"
+            );
+            ensure!(!image.alt.trim().is_empty(), "Image alt text is required");
+            let url = url::Url::parse(&image.src)
+                .map_err(|e| anyhow::anyhow!("Invalid image URL for image {}: {}", image.id, e))?;
+            ensure!(
+                matches!(url.scheme(), "http" | "https"),
+                "Invalid image URL scheme"
+            );
+            let bytes = STANDARD
+                .decode(&image.data_base64)
+                .map_err(|e| anyhow::anyhow!("Invalid image data for image {}: {}", image.id, e))?;
+            ensure!(!bytes.is_empty(), "Image data must not be empty");
+            Ok(PreparedImage {
+                src: image.src.clone(),
+                width: image.width,
+                height: image.height,
+                // Illustration metadata is editorial database content: preserve its
+                // biblical maqaf and taamim exactly as published.
+                alt: image.alt.clone(),
+                caption: image.caption.clone(),
+                caption_markdown: image.caption_markdown.clone(),
+                credit: image.credit.clone(),
+                bytes,
+                ext: image.ext.as_str(),
+                before_pasuk: first_depicted_pasuk(image, input.perek_id, verse_count),
+            })
+        })
+        .collect()
+}
+
+fn caption_html(image: &PreparedImage) -> String {
+    let escape = ammonia::clean_text;
+    let parts = image
+        .caption_markdown
+        .as_deref()
+        .filter(|markdown| !markdown.is_empty())
+        .map(pdf::emphasis_parts)
+        .unwrap_or_else(|| vec![(image.caption.clone(), false)]);
+    let mut html = parts
+        .iter()
+        .map(|(part, bold)| {
+            if *bold {
+                format!("<strong>{}</strong>", escape(part))
+            } else {
+                escape(part)
+            }
+        })
+        .collect::<String>();
+    if let Some(credit) = image
+        .credit
+        .as_deref()
+        .filter(|credit| !credit.trim().is_empty())
+    {
+        if !html.is_empty() {
+            html.push_str(" · ");
+        }
+        html.push_str(&escape(credit));
+    }
+    html
+}
+
+fn email_figure(image: &PreparedImage) -> String {
+    let escape = ammonia::clean_text;
+    let width = image.width.min(EMAIL_CONTENT_WIDTH);
+    let height = ((u64::from(image.height) * u64::from(width) + u64::from(image.width) / 2)
+        / u64::from(image.width)) as u32;
+    let caption = caption_html(image);
+    let caption_html = if caption.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<figcaption style=\"margin:8px 0 0;color:#637780;font-size:13px;line-height:1.55;text-align:center\">{caption}</figcaption>"
+        )
+    };
+    format!(
+        "<figure style=\"margin:18px auto;width:100%;max-width:{width}px\"><img src=\"{}\" width=\"{width}\" height=\"{height}\" alt=\"{}\" style=\"display:block;width:100%;max-width:{width}px;height:auto;border:0;margin:0 auto\">{}</figure>",
+        escape(&image.src),
+        escape(&image.alt),
+        caption_html,
+    )
+}
 
 fn render_email(
     input: &DailyInput,
     chapter: &tanach::PerekData,
-    subject: &str,
     source: &str,
     hebrew_date: &str,
     dedications: &[String],
+    images: &[PreparedImage],
     articles: &[(String, String, String)],
 ) -> String {
     let escape = ammonia::clean_text;
+    let subject = format!("תנ\"ך על הפרק - {} - {}", hebrew_date, source);
     let mut html = format!(
         r##"<!doctype html>
 <html lang="he" dir="rtl">
@@ -161,7 +324,7 @@ table {{ border-collapse:collapse; mso-table-lspace:0; mso-table-rspace:0; }}
 <p style="margin:12px 0 0;color:#637780;font-size:15px;line-height:24px"><strong style="color:#173e52;font-size:18px">{source}</strong><span style="padding:0 8px;color:#b4a17c"> | </span>{hebrew_date}</p>
 </td></tr>
 "##,
-        subject = escape(subject),
+        subject = escape(&subject),
         source = escape(source),
         hebrew_date = escape(hebrew_date),
         website = WEBSITE_ORIGIN,
@@ -177,15 +340,32 @@ table {{ border-collapse:collapse; mso-table-lspace:0; mso-table-rspace:0; }}
         }
         html.push_str("</div></td></tr>\n");
     }
-    html.push_str("<tr><td class=\"bulletin-padding\" align=\"right\" style=\"padding:24px 28px\"><h2 style=\"margin:0 0 12px;font-size:13px;line-height:20px;color:#28758a\">הפרק היומי</h2><p class=\"bulletin-scripture\" dir=\"rtl\" style=\"margin:0;font-family:'Al Heperek Font UI',Georgia,'Times New Roman',serif;font-size:19px;line-height:1.75;text-align:justify;text-align-last:right;color:#233d48\">");
+    html.push_str("<tr><td class=\"bulletin-padding\" align=\"right\" style=\"padding:24px 28px\"><h2 style=\"margin:0 0 12px;font-size:13px;line-height:20px;color:#28758a\">הפרק היומי</h2>");
+    let mut introduction = Vec::new();
+    let mut by_verse: BTreeMap<usize, Vec<&PreparedImage>> = BTreeMap::new();
+    for image in images {
+        match image.before_pasuk {
+            Some(pasuk) => by_verse.entry(pasuk).or_default().push(image),
+            None => introduction.push(image),
+        }
+    }
+    for image in introduction {
+        html.push_str(&email_figure(image));
+    }
+    html.push_str("<div class=\"bulletin-scripture\" dir=\"rtl\" style=\"margin:0;font-family:'Al Heperek Font UI',Georgia,'Times New Roman',serif;font-size:19px;line-height:1.75;text-align:justify;text-align-last:right;color:#233d48\">");
     for (index, verse) in chapter.pesukim.iter().enumerate() {
+        if let Some(figures) = by_verse.get(&(index + 1)) {
+            for image in figures {
+                html.push_str(&email_figure(image));
+            }
+        }
         html.push_str(&format!(
             "<span class=\"bulletin-verse\"><span class=\"bulletin-verse-number\" style=\"color:#28758a;font-family:'Al Heperek Font UI',Arial,sans-serif;font-size:14px;font-weight:700;vertical-align:baseline;line-height:inherit\">{}</span> {}</span> ",
             tanach::perek_to_hebrew((index + 1) as u32),
             escape(verse),
         ));
     }
-    html.push_str("</p></td></tr>\n");
+    html.push_str("</div></td></tr>\n");
     for (title, author, content) in articles {
         // Share the PDF's complete leading-heading rule so rich article content
         // keeps its title once, with the author immediately after that title.
@@ -253,13 +433,14 @@ pub fn render(input: &DailyInput, fonts_dir: &Path) -> Result<DailyArtifacts> {
         );
         articles.push((title, author, content));
     }
+    let images = prepare_images(input, chapter.pesukim.len())?;
     let html = render_email(
         input,
         chapter,
-        &subject,
         &source,
         &hebrew_date,
         &dedications,
+        &images,
         &articles,
     );
     let req = pdf::PdfRequest {
@@ -268,7 +449,17 @@ pub fn render(input: &DailyInput, fonts_dir: &Path) -> Result<DailyArtifacts> {
             perek_heb: tanach::perek_to_hebrew(chapter.perek_in_sefer),
             header: normalize_authored(&chapter.header),
             pesukim: pdf::plain_pesukim(&chapter.pesukim),
-            images: vec![],
+            images: images
+                .into_iter()
+                .map(|image| pdf::PdfImage {
+                    bytes: image.bytes,
+                    ext: image.ext.into(),
+                    caption: image.caption,
+                    caption_markdown: image.caption_markdown,
+                    credit: image.credit,
+                    before_pasuk: image.before_pasuk,
+                })
+                .collect(),
             articles,
         }],
         include_cover: false,
@@ -331,6 +522,39 @@ mod tests {
             perek_id: 502,
             article: None,
             dedications: vec![],
+            images: vec![],
+        }
+    }
+
+    fn illustration(id: i32, verse_ranges: Vec<DailyImageVerseRange>) -> DailyImage {
+        DailyImage {
+            id,
+            src: format!("https://cdn.example.test/perakim/502/{id}.jpg"),
+            width: 1600,
+            height: 900,
+            alt: format!("איור {id}"),
+            caption: if id == 2 {
+                "כיתוב **2**".into()
+            } else {
+                format!("כיתוב {id}")
+            },
+            caption_markdown: match id {
+                1 => Some("כיתוב **מודגש**".into()),
+                3 => Some(String::new()),
+                _ => None,
+            },
+            credit: (id == 1).then(|| "מאייר".into()),
+            data_base64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCh4J+Fem/JzF+VFFFeLmOa4z2z/eM6uDs6x/8AZkP3rP/Z".into(),
+            ext: DailyImageExt::Jpg,
+            verse_ranges,
+        }
+    }
+
+    fn range(perek_id: i32, pasuk_from: u32, pasuk_to: u32) -> DailyImageVerseRange {
+        DailyImageVerseRange {
+            perek_id,
+            pasuk_from,
+            pasuk_to,
         }
     }
 
@@ -406,15 +630,7 @@ mod tests {
     fn email_has_one_branded_header_compact_metadata_and_an_aligned_footer_slot() {
         let input = layout_input();
         let chapter = tanach::get_perek(input.perek_id).unwrap();
-        let html = render_email(
-            &input,
-            chapter,
-            "עלון יומי",
-            "הושע ב",
-            &input.hebrew_date,
-            &[],
-            &[],
-        );
+        let html = render_email(&input, chapter, "הושע ב", &input.hebrew_date, &[], &[], &[]);
         assert_eq!(html.matches("<h1 ").count(), 1);
         assert!(
             !html.contains(">תנ\"ך על הפרק</h1>"),
@@ -435,29 +651,22 @@ mod tests {
         assert!(html.contains(&format!("</td></tr>\n{EMAIL_FOOTER_MARKER}\n</tbody>")));
         assert!(!html.contains("הלימוד מוקדש"));
         assert!(!html.contains("מאמר על הפרק"));
+        assert!(!html.contains("<figure"));
     }
 
     #[test]
     fn email_flows_all_verses_in_one_paragraph_without_changing_canonical_text() {
         let input = layout_input();
         let chapter = tanach::get_perek(input.perek_id).unwrap();
-        let html = render_email(
-            &input,
-            chapter,
-            "עלון יומי",
-            "הושע ב",
-            &input.hebrew_date,
-            &[],
-            &[],
-        );
+        let html = render_email(&input, chapter, "הושע ב", &input.hebrew_date, &[], &[], &[]);
         let scripture = html
-            .split("<p class=\"bulletin-scripture\"")
+            .split("<div class=\"bulletin-scripture\"")
             .nth(1)
             .unwrap()
-            .split("</p>")
+            .split("</div>")
             .next()
             .unwrap();
-        assert_eq!(html.matches("<p class=\"bulletin-scripture\"").count(), 1);
+        assert_eq!(html.matches("<div class=\"bulletin-scripture\"").count(), 1);
         assert_eq!(
             scripture.matches("class=\"bulletin-verse\"").count(),
             chapter.pesukim.len()
@@ -492,6 +701,162 @@ mod tests {
     }
 
     #[test]
+    fn email_places_each_illustration_once_at_its_first_depicted_pasuk() {
+        let mut input = layout_input();
+        input.images = vec![
+            illustration(1, vec![range(502, 2, 4)]),
+            illustration(2, vec![range(502, 2, 2)]),
+            illustration(3, vec![range(502, 3, 5), range(502, 1, 1)]),
+            illustration(
+                4,
+                vec![range(501, 1, 2), range(502, 5, 4), range(502, 999, 999)],
+            ),
+        ];
+        let chapter = tanach::get_perek(input.perek_id).unwrap();
+        let images = prepare_images(&input, chapter.pesukim.len()).unwrap();
+        assert_eq!(
+            images
+                .iter()
+                .map(|image| image.before_pasuk)
+                .collect::<Vec<_>>(),
+            vec![Some(2), Some(2), Some(1), None]
+        );
+        let html = render_email(
+            &input,
+            chapter,
+            "הושע ב",
+            &input.hebrew_date,
+            &[],
+            &images,
+            &[],
+        );
+        let position = |needle: &str| {
+            html.find(needle)
+                .unwrap_or_else(|| panic!("missing {needle}"))
+        };
+        let verse_one = position(">א</span>");
+        let verse_two = position(">ב</span>");
+        let first = position("alt=\"איור&#32;1\"");
+        let second = position("alt=\"איור&#32;2\"");
+        let overlapping = position("alt=\"איור&#32;3\"");
+        let legacy = position("alt=\"איור&#32;4\"");
+        for alt in ["איור&#32;1", "איור&#32;2", "איור&#32;3", "איור&#32;4"] {
+            assert_eq!(html.matches(&format!("alt=\"{alt}\"")).count(), 1);
+        }
+        assert!(
+            legacy < verse_one,
+            "unusable ranges stay in the introduction"
+        );
+        assert!(
+            overlapping < verse_one,
+            "the earliest overlapping range wins"
+        );
+        assert!(verse_one < first && first < second && second < verse_two);
+        assert!(html.contains("width=\"624\" height=\"351\""));
+        assert!(html.contains("max-width:624px;height:auto"));
+        assert!(html.contains("<figcaption"));
+        assert!(html.contains("<strong>מודגש</strong>"));
+        assert!(html.contains("מאייר"));
+        assert!(html.contains("כיתוב&#32;**2**"));
+        assert!(html.contains("כיתוב&#32;3"));
+        assert!(!html.contains("<strong>2</strong>"));
+    }
+
+    #[test]
+    fn illustration_metadata_preserves_biblical_maqaf_and_taamim() {
+        let mut input = layout_input();
+        let mut image = illustration(1, vec![]);
+        image.alt = "מְאֹורֹת־רְקִיעַ".into();
+        image.caption = "וַיַּרְא־אֱלֹהִים־אֶת־כָּל".into();
+        image.caption_markdown = Some("**וַיַּרְא־אֱלֹהִים**־טוב".into());
+        image.credit = Some("בֵּית־המאייר".into());
+        input.images = vec![image];
+
+        let images = prepare_images(&input, 1).unwrap();
+
+        assert_eq!(images[0].alt, "מְאֹורֹת־רְקִיעַ");
+        assert_eq!(images[0].caption, "וַיַּרְא־אֱלֹהִים־אֶת־כָּל");
+        assert_eq!(
+            images[0].caption_markdown.as_deref(),
+            Some("**וַיַּרְא־אֱלֹהִים**־טוב")
+        );
+        assert_eq!(images[0].credit.as_deref(), Some("בֵּית־המאייר"));
+    }
+
+    #[test]
+    fn email_supports_credit_only_and_captionless_illustrations() {
+        let mut input = layout_input();
+        let mut credit_only = illustration(1, vec![range(502, 1, 1)]);
+        credit_only.caption = String::new();
+        credit_only.caption_markdown = None;
+        credit_only.credit = Some("מאייר בלבד".into());
+        let mut captionless = illustration(2, vec![range(502, 2, 2)]);
+        captionless.caption = String::new();
+        captionless.caption_markdown = None;
+        captionless.credit = None;
+        input.images = vec![credit_only, captionless];
+        let chapter = tanach::get_perek(input.perek_id).unwrap();
+        let images = prepare_images(&input, chapter.pesukim.len()).unwrap();
+        let html = render_email(
+            &input,
+            chapter,
+            "הושע ב",
+            &input.hebrew_date,
+            &[],
+            &images,
+            &[],
+        );
+
+        let credit_figure = html
+            .split("alt=\"איור&#32;1\"")
+            .nth(1)
+            .unwrap()
+            .split("</figure>")
+            .next()
+            .unwrap();
+        assert!(credit_figure.contains(">מאייר&#32;בלבד<"));
+        assert!(!credit_figure.contains(">&#32;·&#32;מאייר"));
+        let captionless_figure = html
+            .split("alt=\"איור&#32;2\"")
+            .nth(1)
+            .unwrap()
+            .split("</figure>")
+            .next()
+            .unwrap();
+        assert!(!captionless_figure.contains("<figcaption"));
+    }
+
+    #[test]
+    fn invalid_illustration_snapshots_are_rejected_before_rendering() {
+        let mut input = layout_input();
+        input.images = vec![illustration(1, vec![])];
+        input.images[0].data_base64 = "not base64".into();
+        assert!(render(&input, Path::new("missing-fonts")).is_err());
+
+        let mut input = layout_input();
+        input.images = vec![illustration(1, vec![])];
+        input.images[0].src = "data:image/webp;base64,x".into();
+        assert!(prepare_images(&input, 1).is_err());
+
+        input.images[0].src = "https://cdn.example.test/1.jpg".into();
+        input.images[0].alt = " ".into();
+        assert!(prepare_images(&input, 1).is_err());
+
+        input.images[0].alt = "איור".into();
+        input.images[0].width = 0;
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].width = 1600;
+        input.images[0].height = 0;
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].height = 900;
+        input.images[0].src = "not-a-url".into();
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].src = "https://cdn.example.test/1.jpg".into();
+        input.images[0].data_base64 = String::new();
+        assert!(prepare_images(&input, 1).is_err());
+    }
+
+    #[test]
     fn email_keeps_the_complete_article_heading_once_then_author_and_body() {
         let input = layout_input();
         let chapter = tanach::get_perek(input.perek_id).unwrap();
@@ -504,9 +869,9 @@ mod tests {
         let html = render_email(
             &input,
             chapter,
-            "עלון",
             "הושע ב",
             &input.hebrew_date,
+            &[],
             &[],
             &articles,
         );
@@ -536,6 +901,7 @@ mod tests {
             date: "2026-10-08".into(), hebrew_date: "כ״ז תשרי תשפ״ז".into(), perek_id: 1,
             article: Some(DailyArticle { id: 7, title: "מאמר״".into(), author: "מחבר".into(), html: "<p>תנ״ך</p><script>attack()</script><img src=x onerror=attack()><a href=/929/1>קישור</a>".into() }),
             dedications: vec!["<script>not markup</script>".into()],
+            images: vec![],
         };
         let result = render(&input, &Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts")).unwrap();
         assert_eq!(result.source, "בראשית א");
@@ -569,6 +935,7 @@ mod tests {
             perek_id: 1,
             article: None,
             dedications: vec![],
+            images: vec![],
         };
         assert!(render(&input, Path::new("missing")).is_err());
         input.date = "2026-10-08".into();

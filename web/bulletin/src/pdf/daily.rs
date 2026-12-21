@@ -1,11 +1,12 @@
 //! Daily-only branding and reading layout; book and reader exports use their own template.
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Result, ensure};
 
 use super::{
-    PdfRequest, TypstFiles, compile_pdf, daily_html_to_typst, pasuk_markup, split_article_header,
-    to_hebrew_letter, typst_escape, typst_string,
+    PdfImage, PdfRequest, TypstFiles, compile_pdf, daily_html_to_typst, emphasis_parts,
+    pasuk_markup, split_article_header, to_hebrew_letter, typst_escape, typst_string,
 };
 
 // The canonical shared wordmark the website, native app and email header all
@@ -50,6 +51,52 @@ fn contact(icon: &str, url: &str, label: &str, ltr: bool) -> String {
     )
 }
 
+fn illustration_caption(image: &PdfImage) -> String {
+    let parts = image
+        .caption_markdown
+        .as_deref()
+        .filter(|markdown| !markdown.is_empty())
+        .map(emphasis_parts)
+        .unwrap_or_else(|| vec![(image.caption.clone(), false)]);
+    let mut caption = parts
+        .iter()
+        .map(|(part, bold)| {
+            if *bold {
+                format!("#strong[{}]", typst_escape(part))
+            } else {
+                typst_escape(part)
+            }
+        })
+        .collect::<String>();
+    if let Some(credit) = image
+        .credit
+        .as_deref()
+        .filter(|credit| !credit.trim().is_empty())
+    {
+        if !caption.is_empty() {
+            caption.push_str(" · ");
+        }
+        caption.push_str(&typst_escape(credit));
+    }
+    caption
+}
+
+fn illustration_markup(index: usize, image: &PdfImage, files: &mut TypstFiles) -> String {
+    let name = format!("daily-illustration-{index}.{}", image.ext);
+    files.push((name.clone(), image.bytes.clone()));
+    let caption = illustration_caption(image);
+    let caption_markup = if caption.is_empty() {
+        String::new()
+    } else {
+        format!("#v(3pt)\n#align(center, text(size: 10pt, fill: rgb(\"637780\"))[{caption}])\n")
+    };
+    format!(
+        "#block(width: 100%, above: 0.65em, below: 0.65em, breakable: false)[\n#align(center, image({}, width: 92%))\n{}]\n",
+        typst_string(&name),
+        caption_markup,
+    )
+}
+
 fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, TypstFiles) {
     let perek = &req.perakim[0];
     let source = format!("{} {}", req.sefer_name, perek.perek_heb);
@@ -91,9 +138,31 @@ fn markup(req: &PdfRequest, date: &str, dedications: &[String]) -> (String, Typs
         out.push_str("]]\n");
     }
     section(&mut out, "הפרק");
+    let mut introduction = Vec::new();
+    let mut by_verse: BTreeMap<usize, Vec<(usize, &PdfImage)>> = BTreeMap::new();
+    for (image_index, image) in perek.images.iter().enumerate() {
+        match image
+            .before_pasuk
+            .filter(|pasuk| *pasuk >= 1 && *pasuk <= perek.pesukim.len())
+        {
+            Some(pasuk) => by_verse
+                .entry(pasuk)
+                .or_default()
+                .push((image_index, image)),
+            None => introduction.push((image_index, image)),
+        }
+    }
+    for (image_index, image) in introduction {
+        out.push_str(&illustration_markup(image_index, image, &mut files));
+    }
     // One flowing paragraph, like the email and archived bulletin. The verse
     // marker shares the baseline and stays attached to the verse's first word.
     for (index, segments) in perek.pesukim.iter().enumerate() {
+        if let Some(figures) = by_verse.get(&(index + 1)) {
+            for (image_index, image) in figures {
+                out.push_str(&illustration_markup(*image_index, image, &mut files));
+            }
+        }
         let verse = pasuk_markup(segments);
         if !verse.is_empty() {
             out.push_str(&format!(
@@ -285,6 +354,107 @@ mod tests {
         let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
         let bytes = build(&request(), &fonts, "יח חשוון תשפז", &[]).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
+    }
+
+    fn webp(index: usize) -> Vec<u8> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        const DATA: [&str; 4] = [
+            "UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoIAAYAAUAmJaACdLoABDAAAP7x3I/4DdfFtMv/vYL/3YL/3YL/WwAA",
+            "UklGRjgAAABXRUJQVlA4ICwAAAAQAgCdASoIAAYAAUAmJaACdLoB+AH4AAPIAJv/1ODBz5+UR/7WghMOf6jwAA==",
+            "UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoIAAYAAUAmJaACdLoAA5gA/vk2z/97Bf+4z/+4z/63fXeLSUgAAA==",
+            "UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoIAAYAAUAmJaACdLoAA5gA/vG5D/3wJ/7nz/7nz/t/8ikWLwAAAA==",
+        ];
+        STANDARD.decode(DATA[index]).unwrap()
+    }
+
+    fn illustration(index: usize, before_pasuk: Option<usize>) -> PdfImage {
+        PdfImage {
+            bytes: webp(index),
+            ext: "webp".into(),
+            caption: if index == 1 {
+                "כיתוב **1**".into()
+            } else {
+                format!("כיתוב {index}")
+            },
+            caption_markdown: match index {
+                0 => Some("כיתוב **מודגש**".into()),
+                2 => Some(String::new()),
+                _ => None,
+            },
+            credit: (index == 0).then(|| "מאייר".into()),
+            before_pasuk,
+        }
+    }
+
+    #[test]
+    fn illustrations_render_once_in_editorial_verse_order_and_embed_offline() {
+        let mut req = request();
+        req.perakim[0].images = vec![
+            illustration(0, Some(2)),
+            illustration(1, Some(2)),
+            illustration(2, Some(1)),
+            illustration(3, None),
+        ];
+        let (source, files) = markup(&req, "יח חשוון תשפז", &[]);
+        for index in 0..4 {
+            let name = format!("daily-illustration-{index}.webp");
+            assert_eq!(source.matches(&name).count(), 1);
+            assert_eq!(files.iter().filter(|(file, _)| file == &name).count(), 1);
+        }
+        let position = |needle: &str| source.find(needle).unwrap();
+        let verse_one = position("[א]~");
+        let verse_two = position("[ב]~");
+        let first = position("daily-illustration-0.webp");
+        let second = position("daily-illustration-1.webp");
+        let overlapping = position("daily-illustration-2.webp");
+        let legacy = position("daily-illustration-3.webp");
+        assert!(legacy < overlapping && overlapping < verse_one);
+        assert!(verse_one < first && first < second && second < verse_two);
+        assert_eq!(source.matches("breakable: false").count(), 5); // four figures plus the contact card
+        assert!(source.contains("width: 92%"));
+        assert!(source.contains("כיתוב #strong[מודגש] · מאייר"));
+        assert!(source.contains("כיתוב \\*\\*1\\*\\*"));
+        assert!(source.contains("כיתוב 2"));
+        assert!(!source.contains("#strong[1]"));
+
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let bytes = build(&req, &fonts, "יח חשוון תשפז", &[]).unwrap();
+        let document = lopdf::Document::load_mem(&bytes).unwrap();
+        let embedded_webps = document
+            .objects
+            .values()
+            .filter_map(|object| object.as_stream().ok().map(|stream| &stream.dict))
+            .filter(|dict| {
+                dict.get(b"Subtype")
+                    .ok()
+                    .and_then(|object| object.as_name().ok())
+                    == Some(b"Image")
+                    && dict
+                        .get(b"Width")
+                        .ok()
+                        .and_then(|object| object.as_i64().ok())
+                        == Some(8)
+            })
+            .count();
+        assert_eq!(embedded_webps, 4, "each distinct illustration is embedded");
+    }
+
+    #[test]
+    fn illustration_captions_support_credit_only_and_empty_captions() {
+        let mut credit_only = illustration(0, None);
+        credit_only.caption = String::new();
+        credit_only.caption_markdown = None;
+        assert_eq!(illustration_caption(&credit_only), "מאייר");
+
+        let mut captionless = illustration(1, None);
+        captionless.caption = String::new();
+        captionless.caption_markdown = None;
+        captionless.credit = None;
+        assert_eq!(illustration_caption(&captionless), "");
+
+        let mut files = Vec::new();
+        let figure = illustration_markup(0, &captionless, &mut files);
+        assert!(!figure.contains("#v(3pt)"));
     }
 
     #[test]

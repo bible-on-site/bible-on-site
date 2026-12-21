@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createStore, EditorError, readBible } from "./model.mjs";
+import { createStore, EditorError, readBible, hebrewNumber } from "./model.mjs";
+import { deriveReadingImageUnits } from "./reading-units.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const types = {
@@ -22,7 +23,9 @@ export async function startEditor({
 	to = 70,
 	port = 3151,
 	bibleData,
+	parashaData,
 	chapters,
+	readingUnits,
 }) {
 	if (
 		!Number.isInteger(from) ||
@@ -32,14 +35,28 @@ export async function startEditor({
 		from > to
 	)
 		throw new Error("Invalid chapter range");
-	chapters ??= await readBible(
-		bibleData ??
+	if (!chapters) {
+		const bibleFile =
+			bibleData ??
 			resolve(
 				here,
 				"../../../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json",
+			);
+		const books = JSON.parse(await readFile(bibleFile, "utf8"));
+		const weekly = JSON.parse(
+			await readFile(
+				parashaData ??
+					resolve(
+						here,
+						"../../../web/bible-on-site/src/data/parasha/parasha-division.json",
+					),
+				"utf8",
 			),
-	);
-	const store = await createStore({ root, from, to, chapters });
+		);
+		chapters = await readBible(bibleFile, books);
+		readingUnits = deriveReadingImageUnits(books, weekly, hebrewNumber);
+	}
+	const store = await createStore({ root, from, to, chapters, readingUnits });
 	const server = createServer(async (request, response) => {
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Cache-Control", "no-store");
@@ -74,7 +91,10 @@ export async function startEditor({
 				if (!chapter) throw new EditorError(404, "הפרק לא נמצא");
 				return json(200, chapter);
 			}
-			if (request.method === "PUT" && url.pathname === "/api/image") {
+			if (
+				request.method === "PUT" &&
+				["/api/image", "/api/primary"].includes(url.pathname)
+			) {
 				if (
 					request.headers["x-image-editor"] !== "1" ||
 					!request.headers["content-type"]?.startsWith("application/json")
@@ -93,6 +113,10 @@ export async function startEditor({
 				} catch {
 					throw new EditorError(400, "נתוני השמירה אינם תקינים");
 				}
+				if (!data || typeof data !== "object" || Array.isArray(data))
+					throw new EditorError(400, "נתוני השמירה אינם תקינים");
+				if (url.pathname === "/api/primary")
+					return json(200, await store.savePrimary(data));
 				if (typeof data.id !== "string")
 					throw new EditorError(400, "מזהה התמונה חסר");
 				return json(
@@ -114,6 +138,7 @@ export async function startEditor({
 				"/": "index.html",
 				"/app.js": "app.js",
 				"/state.js": "state.js",
+				"/primary.js": "primary.js",
 				"/style.css": "style.css",
 			};
 			if (request.method === "GET" && Object.hasOwn(assets, url.pathname)) {
@@ -150,6 +175,7 @@ if (
 			"--to": "to",
 			"--port": "port",
 			"--bible-data": "bibleData",
+			"--parasha-data": "parashaData",
 		};
 		for (let index = 2; index < process.argv.length; index += 2) {
 			const key = flags[process.argv[index]];

@@ -1,0 +1,25 @@
+name: PR artifacts
+
+# This trigger half stays unprivileged for every head, including forks and Dependabot.
+# It only converts the pull_request event into a workflow_run completion that
+# the trusted publisher can consume; no attacker-controlled artifact or claim
+# needs to cross the privilege boundary.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+
+permissions: {}
+
+concurrency:
+  group: pr-artifact-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trigger:
+    name: Signal PR context publication
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Complete publication trigger
+        run: echo "pull_request artifact trigger completed"
