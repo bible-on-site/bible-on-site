@@ -119,6 +119,26 @@
 	outline-offset: 2px;
 }
 
+.cardSecondaryLink {
+	align-self: center;
+	color: var(--link-accent, #1552ac);
+	font-size: 0.82em;
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 0.18em;
+}
+
+@media (hover: hover) {
+	.cardSecondaryLink:hover {
+		color: var(--link-accent-hover, #11469c);
+	}
+}
+
+.cardSecondaryLink:focus-visible {
+	outline: 2px solid var(--link-accent, #1552ac);
+	outline-offset: 2px;
+}
+
 /* Brand-evoking card backgrounds (review on #3083): each join card carries a
    pastel wash of its channel's identity — Telegram sky blue, WhatsApp chat
    green, and the four Gmail envelope colors — while the markup, text color

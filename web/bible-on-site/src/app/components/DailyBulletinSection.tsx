@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import styles from "./DailyBulletinSection.module.css";
 import { EmailSignupForm } from "./EmailSignupForm";
 import { PushNotificationsToggle } from "./PushNotificationsToggle";
@@ -13,7 +14,9 @@ import { SectionDivider } from "./SectionDivider";
  * `/dailyBulletin/join/telegram` and `/dailyBulletin/join/whatsapp` (#2939):
  * the rotating provider destinations are resolved server-side and never
  * appear in this markup. Provider links are plain anchors because the routes
- * redirect off-site — there is no client-side navigation to preserve.
+ * redirect off-site — there is no client-side navigation to preserve. The
+ * secondary landing links are internal and keep the sitemap pages crawlable
+ * (#4207).
  */
 export function DailyBulletinSection() {
 	return (
@@ -57,6 +60,9 @@ export function DailyBulletinSection() {
 					<p className={styles.cardText}>
 						קבוצת הווטסאפ של העלון - פרק יומי ישירות לטלפון.
 					</p>
+					<Link className={styles.cardSecondaryLink} href="/whatsappGroup">
+						עמוד קבוצת הווטסאפ
+					</Link>
 					<a className={styles.cardAction} href="/dailyBulletin/join/whatsapp">
 						הצטרפות לקבוצה
 					</a>
@@ -76,6 +82,12 @@ export function DailyBulletinSection() {
 					<p className={styles.cardText}>
 						העלון היומי בתיבת הדוא&quot;ל שלכם, כל בוקר.
 					</p>
+					<Link
+						className={styles.cardSecondaryLink}
+						href="/dailyBulletin/join/email"
+					>
+						עמוד ההרשמה לדוא&quot;ל
+					</Link>
 					<EmailSignupForm source="card" />
 				</article>
 				{/* The dedicated browser-reminder card; renders nothing when the

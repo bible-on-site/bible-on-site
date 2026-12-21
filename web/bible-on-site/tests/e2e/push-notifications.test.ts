@@ -255,10 +255,10 @@ interface BulletinCardGeometry {
 }
 
 /**
- * Geometry of every bulletin card action. The provider cards use anchors or
- * a submit button while the browser card uses a plain button; each card has
- * exactly one of those actions, so the shape comparison stays independent of
- * CSS-module class names.
+ * Geometry of every bulletin card action. The provider cards use direct-join
+ * anchors or a submit button while the browser card uses a plain button;
+ * secondary landing-page anchors stay outside this shape comparison, which
+ * remains independent of CSS-module class names.
  */
 async function bulletinCardGeometry(page: Page): Promise<BulletinCardGeometry[]> {
 	await page.locator("#bulletin").scrollIntoViewIfNeeded();
@@ -270,10 +270,19 @@ async function bulletinCardGeometry(page: Page): Promise<BulletinCardGeometry[]>
 	return page.evaluate(() =>
 		Array.from(document.querySelectorAll<HTMLElement>("#bulletin article")).map(
 			(card) => {
-				// The provider actions are direct children, while the browser card
-				// groups feedback and its action in one bottom-aligned slot. Every
-				// card still has exactly one interactive action.
-				const action = card.querySelector<HTMLElement>("a, button");
+				// The provider primary actions are direct children, while the
+				// browser card groups feedback and its action in one bottom-aligned
+				// slot. Landing anchors are secondary navigation, not card actions.
+				const interactive = Array.from(
+					card.querySelectorAll<HTMLElement>("a, button"),
+				);
+				const action =
+					interactive.find((element) => element instanceof HTMLButtonElement) ??
+					interactive.find(
+						(element) =>
+							element instanceof HTMLAnchorElement &&
+							element.getAttribute("href")?.startsWith("/dailyBulletin/join/"),
+					);
 				if (!action) throw new Error(`bulletin card ${card.id} has no action`);
 				const cardRect = card.getBoundingClientRect();
 				const actionRect = action.getBoundingClientRect();
