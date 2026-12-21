@@ -27,12 +27,15 @@
 import { execFileSync } from "node:child_process";
 import {
 	appendFileSync,
-	existsSync,
+	chmodSync,
 	mkdirSync,
+	mkdtempSync,
 	readFileSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 function tryGit(repo: string, args: string[]): string | null {
 	try {
@@ -52,10 +55,12 @@ export function computeFireDecision(
 	current: Readonly<Record<string, string>>,
 ): boolean {
 	if (previous === null) return false;
-	return Object.entries(current).some(([repo, head]) => previous[repo] !== head);
+	return Object.entries(current).some(
+		([repo, head]) => previous[repo] !== head,
+	);
 }
 
-interface WatchArgs {
+export interface WatchArgs {
 	repos: string[];
 	keeps: string[];
 	log: string | null;
@@ -90,6 +95,56 @@ function parseArgs(argv: string[]): WatchArgs {
 	return out;
 }
 
+/** Resolve operator-supplied paths in the watcher's launch directory before
+ *  any child is spawned from neutral ground. The cleanup child resolves its
+ *  own arguments relative to its cwd, so forwarding a relative `--repo` or
+ *  `--log` would scan/write the wrong directory. */
+export function canonicalizeWatchArgs(
+	args: WatchArgs,
+	cwd = process.cwd(),
+): WatchArgs {
+	const pathOrNull = (path: string | null) =>
+		path === null ? null : resolve(cwd, path);
+	return {
+		repos: args.repos.map((repo) => resolve(cwd, repo)),
+		keeps: args.keeps,
+		log: pathOrNull(args.log),
+		state: pathOrNull(args.state),
+		passthrough: args.passthrough,
+	};
+}
+
+/** Upgrade pre-canonicalization state keys in place. Relative keys were
+ *  interpreted in the watcher's launch directory, so the same resolution is
+ *  the only faithful migration; unknown keys are preserved rather than
+ *  inventing movement for repos no longer watched. */
+export function migratePreviousState(
+	previous: Readonly<Record<string, string>>,
+	repos: readonly string[],
+	cwd = process.cwd(),
+): Record<string, string> {
+	const wanted = new Set(repos);
+	const migrated: Record<string, string> = {};
+	for (const [repo, head] of Object.entries(previous)) {
+		const canonical = resolve(cwd, repo);
+		migrated[!wanted.has(repo) && wanted.has(canonical) ? canonical : repo] =
+			head;
+	}
+	return migrated;
+}
+
+/** Random single-use chain directory. Predictable script names directly in
+ *  a shared temp root can be pre-created or replaced by another local user;
+ *  mkdtemp allocates an unguessable private directory instead. */
+export function createChainTempDir(): string {
+	const dir = mkdtempSync(join(tmpdir(), "worktree-cleanup-chain-"));
+	// mkdtemp starts from 0700 but still applies the process umask; a
+	// restrictive umask can otherwise strip the owner execute bit or leave
+	// group access different from the private directory contract.
+	chmodSync(dir, 0o700);
+	return dir;
+}
+
 function logLine(log: string | null, line: string): void {
 	const stamped = `${new Date().toISOString().slice(0, 19)}Z ${line}`;
 	if (log) {
@@ -104,14 +159,13 @@ function logLine(log: string | null, line: string): void {
 }
 
 function main(): void {
-	const args = parseArgs(process.argv.slice(2));
+	const args = canonicalizeWatchArgs(parseArgs(process.argv.slice(2)));
 	if (args.repos.length === 0) {
 		console.error("at least one --repo is required");
 		process.exit(2);
 	}
 	const statePath =
-		args.state ??
-		(args.log ? `${args.log}.watch-state.json` : null);
+		args.state ?? (args.log ? `${args.log}.watch-state.json` : null);
 	if (statePath === null) {
 		console.error("--state or --log is required to remember watch state");
 		process.exit(2);
@@ -124,7 +178,7 @@ function main(): void {
 			continue;
 		}
 		const head = tryGit(repo, ["rev-parse", "FETCH_HEAD"])?.trim();
-		if (head) current[repo] = head;
+		if (head && /^[0-9a-f]{40}$/.test(head)) current[repo] = head;
 	}
 
 	let previous: Record<string, string> | null = null;
@@ -133,6 +187,7 @@ function main(): void {
 	} catch {
 		// absent or corrupt — treat as the install run
 	}
+	if (previous !== null) previous = migratePreviousState(previous, args.repos);
 
 	const fire = computeFireDecision(previous, current);
 	try {
@@ -151,60 +206,73 @@ function main(): void {
 	}
 
 	// Extraction mirrors the deployment wrapper: the chain runs straight off
-	// the just-fetched tip of the first repo, never off local checkout state.
+	// the immutable master commit this fetch observed. FETCH_HEAD is only a
+	// fetch journal cursor: the cleanup child itself fetches merged pull refs,
+	// so rereading FETCH_HEAD after it runs can extract scripts from the wrong
+	// revision or none at all.
 	const source = args.repos[0];
-	const temp = process.env.TEMP ?? "/tmp";
-	const cleanupScript = join(temp, "worktree-cleanup.mts");
-	const cleanupSource = tryGit(source, [
-		"show",
-		"FETCH_HEAD:devops/worktree-cleanup.mts",
-	]);
+	const sourceHead = current[source];
+	const cleanupSource = sourceHead
+		? tryGit(source, ["show", `${sourceHead}:devops/worktree-cleanup.mts`])
+		: null;
 	if (cleanupSource === null) {
 		logLine(args.log, "[watch] cleanup extraction failed — skipping fire");
 		return;
 	}
-	writeFileSync(cleanupScript, cleanupSource);
-	const node = process.execPath;
-	const cleanupArgv = [
-		cleanupScript,
-		"--yes",
-		...args.repos.flatMap((r) => ["--repo", r]),
-		...args.keeps.flatMap((k) => ["--keep", k]),
-		...(args.log ? ["--log", args.log] : []),
-		...args.passthrough,
-	];
-	logLine(args.log, "[watch] master moved — firing cleanup");
+	const chainTemp = createChainTempDir();
 	try {
-		// cwd must be neutral ground: the cleanup protects any worktree that
-		// contains the process working directory, so spawning from inside the
-		// workspace bucket would silently protect everything it scans.
-		execFileSync(node, cleanupArgv, { stdio: "inherit", cwd: temp });
-	} catch (e) {
-		logLine(args.log, `[watch] cleanup run failed — ${String(e).slice(0, 120)}`);
-	}
-	// Dedupe trails the cleanup exactly like the fixed-schedule wrapper; it is
-	// absent on older tips, and extraction failure simply skips it.
-	const dedupe = tryGit(source, ["show", "FETCH_HEAD:devops/worktree-dedupe.mts"]);
-	if (dedupe !== null) {
-		const dedupeScript = join(temp, "worktree-dedupe.mts");
-		writeFileSync(dedupeScript, dedupe);
+		const cleanupScript = join(chainTemp, "worktree-cleanup.mts");
+		writeFileSync(cleanupScript, cleanupSource);
+		const node = process.execPath;
+		const cleanupArgv = [
+			cleanupScript,
+			"--yes",
+			...args.repos.flatMap((r) => ["--repo", r]),
+			...args.keeps.flatMap((k) => ["--keep", k]),
+			...(args.log ? ["--log", args.log] : []),
+			...args.passthrough,
+		];
+		logLine(args.log, "[watch] master moved — firing cleanup");
 		try {
-			execFileSync(
-				node,
-				[
-					dedupeScript,
-					"--yes",
-					"--repo",
-					source,
-					...(args.log ? ["--log", args.log] : []),
-				],
-				{ stdio: "inherit" },
+			// cwd must be neutral ground: the cleanup protects any worktree that
+			// contains the process working directory, so spawning from inside the
+			// workspace bucket would silently protect everything it scans.
+			execFileSync(node, cleanupArgv, { stdio: "inherit", cwd: chainTemp });
+		} catch (e) {
+			logLine(
+				args.log,
+				`[watch] cleanup run failed — ${String(e).slice(0, 120)}`,
 			);
-		} catch {
-			// dedupe failure never blocks the chain
 		}
+		// Dedupe trails the cleanup exactly like the fixed-schedule wrapper; it is
+		// absent on older tips, and extraction failure simply skips it.
+		const dedupe = tryGit(source, [
+			"show",
+			`${sourceHead}:devops/worktree-dedupe.mts`,
+		]);
+		if (dedupe !== null) {
+			const dedupeScript = join(chainTemp, "worktree-dedupe.mts");
+			writeFileSync(dedupeScript, dedupe);
+			try {
+				execFileSync(
+					node,
+					[
+						dedupeScript,
+						"--yes",
+						"--repo",
+						source,
+						...(args.log ? ["--log", args.log] : []),
+					],
+					{ stdio: "inherit", cwd: chainTemp },
+				);
+			} catch {
+				// dedupe failure never blocks the chain
+			}
+		}
+		logLine(args.log, "[watch] chain finished");
+	} finally {
+		rmSync(chainTemp, { recursive: true, force: true });
 	}
-	logLine(args.log, "[watch] chain finished");
 }
 
 const isMain = process.argv[1]?.endsWith("worktree-cleanup-merge-watch.mts");
