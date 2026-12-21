@@ -135,7 +135,12 @@ final class BundledContentDatabaseTests: XCTestCase {
         try FileManager.default.removeItem(at: packagedURL)
         try fixture.writePackage(Data("corrupt".utf8))
 
-        let secondResult = try await openContentDatabase(contract: contract, fixture: fixture)
+        let updatedVersion = PackagedContentVersion(version: "5.1.94", build: "50100094")
+        let secondResult = try await openContentDatabase(
+            contract: contract,
+            fixture: fixture,
+            sourceVersion: updatedVersion
+        )
 
         switch secondResult {
         case let .ready(database, _):
@@ -199,13 +204,14 @@ final class BundledContentDatabaseTests: XCTestCase {
 
     private func openContentDatabase(
         contract: BundledContentDatabaseContract,
-        fixture: AdoptionFixture
+        fixture: AdoptionFixture,
+        sourceVersion: PackagedContentVersion = BundledSQLiteTestData.version
     ) async throws -> ContentDatabaseOpenResult {
         let contentDatabase = try BundledContentDatabase(
             contract: contract,
             applicationDataDirectory: fixture.applicationDataURL,
             resourceLocator: fixture.locator,
-            sourceVersion: BundledSQLiteTestData.version
+            sourceVersion: sourceVersion
         )
         return await contentDatabase.open()
     }
