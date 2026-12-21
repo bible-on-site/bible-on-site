@@ -11,9 +11,9 @@
 		4F28B58CF004CA3B6F7243E0 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52DAC47647B71644E108C4A /* ContentView.swift */; };
 		7C91B742C54D2216A577F84B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FE437029F0B582206D142E83 /* Assets.xcassets */; };
 		88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */; };
-		34A81DCB2CDA40A2840A3329A7050186 /* ApiSignedURLSessionTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1C7A87ECB94C5C9EE41B65CB2A5881 /* ApiSignedURLSessionTransportTests.swift */; };
-		B6F1D6CB79A040A69D6189D43A7F3E45 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB6265A11C73E /* TanahFoundation */; };
-		974B08EED96D406D9997305BB7402C55 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB6265A11C73E /* TanahFoundation */; };
+		34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */; };
+		B6F1D6CB79A040A69D6189D4 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB626 /* TanahFoundation */; };
+		974B08EED96D406D9997305B /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahFoundation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,7 +31,7 @@
 		98C82C8384E03AD933729C3B /* TanahDaily929Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TanahDaily929Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929App.swift; sourceTree = "<group>"; };
 		E52DAC47647B71644E108C4A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		2D1C7A87ECB94C5C9EE41B65CB2A5881 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
+		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiRequestSignerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -41,7 +41,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B6F1D6CB79A040A69D6189D43A7F3E45 /* TanahFoundation in Frameworks */,
+				B6F1D6CB79A040A69D6189D4 /* TanahFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -49,7 +49,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				974B08EED96D406D9997305BB7402C55 /* TanahFoundation in Frameworks */,
+				974B08EED96D406D9997305B /* TanahFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -79,7 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */,
-				2D1C7A87ECB94C5C9EE41B65CB2A5881 /* ApiSignedURLSessionTransportTests.swift */,
+				2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -110,7 +110,7 @@
 			);
 			name = TanahDaily929;
 			packageProductDependencies = (
-				0FD34EF8F3684338ABFEB6265A11C73E /* TanahFoundation */,
+				0FD34EF8F3684338ABFEB626 /* TanahFoundation */,
 			);
 			productName = TanahDaily929;
 			productReference = C884BB9F734130949B9EE273 /* TanahDaily929.app */;
@@ -131,7 +131,7 @@
 			);
 			name = TanahDaily929Tests;
 			packageProductDependencies = (
-				0FD34EF8F3684338ABFEB6265A11C73E /* TanahFoundation */,
+				23367BB202D58EE02568C439 /* TanahFoundation */,
 			);
 			productName = TanahDaily929Tests;
 			productReference = 98C82C8384E03AD933729C3B /* TanahDaily929Tests.xctest */;
@@ -166,7 +166,7 @@
 			);
 			mainGroup = 538211CEC0971B9785AAB39C;
 			packageReferences = (
-				BC8F579781CE4598A044F464D2396D2D /* XCLocalSwiftPackageReference "Packages/TanahFoundation" */,
+				BC8F579781CE4598A044F464 /* XCLocalSwiftPackageReference "Packages/TanahFoundation" */,
 			);
 			productRefGroup = 63AD4F5895EF73531AFD255B /* Products */;
 			projectDirPath = "";
@@ -211,7 +211,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */,
-				34A81DCB2CDA40A2840A3329A7050186 /* ApiSignedURLSessionTransportTests.swift in Sources */,
+				34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -498,14 +498,18 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		BC8F579781CE4598A044F464D2396D2D /* XCLocalSwiftPackageReference "Packages/TanahFoundation" */ = {
+		BC8F579781CE4598A044F464 /* XCLocalSwiftPackageReference "Packages/TanahFoundation" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/TanahFoundation;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		0FD34EF8F3684338ABFEB6265A11C73E /* TanahFoundation */ = {
+		0FD34EF8F3684338ABFEB626 /* TanahFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TanahFoundation;
+		};
+		23367BB202D58EE02568C439 /* TanahFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TanahFoundation;
 		};
