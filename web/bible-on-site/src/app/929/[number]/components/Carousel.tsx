@@ -46,7 +46,41 @@ interface CarouselPosition {
 	itemGap: number;
 }
 
+/** Active horizontal touch drag, while axis locking is unresolved or won. */
+interface TouchDragState {
+	startX: number;
+	startY: number;
+	startScrollLeft: number;
+	startIndex: number;
+	active: boolean;
+}
+
 const TOLERANCE_PX = 2;
+const TOUCH_AXIS_LOCK_PX = 8;
+const CLICK_SUPPRESSION_MS = 400;
+
+function nearestItemIndex(offsets: number[], scrolled: number): number {
+	let nearest = 0;
+	let nearestDistance = Number.POSITIVE_INFINITY;
+	for (const [index, start] of offsets.entries()) {
+		const distance = Math.abs(start - scrolled);
+		if (distance < nearestDistance) {
+			nearest = index;
+			nearestDistance = distance;
+		}
+	}
+	return nearest;
+}
+
+function clampScrollLeft(
+	rtl: boolean,
+	value: number,
+	maxDistance: number,
+): number {
+	return rtl
+		? Math.min(0, Math.max(-maxDistance, value))
+		: Math.max(0, Math.min(maxDistance, value));
+}
 
 const INITIAL_STATE: CarouselState = {
 	overflows: false,
@@ -261,6 +295,9 @@ export function Carousel({
 		position: CarouselPosition;
 	} | null>(null);
 	const writeTimer = useRef<number | null>(null);
+	const touchDrag = useRef<TouchDragState | null>(null);
+	const suppressClick = useRef(false);
+	const clickTimer = useRef<number | null>(null);
 
 	const flushStoredPosition = useCallback(() => {
 		if (writeTimer.current !== null) {
@@ -322,8 +359,7 @@ export function Carousel({
 				restoreOwed.current = false;
 				const current = positionOf(next);
 				rememberedPosition.current = current;
-				if (scrollStorageKey)
-					scheduleStoredPosition(scrollStorageKey, current);
+				if (scrollStorageKey) scheduleStoredPosition(scrollStorageKey, current);
 			}
 
 			const state: CarouselState = {
@@ -365,6 +401,147 @@ export function Carousel({
 		};
 	}, [update, flushStoredPosition]);
 
+	// Flipbook surfaces must reserve horizontal touch gestures for page-turn
+	// hit-testing (`touch-action: pan-y` on the book), which also prevents the
+	// browser's native horizontal scrolling inside a no-flip carousel. Handle
+	// one-finger horizontal drags ourselves while leaving vertical panning to
+	// the page. Outside the flipbook the same `pan-y` rule keeps behavior
+	// deterministic instead of doubling native and manual scrolling.
+	useEffect(() => {
+		const el = ref.current as HTMLDivElement;
+
+		const clearClickSuppression = () => {
+			if (clickTimer.current !== null) {
+				clearTimeout(clickTimer.current);
+				clickTimer.current = null;
+			}
+			suppressClick.current = false;
+		};
+		const cancelDrag = () => {
+			if (touchDrag.current?.active) el.style.scrollSnapType = "";
+			touchDrag.current = null;
+		};
+		const armClickSuppression = () => {
+			clearClickSuppression();
+			suppressClick.current = true;
+			clickTimer.current = window.setTimeout(() => {
+				clickTimer.current = null;
+				suppressClick.current = false;
+			}, CLICK_SUPPRESSION_MS);
+		};
+
+		const onTouchStart = (event: TouchEvent) => {
+			const touch = event.touches[0];
+			if (!touch || event.touches.length !== 1) {
+				cancelDrag();
+				return;
+			}
+			const g = measureGeometry(el);
+			if (g.offsets.length === 0) return;
+			geometry.current = g;
+			touchDrag.current = {
+				startX: touch.clientX,
+				startY: touch.clientY,
+				startScrollLeft: el.scrollLeft,
+				startIndex: nearestItemIndex(g.offsets, Math.abs(el.scrollLeft)),
+				active: false,
+			};
+		};
+
+		const onTouchMove = (event: TouchEvent) => {
+			const drag = touchDrag.current;
+			if (!drag) return;
+			const touch = event.touches[0];
+			if (!touch || event.touches.length !== 1) {
+				cancelDrag();
+				return;
+			}
+			const dx = touch.clientX - drag.startX;
+			const dy = touch.clientY - drag.startY;
+			if (!drag.active) {
+				const absX = Math.abs(dx);
+				const absY = Math.abs(dy);
+				if (absX < TOUCH_AXIS_LOCK_PX && absY < TOUCH_AXIS_LOCK_PX) return;
+				// Vertical movement belongs to the leaf's own scrollport. Once
+				// vertical wins, later horizontal drift in the same touch is ignored.
+				if (absY > absX) {
+					touchDrag.current = null;
+					return;
+				}
+				drag.active = true;
+				el.style.scrollSnapType = "none";
+			}
+			if (event.cancelable) event.preventDefault();
+			// touchDrag exists only after touchstart measured this geometry.
+			const g = geometry.current as Geometry;
+			const maxDistance = Math.max(0, el.scrollWidth - el.clientWidth);
+			// A leftward finger moves forward in both writing directions. In RTL
+			// that forward distance is negative scrollLeft; in LTR it is positive.
+			const desired = drag.startScrollLeft + (g.rtl ? dx : -dx);
+			el.scrollLeft = clampScrollLeft(g.rtl, desired, maxDistance);
+		};
+
+		const onTouchEnd = (event: TouchEvent) => {
+			const drag = touchDrag.current;
+			if (!drag) return;
+			touchDrag.current = null;
+			el.style.scrollSnapType = "";
+			if (!drag.active) return;
+			armClickSuppression();
+
+			const endX = event.changedTouches[0]?.clientX ?? drag.startX;
+			const forwardDistance = drag.startX - endX;
+			// touchDrag exists only after touchstart measured this geometry.
+			const g = geometry.current as Geometry;
+			const cardWidth = g.widths[drag.startIndex] as number;
+			const swipeThreshold = Math.max(24, cardWidth * 0.12);
+			let targetIndex = nearestItemIndex(g.offsets, Math.abs(el.scrollLeft));
+			if (forwardDistance > swipeThreshold) {
+				targetIndex = drag.startIndex + 1;
+			} else if (forwardDistance < -swipeThreshold) {
+				targetIndex = drag.startIndex - 1;
+			}
+			targetIndex = Math.min(Math.max(targetIndex, 0), g.offsets.length - 1);
+			const targetStart = g.offsets[targetIndex] as number;
+			const maxDistance = Math.max(0, el.scrollWidth - el.clientWidth);
+			const left = clampScrollLeft(
+				g.rtl,
+				g.rtl ? -targetStart : targetStart,
+				maxDistance,
+			);
+			const reduceMotion = window.matchMedia?.(
+				"(prefers-reduced-motion: reduce)",
+			).matches;
+			el.scrollTo({
+				left: Object.is(left, -0) ? 0 : left,
+				behavior: reduceMotion ? "auto" : "smooth",
+			});
+		};
+
+		const onClickCapture = (event: MouseEvent) => {
+			if (!suppressClick.current) return;
+			event.preventDefault();
+			event.stopPropagation();
+			clearClickSuppression();
+		};
+
+		el.addEventListener("touchstart", onTouchStart, { passive: true });
+		el.addEventListener("touchmove", onTouchMove, { passive: false });
+		el.addEventListener("touchend", onTouchEnd);
+		el.addEventListener("touchcancel", cancelDrag);
+		el.addEventListener("click", onClickCapture, true);
+		return () => {
+			el.removeEventListener("touchstart", onTouchStart);
+			el.removeEventListener("touchmove", onTouchMove);
+			el.removeEventListener("touchend", onTouchEnd);
+			el.removeEventListener("touchcancel", cancelDrag);
+			el.removeEventListener("click", onClickCapture, true);
+			if (touchDrag.current?.active) el.style.scrollSnapType = "";
+			touchDrag.current = null;
+			clearClickSuppression();
+		};
+	}, []);
+
 	function scrollByCard(step: 1 | -1) {
 		const el = ref.current as HTMLDivElement;
 		const box = el.getBoundingClientRect();
@@ -403,7 +580,11 @@ export function Carousel({
 			>
 				<Chevron className={styles.prevIcon} />
 			</button>
-			<div ref={ref} className={className}>
+			<div
+				ref={ref}
+				className={className}
+				style={{ touchAction: "pan-y pinch-zoom" }}
+			>
 				{children}
 			</div>
 			<button

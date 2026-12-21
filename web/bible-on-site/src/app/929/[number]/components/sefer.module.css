@@ -150,6 +150,34 @@
 	text-align: right;
 }
 
+.illustrationGallery {
+	/* Leave room for the carousel's position indicator above the first image. */
+	margin: 0 10px;
+	padding-top: 1.1rem;
+}
+
+.illustrationCarousel {
+	display: flex;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scroll-snap-type: x mandatory;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+	border-radius: var(--radius-sm);
+}
+
+.illustrationCarousel::-webkit-scrollbar {
+	display: none;
+}
+
+.gallerySlide {
+	flex: 0 0 100%;
+	min-width: 0;
+	margin: 0;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+}
+
 /* Left page (blank): flex column, Hebrew date at top, then articles carousel */
 .pageBlank {
 	background-color: var(--surface-elevated, white);
