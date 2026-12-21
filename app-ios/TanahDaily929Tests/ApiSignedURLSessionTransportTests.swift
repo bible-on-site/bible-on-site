@@ -111,7 +111,9 @@ final class ApiSignedURLSessionTransportTests: XCTestCase {
             ("/%2e%2e/b", "8b9caa29cbc9959dae283c14be651dd18a5305728b002dac1d16a0b788460654"),
             ("/%7e", "9e275753cf7bd3456549cd08c49a17c4f1b479c9db9155b0a5ee17613f55fe30"),
             ("/%2f", "091efa7b9e04af0a81aa83ce6bbde23a115eea9e04e4a89fdea1c83d44bb0b13"),
-            ("/a//../b", "19664e3bb30c1830cc7c24de1086a2f0d54bc328dd4949c5a1b25200a7cd775c")
+            ("/a//../b", "19664e3bb30c1830cc7c24de1086a2f0d54bc328dd4949c5a1b25200a7cd775c"),
+            ("/..///../blow", "48183cb60b724f6770ec117ecb893b7703b3b2688c988f723578455bee5b8a0e"),
+            ("//.", "270eb4785e5b9ed66b7c623d241382dbbdff02347284fc1fb3757dcc39b668a9")
         ]
 
         for testCase in cases {

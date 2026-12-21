@@ -91,19 +91,51 @@ public actor ApiSignedURLSessionTransport {
 
     private static func canonicalPath(for url: URL?) -> String {
         guard let url,
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return "/"
         }
         // Uri.AbsolutePath decodes percent-encoded unreserved characters before
-        // compacting dot segments; URL.standardized compacts only literal dots.
-        components.percentEncodedPath = Self.decodingPercentEncodedUnreservedCharacters(
+        // compacting dot segments. Do this in-process instead of relying on
+        // URL.standardized, whose empty-segment behavior has changed across OSes.
+        let decodedPath = Self.decodingPercentEncodedUnreservedCharacters(
             in: components.percentEncodedPath
         )
-        guard let standardizedURL = components.url?.standardized,
-              let standardized = URLComponents(url: standardizedURL, resolvingAgainstBaseURL: false) else {
+        return Self.compactingDotSegments(in: decodedPath)
+    }
+
+    private static func compactingDotSegments(in path: String) -> String {
+        guard !path.isEmpty else {
             return "/"
         }
-        return standardized.percentEncodedPath.isEmpty ? "/" : standardized.percentEncodedPath
+
+        var segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        if segments.first?.isEmpty == true {
+            segments.removeFirst()
+        }
+
+        var output = [String]()
+        var forceTrailingSlash = false
+        for (index, segment) in segments.enumerated() {
+            let isLast = index == segments.count - 1
+            if segment == "." {
+                forceTrailingSlash = forceTrailingSlash || isLast
+                continue
+            }
+            if segment == ".." {
+                if !output.isEmpty {
+                    output.removeLast()
+                }
+                forceTrailingSlash = forceTrailingSlash || isLast
+                continue
+            }
+            output.append(segment)
+        }
+
+        var canonical = "/" + output.joined(separator: "/")
+        if forceTrailingSlash, !output.isEmpty {
+            canonical += "/"
+        }
+        return canonical
     }
 
     /// Matches Uri.AbsolutePath canonicalization: percent-encoded unreserved
