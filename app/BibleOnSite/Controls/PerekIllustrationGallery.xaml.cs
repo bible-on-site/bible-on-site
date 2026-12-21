@@ -168,16 +168,23 @@ public partial class PerekIllustrationGallery : ContentView
 
     private void AddArrowAccelerator(Button button, Windows.System.VirtualKey key, int direction)
     {
-        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key };
-        accelerator.Invoked += (_, args) =>
+        button.HandlerChanged += (_, _) =>
         {
-            if (button.IsEnabled)
+            if (button.Handler?.PlatformView is not Microsoft.UI.Xaml.UIElement element)
             {
-                StepImage(direction);
-                args.Handled = true;
+                return;
             }
+            var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key };
+            accelerator.Invoked += (_, args) =>
+            {
+                if (button.IsEnabled)
+                {
+                    StepImage(direction);
+                    args.Handled = true;
+                }
+            };
+            element.KeyboardAccelerators.Add(accelerator);
         };
-        button.KeyboardAccelerators.Add(accelerator);
     }
 #endif
 }
