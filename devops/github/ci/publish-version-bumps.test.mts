@@ -89,6 +89,74 @@ test("a competing release bump is recomputed and not overwritten", (t) => {
 	assert.equal(git(a, "status", "--porcelain"), "");
 });
 
+test("a refreshed plan follows master movement before publication starts", (t) => {
+	const { a, b, git } = fixture(t);
+	git(b, "fetch", "origin");
+	git(b, "reset", "--hard", "origin/master");
+	writeFileSync(join(b, "web/bible-on-site/release-input.tsx"), "change");
+	git(b, "add", ".");
+	git(b, "commit", "-m", "website release input");
+	git(b, "push", "origin", "master");
+	const advancedSha = git(b, "rev-parse", "HEAD");
+	const seenHeads: string[] = [];
+	publishVersionBumps(
+		released,
+		"all",
+		a,
+		undefined,
+		undefined,
+		(headSha) => {
+			seenHeads.push(headSha);
+			return retry;
+		},
+	);
+	assert.deepEqual(seenHeads, [advancedSha]);
+	assert.equal(
+		readFileSync(join(a, "web/bible-on-site/release-input.tsx"), "utf8"),
+		"change",
+	);
+	assert.doesNotMatch(git(a, "log", "-1", "--format=%s"), /skip ci/);
+});
+
+test("a refreshed plan is reclassified against each master head", (t) => {
+	const { a, b, git } = fixture(t);
+	let advancedSha = "";
+	const seenHeads: string[] = [];
+	publishVersionBumps(
+		released,
+		"all",
+		a,
+		undefined,
+		(attempt) => {
+			if (attempt !== 1) return;
+			git(b, "fetch", "origin");
+			git(b, "reset", "--hard", "origin/master");
+			writeFileSync(join(b, "web/bible-on-site/release-input.tsx"), "change");
+			git(b, "add", ".");
+			git(b, "commit", "-m", "website release input");
+			git(b, "push", "origin", "master");
+			advancedSha = git(b, "rev-parse", "HEAD");
+		},
+		(headSha) => {
+			seenHeads.push(headSha);
+			return headSha === advancedSha ? retry : released;
+		},
+	);
+	assert.equal(seenHeads.length, 2);
+	assert.notEqual(seenHeads[0], seenHeads[1]);
+	assert.equal(seenHeads[1], advancedSha);
+	assert.equal(
+		JSON.parse(readFileSync(join(a, "web/bible-on-site/package.json"), "utf8"))
+			.version,
+		"1.0.1",
+	);
+	assert.equal(
+		readFileSync(join(a, "web/bible-on-site/release-input.tsx"), "utf8"),
+		"change",
+	);
+	assert.doesNotMatch(git(a, "log", "-1", "--format=%s"), /skip ci/);
+});
+
 test("a retry refreshes master and tags after a rejected push", (t) => {
 	const { a, b, git, setVersion } = fixture(t);
 	writeFileSync(join(a, "feature.txt"), "unreleased feature");

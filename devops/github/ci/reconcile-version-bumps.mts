@@ -31,6 +31,7 @@ type ReconcileExecutor = (
 
 export interface ReconcileVersionBumpDeps {
 	fetchTags?: () => void;
+	headSha?: () => string;
 	releaseForTag?: ReleaseLookup;
 	containsCommit?: ContainsCommit;
 	tagExists?: TagExists;
@@ -64,6 +65,14 @@ export function gitTagExists(tag: string, cwd = repoRoot): boolean {
 	if (result.status === 0) return true;
 	if (result.status === 1) return false;
 	throw new Error(`Cannot inspect ${tag}: ${result.stderr}`);
+}
+
+/** The immutable master commit represented by the current trusted checkout. */
+export function gitHeadSha(cwd = repoRoot): string {
+	return execFileSync("git", ["rev-parse", "HEAD"], {
+		cwd,
+		encoding: "utf8",
+	}).trim();
 }
 
 /** Net file changes since a tag, with literal non-ASCII paths. */
@@ -221,8 +230,11 @@ export async function reconcileVersionBumps(
 	) {
 		throw new Error("Version reconciliation requires GITHUB_REPOSITORY");
 	}
-	const sourceSha = environment.GITHUB_SHA;
-	if (!sourceSha || !/^[a-f0-9]{40}$/.test(sourceSha)) {
+	// A scheduled run can start long after GitHub chose its event SHA. The
+	// trusted checkout is the payload that will be published, so classification
+	// starts at that immutable master head rather than the stale event SHA.
+	const sourceSha = (deps.headSha ?? (() => gitHeadSha(cwd)))();
+	if (!/^[a-f0-9]{40}$/.test(sourceSha)) {
 		throw new Error("Version reconciliation requires an immutable source SHA");
 	}
 	const log = deps.log ?? ((message: string) => console.log(message));
@@ -235,26 +247,43 @@ export async function reconcileVersionBumps(
 			});
 		});
 	fetchTags();
-	const needs = reconciliationNeeds(
-		cwd,
-		sourceSha,
-		deps.releaseForTag ?? createReleaseLookup(repository, cwd),
-		{
-			containsCommit: deps.containsCommit,
-			tagExists: deps.tagExists,
-			changedFilesSince: deps.changedFilesSince,
-		},
-	);
+	const stateDeps = {
+		containsCommit: deps.containsCommit,
+		tagExists: deps.tagExists,
+		changedFilesSince: deps.changedFilesSince,
+	};
+	const classifyAt = (sha: string): ReleaseNeeds =>
+		reconciliationNeeds(
+			cwd,
+			sha,
+			deps.releaseForTag ?? createReleaseLookup(repository, cwd),
+			stateDeps,
+		);
+	const needs = classifyAt(sourceSha);
 	const count = Object.keys(needs).length;
 	if (count === 0) {
 		log("No current-version release state needs a version bump");
 		return 0;
 	}
+	// The idle-queue wait and every rejected push can move master again. The
+	// publisher invokes this after resetting to each exact candidate head, so a
+	// collision retry is never classified from a different commit than it ships.
+	const refreshPlan = (headSha: string) => classifyAt(headSha);
 	const execute =
 		deps.execute ??
 		((reconciledNeeds, mode, publish, env) =>
-			executeVersionBumpsWithIdleQueue(reconciledNeeds, mode, publish, env));
-	await execute(needs, "all", true, environment);
+			executeVersionBumpsWithIdleQueue(
+				reconciledNeeds,
+				mode,
+				publish,
+				env,
+				undefined,
+				refreshPlan,
+			));
+	await execute(needs, "all", true, {
+		...environment,
+		GITHUB_SHA: sourceSha,
+	});
 	return count;
 }
 
