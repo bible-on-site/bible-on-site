@@ -10,9 +10,15 @@
 		92A18992901069B932907E96 /* TanahDaily929App.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */; };
 		4F28B58CF004CA3B6F7243E0 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52DAC47647B71644E108C4A /* ContentView.swift */; };
 		7C91B742C54D2216A577F84B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FE437029F0B582206D142E83 /* Assets.xcassets */; };
+		2A73DE29D07948A5BBC3A125 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = 9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */; };
+		103B0D375566423C81059365 /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */; };
 		88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */; };
 		34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */; };
 		71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */; };
+		F7471AF9474A9F6C60909546 /* BundledSQLiteDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */; };
+		210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */; };
+		AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */; };
+		4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */; };
 		B6F1D6CB79A040A69D6189D4 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB626 /* TanahFoundation */; };
 		974B08EED96D406D9997305B /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahFoundation */; };
 /* End PBXBuildFile section */
@@ -34,8 +40,14 @@
 		E52DAC47647B71644E108C4A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite"; sourceTree = "<group>"; };
+		FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite"; sourceTree = "<group>"; };
 		FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiRequestSignerTests.swift; sourceTree = "<group>"; };
 		2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphQLOperationTests.swift; sourceTree = "<group>"; };
+		80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSQLiteDatabaseTests.swift; sourceTree = "<group>"; };
+		3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledContentDatabaseTests.swift; sourceTree = "<group>"; };
+		4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSQLiteTestSupport.swift; sourceTree = "<group>"; };
+		52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteDatabaseTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +75,7 @@
 			children = (
 				FBD5BD7DC1D5F7E47026ECA2 /* TanahDaily929 */,
 				F7715FCBCFBD11964555D301 /* TanahDaily929Tests */,
+				0AD5671242F74753BA4ABD29 /* BundledContent */,
 				63AD4F5895EF73531AFD255B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -83,8 +96,21 @@
 				FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */,
 				2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */,
 				2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */,
+				80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */,
+				3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */,
+				4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */,
+				52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */,
 			);
 			path = TanahDaily929Tests;
+			sourceTree = "<group>";
+		};
+		0AD5671242F74753BA4ABD29 /* BundledContent */ = {
+			isa = PBXGroup;
+			children = (
+				9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */,
+				FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */,
+			);
+			name = BundledContent;
 			sourceTree = "<group>";
 		};
 		63AD4F5895EF73531AFD255B /* Products */ = {
@@ -187,6 +213,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				7C91B742C54D2216A577F84B /* Assets.xcassets in Resources */,
+				2A73DE29D07948A5BBC3A125 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite in Resources */,
+				103B0D375566423C81059365 /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -216,6 +244,10 @@
 				88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */,
 				34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */,
 				71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */,
+				F7471AF9474A9F6C60909546 /* BundledSQLiteDatabaseTests.swift in Sources */,
+				210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */,
+				AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */,
+				4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -422,7 +454,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -450,7 +482,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

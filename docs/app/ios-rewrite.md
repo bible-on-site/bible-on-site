@@ -44,13 +44,21 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   revision/snapshot, per-perek article summaries, article detail, and reader
   dedications, with deterministic request construction, response decoding,
   and error mapping at the signed transport boundary;
+- bundled SQLite foundation contracts: the shared raw snapshots copy into the
+  development bundle, exact `.srcver` version markers and SHA-256
+  content-fingerprint adoption decide whether older copies are kept, changed
+  copies publish atomically, schema and catalog build-timestamp validation gate
+  trust before replacement, offline copies are retained when packaged bytes are
+  absent, unreadable, or contract-invalid, and serialized read-only SQLite
+  access degrades missing/corrupt content without crashing;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.
 
 The scaffold intentionally does not include credential packaging or resolution,
-feature networking services, persistence, store signing, recitation playback,
-extension packs, Firebase, production bundle identity, or migration logic.
+feature networking services, feature state persistence, store signing,
+recitation playback, extension packs, Firebase, production bundle identity, or
+migration logic.
 
 ## Phases
 
