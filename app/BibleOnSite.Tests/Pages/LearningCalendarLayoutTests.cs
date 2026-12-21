@@ -23,11 +23,12 @@ public class LearningCalendarLayoutTests
     {
         var onPlatform = ContentColumn.Element(Maui + "Grid.MaximumWidthRequest")?.Element(Maui + "OnPlatform");
         onPlatform.Should().NotBeNull("the calendar needs the Windows desktop width cap");
-        ((string?)onPlatform!.Attribute("Default")).Should().Be("{x:Static x:Double.PositiveInfinity}",
+        var requiredOnPlatform = onPlatform!;
+        ((string?)requiredOnPlatform.Attribute("Default")).Should().Be("{x:Static x:Double.PositiveInfinity}",
             "mobile platforms keep the existing fill layout");
-        ((string?)onPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("x:Double");
+        ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("x:Double");
 
-        var windows = onPlatform.Elements(Maui + "On")
+        var windows = requiredOnPlatform.Elements(Maui + "On")
             .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
         windows.Should().NotBeNull("Windows needs the adaptive desktop exception");
         ((string?)windows!.Attribute("Value")).Should().Be("{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}");
@@ -38,10 +39,11 @@ public class LearningCalendarLayoutTests
     {
         var onPlatform = ContentColumn.Element(Maui + "Grid.HorizontalOptions")?.Element(Maui + "OnPlatform");
         onPlatform.Should().NotBeNull("the capped calendar must center instead of hugging one side");
-        ((string?)onPlatform!.Attribute("Default")).Should().Be("Fill");
-        ((string?)onPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("LayoutOptions");
+        var requiredOnPlatform = onPlatform!;
+        ((string?)requiredOnPlatform.Attribute("Default")).Should().Be("Fill");
+        ((string?)requiredOnPlatform.Attribute(Xaml + "TypeArguments")).Should().Be("LayoutOptions");
 
-        var windows = onPlatform.Elements(Maui + "On")
+        var windows = requiredOnPlatform.Elements(Maui + "On")
             .SingleOrDefault(on => ((string?)on.Attribute("Platform")) == "Windows");
         windows.Should().NotBeNull("Windows needs the centered desktop presentation");
         ((string?)windows!.Attribute("Value")).Should().Be("Center");
