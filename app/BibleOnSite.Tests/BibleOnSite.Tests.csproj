@@ -19,7 +19,7 @@
   <ItemGroup>
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
-    <PackageReference Include="FluentAssertions" Version="8.12.0" />
+    <PackageReference Include="FluentAssertions" Version="8.12.1" />
     <PackageReference Include="Moq" Version="4.21.0" />
     <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
