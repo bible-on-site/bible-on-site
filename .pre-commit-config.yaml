@@ -194,7 +194,7 @@ repos:
         entry: node devops/precommit-rust.mjs
         language: node
         additional_dependencies: ["@types/node@26.6.5"]
-        files: ^(web/(api|bulletin)|data)/
+        files: ^(web/(api|bulletin|qa-service)|data)/
         pass_filenames: false
         priority: 10
       # Rust unit tests (#1229): `cargo make test-unit` on the modules that
@@ -204,7 +204,7 @@ repos:
         entry: node devops/precommit-rust.mjs --tests
         language: node
         additional_dependencies: ["@types/node@26.6.5"]
-        files: ^(web/api|web/bulletin)/
+        files: ^web/(api|bulletin|qa-service)/
         pass_filenames: false
         priority: 10
       # Local gate for recurring Codacy findings with no analyzer equivalent

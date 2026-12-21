@@ -103,7 +103,7 @@ function loadDbUrl(envFile: string): string | null {
 /**
  * @returns {boolean|null} true = bootstrapped, false = need populate, null = unreachable
  */
-async function checkTanahBootstrapped(
+export async function checkTanahBootstrapped(
 	dbUrl: string,
 	requiredTables: string[],
 ): Promise<boolean | null> {

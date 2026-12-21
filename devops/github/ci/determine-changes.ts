@@ -142,6 +142,9 @@ export const MODULES = {
 			".github/workflows/calendar-pdf-publish.yml",
 			// The deploy_verifier job also guards canonical nginx redirects.
 			"docs/aws/cloudformation/ec2-nginx/router/router.conf",
+			// The local QA service is a website development dependency but is
+			// not part of the deployed website image, so validate it as CI-only.
+			"web/qa-service",
 		],
 		// Test-only changes run website checks but cannot alter the deployed
 		// site, so they must not package, release, or bump the version (#2132):

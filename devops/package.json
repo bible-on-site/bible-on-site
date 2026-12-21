@@ -6,7 +6,8 @@
 	"devDependencies": {
 		"@types/node": "26.6.12",
 		"@types/semver": "7.8.0",
-		"@types/yargs": "17.0.35"
+		"@types/yargs": "17.0.35",
+		"mysql2": "3.27.0"
 	},
 	"scripts": {
 		"backend": "node ./local-backend.mjs",

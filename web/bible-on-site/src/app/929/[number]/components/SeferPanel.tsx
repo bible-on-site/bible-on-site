@@ -47,6 +47,7 @@ import {
 } from "./sefer-document-title";
 import styles from "./sefer-panel.module.css";
 import {
+	scrollToPerushNote,
 	scrollToSeferPasuk,
 	setSeferOpenPerush,
 } from "./sefer-pasuk-navigation";
@@ -79,6 +80,16 @@ interface SeferPanelProps {
 	hebrewDateStr: string;
 	/** Article ID or perush name selected by the current book route. */
 	initialSlug?: string;
+	/** Article ID or perush name selected by QA citation navigation. */
+	expandSlug?: string;
+	/** Change token that re-triggers expansion when the slug repeats. */
+	expandToken?: number;
+	/** Exact cited note pasuk, when the expansion came from a perush citation. */
+	expandNotePasuk?: number;
+	/** Exact cited note index within the pasuk. */
+	expandNoteIdx?: number;
+	/** Consumes the parent's one-shot expansion target after applying it. */
+	onExpandConsumed?: (token: number) => void;
 	onNavigate?: (slug?: string, further?: boolean) => void;
 	/** Title parts of this page's perek, for the perush document title. */
 	perekTitleParts?: SeferPerekTitle;
@@ -224,6 +235,11 @@ export const SeferPanel = memo(function SeferPanel({
 	seferName = "",
 	hebrewDateStr,
 	initialSlug,
+	expandSlug,
+	expandToken,
+	expandNotePasuk,
+	expandNoteIdx,
+	onExpandConsumed,
 	onNavigate,
 	perekTitleParts,
 	onContentTitle,
@@ -261,6 +277,12 @@ export const SeferPanel = memo(function SeferPanel({
 				furtherArticles.find((item) => String(item.id) === slug))
 			: undefined;
 
+	/* ─── QA perush citation deep target ─── */
+	const [pendingQaNote, setPendingQaNote] = useState<{
+		perushSlug: string;
+		pasuk: number;
+		noteIdx: number;
+	} | null>(null);
 	/* ─── Active tab ─── */
 	const [activeTab, setActiveTab] = useState<PanelTab>(
 		() =>
@@ -713,6 +735,45 @@ export const SeferPanel = memo(function SeferPanel({
 		);
 	const hasFailures = displayPerushim.some((p) => failedIds.has(p.id));
 
+	// A QA citation names an exact note, which may still be loading when the
+	// perush opens. Wait for the note batch, override a pasuk filter that would
+	// hide the explicit target, then scroll once the note is rendered.
+	useEffect(() => {
+		if (
+			!pendingQaNote ||
+			!deepPerush ||
+			deepPerush.name !== pendingQaNote.perushSlug
+		) {
+			return;
+		}
+		const notes = notesByPerush[deepPerush.id];
+		if (!notes) return;
+		if (
+			!notes.some(
+				(note) =>
+					note.pasuk === pendingQaNote.pasuk &&
+					note.noteIdx === pendingQaNote.noteIdx,
+			)
+		) {
+			setPendingQaNote(null);
+			return;
+		}
+		if (activePesukim && !activePesukim.has(pendingQaNote.pasuk)) {
+			clearSeferPasukSelection(perekId);
+			return;
+		}
+		if (
+			scrollToPerushNote(
+				perekId,
+				deepPerush.id,
+				pendingQaNote.pasuk,
+				pendingQaNote.noteIdx,
+			)
+		) {
+			setPendingQaNote(null);
+		}
+	}, [pendingQaNote, deepPerush, notesByPerush, activePesukim, perekId]);
+
 	/* ─── Publish commentary pesukim for pasuk-letter navigation ─── */
 	const groupsPesukim = groups.map((group) => group.pasuk).join(",");
 	useEffect(() => {
@@ -753,6 +814,45 @@ export const SeferPanel = memo(function SeferPanel({
 		},
 		[onNavigate, perekId],
 	);
+
+	// The parent owns the QA navigation event because the cited chapter panel
+	// can be outside the flipbook's mounted window. Apply each target once,
+	// keep the exact note identity locally while its batch loads, then consume
+	// the one-shot parent state so a later panel remount cannot replay it.
+	const lastExpandTokenRef = useRef<number | null>(null);
+	useEffect(() => {
+		if (
+			expandSlug == null ||
+			expandToken == null ||
+			expandToken === lastExpandTokenRef.current
+		) {
+			return;
+		}
+		lastExpandTokenRef.current = expandToken;
+		const exactNote =
+			typeof expandNotePasuk === "number" &&
+			Number.isSafeInteger(expandNotePasuk) &&
+			expandNotePasuk > 0 &&
+			typeof expandNoteIdx === "number" &&
+			Number.isSafeInteger(expandNoteIdx) &&
+			expandNoteIdx >= 0
+				? {
+						perushSlug: expandSlug,
+						pasuk: expandNotePasuk,
+						noteIdx: expandNoteIdx,
+					}
+				: null;
+		setPendingQaNote(exactNote);
+		navigate(expandSlug);
+		onExpandConsumed?.(expandToken);
+	}, [
+		expandSlug,
+		expandToken,
+		expandNotePasuk,
+		expandNoteIdx,
+		navigate,
+		onExpandConsumed,
+	]);
 
 	// חזרה למאמרים always lands on the articles grid — from the embedded view
 	// and from article fullscreen alike (#2786). The card it came from gets

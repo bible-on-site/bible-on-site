@@ -148,6 +148,28 @@ export function scrollToPerushPasuk(
 }
 
 /**
+ * Scrolls to one exact commentary note inside the open perush. The reading
+ * unit key is the same `(perush, pasuk, note)` identity used by reading
+ * progress, so QA citations do not merely land on the pasuk's first note.
+ */
+export function scrollToPerushNote(
+	perekId: number,
+	perushId: number,
+	pasuk: number,
+	noteIdx: number,
+	root: ParentNode = document,
+): boolean {
+	const panel = findOpenPerushPanel(perekId, root);
+	const target = panel?.querySelector(
+		`[data-reading-unit="${perushId}:${pasuk}:${noteIdx}"]`,
+	);
+	if (!panel || !target) return false;
+	movePasukHighlight(panel, target);
+	scrollPasukJumpIntoView(target, SEFER_COMMENTARY_SCROLL_ATTR);
+	return true;
+}
+
+/**
  * Scrolls the perek's book text page to a pasuk and highlights it. Returns
  * false when the perek page or the pasuk is not mounted.
  */

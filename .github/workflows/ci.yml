@@ -1385,6 +1385,22 @@ jobs:
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.11
 
+      # web/qa-service is outside the deployed website module, but the website
+      # dev server depends on it. Validate the crate whenever its CI-only path
+      # (or a shared CI contract) selected this job.
+      - name: Validate QA service
+        id: qa-service-validation
+        background: true
+        working-directory: ${{ github.workspace }}/web/qa-service
+        run: |
+          if [ "${{ needs.determine_changes.outputs.website_ci_changed }}" != "true" ]; then
+            echo "QA service inputs unchanged; skipping validation."
+            exit 0
+          fi
+          cargo make fmt-check
+          cargo make lint
+          cargo make test-unit
+
       # Build only the seeders used by the E2E launchers, not every data
       # pipeline. Both shared-key consumers must build the same crate set:
       # rust-cache never overwrites an existing key, so whichever job saves
@@ -1585,6 +1601,9 @@ jobs:
       # serialized coverage writer does not add nine minutes to the critical path.
       - name: Wait for unit tests
         wait: bun-unit-test
+
+      - name: Wait for QA service validation
+        wait: qa-service-validation
 
       - name: Store Website Unit JUnit Report
         if: always()
