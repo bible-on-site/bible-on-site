@@ -105,6 +105,16 @@ public class ReaderChromeContractTests
             "the articles/text swap state is owned by the coordinator, not duplicated per page");
     }
 
+    [Fact]
+    public void Home_navigation_reader_composes_the_gallery_into_its_scrolling_header()
+    {
+        var code = CodeBehind("PerekPage.HomeUx.cs");
+        code.Should().Contain("var headerContent = list.Header as VerticalStackLayout",
+            "an illustration header must not leave the chapter heading pinned behind the toolbar");
+        code.Should().Contain("headerContent.Children.Insert(0, heading)",
+            "the realized gallery wrapper stays in place while the heading joins its scrolling header");
+    }
+
     // — Menu content mode (#3401): the ⋮ menu follows the articles/text swap —
 
     /// <summary>Only readers carrying a ⋮ options menu hand it to the

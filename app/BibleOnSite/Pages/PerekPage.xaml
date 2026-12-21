@@ -271,9 +271,13 @@
                                 <CollectionView.Header>
                                     <!-- Editorial illustrations load in the background; the fixed-ratio
                                          metadata frame reserves their place without blocking or shifting
-                                         the first pesukim. Zero images collapse the control completely. -->
-                                    <controls:PerekIllustrationGallery Illustrations="{Binding Illustrations}"
-                                                                       Margin="0,0,0,4"/>
+                                         the first pesukim. Zero images collapse the control completely.
+                                         The stable wrapper also lets Home navigation prepend its scrolling
+                                         chapter heading without reparenting an already-realized header view. -->
+                                    <VerticalStackLayout>
+                                        <controls:PerekIllustrationGallery Illustrations="{Binding Illustrations}"
+                                                                           Margin="0,0,0,4"/>
+                                    </VerticalStackLayout>
                                 </CollectionView.Header>
                                 <CollectionView.Footer>
                                     <ContentView HeightRequest="{DynamicResource BottomBarTotalHeight}" BackgroundColor="Transparent"/>
