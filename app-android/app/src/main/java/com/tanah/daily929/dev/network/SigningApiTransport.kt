@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.network
 
 import com.tanah.daily929.dev.contract.ApiRequestSigner
-import java.net.URI
 import java.util.UUID
 
 /**
@@ -22,7 +21,7 @@ class SigningApiTransport(
     /** Signs [request] when possible and executes it through the delegate transport. */
     override fun execute(request: ApiHttpRequest): ApiHttpResponse {
         val credential = credentialProvider.resolve() ?: return delegate.execute(request)
-        val path = URI(request.url).rawPath?.takeUnless(String::isEmpty) ?: "/"
+        val path = request.uri.rawPath?.takeUnless(String::isEmpty) ?: "/"
         val input = ApiRequestSigner.SigningInput(
             method = request.method,
             path = path,

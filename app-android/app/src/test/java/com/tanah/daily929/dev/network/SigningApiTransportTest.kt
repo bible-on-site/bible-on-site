@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.network
 
+import java.net.URI
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,7 +138,7 @@ class SigningApiTransportTest {
         headers: Map<String, String> = emptyMap(),
     ): ApiHttpRequest = ApiHttpRequest(
         method = "POST",
-        url = url,
+        uri = URI.create(url),
         body = body,
         headers = headers,
     )

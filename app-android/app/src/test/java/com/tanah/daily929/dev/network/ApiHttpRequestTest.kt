@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.network
 
+import java.net.URI
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -14,23 +15,38 @@ private const val RESPONSE_BODY = "response"
 
 /** Coverage for immutable HTTP request and response value boundaries. */
 class ApiHttpRequestTest {
-    /** Verifies validation of blank methods, whitespace-bearing methods, blank URLs, and negative timeouts. */
+    /** Verifies validation of malformed methods and negative timeouts. */
     @Test
-    fun `request rejects malformed methods urls and negative timeouts`() {
+    fun `request rejects malformed methods and negative timeouts`() {
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = "", url = VALID_URL)
+            ApiHttpRequest(method = "", uri = validUri())
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = "PO ST", url = VALID_URL)
+            ApiHttpRequest(method = "PO ST", uri = validUri())
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, url = "")
+            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), connectTimeoutMillis = NEGATIVE_TIMEOUT)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, url = VALID_URL, connectTimeoutMillis = NEGATIVE_TIMEOUT)
+            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), readTimeoutMillis = NEGATIVE_TIMEOUT)
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, url = VALID_URL, readTimeoutMillis = NEGATIVE_TIMEOUT)
+    }
+
+    /** Verifies validation of URI shape at the trust boundary before any network use. */
+    @Test
+    fun `request rejects relative non-http hostless credentialed and fragment uris`() {
+        val invalidUris = listOf(
+            URI.create(""),
+            URI.create("ftp://api.example.test/"),
+            URI.create("https:///path"),
+            URI.create("https://user@api.example.test/"),
+            URI.create("https://api.example.test/#fragment"),
+        )
+
+        for (uri in invalidUris) {
+            assertThrows(uri.toString(), IllegalArgumentException::class.java) {
+                ApiHttpRequest(method = VALID_METHOD, uri = uri)
+            }
         }
     }
 
@@ -39,7 +55,7 @@ class ApiHttpRequestTest {
     fun `request copies mutable body and header inputs`() {
         val body = "body".toByteArray(Charsets.UTF_8)
         val headers = mutableMapOf(TEST_HEADER to "one")
-        val request = ApiHttpRequest(method = VALID_METHOD, url = VALID_URL, body = body, headers = headers)
+        val request = ApiHttpRequest(method = VALID_METHOD, uri = validUri(), body = body, headers = headers)
         body[0] = 'X'.code.toByte()
         headers[TEST_HEADER] = "two"
 
@@ -59,4 +75,6 @@ class ApiHttpRequestTest {
         exposed[0] = 'X'.code.toByte()
         assertEquals(RESPONSE_BODY, response.body.toString(Charsets.UTF_8))
     }
+
+    private fun validUri(): URI = URI.create(VALID_URL)
 }

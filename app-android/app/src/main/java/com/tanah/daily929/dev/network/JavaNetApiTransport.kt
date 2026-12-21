@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.network
 
 import java.net.HttpURLConnection
-import java.net.URI
 
 /**
  * Android-compatible HTTP transport backed by [HttpURLConnection].
@@ -14,7 +13,7 @@ import java.net.URI
 class JavaNetApiTransport : ApiTransport {
     /** Executes the request and returns the response status plus exact body bytes. */
     override fun execute(request: ApiHttpRequest): ApiHttpResponse {
-        val connection = URI(request.url).toURL().openConnection() as HttpURLConnection
+        val connection = request.uri.toURL().openConnection() as HttpURLConnection
         return try {
             connection.connectTimeout = request.connectTimeoutMillis
             connection.readTimeout = request.readTimeoutMillis

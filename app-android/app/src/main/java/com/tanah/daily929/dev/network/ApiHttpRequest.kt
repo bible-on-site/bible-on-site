@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.network
 
+import java.net.URI
+
 /**
  * One immutable HTTP request input for the native API transport layer.
  *
@@ -7,13 +9,14 @@ package com.tanah.daily929.dev.network
  * are later placed on the wire, even if the caller reuses its original array.
  *
  * @property method HTTP method exactly as it will be sent.
- * @property url absolute request URL.
+ * @property uri absolute HTTP(S) request URI. User info and fragments are rejected because
+ * they cannot participate in the signed API wire contract.
  * @property connectTimeoutMillis connect timeout in milliseconds; zero uses the platform infinite timeout.
  * @property readTimeoutMillis read timeout in milliseconds; zero uses the platform infinite timeout.
  */
 class ApiHttpRequest(
     val method: String,
-    val url: String,
+    val uri: URI,
     body: ByteArray = ByteArray(0),
     headers: Map<String, String> = emptyMap(),
     val connectTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
@@ -31,7 +34,11 @@ class ApiHttpRequest(
     init {
         require(method.isNotBlank()) { "HTTP method must not be blank" }
         require(method.none(Char::isWhitespace)) { "HTTP method must not contain whitespace" }
-        require(url.isNotBlank()) { "request URL must not be blank" }
+        require(uri.isAbsolute) { "request URI must be absolute" }
+        require(uri.scheme?.lowercase() in HTTP_SCHEMES) { "request URI must use http or https" }
+        require(!uri.host.isNullOrBlank()) { "request URI must include a host" }
+        require(uri.userInfo == null) { "request URI must not contain user info" }
+        require(uri.rawFragment == null) { "request URI must not contain a fragment" }
         require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
         require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
     }
@@ -39,7 +46,7 @@ class ApiHttpRequest(
     /** Returns the same request with [newHeaders], preserving every other wire input. */
     fun withHeaders(newHeaders: Map<String, String>): ApiHttpRequest = ApiHttpRequest(
         method = method,
-        url = url,
+        uri = uri,
         body = bodyBytes,
         headers = newHeaders,
         connectTimeoutMillis = connectTimeoutMillis,
@@ -50,5 +57,7 @@ class ApiHttpRequest(
     companion object {
         /** Conservative default for API calls whose callers do not specify a tighter budget. */
         const val DEFAULT_TIMEOUT_MILLIS = 5_000
+
+        private val HTTP_SCHEMES = setOf("http", "https")
     }
 }

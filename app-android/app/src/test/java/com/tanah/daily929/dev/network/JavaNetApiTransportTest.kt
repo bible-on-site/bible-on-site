@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.network
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.net.URI
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -29,7 +30,7 @@ class JavaNetApiTransportTest {
         CapturingServer().use { server ->
             val request = ApiHttpRequest(
                 method = POST_METHOD,
-                url = "${server.origin}$SERVER_PATH?ignored=true",
+                uri = URI.create("${server.origin}$SERVER_PATH?ignored=true"),
                 body = goldenBody(),
                 headers = mapOf(CUSTOM_HEADER to CUSTOM_HEADER_VALUE),
             )
@@ -53,7 +54,7 @@ class JavaNetApiTransportTest {
             val response = JavaNetApiTransport().execute(
                 ApiHttpRequest(
                     method = POST_METHOD,
-                    url = "${server.origin}$SERVER_PATH",
+                    uri = URI.create("${server.origin}$SERVER_PATH"),
                     body = goldenBody(),
                 ),
             )
@@ -80,7 +81,7 @@ class JavaNetApiTransportTest {
             val response = transport.execute(
                 ApiHttpRequest(
                     method = POST_METHOD,
-                    url = "${server.origin}$SERVER_PATH?ignored=true",
+                    uri = URI.create("${server.origin}$SERVER_PATH?ignored=true"),
                     body = goldenBody(),
                 ),
             )
@@ -101,7 +102,7 @@ private class CapturingServer(
     private val status: Int = SERVER_STATUS,
     private val responseText: String = SERVER_RESPONSE,
 ) : AutoCloseable {
-    private val server = HttpServer.create(InetSocketAddress(LOOPBACK_HOST, 0), 0)
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private var capturedBody = ByteArray(0)
 
     val origin: String
