@@ -86,8 +86,7 @@ public partial class AppShell
             page.Loaded -= OnHomeUxStartupContentLoaded;
         }
         _homeUxContentLoadNavigationQueued = false;
-        // Loaded is raised while Shell is still completing the content swap;
-        // the dispatcher keeps the dependent reader transition behind it.
+        // Keep the dependent reader transition behind Shell's content swap.
         _ = Dispatcher.DispatchAsync(OpenHomeUxAppLinkAsync);
     }
 }
