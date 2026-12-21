@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	copyFileSync,
 	existsSync,
@@ -25,6 +26,7 @@ import {
 	isRegenerableIgnored,
 	headContainedInPr,
 	headInMergedScanRefs,
+	heavyDirs,
 	isRemoteDone,
 	nonRecoverableSurvivors,
 	ownGitlinkRemnant,
@@ -400,6 +402,95 @@ describe("deepestMtime", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+	it("skips only configured Android and iOS producer build output", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-mtime-"));
+		try {
+			const old = new Date("2020-01-01");
+			const fresh = new Date("2025-06-01");
+			const newest = new Date("2026-01-01");
+			const gradleFile = join(
+				"app-android",
+				"app",
+				"build",
+				"intermediates",
+				"out.bin",
+			);
+			const extensionFile = join(
+				"app",
+				"extensions",
+				"AssetPackDownloader",
+				"build",
+				"Build",
+				"Products",
+				"out.bin",
+			);
+			const websiteFile = join(
+				"web",
+				"bible-on-site",
+				"build",
+				"visual-baseline.png",
+			);
+			mkdirSync(join(root, "src"), { recursive: true });
+			for (const file of [gradleFile, extensionFile, websiteFile])
+				mkdirSync(join(root, ...file.split(/[\\/]/).slice(0, -1)), {
+					recursive: true,
+				});
+			writeFileSync(join(root, "src", "index.ts"), "x");
+			writeFileSync(join(root, gradleFile), "x");
+			writeFileSync(join(root, extensionFile), "x");
+			writeFileSync(join(root, websiteFile), "x");
+			for (const d of [
+				"src",
+				"app-android",
+				join("app-android", "app"),
+				join("app-android", "app", "build"),
+				join("app-android", "app", "build", "intermediates"),
+				"app",
+				"web",
+				join("web", "bible-on-site"),
+				join("web", "bible-on-site", "build"),
+			])
+				utimesSync(join(root, d), old, old);
+			utimesSync(join(root, "src", "index.ts"), old, old);
+			utimesSync(join(root, gradleFile), newest, newest);
+			utimesSync(join(root, extensionFile), newest, newest);
+			utimesSync(join(root, websiteFile), fresh, fresh);
+
+			const m = deepestMtime(root);
+			assert.ok(
+				Math.abs(m - fresh.getTime()) < 10_000 && m < newest.getTime(),
+				`expected website build content at ~${fresh.toISOString()}, got ${new Date(m).toISOString()}`,
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("heavyDirs", () => {
+	it("discovers build output only at configured producer project paths", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-heavy-"));
+		try {
+			for (const dir of [
+				["app-android", "build"],
+				["app-android", "app", "build"],
+				["app", "extensions", "AssetPackDownloader", "build"],
+				["app-android", "unconfigured", "build"],
+				["web", "bible-on-site", "build"],
+			])
+				mkdirSync(join(root, ...dir), { recursive: true });
+			assert.deepEqual(
+				[...heavyDirs(root, 3)].sort(),
+				[
+					join(root, "app-android", "app", "build"),
+					join(root, "app-android", "build"),
+					join(root, "app", "extensions", "AssetPackDownloader", "build"),
+				].sort(),
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("dirContentMtime", () => {
@@ -663,6 +754,216 @@ describe("isRegenerableIgnored", () => {
 			assert.equal(isRegenerableIgnored(cfg, root), false);
 			writeFileSync(join(cfgDir, "api-config.txt"), "https://api.xn--febl3a.com\nextra");
 			assert.equal(isRegenerableIgnored(cfg, root), false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("proves arbitrarily named venvs only when every file is producer-owned", () => {
+		const root = mkdtempSync(join(tmpdir(), "wt-venv-"));
+		const recordHash = (content: string) => {
+			const bytes = Buffer.from(content);
+			const digest = createHash("sha256")
+				.update(bytes)
+				.digest("base64url")
+				.replace(/=+$/, "");
+			return `sha256=${digest},${bytes.length}`;
+		};
+		const writeProducedVenv = (venv: string, ignoreContent = "*") => {
+			const packageFile = "print('demo')\n";
+			const metadata = "Metadata-Version: 2.1\nName: demo\n";
+			const tool = "entrypoint";
+			const record = [
+				`demo/__init__.py,${recordHash(packageFile)}`,
+				`demo-1.0.dist-info/METADATA,${recordHash(metadata)}`,
+				`../../Scripts/demo-tool.exe,${recordHash(tool)}`,
+				"demo-1.0.dist-info/RECORD,,",
+				"",
+			].join("\n");
+			for (const dir of [
+				"Scripts",
+				"Lib/site-packages/demo/__pycache__",
+				"Lib/site-packages/demo-1.0.dist-info",
+			])
+				mkdirSync(join(root, venv, ...dir.split("/")), { recursive: true });
+			writeFileSync(join(root, venv, "pyvenv.cfg"), "home = python");
+			writeFileSync(join(root, venv, ".gitignore"), ignoreContent);
+			writeFileSync(
+				join(root, venv, "CACHEDIR.TAG"),
+				"Signature: 8a477f597d28d172789f06886806bc55",
+			);
+			writeFileSync(join(root, venv, ".lock"), "");
+			for (const script of [
+				"activate",
+				"activate.bat",
+				"activate.ps1",
+				"activate_this.py",
+				"deactivate.bat",
+				"pip.exe",
+				"python.exe",
+				"pythonw.exe",
+			])
+				writeFileSync(join(root, venv, "Scripts", script), "generated");
+			writeFileSync(join(root, venv, "Scripts", "demo-tool.exe"), tool);
+			writeFileSync(
+				join(root, venv, "Lib", "site-packages", "_virtualenv.py"),
+				"virtualenv support",
+			);
+			writeFileSync(
+				join(root, venv, "Lib", "site-packages", "_virtualenv.pth"),
+				"virtualenv path",
+			);
+			writeFileSync(
+				join(root, venv, "Lib", "site-packages", "demo", "__init__.py"),
+				packageFile,
+			);
+			writeFileSync(
+				join(
+					root,
+					venv,
+					"Lib",
+					"site-packages",
+					"demo",
+					"__pycache__",
+					"__init__.cpython-314.pyc",
+				),
+				"bytecode",
+			);
+			writeFileSync(
+				join(
+					root,
+					venv,
+					"Lib",
+					"site-packages",
+					"demo-1.0.dist-info",
+					"METADATA",
+				),
+				metadata,
+			);
+			writeFileSync(
+				join(
+					root,
+					venv,
+					"Lib",
+					"site-packages",
+					"demo-1.0.dist-info",
+					"RECORD",
+				),
+				record,
+			);
+		};
+		try {
+			// A venv named nothing like `.venv` proves regenerable from its
+			// constructor baseline plus hash-verified RECORD payloads — both as
+			// the collapsed directory and for individual entries inside it.
+			const venv = "devops/.mysql-test-venv";
+			writeProducedVenv(venv);
+			assert.equal(isRegenerableIgnored(`${venv}/`, root), true);
+			assert.equal(
+				isRegenerableIgnored(`${venv}/Scripts/demo-tool.exe`, root),
+				true,
+			);
+			assert.equal(
+				isRegenerableIgnored(
+					`${venv}/Lib/site-packages/demo/__init__.py`,
+					root,
+				),
+				true,
+			);
+
+			// CPython writes a documented two-line ignore file, with LF or CRLF
+			// depending on the platform. Both exact producer forms validate;
+			// one local edit keeps the environment blocking.
+			const cpythonIgnore =
+				"# Created by venv; see https://docs.python.org/3/library/venv.html\n*\n";
+			for (const [name, content] of [
+				["cpython-lf", cpythonIgnore],
+				["cpython-crlf", cpythonIgnore.replace(/\n/g, "\r\n")],
+			] as const) {
+				const cpython = `devops/.mysql-test-venv-${name}`;
+				writeProducedVenv(cpython, content);
+				assert.equal(isRegenerableIgnored(`${cpython}/`, root), true);
+			}
+			const editedIgnore = "devops/.mysql-test-venv-ignore-edit";
+			writeProducedVenv(editedIgnore, cpythonIgnore);
+			writeFileSync(
+				join(root, editedIgnore, ".gitignore"),
+				`${cpythonIgnore}local-rule\n`,
+			);
+			assert.equal(isRegenerableIgnored(`${editedIgnore}/`, root), false);
+
+			// The marker alone is never authorization: local files inside the
+			// same environment keep every path blocking. A conventional .venv
+			// name cannot bypass that proof either. Distinct roots are needed
+			// because validation is memoized within this one-shot scan.
+			const conventional = "devops/.venv";
+			writeProducedVenv(conventional);
+			writeFileSync(join(root, conventional, ".env"), "DB_PASSWORD=local");
+			assert.equal(isRegenerableIgnored(`${conventional}/`, root), false);
+
+			const withEnv = "devops/.mysql-test-venv-env";
+			writeProducedVenv(withEnv);
+			writeFileSync(join(root, withEnv, ".env"), "DB_PASSWORD=local");
+			assert.equal(isRegenerableIgnored(`${withEnv}/`, root), false);
+			assert.equal(
+				isRegenerableIgnored(`${withEnv}/Scripts/demo-tool.exe`, root),
+				false,
+			);
+
+			const edited = "devops/.mysql-test-venv-edit";
+			writeProducedVenv(edited);
+			writeFileSync(
+				join(root, edited, "Lib", "site-packages", "demo", "__init__.py"),
+				"local edit\n",
+			);
+			assert.equal(isRegenerableIgnored(`${edited}/`, root), false);
+
+			const extra = "devops/.mysql-test-venv-extra";
+			writeProducedVenv(extra);
+			writeFileSync(join(root, extra, "Scripts", "notes.txt"), "local notes");
+			assert.equal(isRegenerableIgnored(`${extra}/`, root), false);
+
+			// Without the marker the same shape keeps blocking — a hand-made
+			// directory that merely looks like a venv name is not proof.
+			const fake = "devops/.mysql-test-venv-copy";
+			mkdirSync(join(root, fake, "Scripts"), { recursive: true });
+			writeFileSync(join(root, fake, "Scripts", "pip.exe"), "bin");
+			assert.equal(isRegenerableIgnored(`${fake}/`, root), false);
+			assert.equal(
+				isRegenerableIgnored(`${fake}/Scripts/pip.exe`, root),
+				false,
+			);
+
+			// Build output is scoped to the Android and iOS project paths that
+			// produce it. The website also ignores a bare build/ directory, but
+			// that ignore rule does not make local files there producer output.
+			assert.ok(isRegenerableIgnored("app-android/app/build/"));
+			assert.ok(
+				isRegenerableIgnored("app-android/app/build/outputs/apk/app.apk"),
+			);
+			assert.ok(isRegenerableIgnored("app-android/build/"));
+			assert.ok(isRegenerableIgnored("app-android/build/intermediates/x"));
+			assert.ok(
+				isRegenerableIgnored("app/extensions/AssetPackDownloader/build/"),
+			);
+			assert.ok(
+				isRegenerableIgnored(
+					"app/extensions/AssetPackDownloader/build/Build/Products/Release-iphoneos/AssetPackDownloader.appex",
+				),
+			);
+			assert.equal(
+				isRegenerableIgnored("app-android/unconfigured/build/"),
+				false,
+			);
+			assert.equal(isRegenerableIgnored("web/bible-on-site/build/"), false);
+			assert.equal(
+				isRegenerableIgnored("web/bible-on-site/build/visual-baseline.png"),
+				false,
+			);
+
+			// Rootless callers get no venv proof — the marker is content
+			// evidence and needs the checkout root.
+			assert.equal(isRegenerableIgnored(`${venv}/`), false);
+			assert.equal(isRegenerableIgnored(`${venv}/`, root), true);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
