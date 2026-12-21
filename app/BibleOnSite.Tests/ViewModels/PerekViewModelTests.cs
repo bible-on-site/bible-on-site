@@ -1,5 +1,6 @@
 using BibleOnSite.Models;
 using BibleOnSite.Services;
+using BibleOnSite.Tests.Models;
 using BibleOnSite.ViewModels;
 using FluentAssertions;
 
@@ -484,6 +485,36 @@ public class PerekViewModelTests
         viewModel.ToggleSelectedPasuk(2);
 
         viewModel.SelectedPasukNums.Should().ContainInOrder(3, 1, 2);
+    }
+
+    [Fact]
+    public void Illustrations_ApplyOnLoadAndRefreshWithTheOfflineStarterSnapshot()
+    {
+        var storage = new InMemoryPreferencesStorage();
+        var preferences = PreferencesService.CreateForTesting(storage);
+        var perek = CreatePerek(1, 1, null, "בראשית", "Genesis", "תשרי");
+        IReadOnlyList<PerekIllustration> current = [PerekIllustrationTests.CreateImage(id: 1, perekId: 1)];
+        var viewModel = new PerekViewModel(
+            preferences,
+            _ => perek,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            _ => current);
+
+        viewModel.LoadByPerekId(1);
+
+        perek.Illustrations.Select(image => image.Id).Should().Equal(1);
+
+        current = [PerekIllustrationTests.CreateImage(id: 2, perekId: 1)];
+        viewModel.RefreshIllustrations();
+
+        perek.Illustrations.Select(image => image.Id).Should().Equal(2);
     }
 
     private PerekViewModel CreateViewModelWithPasukim()

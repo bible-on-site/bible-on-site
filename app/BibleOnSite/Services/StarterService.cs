@@ -150,6 +150,24 @@ public class StarterService : BaseGraphQLService
                     hebrewMonth
                     hebrewDay
                 }
+                perekIllustrations {
+                    id
+                    perekId
+                    sortOrder
+                    altText
+                    caption
+                    captionMarkdown
+                    description
+                    credit
+                    variants {
+                        role
+                        format
+                        width
+                        height
+                        s3Key
+                        bytes
+                    }
+                }
             }
         }
         """;
@@ -283,10 +301,30 @@ public class StarterService : BaseGraphQLService
         // no network call. Null on caches written before the field existed.
         _hebrewDateOverrideArticleIds = (response.Starter.ArticleHebrewDateOverrides ?? [])
             .ToDictionary(o => o.HebrewMonth * 100 + o.HebrewDay, o => o.ArticleId);
+
+        _perekIllustrationsSnapshotPresent = response.Starter.PerekIllustrations != null;
+        _perekIllustrations = (response.Starter.PerekIllustrations ?? [])
+            .Select(data => data.ToModel())
+            .Where(image => image.DisplayVariant != null)
+            .GroupBy(image => image.PerekId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PerekIllustration>)group
+                    .OrderBy(image => image.SortOrder)
+                    .ThenBy(image => image.Id)
+                    .ToList());
     }
+
+    /// <summary>Active editorial illustrations for one perek in editorial order; empty before starter data exists.</summary>
+    public IReadOnlyList<PerekIllustration> GetPerekIllustrations(int perekId) =>
+        IsLoaded && _perekIllustrations.TryGetValue(perekId, out var illustrations)
+            ? illustrations
+            : [];
 
     /// <summary>month*100+day -> articleId assignments from the starter payload (#3098).</summary>
     private Dictionary<int, int> _hebrewDateOverrideArticleIds = new();
+    private Dictionary<int, IReadOnlyList<PerekIllustration>> _perekIllustrations = new();
+    private bool _perekIllustrationsSnapshotPresent;
     private string? _starterRevision;
 
     /// <summary>
@@ -523,7 +561,7 @@ public class StarterService : BaseGraphQLService
             if (cachedRevision != null)
             {
                 var revision = await TryQueryRevisionAsync();
-                if (revision != null && revision == cachedRevision)
+                if (revision != null && revision == cachedRevision && _perekIllustrationsSnapshotPresent)
                 {
                     Console.WriteLine($"Starter revision {revision} unchanged — skipping full refresh");
                     return null;
@@ -621,7 +659,49 @@ public class StarterService : BaseGraphQLService
         List<ArticleData> Articles,
         List<int> PerekArticlesCounters,
         List<ArticleHebrewDateOverrideData>? ArticleHebrewDateOverrides = null,
+        List<PerekIllustrationData>? PerekIllustrations = null,
         string? Revision = null);
+
+    internal record PerekIllustrationData(
+        int Id,
+        int PerekId,
+        int SortOrder,
+        string AltText,
+        string Caption,
+        string? CaptionMarkdown,
+        string? Description,
+        string? Credit,
+        List<PerekIllustrationVariantData>? Variants)
+    {
+        public PerekIllustration ToModel() => new()
+        {
+            Id = Id,
+            PerekId = PerekId,
+            SortOrder = SortOrder,
+            AltText = AltText,
+            Caption = Caption,
+            CaptionMarkdown = CaptionMarkdown,
+            Description = Description,
+            Credit = Credit,
+            Variants = (Variants ?? [])
+                .Select(variant => new PerekIllustrationVariant(
+                    variant.Role,
+                    variant.Format,
+                    variant.Width,
+                    variant.Height,
+                    variant.S3Key,
+                    variant.Bytes))
+                .ToList()
+        };
+    }
+
+    internal record PerekIllustrationVariantData(
+        string Role,
+        string Format,
+        int Width,
+        int Height,
+        string S3Key,
+        int? Bytes);
 
     /// <summary>One recurring Hebrew month/day -> article assignment (#3098), uniform month numbering (13/14 = Adar I/II).</summary>
     internal record ArticleHebrewDateOverrideData(

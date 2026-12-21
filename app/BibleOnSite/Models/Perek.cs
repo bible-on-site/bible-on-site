@@ -115,6 +115,18 @@ public class Perek : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Editorial illustrations attached to this perek in editorial order.</summary>
+    private IReadOnlyList<PerekIllustration> _illustrations = [];
+    public IReadOnlyList<PerekIllustration> Illustrations
+    {
+        get => _illustrations;
+        set
+        {
+            _illustrations = value;
+            OnPropertyChanged(nameof(Illustrations));
+        }
+    }
+
     /// <summary>
     /// Persisted canonical reading metric for the whole chapter (issue #2607);
     /// attached lazily from the packaged sqlite. Null when the pack predates
@@ -164,6 +176,7 @@ public class Perek : INotifyPropertyChanged
         SeferTanahUsName = SeferTanahUsName,
         Tseit = Tseit,
         ArticlesCount = ArticlesCount,
+        Illustrations = Illustrations,
         ReadingMetric = ReadingMetric,
         ProgressUnits = ProgressUnits
     };

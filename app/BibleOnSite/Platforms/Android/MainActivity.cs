@@ -5,6 +5,7 @@ using Android.OS;
 using Android.Views;
 using AndroidX.Activity;
 using BibleOnSite.Behaviors;
+using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using IWindow = Microsoft.Maui.IWindow;
 namespace BibleOnSite;
@@ -135,6 +136,8 @@ public class MainActivity : MauiAppCompatActivity
 
     private readonly PressGestureTracker _touch = new();
     private bool _singleTouchActive;
+    private readonly PerekIllustrationSwipeGesture _gallerySwipe = new();
+    private PerekIllustrationGallery? _galleryOwner;
 
     public static event EventHandler<TouchPosition>? TouchStarted;
     private static EventHandler<TouchPosition>? _touchDispatched;
@@ -160,6 +163,9 @@ public class MainActivity : MauiAppCompatActivity
                 LongPressBehavior.CancelAllPending();
                 _touch.Begin(e.GetX(), e.GetY(), ViewConfiguration.Get(this)?.ScaledTouchSlop ?? 12);
                 _singleTouchActive = true;
+                _galleryOwner = PerekIllustrationGallerySwipe.HitTest(e.RawX, e.RawY);
+                _gallerySwipe.Begin(e.RawX, e.RawY,
+                    Math.Max(8, (ViewConfiguration.Get(this)?.ScaledTouchSlop ?? 12) / 2f));
                 TouchStarted?.Invoke(this, new TouchPosition(e.RawX, e.RawY, e.EventTime));
                 break;
 
@@ -181,6 +187,10 @@ public class MainActivity : MauiAppCompatActivity
                 }
                 _touch.Move(e.GetX(), e.GetY(), isScrolling: false);
                 TouchMoved?.Invoke(this, new TouchPosition(e.RawX, e.RawY, e.EventTime));
+                if (_galleryOwner != null)
+                {
+                    _gallerySwipe.Move(e.RawX, e.RawY);
+                }
                 if (wasActive && !_touch.TouchActive)
                 {
                     LongPressBehavior.CancelAllPending();
@@ -200,6 +210,7 @@ public class MainActivity : MauiAppCompatActivity
                 LongPressBehavior.CancelAllPending();
                 // Cancel/interruption ends the gesture too — deliver it as a
                 // release so subscribers can settle any in-flight swipe.
+                _gallerySwipe.Cancel();
                 TouchReleased?.Invoke(this, new TouchPosition(e.RawX, e.RawY, e.EventTime));
                 break;
 
@@ -210,9 +221,34 @@ public class MainActivity : MauiAppCompatActivity
 
         // Copy release data before native handlers temporarily transform events.
         var released = e.ActionMasked == MotionEventActions.Up;
+        var cancelled = e.ActionMasked is MotionEventActions.Cancel or MotionEventActions.PointerDown or MotionEventActions.PointerUp;
         var position = new TouchPosition(e.RawX, e.RawY, e.EventTime);
-        // Let the verse process a genuine tap before clearing remaining timers.
-        var handled = base.DispatchTouchEvent(e);
+        // Undecided gallery moves wait for axis classification; horizontal ones
+        // stay out of both nested carousels so neither native scroller can also
+        // settle the drag. A vertical decision resumes native delivery with the
+        // initial down still intact, preserving ordinary reader scrolling.
+        var consumeGalleryMove = e.ActionMasked == MotionEventActions.Move &&
+            _galleryOwner != null && _gallerySwipe.ShouldConsumeMove;
+        var consumeGalleryRelease = released && _galleryOwner != null && _gallerySwipe.IsHorizontal;
+        var handled = consumeGalleryMove || consumeGalleryRelease ||
+            base.DispatchTouchEvent(e);
+        if (released && _galleryOwner != null)
+        {
+            var density = Resources?.DisplayMetrics?.Density ?? 1;
+            if (_gallerySwipe.End(e.RawX, 12 * density) is int direction)
+            {
+                var owner = _galleryOwner;
+                owner.Dispatcher.Dispatch(() => owner.StepImage(direction));
+            }
+        }
+        else if (cancelled)
+        {
+            _gallerySwipe.Cancel();
+        }
+        if (released || cancelled)
+        {
+            _galleryOwner = null;
+        }
         if (e.ActionMasked == MotionEventActions.Down)
         {
             // A settling RecyclerView may consume Down before a verse receives

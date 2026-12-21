@@ -83,6 +83,28 @@ test.describe("StarterService", () => {
 			expect(authorWithLongDetails.details).toContain("מאוד");
 		});
 
+		test("exposes the perek illustration metadata contract", async ({
+			request,
+		}) => {
+			const response: APIResponse = await request.post(ROOT_URL, {
+				headers: {
+					"Content-Type": "application/json",
+				},
+				data: {
+					operationName: null,
+					variables: {},
+					query:
+						"{\n  starter {\n    perekIllustrations {\n      id\n      perekId\n      sortOrder\n      altText\n      caption\n      captionMarkdown\n      description\n      credit\n      variants {\n        role\n        format\n        width\n        height\n        s3Key\n        bytes\n      }\n    }\n  }\n}\n",
+				},
+			});
+			const responseBody = await response.json();
+
+			expect(responseBody.errors).toBeUndefined();
+			expect(Array.isArray(responseBody.data.starter.perekIllustrations)).toBe(
+				true,
+			);
+		});
+
 		test("returns correct perekArticlesCounters length", async ({
 			request,
 		}) => {

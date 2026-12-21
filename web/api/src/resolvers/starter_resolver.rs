@@ -4,7 +4,9 @@ use crate::dtos::article::Article;
 use crate::dtos::author::Author;
 use crate::dtos::starter::Starter;
 use crate::providers::Database;
-use crate::services::{articles_service, authors_service, starter_service};
+use crate::services::{
+    articles_service, authors_service, perek_illustrations_service, starter_service,
+};
 
 #[derive(Default)]
 pub struct StarterQuery;
@@ -60,6 +62,14 @@ impl StarterQuery {
                     hebrew_day: model.hebrew_day as i32,
                 })
                 .collect()
+        } else {
+            Vec::new()
+        };
+
+        let perek_illustrations = if ctx.look_ahead().field("perekIllustrations").exists() {
+            perek_illustrations_service::find_active(db)
+                .await
+                .map_err(|e| e.extend())?
         } else {
             Vec::new()
         };
@@ -129,6 +139,7 @@ impl StarterQuery {
             articles,
             perek_articles_counters,
             article_hebrew_date_overrides: hebrew_date_overrides,
+            perek_illustrations,
         })
     }
 }
@@ -391,11 +402,17 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
                     42,
                 )]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_perek_image' doesn't exist (1146)".to_string(),
+                )])
                 .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
                 .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
                     42,
                 )]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_perek_image' doesn't exist (1146)".to_string(),
+                )])
                 .into_connection(),
         );
         let schema = async_graphql::Schema::build(
@@ -422,11 +439,17 @@ mod tests {
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
                     42,
                 )]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_perek_image' doesn't exist (1146)".to_string(),
+                )])
                 .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
                 .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![revision_row(
                     43,
                 )]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_perek_image' doesn't exist (1146)".to_string(),
+                )])
                 .into_connection(),
         );
         let schema = async_graphql::Schema::build(
@@ -446,12 +469,119 @@ mod tests {
         assert!(data["starter"]["revision"].is_null());
     }
 
+    fn perek_image_row(id: u32, perek_id: i32) -> BTreeMap<String, Value> {
+        [
+            ("id", Value::Unsigned(Some(id))),
+            ("perek_id", Value::Int(Some(perek_id))),
+            ("sort_order", Value::SmallUnsigned(Some(2))),
+            ("alt_text", Value::String(Some("תיאור נגיש".to_string()))),
+            ("caption", Value::String(Some("כיתוב".to_string()))),
+            (
+                "caption_markdown",
+                Value::String(Some("**כיתוב**".to_string())),
+            ),
+            ("description", Value::String(Some("תיאור ארוך".to_string()))),
+            ("credit", Value::String(Some("קרדיט".to_string()))),
+            ("role", Value::String(Some("display".to_string()))),
+            ("format", Value::String(Some("webp".to_string()))),
+            ("width", Value::SmallUnsigned(Some(1024))),
+            ("height", Value::SmallUnsigned(Some(576))),
+            (
+                "s3_key",
+                Value::String(Some("perakim/1/image.webp".to_string())),
+            ),
+            ("bytes", Value::Unsigned(Some(1234))),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect()
+    }
+
+    #[tokio::test]
+    async fn starter_exposes_perek_illustrations_only_when_selected() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![
+                    perek_image_row(7, 1),
+                ]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema
+            .execute(
+                r#"{ starter { articles { id }
+                    perekIllustrations { id perekId sortOrder altText caption captionMarkdown
+                        description credit variants { role format width height s3Key bytes } } } }"#,
+            )
+            .await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let data = res.data.into_json().unwrap();
+        let images = data["starter"]["perekIllustrations"].as_array().unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["id"].as_i64(), Some(7));
+        assert_eq!(images[0]["perekId"].as_i64(), Some(1));
+        assert_eq!(images[0]["sortOrder"].as_i64(), Some(2));
+        assert_eq!(images[0]["altText"].as_str(), Some("תיאור נגיש"));
+        assert_eq!(images[0]["caption"].as_str(), Some("כיתוב"));
+        assert_eq!(images[0]["captionMarkdown"].as_str(), Some("**כיתוב**"));
+        assert_eq!(images[0]["description"].as_str(), Some("תיאור ארוך"));
+        assert_eq!(images[0]["credit"].as_str(), Some("קרדיט"));
+        let variants = images[0]["variants"].as_array().unwrap();
+        assert_eq!(variants.len(), 1);
+        assert_eq!(variants[0]["role"].as_str(), Some("display"));
+        assert_eq!(variants[0]["format"].as_str(), Some("webp"));
+        assert_eq!(variants[0]["width"].as_i64(), Some(1024));
+        assert_eq!(variants[0]["height"].as_i64(), Some(576));
+        assert_eq!(variants[0]["s3Key"].as_str(), Some("perakim/1/image.webp"));
+        assert_eq!(variants[0]["bytes"].as_i64(), Some(1234));
+    }
+
+    #[tokio::test]
+    async fn starter_does_not_query_perek_images_without_the_selection() {
+        let db = Database::from_connection(
+            MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<author::Model, Vec<_>, _>([vec![author_model(1)]])
+                .append_query_results::<article::Model, Vec<_>, _>([vec![article_model(1)]])
+                .into_connection(),
+        );
+        let schema = async_graphql::Schema::build(
+            StarterQuery,
+            async_graphql::EmptyMutation,
+            async_graphql::EmptySubscription,
+        )
+        .data(db)
+        .finish();
+
+        let res = schema.execute("{ starter { articles { id } } }").await;
+
+        assert!(res.errors.is_empty(), "{:?}", res.errors);
+        let database = schema.data::<Database>().unwrap();
+        let log = format!(
+            "{:?}",
+            database.get_connection().clone().into_transaction_log()
+        );
+        assert!(!log.contains("tanah_perek_image"), "{log}");
+    }
+
     #[tokio::test]
     async fn starter_revision_returns_the_durable_counter() {
         let row = BTreeMap::from([("revision".to_string(), Value::BigInt(Some(42)))]);
         let db = Database::from_connection(
             MockDatabase::new(DatabaseBackend::MySql)
                 .append_query_results::<BTreeMap<String, Value>, Vec<_>, _>([vec![row]])
+                .append_query_errors([sea_orm::DbErr::Custom(
+                    "Query Error: Table 'tanah.tanah_perek_image' doesn't exist (1146)".to_string(),
+                )])
                 .into_connection(),
         );
         let schema = async_graphql::Schema::build(

@@ -268,6 +268,13 @@
                                         <Binding Path="BindingContext.TextDisplayRevision" Source="{x:Reference PerekPageRoot}"/>
                                     </MultiBinding>
                                 </CollectionView.ItemsSource>
+                                <CollectionView.Header>
+                                    <!-- Editorial illustrations load in the background; the fixed-ratio
+                                         metadata frame reserves their place without blocking or shifting
+                                         the first pesukim. Zero images collapse the control completely. -->
+                                    <controls:PerekIllustrationGallery Illustrations="{Binding Illustrations}"
+                                                                       Margin="0,0,0,4"/>
+                                </CollectionView.Header>
                                 <CollectionView.Footer>
                                     <ContentView HeightRequest="{DynamicResource BottomBarTotalHeight}" BackgroundColor="Transparent"/>
                                 </CollectionView.Footer>
