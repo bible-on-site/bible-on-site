@@ -149,6 +149,20 @@ describe("detectChanges", () => {
 			assert.equal(isAppAndroidCiChange([file]), false, file);
 	});
 
+	test("native SQLite contract fixtures select scaffold validation", () => {
+		for (const file of [
+			"data/sqlite/tanah_structure.sql",
+			"data/sqlite/perushim_catalog_structure.sql",
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+		])
+			assert.equal(isAppAndroidCiChange([file]), true, file);
+		assert.equal(
+			isAppAndroidCiChange(["data/sqlite/perushim_notes_structure.sql"]),
+			false,
+		);
+	});
+
 	describe("documentation preserves every migration routing decision", () => {
 		for (const migrations of [
 			["data/mysql/tanah_daily_bulletin_upgrade.sql"],

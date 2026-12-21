@@ -6,6 +6,38 @@ val versionMajor = 0
 val versionMinor = 1
 val versionPatch = 0
 
+val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
+val generatedAssetsDirectory = layout.buildDirectory.dir("generated/bundled-content-assets")
+val bundledContentFileNames = listOf(
+    "sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+    "sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+)
+val validateBundledContentAssets = tasks.register("validateBundledContentAssets") {
+    doLast {
+        val sourceDirectory = sharedRawResources.asFile
+        for (fileName in bundledContentFileNames) {
+            check(File(sourceDirectory, fileName).isFile) {
+                "Missing shared bundled content asset: $fileName"
+            }
+        }
+    }
+}
+val copyBundledContentAssets = tasks.register<Copy>("copyBundledContentAssets") {
+    dependsOn(validateBundledContentAssets)
+    from(sharedRawResources) {
+        include(bundledContentFileNames)
+    }
+    into(generatedAssetsDirectory)
+    doLast {
+        val outputDirectory = generatedAssetsDirectory.get().asFile
+        for (fileName in bundledContentFileNames) {
+            check(File(outputDirectory, fileName).isFile) {
+                "Missing generated bundled content asset: $fileName"
+            }
+        }
+    }
+}
+
 android {
     namespace = "com.tanah.daily929.dev"
     compileSdk = 37
@@ -26,6 +58,14 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyBundledContentAssets) { task ->
+            task.destinationDirectory
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true
@@ -35,4 +75,5 @@ kotlin {
 dependencies {
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    testImplementation(libs.sqlite.jdbc)
 }

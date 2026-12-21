@@ -1,0 +1,116 @@
+package com.tanah.daily929.dev.content
+
+/** Required shape of one client-visible SQLite table. */
+data class ContentTableContract(
+    /** Table name exactly as stored in SQLite. */
+    val name: String,
+    /** Columns the app contract reads; extra generated columns are allowed. */
+    val columns: Set<String>,
+) {
+    init {
+        require(SQLITE_IDENTIFIER.matches(name)) { "Invalid SQLite table name: $name" }
+        require(columns.isNotEmpty()) { "Table $name must require at least one column" }
+        for (column in columns) {
+            require(SQLITE_IDENTIFIER.matches(column)) { "Invalid SQLite column name: $column" }
+        }
+    }
+
+    private companion object {
+        private val SQLITE_IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")
+    }
+}
+
+/** Versioned file and schema surface of one bundled content database. */
+data class BundledContentDatabaseContract(
+    /** Packaged and working-copy filename. */
+    val fileName: String,
+    /** Client-read tables that must exist before content can be trusted. */
+    val tables: List<ContentTableContract>,
+    /** `_metadata` key whose positive integer value anchors cross-database compatibility. */
+    val fingerprintMetadataKey: String? = null,
+) {
+    init {
+        require(fileName.isNotBlank()) { "Database file name must not be blank" }
+        require(!fileName.contains('/') && !fileName.contains('\\')) {
+            "Database file name must not contain path separators"
+        }
+        require(tables.isNotEmpty()) { "Database contract must contain tables" }
+        require(tables.map(ContentTableContract::name).distinct().size == tables.size) {
+            "Database contract table names must be unique"
+        }
+        if (fingerprintMetadataKey != null) {
+            val metadata = tables.firstOrNull { it.name == METADATA_TABLE }
+            require(metadata != null && metadata.columns.containsAll(METADATA_COLUMNS)) {
+                "A fingerprinted database contract must include the $METADATA_TABLE shape"
+            }
+        }
+    }
+
+    private companion object {
+        private const val METADATA_TABLE = "_metadata"
+    }
+}
+
+private const val METADATA_TABLE_NAME = "_metadata"
+private const val PEREK_ID_COLUMN = "perek_id"
+private val METADATA_COLUMNS = setOf("key", "value")
+
+/** Exact bundled content database contracts from the Android behavioral specification. */
+object BundledContentDatabaseContracts {
+    /** Bundled Tanah content database filename. */
+    const val TANAH_VIEW_FILE_NAME = "sefaria-dump-5784-sivan-4.tanah_view.sqlite"
+
+    /** Bundled commentary catalog database filename. */
+    const val PERUSHIM_CATALOG_FILE_NAME = "sefaria-dump-5784-sivan-4.perushim_catalog.sqlite"
+
+    /** Client-visible schema surface of the bundled Tanah content database. */
+    val TANAH_VIEW = BundledContentDatabaseContract(
+        fileName = TANAH_VIEW_FILE_NAME,
+        tables = listOf(
+            table(
+                "tanah_sefer",
+                "id", "name", "tanach_us_name", "perek_id_from", "perek_id_to",
+            ),
+            table("tanah_perek", "id", "perek", "header"),
+            table(
+                "tanah_additional",
+                "id", "sefer_id", "perek_from", "perek_to", "letter", "tanach_us_name",
+            ),
+            table("tanah_pasuk_segment", "id", PEREK_ID_COLUMN, "pasuk_id", "segment_type"),
+            table("tanah_pasuk_segment_value", "id", "value"),
+            table("tanah_pasuk_segment_qri_ktiv_offset", "id", "qri_ktiv_offset"),
+            table("tanah_perek_date", PEREK_ID_COLUMN, "cycle", "date", "hebdate", "star_rise"),
+            table(
+                "tanah_reading_unit",
+                "division_id", "unit_id", "slug", "sefer_id", "unit_order", "heading", "closing_break",
+            ),
+            table(
+                "tanah_reading_unit_range",
+                "division_id", "unit_id", "range_index", "auxiliary_ordinal", "auxiliary_id",
+                "auxiliary_label", "start_perek_id", "start_pasuk", "start_segment_index",
+                "end_perek_id", "end_pasuk", "end_segment_index",
+            ),
+            table(
+                "tanah_perek_metric",
+                PEREK_ID_COLUMN, "word_count", "estimated_seconds", "words_per_minute",
+                "calc_version", "source_hash",
+            ),
+            table(
+                "tanah_perek_pasuk_metric",
+                PEREK_ID_COLUMN, "pasuk", "word_count", "cumulative_words", "calc_version",
+            ),
+        ),
+    )
+
+    /** Client-visible schema and content fingerprint surface of the bundled commentary catalog. */
+    val PERUSHIM_CATALOG = BundledContentDatabaseContract(
+        fileName = PERUSHIM_CATALOG_FILE_NAME,
+        fingerprintMetadataKey = "build_timestamp",
+        tables = listOf(
+            ContentTableContract(METADATA_TABLE_NAME, METADATA_COLUMNS),
+            table("perush", "id", "name", "priority"),
+        ),
+    )
+
+    private fun table(name: String, vararg columns: String) = ContentTableContract(name, columns.toSet())
+}
