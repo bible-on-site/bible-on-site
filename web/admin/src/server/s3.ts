@@ -47,6 +47,38 @@ function getPublicUrl(key: string): string {
 	return `https://${S3_BUCKET}.s3.${S3_REGION}.amazonaws.com/${key}`;
 }
 
+/** Public URL for any object in the shared assets bucket. */
+export function getAssetPublicUrl(key: string): string {
+	return getPublicUrl(key.split("/").map(encodeURIComponent).join("/"));
+}
+
+/** Read one object from the shared assets bucket. */
+export async function readAssetObject(key: string): Promise<Buffer> {
+	const response = await s3Client.send(
+		new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }),
+	);
+	const bytes = await response.Body?.transformToByteArray();
+	if (!bytes?.length) throw new Error(`Asset object is empty: ${key}`);
+	return Buffer.from(bytes);
+}
+
+/** Write one immutable asset object to the shared bucket. */
+export async function writeAssetObject(
+	key: string,
+	body: Buffer,
+	contentType: string,
+): Promise<void> {
+	await s3Client.send(
+		new PutObjectCommand({
+			Bucket: S3_BUCKET,
+			Key: key,
+			Body: body,
+			ContentType: contentType,
+			CacheControl: "max-age=31536000", // 1 year
+		}),
+	);
+}
+
 /**
  * Build the public URL for an author image based on their ID.
  * Images live in S3 at: authors/high-res/{id}.jpg
