@@ -58,13 +58,14 @@ public class LoadingPageTests
     }
 
     [Fact]
-    public void ColdStartAppLinksOpenTheReaderDirectlyAfterStartup()
+    public void ColdStartAppLinksWaitForHomeToLoadBeforeNavigatingToTheReader()
     {
         var app = FindAppDirectory();
-        var source = File.ReadAllText(Path.Join(app.FullName, "AppShell.xaml.cs"));
+        var source = File.ReadAllText(Path.Join(app.FullName, "AppShell.HomeUx.cs"));
 
-        source.Should().Contain("HomeUxPreview.Enabled && AppLinkHelper.PendingTarget is null",
-            "an explicit cold-start perek link must materialize the reader directly instead of routing through Home first");
+        source.Should().Contain("ReaderContent.Content is Page { IsLoaded: false } startupContent",
+            "the first Home content swap must reach Loaded before the dependent reader transition starts");
+        source.Should().Contain("QueueNavigationWhenStartupContentLoads(startupContent)");
     }
 
     [Fact]

@@ -365,11 +365,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 
 		// Reuse the startup ShellContent instead of creating a second native root.
 		// Clear the template first so MAUI replaces its cached loading page too.
-		// A cold app link names the reader destination explicitly; routing through
-		// Home first creates a second root navigation before the swapped tree settles.
-		ContentPage destination = HomeUxPreview.Enabled && AppLinkHelper.PendingTarget is null
-			? new HomePage()
-			: new PerekPage();
+		ContentPage destination = HomeUxPreview.Enabled ? new HomePage() : new PerekPage();
 		ReaderContent.ContentTemplate = null;
 
 		// The content swap never passes through OnNavigated, so the startup
