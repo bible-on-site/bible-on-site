@@ -50,14 +50,9 @@
    <Grid.MaximumWidthRequest>
     <!-- +∞ = uncapped; an explicit -1 collapses the element on mobile. -->
     <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-     <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+     <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
     </OnPlatform>
    </Grid.MaximumWidthRequest>
-   <Grid.HorizontalOptions>
-    <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-     <On Platform="Windows" Value="Center"/>
-    </OnPlatform>
-   </Grid.HorizontalOptions>
    <ScrollView x:Name="FilterChips" Orientation="Horizontal" HorizontalScrollBarVisibility="Never" AutomationId="SearchFilterChips">
     <HorizontalStackLayout Padding="16,8" Spacing="8">
      <controls:TappableView AutomationId="SearchKindsTab" Activated="OnKindsTabClicked">

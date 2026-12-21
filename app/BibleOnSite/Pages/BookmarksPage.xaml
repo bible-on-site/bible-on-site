@@ -17,14 +17,9 @@
     <Grid Padding="16,12">
         <Grid.MaximumWidthRequest>
             <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+                <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
             </OnPlatform>
         </Grid.MaximumWidthRequest>
-        <Grid.HorizontalOptions>
-            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                <On Platform="Windows" Value="Center"/>
-            </OnPlatform>
-        </Grid.HorizontalOptions>
 
         <CollectionView ItemsSource="{Binding Bookmarks}"
                         AutomationId="BookmarksList"

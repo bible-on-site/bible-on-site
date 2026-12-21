@@ -59,14 +59,9 @@
                 <VerticalStackLayout.MaximumWidthRequest>
                     <!-- +∞ = uncapped; an explicit -1 collapses the element on mobile. -->
                     <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                        <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                        <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
                     </OnPlatform>
                 </VerticalStackLayout.MaximumWidthRequest>
-                <VerticalStackLayout.HorizontalOptions>
-                    <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                        <On Platform="Windows" Value="Center"/>
-                    </OnPlatform>
-                </VerticalStackLayout.HorizontalOptions>
                 <!-- Author section -->
                 <controls:TappableView HorizontalOptions="Center"
                                        Command="{Binding GoToAuthorCommand}"

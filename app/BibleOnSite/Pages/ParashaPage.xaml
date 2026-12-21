@@ -117,7 +117,7 @@
                          viewport (#3923); touch keeps the one-dip swipe hint. -->
                     <CarouselView.PeekAreaInsets>
                         <OnPlatform x:TypeArguments="Thickness" Default="1">
-                            <On Platform="Windows" Value="0"/>
+                            <On Platform="WinUI" Value="0"/>
                         </OnPlatform>
                     </CarouselView.PeekAreaInsets>
                 <CarouselView.ItemTemplate>
@@ -134,14 +134,9 @@
                             <Grid.MaximumWidthRequest>
                                 <!-- +∞ = uncapped; an explicit -1 collapses the element on mobile. -->
                                 <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                                    <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+                                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
                                 </OnPlatform>
                             </Grid.MaximumWidthRequest>
-                            <Grid.HorizontalOptions>
-                                <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                                    <On Platform="Windows" Value="Center"/>
-                                </OnPlatform>
-                            </Grid.HorizontalOptions>
                             <!-- Unit header: parasha identity + Torah source span;
                                  long-press enters the unit recitation surface -->
                             <Grid Grid.Row="0">

@@ -57,14 +57,9 @@
                                     Margin="16,0,16,16">
                         <CollectionView.MaximumWidthRequest>
                             <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
-                                <On Platform="Windows" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                                <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
                             </OnPlatform>
                         </CollectionView.MaximumWidthRequest>
-                        <CollectionView.HorizontalOptions>
-                            <OnPlatform x:TypeArguments="LayoutOptions" Default="Fill">
-                                <On Platform="Windows" Value="Center"/>
-                            </OnPlatform>
-                        </CollectionView.HorizontalOptions>
                         <CollectionView.Header>
                             <VerticalStackLayout Padding="0,16,0,16" Spacing="16">
                                 <!-- Admin-authored category intro (homepage config) -->
