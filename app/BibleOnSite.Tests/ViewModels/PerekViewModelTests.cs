@@ -517,6 +517,53 @@ public class PerekViewModelTests
         perek.Illustrations.Select(image => image.Id).Should().Equal(2);
     }
 
+    [Fact]
+    public void RefreshIllustrations_AlsoUpdatesAlreadyRealizedReaderPerakim()
+    {
+        var storage = new InMemoryPreferencesStorage();
+        var preferences = PreferencesService.CreateForTesting(storage);
+        var current = CreatePerek(1, 1, null, "בראשית", "Genesis", "תשרי");
+        var realizedNeighbor = CreatePerek(2, 2, null, "בראשית", "Genesis", "תשרי");
+        IReadOnlyList<PerekIllustration> IllustrationsFor(int perekId) =>
+            [PerekIllustrationTests.CreateImage(id: perekId + 10, perekId: perekId)];
+        var viewModel = new PerekViewModel(
+            preferences,
+            _ => current,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            IllustrationsFor);
+        viewModel.LoadByPerekId(1);
+        var readerPerakim = (System.Collections.Concurrent.ConcurrentDictionary<int, Perek>)typeof(PerekViewModel)
+            .GetField("_readerPerakim", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(viewModel)!;
+        readerPerakim[2] = realizedNeighbor;
+
+        viewModel.RefreshIllustrations();
+
+        realizedNeighbor.Illustrations.Select(image => image.Id).Should().Equal(12);
+        current.Illustrations.Select(image => image.Id).Should().Equal(11);
+
+        var unloadedViewModel = new PerekViewModel(
+            preferences,
+            _ => null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            IllustrationsFor);
+        FluentActions.Invoking(() => unloadedViewModel.RefreshIllustrations()).Should().NotThrow();
+    }
+
     private PerekViewModel CreateViewModelWithPasukim()
     {
         var storage = new InMemoryPreferencesStorage();

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using BibleOnSite.Models;
 using Microsoft.Maui.Controls;
 using BibleOnSite.Services;
@@ -54,6 +56,70 @@ public class PerekIllustrationImageLoaderTests
         var loader = new PerekIllustrationImageLoader(http, cache, () => "https://assets.example.test");
 
         (await loader.LoadAsync(PerekIllustrationTests.CreateImage())).Should().BeNull();
+        Directory.GetFiles(cache).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Load_WithoutADisplayVariantReturnsNullWithoutNetwork()
+    {
+        using var handler = new ImageHandler([1]);
+        using var http = new HttpClient(handler);
+        var loader = new PerekIllustrationImageLoader(http, NewCacheDirectory(), () => "https://assets.example.test");
+
+        (await loader.LoadAsync(PerekIllustrationTests.CreateImage(variants: []))).Should().BeNull();
+
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Load_TransportFailureReturnsNullWithoutAPartialCacheFile()
+    {
+        using var handler = new ImageHandler([1]);
+        handler.Respond = _ => throw new HttpRequestException("offline");
+        using var http = new HttpClient(handler);
+        var cache = NewCacheDirectory();
+        var loader = new PerekIllustrationImageLoader(http, cache, () => "https://assets.example.test");
+
+        (await loader.LoadAsync(PerekIllustrationTests.CreateImage())).Should().BeNull();
+
+        Directory.GetFiles(cache).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Load_EmptyCachedFileIsDiscardedAndDownloadedAgain()
+    {
+        using var handler = new ImageHandler([1, 2, 3]);
+        using var http = new HttpClient(handler);
+        var cache = NewCacheDirectory();
+        Directory.CreateDirectory(cache);
+        const string key = "images/test.webp";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
+        var emptyPath = Path.Join(cache, hash + ".webp");
+        await File.WriteAllBytesAsync(emptyPath, []);
+        var loader = new PerekIllustrationImageLoader(http, cache, () => "https://assets.example.test");
+
+        (await loader.LoadAsync(PerekIllustrationTests.CreateImage())).Should().NotBeNull();
+
+        handler.Requests.Should().ContainSingle();
+        new FileInfo(emptyPath).Length.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Load_TruncatedAssetIsDeletedInsteadOfCachedAsAnImage()
+    {
+        using var handler = new ImageHandler([]);
+        handler.Respond = _ =>
+        {
+            var content = new ByteArrayContent([]);
+            content.Headers.ContentLength = 1;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        };
+        using var http = new HttpClient(handler);
+        var cache = NewCacheDirectory();
+        var loader = new PerekIllustrationImageLoader(http, cache, () => "https://assets.example.test");
+
+        (await loader.LoadAsync(PerekIllustrationTests.CreateImage())).Should().BeNull();
+
         Directory.GetFiles(cache).Should().BeEmpty();
     }
 

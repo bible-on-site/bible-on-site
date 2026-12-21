@@ -33,6 +33,45 @@ public class PerekIllustrationTests
     }
 
     [Fact]
+    public void CaptionFormattedText_PlainCaptionEndsWithoutCreditOrTrailingEmphasisText()
+    {
+        CreateImage(caption: "כיתוב פשוט").CaptionFormattedText.Spans.Select(span => span.Text).Should()
+            .Equal("כיתוב פשוט");
+        CreateImage(captionMarkdown: "**מודגש**").CaptionFormattedText.Spans.Select(span => span.Text).Should()
+            .Equal("מודגש");
+    }
+
+    [Fact]
+    public void MissingOrInvalidDisplayVariantsFallBackWithoutBlockingTheCaption()
+    {
+        var missing = CreateImage(variants: []);
+        missing.DisplayS3Key.Should().BeNull();
+        missing.DisplayAspectRatio.Should().BeApproximately(16d / 9d, 0.001);
+
+        var invalid = CreateImage(variants:
+        [
+            new PerekIllustrationVariant("display", "webp", 800, 0, "invalid.webp", null)
+        ]);
+        invalid.DisplayAspectRatio.Should().BeApproximately(16d / 9d, 0.001);
+    }
+
+    [Fact]
+    public void ImageStateChangesRaiseAccessibilityRelevantPropertyNotifications()
+    {
+        var image = CreateImage();
+        var notified = new List<string?>();
+        image.PropertyChanged += (_, args) => notified.Add(args.PropertyName);
+
+        image.BeginImageLoad();
+        image.CompleteImageLoad(ImageSource.FromFile("illustration.webp"));
+
+        notified.Should().Contain([
+            nameof(PerekIllustration.IsImageLoading),
+            nameof(PerekIllustration.ImageSource),
+            nameof(PerekIllustration.HasImage)]);
+    }
+
+    [Fact]
     public void AccessibilityDescription_FallsBackThroughTheEditorialTextFields()
     {
         CreateImage(altText: "טקסט חלופי").AccessibilityDescription.Should().Be("טקסט חלופי");

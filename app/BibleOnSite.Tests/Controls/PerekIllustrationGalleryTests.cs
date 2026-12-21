@@ -170,6 +170,23 @@ public class PerekIllustrationGalleryTests
         gallery.ImagesCarousel.Position.Should().BeLessThanOrEqualTo(1);
     }
 
+    [Fact]
+    public void StepImageUsesTheBoundIllustrationSetAndStaysWithinItsEnds()
+    {
+        var gallery = CreateGallery(new FakeLoader());
+        gallery.Illustrations = Enumerable.Range(1, 2)
+            .Select(id => PerekIllustrationTests.CreateImage(id: id))
+            .ToList();
+        gallery.ImagesCarousel.Position = 1;
+
+        gallery.StepImage(1);
+        gallery.ImagesCarousel.Position.Should().Be(1, "the last image has no next image");
+
+        gallery.StepImage(-1);
+        gallery.StepImage(-1);
+        gallery.ImagesCarousel.Position.Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(2);
+    }
+
     private static PerekIllustrationGallery CreateGallery(FakeLoader loader) =>
         new(loader, action => action());
 
