@@ -3,6 +3,9 @@ using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
+#if WINDOWS
+using Microsoft.UI.Xaml.Input;
+#endif
 
 namespace BibleOnSite.Controls;
 
@@ -175,6 +178,11 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         // Windows can report the search page open before the input's native
         // presenter accepts focus (notably when Back restores an existing
         // search surface). Retry briefly, but stop if the surface closes.
+        // The retries exist to claim an unclaimed focus, never to yank it:
+        // once focus moves away from where the loop found it (a filter chip,
+        // a result row), that target belongs to the user and the loop yields.
+        var xamlRoot = (SearchInput.Handler?.PlatformView as Microsoft.UI.Xaml.UIElement)?.XamlRoot;
+        var baseline = xamlRoot is null ? null : FocusManager.GetFocusedElement(xamlRoot);
         for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
         {
             if (FilterSheetOverlay.IsVisible)
@@ -184,7 +192,19 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
                 return;
             }
 
-            if (SearchInput.IsFocused || SearchInput.Focus())
+            if (SearchInput.IsFocused)
+            {
+                return;
+            }
+
+            if (xamlRoot is not null
+                && FocusManager.GetFocusedElement(xamlRoot) is { } current
+                && !ReferenceEquals(current, baseline))
+            {
+                return;
+            }
+
+            if (SearchInput.Focus())
             {
                 return;
             }

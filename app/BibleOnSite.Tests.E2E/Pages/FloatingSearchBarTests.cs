@@ -54,12 +54,26 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     public async Task HomeSearchFilterSheet_ContainsAndRestoresKeyboardFocus()
     {
         await fixture.OpenHomeTileAsync("HomeGlobalSearch");
-        var chip = await WaitForVisibleSearchElementAsync("SearchKindsTab");
+        // The strict hit-test below probes the physical screen, so the window
+        // must be foreground before it — invocation alone does not guarantee it.
         fixture.ActivateWindow();
+        var chip = await WaitForVisibleSearchElementAsync("SearchKindsTab");
         chip.Focus();
-        (await fixture.WaitForElementAsync(window => window
-            .FindAllDescendants(fixture.CF.ByAutomationId("SearchKindsTab"))
-            .FirstOrDefault(element => element.FrameworkAutomationElement.HasKeyboardFocus), TimeSpan.FromSeconds(5)))
+        (await fixture.WaitForElementAsync(window =>
+        {
+            var candidate = window.FindAllDescendants(fixture.CF.ByAutomationId("SearchKindsTab"))
+                .FirstOrDefault(IsLiveSearchElement);
+            if (candidate is null || candidate.FrameworkAutomationElement.HasKeyboardFocus)
+            {
+                return candidate;
+            }
+
+            // Cross-process UIA focus requests are fire-and-forget: one sent
+            // while the app is still realizing the search page can drop, so
+            // the probe re-issues it until the focus lands.
+            candidate.Focus();
+            return null;
+        }, TimeSpan.FromSeconds(5)))
             .Should().NotBeNull("the filter chip is keyboard-focusable before invocation");
 
         fixture.Invoke(chip);

@@ -65,7 +65,9 @@ public class SearchFilterSheetFocusContractTests
             "if (FilterSheetOverlay.IsVisible)",
             "_filterSheetFocusScope.Entered();",
             "return;",
-            "if (SearchInput.IsFocused || SearchInput.Focus())");
+            "if (SearchInput.IsFocused)",
+            "FocusManager.GetFocusedElement(xamlRoot) is { } current",
+            "if (SearchInput.Focus())");
 
         var tanahpedia = ReadControl("TanahpediaSearchPanel.xaml.cs");
         AssertOrder(tanahpedia,
