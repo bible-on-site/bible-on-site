@@ -27,11 +27,14 @@ describe("DailyBulletinSection", () => {
 		expect(telegram).toHaveAttribute("href", "/dailyBulletin/join/telegram");
 		const whatsapp = screen.getByRole("link", { name: "הצטרפות לקבוצה" });
 		expect(whatsapp).toHaveAttribute("href", "/dailyBulletin/join/whatsapp");
-		// The email card embeds the signup form itself; a separate-page link was
-		// removed per review.
 		expect(
-			screen.queryByRole("link", { name: /הרשמה/ }),
-		).not.toBeInTheDocument();
+			screen.getByRole("link", { name: "עמוד קבוצת הווטסאפ" }),
+		).toHaveAttribute("href", "/whatsappGroup");
+		// The email card keeps the inline form and also links its crawlable
+		// landing page (#4207).
+		expect(
+			screen.getByRole("link", { name: "עמוד ההרשמה לדוא\"ל" }),
+		).toHaveAttribute("href", "/dailyBulletin/join/email");
 	});
 
 	it("anchors the cards for the section scroll targets", () => {
