@@ -186,17 +186,22 @@ describe("reconcileVersionBumps", () => {
 
 	it("publishes reconstructed needs through the idle-queue publisher", async (t) => {
 		const calls: unknown[][] = [];
+		const comparedShas: string[] = [];
 		let fetches = 0;
 		const count = await reconcileVersionBumps(
-			environment,
+			{ ...environment, GITHUB_SHA: "c".repeat(40) },
 			{
 				fetchTags: () => {
 					fetches++;
 				},
+				headSha: () => sourceSha,
 				releaseForTag: publishedWebsite,
 				containsCommit: () => false,
 				tagExists: (tag: string) => tag === "website-v1.0.0",
-				changedFilesSince: () => ["web/bible-on-site/src/page.tsx"],
+				changedFilesSince: (_tag, sha) => {
+					comparedShas.push(sha);
+					return ["web/bible-on-site/src/page.tsx"];
+				},
 				execute: async (...args) => {
 					calls.push(args);
 				},
@@ -206,6 +211,7 @@ describe("reconcileVersionBumps", () => {
 		assert.equal(count, 1);
 		assert.equal(fetches, 1);
 		assert.equal(calls.length, 1);
+		assert.deepEqual(comparedShas, [sourceSha]);
 		assert.deepEqual(calls[0]?.[0], {
 			release_website: {
 				result: "success",
@@ -214,7 +220,11 @@ describe("reconcileVersionBumps", () => {
 		});
 		assert.equal(calls[0]?.[1], "all");
 		assert.equal(calls[0]?.[2], true);
-		assert.equal(calls[0]?.[3], environment);
+		assert.equal(
+			(calls[0]?.[3] as NodeJS.ProcessEnv).GITHUB_SHA,
+			sourceSha,
+			"the publisher receives the checked-out master SHA, not the stale schedule event SHA",
+		);
 	});
 
 	it("does not publish when no current-version release is pending", async (t) => {
@@ -223,6 +233,7 @@ describe("reconcileVersionBumps", () => {
 			environment,
 			{
 				fetchTags: () => {},
+				headSha: () => sourceSha,
 				releaseForTag: () => null,
 				tagExists: () => false,
 				execute: async () => {
@@ -235,13 +246,14 @@ describe("reconcileVersionBumps", () => {
 		assert.equal(executions, 0);
 	});
 
-	it("rejects a mutable source reference before release lookup", async (t) => {
+	it("rejects a mutable checkout head before release lookup", async (t) => {
 		let lookups = 0;
 		await assert.rejects(
 			reconcileVersionBumps(
-				{ ...environment, GITHUB_SHA: "master" },
+				environment,
 				{
 					fetchTags: () => {},
+					headSha: () => "master",
 					releaseForTag: () => {
 						lookups++;
 						return null;
