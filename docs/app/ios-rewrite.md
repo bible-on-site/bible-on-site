@@ -40,14 +40,17 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   injects timestamp and GUID-N nonce generation behind deterministic test
   seams, emits the required signing headers, and passes requests through
   unsigned when no credential exists;
+- typed GraphQL operation models for the first reader milestone: starter
+  revision/snapshot, per-perek article summaries, article detail, and reader
+  dedications, with deterministic request construction, response decoding,
+  and error mapping at the signed transport boundary;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.
 
 The scaffold intentionally does not include credential packaging or resolution,
-feature networking, GraphQL operation models, persistence, store signing,
-recitation playback, extension packs, Firebase, production bundle identity, or
-migration logic.
+feature networking services, persistence, store signing, recitation playback,
+extension packs, Firebase, production bundle identity, or migration logic.
 
 ## Phases
 
