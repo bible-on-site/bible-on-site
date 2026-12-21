@@ -12,6 +12,7 @@
 		7C91B742C54D2216A577F84B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FE437029F0B582206D142E83 /* Assets.xcassets */; };
 		88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */; };
 		34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */; };
+		71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */; };
 		B6F1D6CB79A040A69D6189D4 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB626 /* TanahFoundation */; };
 		974B08EED96D406D9997305B /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahFoundation */; };
 /* End PBXBuildFile section */
@@ -34,6 +35,7 @@
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiRequestSignerTests.swift; sourceTree = "<group>"; };
+		2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphQLOperationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -80,6 +82,7 @@
 			children = (
 				FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */,
 				2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */,
+				2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -212,6 +215,7 @@
 			files = (
 				88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */,
 				34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */,
+				71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
