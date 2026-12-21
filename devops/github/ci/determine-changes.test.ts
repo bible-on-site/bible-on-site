@@ -795,8 +795,10 @@ describe("detectChanges", () => {
 	test("native iOS scaffold changes run checks without a store release", () => {
 		const files = [
 			"app-ios/.gitignore",
-			"app-ios/TanahDaily929/ApiRequestSigner.swift",
+			"app-ios/Packages/TanahFoundation/Sources/TanahFoundation/ApiRequestSigner.swift",
+			"app-ios/Packages/TanahFoundation/Sources/TanahFoundation/SQLiteDatabase.swift",
 			"app-ios/TanahDaily929Tests/ApiRequestSignerTests.swift",
+			"app-ios/TanahDaily929Tests/BundledSQLiteDatabaseTests.swift",
 			"app-ios/TanahDaily929.xcodeproj/project.pbxproj",
 		];
 		const changes = detectChanges(files);
@@ -806,6 +808,19 @@ describe("detectChanges", () => {
 				{ module_changed: false, ci_changed: key === "app_ios_swift" },
 				key,
 			);
+		}
+	});
+
+	test("shared bundled SQLite snapshots validate the native iOS scaffold without releasing it", () => {
+		const files = [
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+		];
+		for (const file of files) {
+			assert.deepEqual(detectChanges([file]).app_ios_swift, {
+				module_changed: false,
+				ci_changed: true,
+			});
 		}
 	});
 

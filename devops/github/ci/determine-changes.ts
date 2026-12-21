@@ -220,6 +220,9 @@ export const MODULES = {
 		ciPaths: [
 			".github/workflows/ci.yml",
 			"devops/github/ci/determine-changes.ts",
+			// The scaffold copies these shared snapshots into the development bundle.
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
+			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
 		],
 		// The Swift rewrite scaffold is not delivered content yet. Every file in
 		// it requires validation but must never package, release, or bump a version.
