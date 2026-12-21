@@ -123,6 +123,20 @@ describe("s3 image helpers", () => {
 		});
 	});
 
+	it("rejects empty asset objects", async () => {
+		vi.stubEnv("S3_BUCKET", "bucket-x");
+		sendMock.mockResolvedValue({
+			Body: {
+				transformToByteArray: () => Promise.resolve(new Uint8Array()),
+			},
+		});
+		const { readAssetObject } = await loadS3();
+
+		await expect(readAssetObject("perakim/1/empty.webp")).rejects.toThrow(
+			"Asset object is empty: perakim/1/empty.webp",
+		);
+	});
+
 	it("falls back to the default bucket when S3_BUCKET is unset", async () => {
 		vi.stubEnv("S3_ENDPOINT", "");
 		vi.stubEnv("S3_REGION", "il-central-1");

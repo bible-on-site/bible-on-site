@@ -440,6 +440,24 @@ mod tests {
     }
 
     #[test]
+    fn illustration_captions_support_credit_only_and_empty_captions() {
+        let mut credit_only = illustration(0, None);
+        credit_only.caption = String::new();
+        credit_only.caption_markdown = None;
+        assert_eq!(illustration_caption(&credit_only), "מאייר");
+
+        let mut captionless = illustration(1, None);
+        captionless.caption = String::new();
+        captionless.caption_markdown = None;
+        captionless.credit = None;
+        assert_eq!(illustration_caption(&captionless), "");
+
+        let mut files = Vec::new();
+        let figure = illustration_markup(0, &captionless, &mut files);
+        assert!(!figure.contains("#v(3pt)"));
+    }
+
+    #[test]
     fn readable_daily_article_compiles_every_heading_and_editor_emphasis() {
         let mut req = request();
         let mut html = String::from(

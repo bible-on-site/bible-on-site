@@ -71,9 +71,9 @@ describe("bulletinPerekImages", () => {
 			Promise.resolve(
 				sql.includes("image_variant")
 					? [
-							variant(1, 640, "perakim/1/a/small.webp"),
-							variant(2, 1600, "perakim/1/b/display.webp"),
 							variant(1, 1600, "perakim/1/a/display.webp"),
+							variant(2, 1600, "perakim/1/b/display.webp"),
+							variant(1, 640, "perakim/1/a/small.webp"),
 						]
 					: [
 							{
@@ -151,7 +151,11 @@ describe("bulletinPerekImages", () => {
 		mocks.query.mockImplementation((sql: string) =>
 			Promise.resolve(
 				sql.includes("image_variant")
-					? [{ ...variant(1, 0, ""), width: null, height: null, s3_key: null }]
+					? [
+							{ ...variant(1, 0, ""), width: null, height: null, s3_key: null },
+							{ ...variant(2, 640, ""), height: null, s3_key: null },
+							{ ...variant(3, 640, "perakim/1/c/display.webp"), s3_key: null },
+						]
 					: [],
 			),
 		);

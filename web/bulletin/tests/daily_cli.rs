@@ -30,7 +30,7 @@ fn local_preview_returns_complete_artifacts_and_rejects_invalid_dates() {
         "dedications": ["לזכרון"],
         "images": [{
             "id": 11,
-            "src": "https://assets.example.test/perakim/1/display.webp",
+            "src": "https://assets.example.test/perakim/1/display.jpg",
             "width": 8,
             "height": 6,
             "alt": "איור בריאת העולם",

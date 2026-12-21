@@ -1263,6 +1263,22 @@ mod tests {
     }
 
     #[test]
+    fn test_article_data_uri_supports_every_embedded_image_type() {
+        for (mime, ext) in [
+            ("jpeg", "jpg"),
+            ("jpg", "jpg"),
+            ("gif", "gif"),
+            ("webp", "webp"),
+            ("svg+xml", "svg"),
+        ] {
+            assert_eq!(
+                decode_data_image(&format!("data:image/{mime};base64,QQ==")),
+                Some((ext.to_string(), vec![b'A']))
+            );
+        }
+    }
+
+    #[test]
     fn test_split_article_header() {
         let (h1, rest) = split_article_header(
             "<p>תקציר</p><H1 class=\"t\">ויברא <b>אלהים</b><br>את&nbsp;האדם</h1><p>גוף</p><h1>שנייה</h1>",

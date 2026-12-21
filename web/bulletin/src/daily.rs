@@ -30,16 +30,12 @@ pub struct DailyImageVerseRange {
 pub enum DailyImageExt {
     #[serde(alias = "jpeg")]
     Jpg,
-    Png,
-    Webp,
 }
 
 impl DailyImageExt {
     fn as_str(self) -> &'static str {
         match self {
             Self::Jpg => "jpg",
-            Self::Png => "png",
-            Self::Webp => "webp",
         }
     }
 }
@@ -533,7 +529,7 @@ mod tests {
     fn illustration(id: i32, verse_ranges: Vec<DailyImageVerseRange>) -> DailyImage {
         DailyImage {
             id,
-            src: format!("https://cdn.example.test/perakim/502/{id}.webp"),
+            src: format!("https://cdn.example.test/perakim/502/{id}.jpg"),
             width: 1600,
             height: 900,
             alt: format!("איור {id}"),
@@ -548,8 +544,8 @@ mod tests {
                 _ => None,
             },
             credit: (id == 1).then(|| "מאייר".into()),
-            data_base64: "UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoIAAYAAUAmJaACdLoABDAAAP7x3I/4DdfFtMv/vYL/3YL/3YL/WwAA".into(),
-            ext: DailyImageExt::Webp,
+            data_base64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCh4J+Fem/JzF+VFFFeLmOa4z2z/eM6uDs6x/8AZkP3rP/Z".into(),
+            ext: DailyImageExt::Jpg,
             verse_ranges,
         }
     }
@@ -788,6 +784,49 @@ mod tests {
     }
 
     #[test]
+    fn email_supports_credit_only_and_captionless_illustrations() {
+        let mut input = layout_input();
+        let mut credit_only = illustration(1, vec![range(502, 1, 1)]);
+        credit_only.caption = String::new();
+        credit_only.caption_markdown = None;
+        credit_only.credit = Some("מאייר בלבד".into());
+        let mut captionless = illustration(2, vec![range(502, 2, 2)]);
+        captionless.caption = String::new();
+        captionless.caption_markdown = None;
+        captionless.credit = None;
+        input.images = vec![credit_only, captionless];
+        let chapter = tanach::get_perek(input.perek_id).unwrap();
+        let images = prepare_images(&input, chapter.pesukim.len()).unwrap();
+        let html = render_email(
+            &input,
+            chapter,
+            "הושע ב",
+            &input.hebrew_date,
+            &[],
+            &images,
+            &[],
+        );
+
+        let credit_figure = html
+            .split("alt=\"איור&#32;1\"")
+            .nth(1)
+            .unwrap()
+            .split("</figure>")
+            .next()
+            .unwrap();
+        assert!(credit_figure.contains(">מאייר&#32;בלבד<"));
+        assert!(!credit_figure.contains(">&#32;·&#32;מאייר"));
+        let captionless_figure = html
+            .split("alt=\"איור&#32;2\"")
+            .nth(1)
+            .unwrap()
+            .split("</figure>")
+            .next()
+            .unwrap();
+        assert!(!captionless_figure.contains("<figcaption"));
+    }
+
+    #[test]
     fn invalid_illustration_snapshots_are_rejected_before_rendering() {
         let mut input = layout_input();
         input.images = vec![illustration(1, vec![])];
@@ -799,8 +838,21 @@ mod tests {
         input.images[0].src = "data:image/webp;base64,x".into();
         assert!(prepare_images(&input, 1).is_err());
 
-        input.images[0].src = "https://cdn.example.test/1.webp".into();
+        input.images[0].src = "https://cdn.example.test/1.jpg".into();
         input.images[0].alt = " ".into();
+        assert!(prepare_images(&input, 1).is_err());
+
+        input.images[0].alt = "איור".into();
+        input.images[0].width = 0;
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].width = 1600;
+        input.images[0].height = 0;
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].height = 900;
+        input.images[0].src = "not-a-url".into();
+        assert!(prepare_images(&input, 1).is_err());
+        input.images[0].src = "https://cdn.example.test/1.jpg".into();
+        input.images[0].data_base64 = String::new();
         assert!(prepare_images(&input, 1).is_err());
     }
 

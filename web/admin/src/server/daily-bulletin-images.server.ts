@@ -80,9 +80,7 @@ export async function bulletinPerekImages(
 			if (!variants.length) {
 				throw new Error(`לאיור של הפרק (${row.id}) חסר נוסח WebP לתצוגה`);
 			}
-			const variant = variants.reduce((largest, current) =>
-				current.width > largest.width ? current : largest,
-			);
+			const variant = variants[0];
 			let data: Buffer;
 			try {
 				data = await readAssetObject(variant.s3_key);
