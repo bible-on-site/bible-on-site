@@ -281,7 +281,3 @@ public actor BundledSQLiteDatabase {
         self.connection = nil
     }
 }
-
-/// Publish only completed files. The temporary file and destination live in
-/// the same directory, so the final POSIX rename atomically replaces any prior
-/// copy without an intermediate missing-file window.
