@@ -160,6 +160,17 @@ public class ReaderPlatformChromeContractTests
             "the coordinator consumes the search surface through its interface seam");
     }
 
+    [Fact]
+    public void FloatingSearchBar_renders_the_article_reading_time_beside_the_preview()
+    {
+        var xaml = File.ReadAllText(Path.Join(AppRoot, "Controls", "FloatingSearchBar.xaml"));
+        xaml.Should().Contain("Text=\"{Binding ReadingTimeBadge}\"",
+            "article search hits carry the persisted full-article estimate (#2607)");
+        xaml.Should().Contain("AutomationId=\"SearchResultReadingTimeBadge\"");
+        xaml.Should().Contain("IsVisible=\"{Binding ReadingTimeBadge, Converter={StaticResource StringNotEmptyConverter}}\"",
+            "missing or verified-empty metrics collapse the optional row instead of fabricating a duration");
+    }
+
     private static string FindAppRoot()
     {
         var dir = AppContext.BaseDirectory;

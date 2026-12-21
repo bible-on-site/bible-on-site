@@ -1,6 +1,8 @@
 /**
  * @jest-environment node
  */
+jest.mock("server-only", () => ({}));
+
 jest.mock("@/lib/search/db-content", () => ({
 	searchPerushNotes: jest.fn(),
 	searchAuthors: jest.fn(),
@@ -8,6 +10,16 @@ jest.mock("@/lib/search/db-content", () => ({
 	searchTanahpediaEntries: jest.fn(),
 	perushHitReference: jest.fn(() => 'רש"י בראשית א א'),
 }));
+
+jest.mock("@/lib/reading-metrics/service", () => {
+	const actual = jest.requireActual<
+		typeof import("@/lib/reading-metrics/service")
+	>("@/lib/reading-metrics/service");
+	return {
+		...actual,
+		getArticleMetrics: jest.fn(),
+	};
+});
 
 // Spied (not replaced) so individual tests can force a provider failure.
 jest.mock("@/lib/search/corpus", () => {
@@ -21,6 +33,7 @@ jest.mock("@/lib/search/corpus", () => {
 	};
 });
 
+import { getArticleMetrics } from "@/lib/reading-metrics/service";
 import { searchPerakim, searchPesukim } from "@/lib/search/corpus";
 import {
 	searchArticles,
@@ -40,6 +53,9 @@ const mockNotes = searchPerushNotes as jest.MockedFunction<
 const mockAuthors = searchAuthors as jest.MockedFunction<typeof searchAuthors>;
 const mockArticles = searchArticles as jest.MockedFunction<
 	typeof searchArticles
+>;
+const mockArticleMetrics = getArticleMetrics as jest.MockedFunction<
+	typeof getArticleMetrics
 >;
 const mockTanahpedia = searchTanahpediaEntries as jest.MockedFunction<
 	typeof searchTanahpediaEntries
@@ -89,6 +105,7 @@ describe("searchSite", () => {
 		mockNotes.mockResolvedValue([]);
 		mockAuthors.mockResolvedValue([]);
 		mockArticles.mockResolvedValue([]);
+		mockArticleMetrics.mockResolvedValue(new Map());
 		mockTanahpedia.mockResolvedValue([]);
 		mockPerakim.mockImplementation(actualCorpus.searchPerakim);
 		mockPesukim.mockImplementation(actualCorpus.searchPesukim);
@@ -205,7 +222,48 @@ describe("searchSite", () => {
 		);
 	});
 
-	it("maps article hits to article page links with author in the title", async () => {
+	it("maps article hits to article page links with author in the title and one batched metric read", async () => {
+		mockArticles.mockResolvedValue([
+			{
+				score: 200,
+				entry: {
+					id: 42,
+					perekId: 1,
+					name: "מאמר על בראשית",
+					authorName: "הרב לוי",
+					plain: "תוכן על בראשית",
+				},
+			},
+			{
+				score: 100,
+				entry: {
+					id: 43,
+					perekId: 2,
+					name: "מאמר בלי מדד",
+					authorName: "הרב לוי",
+					plain: "תוכן נוסף על בראשית",
+				},
+			},
+		]);
+		mockArticleMetrics.mockResolvedValue(
+			new Map([[42, { wordCount: 610, estimatedSeconds: 167 }]]),
+		);
+		const response = await searchSite("בראשית", ["article"]);
+		// `q` carries the phrase for the in-content match scroll (#2078).
+		expect(response.results[0].href).toBe(
+			`/929/1/42?q=${encodeURIComponent("בראשית")}`,
+		);
+		expect(response.results[0].title).toBe("מאמר על בראשית - הרב לוי");
+		expect(mockArticleMetrics).toHaveBeenCalledTimes(1);
+		expect(mockArticleMetrics).toHaveBeenCalledWith([42, 43]);
+		expect(response.results[0].metric).toEqual({
+			wordCount: 610,
+			estimatedSeconds: 167,
+		});
+		expect(response.results[1].metric).toBeNull();
+	});
+
+	it("keeps article hits without estimates when the metric read fails", async () => {
 		mockArticles.mockResolvedValue([
 			{
 				score: 200,
@@ -218,12 +276,11 @@ describe("searchSite", () => {
 				},
 			},
 		]);
+		mockArticleMetrics.mockRejectedValue(new Error("metrics down"));
 		const response = await searchSite("בראשית", ["article"]);
-		// `q` carries the phrase for the in-content match scroll (#2078).
-		expect(response.results[0].href).toBe(
-			`/929/1/42?q=${encodeURIComponent("בראשית")}`,
-		);
-		expect(response.results[0].title).toBe("מאמר על בראשית - הרב לוי");
+		expect(response.results).toHaveLength(1);
+		expect(response.results[0].metric).toBeNull();
+		expect(response.availability).toEqual([]);
 	});
 
 	it("degrades a failing DB provider and reports availability", async () => {

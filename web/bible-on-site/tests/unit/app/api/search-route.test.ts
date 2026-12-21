@@ -1,6 +1,8 @@
 /**
  * @jest-environment node
  */
+jest.mock("server-only", () => ({}));
+
 jest.mock("@/lib/search/service", () => ({
 	...jest.requireActual("@/lib/search/service"),
 	searchSite: jest.fn(),
@@ -130,5 +132,34 @@ describe("GET /api/search", () => {
 			doc.paths["/api/search"].get.responses["200"].content["application/json"]
 				.schema;
 		expect([...schema.required].sort()).toEqual(Object.keys(partial).sort());
+	});
+
+	it("passes article reading metrics through the documented response contract", async () => {
+		const metric = { wordCount: 225, estimatedSeconds: 61 };
+		mockSearch.mockResolvedValue({
+			...EMPTY,
+			results: [
+				{
+					type: "article",
+					title: "מאמר - הרב לוי",
+					snippetHtml: "תקציר",
+					href: "/929/1/42?q=test",
+					score: 100,
+					metric,
+				},
+			],
+			counts: { article: 1 },
+		});
+		const response = await requestFor("?q=test");
+		expect(response.status).toBe(200);
+		expect((await response.json()).results[0].metric).toEqual(metric);
+		const doc = await openapiGET().json();
+		const itemSchema =
+			doc.paths["/api/search"].get.responses["200"].content["application/json"]
+				.schema.properties.results.items;
+		expect(itemSchema.properties.metric).toBeDefined();
+		expect(itemSchema.properties.metric.properties.estimatedSeconds).toEqual({
+			type: ["integer", "null"],
+		});
 	});
 });

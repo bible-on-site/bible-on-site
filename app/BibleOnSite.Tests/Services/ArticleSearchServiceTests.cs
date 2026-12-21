@@ -12,7 +12,7 @@ public class ArticleSearchServiceTests
 {
     private const string SearchResponse = """
         {"data":{"searchArticles":{"total":2,"hits":[
-        {"articleId":11,"name":"מאמר ראשון","authorName":"רש\"י","authorId":3,"perekId":1,"source":"בראשית א","excerpt":"קטע ראשון על בראשית","score":0.9},
+        {"articleId":11,"name":"מאמר ראשון","authorName":"רש\"י","authorId":3,"perekId":1,"source":"בראשית א","excerpt":"קטע ראשון על בראשית","score":0.9,"readingMetric":{"wordCount":225,"estimatedSeconds":61,"wordsPerMinute":220,"calcVersion":1,"sourceHash":"hash"}},
         {"articleId":12,"name":"מאמר שני","authorName":"רמב\"ן","authorId":4,"perekId":2,"source":"בראשית ב","excerpt":"קטע שני","score":0.5}]}}}
         """;
 
@@ -34,6 +34,9 @@ public class ArticleSearchServiceTests
         page.Hits[0].Source.Should().Be("בראשית א");
         page.Hits[0].Excerpt.Should().Be("קטע ראשון על בראשית");
         page.Hits[0].Score.Should().BeApproximately(0.9f, 0.001f);
+        page.Hits[0].ReadingMetric.Should().NotBeNull();
+        page.Hits[0].ReadingMetric!.EstimatedSeconds.Should().Be(61);
+        page.Hits[1].ReadingMetric.Should().BeNull("missing metadata degrades to no badge");
         http.Requests.Single().Should().Contain("\"phrase\":\"בראשית\"");
         http.Requests.Single().Should().Contain("searchArticles");
     }
@@ -139,6 +142,9 @@ public class ArticleSearchServiceTests
         articles[0].Source.Should().Be("בראשית א");
         articles[0].ResultType.Should().Be(SearchFilter.Articles);
         articles[0].Category.Should().Be("תוכן מאמרים");
+        articles[0].ReadingMetric!.EstimatedSeconds.Should().Be(61);
+        articles[0].ReadingTimeBadge.Should().Be("זמן קריאה משוער: 2 דקות");
+        articles[1].ReadingTimeBadge.Should().BeNull("the second hit has no metric row");
         vm.IsLoading.Should().BeFalse();
         vm.AvailabilityMessage.Should().BeEmpty();
     }

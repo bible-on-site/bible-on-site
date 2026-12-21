@@ -5,6 +5,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
+jest.mock("server-only", () => ({}));
+
 jest.mock("@/lib/search/service", () => ({
 	...jest.requireActual("@/lib/search/service"),
 	searchSite: jest.fn(),

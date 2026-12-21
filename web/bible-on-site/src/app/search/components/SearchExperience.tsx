@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ReadingTime } from "@/app/components/ReadingTime";
 import { Skeleton } from "@/app/components/Skeleton";
 import { PasukPreviewLink } from "@/app/pedia/components/PasukPreviewLink";
 import {
@@ -498,6 +499,10 @@ function SearchResults({
 												}}
 											/>
 										) : null}
+										<ReadingTime
+											estimatedSeconds={item.metric?.estimatedSeconds}
+											className={styles.resultReadingTime}
+										/>
 									</PasukPreviewLink>
 								</li>
 							))}

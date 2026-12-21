@@ -136,6 +136,8 @@
         <Label Text="{Binding Category}" FontSize="11" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
         <Label Text="{Binding Title}" AutomationId="SearchResultTitle" FontSize="16" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}"/>
         <Label FormattedText="{Binding SubtitleHtml, Converter={StaticResource SearchSnippet}}" FontSize="14" MaxLines="3" TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
+        <Label Text="{Binding ReadingTimeBadge}" IsVisible="{Binding ReadingTimeBadge, Converter={StaticResource StringNotEmptyConverter}}"
+         AutomationId="SearchResultReadingTimeBadge" FontSize="11" TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
         <BoxView HeightRequest="1" Margin="0,8,0,0" Color="{AppThemeBinding Light=#E8F0FA, Dark=#46566D}"/>
        </VerticalStackLayout>
       </Grid>

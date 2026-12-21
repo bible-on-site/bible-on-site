@@ -149,6 +149,48 @@ describe("SearchExperience", () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
+	it("renders article estimate badges only for a known non-empty metric", () => {
+		renderSearch({
+			initialQuery: "בראשית",
+			initialResults: {
+				...RESULTS,
+				results: [
+					{
+						type: "article",
+						title: "מאמר ראשון - הרב לוי",
+						snippetHtml: "תקציר <mark>בראשית</mark>",
+						href: "/929/1/42?q=%D7%91%D7%A8%D7%90%D7%A9%D7%99%D7%AA",
+						score: 100,
+						metric: { wordCount: 225, estimatedSeconds: 61 },
+					},
+					{
+						type: "article",
+						title: "מאמר ריק - הרב לוי",
+						snippetHtml: null,
+						href: "/929/1/43?q=%D7%91%D7%A8%D7%90%D7%A9%D7%99%D7%AA",
+						score: 90,
+						metric: { wordCount: 0, estimatedSeconds: 0 },
+					},
+					{
+						type: "article",
+						title: "מאמר ללא מדד - הרב לוי",
+						snippetHtml: null,
+						href: "/929/1/44?q=%D7%91%D7%A8%D7%90%D7%A9%D7%99%D7%AA",
+						score: 80,
+						metric: null,
+					},
+				],
+				counts: { article: 3 },
+			},
+		});
+		expect(screen.getByText("זמן קריאה משוער: 2 דקות")).toBeInTheDocument();
+		expect(screen.getAllByText(/זמן קריאה משוער/)).toHaveLength(1);
+		expect(screen.getByRole("link", { name: /מאמר ריק/ })).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: /מאמר ללא מדד/ }),
+		).toBeInTheDocument();
+	});
+
 	it("debounces typing into a settled history entry and fetches results", async () => {
 		renderSearch();
 		const input = screen.getByRole("searchbox", { name: "מונח חיפוש" });

@@ -104,6 +104,15 @@ const DOCUMENT = {
 														description: "Site-relative result URL.",
 													},
 													score: { type: "number" },
+													metric: {
+														type: ["object", "null"],
+														description:
+															"Persisted full-article reading metric; present only on article hits while known.",
+														properties: {
+															wordCount: { type: ["integer", "null"] },
+															estimatedSeconds: { type: ["integer", "null"] },
+														},
+													},
 												},
 											},
 										},
