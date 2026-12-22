@@ -18,7 +18,7 @@ private val MODULE_ENTRY = Regex("""module\s*=\s*\x22([^\x22]+)\x22""")
 private val PLUGIN_ID_ENTRY = Regex("""id\s*=\s*\x22([^\x22]+)\x22""")
 private val LOCKED_MODULE_ENTRY = Regex("""^[^:=\s]+:[^:=\s]+:[^:=\s]+=.+$""")
 private val APPLICATION_DEPENDENCY_CONFIGURATION =
-    Regex("""^(debug|internal|production)(UnitTest)?(Compile|Runtime)Classpath$""")
+    Regex("""^(debug|internal|production)(UnitTest|AndroidTest)?(Compile|Runtime)Classpath$""")
 private val INLINE_EXTERNAL_DEPENDENCY = Regex(
     """\b(?:api|classpath|annotationProcessor|ksp|detektPlugins|lintChecks|lintPublish|""" +
         """(?:[a-z][A-Za-z0-9]*)?[Ii]mplementation|(?:[a-z][A-Za-z0-9]*)?[Cc]ompileOnly|""" +
@@ -148,8 +148,22 @@ class DependencyVersionPolicyTest {
         assertTrue(rootScript.contains("dependencyLocking.lockMode.set(LockMode.STRICT)"))
         assertTrue(rootScript.contains("tasks.register(\"validateDependencyResolution\")"))
         assertTrue(rootScript.contains("UnresolvedDependencyResult"))
-        assertTrue(appScript.contains("lockAllConfigurations()"))
+        assertTrue(appScript.contains("applicationDependencyConfiguration"))
+        assertTrue(appScript.contains("resolutionStrategy.activateDependencyLocking()"))
+        assertTrue(appScript.contains("(UnitTest|AndroidTest)?(Compile|Runtime)Classpath"))
         assertTrue(appScript.contains("lockMode = LockMode.STRICT"))
+
+        val moduleEntries = lockfileLines(APP_LOCKFILE).filterNot { line ->
+            line.startsWith(EMPTY_LOCK_ENTRY_PREFIX)
+        }
+        assertEquals(
+            emptyList<String>(),
+            moduleEntries.filter { line ->
+                line.substringAfter('=', missingDelimiterValue = "")
+                    .split(',')
+                    .any { configuration -> configuration == "androidLintTool" || configuration == "detekt" }
+            },
+        )
     }
 
     /** Verifies generated lockfiles contain only well-formed exact module pins. */
@@ -184,8 +198,8 @@ class DependencyVersionPolicyTest {
         }
         assertTrue("Application lockfile is missing strict empty-configuration state", applicationEmptyEntry != null)
         assertTrue(
-            "Application lockfile does not retain AGP's lazy androidApis configuration",
-            applicationEmptyEntry.orEmpty().split('=', ',').contains("androidApis"),
+            "Application lockfile does not retain the empty Android-test runtime classpath",
+            applicationEmptyEntry.orEmpty().split('=', ',').contains("debugAndroidTestRuntimeClasspath"),
         )
         assertEquals(
             listOf("empty=incomingCatalogForLibs0"),

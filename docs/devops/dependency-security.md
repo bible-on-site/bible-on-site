@@ -50,7 +50,10 @@ scaffold and submit its real graph. The Gradle plugin intentionally reports
 its Gradle runtime as a direct development dependency and treats dependency
 constraints as direct relationships. Because Gradle locking is implemented
 through constraints, locked transitive modules can carry a direct label; the
-dependency edges remain the reliable graph structure.
+dependency edges remain the reliable graph structure. Gradle lockfiles are
+reproducibility state rather than the security inventory: application lock state
+is scoped to variant/test dependency resolution, while dependency submission and
+Dependabot use the complete resolved build/tool graph.
 
 Strict Gradle lock drift needs explicit validation before graph extraction.
 Dependency metadata resolution can report an unresolved module without failing;
@@ -98,6 +101,7 @@ reusable submission job logs directly; the parent workflow log may omit them.
 | --- | --- | --- |
 | `app/mobile-e2e/package.json`: `appium-uiautomator2-driver 8.7.0` | Its published bundle includes axios 1.19.0, brace-expansion 5.0.9, morgan 1.11.0 and proxy-addr 2.0.7; 13 alerts. | [Replace the vulnerable Android driver bundle](https://github.com/bible-on-site/bible-on-site/issues/1995) |
 | `web/bible-on-site/package.json`: `jest 30.5.2` | Coverage tooling resolves `sprintf-js 1.0.3` through legacy YAML/argparse; one alert. The latest sprintf-js 1.1.3 is also vulnerable. | [Remove the unpatched coverage dependency](https://github.com/bible-on-site/bible-on-site/issues/1996) |
+| `app-android/gradle/libs.versions.toml`: AGP 9.5.3, Kotlin 2.5.0 and detekt 2.0.0-alpha.8 | Build/validation tool graphs resolve vulnerable lz4, Guava, OpenTelemetry, commons-lang3, Apache HttpClient and Bouncy Castle transitives. The direct tool pins are current, and lz4 needs a maintained-coordinate migration. | [Remediate Gradle build-tool transitive vulnerability chain](https://github.com/bible-on-site/bible-on-site/issues/4275) |
 
 The Android driver's vulnerable packages are marked `inBundle: true`. Exact patched
 npm overrides followed by install, update and clean installation did not replace

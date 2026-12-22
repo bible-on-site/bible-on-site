@@ -38,14 +38,23 @@ External Gradle dependency versions are centralized in
 use catalog accessors rather than inline coordinates. Application dependency
 configurations and the root buildscript classpath use Gradle dependency locking
 in `STRICT` mode, and the generated lockfiles are source-controlled so catalog
-and resolved-graph updates remain one atomic reviewable change. Regenerate all
+and resolved-graph updates remain one atomic reviewable change. The application
+boundary is the variant, unit-test, and Android-test compile/runtime classpaths.
+Build-tool implementation classpaths such as compiler execution, AGP lint and
+detekt are not application dependency configurations. Their exact plugin/tool
+versions remain catalog-controlled, and dependency submission still resolves and
+reports those complete tool graphs for security review. Regenerate all
 lock state with the full lane contract, not the dependency-report task alone,
 because AGP creates some internal configurations only while lane tasks execute
-and the report can print failed resolutions while still exiting successfully:
+and the report can print failed resolutions while still exiting successfully.
+Gradle writes updated lockfiles only when the build finishes, while the policy
+host tests read the files already on disk. Keep tests out of the generation
+invocation, then validate the regenerated state in a second invocation:
 
 ```text
 cd app-android
-./gradlew --no-daemon test lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction --write-locks
+./gradlew --no-daemon validateDependencyResolution lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction --write-locks
+./gradlew --no-daemon test lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction
 ```
 
 Metadata-only resolution is lenient about unresolved edges: a
