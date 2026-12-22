@@ -13,16 +13,6 @@ fun interface AtomicFileRename {
     fun rename(source: File, destination: File)
 }
 
-/** Java-file fallback used by host tests and non-Android embedders. */
-object JavaAtomicFileRename : AtomicFileRename {
-    /** Renames through the platform file API; on the supported Linux/Android filesystems this is rename(2). */
-    override fun rename(source: File, destination: File) {
-        if (!source.renameTo(destination)) {
-            throw IOException("Could not replace '${destination.path}' with '${source.path}'")
-        }
-    }
-}
-
 /** Parser and writer for the MAUI-compatible `.srcver` packaged-copy marker shape. */
 object SourceVersionMarker {
     /** Sidecar suffix written beside a refreshed packaged database copy. */
@@ -107,7 +97,7 @@ object SourceVersionMarker {
  */
 class BundledSqliteInstaller(
     private val workingDirectory: File,
-    private val atomicRename: AtomicFileRename = JavaAtomicFileRename,
+    private val atomicRename: AtomicFileRename,
     private val diagnostic: (String) -> Unit = {},
 ) {
     /**

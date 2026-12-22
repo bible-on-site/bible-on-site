@@ -121,7 +121,7 @@ class BundledSqliteInstallerTest {
     }
 
     private fun installer(directory: File, diagnostic: (String) -> Unit = {}) =
-        BundledSqliteInstaller(directory, diagnostic = diagnostic)
+        BundledSqliteInstaller(directory, JavaAtomicFileRename, diagnostic = diagnostic)
 
     private fun marker(copy: File) = File(copy.path + SourceVersionMarker.SUFFIX)
 
