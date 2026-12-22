@@ -19,6 +19,7 @@
 		210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */; };
 		AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */; };
 		4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */; };
+		41F72C3C2F26B6A5AB41AC02 /* LayeredAppConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */; };
 		B6F1D6CB79A040A69D6189D4 /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB626 /* TanahFoundation */; };
 		974B08EED96D406D9997305B /* TanahFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahFoundation */; };
 /* End PBXBuildFile section */
@@ -48,6 +49,7 @@
 		3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledContentDatabaseTests.swift; sourceTree = "<group>"; };
 		4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSQLiteTestSupport.swift; sourceTree = "<group>"; };
 		52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteDatabaseTests.swift; sourceTree = "<group>"; };
+		49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayeredAppConfigurationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +102,7 @@
 				3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */,
 				4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */,
 				52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */,
+				49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -248,6 +251,7 @@
 				210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */,
 				AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */,
 				4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */,
+				41F72C3C2F26B6A5AB41AC02 /* LayeredAppConfigurationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
