@@ -580,6 +580,15 @@ jobs:
     name: Package iOS (IPA)
     if: ${{ always() && !cancelled() && !failure() && (inputs.platform == 'iOS' || inputs.platform == 'All') }}
     runs-on: xcode-27
+    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
+    # fifteen minutes, so any lane that overlaps a shard-length execution dies
+    # runnerless with zero steps. Every heavy macOS lane serializes through one
+    # repository-wide gate — pending lanes wait in the scheduler (which does not
+    # consume the acquisition budget) instead of competing for the fleet.
+    concurrency:
+      group: xcode27-fleet
+      cancel-in-progress: false
+      queue: max
     outputs:
       artifact_name: ${{ steps.set_artifact_name.outputs.artifact_name }}
       module_version: ${{ steps.get_version.outputs.VERSION }}

@@ -272,6 +272,17 @@ jobs:
   build_ios:
     name: Build shared iOS app
     if: ${{ always() && !cancelled() && !failure() }}
+    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
+    # fifteen minutes, so any lane that overlaps a shard-length execution dies
+    # runnerless with zero steps. Every heavy macOS lane serializes through one
+    # repository-wide gate — pending lanes wait in the scheduler (which does not
+    # consume the acquisition budget) instead of competing for the fleet. The
+    # gate sits on the caller job so the callee never enters runner acquisition
+    # before its turn.
+    concurrency:
+      group: xcode27-fleet
+      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: iOS
@@ -362,6 +373,17 @@ jobs:
   ios:
     name: Appium iOS shard ${{ matrix.shard }}
     needs: [build_ios, plan_ios]
+    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
+    # fifteen minutes — far shorter than a shard's execution — so concurrent
+    # shard legs were guaranteed to die runnerless with zero steps. Matrix legs
+    # in this one repository-wide gate serialize against each other and every
+    # other heavy macOS lane: pending lanes wait in the scheduler (which does
+    # not consume the acquisition budget) and acquire the fleet only when it is
+    # actually free.
+    concurrency:
+      group: xcode27-fleet
+      cancel-in-progress: false
+      queue: max
     # The job-level if is evaluated before the matrix expands, so a zero-shard
     # plan skips cleanly instead of failing on an empty matrix.
     if: ${{ always() && !cancelled() && needs.build_ios.result == 'success' && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' }}
