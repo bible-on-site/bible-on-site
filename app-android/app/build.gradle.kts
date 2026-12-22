@@ -56,6 +56,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    buildFeatures {
+        // The compile-time build lane is part of the layered configuration contract.
+        buildConfig = true
+    }
 }
 
 androidComponents {
