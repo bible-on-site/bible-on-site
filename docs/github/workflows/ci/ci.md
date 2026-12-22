@@ -683,10 +683,18 @@ Its exact queue ref must either be absent or point at a different replacement
 head. An existing same-head ref still preserves the run because branch deletion
 can lag a live validation. Complete bounded pages and two fresh proofs are
 required. This older, separate pass only handles unmerged queue entries;
-merged validation belongs to the merged-PR pass described above. Unknown
-identity, incomplete topology, API errors and races fail closed. The
-unmerged controller caps requests and permits at most two normal
-cancellations per invocation; it never force-cancels or retries a mutation.
+merged validation belongs to the merged-PR pass described above. Only a
+positively verified merged PR is reused across candidates in one pass —
+an irreversible state — while open or unmerged results are reread at every
+fence. Already executing candidates are tried before older non-admitted
+entries so HTTP 409 deferrals cannot consume both cancellation slots ahead
+of cancellable active work. Unknown identity, incomplete topology, API
+errors and races fail closed. The unmerged controller caps requests and
+permits at most two accepted or uncertain cancellations per invocation. A
+confirmed scheduler-admission HTTP 409 is not a cancellation and does not
+consume that blast-radius budget, while cancellation POSTs remain capped
+at four per invocation. The controller never force-cancels or retries a
+mutation.
 
 The cleanup job requires a successful fsynced intent journal before every
 POST and retains one outcome-reconciliation read, so unknown outcomes are not

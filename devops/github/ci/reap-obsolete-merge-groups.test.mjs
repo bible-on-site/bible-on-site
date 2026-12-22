@@ -28,6 +28,43 @@ function fixture(runs=[run()]) {
 const call=(f,options={})=>reap({eventName:"workflow_run",payload:f.payload,api:f.api,journal:f.journal,...options});
 function node(head,base=sha("c"),number=20){return {position:1,state:"AWAITING_CHECKS",headCommit:{oid:head},baseCommit:{oid:base},pullRequest:{number,headRefOid:sha("d")}};}
 function ungrouped(number=21,position=1){return {position,state:"QUEUED",headCommit:null,baseCommit:null,pullRequest:{number,headRefOid:sha("e")}};}
+function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1")}={}) {
+ const state={runs:structuredClone(runs),refs:new Map(refs),cancels:[]};
+ const basePath="/repos/"+POLICY.repository;
+ const queueRepository={databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,
+  defaultBranchRef:{target:{oid:master}},
+  mergeQueue:{entries:{nodes:[],totalCount:0,pageInfo:{hasNextPage:false}}}};
+ const api=new GitHubApi("test-token",async url=>{
+  const path=url.pathname;
+  if(path===basePath)return Response.json(repo());
+  if(path===basePath+"/actions/workflows/ci.yml")return Response.json({id:POLICY.workflowId,path:POLICY.workflowPath});
+  if(path===basePath+"/actions/workflows/"+POLICY.workflowId+"/runs"){
+   const status=url.searchParams.get("status");const values=state.runs.filter(candidate=>candidate.status===status);
+   return Response.json({workflow_runs:structuredClone(values),total_count:values.length});
+  }
+  if(path.startsWith(basePath+"/actions/runs/")){
+   const tail=path.slice((basePath+"/actions/runs/").length);const id=Number(tail.split("/")[0]);
+   if(tail.endsWith("/cancel")){
+    state.cancels.push(id);const cancelled=state.runs.find(candidate=>candidate.id===id);
+    cancelled.status="completed";cancelled.conclusion="cancelled";return new Response(null,{status:202});
+   }
+   return Response.json(structuredClone(state.runs.find(candidate=>candidate.id===id)));
+  }
+  if(path===basePath+"/git/ref/heads/master")return Response.json({ref:"refs/heads/master",object:{sha:master}});
+  if(path.startsWith(basePath+"/git/ref/heads/")){
+   const branch=path.slice((basePath+"/git/ref/heads/").length);const ref=state.refs.get(branch);
+   return ref?Response.json(ref):new Response("not found",{status:404});
+  }
+  if(path.startsWith(basePath+"/pulls/")){
+   const number=Number(path.slice((basePath+"/pulls/").length));
+   const pull=pulls.get(number)??{state:"open",merged_at:null};
+   return Response.json({number,state:pull.state,merged_at:pull.merged_at??null});
+  }
+  if(path==="/graphql")return Response.json({data:{repository:queueRepository}});
+  throw new Error("unexpected path "+path);
+ },async()=>{});
+ return {state,api};
+}
 
 test("dry run records two independent proofs and cannot mutate",async()=>{
  const f=fixture();const result=await call(f);assert.equal(result.mode,"dry-run");assert.equal(result.actions[0].outcome,"would-cancel");assert.equal(result.actions[0].proofs.length,2);assert.deepEqual(f.state.cancels,[]);assert.deepEqual(f.state.journal,[]);
@@ -185,6 +222,39 @@ test("a GitHub cancellation conflict defers a pending run without starving later
  };
  const result=await call(f,{dryRun:false});assert.equal(result.complete,true);assert.equal(result.actions[0].outcome,"deferred");assert.equal(result.actions[0].reason,"github-run-not-cancellable");assert.equal(result.actions[1].outcome,"cancelled");assert.equal(result.mutationConfirmed,1);assert.deepEqual(f.state.cancels,[1,2]);assert.equal(f.state.journal[1].requestAccepted,false);
 });
+test("confirmed admission rejections do not consume the cancellation quota",async()=>{
+ const f=fixture([run(1,10,sha("a")),run(2,11,sha("c")),run(3,12,sha("d"))]);
+ f.state.runs[0].status="pending";f.state.runs[1].status="pending";
+ f.api.cancelRun=async id=>{
+  f.state.cancels.push(id);
+  if(id!==3)throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});
+  const cancelled=f.state.runs.find(candidate=>candidate.id===id);cancelled.status="completed";cancelled.conclusion="cancelled";return 202;
+ };
+ const result=await call(f,{dryRun:false});
+ assert.deepEqual(result.actions.map(action=>[action.runId,action.outcome]),[[1,"deferred"],[2,"deferred"],[3,"cancelled"]]);
+ assert.deepEqual(f.state.cancels,[1,2,3]);assert.equal(result.mutationConfirmed,1);
+});
+test("an executing candidate is tried before older non-admitted cancellation conflicts",async()=>{
+ const f=fixture([run(1,10,sha("a")),run(2,11,sha("c")),run(3,12,sha("d"))]);
+ f.state.runs[0].status="pending";f.state.runs[1].status="pending";f.state.runs[2].status="in_progress";
+ f.api.cancelRun=async id=>{
+  f.state.cancels.push(id);
+  if(id!==3)throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});
+  const cancelled=f.state.runs.find(candidate=>candidate.id===id);cancelled.status="completed";cancelled.conclusion="cancelled";return 202;
+ };
+ const result=await call(f,{dryRun:false});
+ assert.deepEqual(result.actions.map(action=>[action.runId,action.outcome]),[[3,"cancelled"],[1,"deferred"],[2,"deferred"]]);
+ assert.deepEqual(f.state.cancels,[3,1,2]);
+});
+test("confirmed admission rejections remain inside the explicit POST bound",async()=>{
+ const f=fixture(["a","c","d","e","f"].map((character,index)=>run(index+1,10+index,sha(character))));
+ for(const candidate of f.state.runs)candidate.status="pending";
+ f.api.cancelRun=async id=>{f.state.cancels.push(id);throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});};
+ const result=await call(f,{dryRun:false});
+ assert.equal(result.complete,true);assert.deepEqual(f.state.cancels,[1,2,3,4]);
+ assert.deepEqual(result.actions.slice(0,4).map(action=>action.outcome),Array(4).fill("deferred"));
+ assert.equal(result.actions[4].outcome,"skipped");assert.equal(result.actions[4].reason,"cancellation-post-limit");
+});
 test("API errors preserve earlier mutation evidence",async()=>{
  const f=fixture();f.api.getRef=async()=>{throw new Error("403");};await assert.rejects(call(f,{dryRun:false}),error=>{assert.equal(error.report.cancelRequests.length,0);return true;});assert.deepEqual(f.state.cancels,[]);
 });
@@ -233,42 +303,8 @@ test("HTTP adapter queries each active nonterminal run inventory",async()=>{
 test("mixed current and stale inventory retains both cancellations within the real request budget", async () => {
  const protectedRuns=["b","c","d","e"].map((character,index)=>run(index+1,20+index,sha(character)));
  const staleRuns=[run(5,30,sha("f")),run(6,30,sha("0"))];
- const state={runs:[...protectedRuns,...staleRuns],refs:new Map(),cancels:[]};
- for(const current of protectedRuns) {
-  state.refs.set(current.head_branch,{ref:"refs/heads/"+current.head_branch,object:{sha:current.head_sha}});
- }
- const basePath="/repos/"+POLICY.repository;
- const queueRepository={databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,
-  defaultBranchRef:{target:{oid:sha("1")}},
-  mergeQueue:{entries:{nodes:[],totalCount:0,pageInfo:{hasNextPage:false}}}};
- const api=new GitHubApi("test-token",async url=>{
-  const path=url.pathname;
-  if(path===basePath)return Response.json(repo());
-  if(path===basePath+"/actions/workflows/ci.yml")return Response.json({id:POLICY.workflowId,path:POLICY.workflowPath});
-  if(path===basePath+"/actions/workflows/"+POLICY.workflowId+"/runs"){
-   const status=url.searchParams.get("status");const values=state.runs.filter(candidate=>candidate.status===status);
-   return Response.json({workflow_runs:structuredClone(values),total_count:values.length});
-  }
-  if(path.startsWith(basePath+"/actions/runs/")){
-   const tail=path.slice((basePath+"/actions/runs/").length);
-   const id=Number(tail.split("/")[0]);
-   if(tail.endsWith("/cancel")){
-    state.cancels.push(id);const cancelled=state.runs.find(candidate=>candidate.id===id);
-    cancelled.status="completed";cancelled.conclusion="cancelled";return new Response(null,{status:202});
-   }
-   return Response.json(structuredClone(state.runs.find(candidate=>candidate.id===id)));
-  }
-  if(path===basePath+"/git/ref/heads/master")return Response.json({ref:"refs/heads/master",object:{sha:sha("1")}});
-  if(path.startsWith(basePath+"/git/ref/heads/")){
-   const branch=path.slice((basePath+"/git/ref/heads/").length);const ref=state.refs.get(branch);
-   return ref?Response.json(ref):new Response("not found",{status:404});
-  }
-  if(path.startsWith(basePath+"/pulls/")){
-   return Response.json({number:Number(path.slice((basePath+"/pulls/").length)),state:"open",merged_at:null});
-  }
-  if(path==="/graphql")return Response.json({data:{repository:queueRepository}});
-  throw new Error("unexpected path "+path);
- },async()=>{});
+ const refs=new Map(protectedRuns.map(current=>[current.head_branch,{ref:"refs/heads/"+current.head_branch,object:{sha:current.head_sha}}]));
+ const {state,api}=realInventory([...protectedRuns,...staleRuns],{refs});
  const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
  assert.equal(report.complete,true);
  assert.deepEqual(state.cancels,[5,6]);
@@ -276,6 +312,21 @@ test("mixed current and stale inventory retains both cancellations within the re
  assert.deepEqual(report.actions.slice(4).map(action=>action.outcome),["cancelled","cancelled"]);
  assert.equal(report.mutationConfirmed,2);
  assert.ok(api.requests<=POLICY.maxRequests,"mixed inventory used "+api.requests+" requests");
+});
+
+test("a positively verified merged PR does not repeatedly crowd out obsolete cleanup", async () => {
+ const mergedRuns=["a","b","c","d","e"].map((character,index)=>run(index+1,30,sha(character)));
+ const staleRuns=[run(6,40,sha("f")),run(7,41,sha("0"))];
+ const pulls=new Map([[30,{state:"closed",merged_at:"2026-12-22T01:00:00Z"}]]);
+ const {state,api}=realInventory([...mergedRuns,...staleRuns],{pulls});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.slice(0,5).map(action=>action.reason),Array(5).fill("merged-production-validation"));
+ assert.equal(report.actions[0].proofs.length,1);
+ assert.deepEqual(report.actions.slice(1,5).map(action=>action.proofs.length),Array(4).fill(0));
+ assert.deepEqual(report.actions.slice(5).map(action=>action.outcome),["cancelled","cancelled"]);
+ assert.deepEqual(state.cancels,[6,7]);
+ assert.ok(api.requests<=POLICY.maxRequests,"merged inventory used "+api.requests+" requests");
 });
 
 test("dry-run models the apply cap within the unchanged request budget on a backlog", async () => {

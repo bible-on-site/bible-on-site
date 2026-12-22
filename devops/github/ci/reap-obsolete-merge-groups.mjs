@@ -14,6 +14,10 @@ export const POLICY = Object.freeze({
   maxCandidates: 100,
   maxRequests: 50,
   maxCancellations: 2,
+  // A confirmed scheduler-admission 409 is not a cancellation and does not
+  // consume the two-cancellation blast-radius budget. POST volume still stays
+  // explicitly bounded so a backlog of non-admitted runs ends each pass.
+  maxCancellationPosts: 4,
   maxBodyBytes: 2 * 1024 * 1024,
   requestTimeoutMs: 10_000,
   // Transient 5xx responses get a bounded retry inside the request budget;
@@ -30,6 +34,12 @@ export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requ
 const active = new Set(ACTIVE_RUN_STATUSES);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
+function cancellationPriority(run) {
+  // Only an executing run is known to have passed scheduler admission. Try it
+  // before older requested/waiting/pending entries so non-admitted 409s cannot
+  // consume the bounded POST budget ahead of cancellable active work.
+  return run.status === "in_progress" ? 0 : 1;
+}
 class ReaperError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -137,7 +147,7 @@ async function fullRunPageRead(api, status, delay, report) {
     }
   }
 }
-async function freshProof(api, listed) {
+async function freshProof(api, listed, merged) {
   const run = await api.getRun(listed.id);
   requireValue(sameRun(listed, run), "RUN_CHANGED");
   if (!active.has(run.status)) return { safe: false, reason: "not-active" };
@@ -164,7 +174,12 @@ async function freshProof(api, listed) {
   const number = Number(run.head_branch.split("/")[2].split("-")[1]);
   const pr = await api.getPullRequest(number);
   requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
-  if (pr.state === "MERGED" || pr.mergedAt !== null) return { safe: false, reason: "merged-production-validation" };
+  if (pr.state === "MERGED" || pr.mergedAt !== null) {
+    // Only this irreversible positive result crosses candidates. An open or
+    // unmerged state remains mutable and is reread at every proof fence.
+    merged.add(number);
+    return { safe: false, reason: "merged-production-validation" };
+  }
   const snapshot = await api.getQueue();
   const queue = fullQueue(snapshot);
   requireValue(hex(snapshot.repository.defaultBranchRef?.target?.oid), "DEFAULT_HEAD");
@@ -223,21 +238,25 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     requireValue(candidates.size <= POLICY.maxCandidates, "CANDIDATE_LIMIT");
     // Validate global queue visibility/completeness before the first mutation.
     fullQueue(await api.getQueue());
+    const merged = new Set();
     let plannedCancellations = 0;
-    for (const listed of [...candidates.values()].sort((a, b) => a.id - b.id)) {
+    const ordered = [...candidates.values()].sort((a, b) => cancellationPriority(a) - cancellationPriority(b) || a.id - b.id);
+    for (const listed of ordered) {
       const action = { runId: listed.id, head: listed.head_sha, proofs: [] };
       report.actions.push(action);
+      const number = Number(listed.head_branch.split("/")[2].split("-")[1]);
+      if (merged.has(number)) { action.outcome = "skipped"; action.reason = "merged-production-validation"; continue; }
       if (plannedCancellations >= POLICY.maxCancellations) { action.outcome = "skipped"; action.reason = "per-run-cancellation-limit"; continue; }
+      if (!dryRun && report.cancelRequests.length >= POLICY.maxCancellationPosts) { action.outcome = "skipped"; action.reason = "cancellation-post-limit"; continue; }
       for (let fence = 0; fence < 2; fence++) {
-        const proof = await freshProof(api, listed);
+        const proof = await freshProof(api, listed, merged);
         action.proofs.push(proof);
         if (!proof.safe) { action.outcome = "skipped"; action.reason = proof.reason; break; }
       }
       if (action.outcome === "skipped") continue;
-      // Dry-run must model the same bounded work as apply, including its cap.
+      // Dry-run must model the same bounded cancellation work as apply.
       // Otherwise a backlog consumes the request budget after enough safe plans.
-      plannedCancellations++;
-      if (dryRun) { action.outcome = "would-cancel"; continue; }
+      if (dryRun) { plannedCancellations++; action.outcome = "would-cancel"; continue; }
       requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
       await journal({ kind: "cancel-intent", runId: listed.id, head: listed.head_sha, ref: listed.head_branch, proofs: action.proofs });
       report.cancelRequests.push({ runId: listed.id, head: listed.head_sha });
@@ -256,6 +275,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       action.observedStatus = after.status;
       action.observedConclusion = after.conclusion;
       await journal({ kind: "cancel-observed", runId: listed.id, head: listed.head_sha, status: after.status, conclusion: after.conclusion, requestAccepted: !requestError });
+      let confirmedAdmissionRejection = false;
       if (after.status === "completed" && after.conclusion === "cancelled") {
         action.outcome = "cancelled"; report.mutationConfirmed++;
       } else if (after.status === "completed" && completedWithoutCancellation.has(after.conclusion)) {
@@ -264,12 +284,16 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
         action.outcome = "completed-without-cancellation";
       } else if (requestError?.httpStatus === 409 && after.status !== "completed") {
         // GitHub rejects cancellation while a pending run has not been admitted
-        // to its scheduler. That run remains bounded by later native events;
-        // do not let it starve other proved candidates in this pass.
+        // to its scheduler. That proven non-mutation does not consume a
+        // cancellation slot; the separate POST bound still ends the pass.
         action.outcome = "deferred"; action.reason = "github-run-not-cancellable";
+        confirmedAdmissionRejection = true;
       } else if (requestError) {
         throw new ReaperError("CANCEL_OUTCOME_UNCONFIRMED");
       }
+      // Accepted and uncertain POSTs can mutate and therefore consume the
+      // two-cancellation blast-radius budget even when the run finished first.
+      if (!confirmedAdmissionRejection) plannedCancellations++;
     }
     report.complete = true;
     return report;
