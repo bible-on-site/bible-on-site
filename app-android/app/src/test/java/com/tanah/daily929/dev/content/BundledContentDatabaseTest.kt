@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.content
 
+import com.tanah.daily929.dev.diagnostics.DiagnosticLogSink
+import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -113,6 +115,37 @@ class BundledContentDatabaseTest {
 
         val unavailable = result as ContentDatabaseOpenResult.Unavailable
         assertEquals(ContentDatabaseUnavailableReason.PACKAGED_SOURCE_UNAVAILABLE, unavailable.reason)
+    }
+
+    /** Verifies unavailable content is classified once through the diagnostics seam. */
+    @Test
+    fun `open reports unavailable content through the diagnostics seam`() = withTemporaryDirectory { directory ->
+        val writes = mutableListOf<String>()
+        val diagnosticLogger = DiagnosticLogger(
+            DiagnosticLogSink { severity, tag, message -> writes += "$severity|$tag|$message" },
+        )
+        val database = BundledContentDatabase(
+            contract = BundledContentDatabaseContracts.TANAH_VIEW,
+            packagedSource = MissingSource,
+            databaseFactory = JdbcSqliteDatabase.Factory,
+            sourceVersion = SOURCE_VERSION,
+            workingDirectory = File(directory, "work"),
+            platformEdges = BundledContentPlatformEdges(diagnosticLogger = diagnosticLogger),
+        )
+
+        val result = database.open()
+
+        assertEquals(
+            ContentDatabaseUnavailableReason.PACKAGED_SOURCE_UNAVAILABLE,
+            (result as ContentDatabaseOpenResult.Unavailable).reason,
+        )
+        assertEquals(
+            listOf(
+                "WARNING|TanahNative|content-database.open subject=tanah-view " +
+                    "detail=packaged_source_unavailable",
+            ),
+            writes,
+        )
     }
 
     /** Verifies corrupt bytes retained offline degrade as unreadable instead of crashing startup. */

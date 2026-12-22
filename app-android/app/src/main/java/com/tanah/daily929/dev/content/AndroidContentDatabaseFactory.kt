@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.system.ErrnoException
 import android.system.Os
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -107,7 +108,10 @@ object AndroidContentDatabaseFactory {
             databaseFactory = AndroidSqliteDatabase.Factory(),
             sourceVersion = sourceVersion,
             workingDirectory = applicationContext.filesDir,
-            atomicRename = AndroidAtomicFileRename,
+            platformEdges = BundledContentPlatformEdges(
+                atomicRename = AndroidAtomicFileRename,
+                diagnosticLogger = AndroidPlatformDiagnostics.createLogger(),
+            ),
         )
     }
 }
