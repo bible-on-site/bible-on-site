@@ -2726,18 +2726,39 @@ describe("merge-group workflow contract", () => {
 			"lint --strict --recursive --parallel",
 			"--configuration .swift-format",
 			"- name: Install pinned SwiftLint",
-			"SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
-			"c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
+			"SwiftLint/releases/download/",
+			"shasum -a 256 -c -",
 			"- name: Lint Swift source",
 			"--strict --no-cache",
 			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
 		]) {
 			assert.ok(scaffold.includes(fragment), fragment);
 		}
+		assert.match(
+			scaffold,
+			/SwiftLint\/releases\/download\/[0-9]+\.[0-9]+\.[0-9]+\/portable_swiftlint\.zip/,
+			"the archive URL must pin a semantic SwiftLint release without pinning the test to that release",
+		);
+		assert.match(
+			scaffold,
+			/expected_hash="[a-f0-9]{64}"/,
+			"the archive must carry a pinned SHA-256 without pinning the test to that digest",
+		);
 		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
+		const install = scaffold.indexOf("- name: Install pinned SwiftLint");
+		const checksum = scaffold.indexOf("shasum -a 256 -c -");
+		const extract = scaffold.indexOf("unzip -q -o");
 		const lint = scaffold.indexOf("- name: Lint Swift source");
 		const build = scaffold.indexOf("- name: Build and test the Swift scaffold");
-		assert.ok(formatting >= 0 && lint > formatting && build > lint);
+		assert.ok(
+			formatting >= 0 &&
+				install >= 0 &&
+				checksum > install &&
+				extract > checksum &&
+				lint > formatting &&
+				lint > extract &&
+				build > lint,
+		);
 	});
 
 	test("queue perushim and native audio producers have matching required gates", () => {
