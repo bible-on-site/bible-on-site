@@ -109,6 +109,7 @@ class BundledContentDatabaseTest {
             databaseFactory = JdbcSqliteDatabase.Factory,
             sourceVersion = SOURCE_VERSION,
             workingDirectory = workingDirectory,
+            platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
         )
 
         val result = database.open()
@@ -130,7 +131,10 @@ class BundledContentDatabaseTest {
             databaseFactory = JdbcSqliteDatabase.Factory,
             sourceVersion = SOURCE_VERSION,
             workingDirectory = File(directory, "work"),
-            platformEdges = BundledContentPlatformEdges(diagnosticLogger = diagnosticLogger),
+            platformEdges = BundledContentPlatformEdges(
+                atomicRename = JavaAtomicFileRename,
+                diagnosticLogger = diagnosticLogger,
+            ),
         )
 
         val result = database.open()
@@ -161,6 +165,7 @@ class BundledContentDatabaseTest {
             databaseFactory = JdbcSqliteDatabase.Factory,
             sourceVersion = SOURCE_VERSION,
             workingDirectory = workingDirectory,
+            platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
         )
 
         val result = database.open()
@@ -196,6 +201,7 @@ class BundledContentDatabaseTest {
         databaseFactory = JdbcSqliteDatabase.Factory,
         sourceVersion = SOURCE_VERSION,
         workingDirectory = workingDirectory,
+        platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
     ).open()
 
     private class FileSource(private val file: File) : PackagedBinarySource {

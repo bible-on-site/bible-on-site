@@ -42,8 +42,11 @@ sealed interface ContentDatabaseOpenResult {
 
 /** Runtime platform edges used by the bundled content database contract. */
 data class BundledContentPlatformEdges(
-    /** Atomic same-directory file replacement edge. */
-    val atomicRename: AtomicFileRename = JavaAtomicFileRename,
+    /**
+     * Atomic same-directory file replacement edge. There is no portable default
+     * because the correct primitive is platform-specific.
+     */
+    val atomicRename: AtomicFileRename,
     /** Structured diagnostics edge; pure contract tests default to no output. */
     val diagnosticLogger: DiagnosticLogger = DiagnosticLogger.NO_OP,
 )
@@ -63,7 +66,7 @@ class BundledContentDatabase(
     /** `{version}+{build}` source identity recorded in `.srcver`; null always hash-verifies. */
     private val sourceVersion: String?,
     workingDirectory: File,
-    platformEdges: BundledContentPlatformEdges = BundledContentPlatformEdges(),
+    platformEdges: BundledContentPlatformEdges,
 ) {
     private val installer = BundledSqliteInstaller(workingDirectory, platformEdges.atomicRename)
     private val diagnosticLogger = platformEdges.diagnosticLogger
