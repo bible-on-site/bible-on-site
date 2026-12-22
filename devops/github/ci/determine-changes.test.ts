@@ -2731,6 +2731,7 @@ describe("merge-group workflow contract", () => {
 			"- name: Lint Swift source",
 			"--strict --no-cache",
 			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
+			"-parallel-testing-enabled NO",
 		]) {
 			assert.ok(scaffold.includes(fragment), fragment);
 		}
