@@ -38,6 +38,11 @@ function invariantError(code, detail) {
   error.detail = detail;
   return error;
 }
+function httpError(status) {
+  const error = new ReaperError("HTTP_" + status);
+  error.httpStatus = status;
+  return error;
+}
 function requireValue(value, code) { if (!value) throw new ReaperError(code); }
 export function positive(value) { return Number.isSafeInteger(value) && value > 0; }
 export function hex(value) {
@@ -136,15 +141,6 @@ async function freshProof(api, listed) {
   const run = await api.getRun(listed.id);
   requireValue(sameRun(listed, run), "RUN_CHANGED");
   if (!active.has(run.status)) return { safe: false, reason: "not-active" };
-  // A positive authenticated ref read precedes interpreting exact-ref 404.
-  const master = await api.getRef(POLICY.base);
-  requireValue(master.status === 200 && master.ref === "refs/heads/master"
-    && hex(master.sha), "REF_READ_NOT_PROVEN");
-  if (master.sha === run.head_sha) return { safe: false, reason: "current-master-head" };
-  const number = Number(run.head_branch.split("/")[2].split("-")[1]);
-  const pr = await api.getPullRequest(number);
-  requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
-  if (pr.state === "MERGED" || pr.mergedAt !== null) return { safe: false, reason: "merged-production-validation" };
   const ref = await api.getRef(run.head_branch);
   let refDeleted = false;
   let replacementRefSha = null;
@@ -153,12 +149,22 @@ async function freshProof(api, listed) {
     // The queue reuses one ref name while its base is unchanged. A moved ref is
     // positive proof of a replacement group, but an exact same-head ref can
     // still be the valid validation that deletion simply has not caught yet.
+    // That positive exact match needs no costlier proof; a missing or moved
+    // ref is interpreted only after the authenticated master read below.
     if (ref.sha === run.head_sha) return { safe: false, reason: "ref-exists" };
     replacementRefSha = ref.sha;
   } else {
     requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
     refDeleted = true;
   }
+  const master = await api.getRef(POLICY.base);
+  requireValue(master.status === 200 && master.ref === "refs/heads/master"
+    && hex(master.sha), "REF_READ_NOT_PROVEN");
+  if (master.sha === run.head_sha) return { safe: false, reason: "current-master-head" };
+  const number = Number(run.head_branch.split("/")[2].split("-")[1]);
+  const pr = await api.getPullRequest(number);
+  requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
+  if (pr.state === "MERGED" || pr.mergedAt !== null) return { safe: false, reason: "merged-production-validation" };
   const snapshot = await api.getQueue();
   const queue = fullQueue(snapshot);
   requireValue(hex(snapshot.repository.defaultBranchRef?.target?.oid), "DEFAULT_HEAD");
@@ -215,23 +221,12 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       candidates.set(run.id, run);
     }
     requireValue(candidates.size <= POLICY.maxCandidates, "CANDIDATE_LIMIT");
-    // A merged PR's remaining tests may still validate production under HEADGREEN.
-    // Cache only this irreversible state, never an OPEN result across fences.
-    const merged = new Set();
-    const numbers = [...new Set([...candidates.values()].map(run => Number(run.head_branch.split("/")[2].split("-")[1])))];
-    for (const number of numbers) {
-      const pr = await api.getPullRequest(number);
-      requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
-      if (pr.state === "MERGED" || pr.mergedAt !== null) merged.add(number);
-    }
     // Validate global queue visibility/completeness before the first mutation.
     fullQueue(await api.getQueue());
     let plannedCancellations = 0;
     for (const listed of [...candidates.values()].sort((a, b) => a.id - b.id)) {
       const action = { runId: listed.id, head: listed.head_sha, proofs: [] };
       report.actions.push(action);
-      const number = Number(listed.head_branch.split("/")[2].split("-")[1]);
-      if (merged.has(number)) { action.outcome = "skipped"; action.reason = "merged-production-validation"; continue; }
       if (plannedCancellations >= POLICY.maxCancellations) { action.outcome = "skipped"; action.reason = "per-run-cancellation-limit"; continue; }
       for (let fence = 0; fence < 2; fence++) {
         const proof = await freshProof(api, listed);
@@ -267,6 +262,11 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
         // The run can finish between the final proof and the normal cancel POST.
         // Its exact immutable identity is already checked; no cancellation is credited.
         action.outcome = "completed-without-cancellation";
+      } else if (requestError?.httpStatus === 409 && after.status !== "completed") {
+        // GitHub rejects cancellation while a pending run has not been admitted
+        // to its scheduler. That run remains bounded by later native events;
+        // do not let it starve other proved candidates in this pass.
+        action.outcome = "deferred"; action.reason = "github-run-not-cancellable";
       } else if (requestError) {
         throw new ReaperError("CANCEL_OUTCOME_UNCONFIRMED");
       }
@@ -321,8 +321,8 @@ export class GitHubApi {
         await response.body?.cancel();
         return { status: 404 };
       }
-      requireValue(response.status === 200 || (method === "POST"
-        && (response.status === 202 || response.status === 204)), "HTTP_" + response.status);
+      if (!(response.status === 200 || (method === "POST"
+        && (response.status === 202 || response.status === 204)))) throw httpError(response.status);
       return await this.body(response);
     }
   }
