@@ -43,7 +43,7 @@ Then, in order:
 
 1. **Merge the green** — required checks green AND every review thread triaged/resolved (mandatory per ruleset) → `gh pr merge <n> --squash`, confirm the queue entry per CI-REFERENCE. For subagent-authored PRs, read the actual diff before merging (`gh pr diff <n>`) — green checks prove gates passed, not that the change is the right one; you own what you merge. A green PR run is not merge evidence: the queue runs its own full-suite `merge_group` run, tracked at the next sweep.
 2. **Triage the red** — classify with evidence (below), act, move on.
-3. **Dispatch** — next task into a lane (subagent or self).
+3. **Dispatch** — next task into a lane (subagent or self). When the assigned queue empties, pull the next independent item from the issue backlog by priority instead of idling — waiting on CI is never the reason to stop producing.
 
 ## Failure triage — evidence required
 
@@ -61,7 +61,7 @@ Every failure ends in exactly one state: **fixed-forward**, **green-on-rerun**, 
 
 ## Subagent fan-out
 
-- Independent tasks → parallel `pr-worker` background subagents, one worktree each. Collision-prone tasks (same files/lines, one renames what the other edits) → do NOT race them: stack instead — base the dependent branch on the other lane's branch (`gh pr create --base <parent-branch>`); restack onto master when the bottom merges.
+- Independent tasks → parallel `pr-worker` background subagents, one worktree each. Every subagent is a full agent session with its own cost — fan out for real parallelism, not reflexively. Collision-prone tasks (same files/lines, one renames what the other edits) → do NOT race them: stack instead — base the dependent branch on the other lane's branch (`gh pr create --base <parent-branch>`); restack onto master when the bottom merges.
 - Spawn prompts must be self-contained: absolute worktree path, branch name, full task spec, module validation commands, push instructions, required report format. Subagents cannot see this conversation. Template:
 
   ```text
