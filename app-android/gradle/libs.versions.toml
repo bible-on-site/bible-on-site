@@ -15,3 +15,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 # Not applied. Its classpath presence selects the supported Kotlin Gradle
 # plugin version used by AGP's built-in Kotlin integration.
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
