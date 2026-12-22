@@ -272,13 +272,29 @@ public actor SQLiteDatabase {
                 return .text("")
             }
             let data = Data(bytes: bytes, count: byteCount)
-            // Foundation's data decoder is the strict UTF-8 validator available
-            // at the scaffold's iOS 15 floor; the newer validating Sequence
-            // initializer requires iOS 18.
-            guard let text = String(data: data, encoding: .utf8) else {
+            guard let text = Self.strictUTF8String(from: data) else {
                 throw SQLiteDatabaseError.invalidTextEncoding(column: columnName)
             }
             return .text(text)
+        }
+    }
+
+    /// Decodes UTF-8 without repairing malformed input or treating a leading
+    /// U+FEFF scalar as a byte-order mark. SQLite already supplies a byte length
+    /// and forces the UTF-8 representation, so every scalar is payload content.
+    private static func strictUTF8String(from data: Data) -> String? {
+        var decoder = UTF8()
+        var byteIterator = data.makeIterator()
+        var scalars = String.UnicodeScalarView()
+        while true {
+            switch decoder.decode(&byteIterator) {
+            case .scalarValue(let scalar):
+                scalars.append(scalar)
+            case .emptyInput:
+                return String(scalars)
+            case .error:
+                return nil
+            }
         }
     }
 

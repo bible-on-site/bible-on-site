@@ -56,8 +56,9 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   copies publish atomically, schema and catalog build-timestamp validation gate
   trust before replacement, offline copies are retained when packaged bytes are
   absent, unreadable, or contract-invalid, and serialized read-only SQLite
-  access rejects invalid UTF-8 text instead of decoding it lossily, while
-  degrading missing/corrupt content without crashing;
+  access treats UTF-8 exactly: malformed bytes fail the query and valid
+  scalars, including leading U+FEFF, round-trip unchanged, while missing or
+  corrupt content degrades without crashing;
 - structured diagnostics and crash-free degradation contracts: bounded
   low-cardinality machine tokens reject prose, paths, user content, and error
   messages, the platform-log edge remains injectable, recognized blocking

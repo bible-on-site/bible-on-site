@@ -71,6 +71,20 @@ final class SQLiteDatabaseTests: XCTestCase {
         await database.close()
     }
 
+    func testSQLitePreservesLeadingByteOrderMarkScalarInText() async throws {
+        let fixture = try AdoptionFixture()
+        let databaseURL = fixture.applicationDataURL.appendingPathComponent("leading-ufeff.sqlite")
+        let database = try SQLiteDatabase(path: databaseURL, mode: .readWriteCreate)
+        let text = "\u{FEFF}שלום"
+        try await database.execute("CREATE TABLE leading_ufeff_probe (label TEXT)")
+        try await database.execute("INSERT INTO leading_ufeff_probe VALUES (?)", parameters: [.text(text)])
+
+        let rows = try await database.query("SELECT label FROM leading_ufeff_probe")
+        await database.close()
+
+        XCTAssertEqual(rows.first?["label"], .text(text))
+    }
+
     func testBundledSQLiteOpensReadOnlyAndQueriesTheContractShape() async throws {
         let fixture = try AdoptionFixture()
         try await fixture.writeContractSQLitePackage()
