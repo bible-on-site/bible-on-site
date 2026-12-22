@@ -43,7 +43,7 @@ Then, in order:
 
 1. **Merge the green** — required checks green AND every review thread triaged/resolved (mandatory per ruleset) → `gh pr merge <n> --squash`, confirm the queue entry per CI-REFERENCE. For subagent-authored PRs, read the actual diff before merging (`gh pr diff <n>`) — green checks prove gates passed, not that the change is the right one; you own what you merge. A green PR run is not merge evidence: the queue runs its own full-suite `merge_group` run, tracked at the next sweep.
 2. **Triage the red** — classify with evidence (below), act, move on.
-3. **Dispatch** — next task into a lane (subagent or self). When the assigned queue empties, pull the next independent item from the issue backlog by priority instead of idling — waiting on CI is never the reason to stop producing.
+3. **Dispatch** — next task into a lane (subagent or self). When the assigned queue empties: if ongoing backlog work is in scope (explicit user instruction or standing rule), pull the next independent item by priority instead of idling; otherwise enter the drain phase. Waiting on CI is never a reason to stop producing while in-scope work remains.
 
 ## Failure triage — evidence required
 
