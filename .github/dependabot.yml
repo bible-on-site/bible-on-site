@@ -63,6 +63,15 @@ updates:
       - "dependencies"
       - "security"
 
+  - package-ecosystem: "gradle"
+    directory: "/app-android"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    labels:
+      - "dependencies"
+      - "security"
+
   - package-ecosystem: "docker"
     directories:
       - "/data/sefaria/mongodb-docker"

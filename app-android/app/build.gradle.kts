@@ -143,6 +143,21 @@ val validateBuildLaneMatrix = tasks.register("validateBuildLaneMatrix") {
     }
 }
 
+// Application lock state covers variant/test dependency resolution, not
+// build-tool implementation classpaths.
+val applicationDependencyConfiguration =
+    Regex("""^(debug|internal|production)(UnitTest|AndroidTest)?(Compile|Runtime)Classpath$""")
+
+dependencyLocking {
+    lockMode = LockMode.STRICT
+}
+
+configurations.matching { configuration ->
+    applicationDependencyConfiguration.matches(configuration.name)
+}.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true

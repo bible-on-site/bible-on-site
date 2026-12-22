@@ -7,6 +7,16 @@
 engines:
   metric:
     enabled: false
+  # Gradle lockfiles are generated line-oriented resolution state, not Java
+  # source. Checkstyle otherwise applies its 80-column source rule to module
+  # lines whose configuration lists cannot be wrapped without breaking the
+  # format. Keep this scoped to Checkstyle; Trivy and the other engines are not
+  # excluded.
+  checkstyle:
+    exclude_paths:
+      - "app-android/app/gradle.lockfile"
+      - "app-android/buildscript-gradle.lockfile"
+      - "app-android/settings-gradle.lockfile"
   # Executed on a verifier-owned MySQL 8.4 server. T-SQL SET directives,
   # schema qualification and SQL Server compression do not apply to this fixture.
   tsqllint:

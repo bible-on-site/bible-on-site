@@ -33,6 +33,55 @@ during type-resolved analysis, so forcing that mode would make generated
 `serializer()` references unresolved and the results inaccurate. This is a
 documented tool boundary, not a finding baseline or suppression.
 
+External Gradle dependency versions are centralized in
+`app-android/gradle/libs.versions.toml` as exact immutable pins; build scripts
+use catalog accessors rather than inline coordinates. Application dependency
+configurations and the root buildscript classpath use Gradle dependency locking
+in `STRICT` mode, and the generated lockfiles are source-controlled so catalog
+and resolved-graph updates remain one atomic reviewable change. The application
+boundary is the variant, unit-test, and Android-test compile/runtime classpaths.
+Build-tool implementation classpaths such as compiler execution, AGP lint and
+detekt are not application dependency configurations. Their exact plugin/tool
+versions remain catalog-controlled, and dependency submission still resolves and
+reports those complete tool graphs for security review. Regenerate all
+lock state with the full lane contract, not the dependency-report task alone,
+because AGP creates some internal configurations only while lane tasks execute
+and the report can print failed resolutions while still exiting successfully.
+Gradle writes updated lockfiles only when the build finishes, while the policy
+host tests read the files already on disk. Keep tests out of the generation
+invocation, then validate the regenerated state in a second invocation:
+
+```text
+cd app-android
+./gradlew --no-daemon validateDependencyResolution lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction --write-locks
+./gradlew --no-daemon test lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction
+```
+
+Metadata-only resolution is lenient about unresolved edges: a
+stale-lock probe made even the dependency-graph extraction task exit zero while
+omitting the unresolved module. `validateDependencyResolution` therefore scans
+the same resolution metadata for `UnresolvedDependencyResult` values without
+resolving artifacts, and dependency submission runs it before extraction when
+the checked-out tree provides it. This keeps strict-lock drift fail-closed
+without reinstalling the Android SDK in the graph lane.
+
+Ordinary Renovate Gradle updates are grouped separately and are not
+auto-merged because the hosted updater cannot execute the repository wrapper
+to regenerate lock state. Dependabot remains security-update-only. Any Gradle
+version update is incomplete until the catalog and every lockfile are
+regenerated and validated in the same change. Gradle dependency
+verification metadata is deliberately outside this slice: a generated
+checksum-only file is trust-on-first-use and proves later integrity rather
+than publisher authenticity, while neither hosted update path can regenerate
+it atomically with the strict lock state. Adopting checksums/signatures
+requires a reviewed trust bootstrap and update contract in
+[#4270](https://github.com/bible-on-site/bible-on-site/issues/4270). The
+dependency submission workflow submits the scaffold's Gradle graph through
+`gradle/actions/dependency-submission` with the same immutable base/head SHA
+and ref provenance as NuGet. Component Detection's Gradle detector is not the
+graph source: its lockfile scan is a flat Maven inventory with no dependency
+edges or explicit/direct dependency markers.
+
 The delivery-lane boundary keeps debug, internal, and production-shaped builds
 in Gradle build types because those lanes control compilation, debuggability,
 signing, and packaging posture. Product flavors are intentionally empty: the
@@ -129,10 +178,10 @@ preference/file storage adapter slice, bundled SQLite content-access
 contract, structured diagnostics/crash-free degradation seam, layered
 endpoint/asset configuration contract, typed reader GraphQL operation
 contract, wired reader GraphQL service composition/diagnostics boundary,
-Kotlin static analysis beyond the existing Android lint gate, and Gradle
-build-type/flavor lane boundaries are implemented. Explicit dependency/version
-policy and Gradle dependency-graph integration, and exercising the contract
-layer from the debug shell remain open.
+Kotlin static analysis beyond the existing Android lint gate, Gradle
+build-type/flavor lane boundaries, and the explicit dependency/version policy
+with Gradle dependency-graph integration are implemented. Exercising the
+contract layer from the debug shell remains open.
 
 Purpose: choose the native architecture and implement the platform-facing
 contract layer before feature screens.
