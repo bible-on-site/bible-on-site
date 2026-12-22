@@ -190,8 +190,11 @@ silently green a suite.
 `app_android_ci_changed` is deliberately not a module-release flag. It selects
 the isolated Kotlin scaffold for `app-android/**`, its reusable workflow, or
 the central workflow/routing inputs that can invoke it, without selecting the
-MAUI `app` module. The scaffold can therefore block merges without entering
-MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
+MAUI `app` module. The reusable lane runs host-unit tests in each enabled
+debug/internal/production-shaped build lane, detekt Kotlin static analysis,
+Android lint, and the debug assembly. The scaffold can therefore block merges
+without entering MAUI packaging, store-release, version-bump, or mobile-e2e
+lanes.
 
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|
@@ -203,7 +206,7 @@ MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
 | App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR and merge queue only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
 | App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — toolchain `swift-format` lint, pinned strict SwiftLint, unsigned simulator build, and XCTest contract suite on `xcode-27`; never packages, releases, or uploads artifacts |
-| Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests, Android lint, and debug assembly; no MAUI package or release work |
+| Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests in every enabled build lane, detekt Kotlin static analysis, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
 | Recitation alignment and RustFS | `recitation_ci` | `data`/`website` decoder | Alignment invariants, preprocessor, deploy-routing and RustFS storage tests |

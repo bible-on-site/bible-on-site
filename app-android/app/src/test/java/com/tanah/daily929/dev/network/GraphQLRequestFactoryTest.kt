@@ -60,7 +60,7 @@ class GraphQLRequestFactoryTest {
         assertTrue(operationNameIndex < queryIndex)
         assertTrue(queryIndex < variablesIndex)
         assertEquals(
-            "{\"entryIds\":[\"משה\"],\"masora\":false,\"perekIds\":[1]}",
+            """{"entryIds":["משה"],"masora":false,"perekIds":[1]}""",
             jsonBody(firstBody).getValue(VARIABLES_KEY).jsonObject.getValue(CONTEXT_KEY).jsonObject.toString(),
         )
     }

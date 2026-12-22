@@ -68,10 +68,12 @@ object LegacyReadingStateMigration {
         if (bookmarkNamesFileJson != null) {
             return BookmarkNamesSelection(bookmarkNamesFileJson, requiresMigration = false)
         }
-        val requiresMigration = !legacyPreferenceJson.isNullOrEmpty() && legacyPreferenceJson != EMPTY_NAMES_MARKER
+        val migrationJson = legacyPreferenceJson?.takeIf {
+            it.isNotEmpty() && it != EMPTY_NAMES_MARKER
+        }
         return BookmarkNamesSelection(
-            json = if (requiresMigration) legacyPreferenceJson.orEmpty() else "",
-            requiresMigration = requiresMigration,
+            json = migrationJson.orEmpty(),
+            requiresMigration = migrationJson != null,
         )
     }
 

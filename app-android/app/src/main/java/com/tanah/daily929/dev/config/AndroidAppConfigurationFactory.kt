@@ -38,11 +38,7 @@ object AndroidAppConfigurationFactory {
     }
 
     private fun currentBuildConfiguration(): AppBuildConfiguration =
-        if (BuildConfig.DEBUG) {
-            AppBuildConfiguration.DEBUG
-        } else {
-            AppBuildConfiguration.RELEASE
-        }
+        AppBuildLane.forBuildType(BuildConfig.BUILD_TYPE).configuration
 
     private fun currentDeviceKind(): AppDeviceKind =
         if (VirtualDeviceClassification.isVirtualDevice(currentAndroidBuildSignals())) {
