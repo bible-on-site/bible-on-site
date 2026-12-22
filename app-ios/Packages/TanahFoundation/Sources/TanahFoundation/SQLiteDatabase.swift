@@ -272,7 +272,10 @@ public actor SQLiteDatabase {
                 return .text("")
             }
             let data = Data(bytes: bytes, count: byteCount)
-            guard let text = String(validating: data, as: UTF8.self) else {
+            // Foundation's data decoder is the strict UTF-8 validator available
+            // at the scaffold's iOS 15 floor; the newer validating Sequence
+            // initializer requires iOS 18.
+            guard let text = String(data: data, encoding: .utf8) else {
                 throw SQLiteDatabaseError.invalidTextEncoding(column: columnName)
             }
             return .text(text)
