@@ -26,7 +26,8 @@ export const POLICY = Object.freeze({
   maxRunPageReads: 5,
   pageRereadDelayMs: 3_000,
 });
-const active = new Set(["queued", "in_progress"]);
+export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
+const active = new Set(ACTIVE_RUN_STATUSES);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
 class ReaperError extends Error {
@@ -145,11 +146,19 @@ async function freshProof(api, listed) {
   requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
   if (pr.state === "MERGED" || pr.mergedAt !== null) return { safe: false, reason: "merged-production-validation" };
   const ref = await api.getRef(run.head_branch);
+  let refDeleted = false;
+  let replacementRefSha = null;
   if (ref.status === 200) {
     requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_CHANGED");
-    return { safe: false, reason: "ref-exists" };
+    // The queue reuses one ref name while its base is unchanged. A moved ref is
+    // positive proof of a replacement group, but an exact same-head ref can
+    // still be the valid validation that deletion simply has not caught yet.
+    if (ref.sha === run.head_sha) return { safe: false, reason: "ref-exists" };
+    replacementRefSha = ref.sha;
+  } else {
+    requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
+    refDeleted = true;
   }
-  requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
   const snapshot = await api.getQueue();
   const queue = fullQueue(snapshot);
   requireValue(hex(snapshot.repository.defaultBranchRef?.target?.oid), "DEFAULT_HEAD");
@@ -158,7 +167,7 @@ async function freshProof(api, listed) {
     return { safe: false, reason: "current-queue-reference" };
   }
   return { safe: true, runId: run.id, head: run.head_sha, ref: run.head_branch,
-    refDeleted: true, queueHeads: queue.heads, queueBases: queue.bases };
+    refDeleted, replacementRefSha, queueHeads: queue.heads, queueBases: queue.bases };
 }
 
 /**
@@ -193,7 +202,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       "WORKFLOW_IDENTITY");
     const collected = [];
     // No pagination is silently dropped. Overflow retains manual cleanup.
-    for (const status of ["queued", "in_progress"]) {
+    for (const status of ACTIVE_RUN_STATUSES) {
       collected.push(...await fullRunPageRead(api, status, delay, report));
     }
     const candidates = new Map();

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, readFile, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { POLICY, GitHubApi, durableJournal, queueRef, reap } from "./reap-obsolete-merge-groups.mjs";
+import { ACTIVE_RUN_STATUSES, POLICY, GitHubApi, durableJournal, queueRef, reap } from "./reap-obsolete-merge-groups.mjs";
 const sha = character => character.repeat(40);
 const repo = () => ({ id: POLICY.repositoryId, full_name: POLICY.repository, default_branch: "master" });
 function run(id=1, number=10, head=sha("a")) {
@@ -43,6 +43,26 @@ test("journal failure and missing journal both prevent a POST",async()=>{
 });
 test("existing refs preserve valid work",async()=>{
  const f=fixture();f.state.refs.set(f.payload.workflow_run.head_branch,{status:200,ref:"refs/heads/"+f.payload.workflow_run.head_branch,sha:sha("a")});const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"ref-exists");assert.deepEqual(f.state.cancels,[]);
+});
+for(const status of ACTIVE_RUN_STATUSES){test("active "+status+" runs are reconciled as cancellation candidates",async()=>{
+ const f=fixture();f.state.runs[0].status=status;const r=await call(f,{dryRun:false});assert.equal(r.actions[0].outcome,"cancelled");assert.deepEqual(f.state.cancels,[1]);
+});}
+test("a queue ref moved to a replacement head does not preserve the old run",async()=>{
+ const branch=run().head_branch;const f=fixture();f.state.refs.set(branch,{status:200,ref:"refs/heads/"+branch,sha:sha("f")});const r=await call(f,{dryRun:false});assert.equal(r.actions[0].outcome,"cancelled");assert.deepEqual(f.state.cancels,[1]);assert.equal(r.actions[0].proofs[0].refDeleted,false);assert.equal(r.actions[0].proofs[0].replacementRefSha,sha("f"));
+});
+test("current queue topology still protects an old head after its ref moved",async()=>{
+ const branch=run().head_branch;const f=fixture();f.state.refs.set(branch,{status:200,ref:"refs/heads/"+branch,sha:sha("f")});f.state.queueNodes=[node(sha("a"))];const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"current-queue-reference");assert.deepEqual(f.state.cancels,[]);
+});
+test("a ref returning to the candidate head at the second fence blocks cancellation",async()=>{
+ const branch=run().head_branch;const f=fixture();const read=f.api.getRef;let branchReads=0;
+ f.api.getRef=async requested=>{
+  if(requested!=="master"){
+   branchReads++;
+   return {status:200,ref:"refs/heads/"+requested,sha:branchReads===1?sha("f"):sha("a")};
+  }
+  return read(requested);
+ };
+ const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"ref-exists");assert.equal(r.actions[0].proofs.length,2);assert.deepEqual(f.state.cancels,[]);
 });
 for(const location of ["head","base"]){test("current queue "+location+" is preserved",async()=>{
  const f=fixture();f.state.queueNodes=[location==="head"?node(sha("a")):node(sha("c"),sha("a"))];const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"current-queue-reference");assert.deepEqual(f.state.cancels,[]);
@@ -181,6 +201,15 @@ test("workflow_run passes stay bounded: only CI starts and re-runs trigger",asyn
 test("repository identity uses GitHub's canonical endpoint without a trailing slash",async()=>{
  const paths=[];const api=new GitHubApi("test-token",async url=>{paths.push(url.pathname);return Response.json(repo());});
  assert.equal((await api.getRepository()).id,POLICY.repositoryId);assert.deepEqual(paths,["/repos/"+POLICY.repository]);
+});
+
+test("HTTP adapter queries each active nonterminal run inventory",async()=>{
+ const searches=[];const api=new GitHubApi("test-token",async url=>{searches.push(url.search);return Response.json({workflow_runs:[],total_count:0});});
+ for(const status of ACTIVE_RUN_STATUSES){
+  const page=await api.listRuns(status);assert.equal(page.total_count,0);assert.equal(page.hasNextPage,false);
+ }
+ assert.deepEqual(searches,ACTIVE_RUN_STATUSES.map(status=>`?event=merge_group&status=${status}&per_page=100&page=1`));
+ await assert.rejects(api.listRuns("completed"),/RUN_STATUS/);
 });
 
 
@@ -344,7 +373,7 @@ test("an inconsistent run page is reread within a bounded window before failing 
   const delays = [];
   const result = await call(f, {dryRun: false, delay: async ms => { delays.push(ms); }});
   assert.equal(result.actions[0].outcome, "cancelled");
-  assert.equal(reads, 2 + inconsistentReads); // reread queued page, then in_progress once
+  assert.equal(reads, ACTIVE_RUN_STATUSES.length + inconsistentReads); // reread the queued page, then read each remaining active status once
   assert.equal(result.runPageRereads, inconsistentReads);
   assert.deepEqual(delays, Array(inconsistentReads).fill(POLICY.pageRereadDelayMs));
   assert.deepEqual(f.state.cancels, [1]);
