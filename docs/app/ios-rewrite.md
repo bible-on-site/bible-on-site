@@ -45,9 +45,10 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   dedications, with deterministic request construction, response decoding,
   and error mapping at the signed transport boundary;
 - a layered configuration boundary that mirrors the MAUI endpoint contract:
-  trimmed packaged raw assets, environment fallbacks, debug virtual-device
-  loopback behavior, production release endpoints, local/public asset origins,
-  cached one-time probes, and optional signing-credential resolution that keeps
+  trimmed packaged raw assets whose unreadable or non-UTF-8 bytes degrade
+  through diagnostics, environment fallbacks, debug virtual-device loopback
+  behavior, production release endpoints, local/public asset origins, cached
+  one-time probes, and optional signing-credential resolution that keeps
   credential absence unsigned rather than fatal;
 - bundled SQLite foundation contracts: the shared raw snapshots copy into the
   development bundle, exact `.srcver` version markers and SHA-256
@@ -59,8 +60,9 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - structured diagnostics and crash-free degradation contracts: bounded
   low-cardinality machine tokens reject prose, paths, user content, and error
   messages, the platform-log edge remains injectable, recognized blocking
-  file-I/O failures degrade through caller-owned fallbacks, and unavailable
-  bundled content opens emit one sanitized warning;
+  file-I/O failures degrade through caller-owned fallbacks, and unreadable
+  packaged assets or unavailable bundled content opens emit one sanitized
+  warning;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.

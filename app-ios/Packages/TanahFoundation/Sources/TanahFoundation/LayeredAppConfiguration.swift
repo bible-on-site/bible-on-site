@@ -28,20 +28,70 @@ public enum AppDeviceKind: Equatable, Sendable {
     }
 }
 
+private enum PackagedConfigurationDiagnosticTokens {
+    static let component = "packaged-config"
+    static let action = "read-trimmed"
+    static let unreadableDetail = "asset-unreadable"
+}
+
 /// Runtime edge that reads optional UTF-8 configuration files packaged in the
-/// application bundle. Missing, unreadable, and non-UTF-8 files degrade to nil.
+/// application bundle. Missing and blank files degrade to nil silently;
+/// unreadable and non-UTF-8 files degrade to nil through one structured
+/// warning that never carries asset contents, paths, or error messages.
 public enum PackagedAppConfiguration {
-    public static func bundledValue(named fileName: String, bundle: Bundle = .main) -> String? {
+    public static func bundledValue(
+        named fileName: String,
+        bundle: Bundle = .main,
+        diagnosticLogger: DiagnosticLogger = ApplePlatformDiagnostics.makeLogger()
+    ) -> String? {
         let path = fileName as NSString
         let pathExtension = path.pathExtension
         let resourceName = pathExtension.isEmpty ? fileName : path.deletingPathExtension
-        guard let url = bundle.url(
+        let resourceURL = bundle.url(
             forResource: resourceName,
             withExtension: pathExtension.isEmpty ? nil : pathExtension
-        ), let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
+        )
+        return bundledValue(resourceURL: resourceURL, diagnosticLogger: diagnosticLogger)
+    }
+
+    /// Reads one already-located packaged value. A nil URL means absence, not
+    /// a read failure; a non-nil URL whose bytes cannot be read as UTF-8 is
+    /// the crash-free degradation boundary shared with the MAUI contract.
+    public static func bundledValue(
+        resourceURL: URL?,
+        diagnosticLogger: DiagnosticLogger = ApplePlatformDiagnostics.makeLogger()
+    ) -> String? {
+        // `Data(contentsOf:)` is the operation's only throwing edge, so every
+        // thrown failure belongs to this blocking file-I/O boundary. The
+        // optional result is the packaged-configuration fallback contract,
+        // not a general error-suppression mechanism.
+        try? diagnosticLogger.captureIODegradation(
+            component: PackagedConfigurationDiagnosticTokens.component,
+            action: PackagedConfigurationDiagnosticTokens.action,
+            detail: PackagedConfigurationDiagnosticTokens.unreadableDetail,
+            fallback: { nil },
+            operation: {
+                guard let resourceURL else {
+                    return nil
+                }
+                let data = try Data(contentsOf: resourceURL)
+                guard let rawValue = String(data: data, encoding: .utf8) else {
+                    // Fixed tokens already satisfy the shared diagnostic-event
+                    // contract; no error object exists for invalid UTF-8.
+                    diagnosticLogger.log(event: DiagnosticEvent(
+                        severity: .warning,
+                        component: PackagedConfigurationDiagnosticTokens.component,
+                        action: PackagedConfigurationDiagnosticTokens.action,
+                        detail: PackagedConfigurationDiagnosticTokens.unreadableDetail,
+                        subject: nil,
+                        errorType: nil
+                    ))
+                    return nil
+                }
+                let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+        )
     }
 }
 
