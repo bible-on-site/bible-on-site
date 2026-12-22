@@ -16,7 +16,7 @@ private struct PackagedContentValidationError: Error, LocalizedError {
     }
 }
 
-public enum ContentDatabaseOpenResult {
+public enum ContentDatabaseOpenResult: Sendable {
     case ready(database: SQLiteDatabase, fingerprint: String?)
     case unavailable(reason: ContentDatabaseUnavailableReason, detail: String)
 }
@@ -28,14 +28,17 @@ public enum ContentDatabaseOpenResult {
 public actor BundledContentDatabase {
     private let contract: BundledContentDatabaseContract
     private let bundledDatabase: BundledSQLiteDatabase
+    private let diagnosticLogger: DiagnosticLogger
 
     public init(
         contract: BundledContentDatabaseContract,
         applicationDataDirectory: URL,
         resourceLocator: any PackagedResourceLocating,
-        sourceVersion: PackagedContentVersion?
+        sourceVersion: PackagedContentVersion?,
+        diagnosticLogger: DiagnosticLogger = .noOp
     ) throws {
         self.contract = contract
+        self.diagnosticLogger = diagnosticLogger
         bundledDatabase = try BundledSQLiteDatabase(
             fileName: contract.fileName,
             applicationDataDirectory: applicationDataDirectory,
@@ -51,6 +54,12 @@ public actor BundledContentDatabase {
     /// input into a typed result instead of throwing through feature startup.
     /// Each ready result owns an independent read-only connection.
     public func open() async -> ContentDatabaseOpenResult {
+        let result = await openValidated()
+        reportIfUnavailable(result)
+        return result
+    }
+
+    private func openValidated() async -> ContentDatabaseOpenResult {
         let databaseURL: URL
         do {
             databaseURL = try await bundledDatabase.refresh()
@@ -71,6 +80,22 @@ public actor BundledContentDatabase {
             return unavailable(.unreadableDatabase, "database open failed", error: error)
         }
         return await validateOpened(database)
+    }
+
+    private func reportIfUnavailable(_ result: ContentDatabaseOpenResult) {
+        guard case let .unavailable(reason, _) = result else {
+            return
+        }
+        // The contract initializer validates diagnosticName; diagnosticDetail
+        // is a fixed machine-token mapping.
+        diagnosticLogger.log(event: DiagnosticEvent(
+            severity: .warning,
+            component: "content-database",
+            action: "open",
+            detail: reason.diagnosticDetail,
+            subject: contract.diagnosticName,
+            errorType: nil
+        ))
     }
 
     private static func validatePackagedDatabase(
@@ -135,5 +160,20 @@ public actor BundledContentDatabase {
         error: Error
     ) -> ContentDatabaseOpenResult {
         .unavailable(reason: reason, detail: "\(detail): \(error.localizedDescription)")
+    }
+}
+
+private extension ContentDatabaseUnavailableReason {
+    var diagnosticDetail: String {
+        switch self {
+        case .packagedSourceUnavailable:
+            return "packaged_source_unavailable"
+        case .unreadableDatabase:
+            return "unreadable_database"
+        case .schemaMismatch:
+            return "schema_mismatch"
+        case .contentFingerprintMismatch:
+            return "content_fingerprint_mismatch"
+        }
     }
 }

@@ -56,6 +56,11 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   trust before replacement, offline copies are retained when packaged bytes are
   absent, unreadable, or contract-invalid, and serialized read-only SQLite
   access degrades missing/corrupt content without crashing;
+- structured diagnostics and crash-free degradation contracts: bounded
+  low-cardinality machine tokens reject prose, paths, user content, and error
+  messages, the platform-log edge remains injectable, recognized blocking
+  file-I/O failures degrade through caller-owned fallbacks, and unavailable
+  bundled content opens emit one sanitized warning;
 - a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.

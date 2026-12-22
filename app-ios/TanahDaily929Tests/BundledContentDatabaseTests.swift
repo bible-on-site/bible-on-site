@@ -95,6 +95,33 @@ final class BundledContentDatabaseTests: XCTestCase {
         XCTAssertEqual(result.unavailability?.reason, .packagedSourceUnavailable)
     }
 
+    func testBundledContractsPinStableDiagnosticIdentities() {
+        XCTAssertEqual(BundledContentDatabaseContracts.tanahView.diagnosticName, "tanah-view")
+        XCTAssertEqual(BundledContentDatabaseContracts.perushimCatalog.diagnosticName, "perushim-catalog")
+    }
+
+    func testOpenReportsUnavailableContentOnceThroughTheDiagnosticsSeam() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        fixture.markMissing()
+        let recorder = DiagnosticWriteRecorder()
+
+        let result = try await openContentDatabase(
+            contract: contract,
+            fixture: fixture,
+            diagnosticLogger: recorder.logger()
+        )
+
+        XCTAssertEqual(result.unavailability?.reason, .packagedSourceUnavailable)
+        XCTAssertEqual(
+            recorder.writes(),
+            [
+                "warning|TanahNative|content-database.open subject=tanah-view " +
+                "detail=packaged_source_unavailable"
+            ]
+        )
+    }
+
     func testBundledContentDatabaseRetainsReadableCopyWhenPackageReadFails() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)
@@ -205,13 +232,15 @@ final class BundledContentDatabaseTests: XCTestCase {
     private func openContentDatabase(
         contract: BundledContentDatabaseContract,
         fixture: AdoptionFixture,
-        sourceVersion: PackagedContentVersion = BundledSQLiteTestData.version
+        sourceVersion: PackagedContentVersion = BundledSQLiteTestData.version,
+        diagnosticLogger: DiagnosticLogger = .noOp
     ) async throws -> ContentDatabaseOpenResult {
         let contentDatabase = try BundledContentDatabase(
             contract: contract,
             applicationDataDirectory: fixture.applicationDataURL,
             resourceLocator: fixture.locator,
-            sourceVersion: sourceVersion
+            sourceVersion: sourceVersion,
+            diagnosticLogger: diagnosticLogger
         )
         return await contentDatabase.open()
     }
