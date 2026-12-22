@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, readFile, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { POLICY, GitHubApi, durableJournal, queueRef, reap } from "./reap-obsolete-merge-groups.mjs";
+import { ACTIVE_RUN_STATUSES, POLICY, GitHubApi, durableJournal, queueRef, reap } from "./reap-obsolete-merge-groups.mjs";
 const sha = character => character.repeat(40);
 const repo = () => ({ id: POLICY.repositoryId, full_name: POLICY.repository, default_branch: "master" });
 function run(id=1, number=10, head=sha("a")) {
@@ -28,6 +28,45 @@ function fixture(runs=[run()]) {
 const call=(f,options={})=>reap({eventName:"workflow_run",payload:f.payload,api:f.api,journal:f.journal,...options});
 function node(head,base=sha("c"),number=20){return {position:1,state:"AWAITING_CHECKS",headCommit:{oid:head},baseCommit:{oid:base},pullRequest:{number,headRefOid:sha("d")}};}
 function ungrouped(number=21,position=1){return {position,state:"QUEUED",headCommit:null,baseCommit:null,pullRequest:{number,headRefOid:sha("e")}};}
+function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1"),rejectedCancels=new Set()}={}) {
+ const state={runs:structuredClone(runs),refs:new Map(refs),cancels:[]};
+ const basePath="/repos/"+POLICY.repository;
+ const queueRepository={databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,
+  defaultBranchRef:{target:{oid:master}},
+  mergeQueue:{entries:{nodes:[],totalCount:0,pageInfo:{hasNextPage:false}}}};
+ const api=new GitHubApi("test-token",async url=>{
+  const path=url.pathname;
+  if(path===basePath)return Response.json(repo());
+  if(path===basePath+"/actions/workflows/ci.yml")return Response.json({id:POLICY.workflowId,path:POLICY.workflowPath});
+  if(path===basePath+"/actions/workflows/"+POLICY.workflowId+"/runs"){
+   const status=url.searchParams.get("status");const values=state.runs.filter(candidate=>candidate.status===status);
+   return Response.json({workflow_runs:structuredClone(values),total_count:values.length});
+  }
+  if(path.startsWith(basePath+"/actions/runs/")){
+   const tail=path.slice((basePath+"/actions/runs/").length);const id=Number(tail.split("/")[0]);
+   if(tail.endsWith("/cancel")){
+    state.cancels.push(id);
+    if(rejectedCancels.has(id))return new Response("conflict",{status:409});
+    const cancelled=state.runs.find(candidate=>candidate.id===id);
+    cancelled.status="completed";cancelled.conclusion="cancelled";return new Response(null,{status:202});
+   }
+   return Response.json(structuredClone(state.runs.find(candidate=>candidate.id===id)));
+  }
+  if(path===basePath+"/git/ref/heads/master")return Response.json({ref:"refs/heads/master",object:{sha:master}});
+  if(path.startsWith(basePath+"/git/ref/heads/")){
+   const branch=path.slice((basePath+"/git/ref/heads/").length);const ref=state.refs.get(branch);
+   return ref?Response.json(ref):new Response("not found",{status:404});
+  }
+  if(path.startsWith(basePath+"/pulls/")){
+   const number=Number(path.slice((basePath+"/pulls/").length));
+   const pull=pulls.get(number)??{state:"open",merged_at:null};
+   return Response.json({number,state:pull.state,merged_at:pull.merged_at??null});
+  }
+  if(path==="/graphql")return Response.json({data:{repository:queueRepository}});
+  throw new Error("unexpected path "+path);
+ },async()=>{});
+ return {state,api};
+}
 
 test("dry run records two independent proofs and cannot mutate",async()=>{
  const f=fixture();const result=await call(f);assert.equal(result.mode,"dry-run");assert.equal(result.actions[0].outcome,"would-cancel");assert.equal(result.actions[0].proofs.length,2);assert.deepEqual(f.state.cancels,[]);assert.deepEqual(f.state.journal,[]);
@@ -44,6 +83,34 @@ test("journal failure and missing journal both prevent a POST",async()=>{
 test("existing refs preserve valid work",async()=>{
  const f=fixture();f.state.refs.set(f.payload.workflow_run.head_branch,{status:200,ref:"refs/heads/"+f.payload.workflow_run.head_branch,sha:sha("a")});const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"ref-exists");assert.deepEqual(f.state.cancels,[]);
 });
+test("a positive same-head ref skips costlier proof reads",async()=>{
+ const f=fixture();const branch=f.payload.workflow_run.head_branch;f.state.refs.set(branch,{status:200,ref:"refs/heads/"+branch,sha:sha("a")});
+ let masterReads=0,prReads=0,queueReads=0;const readRef=f.api.getRef,readPr=f.api.getPullRequest,readQueue=f.api.getQueue;
+ f.api.getRef=async requested=>{if(requested==="master")masterReads++;return readRef(requested);};
+ f.api.getPullRequest=async number=>{prReads++;return readPr(number);};
+ f.api.getQueue=async()=>{queueReads++;return readQueue();};
+ const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"ref-exists");assert.equal(masterReads,0);assert.equal(prReads,0);assert.equal(queueReads,1);assert.deepEqual(f.state.cancels,[]);
+});
+for(const status of ACTIVE_RUN_STATUSES){test("active "+status+" runs are reconciled as cancellation candidates",async()=>{
+ const f=fixture();f.state.runs[0].status=status;const r=await call(f,{dryRun:false});assert.equal(r.actions[0].outcome,"cancelled");assert.deepEqual(f.state.cancels,[1]);
+});}
+test("a queue ref moved to a replacement head does not preserve the old run",async()=>{
+ const branch=run().head_branch;const f=fixture();f.state.refs.set(branch,{status:200,ref:"refs/heads/"+branch,sha:sha("f")});const r=await call(f,{dryRun:false});assert.equal(r.actions[0].outcome,"cancelled");assert.deepEqual(f.state.cancels,[1]);assert.equal(r.actions[0].proofs[0].refDeleted,false);assert.equal(r.actions[0].proofs[0].replacementRefSha,sha("f"));
+});
+test("current queue topology still protects an old head after its ref moved",async()=>{
+ const branch=run().head_branch;const f=fixture();f.state.refs.set(branch,{status:200,ref:"refs/heads/"+branch,sha:sha("f")});f.state.queueNodes=[node(sha("a"))];const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"current-queue-reference");assert.deepEqual(f.state.cancels,[]);
+});
+test("a ref returning to the candidate head at the second fence blocks cancellation",async()=>{
+ const f=fixture();const read=f.api.getRef;let branchReads=0;
+ f.api.getRef=async requested=>{
+  if(requested!=="master"){
+   branchReads++;
+   return {status:200,ref:"refs/heads/"+requested,sha:branchReads===1?sha("f"):sha("a")};
+  }
+  return read(requested);
+ };
+ const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"ref-exists");assert.equal(r.actions[0].proofs.length,2);assert.deepEqual(f.state.cancels,[]);
+});
 for(const location of ["head","base"]){test("current queue "+location+" is preserved",async()=>{
  const f=fixture();f.state.queueNodes=[location==="head"?node(sha("a")):node(sha("c"),sha("a"))];const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"current-queue-reference");assert.deepEqual(f.state.cancels,[]);
 });}
@@ -52,7 +119,7 @@ test("merged PR validation survives HEADGREEN queue/ref removal",async()=>{
 });
 test("current master and a PR merged between fences are protected",async()=>{
  const f=fixture();f.state.master=sha("a");const r=await call(f,{dryRun:false});assert.equal(r.actions[0].reason,"current-master-head");
- const g=fixture();let reads=0;g.api.getPullRequest=async number=>({number,state:++reads<3?"OPEN":"MERGED",mergedAt:reads<3?null:"2026-10-29T01:00:00Z"});const q=await call(g,{dryRun:false});assert.equal(q.actions[0].reason,"merged-production-validation");assert.deepEqual(g.state.cancels,[]);
+ const g=fixture();let reads=0;g.api.getPullRequest=async number=>({number,state:++reads<2?"OPEN":"MERGED",mergedAt:reads<2?null:"2026-10-29T01:00:00Z"});const q=await call(g,{dryRun:false});assert.equal(q.actions[0].reason,"merged-production-validation");assert.deepEqual(g.state.cancels,[]);
 });
 test("a queue/ref race in the second fence blocks cancellation",async()=>{
  for(const kind of ["queue","ref"]){const f=fixture();let calls=0;
@@ -148,6 +215,48 @@ test("per-invocation cancellation cap retains later candidates",async()=>{
 test("unknown cancellation outcome is reconciled without retrying the POST",async()=>{
  const f=fixture();f.api.cancelRun=async id=>{f.state.cancels.push(id);throw new Error("transport lost");};await assert.rejects(call(f,{dryRun:false}),/CANCEL_OUTCOME_UNCONFIRMED/);assert.deepEqual(f.state.cancels,[1]);assert.equal(f.state.journal[1].kind,"cancel-observed");
 });
+test("a GitHub cancellation conflict defers a pending run without starving later candidates",async()=>{
+ const f=fixture([run(1,10,sha("a")),run(2,11,sha("c"))]);
+ f.api.cancelRun=async id=>{
+  f.state.cancels.push(id);
+  if(id===1)throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});
+  const cancelled=f.state.runs.find(candidate=>candidate.id===id);cancelled.status="completed";cancelled.conclusion="cancelled";return 202;
+ };
+ const result=await call(f,{dryRun:false});assert.equal(result.complete,true);assert.equal(result.actions[0].outcome,"deferred");assert.equal(result.actions[0].reason,"github-run-not-cancellable");assert.equal(result.actions[1].outcome,"cancelled");assert.equal(result.mutationConfirmed,1);assert.deepEqual(f.state.cancels,[1,2]);assert.equal(f.state.journal[1].requestAccepted,false);
+});
+test("confirmed admission rejections do not consume the cancellation quota",async()=>{
+ const f=fixture([run(1,10,sha("a")),run(2,11,sha("c")),run(3,12,sha("d"))]);
+ f.state.runs[0].status="pending";f.state.runs[1].status="pending";
+ f.api.cancelRun=async id=>{
+  f.state.cancels.push(id);
+  if(id!==3)throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});
+  const cancelled=f.state.runs.find(candidate=>candidate.id===id);cancelled.status="completed";cancelled.conclusion="cancelled";return 202;
+ };
+ const result=await call(f,{dryRun:false});
+ assert.deepEqual(result.actions.map(action=>[action.runId,action.outcome]),[[1,"deferred"],[2,"deferred"],[3,"cancelled"]]);
+ assert.deepEqual(f.state.cancels,[1,2,3]);assert.equal(result.mutationConfirmed,1);
+});
+test("an executing candidate is tried before older non-admitted cancellation conflicts",async()=>{
+ const f=fixture([run(1,10,sha("a")),run(2,11,sha("c")),run(3,12,sha("d"))]);
+ f.state.runs[0].status="pending";f.state.runs[1].status="pending";f.state.runs[2].status="in_progress";
+ f.api.cancelRun=async id=>{
+  f.state.cancels.push(id);
+  if(id!==3)throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});
+  const cancelled=f.state.runs.find(candidate=>candidate.id===id);cancelled.status="completed";cancelled.conclusion="cancelled";return 202;
+ };
+ const result=await call(f,{dryRun:false});
+ assert.deepEqual(result.actions.map(action=>[action.runId,action.outcome]),[[3,"cancelled"],[1,"deferred"],[2,"deferred"]]);
+ assert.deepEqual(f.state.cancels,[3,1,2]);
+});
+test("confirmed admission rejections end in a bounded POST skip rather than a sweep failure",async()=>{
+ const f=fixture(["a","c","d","e","f"].map((character,index)=>run(index+1,10+index,sha(character))));
+ for(const candidate of f.state.runs)candidate.status="pending";
+ f.api.cancelRun=async id=>{f.state.cancels.push(id);throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});};
+ const result=await call(f,{dryRun:false});
+ assert.equal(result.complete,true);assert.deepEqual(f.state.cancels,[1,2,3]);
+ assert.deepEqual(result.actions.slice(0,3).map(action=>action.outcome),Array(3).fill("deferred"));
+ assert.deepEqual(result.actions.slice(3).map(action=>[action.outcome,action.reason]),Array(2).fill(["skipped","cancellation-post-limit"]));
+});
 test("API errors preserve earlier mutation evidence",async()=>{
  const f=fixture();f.api.getRef=async()=>{throw new Error("403");};await assert.rejects(call(f,{dryRun:false}),error=>{assert.equal(error.report.cancelRequests.length,0);return true;});assert.deepEqual(f.state.cancels,[]);
 });
@@ -183,6 +292,89 @@ test("repository identity uses GitHub's canonical endpoint without a trailing sl
  assert.equal((await api.getRepository()).id,POLICY.repositoryId);assert.deepEqual(paths,["/repos/"+POLICY.repository]);
 });
 
+test("HTTP adapter queries each active nonterminal run inventory",async()=>{
+ const searches=[];const api=new GitHubApi("test-token",async url=>{searches.push(url.search);return Response.json({workflow_runs:[],total_count:0});});
+ for(const status of ACTIVE_RUN_STATUSES){
+  const page=await api.listRuns(status);assert.equal(page.total_count,0);assert.equal(page.hasNextPage,false);
+ }
+ assert.deepEqual(searches,ACTIVE_RUN_STATUSES.map(status=>`?event=merge_group&status=${status}&per_page=100&page=1`));
+ await assert.rejects(api.listRuns("completed"),/RUN_STATUS/);
+});
+
+
+test("mixed current and stale inventory retains both cancellations within the real request budget", async () => {
+ const protectedRuns=["b","c","d","e"].map((character,index)=>run(index+1,20+index,sha(character)));
+ const staleRuns=[run(5,30,sha("f")),run(6,30,sha("0"))];
+ const refs=new Map(protectedRuns.map(current=>[current.head_branch,{ref:"refs/heads/"+current.head_branch,object:{sha:current.head_sha}}]));
+ const {state,api}=realInventory([...protectedRuns,...staleRuns],{refs});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(state.cancels,[5,6]);
+ assert.deepEqual(report.actions.slice(0,4).map(action=>action.reason),Array(4).fill("ref-exists"));
+ assert.deepEqual(report.actions.slice(4).map(action=>action.outcome),["cancelled","cancelled"]);
+ assert.equal(report.mutationConfirmed,2);
+ assert.ok(api.requests<=POLICY.maxRequests,"mixed inventory used "+api.requests+" requests");
+});
+
+test("a positively verified merged PR does not repeatedly crowd out obsolete cleanup", async () => {
+ const mergedRuns=["a","b","c","d","e"].map((character,index)=>run(index+1,30,sha(character)));
+ const staleRuns=[run(6,40,sha("f")),run(7,41,sha("0"))];
+ const pulls=new Map([[30,{state:"closed",merged_at:"2026-12-22T01:00:00Z"}]]);
+ const {state,api}=realInventory([...mergedRuns,...staleRuns],{pulls});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.slice(0,5).map(action=>action.reason),Array(5).fill("merged-production-validation"));
+ assert.equal(report.actions[0].proofs.length,1);
+ assert.deepEqual(report.actions.slice(1,5).map(action=>action.proofs.length),Array(4).fill(0));
+ assert.deepEqual(report.actions.slice(5).map(action=>action.outcome),["cancelled","cancelled"]);
+ assert.deepEqual(state.cancels,[6,7]);
+ assert.ok(api.requests<=POLICY.maxRequests,"merged inventory used "+api.requests+" requests");
+});
+
+test("mixed admission rejections and success fit the production request budget", async () => {
+ const runs=[run(1,30,sha("a")),run(2,31,sha("c")),run(3,32,sha("d")),run(4,33,sha("e"))];
+ runs[0].status="pending";runs[1].status="pending";
+ const {state,api}=realInventory(runs,{rejectedCancels:new Set([1,2])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.map(action=>[action.runId,action.outcome]),[[1,"deferred"],[2,"deferred"],[3,"cancelled"],[4,"skipped"]]);
+ assert.equal(report.actions[3].reason,"cancellation-post-limit");
+ assert.deepEqual(state.cancels,[1,2,3]);
+ assert.equal(api.requests,44);
+ assert.ok(api.requests<=POLICY.maxRequests,"mixed rejection inventory used "+api.requests+" requests");
+});
+
+test("live-run proof overhead produces a bounded request-budget skip before a short proof", async () => {
+ const protectedRuns=["1","2","3","4","5","6","7","8","9"].map((character,index)=>run(index+1,20+index,sha(character)));
+ const rejectedRuns=[run(10,30,sha("a")),run(11,31,sha("c"))];
+ for(const candidate of rejectedRuns)candidate.status="pending";
+ const cancellable=run(12,32,sha("d"));
+ const refs=new Map(protectedRuns.map(current=>[current.head_branch,{ref:"refs/heads/"+current.head_branch,object:{sha:current.head_sha}}]));
+ const {state,api}=realInventory([...protectedRuns,...rejectedRuns,cancellable],{refs,rejectedCancels:new Set([10,11])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(state.cancels,[10,11]);
+ assert.deepEqual(report.actions.slice(0,9).map(action=>action.reason),Array(9).fill("ref-exists"));
+ assert.deepEqual(report.actions.slice(9,11).map(action=>action.outcome),["deferred","deferred"]);
+ assert.equal(report.actions[11].outcome,"skipped");assert.equal(report.actions[11].reason,"request-budget");
+ assert.equal(api.requests,POLICY.maxRequests);
+});
+
+test("the essential reconcile reserve admits a final cancellation at the exact boundary", async () => {
+ const masterRun=run(1,20,sha("1"));
+ const mergedRun=run(2,30,sha("a"));
+ const rejectedRuns=[run(3,31,sha("c")),run(4,32,sha("d"))];
+ for(const candidate of rejectedRuns)candidate.status="pending";
+ const cancellable=run(5,33,sha("e"));
+ const pulls=new Map([[30,{state:"closed",merged_at:"2026-12-22T01:00:00Z"}]]);
+ const {state,api}=realInventory([masterRun,mergedRun,...rejectedRuns,cancellable],{pulls,rejectedCancels:new Set([3,4])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.map(action=>[action.runId,action.outcome]),[[1,"skipped"],[2,"skipped"],[3,"deferred"],[4,"deferred"],[5,"cancelled"]]);
+ assert.equal(report.actions[0].reason,"current-master-head");assert.equal(report.actions[1].reason,"merged-production-validation");
+ assert.deepEqual(state.cancels,[3,4,5]);
+ assert.equal(api.requests,POLICY.maxRequests+1);
+});
 
 test("dry-run models the apply cap within the unchanged request budget on a backlog", async () => {
  for (const dryRun of [true, false]) {
@@ -272,6 +464,11 @@ test("the cancellation POST is never replayed on a 5xx", async () => {
  assert.equal(calls, 1);
 });
 
+test("HTTP cancellation failures preserve their typed status", async () => {
+ const api = new GitHubApi("test-token", async () => new Response("conflict", {status: 409}));
+ await assert.rejects(api.cancelRun(1), error => error.message === "HTTP_409" && error.httpStatus === 409);
+});
+
 test("a POST retries a 5xx only when it opts in as idempotent", async () => {
  // The queue snapshot query opts in; a new mutation would not retry by default.
  const post = options => new GitHubApi("test-token", async () => {
@@ -344,7 +541,7 @@ test("an inconsistent run page is reread within a bounded window before failing 
   const delays = [];
   const result = await call(f, {dryRun: false, delay: async ms => { delays.push(ms); }});
   assert.equal(result.actions[0].outcome, "cancelled");
-  assert.equal(reads, 2 + inconsistentReads); // reread queued page, then in_progress once
+  assert.equal(reads, ACTIVE_RUN_STATUSES.length + inconsistentReads); // reread the queued page, then read each remaining active status once
   assert.equal(result.runPageRereads, inconsistentReads);
   assert.deepEqual(delays, Array(inconsistentReads).fill(POLICY.pageRereadDelayMs));
   assert.deepEqual(f.state.cancels, [1]);

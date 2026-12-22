@@ -14,6 +14,10 @@ export const POLICY = Object.freeze({
   maxCandidates: 100,
   maxRequests: 50,
   maxCancellations: 2,
+  // A confirmed scheduler-admission 409 is not a cancellation and does not
+  // consume the two-cancellation blast-radius budget. POST volume still stays
+  // explicitly bounded so a backlog of non-admitted runs ends each pass.
+  maxCancellationPosts: 3,
   maxBodyBytes: 2 * 1024 * 1024,
   requestTimeoutMs: 10_000,
   // Transient 5xx responses get a bounded retry inside the request budget;
@@ -26,9 +30,20 @@ export const POLICY = Object.freeze({
   maxRunPageReads: 5,
   pageRereadDelayMs: 3_000,
 });
-const active = new Set(["queued", "in_progress"]);
+export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
+const active = new Set(ACTIVE_RUN_STATUSES);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
+function cancellationPriority(run) {
+  // Only an executing run is known to have passed scheduler admission. Try it
+  // before older requested/waiting/pending entries so non-admitted 409s cannot
+  // consume the bounded POST budget ahead of cancellable active work.
+  return run.status === "in_progress" ? 0 : 1;
+}
+// Two full fences read run/ref/master/PR/queue state. Include the POST as
+// normal-budget work. The essential reconcile read has its own two-request
+// reserve: when these eleven normal requests fit, reconcile fits by request 51.
+const cancellationAttemptRequests = 2 * 5 + 1;
 class ReaperError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -36,6 +51,28 @@ function invariantError(code, detail) {
   const error = new ReaperError(code);
   error.detail = detail;
   return error;
+}
+function httpError(status) {
+  const error = new ReaperError("HTTP_" + status);
+  error.httpStatus = status;
+  return error;
+}
+const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
+  "getPullRequest", "getRef", "getQueue", "cancelRun"];
+function meteredApi(api) {
+  let logicalRequests = 0;
+  const metered = {};
+  for (const name of apiMethods) {
+    metered[name] = async (...args) => {
+      logicalRequests++;
+      return api[name](...args);
+    };
+  }
+  Object.defineProperty(metered, "requests", { get: () => {
+    const transportRequests = Number.isSafeInteger(api.requests) ? api.requests : 0;
+    return Math.max(logicalRequests, transportRequests);
+  } });
+  return metered;
 }
 function requireValue(value, code) { if (!value) throw new ReaperError(code); }
 export function positive(value) { return Number.isSafeInteger(value) && value > 0; }
@@ -131,11 +168,26 @@ async function fullRunPageRead(api, status, delay, report) {
     }
   }
 }
-async function freshProof(api, listed) {
+async function freshProof(api, listed, merged) {
   const run = await api.getRun(listed.id);
   requireValue(sameRun(listed, run), "RUN_CHANGED");
   if (!active.has(run.status)) return { safe: false, reason: "not-active" };
-  // A positive authenticated ref read precedes interpreting exact-ref 404.
+  const ref = await api.getRef(run.head_branch);
+  let refDeleted = false;
+  let replacementRefSha = null;
+  if (ref.status === 200) {
+    requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_CHANGED");
+    // The queue reuses one ref name while its base is unchanged. A moved ref is
+    // positive proof of a replacement group, but an exact same-head ref can
+    // still be the valid validation that deletion simply has not caught yet.
+    // That positive exact match needs no costlier proof; a missing or moved
+    // ref is interpreted only after the authenticated master read below.
+    if (ref.sha === run.head_sha) return { safe: false, reason: "ref-exists" };
+    replacementRefSha = ref.sha;
+  } else {
+    requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
+    refDeleted = true;
+  }
   const master = await api.getRef(POLICY.base);
   requireValue(master.status === 200 && master.ref === "refs/heads/master"
     && hex(master.sha), "REF_READ_NOT_PROVEN");
@@ -143,13 +195,12 @@ async function freshProof(api, listed) {
   const number = Number(run.head_branch.split("/")[2].split("-")[1]);
   const pr = await api.getPullRequest(number);
   requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
-  if (pr.state === "MERGED" || pr.mergedAt !== null) return { safe: false, reason: "merged-production-validation" };
-  const ref = await api.getRef(run.head_branch);
-  if (ref.status === 200) {
-    requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_CHANGED");
-    return { safe: false, reason: "ref-exists" };
+  if (pr.state === "MERGED" || pr.mergedAt !== null) {
+    // Only this irreversible positive result crosses candidates. An open or
+    // unmerged state remains mutable and is reread at every proof fence.
+    merged.add(number);
+    return { safe: false, reason: "merged-production-validation" };
   }
-  requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
   const snapshot = await api.getQueue();
   const queue = fullQueue(snapshot);
   requireValue(hex(snapshot.repository.defaultBranchRef?.target?.oid), "DEFAULT_HEAD");
@@ -158,7 +209,7 @@ async function freshProof(api, listed) {
     return { safe: false, reason: "current-queue-reference" };
   }
   return { safe: true, runId: run.id, head: run.head_sha, ref: run.head_branch,
-    refDeleted: true, queueHeads: queue.heads, queueBases: queue.bases };
+    refDeleted, replacementRefSha, queueHeads: queue.heads, queueBases: queue.bases };
 }
 
 /**
@@ -170,6 +221,7 @@ async function freshProof(api, listed) {
 export async function reap({ eventName, payload, api, dryRun = true, journal, delay = sleep }) {
   const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
     actions: [], cancelRequests: [], mutationConfirmed: 0, runPageRereads: 0 };
+  const client = meteredApi(api);
   try {
     requireValue(repository(payload?.repository)
       && payload.repository.default_branch === POLICY.base, "EVENT_REPOSITORY");
@@ -186,15 +238,15 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     } else {
       throw new ReaperError("UNSUPPORTED_EVENT");
     }
-    const repo = await api.getRepository();
+    const repo = await client.getRepository();
     requireValue(repository(repo) && repo.default_branch === POLICY.base, "API_REPOSITORY");
-    const workflow = await api.getWorkflow();
+    const workflow = await client.getWorkflow();
     requireValue(workflow.id === POLICY.workflowId && workflow.path === POLICY.workflowPath,
       "WORKFLOW_IDENTITY");
     const collected = [];
     // No pagination is silently dropped. Overflow retains manual cleanup.
-    for (const status of ["queued", "in_progress"]) {
-      collected.push(...await fullRunPageRead(api, status, delay, report));
+    for (const status of ACTIVE_RUN_STATUSES) {
+      collected.push(...await fullRunPageRead(client, status, delay, report));
     }
     const candidates = new Map();
     for (const run of collected) {
@@ -206,40 +258,34 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       candidates.set(run.id, run);
     }
     requireValue(candidates.size <= POLICY.maxCandidates, "CANDIDATE_LIMIT");
-    // A merged PR's remaining tests may still validate production under HEADGREEN.
-    // Cache only this irreversible state, never an OPEN result across fences.
-    const merged = new Set();
-    const numbers = [...new Set([...candidates.values()].map(run => Number(run.head_branch.split("/")[2].split("-")[1])))];
-    for (const number of numbers) {
-      const pr = await api.getPullRequest(number);
-      requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
-      if (pr.state === "MERGED" || pr.mergedAt !== null) merged.add(number);
-    }
     // Validate global queue visibility/completeness before the first mutation.
-    fullQueue(await api.getQueue());
+    fullQueue(await client.getQueue());
+    const merged = new Set();
     let plannedCancellations = 0;
-    for (const listed of [...candidates.values()].sort((a, b) => a.id - b.id)) {
+    const ordered = [...candidates.values()].sort((a, b) => cancellationPriority(a) - cancellationPriority(b) || a.id - b.id);
+    for (const listed of ordered) {
       const action = { runId: listed.id, head: listed.head_sha, proofs: [] };
       report.actions.push(action);
       const number = Number(listed.head_branch.split("/")[2].split("-")[1]);
       if (merged.has(number)) { action.outcome = "skipped"; action.reason = "merged-production-validation"; continue; }
       if (plannedCancellations >= POLICY.maxCancellations) { action.outcome = "skipped"; action.reason = "per-run-cancellation-limit"; continue; }
+      if (!dryRun && report.cancelRequests.length >= POLICY.maxCancellationPosts) { action.outcome = "skipped"; action.reason = "cancellation-post-limit"; continue; }
+      if (client.requests + cancellationAttemptRequests > POLICY.maxRequests) { action.outcome = "skipped"; action.reason = "request-budget"; continue; }
       for (let fence = 0; fence < 2; fence++) {
-        const proof = await freshProof(api, listed);
+        const proof = await freshProof(client, listed, merged);
         action.proofs.push(proof);
         if (!proof.safe) { action.outcome = "skipped"; action.reason = proof.reason; break; }
       }
       if (action.outcome === "skipped") continue;
-      // Dry-run must model the same bounded work as apply, including its cap.
+      // Dry-run must model the same bounded cancellation work as apply.
       // Otherwise a backlog consumes the request budget after enough safe plans.
-      plannedCancellations++;
-      if (dryRun) { action.outcome = "would-cancel"; continue; }
+      if (dryRun) { plannedCancellations++; action.outcome = "would-cancel"; continue; }
       requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
       await journal({ kind: "cancel-intent", runId: listed.id, head: listed.head_sha, ref: listed.head_branch, proofs: action.proofs });
       report.cancelRequests.push({ runId: listed.id, head: listed.head_sha });
       let requestError;
       try {
-        const status = await api.cancelRun(listed.id);
+        const status = await client.cancelRun(listed.id);
         requireValue(status === 202 || status === 204, "CANCEL_NOT_ACCEPTED");
         action.outcome = "cancellation-requested";
       } catch (error) {
@@ -247,20 +293,30 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
         action.outcome = "request-outcome-unknown";
       }
       // One reconciliation read, never another POST or a polling loop.
-      const after = await api.getRun(listed.id, { essential: true });
+      const after = await client.getRun(listed.id, { essential: true });
       requireValue(sameRun(listed, after), "RECONCILE_IDENTITY");
       action.observedStatus = after.status;
       action.observedConclusion = after.conclusion;
       await journal({ kind: "cancel-observed", runId: listed.id, head: listed.head_sha, status: after.status, conclusion: after.conclusion, requestAccepted: !requestError });
+      let confirmedAdmissionRejection = false;
       if (after.status === "completed" && after.conclusion === "cancelled") {
         action.outcome = "cancelled"; report.mutationConfirmed++;
       } else if (after.status === "completed" && completedWithoutCancellation.has(after.conclusion)) {
         // The run can finish between the final proof and the normal cancel POST.
         // Its exact immutable identity is already checked; no cancellation is credited.
         action.outcome = "completed-without-cancellation";
+      } else if (requestError?.httpStatus === 409 && after.status !== "completed") {
+        // GitHub rejects cancellation while a pending run has not been admitted
+        // to its scheduler. That proven non-mutation does not consume a
+        // cancellation slot; the separate POST bound still ends the pass.
+        action.outcome = "deferred"; action.reason = "github-run-not-cancellable";
+        confirmedAdmissionRejection = true;
       } else if (requestError) {
         throw new ReaperError("CANCEL_OUTCOME_UNCONFIRMED");
       }
+      // Accepted and uncertain POSTs can mutate and therefore consume the
+      // two-cancellation blast-radius budget even when the run finished first.
+      if (!confirmedAdmissionRejection) plannedCancellations++;
     }
     report.complete = true;
     return report;
@@ -312,8 +368,8 @@ export class GitHubApi {
         await response.body?.cancel();
         return { status: 404 };
       }
-      requireValue(response.status === 200 || (method === "POST"
-        && (response.status === 202 || response.status === 204)), "HTTP_" + response.status);
+      if (!(response.status === 200 || (method === "POST"
+        && (response.status === 202 || response.status === 204)))) throw httpError(response.status);
       return await this.body(response);
     }
   }

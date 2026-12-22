@@ -620,9 +620,11 @@ and [Fastlane's upload/distribution options](https://docs.fastlane.tools/actions
 
 ## Obsolete merge-group cleanup
 
-A deleted queue branch can leave its old CI run queued or running after the
-queue has rebuilt a replacement. CI currently assigns each merge-group run a
-unique concurrency key, so normal PR supersession does not remove these runs.
+A deleted queue branch, or one reused for a rebuilt replacement group, can
+leave its old CI run queued or running. CI currently assigns each merge-group
+run a unique concurrency key, so normal PR supersession does not remove these
+runs. Reusing one queue-ref name for a replacement head does not make the
+older run current.
 
 `reap-obsolete-merge-groups.yml` runs `--apply` with `actions: write` when a
 merge lands on `master`, validation starts, or a queue branch is deleted. It
@@ -633,9 +635,13 @@ merge commit. GitHub restricts `pull_request_target` on public repositories
 unless an Actions policy allows it, so this controller deliberately does not
 use that event. Run starts reconcile validation that starts after the merge,
 including re-runs that do not emit a `requested` event, without a scheduled
-polling job or a separate credential. Because every pass reconciles the whole active
-inventory, `requested` is intentionally absent as a second lifecycle trigger;
-`in_progress` still catches that validation before it consumes a runner.
+polling job or a separate credential. Because every pass reconciles the whole
+active inventory across `queued`, `in_progress`, `requested`, `waiting`, and
+`pending` runs, `requested` is intentionally absent as a second lifecycle
+trigger; `in_progress` still catches that validation before its
+capacity-constrained jobs consume scarce runners. The wider inventory matters
+because concurrency-gated jobs otherwise escape cleanup while their containing
+run waits to compete for capacity.
 The merged-PR and unmerged-queue passes use independent job concurrency
 groups. Each pass serializes its own pending events without interrupting a
 running cancellation; a merged-validation pass cannot evict the queue pass's
@@ -672,13 +678,27 @@ A later native event checks it again. Permission, transport and other provider
 errors remain failures; the controller does not force an unavailable transition.
 
 A candidate must belong to this exact repository and CI workflow, retain its
-original run/ref/head identity, have an absent queue ref, and appear in no
-current queue head or base. Complete bounded pages and two fresh proofs are
+original run/ref/head identity, and appear in no current queue head or base.
+Its exact queue ref must either be absent or point at a different replacement
+head. An existing same-head ref still preserves the run because branch deletion
+can lag a live validation. Complete bounded pages and two fresh proofs are
 required. This older, separate pass only handles unmerged queue entries;
-merged validation belongs to the merged-PR pass described above. Unknown
-identity, incomplete topology, API errors and races fail closed. The
-unmerged controller caps requests and permits at most two normal
-cancellations per invocation; it never force-cancels or retries a mutation.
+merged validation belongs to the merged-PR pass described above. Only a
+positively verified merged PR is reused across candidates in one pass —
+an irreversible state — while open or unmerged results are reread at every
+fence. Already executing candidates are tried before older non-admitted
+entries so HTTP 409 deferrals cannot consume the bounded POST budget ahead
+of cancellable active work. Before starting a candidate, the pass reserves
+normal-budget capacity for both proofs and the POST; when those fit, the
+essential reconciliation read fits in its separate reserve. Insufficient
+remaining capacity is a bounded `request-budget` skip rather than a sweep
+failure. Unknown identity, incomplete topology, API errors and races fail
+closed. The unmerged controller caps requests and permits at most two
+accepted or uncertain cancellations per invocation. A confirmed
+scheduler-admission HTTP 409 is not a cancellation and does not consume
+that blast-radius budget, while cancellation POSTs remain capped at three
+per invocation, matching the unchanged request budget's worst-case capacity.
+The controller never force-cancels or retries a mutation.
 
 The cleanup job requires a successful fsynced intent journal before every
 POST and retains one outcome-reconciliation read, so unknown outcomes are not
