@@ -3,6 +3,9 @@ using BibleOnSite.Helpers;
 using BibleOnSite.Models;
 using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
+#if WINDOWS
+using Microsoft.UI.Xaml.Input;
+#endif
 
 namespace BibleOnSite.Controls;
 
@@ -26,6 +29,9 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         DebugLog.Write("[Startup] FloatingSearchBar InitializeComponent");
         InitializeComponent();
         DebugLog.Write("[Startup] FloatingSearchBar XAML initialized");
+#if WINDOWS
+        _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+#endif
         if (Config.HomeUxPreview.Enabled) { ConfigurePreviewSearch(); }
         BindingContext = _viewModel;
         LimitPicker.Value = _viewModel.ResultsLimit;
@@ -155,16 +161,61 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
     }
 
 #if WINDOWS
-    public void FocusInput() => Dispatcher.Dispatch(() => _ = FocusInputWhenReadyAsync());
+    public void FocusInput() => Dispatcher.Dispatch(() =>
+    {
+        if (FilterSheetOverlay.IsVisible)
+        {
+            // Ctrl+F must not reach the covered input while the modal sheet owns input.
+            _filterSheetFocusScope.Entered();
+            return;
+        }
+
+        _ = FocusInputWhenReadyAsync();
+    });
 
     private async Task FocusInputWhenReadyAsync()
     {
         // Windows can report the search page open before the input's native
         // presenter accepts focus (notably when Back restores an existing
         // search surface). Retry briefly, but stop if the surface closes.
+        // The retries exist to claim an unclaimed focus, never to yank it:
+        // once focus moves away from where the loop found it (a filter chip,
+        // a result row), that target belongs to the user and the loop yields.
+        var xamlRoot = (SearchInput.Handler?.PlatformView as Microsoft.UI.Xaml.UIElement)?.XamlRoot;
+        var baseline = xamlRoot is null ? null : FocusManager.GetFocusedElement(xamlRoot);
+        var baselineCaptured = xamlRoot is not null;
         for (var attempt = 0; attempt < 10 && IsSearchOpen; attempt++)
         {
-            if (SearchInput.IsFocused || SearchInput.Focus())
+            if (FilterSheetOverlay.IsVisible)
+            {
+                // A retry already in flight must yield when the modal sheet opens.
+                _filterSheetFocusScope.Entered();
+                return;
+            }
+
+            if (SearchInput.IsFocused)
+            {
+                return;
+            }
+
+            if (!baselineCaptured)
+            {
+                xamlRoot = (SearchInput.Handler?.PlatformView as Microsoft.UI.Xaml.UIElement)?.XamlRoot;
+                if (xamlRoot is not null)
+                {
+                    baseline = FocusManager.GetFocusedElement(xamlRoot);
+                    baselineCaptured = true;
+                }
+            }
+
+            if (xamlRoot is not null
+                && FocusManager.GetFocusedElement(xamlRoot) is { } current
+                && !ReferenceEquals(current, baseline))
+            {
+                return;
+            }
+
+            if (SearchInput.Focus())
             {
                 return;
             }

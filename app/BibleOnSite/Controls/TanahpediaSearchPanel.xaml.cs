@@ -21,6 +21,11 @@ public partial class TanahpediaSearchPanel : ContentView
     private bool _filtersBuilt;
     private string? _presetKey;
     private int _sheetVersion;
+#if WINDOWS
+    // The bottom sheet shares the window focus scope with the search page
+    // behind it; the scope owns Tab containment, entry and restoration (#2766).
+    private readonly PopupFocusScope _filterSheetFocusScope;
+#endif
 
     /// <summary>Invoked when the user taps a result — the page navigates to the entry.</summary>
     public Action<string>? OnEntrySelected { get; set; }
@@ -33,6 +38,9 @@ public partial class TanahpediaSearchPanel : ContentView
     public TanahpediaSearchPanel()
     {
         InitializeComponent();
+#if WINDOWS
+        _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+#endif
         BindingContext = _viewModel;
         UpdateStatus();
     }
@@ -48,6 +56,14 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         if (IsVisible)
         {
+#if WINDOWS
+            if (FilterSheetOverlay.IsVisible)
+            {
+                // Ctrl+F must not reach the covered input while the modal sheet owns input.
+                _filterSheetFocusScope.Entered();
+                return;
+            }
+#endif
             // Ctrl+F on an already-open panel is a refocus request: land the
             // keyboard back in the input instead of leaving it in the results
             // (#2766).
@@ -178,6 +194,9 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         SyncCategoryChecks();
         FilterSheetOverlay.IsVisible = true;
+#if WINDOWS
+        _filterSheetFocusScope.Entered();
+#endif
     }
 
     private async void OnSheetDismissed(object? sender, TappedEventArgs e) => await CloseFilterSheetAsync();
@@ -192,6 +211,9 @@ public partial class TanahpediaSearchPanel : ContentView
         await FilterSheet.TranslateToAsync(0, FilterSheet.HeightRequest, 180, Easing.CubicIn);
         if (version == _sheetVersion)
         {
+#if WINDOWS
+            _filterSheetFocusScope.Exited();
+#endif
             FilterSheetOverlay.IsVisible = false;
             FilterSheet.TranslationY = 0;
         }
@@ -204,6 +226,9 @@ public partial class TanahpediaSearchPanel : ContentView
     {
         _sheetVersion++;
         FilterSheet.AbortAnimation("TranslateTo");
+#if WINDOWS
+        _filterSheetFocusScope.Exited();
+#endif
         FilterSheetOverlay.IsVisible = false;
         FilterSheet.TranslationY = 0;
     }

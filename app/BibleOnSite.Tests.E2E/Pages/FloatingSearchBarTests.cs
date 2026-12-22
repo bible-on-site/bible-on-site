@@ -51,6 +51,71 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     }
 
     [Fact]
+    public async Task HomeSearchFilterSheet_ContainsAndRestoresKeyboardFocus()
+    {
+        await fixture.OpenHomeTileAsync("HomeGlobalSearch");
+        // The strict hit-test below probes the physical screen, so the window
+        // must be foreground before it — invocation alone does not guarantee it.
+        fixture.ActivateWindow();
+        var chip = await WaitForVisibleSearchElementAsync("SearchKindsTab");
+        chip.Focus();
+        (await fixture.WaitForElementAsync(window =>
+        {
+            var candidate = window.FindAllDescendants(fixture.CF.ByAutomationId("SearchKindsTab"))
+                .FirstOrDefault(IsLiveSearchElement);
+            if (candidate is null || candidate.FrameworkAutomationElement.HasKeyboardFocus)
+            {
+                return candidate;
+            }
+
+            // Cross-process UIA focus requests are fire-and-forget: one sent
+            // while the app is still realizing the search page can drop, so
+            // the probe re-issues it until the focus lands.
+            candidate.Focus();
+            return null;
+        }, TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("the filter chip is keyboard-focusable before invocation");
+
+        fixture.Invoke(chip);
+        (await fixture.WaitForVisibleAsync("SearchSheetDismissButton")).Should().NotBeNull();
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("opening the filter sheet moves keyboard focus into the modal surface — focused element: {0}", DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-open.png");
+
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressChord([FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL], FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_F);
+        // The covered input's legacy refocus path retries for 500ms; only a
+        // read after that bounded window proves Ctrl+F did not escape the sheet.
+        await Task.Delay(700, TestContext.Current.CancellationToken);
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("Ctrl+F stays inside the modal sheet instead of focusing the covered search input — focused element: {0}", DescribeFocusedElement());
+
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressChord([FlaUI.Core.WindowsAPI.VirtualKeyShort.SHIFT], FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        (await fixture.WaitForElementAsync(_ => FocusInsideSearchSheet(), TimeSpan.FromSeconds(5)))
+            .Should().NotBeNull("Shift+Tab wraps inside the modal sheet instead of reaching the covered search page — focused element: {0}", DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-contained.png");
+
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.ESCAPE);
+        var restored = await fixture.WaitForElementAsync(window =>
+        {
+            if (window.FindAllDescendants(fixture.CF.ByAutomationId("SearchSheetDismissButton")).Any(IsLiveSearchElement))
+            {
+                return null;
+            }
+
+            var focused = FocusedElement();
+            return focused is not null && IsWithinAutomationId(focused, "SearchKindsTab") ? focused : null;
+        }, TimeSpan.FromSeconds(8));
+        restored.Should().NotBeNull(
+            "dismissing the filter sheet restores keyboard focus to the chip that opened it — focused element: {0}",
+            DescribeFocusedElement());
+        CapturePreview("search-filter-sheet-focus-restored.png");
+    }
+
+    [Fact]
     public async Task ReaderSearchInputHorizontalArrows_MoveTheCaretInsteadOfSteppingTheUnit()
     {
         await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
@@ -291,6 +356,98 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     private static bool SameCaret(ITextRange first, ITextRange second) =>
         first.CompareEndpoints(TextPatternRangeEndpoint.Start, second, TextPatternRangeEndpoint.Start) == 0
         && first.CompareEndpoints(TextPatternRangeEndpoint.End, second, TextPatternRangeEndpoint.End) == 0;
+
+    private AutomationElement? FocusInsideSearchSheet()
+    {
+        var focused = FocusedElement();
+        return focused is not null && IsWithinSearchSheet(focused) ? focused : null;
+    }
+
+    private AutomationElement? FocusedElement()
+    {
+        try
+        {
+            return fixture.Automation.FocusedElement();
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    private string DescribeFocusedElement()
+    {
+        var focused = FocusedElement();
+        if (focused is null)
+        {
+            return "<unavailable>";
+        }
+
+        try
+        {
+            return $"{focused.ControlType} id='{focused.Properties.AutomationId.ValueOrDefault}' name='{focused.Properties.Name.ValueOrDefault}'";
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return "<disappearing UIA peer>";
+        }
+    }
+
+    private static bool IsWithinSearchSheet(AutomationElement element)
+    {
+        try
+        {
+            for (AutomationElement? node = element; node is not null; node = node.Parent)
+            {
+                var automationId = SafeAutomationId(node);
+                if (automationId is "SearchSheet" or "SearchSheetDismissButton" or "SearchSheetTitle" or "SearchLimitPicker"
+                    or "SearchSortRelevance" or "SearchSortGeneration"
+                    || automationId is not "SearchKindsTab" && automationId?.StartsWith("SearchKind", StringComparison.Ordinal) == true
+                    || automationId is not "SearchBooksTab" && automationId?.StartsWith("SearchBook", StringComparison.Ordinal) == true)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            // A disappearing peer is an inconclusive focus read, not containment evidence.
+        }
+
+        return false;
+    }
+
+    private static string? SafeAutomationId(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.AutomationId.ValueOrDefault;
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    private static bool IsWithinAutomationId(AutomationElement element, string automationId)
+    {
+        try
+        {
+            for (AutomationElement? node = element; node is not null; node = node.Parent)
+            {
+                if (SafeAutomationId(node) == automationId)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
+        {
+            // A disappearing peer is an inconclusive focus read, not containment evidence.
+        }
+
+        return false;
+    }
 
     private bool IsLiveSearchElement(AutomationElement candidate) =>
         fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate);
