@@ -45,9 +45,17 @@ You run every git command yourself; never hand git (or AWS/docker/npm) commands 
 
 Start new branches from the intended base. Sync an existing pull request branch with its base only when both conditions hold: the current head has no green CI result, and there is an actual merge conflict. Being behind the base is not sufficient. When syncing is necessary, resolve conflicts preserving both sides where appropriate, validate the resolution, and push with a clean tree.
 
-## Post-Push: Monitor CI
+## Post-Push: Event-Driven CI
 
-**MANDATORY** after every push: wait 10–20s, then `gh run list --branch <branch-name> --limit 3`, polling every 30–60s until it completes. On failure, inspect (`gh run view <run-id> --log-failed`), fix the root cause locally, and push again. Apply the branch sync rule above before syncing with the base. Report the final observed status.
+**Do not poll CI as a foreground activity** — full runs take 30–60+ minutes and polling serializes everything. After pushing, record the lane (branch, PR) and continue with the next unit of work. Check CI in one-shot milestone sweeps: when a lane pushes or a subagent completes, before merging or starting dependent work, or when the user messages. Never `--watch` (broken in Git Bash on Windows) or run polling loops as the main activity.
+
+At each sweep, merge the green (review threads triaged first) and triage the red with evidence per `.devin/skills/throughput/SKILL.md`:
+
+- **Related** to the diff → priority interrupt: fix forward in-branch, batched into one push.
+- **Flaky-infra** → one `gh run rerun <run-id> --failed` kick, re-check next sweep; same signature twice → flake-triage subagent or detailed tracked issue.
+- **Pre-existing** (master broken independently) → tracked issue / dedicated fix lane; your lane continues.
+
+Nothing is dropped: every failure ends fixed, green-on-rerun, or tracked with a named owner. Synchronous monitoring applies only when the user explicitly asks to monitor a branch, or in the drain phase when no other work remains.
 
 ## Ship It — A Local Fix Is Not A Fix
 
