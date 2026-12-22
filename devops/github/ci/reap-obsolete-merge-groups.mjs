@@ -17,7 +17,7 @@ export const POLICY = Object.freeze({
   // A confirmed scheduler-admission 409 is not a cancellation and does not
   // consume the two-cancellation blast-radius budget. POST volume still stays
   // explicitly bounded so a backlog of non-admitted runs ends each pass.
-  maxCancellationPosts: 4,
+  maxCancellationPosts: 3,
   maxBodyBytes: 2 * 1024 * 1024,
   requestTimeoutMs: 10_000,
   // Transient 5xx responses get a bounded retry inside the request budget;
@@ -40,6 +40,10 @@ function cancellationPriority(run) {
   // consume the bounded POST budget ahead of cancellable active work.
   return run.status === "in_progress" ? 0 : 1;
 }
+// Two full fences read run/ref/master/PR/queue state. Include the POST and
+// reconcile read so a candidate is started only when its bounded cancellation
+// can finish without tripping the adapter budget halfway through the proof.
+const cancellationAttemptRequests = 2 * 5 + 2;
 class ReaperError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -52,6 +56,23 @@ function httpError(status) {
   const error = new ReaperError("HTTP_" + status);
   error.httpStatus = status;
   return error;
+}
+const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
+  "getPullRequest", "getRef", "getQueue", "cancelRun"];
+function meteredApi(api) {
+  let logicalRequests = 0;
+  const metered = {};
+  for (const name of apiMethods) {
+    metered[name] = async (...args) => {
+      logicalRequests++;
+      return api[name](...args);
+    };
+  }
+  Object.defineProperty(metered, "requests", { get: () => {
+    const transportRequests = Number.isSafeInteger(api.requests) ? api.requests : 0;
+    return Math.max(logicalRequests, transportRequests);
+  } });
+  return metered;
 }
 function requireValue(value, code) { if (!value) throw new ReaperError(code); }
 export function positive(value) { return Number.isSafeInteger(value) && value > 0; }
@@ -200,6 +221,7 @@ async function freshProof(api, listed, merged) {
 export async function reap({ eventName, payload, api, dryRun = true, journal, delay = sleep }) {
   const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
     actions: [], cancelRequests: [], mutationConfirmed: 0, runPageRereads: 0 };
+  const client = meteredApi(api);
   try {
     requireValue(repository(payload?.repository)
       && payload.repository.default_branch === POLICY.base, "EVENT_REPOSITORY");
@@ -216,15 +238,15 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     } else {
       throw new ReaperError("UNSUPPORTED_EVENT");
     }
-    const repo = await api.getRepository();
+    const repo = await client.getRepository();
     requireValue(repository(repo) && repo.default_branch === POLICY.base, "API_REPOSITORY");
-    const workflow = await api.getWorkflow();
+    const workflow = await client.getWorkflow();
     requireValue(workflow.id === POLICY.workflowId && workflow.path === POLICY.workflowPath,
       "WORKFLOW_IDENTITY");
     const collected = [];
     // No pagination is silently dropped. Overflow retains manual cleanup.
     for (const status of ACTIVE_RUN_STATUSES) {
-      collected.push(...await fullRunPageRead(api, status, delay, report));
+      collected.push(...await fullRunPageRead(client, status, delay, report));
     }
     const candidates = new Map();
     for (const run of collected) {
@@ -237,7 +259,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
     }
     requireValue(candidates.size <= POLICY.maxCandidates, "CANDIDATE_LIMIT");
     // Validate global queue visibility/completeness before the first mutation.
-    fullQueue(await api.getQueue());
+    fullQueue(await client.getQueue());
     const merged = new Set();
     let plannedCancellations = 0;
     const ordered = [...candidates.values()].sort((a, b) => cancellationPriority(a) - cancellationPriority(b) || a.id - b.id);
@@ -248,8 +270,9 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       if (merged.has(number)) { action.outcome = "skipped"; action.reason = "merged-production-validation"; continue; }
       if (plannedCancellations >= POLICY.maxCancellations) { action.outcome = "skipped"; action.reason = "per-run-cancellation-limit"; continue; }
       if (!dryRun && report.cancelRequests.length >= POLICY.maxCancellationPosts) { action.outcome = "skipped"; action.reason = "cancellation-post-limit"; continue; }
+      if (client.requests + cancellationAttemptRequests > POLICY.maxRequests) { action.outcome = "skipped"; action.reason = "request-budget"; continue; }
       for (let fence = 0; fence < 2; fence++) {
-        const proof = await freshProof(api, listed, merged);
+        const proof = await freshProof(client, listed, merged);
         action.proofs.push(proof);
         if (!proof.safe) { action.outcome = "skipped"; action.reason = proof.reason; break; }
       }
@@ -262,7 +285,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       report.cancelRequests.push({ runId: listed.id, head: listed.head_sha });
       let requestError;
       try {
-        const status = await api.cancelRun(listed.id);
+        const status = await client.cancelRun(listed.id);
         requireValue(status === 202 || status === 204, "CANCEL_NOT_ACCEPTED");
         action.outcome = "cancellation-requested";
       } catch (error) {
@@ -270,7 +293,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
         action.outcome = "request-outcome-unknown";
       }
       // One reconciliation read, never another POST or a polling loop.
-      const after = await api.getRun(listed.id, { essential: true });
+      const after = await client.getRun(listed.id, { essential: true });
       requireValue(sameRun(listed, after), "RECONCILE_IDENTITY");
       action.observedStatus = after.status;
       action.observedConclusion = after.conclusion;

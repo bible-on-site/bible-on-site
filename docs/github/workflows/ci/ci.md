@@ -687,14 +687,17 @@ merged validation belongs to the merged-PR pass described above. Only a
 positively verified merged PR is reused across candidates in one pass —
 an irreversible state — while open or unmerged results are reread at every
 fence. Already executing candidates are tried before older non-admitted
-entries so HTTP 409 deferrals cannot consume both cancellation slots ahead
-of cancellable active work. Unknown identity, incomplete topology, API
-errors and races fail closed. The unmerged controller caps requests and
-permits at most two accepted or uncertain cancellations per invocation. A
-confirmed scheduler-admission HTTP 409 is not a cancellation and does not
-consume that blast-radius budget, while cancellation POSTs remain capped
-at four per invocation. The controller never force-cancels or retries a
-mutation.
+entries so HTTP 409 deferrals cannot consume the bounded POST budget ahead
+of cancellable active work. Before starting a candidate, the pass reserves
+the worst-case cost of both proofs, the POST and reconciliation; insufficient
+remaining capacity is a bounded `request-budget` skip rather than a sweep
+failure. Unknown identity, incomplete topology, API errors and races fail
+closed. The unmerged controller caps requests and permits at most two
+accepted or uncertain cancellations per invocation. A confirmed
+scheduler-admission HTTP 409 is not a cancellation and does not consume
+that blast-radius budget, while cancellation POSTs remain capped at three
+per invocation, matching the unchanged request budget's worst-case capacity.
+The controller never force-cancels or retries a mutation.
 
 The cleanup job requires a successful fsynced intent journal before every
 POST and retains one outcome-reconciliation read, so unknown outcomes are not

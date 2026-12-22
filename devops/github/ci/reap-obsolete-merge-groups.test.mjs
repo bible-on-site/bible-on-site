@@ -28,7 +28,7 @@ function fixture(runs=[run()]) {
 const call=(f,options={})=>reap({eventName:"workflow_run",payload:f.payload,api:f.api,journal:f.journal,...options});
 function node(head,base=sha("c"),number=20){return {position:1,state:"AWAITING_CHECKS",headCommit:{oid:head},baseCommit:{oid:base},pullRequest:{number,headRefOid:sha("d")}};}
 function ungrouped(number=21,position=1){return {position,state:"QUEUED",headCommit:null,baseCommit:null,pullRequest:{number,headRefOid:sha("e")}};}
-function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1")}={}) {
+function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1"),rejectedCancels=new Set()}={}) {
  const state={runs:structuredClone(runs),refs:new Map(refs),cancels:[]};
  const basePath="/repos/"+POLICY.repository;
  const queueRepository={databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,
@@ -45,7 +45,9 @@ function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1")}={})
   if(path.startsWith(basePath+"/actions/runs/")){
    const tail=path.slice((basePath+"/actions/runs/").length);const id=Number(tail.split("/")[0]);
    if(tail.endsWith("/cancel")){
-    state.cancels.push(id);const cancelled=state.runs.find(candidate=>candidate.id===id);
+    state.cancels.push(id);
+    if(rejectedCancels.has(id))return new Response("conflict",{status:409});
+    const cancelled=state.runs.find(candidate=>candidate.id===id);
     cancelled.status="completed";cancelled.conclusion="cancelled";return new Response(null,{status:202});
    }
    return Response.json(structuredClone(state.runs.find(candidate=>candidate.id===id)));
@@ -246,14 +248,14 @@ test("an executing candidate is tried before older non-admitted cancellation con
  assert.deepEqual(result.actions.map(action=>[action.runId,action.outcome]),[[3,"cancelled"],[1,"deferred"],[2,"deferred"]]);
  assert.deepEqual(f.state.cancels,[3,1,2]);
 });
-test("confirmed admission rejections remain inside the explicit POST bound",async()=>{
+test("confirmed admission rejections end in a bounded POST skip rather than a sweep failure",async()=>{
  const f=fixture(["a","c","d","e","f"].map((character,index)=>run(index+1,10+index,sha(character))));
  for(const candidate of f.state.runs)candidate.status="pending";
  f.api.cancelRun=async id=>{f.state.cancels.push(id);throw Object.assign(new Error("run is not cancellable yet"),{httpStatus:409});};
  const result=await call(f,{dryRun:false});
- assert.equal(result.complete,true);assert.deepEqual(f.state.cancels,[1,2,3,4]);
- assert.deepEqual(result.actions.slice(0,4).map(action=>action.outcome),Array(4).fill("deferred"));
- assert.equal(result.actions[4].outcome,"skipped");assert.equal(result.actions[4].reason,"cancellation-post-limit");
+ assert.equal(result.complete,true);assert.deepEqual(f.state.cancels,[1,2,3]);
+ assert.deepEqual(result.actions.slice(0,3).map(action=>action.outcome),Array(3).fill("deferred"));
+ assert.deepEqual(result.actions.slice(3).map(action=>[action.outcome,action.reason]),Array(2).fill(["skipped","cancellation-post-limit"]));
 });
 test("API errors preserve earlier mutation evidence",async()=>{
  const f=fixture();f.api.getRef=async()=>{throw new Error("403");};await assert.rejects(call(f,{dryRun:false}),error=>{assert.equal(error.report.cancelRequests.length,0);return true;});assert.deepEqual(f.state.cancels,[]);
@@ -327,6 +329,35 @@ test("a positively verified merged PR does not repeatedly crowd out obsolete cle
  assert.deepEqual(report.actions.slice(5).map(action=>action.outcome),["cancelled","cancelled"]);
  assert.deepEqual(state.cancels,[6,7]);
  assert.ok(api.requests<=POLICY.maxRequests,"merged inventory used "+api.requests+" requests");
+});
+
+test("mixed admission rejections and success fit the production request budget", async () => {
+ const runs=[run(1,30,sha("a")),run(2,31,sha("c")),run(3,32,sha("d")),run(4,33,sha("e"))];
+ runs[0].status="pending";runs[1].status="pending";
+ const {state,api}=realInventory(runs,{rejectedCancels:new Set([1,2])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.map(action=>[action.runId,action.outcome]),[[1,"deferred"],[2,"deferred"],[3,"cancelled"],[4,"skipped"]]);
+ assert.equal(report.actions[3].reason,"cancellation-post-limit");
+ assert.deepEqual(state.cancels,[1,2,3]);
+ assert.equal(api.requests,44);
+ assert.ok(api.requests<=POLICY.maxRequests,"mixed rejection inventory used "+api.requests+" requests");
+});
+
+test("live-run proof overhead produces a bounded request-budget skip before a short proof", async () => {
+ const protectedRuns=["1","2","3","4","5","6","7","8","9"].map((character,index)=>run(index+1,20+index,sha(character)));
+ const rejectedRuns=[run(10,30,sha("a")),run(11,31,sha("c"))];
+ for(const candidate of rejectedRuns)candidate.status="pending";
+ const cancellable=run(12,32,sha("d"));
+ const refs=new Map(protectedRuns.map(current=>[current.head_branch,{ref:"refs/heads/"+current.head_branch,object:{sha:current.head_sha}}]));
+ const {state,api}=realInventory([...protectedRuns,...rejectedRuns,cancellable],{refs,rejectedCancels:new Set([10,11])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(state.cancels,[10,11]);
+ assert.deepEqual(report.actions.slice(0,9).map(action=>action.reason),Array(9).fill("ref-exists"));
+ assert.deepEqual(report.actions.slice(9,11).map(action=>action.outcome),["deferred","deferred"]);
+ assert.equal(report.actions[11].outcome,"skipped");assert.equal(report.actions[11].reason,"request-budget");
+ assert.equal(api.requests,POLICY.maxRequests);
 });
 
 test("dry-run models the apply cap within the unchanged request budget on a backlog", async () => {
