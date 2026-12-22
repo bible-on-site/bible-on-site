@@ -17,7 +17,7 @@ Coverage targets (`codecov.yml`): website 99% · app 98.5% · api 97% · bulleti
 
 ## Merge queue
 
-Squash-only, grouping strategy `ALLGREEN` (up to 5 entries can batch, 1 built at a time, 5-min minimum wait), check response timeout 120 min. **`merge_group` runs force the full suite** (`FORCE_FULL_SUITE`), even for a PR that only touched one module — queue runs are the most expensive artifact in this repo. Do not enqueue speculatively.
+Squash-only, grouping strategy `ALLGREEN` (up to 5 entries can batch, 1 built at a time, 5-min minimum wait), check response timeout 120 min. Queue runs set `FORCE_FULL_SUITE` (e2e impact-selection is bypassed — full e2e within whatever lanes run), but module detection still gates the lanes, and the ~17-minute iOS distribution validation is PR-only by design (scarce macOS runner time). A queued PR is still a full extra CI run — do not enqueue speculatively.
 
 Enqueue and confirm — `gh pr merge`'s "merge queue controls the strategy" notice is not a failure:
 
@@ -39,7 +39,7 @@ gh api graphql -f query='query($owner:String!,$repo:String!,$number:Int!){ repos
 | ----- | --------- |
 | Full-suite PR run (app modules in scope) | 35–60+ min — iOS shards alone run 20–30 min |
 | Module-scoped run (website/api/admin/data only) | 5–17 min |
-| Merge-group run (always full suite) | ~5–10 min for small changes; up to full-suite length when app lanes run |
+| Merge-group run | lane-gated like PR runs but no iOS distribution validation; observed ~6 min for a narrow change — scales with the lanes the diff triggers |
 
 These numbers are why this skill exists: every avoided push-spam cycle saves up to an hour; every locally-caught failure saves a full round trip.
 
@@ -106,7 +106,7 @@ A rerun that fails again with the identical signature is no longer a rerun probl
 
 ## Operational gotchas that cost cycles
 
-- **Auto Create PR race**: the workflow opens the PR after the first push. Never `gh pr create` immediately — wait, then `gh pr list --head <branch>`. Only create manually if the workflow finished without producing one.
+- **Auto Create PR race**: the workflow opens the PR after the first push. Never `gh pr create` immediately — wait, then `gh pr list --head <branch>`. Only create manually if the workflow finished without producing one. Note (verified 2026-12-22): the workflow is currently `disabled_manually`, so manual creation after a short check is the de-facto path — re-check `gh api repos/bible-on-site/bible-on-site/actions/workflows/auto-create-pr.yml --jq .state` before assuming.
 - **Concurrency cancellation**: `ci.yml` cancels in-progress PR runs on new pushes. Every extra push destroys the previous run's signal — the batching rule is mechanical, not stylistic.
 - **UTC**: CI runs in UTC with clean installs; validate date/locale-sensitive suites with `TZ=UTC` locally.
 - **prek auto-fixes**: pre-commit hooks modify files at commit time; re-stage and amend before pushing, or the first CI cycle tests the wrong bytes.
