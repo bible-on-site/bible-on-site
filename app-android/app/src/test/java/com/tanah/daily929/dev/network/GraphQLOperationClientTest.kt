@@ -5,9 +5,7 @@ import com.tanah.daily929.dev.contract.ApiSigningCredential
 import java.io.IOException
 import java.net.URI
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
@@ -28,78 +26,8 @@ private const val TEST_TIMESTAMP = 1_770_000_000L
 private const val TEST_NONCE = "01ab23cd45ef"
 private val TEST_ENDPOINT: URI = URI.create("https://api.example.test/")
 
-/** Request-construction and failure-mapping coverage for the typed GraphQL boundary. */
-class GraphQLOperationTest {
-    /** Verifies POST construction, headers, UTF-8 variables, and omission of absent optional identities. */
-    @Test
-    fun `request construction carries operation variables and utf8 without null noise`() {
-        val operation = DedicationsOperation(
-            context = DedicationContextInput(
-                perekIds = listOf(1),
-                entryIds = listOf("משה"),
-                masora = false,
-            ),
-        )
-
-        val request = GraphQLRequestFactory.makeRequest(
-            operation = operation,
-            endpoint = TEST_ENDPOINT,
-        )
-
-        assertEquals("POST", request.method)
-        assertEquals(TEST_ENDPOINT, request.uri)
-        assertEquals(GraphQLRequestFactory.JSON_MEDIA_TYPE, request.headers["Content-Type"])
-        assertEquals(GraphQLRequestFactory.JSON_MEDIA_TYPE, request.headers["Accept"])
-        val bodyString = request.body.toString(Charsets.UTF_8)
-        assertTrue(bodyString, bodyString.contains("משה"))
-        assertTrue(bodyString, !bodyString.contains("seferIds"))
-
-        val root = jsonBody(request)
-        assertEquals("Dedications", root.getValue("operationName").jsonPrimitive.content)
-        assertEquals(DedicationsOperation.QUERY, root.getValue("query").jsonPrimitive.content)
-        val context = root.getValue("variables").jsonObject.getValue("context").jsonObject
-        assertEquals(1, context.getValue("perekIds").jsonArray.first().jsonPrimitive.int)
-        assertEquals("משה", context.getValue("entryIds").jsonArray.first().jsonPrimitive.content)
-        assertEquals(false, context.getValue("masora").jsonPrimitive.boolean)
-    }
-
-    /** Verifies canonical recursive key ordering and byte-for-byte deterministic request construction. */
-    @Test
-    fun `request body canonicalizes object keys deterministically`() {
-        val operation = DedicationsOperation(
-            context = DedicationContextInput(
-                perekIds = listOf(1),
-                entryIds = listOf("משה"),
-                masora = false,
-            ),
-        )
-
-        val firstBody = GraphQLRequestFactory.makeBody(operation)
-        val secondBody = GraphQLRequestFactory.makeBody(operation)
-
-        assertArrayEquals(firstBody, secondBody)
-        val bodyString = firstBody.toString(Charsets.UTF_8)
-        val operationNameIndex = bodyString.indexOf("\"operationName\"")
-        val queryIndex = bodyString.indexOf("\"query\"")
-        val variablesIndex = bodyString.indexOf("\"variables\"")
-        assertTrue(operationNameIndex >= 0)
-        assertTrue(operationNameIndex < queryIndex)
-        assertTrue(queryIndex < variablesIndex)
-        assertEquals(
-            "{\"entryIds\":[\"משה\"],\"masora\":false,\"perekIds\":[1]}",
-            jsonBody(firstBody).getValue("variables").jsonObject.getValue("context").jsonObject.toString(),
-        )
-    }
-
-    /** Verifies operations without variables still send the explicit empty variables object. */
-    @Test
-    fun `request body sends an empty object for operations without variables`() {
-        val body = GraphQLRequestFactory.makeBody(GetStarterRevisionOperation())
-
-        val variables = jsonBody(body).getValue("variables").jsonObject
-        assertTrue(variables.isEmpty())
-    }
-
+/** Client-boundary coverage for typed execution, failure mapping, and signing integration. */
+class GraphQLOperationClientTest {
     /** Verifies successful typed execution and use of the constructed request body at the transport edge. */
     @Test
     fun `client decodes a successful typed operation and sends the constructed body`() {
@@ -296,10 +224,8 @@ private class RecordingGraphQLTransport(
     }
 }
 
-private fun jsonBody(request: ApiHttpRequest) = jsonBody(request.body)
-
-private fun jsonBody(body: ByteArray) = GraphQLJson.format
-    .parseToJsonElement(body.toString(Charsets.UTF_8))
+private fun jsonBody(request: ApiHttpRequest) = GraphQLJson.format
+    .parseToJsonElement(request.body.toString(Charsets.UTF_8))
     .jsonObject
 
 private fun credentialProvider(packagedCredential: String?): ApiSigningCredentialProvider =
