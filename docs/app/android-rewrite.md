@@ -42,8 +42,16 @@ and resolved-graph updates remain one atomic reviewable change. The application
 boundary is the variant, unit-test, and Android-test compile/runtime classpaths.
 Build-tool implementation classpaths such as compiler execution, AGP lint and
 detekt are not application dependency configurations. Their exact plugin/tool
-versions remain catalog-controlled, and dependency submission still resolves and
-reports those complete tool graphs for security review. Regenerate all
+versions remain catalog-controlled. Security-relevant implementation transitives
+that upstream tools have not raised use catalog entries prefixed `buildtool-`,
+bundled as `buildtool-security`, and applied only as constraints to the root
+buildscript classpath plus the project-owned `androidLintTool`/`detekt`
+configurations. This keeps the floors out of the application runtime and lock
+boundary while giving Dependabot and Renovate updatable manifest coordinates.
+The unmaintained `org.lz4:lz4-java` coordinate is substituted with the
+maintained drop-in continuation `at.yawk.lz4:lz4-java` in those tool graphs.
+Dependency submission still resolves and reports those complete tool graphs for
+security review. Regenerate all
 lock state with the full lane contract, not the dependency-report task alone,
 because AGP creates some internal configurations only while lane tasks execute
 and the report can print failed resolutions while still exiting successfully.

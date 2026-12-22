@@ -158,6 +158,21 @@ configurations.matching { configuration ->
     resolutionStrategy.activateDependencyLocking()
 }
 
+val buildToolDependencyConstraintConfigurations = setOf("androidLintTool", "detekt")
+
+configurations.matching { configuration ->
+    configuration.name in buildToolDependencyConstraintConfigurations
+}.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.lz4:lz4-java"))
+            .using(module("at.yawk.lz4:lz4-java:${libs.versions.lz4.get()}"))
+            .because(
+                "Use the maintained drop-in lz4 continuation; " +
+                    "the org.lz4 line is unmaintained and vulnerable.",
+            )
+    }
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true
@@ -205,6 +220,18 @@ tasks.matching { it.name == "lintDebug" }.configureEach {
 }
 
 dependencies {
+    constraints {
+        for (configurationName in buildToolDependencyConstraintConfigurations) {
+            for (dependencyConstraint in libs.bundles.buildtool.security.get()) {
+                add(configurationName, dependencyConstraint) {
+                    because(
+                        "Raise vulnerable upstream build-tool transitives to the reviewed secure floor " +
+                            "without adding them as direct dependencies.",
+                    )
+                }
+            }
+        }
+    }
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)

@@ -11,12 +11,32 @@ private const val APP_LOCKFILE = "app-android/app/gradle.lockfile"
 private const val BUILDSCRIPT_LOCKFILE = "app-android/buildscript-gradle.lockfile"
 private const val SETTINGS_LOCKFILE = "app-android/settings-gradle.lockfile"
 private const val EMPTY_LOCK_ENTRY_PREFIX = "empty="
+private const val BUILDTOOL_LIBRARY_PREFIX = "buildtool-"
+private const val BUILDTOOL_SECURITY_BUNDLE = "buildtool-security"
+private const val ROOT_BUILD_SCRIPT = "app-android/build.gradle.kts"
+private const val APP_BUILD_SCRIPT = "app-android/app/build.gradle.kts"
+private const val BOUNCYCASTLE_VERSION_REFERENCE = "bouncycastle"
 
 private val VERSION_ENTRY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*\x22([^\x22]+)\x22""")
 private val VERSION_REFERENCE = Regex("""version\.ref\s*=\s*\x22([^\x22]+)\x22""")
 private val MODULE_ENTRY = Regex("""module\s*=\s*\x22([^\x22]+)\x22""")
 private val PLUGIN_ID_ENTRY = Regex("""id\s*=\s*\x22([^\x22]+)\x22""")
 private val LOCKED_MODULE_ENTRY = Regex("""^[^:=\s]+:[^:=\s]+:[^:=\s]+=.+$""")
+
+private val EXPECTED_BUILDTOOL_MODULES = mapOf(
+    "buildtool-bouncycastle-bcpkix" to "org.bouncycastle:bcpkix-jdk18on",
+    "buildtool-bouncycastle-bcprov" to "org.bouncycastle:bcprov-jdk18on",
+    "buildtool-bouncycastle-bcutil" to "org.bouncycastle:bcutil-jdk18on",
+    "buildtool-commons-lang3" to "org.apache.commons:commons-lang3",
+    "buildtool-guava" to "com.google.guava:guava",
+    "buildtool-httpclient" to "org.apache.httpcomponents:httpclient",
+    "buildtool-jdom2" to "org.jdom:jdom2",
+    "buildtool-jose4j" to "org.bitbucket.b_c:jose4j",
+    "buildtool-lz4-java" to "at.yawk.lz4:lz4-java",
+    "buildtool-opentelemetry-api" to "io.opentelemetry:opentelemetry-api",
+    "buildtool-opentelemetry-context" to "io.opentelemetry:opentelemetry-context",
+)
+
 private val APPLICATION_DEPENDENCY_CONFIGURATION =
     Regex("""^(debug|internal|production)(UnitTest|AndroidTest)?(Compile|Runtime)Classpath$""")
 private val INLINE_EXTERNAL_DEPENDENCY = Regex(
@@ -46,6 +66,10 @@ private fun catalogSectionLines(section: String): List<String> {
 private fun catalogVersions(): Map<String, String> = catalogSectionLines("versions").mapNotNull { line ->
     VERSION_ENTRY.find(line)?.destructured?.let { (key, version) -> key to version }
 }.toMap()
+
+private fun catalogEntryAlias(entry: String): String = entry.substringBefore('=').trim()
+
+private fun lockedCoordinatePrefix(coordinate: String): String = "$coordinate="
 
 private fun lockfileLines(relativePath: String): List<String> {
     val file = repositoryFile(relativePath)
@@ -120,9 +144,9 @@ class DependencyVersionPolicyTest {
             "Expected Gradle build scripts were not discovered",
             buildScripts.keys.containsAll(
                 setOf(
-                    "app-android/build.gradle.kts",
+                    ROOT_BUILD_SCRIPT,
                     "app-android/settings.gradle.kts",
-                    "app-android/app/build.gradle.kts",
+                    APP_BUILD_SCRIPT,
                 ),
             ),
         )
@@ -140,11 +164,12 @@ class DependencyVersionPolicyTest {
     /** Verifies application configurations and the root buildscript classpath both fail closed on stale lock state. */
     @Test
     fun `strict dependency locking is enabled for project and buildscript classpaths`() {
-        val rootScript = repositoryFile("app-android/build.gradle.kts").readText()
-        val appScript = repositoryFile("app-android/app/build.gradle.kts").readText()
+        val rootScript = repositoryFile(ROOT_BUILD_SCRIPT).readText()
+        val appScript = repositoryFile(APP_BUILD_SCRIPT).readText()
 
         assertTrue(rootScript.contains("configurations.classpath"))
-        assertTrue(rootScript.contains("resolutionStrategy.activateDependencyLocking()"))
+        assertTrue(rootScript.contains("resolutionStrategy {"))
+        assertTrue(rootScript.contains("activateDependencyLocking()"))
         assertTrue(rootScript.contains("dependencyLocking.lockMode.set(LockMode.STRICT)"))
         assertTrue(rootScript.contains("tasks.register(\"validateDependencyResolution\")"))
         assertTrue(rootScript.contains("UnresolvedDependencyResult"))
@@ -162,6 +187,69 @@ class DependencyVersionPolicyTest {
                 line.substringAfter('=', missingDelimiterValue = "")
                     .split(',')
                     .any { configuration -> configuration == "androidLintTool" || configuration == "detekt" }
+            },
+        )
+    }
+
+    /** Verifies build-tool security constraints use one complete catalog-owned bundle. */
+    @Test
+    fun `build tool security constraints use the catalog bundle`() {
+        val catalog = repositoryFile("app-android/gradle/libs.versions.toml").readText()
+        val rootScript = repositoryFile(ROOT_BUILD_SCRIPT).readText()
+        val appScript = repositoryFile(APP_BUILD_SCRIPT).readText()
+        val buildToolEntries = catalogSectionLines(LIBRARIES_SECTION)
+            .filter { entry -> catalogEntryAlias(entry).startsWith(BUILDTOOL_LIBRARY_PREFIX) }
+        val buildToolAliases = buildToolEntries
+            .map(::catalogEntryAlias)
+            .toSet()
+        val actualBuildToolModules = buildToolEntries.associate { entry ->
+            val module = MODULE_ENTRY.find(entry)?.groupValues?.get(1) ?: error("Library module missing: $entry")
+            catalogEntryAlias(entry) to module
+        }
+        val bundleLines = catalog.lineSequence()
+            .dropWhile { line -> line.trim() != "$BUILDTOOL_SECURITY_BUNDLE = [" }
+            .drop(1)
+            .takeWhile { line -> line.trim() != "]" }
+            .map { line -> line.trim().removeSuffix(",").removeSurrounding("\"") }
+            .toSet()
+
+        assertEquals(EXPECTED_BUILDTOOL_MODULES, actualBuildToolModules)
+        assertEquals(buildToolAliases, bundleLines)
+        assertTrue(rootScript.contains("libs.bundles.buildtool.security"))
+        assertTrue(rootScript.contains("classpath(dependencyConstraint)"))
+        assertTrue(appScript.contains("libs.bundles.buildtool.security"))
+        assertTrue(appScript.contains("add(configurationName, dependencyConstraint)"))
+        assertTrue(appScript.contains("androidLintTool"))
+        assertTrue(appScript.contains("detekt"))
+        for (script in listOf(rootScript, appScript)) {
+            assertTrue(script.contains("substitute(module(\"org.lz4:lz4-java\"))"))
+            assertTrue(script.contains("at.yawk.lz4:lz4-java"))
+        }
+    }
+
+    /** Verifies the strict buildscript lock pins the reviewed secure tool-chain floors. */
+    @Test
+    fun `buildscript lockfile pins secure build tool versions`() {
+        val versions = catalogVersions()
+        val buildscriptLines = lockfileLines(BUILDSCRIPT_LOCKFILE)
+        val expectedModules = mapOf(
+            "com.google.guava:guava" to "guava",
+            "org.apache.commons:commons-lang3" to "commons-lang3",
+            "org.apache.httpcomponents:httpclient" to "httpclient",
+            "org.bitbucket.b_c:jose4j" to "jose4j",
+            "org.bouncycastle:bcpkix-jdk18on" to BOUNCYCASTLE_VERSION_REFERENCE,
+            "org.bouncycastle:bcprov-jdk18on" to BOUNCYCASTLE_VERSION_REFERENCE,
+            "org.bouncycastle:bcutil-jdk18on" to BOUNCYCASTLE_VERSION_REFERENCE,
+            "org.jdom:jdom2" to "jdom2",
+        )
+        val expectedCoordinates = expectedModules.map { (module, reference) ->
+            "$module:${versions.getValue(reference)}"
+        }
+
+        assertEquals(
+            emptyList<String>(),
+            expectedCoordinates.filterNot { coordinate ->
+                buildscriptLines.any { line -> line.startsWith(lockedCoordinatePrefix(coordinate)) }
             },
         )
     }
@@ -215,6 +303,9 @@ class DependencyVersionPolicyTest {
         val buildscriptLines = lockfileLines(BUILDSCRIPT_LOCKFILE)
 
         for (entry in catalogSectionLines(LIBRARIES_SECTION)) {
+            if (catalogEntryAlias(entry).startsWith(BUILDTOOL_LIBRARY_PREFIX)) {
+                continue
+            }
             val module = MODULE_ENTRY.find(entry)?.groupValues?.get(1) ?: error("Library module missing: $entry")
             val reference = VERSION_REFERENCE.find(entry)?.groupValues?.get(1)
                 ?: error("Library version reference missing: $entry")
@@ -222,7 +313,7 @@ class DependencyVersionPolicyTest {
             assertTrue(
                 "Application lockfile does not pin $coordinate",
                 applicationLines.any { line ->
-                    line.startsWith("$coordinate=") &&
+                    line.startsWith(lockedCoordinatePrefix(coordinate)) &&
                         line.substringAfter('=', missingDelimiterValue = "")
                             .split(',')
                             .any(APPLICATION_DEPENDENCY_CONFIGURATION::matches)
@@ -236,7 +327,7 @@ class DependencyVersionPolicyTest {
             val coordinate = "$pluginId:$pluginId.gradle.plugin:${versions.getValue(reference)}"
             assertTrue(
                 "Buildscript lockfile does not pin $coordinate",
-                buildscriptLines.any { line -> line.startsWith("$coordinate=") },
+                buildscriptLines.any { line -> line.startsWith(lockedCoordinatePrefix(coordinate)) },
             )
         }
     }

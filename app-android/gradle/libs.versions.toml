@@ -1,15 +1,49 @@
 [versions]
 agp = "9.5.3"
+bouncycastle = "1.87"
+commons-lang3 = "3.22.0"
 detekt = "2.0.0-alpha.8"
+guava = "33.8.0-jre"
+httpclient = "4.5.14"
+jdom2 = "2.0.6.1"
+jose4j = "0.9.7"
 junit = "4.13.2"
 kotlin = "2.5.0"
 kotlinx-serialization-json = "1.13.0"
+lz4 = "1.16.0"
+opentelemetry = "1.69.1"
 sqlite-jdbc = "3.55.0.0"
 
 [libraries]
+buildtool-bouncycastle-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
+buildtool-bouncycastle-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+buildtool-bouncycastle-bcutil = { module = "org.bouncycastle:bcutil-jdk18on", version.ref = "bouncycastle" }
+buildtool-commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "commons-lang3" }
+buildtool-guava = { module = "com.google.guava:guava", version.ref = "guava" }
+buildtool-httpclient = { module = "org.apache.httpcomponents:httpclient", version.ref = "httpclient" }
+buildtool-jdom2 = { module = "org.jdom:jdom2", version.ref = "jdom2" }
+buildtool-jose4j = { module = "org.bitbucket.b_c:jose4j", version.ref = "jose4j" }
+buildtool-lz4-java = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4" }
+buildtool-opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api", version.ref = "opentelemetry" }
+buildtool-opentelemetry-context = { module = "io.opentelemetry:opentelemetry-context", version.ref = "opentelemetry" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+
+[bundles]
+buildtool-security = [
+    "buildtool-bouncycastle-bcpkix",
+    "buildtool-bouncycastle-bcprov",
+    "buildtool-bouncycastle-bcutil",
+    "buildtool-commons-lang3",
+    "buildtool-guava",
+    "buildtool-httpclient",
+    "buildtool-jdom2",
+    "buildtool-jose4j",
+    "buildtool-lz4-java",
+    "buildtool-opentelemetry-api",
+    "buildtool-opentelemetry-context",
+]
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

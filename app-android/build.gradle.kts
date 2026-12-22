@@ -2,8 +2,32 @@ import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 buildscript {
+    val buildToolSecurityConstraints = libs.bundles.buildtool.security.get()
+
     configurations.classpath {
-        resolutionStrategy.activateDependencyLocking()
+        resolutionStrategy {
+            activateDependencyLocking()
+            dependencySubstitution {
+                substitute(module("org.lz4:lz4-java"))
+                    .using(module("at.yawk.lz4:lz4-java:${libs.versions.lz4.get()}"))
+                    .because(
+                        "Use the maintained drop-in lz4 continuation; " +
+                            "the org.lz4 line is unmaintained and vulnerable.",
+                    )
+            }
+        }
+    }
+    dependencies {
+        constraints {
+            for (dependencyConstraint in buildToolSecurityConstraints) {
+                classpath(dependencyConstraint) {
+                    because(
+                        "Raise vulnerable upstream build-tool transitives to the reviewed secure floor " +
+                            "without adding them as direct dependencies.",
+                    )
+                }
+            }
+        }
     }
     dependencyLocking.lockMode.set(LockMode.STRICT)
 }
