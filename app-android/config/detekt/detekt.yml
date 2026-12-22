@@ -1,0 +1,25 @@
+# Native Android Kotlin static-analysis contract.
+#
+# The default detekt rule set remains the starting point. These entries add the
+# documentation and complexity rules enforced by the repository's Codacy
+# detekt adapter, and intentionally clear their test-source exclusions so test
+# helpers carry the same explicit-boundary discipline as production code.
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  TooManyFunctions:
+    active: true
+    excludes: []
+  StringLiteralDuplication:
+    active: true
+    excludes: []
+
+comments:
+  UndocumentedPublicClass:
+    active: true
+    excludes: []
+  UndocumentedPublicFunction:
+    active: true
+    excludes: []

@@ -89,5 +89,5 @@ class JavaNetApiTransportTest {
     }
 
     private fun goldenBody(): ByteArray =
-        "{\"query\":\"{ starter { generatedAt } }\"}".toByteArray(Charsets.UTF_8)
+        """{"query":"{ starter { generatedAt } }"}""".toByteArray(Charsets.UTF_8)
 }

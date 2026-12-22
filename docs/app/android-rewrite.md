@@ -22,7 +22,16 @@ project:
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
 | Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration), the read-only MAUI Android SharedPreferences XML primitive shapes, the first reading-position/bookmark migration reader, the bundled SQLite content-access/adoption contract (build-time reuse of the shared raw snapshots without copying them into `app-android`, atomic packaged-copy refresh, `.srcver` fingerprint handling, client-schema validation, catalog build-timestamp validation, and crash-free missing/corrupt degradation), the structured diagnostics/crash-free degradation seam (low-cardinality machine tokens, exception types without messages, blocking-I/O degradation capture, platform-log edge, and packaged-config/content-database integration), the layered endpoint/asset configuration contract (trimmed packaged `api-config.txt` override precedence, environment fallbacks, debug virtual-device loopback lanes through the MAUI Essentials build-signal heuristic, production release endpoints, local/public shared-assets origins, once-per-file cached packaged probes, and the Mapbox token channel), the typed reader GraphQL operation contract (starter revision/snapshot, per-perek article summaries, article detail/progress, and dedications documents mirroring the current MAUI reader selections, deterministic sorted-key POST bytes composed with the exact signing boundary, typed response models matching the Rust schema nullability, and explicit HTTP/GraphQL/missing-data/malformed failure mapping that never converts GraphQL errors into empty success), and the wired reader GraphQL service contract (once-per-client layered endpoint composition, shared request-URI validation, injected signing/pass-through transport preservation, operation-specific low-cardinality failure diagnostics without server messages or variables, caller-owned failure propagation, and the Android runtime factory edge) |
 | Migration storage foundation | Read-only host-testable decoding of the production MAUI default SharedPreferences file `com.tanah.daily929_preferences.xml`; it reads without writing or claiming the migration is complete. The first adopted slice covers `perekToLoad`, `lastLearntPerek`, `bookmarkedPerakim`, and `bookmarkedPerekNames`/file precedence |
-| CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
+| CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, running detekt Kotlin static analysis, Android-linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
+
+The Kotlin static-analysis gate runs detekt's default rule set over production,
+host-test, and Gradle Kotlin-script sources, strengthens the Codacy documentation
+and complexity rules so test sources are not exempt, and fails on configuration
+warnings. It uses detekt's light analysis mode rather than type resolution:
+upstream detekt cannot yet run Kotlin compiler plugins such as kotlinx.serialization
+during type-resolved analysis, so forcing that mode would make generated
+`serializer()` references unresolved and the results inaccurate. This is a
+documented tool boundary, not a finding baseline or suppression.
 
 The scaffold's `0.1.0` development version is not a release version. Production
 native numbering must continue the MAUI sequence when the release path is
@@ -97,10 +106,10 @@ Exit criteria already required for this phase:
 preference/file storage adapter slice, bundled SQLite content-access
 contract, structured diagnostics/crash-free degradation seam, layered
 endpoint/asset configuration contract, typed reader GraphQL operation
-contract, and wired reader GraphQL service composition/diagnostics boundary
-are implemented. Gradle build-type/flavor boundaries, explicit dependency/version
-policy and Gradle dependency-graph integration, Kotlin static analysis beyond
-the existing Android lint gate, and exercising the contract layer from the
+contract, wired reader GraphQL service composition/diagnostics boundary, and
+Kotlin static analysis beyond the existing Android lint gate are implemented.
+Gradle build-type/flavor boundaries, explicit dependency/version policy and
+Gradle dependency-graph integration, and exercising the contract layer from the
 debug shell remain open.
 
 Purpose: choose the native architecture and implement the platform-facing

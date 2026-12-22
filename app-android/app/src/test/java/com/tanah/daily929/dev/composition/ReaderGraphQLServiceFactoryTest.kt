@@ -33,7 +33,7 @@ private const val TEST_TIMESTAMP = 1_770_000_000L
 private const val TEST_NONCE = "01ab23cd45ef"
 private const val USER_INFO_SECRET = "secret-user-info"
 private const val STARTER_REVISION = "rev-17"
-private const val STARTER_REVISION_RESPONSE = "{\"data\":{\"starterRevision\":\"rev-17\"}}"
+private const val STARTER_REVISION_RESPONSE = """{"data":{"starterRevision":"rev-17"}}"""
 private const val STARTER_REVISION_LOOPBACK_SIGNATURE =
     "424131acbc52549920185e9102f0f9dd8973233618f6ad852e302181a318f390"
 

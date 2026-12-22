@@ -28,13 +28,15 @@ class ApiRequestSignerTest {
         )
 
         assertEquals(
-            "v1\n" +
-                GOLDEN_KEY_ID + "\n" +
-                "POST\n" +
-                "/\n" +
-                GOLDEN_TIMESTAMP.toString() + "\n" +
-                GOLDEN_NONCE + "\n" +
-                GOLDEN_BODY_SHA256,
+            """
+            v1
+            $GOLDEN_KEY_ID
+            POST
+            /
+            $GOLDEN_TIMESTAMP
+            $GOLDEN_NONCE
+            $GOLDEN_BODY_SHA256
+            """.trimIndent(),
             canonical,
         )
     }
@@ -137,5 +139,5 @@ class ApiRequestSignerTest {
     )
 
     private fun goldenBody(): ByteArray =
-        "{\"query\":\"{ starter { generatedAt } }\"}".toByteArray(Charsets.UTF_8)
+        """{"query":"{ starter { generatedAt } }"}""".toByteArray(Charsets.UTF_8)
 }

@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
 
 /** Empty variable payload for operations whose GraphQL document declares no variables. */
@@ -202,7 +201,7 @@ sealed class GraphQLOperationException(message: String, cause: Throwable? = null
     ) : GraphQLOperationException("GraphQL response contains errors")
 
     /** The server returned neither GraphQL errors nor response data. */
-    data object MissingData : GraphQLOperationException("GraphQL response data is missing")
+    class MissingData : GraphQLOperationException("GraphQL response data is missing")
 
     /** The response bytes did not match the typed GraphQL response shape. */
     data class MalformedResponse(
@@ -262,7 +261,7 @@ class GraphQLOperationClient(
         if (!errors.isNullOrEmpty()) {
             throw GraphQLOperationException.GraphQLErrors(errors)
         }
-        return envelope.data ?: throw GraphQLOperationException.MissingData
+        return envelope.data ?: throw GraphQLOperationException.MissingData()
     }
 
     private companion object {

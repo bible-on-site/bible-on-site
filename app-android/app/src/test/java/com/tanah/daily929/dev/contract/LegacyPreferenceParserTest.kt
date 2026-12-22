@@ -55,30 +55,30 @@ class LegacyPreferenceParserTest {
     fun `parseBookmarkedPerekNames ports integer object key boundary behavior`() {
         assertEquals(
             mapOf(1 to "plus"),
-            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"+1\":\"plus\"}", setOf(1)),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("""{"+1":"plus"}""", setOf(1)),
         )
         assertEquals(
             mapOf(1 to "zero-padded"),
-            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"01\":\"zero-padded\"}", setOf(1)),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("""{"01":"zero-padded"}""", setOf(1)),
         )
         assertEquals(
             emptyMap<Int, String>(),
-            LegacyPreferenceParser.parseBookmarkedPerekNames("{\" 1\":\"whitespace\"}", setOf(1)),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("""{" 1":"whitespace"}""", setOf(1)),
         )
         assertEquals(
             emptyMap<Int, String>(),
-            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"1e1\":\"exponent\"}", setOf(1)),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("""{"1e1":"exponent"}""", setOf(1)),
         )
         assertEquals(
             mapOf(0 to "negative zero"),
-            LegacyPreferenceParser.parseBookmarkedPerekNames("{\"-0\":\"negative zero\"}", setOf(0)),
+            LegacyPreferenceParser.parseBookmarkedPerekNames("""{"-0":"negative zero"}""", setOf(0)),
         )
     }
 
     /** Verifies corrupt name metadata resets without implying bookmark id loss. */
     @Test
     fun `parseBookmarkedPerekNames resets corrupt or wrong typed values without touching ids`() {
-        for (raw in listOf("{{{not-json", "[1,2]", "{\"2\":4}", "{\"x\":\"name\"}")) {
+        for (raw in listOf("{{{not-json", "[1,2]", """{"2":4}""", """{"x":"name"}""")) {
             assertEquals(raw, emptyMap<Int, String>(), LegacyPreferenceParser.parseBookmarkedPerekNames(raw, setOf(2)))
         }
         assertEquals(setOf(2), LegacyPreferenceParser.parseBookmarkedPerakim("[2]"))
