@@ -85,6 +85,21 @@ final class SQLiteDatabaseTests: XCTestCase {
         XCTAssertEqual(rows.first?["label"], .text(text))
     }
 
+    func testSQLiteConvertsUTF16StoredTextToExactUTF8Scalars() async throws {
+        let fixture = try AdoptionFixture()
+        let databaseURL = fixture.applicationDataURL.appendingPathComponent("utf16-text.sqlite")
+        let database = try SQLiteDatabase(path: databaseURL, mode: .readWriteCreate)
+        let text = "\u{FEFF}שלום"
+        try await database.execute("PRAGMA encoding = 'UTF-16le'")
+        try await database.execute("CREATE TABLE utf16_text_probe (label TEXT)")
+        try await database.execute("INSERT INTO utf16_text_probe VALUES (?)", parameters: [.text(text)])
+
+        let rows = try await database.query("SELECT label FROM utf16_text_probe")
+        await database.close()
+
+        XCTAssertEqual(rows.first?["label"], .text(text))
+    }
+
     func testBundledSQLiteOpensReadOnlyAndQueriesTheContractShape() async throws {
         let fixture = try AdoptionFixture()
         try await fixture.writeContractSQLitePackage()

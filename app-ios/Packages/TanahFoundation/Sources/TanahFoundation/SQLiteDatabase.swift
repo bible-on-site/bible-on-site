@@ -32,6 +32,7 @@ public enum SQLiteDatabaseError: Error, Equatable, Sendable {
     case invalidParameter(index: Int, reason: String)
     case bindFailed(index: Int, code: Int32, message: String)
     case stepFailed(code: Int32, message: String)
+    case columnConversionFailed(column: String, code: Int32, message: String)
     case invalidTextEncoding(column: String)
     case multipleStatementsUnsupported
     case closed
@@ -160,7 +161,12 @@ public actor SQLiteDatabase {
             values.reserveCapacity(Int(columnCount))
             for columnIndex in 0..<columnCount {
                 let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
-                values[name] = try columnValue(statement: statement, columnIndex: columnIndex, columnName: name)
+                values[name] = try columnValue(
+                    statement: statement,
+                    columnIndex: columnIndex,
+                    columnName: name,
+                    handle: handle
+                )
             }
             rows.append(SQLiteRow(values: values))
         }
@@ -243,7 +249,8 @@ public actor SQLiteDatabase {
     private func columnValue(
         statement: OpaquePointer,
         columnIndex: Int32,
-        columnName: String
+        columnName: String,
+        handle: OpaquePointer
     ) throws -> SQLiteValue {
         switch sqlite3_column_type(statement, columnIndex) {
         case SQLITE_NULL:
@@ -264,8 +271,14 @@ public actor SQLiteDatabase {
         default:
             // Force the UTF-8 representation before taking its byte count, as
             // SQLite's result-value API requires for stable conversion semantics.
+            // SQL NULL is handled above and empty text still has a valid pointer,
+            // so a nil pointer is a failed conversion rather than empty content.
             guard let bytes = sqlite3_column_text(statement, columnIndex) else {
-                return .text("")
+                throw SQLiteDatabaseError.columnConversionFailed(
+                    column: columnName,
+                    code: sqlite3_errcode(handle),
+                    message: Self.message(handle: handle)
+                )
             }
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
             guard byteCount > 0 else {
