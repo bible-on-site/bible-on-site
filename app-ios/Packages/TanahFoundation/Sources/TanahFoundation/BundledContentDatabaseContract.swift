@@ -31,15 +31,21 @@ public struct ContentTableContract: Equatable, Sendable {
 /// Versioned file and schema surface of one bundled content database.
 public struct BundledContentDatabaseContract: Equatable, Sendable {
     public let fileName: String
+    public let diagnosticName: String
     public let tables: [ContentTableContract]
     public let fingerprintMetadataKey: String?
 
     public init(
         fileName: String,
+        diagnosticName: String,
         tables: [ContentTableContract],
         fingerprintMetadataKey: String? = nil
     ) {
         precondition(Self.isValidFileName(fileName), "Invalid database file name: \(fileName)")
+        precondition(
+            DiagnosticEvent.isMachineToken(diagnosticName),
+            "Database diagnostic name must be a machine token"
+        )
         precondition(!tables.isEmpty, "Database contract must contain tables")
         precondition(Set(tables.map(\.name)).count == tables.count, "Database contract table names must be unique")
         if fingerprintMetadataKey != nil {
@@ -50,6 +56,7 @@ public struct BundledContentDatabaseContract: Equatable, Sendable {
             )
         }
         self.fileName = fileName
+        self.diagnosticName = diagnosticName
         self.tables = tables
         self.fingerprintMetadataKey = fingerprintMetadataKey
     }
@@ -71,6 +78,7 @@ public enum BundledContentDatabaseContracts {
 
     public static let tanahView = BundledContentDatabaseContract(
         fileName: tanahViewFileName,
+        diagnosticName: "tanah-view",
         tables: [
             table("tanah_sefer", "id", "name", "tanach_us_name", "perek_id_from", "perek_id_to"),
             table("tanah_perek", "id", "perek", "header"),
@@ -106,6 +114,7 @@ public enum BundledContentDatabaseContracts {
 
     public static let perushimCatalog = BundledContentDatabaseContract(
         fileName: perushimCatalogFileName,
+        diagnosticName: "perushim-catalog",
         tables: [
             ContentTableContract(name: "_metadata", columns: ["key", "value"]),
             table("perush", "id", "name", "priority")
