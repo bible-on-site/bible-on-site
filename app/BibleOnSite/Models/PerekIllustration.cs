@@ -69,7 +69,7 @@ public sealed class PerekIllustration : INotifyPropertyChanged
     private FormattedString BuildCaptionFormattedText()
     {
         var formatted = new FormattedString();
-        var text = CaptionMarkdown ?? Caption;
+        var text = !string.IsNullOrEmpty(CaptionMarkdown) ? CaptionMarkdown : Caption;
         var position = 0;
         foreach (System.Text.RegularExpressions.Match match in EmphasisRegex.Matches(text))
         {
