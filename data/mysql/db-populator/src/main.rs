@@ -2423,6 +2423,14 @@ SELECT 1"#;
             .await
             .context("Failed to insert mention-fixture article")?;
 
+            // Production order: the reading-metrics schema exists before the
+            // mention fixtures load, because the fixture script carries an
+            // entry-metric row keyed off the seeded משה-רבנו entry (#2607).
+            // The marker insert above keeps the legacy migration gated off in
+            // this flow, so the row's subselect matches nothing here and the
+            // empty-table assertions below still hold.
+            apply_reading_metrics_upgrade(&mut conn, base_path).await?;
+
             apply_mention_test_data(&mut conn, base_path, &cli).await?;
             assert!(tanahpedia_entry_exists(&mut conn, "ישראל").await?);
             assert_eq!(

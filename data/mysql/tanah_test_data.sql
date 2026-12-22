@@ -285,6 +285,160 @@ VALUES
     (3, 1, 2, 0, 'וארעא הות צדיא וריקניא');
 
 -- ---------------------------------------------------------------------------
+-- Reading-metrics fixtures (#2607) for the website e2e coverage of the
+-- persisted decoration: badges, pre-entry article estimates, word-weighted
+-- progress and JSON-LD. Every count below was produced by the real shared
+-- counter (web/shared/reading-metrics, calc_version 2) over the exact fixture
+-- content in this file and over the canonical בראשית א corpus — never
+-- hand-estimated — so the rows are honest examples of what the admin write
+-- path and the backfill persist. Perek 2 keeps no metric rows on purpose:
+-- unknown metadata must degrade to a badge-less render.
+-- Upsert idiom everywhere: the perek metric tables survive repopulation by
+-- design, so a plain INSERT would collide on the second local bootstrap.
+-- ---------------------------------------------------------------------------
+
+-- בראשית א whole-perek metric: 361 counted words, ceil(361*60/220) = 99
+-- seconds at the 220 wpm baseline. The source hash is the sha256 of the
+-- counted pasuk texts joined by newlines, exactly as the backfill computes.
+INSERT INTO tanah_perek_metric (
+        perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+VALUES (
+        1, 361, 99, 220, 2, 'bf5fe7a3b03aebc31e47831e792e1085f06360b8faeb37676b91b2b9e669bc38'
+    )
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    estimated_seconds = VALUES(estimated_seconds),
+    words_per_minute = VALUES(words_per_minute),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
+
+-- Per-pasuk ordered counts for בראשית א: the keys align with the #pasuk-N
+-- elements the flat perek page renders, and the final cumulative equals the
+-- whole-perek word count.
+INSERT INTO tanah_perek_pasuk_metric (
+        perek_id, pasuk, word_count, cumulative_words, calc_version
+    )
+VALUES
+    (1, 1, 7, 7, 2),
+    (1, 2, 12, 19, 2),
+    (1, 3, 5, 24, 2),
+    (1, 4, 10, 34, 2),
+    (1, 5, 11, 45, 2),
+    (1, 6, 11, 56, 2),
+    (1, 7, 15, 71, 2),
+    (1, 8, 8, 79, 2),
+    (1, 9, 11, 90, 2),
+    (1, 10, 11, 101, 2),
+    (1, 11, 17, 118, 2),
+    (1, 12, 15, 133, 2),
+    (1, 13, 4, 137, 2),
+    (1, 14, 16, 153, 2),
+    (1, 15, 7, 160, 2),
+    (1, 16, 15, 175, 2),
+    (1, 17, 7, 182, 2),
+    (1, 18, 11, 193, 2),
+    (1, 19, 4, 197, 2),
+    (1, 20, 13, 210, 2),
+    (1, 21, 19, 229, 2),
+    (1, 22, 12, 241, 2),
+    (1, 23, 4, 245, 2),
+    (1, 24, 12, 257, 2),
+    (1, 25, 14, 271, 2),
+    (1, 26, 16, 287, 2),
+    (1, 27, 12, 299, 2),
+    (1, 28, 19, 318, 2),
+    (1, 29, 19, 337, 2),
+    (1, 30, 14, 351, 2),
+    (1, 31, 10, 361, 2)
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    cumulative_words = VALUES(cumulative_words),
+    calc_version = VALUES(calc_version);
+
+-- Article 1 metric: 257 counted words, 71 seconds. Articles 1 and 2 carry
+-- the carousel cards of /929/1 — the pre-entry estimate test reads these
+-- rows before ever opening the article.
+INSERT INTO tanah_article_metric (
+        article_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+VALUES
+    (1, 257, 71, 220, 2, '592b86cae657052ea916b542d013cdbdc6c539cd457bbffa5b3f504cb644d731'),
+    (2, 288, 79, 220, 2, '039ce195e2e6cc4548962407aefa484b6642d270a2342f41cee8a0f5904047bb')
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    estimated_seconds = VALUES(estimated_seconds),
+    words_per_minute = VALUES(words_per_minute),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
+
+INSERT INTO tanah_article_metric_block (
+        article_id, block_idx, word_count, cumulative_words, calc_version
+    )
+VALUES
+    (1, 0, 1, 1, 2),
+    (1, 1, 29, 30, 2),
+    (1, 2, 3, 33, 2),
+    (1, 3, 56, 89, 2),
+    (1, 4, 2, 91, 2),
+    (1, 5, 30, 121, 2),
+    (1, 6, 2, 123, 2),
+    (1, 7, 36, 159, 2),
+    (1, 8, 4, 163, 2),
+    (1, 9, 28, 191, 2),
+    (1, 10, 2, 193, 2),
+    (1, 11, 19, 212, 2),
+    (1, 12, 1, 213, 2),
+    (1, 13, 44, 257, 2),
+    (2, 0, 1, 1, 2),
+    (2, 1, 29, 30, 2),
+    (2, 2, 3, 33, 2),
+    (2, 3, 56, 89, 2),
+    (2, 4, 2, 91, 2),
+    (2, 5, 30, 121, 2),
+    (2, 6, 2, 123, 2),
+    (2, 7, 36, 159, 2),
+    (2, 8, 4, 163, 2),
+    (2, 9, 28, 191, 2),
+    (2, 10, 1, 192, 2),
+    (2, 11, 25, 217, 2),
+    (2, 12, 17, 234, 2),
+    (2, 13, 10, 244, 2),
+    (2, 14, 44, 288, 2)
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    cumulative_words = VALUES(cumulative_words),
+    calc_version = VALUES(calc_version);
+
+-- רש"י on בראשית א: note-level rows in canonical (pasuk, note_idx) order and
+-- the perush×perek aggregate (37 words, 11 seconds — a פחות מדקה badge).
+INSERT INTO tanah_note_metric (
+        perush_id, perek_id, pasuk, note_idx, word_count, cumulative_words, calc_version, source_hash
+    )
+VALUES
+    (1, 1, 1, 0, 14, 14, 2, 'd215f6f2d1fe24499c76e84d536bcaa91ef43bbe44d626be9254dfd070600e88'),
+    (1, 1, 1, 1, 12, 26, 2, 'fad022fc6b7ca9ac8fbb9cde3c009bcbcad37dcd824013e131a0d403fccf6266'),
+    (1, 1, 2, 0, 11, 37, 2, '21dfb2570d6cb2bf4cae8e4cb054bbfdcf9a7a39d700ed4810f7d13470628ee5')
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    cumulative_words = VALUES(cumulative_words),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
+
+INSERT INTO tanah_perush_metric (
+        perush_id, perek_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+VALUES (
+        1, 1, 37, 11, 220, 2, '322e93e9b8d8a786136e3035e97a8a21a42454df6864b66657a4f3e8531fd918'
+    )
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    estimated_seconds = VALUES(estimated_seconds),
+    words_per_minute = VALUES(words_per_minute),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
+
+-- ---------------------------------------------------------------------------
 -- Representative test data for מועדים על הפרק (issue #3101).
 --
 -- The production catalogue seeds from tanah_moed_data.sql BEFORE this file
