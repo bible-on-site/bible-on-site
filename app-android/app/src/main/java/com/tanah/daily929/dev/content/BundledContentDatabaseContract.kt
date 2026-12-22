@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.content
 
+import com.tanah.daily929.dev.diagnostics.DiagnosticEvent
+
 /** Required shape of one client-visible SQLite table. */
 data class ContentTableContract(
     /** Table name exactly as stored in SQLite. */
@@ -24,6 +26,8 @@ data class ContentTableContract(
 data class BundledContentDatabaseContract(
     /** Packaged and working-copy filename. */
     val fileName: String,
+    /** Stable low-cardinality database identity used in structured diagnostics. */
+    val diagnosticName: String,
     /** Client-read tables that must exist before content can be trusted. */
     val tables: List<ContentTableContract>,
     /** `_metadata` key whose positive integer value anchors cross-database compatibility. */
@@ -33,6 +37,9 @@ data class BundledContentDatabaseContract(
         require(fileName.isNotBlank()) { "Database file name must not be blank" }
         require(!fileName.contains('/') && !fileName.contains('\\')) {
             "Database file name must not contain path separators"
+        }
+        require(DiagnosticEvent.isMachineToken(diagnosticName)) {
+            "Database diagnostic name must be a machine token"
         }
         require(tables.isNotEmpty()) { "Database contract must contain tables" }
         require(tables.map(ContentTableContract::name).distinct().size == tables.size) {
@@ -66,6 +73,7 @@ object BundledContentDatabaseContracts {
     /** Client-visible schema surface of the bundled Tanah content database. */
     val TANAH_VIEW = BundledContentDatabaseContract(
         fileName = TANAH_VIEW_FILE_NAME,
+        diagnosticName = "tanah-view",
         tables = listOf(
             table(
                 "tanah_sefer",
@@ -105,6 +113,7 @@ object BundledContentDatabaseContracts {
     /** Client-visible schema and content fingerprint surface of the bundled commentary catalog. */
     val PERUSHIM_CATALOG = BundledContentDatabaseContract(
         fileName = PERUSHIM_CATALOG_FILE_NAME,
+        diagnosticName = "perushim-catalog",
         fingerprintMetadataKey = "build_timestamp",
         tables = listOf(
             ContentTableContract(METADATA_TABLE_NAME, METADATA_COLUMNS),

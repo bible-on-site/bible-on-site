@@ -20,7 +20,7 @@ project:
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
-| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration), the read-only MAUI Android SharedPreferences XML primitive shapes, the first reading-position/bookmark migration reader, and the bundled SQLite content-access/adoption contract (build-time reuse of the shared raw snapshots without copying them into `app-android`, atomic packaged-copy refresh, `.srcver` fingerprint handling, client-schema validation, catalog build-timestamp validation, and crash-free missing/corrupt degradation) |
+| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration), the read-only MAUI Android SharedPreferences XML primitive shapes, the first reading-position/bookmark migration reader, the bundled SQLite content-access/adoption contract (build-time reuse of the shared raw snapshots without copying them into `app-android`, atomic packaged-copy refresh, `.srcver` fingerprint handling, client-schema validation, catalog build-timestamp validation, and crash-free missing/corrupt degradation), and the structured diagnostics/crash-free degradation seam (low-cardinality machine tokens, exception types without messages, blocking-I/O degradation capture, platform-log edge, and packaged-config/content-database integration) |
 | Migration storage foundation | Read-only host-testable decoding of the production MAUI default SharedPreferences file `com.tanah.daily929_preferences.xml`; it reads without writing or claiming the migration is complete. The first adopted slice covers `perekToLoad`, `lastLearntPerek`, `bookmarkedPerakim`, and `bookmarkedPerekNames`/file precedence |
 | CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
 
@@ -94,8 +94,9 @@ Exit criteria already required for this phase:
 ### Phase 1 — architecture and platform contracts
 
 **Status: in progress.** The API network signing boundary,
-preference/file storage adapter slice, and bundled SQLite content-access
-contract are implemented; the remaining bullets below are not yet implemented.
+preference/file storage adapter slice, bundled SQLite content-access
+contract, and structured diagnostics/crash-free degradation seam are
+implemented; the remaining bullets below are not yet implemented.
 
 Purpose: choose the native architecture and implement the platform-facing
 contract layer before feature screens.

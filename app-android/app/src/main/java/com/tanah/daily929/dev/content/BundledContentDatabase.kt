@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.content
 
+import com.tanah.daily929.dev.diagnostics.DiagnosticEvent
+import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
+import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
 import java.io.File
 import java.io.IOException
 
@@ -37,6 +40,14 @@ sealed interface ContentDatabaseOpenResult {
     ) : ContentDatabaseOpenResult
 }
 
+/** Runtime platform edges used by the bundled content database contract. */
+data class BundledContentPlatformEdges(
+    /** Atomic same-directory file replacement edge. */
+    val atomicRename: AtomicFileRename = JavaAtomicFileRename,
+    /** Structured diagnostics edge; pure contract tests default to no output. */
+    val diagnosticLogger: DiagnosticLogger = DiagnosticLogger.NO_OP,
+)
+
 /**
  * Orchestrates the bundled SQLite contract: refresh the working copy from packaged bytes,
  * retain an existing copy for offline use when the package is absent, validate schema/fingerprint
@@ -52,18 +63,37 @@ class BundledContentDatabase(
     /** `{version}+{build}` source identity recorded in `.srcver`; null always hash-verifies. */
     private val sourceVersion: String?,
     workingDirectory: File,
-    atomicRename: AtomicFileRename = JavaAtomicFileRename,
+    platformEdges: BundledContentPlatformEdges = BundledContentPlatformEdges(),
 ) {
-    private val installer = BundledSqliteInstaller(workingDirectory, atomicRename)
+    private val installer = BundledSqliteInstaller(workingDirectory, platformEdges.atomicRename)
+    private val diagnosticLogger = platformEdges.diagnosticLogger
 
     /** Opens the validated database, degrading missing/corrupt/mismatched input without throwing. */
-    fun open(): ContentDatabaseOpenResult = when (val refreshed = refreshFile()) {
-        is RefreshOutcome.Failed -> unavailable(
-            ContentDatabaseUnavailableReason.PACKAGED_SOURCE_UNAVAILABLE,
-            "packaged source unavailable and no offline copy exists",
-            refreshed.cause,
-        )
-        is RefreshOutcome.Refreshed -> openDatabase(refreshed.file)
+    fun open(): ContentDatabaseOpenResult {
+        val result = when (val refreshed = refreshFile()) {
+            is RefreshOutcome.Failed -> unavailable(
+                ContentDatabaseUnavailableReason.PACKAGED_SOURCE_UNAVAILABLE,
+                "packaged source unavailable and no offline copy exists",
+                refreshed.cause,
+            )
+            is RefreshOutcome.Refreshed -> openDatabase(refreshed.file)
+        }
+        reportIfUnavailable(result)
+        return result
+    }
+
+    private fun reportIfUnavailable(result: ContentDatabaseOpenResult) {
+        if (result is ContentDatabaseOpenResult.Unavailable) {
+            diagnosticLogger.log(
+                DiagnosticEvent(
+                    severity = DiagnosticSeverity.WARNING,
+                    component = "content-database",
+                    action = "open",
+                    subject = contract.diagnosticName,
+                    detail = result.reason.name.lowercase(),
+                ),
+            )
+        }
     }
 
     private fun refreshFile(): RefreshOutcome = try {
