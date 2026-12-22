@@ -360,6 +360,22 @@ test("live-run proof overhead produces a bounded request-budget skip before a sh
  assert.equal(api.requests,POLICY.maxRequests);
 });
 
+test("the essential reconcile reserve admits a final cancellation at the exact boundary", async () => {
+ const masterRun=run(1,20,sha("1"));
+ const mergedRun=run(2,30,sha("a"));
+ const rejectedRuns=[run(3,31,sha("c")),run(4,32,sha("d"))];
+ for(const candidate of rejectedRuns)candidate.status="pending";
+ const cancellable=run(5,33,sha("e"));
+ const pulls=new Map([[30,{state:"closed",merged_at:"2026-12-22T01:00:00Z"}]]);
+ const {state,api}=realInventory([masterRun,mergedRun,...rejectedRuns,cancellable],{pulls,rejectedCancels:new Set([3,4])});
+ const report=await reap({eventName:"workflow_run",payload:{repository:repo(),workflow_run:structuredClone(state.runs[0])},api,dryRun:false,journal:async()=>{}});
+ assert.equal(report.complete,true);
+ assert.deepEqual(report.actions.map(action=>[action.runId,action.outcome]),[[1,"skipped"],[2,"skipped"],[3,"deferred"],[4,"deferred"],[5,"cancelled"]]);
+ assert.equal(report.actions[0].reason,"current-master-head");assert.equal(report.actions[1].reason,"merged-production-validation");
+ assert.deepEqual(state.cancels,[3,4,5]);
+ assert.equal(api.requests,POLICY.maxRequests+1);
+});
+
 test("dry-run models the apply cap within the unchanged request budget on a backlog", async () => {
  for (const dryRun of [true, false]) {
   const f = fixture(Array.from({length: 30}, (_, i) => run(i + 1)));

@@ -689,7 +689,8 @@ an irreversible state — while open or unmerged results are reread at every
 fence. Already executing candidates are tried before older non-admitted
 entries so HTTP 409 deferrals cannot consume the bounded POST budget ahead
 of cancellable active work. Before starting a candidate, the pass reserves
-the worst-case cost of both proofs, the POST and reconciliation; insufficient
+normal-budget capacity for both proofs and the POST; when those fit, the
+essential reconciliation read fits in its separate reserve. Insufficient
 remaining capacity is a bounded `request-budget` skip rather than a sweep
 failure. Unknown identity, incomplete topology, API errors and races fail
 closed. The unmerged controller caps requests and permits at most two

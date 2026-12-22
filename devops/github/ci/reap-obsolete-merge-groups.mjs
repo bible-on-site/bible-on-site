@@ -40,10 +40,10 @@ function cancellationPriority(run) {
   // consume the bounded POST budget ahead of cancellable active work.
   return run.status === "in_progress" ? 0 : 1;
 }
-// Two full fences read run/ref/master/PR/queue state. Include the POST and
-// reconcile read so a candidate is started only when its bounded cancellation
-// can finish without tripping the adapter budget halfway through the proof.
-const cancellationAttemptRequests = 2 * 5 + 2;
+// Two full fences read run/ref/master/PR/queue state. Include the POST as
+// normal-budget work. The essential reconcile read has its own two-request
+// reserve: when these eleven normal requests fit, reconcile fits by request 51.
+const cancellationAttemptRequests = 2 * 5 + 1;
 class ReaperError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
