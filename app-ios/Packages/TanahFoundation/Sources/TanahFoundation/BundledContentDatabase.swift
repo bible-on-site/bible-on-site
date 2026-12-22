@@ -16,7 +16,7 @@ private struct PackagedContentValidationError: Error, LocalizedError {
     }
 }
 
-public enum ContentDatabaseOpenResult {
+public enum ContentDatabaseOpenResult: Sendable {
     case ready(database: SQLiteDatabase, fingerprint: String?)
     case unavailable(reason: ContentDatabaseUnavailableReason, detail: String)
 }

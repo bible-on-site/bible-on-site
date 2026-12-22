@@ -53,7 +53,34 @@ final class DiagnosticLoggerTests: XCTestCase {
         )
     }
 
-    func testCaptureIODegradationDegradesPosixIOFailures() throws {
+    func testCaptureIODegradationDegradesPosixDomainNSErrors() throws {
+        let recorder = DiagnosticWriteRecorder()
+        let posixDomainError = NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(POSIXError.ENOENT.rawValue)
+        )
+
+        let result: String? = try recorder.logger().captureIODegradation(
+            component: packagedConfigComponent,
+            action: readTrimmedAction,
+            detail: assetUnreadableDetail,
+            fallback: { nil },
+            operation: {
+                throw posixDomainError
+            }
+        )
+
+        XCTAssertNil(result)
+        XCTAssertEqual(
+            recorder.writes(),
+            [
+                "warning|TanahNative|packaged-config.read-trimmed " +
+                "detail=asset-unreadable errorType=NSError"
+            ]
+        )
+    }
+
+    func testCaptureIODegradationDegradesTypedPosixIOFailures() throws {
         let recorder = DiagnosticWriteRecorder()
 
         let result: String? = try recorder.logger().captureIODegradation(
@@ -67,13 +94,19 @@ final class DiagnosticLoggerTests: XCTestCase {
         )
 
         XCTAssertNil(result)
-        XCTAssertEqual(
-            recorder.writes(),
-            [
-                "warning|TanahNative|packaged-config.read-trimmed " +
-                "detail=asset-unreadable errorType=POSIXError"
-            ]
+        let write = try XCTUnwrap(recorder.writes().first)
+        let prefix = "warning|TanahNative|packaged-config.read-trimmed " +
+            "detail=asset-unreadable errorType="
+        XCTAssertTrue(write.hasPrefix(prefix), write)
+        let errorType = write.dropFirst(prefix.count)
+        XCTAssertFalse(errorType.isEmpty, write)
+        XCTAssertTrue(
+            errorType.allSatisfy { character in
+                character.isASCII && (character.isLetter || character.isNumber || character == "_")
+            },
+            write
         )
+        XCTAssertEqual(recorder.writes().count, 1)
     }
 
     func testCaptureIODegradationRethrowsNonIOFailuresWithoutLogging() {

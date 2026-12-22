@@ -63,6 +63,11 @@ public struct DiagnosticLogger: Sendable {
     }
 
     private static func isPlatformIOError(_ error: Error) -> Bool {
+        // POSIX failures can arrive either as typed POSIXError values or in
+        // the stable NSError domain; recognize both representations.
+        if error is POSIXError {
+            return true
+        }
         let nsError = error as NSError
         if nsError.domain == NSPOSIXErrorDomain {
             return true
