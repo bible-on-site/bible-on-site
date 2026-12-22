@@ -42,6 +42,13 @@ public class PerekIllustrationTests
     }
 
     [Fact]
+    public void CaptionFormattedText_EmptyCaptionMarkdownFallsBackToThePlainCaption()
+    {
+        CreateImage(captionMarkdown: "").CaptionFormattedText.Spans.Select(span => span.Text).Should()
+            .Equal("כיתוב");
+    }
+
+    [Fact]
     public void MissingOrInvalidDisplayVariantsFallBackWithoutBlockingTheCaption()
     {
         var missing = CreateImage(variants: []);
