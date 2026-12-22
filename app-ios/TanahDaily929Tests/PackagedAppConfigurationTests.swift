@@ -2,6 +2,26 @@ import Foundation
 import TanahFoundation
 import XCTest
 
+private let packagedConfigTestInfoPlist = """
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.tanah.daily929.dev.tests.packaged-config</string>
+    <key>CFBundleName</key>
+    <string>PackagedConfig</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+</dict>
+</plist>
+"""
+
 private func makeTemporaryResource(
     named fileName: String,
     data: Data
@@ -41,7 +61,7 @@ final class PackagedAppConfigurationTests: XCTestCase {
         XCTAssertEqual(recorder.writes(), [])
     }
 
-    func testNamedBundleResourceUsesBundleLookupAndDiagnosticLogger() throws {
+    func testNamedBundleResourcesUseBundleLookupAndDiagnosticLogger() throws {
         let recorder = DiagnosticWriteRecorder()
         let temporary = try TemporaryDirectory()
         let bundleURL = temporary.url.appendingPathComponent("PackagedConfig.bundle", isDirectory: true)
@@ -58,25 +78,16 @@ final class PackagedAppConfigurationTests: XCTestCase {
                 to: directory.appendingPathComponent("api-config.txt", isDirectory: false),
                 options: .withoutOverwriting
             )
+            try Data([0xFF, 0xFE]).write(
+                to: directory.appendingPathComponent("api-signing-key.txt", isDirectory: false),
+                options: .withoutOverwriting
+            )
         }
-        let infoPlist = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <plist version="1.0">
-        <dict>
-            <key>CFBundleIdentifier</key>
-            <string>com.tanah.daily929.dev.tests.packaged-config</string>
-            <key>CFBundleName</key>
-            <string>PackagedConfig</string>
-            <key>CFBundlePackageType</key>
-            <string>BNDL</string>
-        </dict>
-        </plist>
-        """
         for infoPlistURL in [
             bundleURL.appendingPathComponent("Info.plist", isDirectory: false),
             contentsURL.appendingPathComponent("Info.plist", isDirectory: false)
         ] {
-            try Data(infoPlist.utf8).write(to: infoPlistURL, options: .withoutOverwriting)
+            try Data(packagedConfigTestInfoPlist.utf8).write(to: infoPlistURL, options: .withoutOverwriting)
         }
         let bundle = try XCTUnwrap(Bundle(url: bundleURL))
 
@@ -88,6 +99,20 @@ final class PackagedAppConfigurationTests: XCTestCase {
 
         XCTAssertEqual(value, "https://packaged.example.test/graphql")
         XCTAssertEqual(recorder.writes(), [])
+
+        let invalidValue = PackagedAppConfiguration.bundledValue(
+            named: "api-signing-key.txt",
+            bundle: bundle,
+            diagnosticLogger: recorder.logger()
+        )
+
+        XCTAssertNil(invalidValue)
+        XCTAssertEqual(
+            recorder.writes(),
+            [
+                "warning|TanahNative|packaged-config.read-trimmed detail=asset-unreadable"
+            ]
+        )
     }
 
     func testBlankResourceReturnsNilWithoutDiagnostics() throws {
