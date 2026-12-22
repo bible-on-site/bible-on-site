@@ -19,10 +19,15 @@ public sealed class StoreListingTests
         Assert.InRange(ReadLocaleFile(locale, "description.txt").Length, 1, 4000);
     }
 
-    // #2124 ASO: the query term must lead, ahead of the numeric 929 brand.
+    // #2124 ASO: the accepted keyword-first titles keep the numeric 929 brand
+    // after the query term and use the ASCII double quote in תנ"ך.
     [Fact]
-    public void HebrewTitleLeadsWithTheTanakhKeyword() =>
-        Assert.StartsWith("תנ\"ך", ReadLocaleFile("he", "title.txt"));
+    public void HebrewTitleMatchesTheAcceptedAsoCopy() =>
+        Assert.Equal("תנ\"ך על הפרק - 929", ReadLocaleFile("he", "title.txt"));
+
+    [Fact]
+    public void EnglishTitleMatchesTheAcceptedAsoCopy() =>
+        Assert.Equal("BibleOnSite - Tanakh Daily 929", ReadLocaleFile("en-US", "title.txt"));
 
     // #2124: the unquoted spelling is a distinct primary query variant.
     // keep it explicit in the Play-only short description.
