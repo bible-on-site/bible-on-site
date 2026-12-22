@@ -44,7 +44,7 @@ public class PerekIllustrationTests
     [Fact]
     public void CaptionFormattedText_EmptyCaptionMarkdownFallsBackToThePlainCaption()
     {
-        CreateImage(caption: "כיתוב", captionMarkdown: "").CaptionFormattedText.Spans.Select(span => span.Text).Should()
+        CreateImage(captionMarkdown: "").CaptionFormattedText.Spans.Select(span => span.Text).Should()
             .Equal("כיתוב");
     }
 
