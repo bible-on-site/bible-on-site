@@ -44,6 +44,11 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   revision/snapshot, per-perek article summaries, article detail, and reader
   dedications, with deterministic request construction, response decoding,
   and error mapping at the signed transport boundary;
+- a layered configuration boundary that mirrors the MAUI endpoint contract:
+  trimmed packaged raw assets, environment fallbacks, debug virtual-device
+  loopback behavior, production release endpoints, local/public asset origins,
+  cached one-time probes, and optional signing-credential resolution that keeps
+  credential absence unsigned rather than fatal;
 - bundled SQLite foundation contracts: the shared raw snapshots copy into the
   development bundle, exact `.srcver` version markers and SHA-256
   content-fingerprint adoption decide whether older copies are kept, changed
@@ -55,7 +60,7 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   Xcode, builds unsigned, runs the XCTest bundle in an available iPhone
   simulator, and uploads no artifacts.
 
-The scaffold intentionally does not include credential packaging or resolution,
+The scaffold intentionally does not include credential packaging,
 feature networking services, feature state persistence, store signing,
 recitation playback, extension packs, Firebase, production bundle identity, or
 migration logic.
