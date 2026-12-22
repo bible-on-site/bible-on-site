@@ -86,14 +86,14 @@ class ReaderGraphQLService(
     private fun detailFor(error: GraphQLOperationException): String = when (error) {
         is GraphQLOperationException.HttpStatus -> DETAIL_HTTP_STATUS
         is GraphQLOperationException.GraphQLErrors -> DETAIL_GRAPHQL_ERRORS
-        GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA
+        is GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA
         is GraphQLOperationException.MalformedResponse -> DETAIL_MALFORMED_RESPONSE
     }
 
     private fun severityFor(error: GraphQLOperationException): DiagnosticSeverity = when (error) {
         is GraphQLOperationException.HttpStatus -> DiagnosticSeverity.WARNING
         is GraphQLOperationException.GraphQLErrors -> DiagnosticSeverity.ERROR
-        GraphQLOperationException.MissingData -> DiagnosticSeverity.ERROR
+        is GraphQLOperationException.MissingData -> DiagnosticSeverity.ERROR
         is GraphQLOperationException.MalformedResponse -> DiagnosticSeverity.ERROR
     }
 

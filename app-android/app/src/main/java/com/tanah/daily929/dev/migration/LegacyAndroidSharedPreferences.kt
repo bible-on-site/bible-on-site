@@ -73,7 +73,7 @@ class LegacyAndroidSharedPreferences private constructor(
         private const val DOCTYPE_DECLARATION = "<!DOCTYPE"
         private const val VALUE_ATTRIBUTE = "value"
         private val INVARIANT_NUMBER = Regex(
-            "[+-]?(?:\\d[\\d,]*(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?",
+            """[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?""",
         )
 
         /**

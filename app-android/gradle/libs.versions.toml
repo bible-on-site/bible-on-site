@@ -1,5 +1,6 @@
 [versions]
 agp = "9.5.3"
+detekt = "2.0.0-alpha.8"
 junit = "4.13.2"
 kotlin = "2.5.0"
 kotlinx-serialization-json = "1.13.0"
@@ -12,6 +13,7 @@ sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 # Not applied. Its classpath presence selects the supported Kotlin Gradle
 # plugin version used by AGP's built-in Kotlin integration.
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

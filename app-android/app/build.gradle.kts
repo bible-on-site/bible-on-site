@@ -1,5 +1,8 @@
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.detekt)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -76,6 +79,45 @@ kotlin {
     compilerOptions {
         allWarningsAsErrors = true
     }
+}
+
+tasks.withType<Test>().configureEach {
+    // sqlite-jdbc must load its bundled native library in host tests. JDK 24+
+    // requires an explicit native-access grant; earlier runtimes reject the flag.
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
+    }
+}
+
+detekt {
+    toolVersion = libs.versions.detekt.get()
+    config.setFrom(rootProject.layout.projectDirectory.file("config/detekt/detekt.yml"))
+    buildUponDefaultConfig = true
+    source.setFrom(
+        "src/main/java",
+        "src/main/kotlin",
+        "src/test/java",
+        "src/test/kotlin",
+        "build.gradle.kts",
+        rootProject.layout.projectDirectory.file("build.gradle.kts"),
+        rootProject.layout.projectDirectory.file("settings.gradle.kts"),
+    )
+}
+
+val kotlinStaticAnalysis = tasks.register("kotlinStaticAnalysis") {
+    group = "verification"
+    description = "Runs detekt static analysis over production, host-test, and Gradle Kotlin sources."
+    // Type-resolved detekt cannot yet run Kotlin compiler plugins such as
+    // kotlinx.serialization during analysis (detekt issue 7531), so the plain
+    // light-analysis task is the accurate enforceable boundary.
+    dependsOn("detekt")
+}
+
+// The reusable native lane intentionally invokes the stable test/lint/assemble
+// contract. Keep the Kotlin analysis gate inside that contract without
+// coupling CI to detekt's task names.
+tasks.matching { it.name == "lintDebug" }.configureEach {
+    dependsOn(kotlinStaticAnalysis)
 }
 
 dependencies {

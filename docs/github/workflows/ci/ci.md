@@ -187,8 +187,10 @@ silently green a suite.
 `app_android_ci_changed` is deliberately not a module-release flag. It selects
 the isolated Kotlin scaffold for `app-android/**`, its reusable workflow, or
 the central workflow/routing inputs that can invoke it, without selecting the
-MAUI `app` module. The scaffold can therefore block merges without entering
-MAUI packaging, store-release, version-bump, or mobile-e2e lanes.
+MAUI `app` module. The reusable lane runs host-unit tests, detekt Kotlin
+static analysis, Android lint, and the debug assembly. The scaffold can
+therefore block merges without entering MAUI packaging, store-release,
+version-bump, or mobile-e2e lanes.
 
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -99,9 +100,13 @@ class GraphQLOperationClientTest {
             endpoint = TEST_ENDPOINT,
             transport = RecordingGraphQLTransport("""{"data":null}""".toByteArray(Charsets.UTF_8)),
         )
-        assertThrows(GraphQLOperationException.MissingData::class.java) {
+        val firstMissingData = assertThrows(GraphQLOperationException.MissingData::class.java) {
             missingDataClient.execute(GetStarterRevisionOperation())
         }
+        val secondMissingData = assertThrows(GraphQLOperationException.MissingData::class.java) {
+            missingDataClient.execute(GetStarterRevisionOperation())
+        }
+        assertNotSame(firstMissingData, secondMissingData)
 
         val malformedClient = GraphQLOperationClient(
             endpoint = TEST_ENDPOINT,
