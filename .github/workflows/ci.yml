@@ -2852,6 +2852,15 @@ jobs:
     timeout-minutes: 20
     name: App iOS Swift scaffold CI
     runs-on: xcode-27
+    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
+    # fifteen minutes, so any lane that overlaps a shard-length execution dies
+    # runnerless with zero steps. Every heavy macOS lane serializes through one
+    # repository-wide gate — pending lanes wait in the scheduler (which does not
+    # consume the acquisition budget) instead of competing for the fleet.
+    concurrency:
+      group: xcode27-fleet
+      cancel-in-progress: false
+      queue: max
     needs: determine_changes
     # PR and combined queue heads validate the non-release native scaffold.
     # Master has no publication path for it, so the scarce macOS lane does not repeat there.
