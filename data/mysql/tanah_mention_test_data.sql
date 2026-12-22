@@ -198,3 +198,27 @@ SELECT 'e2e00000-0000-4000-8000-0000000000d3',
     SHA2(a.content, 256)
 FROM tanah_article a
 WHERE a.id = 1;
+
+-- ---------------------------------------------------------------------------
+-- Reading-metrics fixture (#2607) for the משה רבנו legacy entry: the website
+-- e2e proves the stored estimate badge and the JSON-LD decoration on a real
+-- long-form entry. 1084 counted words / 296 seconds were produced by the real
+-- shared counter (calc_version 2) over the seeded entry body — the same rows
+-- the admin write path and backfill persist. The entry id is random per
+-- population, so the fixture keys off the stable unique_name; the upsert
+-- idiom keeps repopulation idempotent because entry tables are never
+-- drop-recreated.
+-- ---------------------------------------------------------------------------
+INSERT INTO tanahpedia_entry_metric (
+        entry_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+SELECT
+    id, 1084, 296, 220, 2, '7c047966a20b76aaabfaf4a06c62ba16f4fc4c0e3b0a9235dbe5cd9b7bfefdf3'
+FROM tanahpedia_entry
+WHERE unique_name = 'משה-רבנו'
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    estimated_seconds = VALUES(estimated_seconds),
+    words_per_minute = VALUES(words_per_minute),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
