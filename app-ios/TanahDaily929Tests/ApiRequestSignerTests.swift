@@ -5,7 +5,7 @@ import XCTest
 final class ApiRequestSignerTests: XCTestCase {
     private let keyID = "poc-key-1"
     // Test-only golden vector for the byte-exact HMAC assertion — never a real credential.
-    private let secret = Data("poc-secret-do-not-use-in-prod".utf8) // nosemgrep
+    private let secret = Data("poc-secret-do-not-use-in-prod".utf8)  // nosemgrep
     private let timestamp: Int64 = 1_770_000_000
     private let nonce = "01ab23cd45ef"
 

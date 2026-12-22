@@ -28,8 +28,8 @@ final class SQLiteDatabaseTests: XCTestCase {
         let database = try SQLiteDatabase(path: databaseURL, mode: .readWriteCreate)
 
         try await database.execute(
-            "CREATE TABLE value_probe (id INTEGER PRIMARY KEY, label TEXT, optional_text TEXT, " +
-            "weight REAL, payload BLOB)"
+            "CREATE TABLE value_probe (id INTEGER PRIMARY KEY, label TEXT, optional_text TEXT, "
+                + "weight REAL, payload BLOB)"
         )
         try await database.execute(
             "INSERT INTO value_probe VALUES (?, ?, ?, ?, ?)",
@@ -53,18 +53,35 @@ final class SQLiteDatabaseTests: XCTestCase {
         XCTAssertEqual(row["payload"], .blob(Data([0, 1, 2, 255])))
     }
 
+    func testSQLiteRejectsInvalidUTF8TextInsteadOfLossyDecoding() async throws {
+        let fixture = try AdoptionFixture()
+        let databaseURL = fixture.applicationDataURL.appendingPathComponent("invalid-text.sqlite")
+        let database = try SQLiteDatabase(path: databaseURL, mode: .readWriteCreate)
+        try await database.execute("CREATE TABLE invalid_text_probe (label TEXT)")
+        try await database.execute("INSERT INTO invalid_text_probe VALUES (CAST(x'ff' AS TEXT))")
+
+        do {
+            _ = try await database.query("SELECT label FROM invalid_text_probe")
+            XCTFail("Expected invalid UTF-8 text to fail the query")
+        } catch let error as SQLiteDatabaseError {
+            XCTAssertEqual(error, .invalidTextEncoding(column: "label"))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        await database.close()
+    }
+
     func testBundledSQLiteOpensReadOnlyAndQueriesTheContractShape() async throws {
         let fixture = try AdoptionFixture()
         try await fixture.writeContractSQLitePackage()
 
         let connection = try await fixture.database().database()
         let rows = try await connection.query(
-            "SELECT s.id AS segment_id, s.perek_id AS perek_id, s.pasuk_id AS pasuk_id, " +
-            "s.segment_type AS segment_type, v.value AS value, o.qri_ktiv_offset AS qri_ktiv_offset " +
-            "FROM tanah_pasuk_segment s " +
-            "LEFT JOIN tanah_pasuk_segment_value v ON v.id = s.id " +
-            "LEFT JOIN tanah_pasuk_segment_qri_ktiv_offset o ON o.id = s.id " +
-            "WHERE s.perek_id = ? ORDER BY s.pasuk_id, s.id",
+            "SELECT s.id AS segment_id, s.perek_id AS perek_id, s.pasuk_id AS pasuk_id, "
+                + "s.segment_type AS segment_type, v.value AS value, o.qri_ktiv_offset AS qri_ktiv_offset "
+                + "FROM tanah_pasuk_segment s " + "LEFT JOIN tanah_pasuk_segment_value v ON v.id = s.id "
+                + "LEFT JOIN tanah_pasuk_segment_qri_ktiv_offset o ON o.id = s.id "
+                + "WHERE s.perek_id = ? ORDER BY s.pasuk_id, s.id",
             parameters: [.integer(1)]
         )
 

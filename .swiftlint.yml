@@ -1,0 +1,16 @@
+# Keep this file at the repository root: Codacy detects .swiftlint.yml only
+# there, and the required CI lint step runs from the same directory. swift-format owns
+# brace placement for multiline statements and declarations, placing those
+# opening braces on the following line. Keep SwiftLint focused on
+# non-overlapping lint rules so the two required gates do not conflict.
+included:
+  - app-ios
+excluded:
+  - app-ios/build
+  - app-ios/.build
+  - app-ios/.swiftpm
+  - app-ios/Packages/TanahFoundation/.build
+opening_brace:
+  ignore_multiline_statement_conditions: true
+  ignore_multiline_type_headers: true
+  ignore_multiline_function_signatures: true

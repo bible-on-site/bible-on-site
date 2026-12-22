@@ -1,9 +1,10 @@
 import Foundation
+import TanahFoundation
+import XCTest
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import TanahFoundation
-import XCTest
 
 private final class ProbeCounter: @unchecked Sendable {
     private let lock = NSLock()
@@ -45,7 +46,7 @@ private final class FailingInputStream: InputStream {
 final class ApiSignedURLSessionTransportTests: XCTestCase {
     private static let keyID = "poc-key-1"
     // Test-only golden vector for the byte-exact HMAC assertion — never a real credential.
-    private static let secret = Data("poc-secret-do-not-use-in-prod".utf8) // nosemgrep
+    private static let secret = Data("poc-secret-do-not-use-in-prod".utf8)  // nosemgrep
     private static let timestamp: Int64 = 1_770_000_000
     private static let nonce = "01ab23cd45ef"
     private static let body = Data(#"{"query":"{ starter { generatedAt } }"}"#.utf8)

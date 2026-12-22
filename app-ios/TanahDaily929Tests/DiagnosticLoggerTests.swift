@@ -47,8 +47,7 @@ final class DiagnosticLoggerTests: XCTestCase {
         XCTAssertEqual(
             recorder.writes(),
             [
-                "warning|TanahNative|packaged-config.read-trimmed " +
-                "detail=asset-unreadable errorType=NSError"
+                "warning|TanahNative|packaged-config.read-trimmed " + "detail=asset-unreadable errorType=NSError"
             ]
         )
     }
@@ -74,8 +73,7 @@ final class DiagnosticLoggerTests: XCTestCase {
         XCTAssertEqual(
             recorder.writes(),
             [
-                "warning|TanahNative|packaged-config.read-trimmed " +
-                "detail=asset-unreadable errorType=NSError"
+                "warning|TanahNative|packaged-config.read-trimmed " + "detail=asset-unreadable errorType=NSError"
             ]
         )
     }
@@ -95,8 +93,7 @@ final class DiagnosticLoggerTests: XCTestCase {
 
         XCTAssertNil(result)
         let write = try XCTUnwrap(recorder.writes().first)
-        let prefix = "warning|TanahNative|packaged-config.read-trimmed " +
-            "detail=asset-unreadable errorType="
+        let prefix = "warning|TanahNative|packaged-config.read-trimmed " + "detail=asset-unreadable errorType="
         XCTAssertTrue(write.hasPrefix(prefix), write)
         let errorType = write.dropFirst(prefix.count)
         XCTAssertFalse(errorType.isEmpty, write)

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -61,7 +62,8 @@ enum AtomicFileReplacement {
             }
             try output.synchronize()
             if let expectedSha256Hex,
-               try sha256Hex(contentsOf: temporary) != expectedSha256Hex {
+                try sha256Hex(contentsOf: temporary) != expectedSha256Hex
+            {
                 throw NSError(
                     domain: "TanahFoundation.BundledSQLiteDatabase",
                     code: 1,
@@ -103,8 +105,8 @@ enum AtomicFileReplacement {
         do {
             try FileManager.default.removeItem(at: temporary)
         } catch {
-            let diagnostic = "Atomic publication cleanup failed for '\(temporary.path)': " +
-                "\(error.localizedDescription)\n"
+            let diagnostic =
+                "Atomic publication cleanup failed for '\(temporary.path)': " + "\(error.localizedDescription)\n"
             writeStandardErrorDiagnostic(diagnostic)
         }
     }

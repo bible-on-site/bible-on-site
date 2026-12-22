@@ -811,6 +811,17 @@ describe("detectChanges", () => {
 		}
 	});
 
+	test("root SwiftLint contract selects only native iOS scaffold validation", () => {
+		const changes = detectChanges([".swiftlint.yml"]);
+		for (const [key, flags] of Object.entries(changes)) {
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: key === "app_ios_swift" },
+				key,
+			);
+		}
+	});
+
 	test("shared bundled SQLite snapshots validate the native iOS scaffold without releasing it", () => {
 		const files = [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
@@ -2706,6 +2717,27 @@ describe("merge-group workflow contract", () => {
 		);
 		assert.ok(!scaffold.includes("outputs.app_module_changed"));
 		assert.ok(!scaffold.includes("outputs.app_ci_changed"));
+	});
+
+	test("iOS scaffold CI gates formatting and pinned strict lint before build", () => {
+		const scaffold = job("app_ios_swift_ci");
+		for (const fragment of [
+			"- name: Validate Swift formatting",
+			"lint --strict --recursive --parallel",
+			"--configuration .swift-format",
+			"- name: Install pinned SwiftLint",
+			"SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
+			"c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
+			"- name: Lint Swift source",
+			"--strict --no-cache",
+			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
+		]) {
+			assert.ok(scaffold.includes(fragment), fragment);
+		}
+		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
+		const lint = scaffold.indexOf("- name: Lint Swift source");
+		const build = scaffold.indexOf("- name: Build and test the Swift scaffold");
+		assert.ok(formatting >= 0 && lint > formatting && build > lint);
 	});
 
 	test("queue perushim and native audio producers have matching required gates", () => {

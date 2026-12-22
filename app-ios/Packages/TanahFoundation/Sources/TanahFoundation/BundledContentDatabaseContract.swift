@@ -18,8 +18,9 @@ public struct ContentTableContract: Equatable, Sendable {
 
     private static func isValidIdentifier(_ identifier: String) -> Bool {
         guard let first = identifier.first,
-              first.isASCII,
-              first.isLetter || first == "_" else {
+            first.isASCII,
+            first.isLetter || first == "_"
+        else {
             return false
         }
         return identifier.allSatisfy { character in
@@ -62,12 +63,8 @@ public struct BundledContentDatabaseContract: Equatable, Sendable {
     }
 
     static func isValidFileName(_ fileName: String) -> Bool {
-        !fileName.isEmpty &&
-            fileName != "." &&
-            fileName != ".." &&
-            !fileName.contains("/") &&
-            !fileName.contains("\\") &&
-            !fileName.contains("\0")
+        !fileName.isEmpty && fileName != "." && fileName != ".." && !fileName.contains("/") && !fileName.contains("\\")
+            && !fileName.contains("\0")
     }
 }
 

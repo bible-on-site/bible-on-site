@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -149,24 +150,24 @@ public enum GraphQLJSONValue: Codable, Equatable, Sendable {
         case .null:
             var container = encoder.singleValueContainer()
             try container.encodeNil()
-        case let .bool(value):
+        case .bool(let value):
             var container = encoder.singleValueContainer()
             try container.encode(value)
-        case let .integer(value):
+        case .integer(let value):
             var container = encoder.singleValueContainer()
             try container.encode(value)
-        case let .double(value):
+        case .double(let value):
             var container = encoder.singleValueContainer()
             try container.encode(value)
-        case let .string(value):
+        case .string(let value):
             var container = encoder.singleValueContainer()
             try container.encode(value)
-        case let .array(values):
+        case .array(let values):
             var container = encoder.unkeyedContainer()
             for value in values {
                 try container.encode(value)
             }
-        case let .object(values):
+        case .object(let values):
             var container = encoder.container(keyedBy: DynamicCodingKey.self)
             for (key, value) in values {
                 try container.encode(value, forKey: DynamicCodingKey(key))

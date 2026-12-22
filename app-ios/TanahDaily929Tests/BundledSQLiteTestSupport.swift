@@ -86,25 +86,25 @@ enum BundledSQLiteTestData {
     static let olderVersion = PackagedContentVersion(version: "5.1.92", build: "50100092")
 
     static let tanahSchemaStatements = [
-        "CREATE TABLE tanah_sefer (id INTEGER, name TEXT, tanach_us_name TEXT, " +
-        "perek_id_from INTEGER, perek_id_to INTEGER)",
+        "CREATE TABLE tanah_sefer (id INTEGER, name TEXT, tanach_us_name TEXT, "
+            + "perek_id_from INTEGER, perek_id_to INTEGER)",
         "CREATE TABLE tanah_perek (id INTEGER, perek INTEGER, header TEXT)",
-        "CREATE TABLE tanah_additional (id INTEGER, sefer_id INTEGER, perek_from INTEGER, " +
-        "perek_to INTEGER, letter TEXT, tanach_us_name TEXT)",
+        "CREATE TABLE tanah_additional (id INTEGER, sefer_id INTEGER, perek_from INTEGER, "
+            + "perek_to INTEGER, letter TEXT, tanach_us_name TEXT)",
         "CREATE TABLE tanah_pasuk_segment (id INTEGER, perek_id INTEGER, pasuk_id INTEGER, segment_type TEXT)",
         "CREATE TABLE tanah_pasuk_segment_value (id INTEGER, value TEXT)",
         "CREATE TABLE tanah_pasuk_segment_qri_ktiv_offset (id INTEGER, qri_ktiv_offset INTEGER)",
         "CREATE TABLE tanah_perek_date (perek_id INTEGER, cycle INTEGER, date INTEGER, hebdate TEXT, star_rise TEXT)",
-        "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id TEXT, slug TEXT, sefer_id INTEGER, " +
-        "unit_order INTEGER, heading TEXT, closing_break INTEGER)",
-        "CREATE TABLE tanah_reading_unit_range (division_id TEXT, unit_id TEXT, range_index INTEGER, " +
-        "auxiliary_ordinal INTEGER, auxiliary_id TEXT, auxiliary_label TEXT, start_perek_id INTEGER, " +
-        "start_pasuk INTEGER, start_segment_index INTEGER, end_perek_id INTEGER, end_pasuk INTEGER, " +
-        "end_segment_index INTEGER)",
-        "CREATE TABLE tanah_perek_metric (perek_id INTEGER, word_count INTEGER, estimated_seconds INTEGER, " +
-        "words_per_minute INTEGER, calc_version INTEGER, source_hash TEXT)",
-        "CREATE TABLE tanah_perek_pasuk_metric (perek_id INTEGER, pasuk INTEGER, word_count INTEGER, " +
-        "cumulative_words INTEGER, calc_version INTEGER)"
+        "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id TEXT, slug TEXT, sefer_id INTEGER, "
+            + "unit_order INTEGER, heading TEXT, closing_break INTEGER)",
+        "CREATE TABLE tanah_reading_unit_range (division_id TEXT, unit_id TEXT, range_index INTEGER, "
+            + "auxiliary_ordinal INTEGER, auxiliary_id TEXT, auxiliary_label TEXT, start_perek_id INTEGER, "
+            + "start_pasuk INTEGER, start_segment_index INTEGER, end_perek_id INTEGER, end_pasuk INTEGER, "
+            + "end_segment_index INTEGER)",
+        "CREATE TABLE tanah_perek_metric (perek_id INTEGER, word_count INTEGER, estimated_seconds INTEGER, "
+            + "words_per_minute INTEGER, calc_version INTEGER, source_hash TEXT)",
+        "CREATE TABLE tanah_perek_pasuk_metric (perek_id INTEGER, pasuk INTEGER, word_count INTEGER, "
+            + "cumulative_words INTEGER, calc_version INTEGER)"
     ]
 
     static let catalogSchemaStatements = [
@@ -223,8 +223,8 @@ final class AdoptionFixture {
         let packagedURL = packageURL.appendingPathComponent(fileName)
         let database = try SQLiteDatabase(path: packagedURL, mode: .readWriteCreate)
         try await database.execute(
-            "CREATE TABLE tanah_pasuk_segment " +
-            "(id INTEGER PRIMARY KEY, perek_id INTEGER, pasuk_id INTEGER, segment_type TEXT)"
+            "CREATE TABLE tanah_pasuk_segment "
+                + "(id INTEGER PRIMARY KEY, perek_id INTEGER, pasuk_id INTEGER, segment_type TEXT)"
         )
         try await database.execute(
             "CREATE TABLE tanah_pasuk_segment_value (id INTEGER PRIMARY KEY, value TEXT)"

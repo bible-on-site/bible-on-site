@@ -32,10 +32,10 @@ public struct GetStarterRevisionOperation: GraphQLOperation {
 
     public static let operationName = "GetStarterRevision"
     public static let query = """
-    query GetStarterRevision {
-        starterRevision
-    }
-    """
+        query GetStarterRevision {
+            starterRevision
+        }
+        """
 
     public let variables = GraphQLNoVariables()
 
@@ -53,45 +53,45 @@ public struct GetStarterOperation: GraphQLOperation {
 
     public static let operationName = "GetStarter"
     public static let query = """
-    query GetStarter {
-        starter {
-            revision
-            authors {
-                id
-                articlesCount
-                details
-                name
-            }
-            articles {
-                id
-                perekId
-                authorId
-                abstract
-                name
-                priority
+        query GetStarter {
+            starter {
                 revision
-                coverageVerified
-                coveringSources {
+                authors {
+                    id
+                    articlesCount
+                    details
+                    name
+                }
+                articles {
+                    id
                     perekId
-                    pasuk
+                    authorId
+                    abstract
+                    name
+                    priority
+                    revision
+                    coverageVerified
+                    coveringSources {
+                        perekId
+                        pasuk
+                    }
+                    readingMetric {
+                        wordCount
+                        estimatedSeconds
+                        wordsPerMinute
+                        calcVersion
+                        sourceHash
+                    }
                 }
-                readingMetric {
-                    wordCount
-                    estimatedSeconds
-                    wordsPerMinute
-                    calcVersion
-                    sourceHash
+                perekArticlesCounters
+                articleHebrewDateOverrides {
+                    articleId
+                    hebrewMonth
+                    hebrewDay
                 }
-            }
-            perekArticlesCounters
-            articleHebrewDateOverrides {
-                articleId
-                hebrewMonth
-                hebrewDay
             }
         }
-    }
-    """
+        """
 
     public let variables = GraphQLNoVariables()
 
@@ -136,24 +136,24 @@ public struct ArticlesByPerekIdOperation: GraphQLOperation {
 
     public static let operationName = "ArticlesByPerekId"
     public static let query = """
-    query ArticlesByPerekId($perekId: Int!) {
-        articlesByPerekId(perekId: $perekId) {
-            id
-            perekId
-            authorId
-            abstract
-            name
-            priority
-            readingMetric {
-                wordCount
-                estimatedSeconds
-                wordsPerMinute
-                calcVersion
-                sourceHash
+        query ArticlesByPerekId($perekId: Int!) {
+            articlesByPerekId(perekId: $perekId) {
+                id
+                perekId
+                authorId
+                abstract
+                name
+                priority
+                readingMetric {
+                    wordCount
+                    estimatedSeconds
+                    wordsPerMinute
+                    calcVersion
+                    sourceHash
+                }
             }
         }
-    }
-    """
+        """
 
     public let variables: PerekVariables
 
@@ -186,31 +186,31 @@ public struct ArticleByIdOperation: GraphQLOperation {
 
     public static let operationName = "ArticleById"
     public static let query = """
-    query ArticleById($id: Int!) {
-        articleById(id: $id) {
-            id
-            perekId
-            authorId
-            abstract
-            articleContent
-            name
-            priority
-            revision
-            readingMetric {
-                wordCount
-                estimatedSeconds
-                wordsPerMinute
-                calcVersion
-                sourceHash
-            }
-            progressUnits {
-                key
-                wordCount
-                cumulativeWords
+        query ArticleById($id: Int!) {
+            articleById(id: $id) {
+                id
+                perekId
+                authorId
+                abstract
+                articleContent
+                name
+                priority
+                revision
+                readingMetric {
+                    wordCount
+                    estimatedSeconds
+                    wordsPerMinute
+                    calcVersion
+                    sourceHash
+                }
+                progressUnits {
+                    key
+                    wordCount
+                    cumulativeWords
+                }
             }
         }
-    }
-    """
+        """
 
     public let variables: ArticleVariables
 
@@ -287,26 +287,26 @@ public struct DedicationsOperation: GraphQLOperation {
 
     public static let operationName = "Dedications"
     public static let query = """
-    query Dedications($context: DedicationContextInput!) {
-        dedications(context: $context) {
-            id
-            subject
-            purposes
-            expiresAt
-            scopes {
-                kind
-                perekIdLow
-                perekIdHigh
-                seferId
-                helekId
-                parashaId
-                articleId
-                entryId
+        query Dedications($context: DedicationContextInput!) {
+            dedications(context: $context) {
+                id
+                subject
+                purposes
                 expiresAt
+                scopes {
+                    kind
+                    perekIdLow
+                    perekIdHigh
+                    seferId
+                    helekId
+                    parashaId
+                    articleId
+                    entryId
+                    expiresAt
+                }
             }
         }
-    }
-    """
+        """
 
     public let variables: DedicationVariables
 

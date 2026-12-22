@@ -78,14 +78,15 @@ public enum PackagedAppConfiguration {
                 guard let rawValue = String(data: data, encoding: .utf8) else {
                     // Fixed tokens already satisfy the shared diagnostic-event
                     // contract; no error object exists for invalid UTF-8.
-                    diagnosticLogger.log(event: DiagnosticEvent(
-                        severity: .warning,
-                        component: PackagedConfigurationDiagnosticTokens.component,
-                        action: PackagedConfigurationDiagnosticTokens.action,
-                        detail: PackagedConfigurationDiagnosticTokens.unreadableDetail,
-                        subject: nil,
-                        errorType: nil
-                    ))
+                    diagnosticLogger.log(
+                        event: DiagnosticEvent(
+                            severity: .warning,
+                            component: PackagedConfigurationDiagnosticTokens.component,
+                            action: PackagedConfigurationDiagnosticTokens.action,
+                            detail: PackagedConfigurationDiagnosticTokens.unreadableDetail,
+                            subject: nil,
+                            errorType: nil
+                        ))
                     return nil
                 }
                 let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)

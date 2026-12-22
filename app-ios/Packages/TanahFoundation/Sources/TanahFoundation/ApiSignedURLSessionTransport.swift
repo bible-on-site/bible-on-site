@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -91,7 +92,8 @@ public actor ApiSignedURLSessionTransport {
 
     private static func canonicalPath(for url: URL?) -> String {
         guard let url,
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else {
             return "/"
         }
         // Uri.AbsolutePath decodes percent-encoded unreserved characters before
@@ -147,9 +149,10 @@ public actor ApiSignedURLSessionTransport {
         var index = 0
         while index < characters.count {
             guard characters[index] == "%",
-                  index + 2 < characters.count,
-                  let high = hexValue(characters[index + 1]),
-                  let low = hexValue(characters[index + 2]) else {
+                index + 2 < characters.count,
+                let high = hexValue(characters[index + 1]),
+                let low = hexValue(characters[index + 2])
+            else {
                 output.append(characters[index])
                 index += 1
                 continue

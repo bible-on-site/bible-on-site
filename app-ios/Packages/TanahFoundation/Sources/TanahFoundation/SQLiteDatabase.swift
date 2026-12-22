@@ -32,6 +32,7 @@ public enum SQLiteDatabaseError: Error, Equatable, Sendable {
     case invalidParameter(index: Int, reason: String)
     case bindFailed(index: Int, code: Int32, message: String)
     case stepFailed(code: Int32, message: String)
+    case invalidTextEncoding(column: String)
     case multipleStatementsUnsupported
     case closed
 }
@@ -117,7 +118,8 @@ public actor SQLiteDatabase {
             }
 
             if let tail,
-               !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
                 sqlite3_finalize(statement)
                 throw SQLiteDatabaseError.multipleStatementsUnsupported
             }
@@ -158,7 +160,7 @@ public actor SQLiteDatabase {
             values.reserveCapacity(Int(columnCount))
             for columnIndex in 0..<columnCount {
                 let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
-                values[name] = columnValue(statement: statement, columnIndex: columnIndex)
+                values[name] = try columnValue(statement: statement, columnIndex: columnIndex, columnName: name)
             }
             rows.append(SQLiteRow(values: values))
         }
@@ -175,11 +177,11 @@ public actor SQLiteDatabase {
         switch value {
         case .null:
             result = sqlite3_bind_null(statement, index)
-        case let .integer(value):
+        case .integer(let value):
             result = sqlite3_bind_int64(statement, index, value)
-        case let .double(value):
+        case .double(let value):
             result = sqlite3_bind_double(statement, index, value)
-        case let .text(value):
+        case .text(let value):
             result = try bindBytes(
                 Array(value.utf8),
                 at: index,
@@ -195,7 +197,7 @@ public actor SQLiteDatabase {
                     )
                 }
             )
-        case let .blob(value):
+        case .blob(let value):
             result = try bindBytes(
                 Array(value),
                 at: index,
@@ -238,7 +240,11 @@ public actor SQLiteDatabase {
         return binder(statement, index, allocation, Int32(bytes.count), nil)
     }
 
-    private func columnValue(statement: OpaquePointer, columnIndex: Int32) -> SQLiteValue {
+    private func columnValue(
+        statement: OpaquePointer,
+        columnIndex: Int32,
+        columnName: String
+    ) throws -> SQLiteValue {
         switch sqlite3_column_type(statement, columnIndex) {
         case SQLITE_NULL:
             return .null
@@ -249,24 +255,30 @@ public actor SQLiteDatabase {
         case SQLITE_BLOB:
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
             guard byteCount > 0,
-                  let bytes = sqlite3_column_blob(statement, columnIndex) else {
+                let bytes = sqlite3_column_blob(statement, columnIndex)
+            else {
                 return .blob(Data())
             }
             return .blob(Data(bytes: bytes, count: byteCount))
         default:
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
             guard byteCount > 0,
-                  let bytes = sqlite3_column_text(statement, columnIndex) else {
+                let bytes = sqlite3_column_text(statement, columnIndex)
+            else {
                 return .text("")
             }
             let data = Data(bytes: bytes, count: byteCount)
-            return .text(String(decoding: data, as: UTF8.self))
+            guard let text = String(validating: data, as: UTF8.self) else {
+                throw SQLiteDatabaseError.invalidTextEncoding(column: columnName)
+            }
+            return .text(text)
         }
     }
 
     private static func message(handle: OpaquePointer?) -> String {
         guard let handle,
-              let message = sqlite3_errmsg(handle) else {
+            let message = sqlite3_errmsg(handle)
+        else {
             return "SQLite error"
         }
         return String(cString: message)

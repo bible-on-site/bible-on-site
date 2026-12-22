@@ -11,12 +11,12 @@ final class BundledContentDatabaseTests: XCTestCase {
         let result = try await openContentDatabase(contract: contract, fixture: fixture)
 
         switch result {
-        case let .ready(database, fingerprint):
+        case .ready(let database, let fingerprint):
             XCTAssertNil(fingerprint)
             let rows = try await database.query("SELECT COUNT(*) AS count FROM tanah_perek")
             await database.close()
             XCTAssertEqual(rows.first?["count"], .integer(0))
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             XCTFail("Expected a ready Tanah database, got \(reason): \(detail)")
         }
     }
@@ -24,15 +24,16 @@ final class BundledContentDatabaseTests: XCTestCase {
     func testBundledContentDatabaseValidatesCatalogFingerprintAndTypedRows() async throws {
         let contract = BundledContentDatabaseContracts.perushimCatalog
         let fixture = try AdoptionFixture(fileName: contract.fileName)
-        try await fixture.writeSQLitePackage(statements: BundledSQLiteTestData.catalogSchemaStatements + [
-            "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', '1700000000')",
-            "INSERT INTO perush (id, name, priority) VALUES (1, 'תרגום', 0), (2, 'רש\"י', 100)"
-        ])
+        try await fixture.writeSQLitePackage(
+            statements: BundledSQLiteTestData.catalogSchemaStatements + [
+                "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', '1700000000')",
+                "INSERT INTO perush (id, name, priority) VALUES (1, 'תרגום', 0), (2, 'רש\"י', 100)"
+            ])
 
         let result = try await openContentDatabase(contract: contract, fixture: fixture)
 
         switch result {
-        case let .ready(database, fingerprint):
+        case .ready(let database, let fingerprint):
             XCTAssertEqual(fingerprint, "1700000000")
             let rows = try await database.query("SELECT name, priority FROM perush ORDER BY priority ASC")
             await database.close()
@@ -41,7 +42,7 @@ final class BundledContentDatabaseTests: XCTestCase {
             XCTAssertEqual(rows[0]["priority"], .integer(0))
             XCTAssertEqual(rows[1]["name"], .text("רש\"י"))
             XCTAssertEqual(rows[1]["priority"], .integer(100))
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             XCTFail("Expected a ready catalog database, got \(reason): \(detail)")
         }
     }
@@ -66,9 +67,10 @@ final class BundledContentDatabaseTests: XCTestCase {
     func testBundledContentDatabaseRejectsMalformedCatalogBuildTimestamp() async throws {
         let contract = BundledContentDatabaseContracts.perushimCatalog
         let fixture = try AdoptionFixture(fileName: contract.fileName)
-        try await fixture.writeSQLitePackage(statements: BundledSQLiteTestData.catalogSchemaStatements + [
-            "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', 'corrupt')"
-        ])
+        try await fixture.writeSQLitePackage(
+            statements: BundledSQLiteTestData.catalogSchemaStatements + [
+                "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', 'corrupt')"
+            ])
 
         let result = try await openContentDatabase(contract: contract, fixture: fixture)
 
@@ -116,8 +118,7 @@ final class BundledContentDatabaseTests: XCTestCase {
         XCTAssertEqual(
             recorder.writes(),
             [
-                "warning|TanahNative|content-database.open subject=tanah-view " +
-                "detail=packaged_source_unavailable"
+                "warning|TanahNative|content-database.open subject=tanah-view " + "detail=packaged_source_unavailable"
             ]
         )
     }
@@ -139,9 +140,9 @@ final class BundledContentDatabaseTests: XCTestCase {
         let result = try await openContentDatabase(contract: contract, fixture: fixture)
 
         switch result {
-        case let .ready(database, _):
+        case .ready(let database, _):
             await database.close()
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             XCTFail("Expected the retained offline copy to open, got \(reason): \(detail)")
         }
     }
@@ -152,7 +153,7 @@ final class BundledContentDatabaseTests: XCTestCase {
         try await fixture.writeSQLitePackage(statements: BundledSQLiteTestData.tanahSchemaStatements)
 
         let firstResult = try await openContentDatabase(contract: contract, fixture: fixture)
-        guard case let .ready(firstDatabase, _) = firstResult else {
+        guard case .ready(let firstDatabase, _) = firstResult else {
             XCTFail("Expected the valid initial package to open")
             return
         }
@@ -170,9 +171,9 @@ final class BundledContentDatabaseTests: XCTestCase {
         )
 
         switch secondResult {
-        case let .ready(database, _):
+        case .ready(let database, _):
             await database.close()
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             XCTFail("Expected the valid offline copy to survive a corrupt update, got \(reason): \(detail)")
         }
     }
@@ -199,8 +200,9 @@ final class BundledContentDatabaseTests: XCTestCase {
             sourceVersion: BundledSQLiteTestData.version
         )
 
-        guard case let .ready(first, _) = await contentDatabase.open(),
-              case let .ready(second, _) = await contentDatabase.open() else {
+        guard case .ready(let first, _) = await contentDatabase.open(),
+            case .ready(let second, _) = await contentDatabase.open()
+        else {
             XCTFail("Expected two ready database connections")
             return
         }
@@ -222,9 +224,9 @@ final class BundledContentDatabaseTests: XCTestCase {
         let result = try await openContentDatabase(contract: contract, fixture: fixture)
 
         switch result {
-        case let .ready(database, _):
+        case .ready(let database, _):
             await database.close()
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             XCTFail("Expected the corrupt copy to be repaired, got \(reason): \(detail)")
         }
     }
@@ -247,19 +249,19 @@ final class BundledContentDatabaseTests: XCTestCase {
 
 }
 
-private extension ContentDatabaseOpenResult {
-    var unavailability: (reason: ContentDatabaseUnavailableReason, detail: String)? {
-        guard case let .unavailable(reason, detail) = self else {
+extension ContentDatabaseOpenResult {
+    fileprivate var unavailability: (reason: ContentDatabaseUnavailableReason, detail: String)? {
+        guard case .unavailable(let reason, let detail) = self else {
             return nil
         }
         return (reason, detail)
     }
 
-    var describeForTest: String {
+    fileprivate var describeForTest: String {
         switch self {
         case .ready:
             return "ready"
-        case let .unavailable(reason, detail):
+        case .unavailable(let reason, let detail):
             return "\(reason): \(detail)"
         }
     }
