@@ -51,17 +51,17 @@ If it exists, check whether its PR was merged. If merged, use a new branch name;
 
 Start new branches from the intended base. Sync an existing pull request branch with its base only when both conditions hold: the current head has no green CI result, and there is an actual merge conflict. Being behind the base is not sufficient. When syncing is necessary, inspect the overlapping changes, resolve conflicts preserving both sides where appropriate, validate the resolution, and push with a clean tree.
 
-## Post-Push: Monitor CI
+## Post-Push: Event-Driven CI
 
-**MANDATORY after every push**, the agent MUST:
+**Do not poll CI as a foreground activity** — full runs take 30–60+ minutes and polling serializes everything. After pushing, record the lane (branch, PR) and continue with the next unit of work. Check CI in one-shot milestone sweeps: when a lane pushes or a subagent completes, before merging or starting dependent work, or when the user messages.
 
-1. Wait briefly (10–20 seconds), then check the CI status of the pushed commit/branch:
-   ```bash
-   gh run list --branch <branch-name> --limit 3
-   ```
-2. If a run is in progress, poll periodically (every 30–60 seconds) until it completes or the user intervenes.
-3. If CI fails, inspect the failure (`gh run view <run-id> --log-failed`), diagnose the root cause, fix it locally, and push again (applying the branch sync rule before syncing with the base).
-4. Report the final CI status to the user.
+At each sweep, merge the green (review threads triaged first) and triage the red with evidence per `.devin/skills/throughput/SKILL.md`:
+
+- **Related** to the diff → priority interrupt: fix forward in-branch, batched into one push.
+- **Flaky-infra** → one `gh run rerun <run-id> --failed` kick, re-check next sweep; same signature twice → flake-triage subagent or detailed tracked issue.
+- **Pre-existing** (master broken independently) → tracked issue / dedicated fix lane; your lane continues.
+
+Nothing is dropped: every failure ends fixed, green-on-rerun, or tracked with a named owner. Synchronous monitoring applies only when the user explicitly asks to monitor a branch, or in the drain phase when no other work remains.
 
 ## Pull Requests
 

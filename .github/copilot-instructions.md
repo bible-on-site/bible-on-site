@@ -38,7 +38,7 @@ Check `.github/tool-registry.md`; if the entry is missing or outdated, research 
 ## Quality Ownership
 
 - **Never ignore a compiler or linter error/warning** — keep 0 problems in VS Code.
-- **Never dismiss a test failure**: find the root cause (your change? environment? flaky?) and fix it or ask — never call it "unrelated" and move on.
+- **Never dismiss a test failure**: find the root cause (your change? environment? flaky?) and fix it — or hand it to a tracked owner (subagent or detailed issue filed per the issue rules) with the evidence, while the pipeline continues. Never call it "unrelated" and move on without an owner.
 - **Never leave anything red, and never _assume_ a red is fixed.** Every red signal (CI, merge queue, CD for AWS/Bulletin/RDS/App, README/Project Status badges, Uptime Robot, codecov) is yours until **verified green with freshly observed evidence** or **tracked with its true current status**:
   1. **Track with evidence** — record the artifact (run ID, PR, issue, badge) and re-query the source of truth (`gh run list`/`gh run view`, badge endpoint, AWS). Report the status you observed, never the one you expect.
   2. **Diagnose before acting** — separate real failures from stale/transient ones (expired artifact, idle Lambda, OIDC hiccup) and from red herrings (`digest-mismatch` is an _input_ of `actions/download-artifact`).
