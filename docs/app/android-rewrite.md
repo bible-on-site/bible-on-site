@@ -15,14 +15,14 @@ project:
 
 | Area | Current native scaffold state |
 | --- | --- |
-| Application identity | `com.tanah.daily929.dev`, deliberately distinct from production `com.tanah.daily929` so it cannot be delivered as an update or conflict with the installed production app |
-| Release posture | Debug-oriented scaffold only; no production signing configuration, Play deployment lane, store metadata, asset packs, Firebase configuration, or release secrets |
+| Application identity | Three explicit build-type lane identities: debug `com.tanah.daily929.dev` (the original validation identity), internal `com.tanah.daily929.dev.internal`, and production-shaped `com.tanah.daily929.dev.production`. Every lane is deliberately distinct from production `com.tanah.daily929` so no scaffold artifact can be delivered as an update or conflict with the installed production app |
+| Release posture | Debug is debuggable; internal is a release-like validation lane signed only with the local debug key; the production-shaped lane is unsigned validation scaffolding. There is no production signing configuration, Play deployment lane, store metadata, asset packs, Firebase configuration, or release secrets. The owner-gated production application id, signing chain, R8/shrinking posture, and store lane remain unimplemented |
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |
-| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration), the read-only MAUI Android SharedPreferences XML primitive shapes, the first reading-position/bookmark migration reader, the bundled SQLite content-access/adoption contract (build-time reuse of the shared raw snapshots without copying them into `app-android`, atomic packaged-copy refresh, `.srcver` fingerprint handling, client-schema validation, catalog build-timestamp validation, and crash-free missing/corrupt degradation), the structured diagnostics/crash-free degradation seam (low-cardinality machine tokens, exception types without messages, blocking-I/O degradation capture, platform-log edge, and packaged-config/content-database integration), the layered endpoint/asset configuration contract (trimmed packaged `api-config.txt` override precedence, environment fallbacks, debug virtual-device loopback lanes through the MAUI Essentials build-signal heuristic, production release endpoints, local/public shared-assets origins, once-per-file cached packaged probes, and the Mapbox token channel), the typed reader GraphQL operation contract (starter revision/snapshot, per-perek article summaries, article detail/progress, and dedications documents mirroring the current MAUI reader selections, deterministic sorted-key POST bytes composed with the exact signing boundary, typed response models matching the Rust schema nullability, and explicit HTTP/GraphQL/missing-data/malformed failure mapping that never converts GraphQL errors into empty success), and the wired reader GraphQL service contract (once-per-client layered endpoint composition, shared request-URI validation, injected signing/pass-through transport preservation, operation-specific low-cardinality failure diagnostics without server messages or variables, caller-owned failure propagation, and the Android runtime factory edge) |
+| Contract foundations | Deterministic Kotlin ports and host-unit tests for the API HMAC canonical string/signature contract, the Android integer build-number formula and component ceilings, the legacy bookmark id/name JSON shapes, the API network signing boundary (cached environment/packaged credential resolution, exact immutable body bytes, URI-path canonicalization, unsigned pass-through, and platform HTTP loopback integration), the read-only MAUI Android SharedPreferences XML primitive shapes, the first reading-position/bookmark migration reader, the bundled SQLite content-access/adoption contract (build-time reuse of the shared raw snapshots without copying them into `app-android`, atomic packaged-copy refresh, `.srcver` fingerprint handling, client-schema validation, catalog build-timestamp validation, and crash-free missing/corrupt degradation), the structured diagnostics/crash-free degradation seam (low-cardinality machine tokens, exception types without messages, blocking-I/O degradation capture, platform-log edge, and packaged-config/content-database integration), the layered endpoint/asset configuration contract (trimmed packaged `api-config.txt` override precedence, environment fallbacks, debug virtual-device loopback lanes through the MAUI Essentials build-signal heuristic, production release endpoints, local/public shared-assets origins, once-per-file cached packaged probes, and the Mapbox token channel), the typed reader GraphQL operation contract (starter revision/snapshot, per-perek article summaries, article detail/progress, and dedications documents mirroring the current MAUI reader selections, deterministic sorted-key POST bytes composed with the exact signing boundary, typed response models matching the Rust schema nullability, and explicit HTTP/GraphQL/missing-data/malformed failure mapping that never converts GraphQL errors into empty success), and the wired reader GraphQL service contract (once-per-client layered endpoint composition, shared request-URI validation, injected signing/pass-through transport preservation, operation-specific low-cardinality failure diagnostics without server messages or variables, caller-owned failure propagation, and the Android runtime factory edge), and the Gradle build-type lane contract (exact debug/internal/production lanes, distinct non-production scaffold application ids, release-like internal/production-shaped posture, fail-closed runtime lane mapping, an empty-product-flavor boundary, and per-lane generated-artifact host tests) |
 | Migration storage foundation | Read-only host-testable decoding of the production MAUI default SharedPreferences file `com.tanah.daily929_preferences.xml`; it reads without writing or claiming the migration is complete. The first adopted slice covers `perekToLoad`, `lastLearntPerek`, `bookmarkedPerakim`, and `bookmarkedPerekNames`/file precedence |
-| CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, running detekt Kotlin static analysis, Android-linting, and host-unit-testing the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
+| CI | The reusable `Native Android CI` workflow is selected by central change detection and blocks Cross Module CI while compiling, running detekt Kotlin static analysis, Android-linting the debug artifact, host-unit-testing every enabled build lane, and assembling the debug scaffold without entering the MAUI package, store-release, version-bump, or mobile-e2e lanes |
 
 The Kotlin static-analysis gate runs detekt's default rule set over production,
 host-test, and Gradle Kotlin-script sources, strengthens the Codacy documentation
@@ -32,6 +32,28 @@ upstream detekt cannot yet run Kotlin compiler plugins such as kotlinx.serializa
 during type-resolved analysis, so forcing that mode would make generated
 `serializer()` references unresolved and the results inaccurate. This is a
 documented tool boundary, not a finding baseline or suppression.
+
+The delivery-lane boundary keeps debug, internal, and production-shaped builds
+in Gradle build types because those lanes control compilation, debuggability,
+signing, and packaging posture. Product flavors are intentionally empty: the
+scaffold has no independent product axis, and a Gradle variant guard fails if a
+flavor appears rather than letting environment/release posture multiply into an
+unreviewed matrix. AGP's implicit `release` variant is disabled so it cannot
+become an ambiguous fourth lane; the internal and production-shaped lanes copy
+only its release-like compile posture. The internal lane uses the ordinary
+debug signing key so validation artifacts can install beside debug, while the
+production-shaped lane remains unsigned. Neither artifact can update the
+production application, and no store publishing lane exists. Because internal
+validates release behavior rather than local development, both release-like
+lanes use the release endpoint configuration; only the debug lane uses the
+virtual-device loopback development defaults. The runtime configuration maps
+the exact build type through a fail-closed Kotlin lane contract, and the
+host-unit suite runs once in each enabled lane so generated
+application ids, debug posture, version continuity, and endpoint-lane mapping
+are pinned by the same contract tests. The Android lint gate also verifies
+that every explicit lane exposes assemble, lint, and host-test tasks; the
+variant guard itself rejects the implicit release lane if its disabling is
+removed.
 
 The scaffold's `0.1.0` development version is not a release version. Production
 native numbering must continue the MAUI sequence when the release path is
@@ -106,11 +128,11 @@ Exit criteria already required for this phase:
 preference/file storage adapter slice, bundled SQLite content-access
 contract, structured diagnostics/crash-free degradation seam, layered
 endpoint/asset configuration contract, typed reader GraphQL operation
-contract, wired reader GraphQL service composition/diagnostics boundary, and
-Kotlin static analysis beyond the existing Android lint gate are implemented.
-Gradle build-type/flavor boundaries, explicit dependency/version policy and
-Gradle dependency-graph integration, and exercising the contract layer from the
-debug shell remain open.
+contract, wired reader GraphQL service composition/diagnostics boundary,
+Kotlin static analysis beyond the existing Android lint gate, and Gradle
+build-type/flavor lane boundaries are implemented. Explicit dependency/version
+policy and Gradle dependency-graph integration, and exercising the contract
+layer from the debug shell remain open.
 
 Purpose: choose the native architecture and implement the platform-facing
 contract layer before feature screens.
