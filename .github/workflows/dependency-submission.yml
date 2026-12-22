@@ -1,4 +1,4 @@
-# Dependency Submission (NuGet)
+# Dependency Submission (NuGet and Gradle)
 #
 # Replaces GitHub's managed "Automatic dependency submission" job, which runs a bare
 # `dotnet restore` on every project under Ubuntu and fails on this repo:
@@ -6,7 +6,10 @@
 # ios/maccatalyst workloads do not exist for Linux at all), while the Windows-only E2E
 # test project requires EnableWindowsTargeting. This workflow restores each project in
 # a form that works on Ubuntu, then submits the resolved graph with the same
-# component-detection action the managed job uses.
+# component-detection action the managed job uses. The native Kotlin scaffold is
+# submitted separately through Gradle's dependency-submission action because
+# component-detection's Gradle detector reads lockfiles as a flat Maven inventory
+# without graph edges or explicit/direct dependency markers.
 #
 # The managed job MUST stay disabled in repo Settings (Settings -> Code security ->
 # Advanced Security -> Dependency graph -> "Automatic dependency submission"). While
@@ -14,7 +17,8 @@
 # fails on the MAUI csproj, and races this workflow's job for the required
 # `submit-nuget` check (the last run to finish wins), randomly blocking merges.
 #
-# Source repository: https://github.com/advanced-security/component-detection-dependency-submission-action
+# Source repositories: https://github.com/advanced-security/component-detection-dependency-submission-action
+# and https://github.com/gradle/actions/tree/main/dependency-submission
 name: 'Dependency submission'
 on:
   push:
@@ -265,6 +269,99 @@ jobs:
           correlator: nuget
           snapshot-sha: ${{ env.SNAPSHOT_SHA }}
           snapshot-ref: ${{ env.SNAPSHOT_REF }}
+      - name: 'Detect Gradle submission root'
+        id: gradle-root
+        shell: bash
+        run: |
+          # A PR merge base can predate the scaffold. Such a tree has no real
+          # Gradle dependencies to report; skipping is accurate, while an empty
+          # synthetic submission would forge graph data.
+          if [ -f app-android/settings.gradle.kts ]; then
+            echo "scaffold=true" >> "$GITHUB_OUTPUT"
+            resolution_task=":ForceDependencyResolutionPlugin_resolveAllDependencies"
+            if grep -qF 'tasks.register("validateDependencyResolution")' app-android/build.gradle.kts; then
+              # Strict-lock drift is metadata-lenient: the graph plugin can omit
+              # the unresolved module and still exit zero. Newer trees validate
+              # unresolved results explicitly before the extraction task. Older
+              # merge-base trees predate strict locking and have no validator.
+              resolution_task=":validateDependencyResolution $resolution_task"
+            elif grep -qF 'LockMode.STRICT' app-android/build.gradle.kts app-android/app/build.gradle.kts; then
+              echo 'Strict dependency locking requires validateDependencyResolution before graph extraction.' >&2
+              exit 1
+            fi
+            echo "resolution-task=$resolution_task" >> "$GITHUB_OUTPUT"
+          else
+            echo "scaffold=false" >> "$GITHUB_OUTPUT"
+          fi
+      # The dependency-graph plugin resolves dependency metadata rather than
+      # compiling or artifact-transforming the Android lanes. An exact-plugin
+      # validation at introduction with an empty ANDROID_HOME produced the same
+      # 233-node/643-edge graph before and after unresolved-result validation,
+      # so this snapshot path intentionally installs no Android SDK.
+      - name: 'Submit Gradle dependencies'
+        if: steps.gradle-root.outputs.scaffold == 'true'
+        uses: gradle/actions/dependency-submission@v6
+        env:
+          # v6 preserves pre-set GITHUB_DEPENDENCY_GRAPH_* variables. These
+          # overrides keep base/head provenance immutable and the Gradle
+          # correlator stable instead of embedding matrix.base/matrix.head.
+          GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR: gradle
+          GITHUB_DEPENDENCY_GRAPH_SHA: ${{ env.SNAPSHOT_SHA }}
+          GITHUB_DEPENDENCY_GRAPH_REF: ${{ env.SNAPSHOT_REF }}
+        with:
+          build-root-directory: app-android
+          # The API snapshot is the contract; retaining a second copy as a
+          # workflow artifact only increases artifact storage.
+          dependency-graph: generate-and-submit
+          # Keep the report path explicit because the post-submission shape
+          # validation reads exactly this file.
+          dependency-graph-report-dir: dependency-graph-reports
+          dependency-resolution-task: ${{ steps.gradle-root.outputs.resolution-task }}
+          # Each snapshot job is ephemeral. Disabling cache access also keeps
+          # the action's vendored proprietary enhanced-cache provider unused.
+          cache-disabled: true
+          validate-wrappers: true
+          additional-arguments: "--no-daemon"
+      - name: 'Setup Node.js for Gradle snapshot validation'
+        if: steps.gradle-root.outputs.scaffold == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+      - name: 'Verify Gradle dependency snapshot content'
+        if: steps.gradle-root.outputs.scaffold == 'true'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const report = "dependency-graph-reports/gradle.json";
+          if (!fs.existsSync(report) || fs.statSync(report).size === 0) {
+            throw new Error(`Missing nonempty Gradle dependency snapshot: ${report}`);
+          }
+          const snapshot = JSON.parse(fs.readFileSync(report, "utf8"));
+          if (snapshot.job?.correlator !== "gradle") {
+            throw new Error(`Gradle snapshot correlator mismatch: ${snapshot.job?.correlator}`);
+          }
+          if (snapshot.sha !== process.env.SNAPSHOT_SHA || snapshot.ref !== process.env.SNAPSHOT_REF) {
+            throw new Error(
+              `Gradle snapshot provenance mismatch: sha=${snapshot.sha} ref=${snapshot.ref} ` +
+              `expected sha=${process.env.SNAPSHOT_SHA} ref=${process.env.SNAPSHOT_REF}`,
+            );
+          }
+          const manifests = Object.values(snapshot.manifests ?? {});
+          const nodes = manifests.flatMap((manifest) => Object.keys(manifest.resolved ?? {}));
+          const edges = manifests.reduce(
+            (count, manifest) => count + Object.values(manifest.resolved ?? {})
+              .reduce((inner, dependency) => inner + (dependency.dependencies?.length ?? 0), 0),
+            0,
+          );
+          const ecosystemNodes = nodes.filter((node) => !node.startsWith("org.gradle:gradle-core:"));
+          if (ecosystemNodes.length === 0 || edges === 0) {
+            throw new Error(
+              `Gradle dependency snapshot has no ecosystem graph: nodes=${nodes.length} edges=${edges}`,
+            );
+          }
+          console.log(`Verified Gradle dependency snapshot: nodes=${nodes.length} edges=${edges}`);
+          NODE
 
   # Repository rules require this exact check name in merge-group/master runs.
   # Docs-only changes carry no dependency delta: the required check resolves

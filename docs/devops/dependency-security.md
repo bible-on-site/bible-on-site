@@ -25,8 +25,40 @@ can also lack a snapshot. Keep correlators stable across all workflow contexts.
 Do not add duplicate correlators merely to equalize snapshot counts. A trial
 that submitted the same real restored NuGet graph under both the historical
 `submit-nuget` and current `nuget` names changed a two-base/one-head warning to
-three-base/two-head; it did not repair the comparison. Retain one stable `nuget`
-correlator and require a nonempty submission.
+three-base/two-head; it did not repair the comparison. Retain one stable
+correlator per ecosystem: `nuget` for the component-detection NuGet graph and
+`gradle` for the native Android Gradle graph. Require nonempty submissions and
+explicit immutable SHA/ref metadata whenever the corresponding ecosystem is
+present. The Gradle action only logs when no report file appears, so the
+workflow also verifies the generated snapshot's immutable SHA/ref and requires
+at least one ecosystem edge beyond the injected Gradle runtime.
+
+NuGet uses component-detection because that is the managed scanner's restoration
+path. Gradle uses `gradle/actions/dependency-submission`: component-detection's
+Gradle detector only parses Gradle lockfiles into a flat Maven component
+inventory, with no graph edges or explicit/direct dependency markers. Mixing
+that inventory into the NuGet submission would lose the ecosystem boundary and
+duplicate the more accurate Gradle build-graph submission.
+
+A merge base that predates `app-android/` has no real Gradle dependencies. The
+workflow detects that absence and skips the Gradle submission rather than
+materializing a synthetic empty project. Empty uploads are forbidden even when
+they would make snapshot counts look aligned. A boundary change that first
+introduces a dependency ecosystem can therefore produce a real transitional
+count mismatch; do not mask it. Ordinary post-scaffold merge bases contain the
+scaffold and submit its real graph. The Gradle plugin intentionally reports
+its Gradle runtime as a direct development dependency and treats dependency
+constraints as direct relationships. Because Gradle locking is implemented
+through constraints, locked transitive modules can carry a direct label; the
+dependency edges remain the reliable graph structure.
+
+Strict Gradle lock drift needs explicit validation before graph extraction.
+Dependency metadata resolution can report an unresolved module without failing;
+one probe let the extraction task exit zero while omitting the stale `junit`
+module from the snapshot. `validateDependencyResolution` scans unresolved
+metadata results without artifact resolution and runs before extraction in
+trees that contain it. Transitional merge bases predate strict locking and use
+the plugin's extraction task alone.
 
 Keep the required `submit-nuget` check name in both PR and merge-group contexts.
 Reusable and matrix jobs add prefixes/suffixes; explicit aggregate jobs must fail

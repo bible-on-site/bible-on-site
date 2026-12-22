@@ -475,11 +475,14 @@ merge_ios        (always(), needs every planned shard)
 ## Cache and reuse strategy
 
 Mobile caches are owned by the native runner legs (plus `actions/cache` inside
-`ci.yml` for NuGet). NuGet dependency submission shares the mobile Android
-workload-pack cache identity so its merge-queue restore can reuse the same
-multi-GB payload; a cold master submission also publishes that exact key,
+`ci.yml` for NuGet). The NuGet leg of dependency submission shares the mobile
+Android workload-pack cache identity so its merge-queue restore can reuse the
+same multi-GB payload; a cold master submission also publishes that exact key,
 because mobile-e2e is module-gated and can go for long stretches without a
-cache-writing leg. The bun store cache shared by every JS job preamble in
+cache-writing leg. Gradle dependency submission disables action-managed cache
+restoration: each base/head snapshot job is ephemeral, and the disabled path
+does not load the action's proprietary enhanced-cache provider. The bun store
+cache shared by every JS job preamble in
 `ci.yml` and the `cd-*` workflows is centralized in the
 `.github/actions/setup-js` + `.github/actions/save-bun-store` composite
 actions. Keys are derived on every leg by `hash-native-deps.mjs`

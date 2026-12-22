@@ -143,6 +143,11 @@ val validateBuildLaneMatrix = tasks.register("validateBuildLaneMatrix") {
     }
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+    lockMode = LockMode.STRICT
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true

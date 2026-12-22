@@ -52,6 +52,31 @@ test("Docker Hub digest updates keep the scoped upstream stability-check workaro
 	);
 });
 
+test("Gradle updates stay isolated for mandatory lockfile regeneration", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const ruleIndex = config.packageRules.findIndex(
+		(candidate) =>
+			candidate.matchManagers?.includes("gradle") &&
+			candidate.groupSlug === "gradle-minor-patch",
+	);
+
+	assert.notEqual(ruleIndex, -1, "renovate.json must isolate Gradle updates");
+	const rule = config.packageRules[ruleIndex];
+	assert.deepEqual(rule.matchManagers, ["gradle"]);
+	assert.deepEqual(rule.matchUpdateTypes, ["minor", "patch"]);
+	assert.equal(rule.automerge, false);
+	assert.match(rule.description, /allowedUnsafeExecutions/);
+	assert.match(rule.description, /--write-locks/);
+
+	const broadIndex = config.packageRules.findIndex(
+		(candidate) => candidate.groupSlug === "all-minor-patch",
+	);
+	assert.ok(
+		ruleIndex > broadIndex,
+		"the Gradle rule must override the cross-ecosystem non-major auto-merge group",
+	);
+});
+
 test("GitHub digest datasources keep their own timestamped stability-check workaround", () => {
 	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
 	const rule = config.packageRules.find(
