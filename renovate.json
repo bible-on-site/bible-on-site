@@ -29,6 +29,7 @@
 			"description": "Apply the same missing branch-stage timestamp workaround only to GitHub digest datasources whose lookup timestamps are derived from commit, tag, or release dates. Unlike the Docker datasource, these datasources expose timestamps independently of registry host. Remove after the upstream fix: https://github.com/renovatebot/renovate/issues/45236",
 			"matchDatasources": [
 				"github-digest",
+				"github-release-attachments",
 				"github-tags"
 			],
 			"matchUpdateTypes": [
@@ -216,6 +217,17 @@
 			"enabled": false
 		},
 		{
+			"description": "SwiftLint releases can add diagnostics that require source updates. Keep the CI-only tool out of grouped auto-merge so it cannot strand unrelated dependency updates.",
+			"matchDatasources": [
+				"github-release-attachments"
+			],
+			"matchDepNames": [
+				"realm/SwiftLint"
+			],
+			"groupName": "SwiftLint",
+			"automerge": false
+		},
+		{
 			"description": "Regular cargo-make CLI updates require review for the upstream ZIP gap; vulnerability-alert updates retain the existing repository policy. https://github.com/bible-on-site/bible-on-site/issues/2826",
 			"matchDatasources": [
 				"crate"
@@ -272,6 +284,19 @@
 			],
 			"depNameTemplate": "html-flip-book-react",
 			"datasourceTemplate": "npm",
+			"versioningTemplate": "semver"
+		},
+		{
+			"customType": "regex",
+			"description": "Track the pinned SwiftLint macOS archive and update its version together with the release-asset SHA-256 resolved by the datasource.",
+			"managerFilePatterns": [
+				"/^\\.github\\/workflows\\/ci\\.yml$/"
+			],
+			"matchStrings": [
+				"releases/download/(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)/portable_swiftlint\\.zip[\\s\\S]*?expected_hash=\"(?<currentDigest>[a-f0-9]{64})\""
+			],
+			"depNameTemplate": "realm/SwiftLint",
+			"datasourceTemplate": "github-release-attachments",
 			"versioningTemplate": "semver"
 		},
 		{

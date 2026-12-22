@@ -147,7 +147,8 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     Because the lane consumes no local composite action, setup-js/lcov-only
     changes do not spend scarce macOS runner time on it. The root
     `.swiftlint.yml` is an explicit CI path because the lane and Codacy share
-    that SwiftLint contract.
+    that SwiftLint contract. Renovate tracks the workflow's SwiftLint version
+    and archive hash as one `github-release-attachments` dependency.
   - `docs_only` (#3621) means every touched path is an inert root
     `docs/` file or a module documentation path listed in the router
     **and** no module check fired. When it is true, the heavy validation
