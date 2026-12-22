@@ -12,22 +12,58 @@ content at request time.
   (`READING_WORDS_PER_MINUTE` in `web/shared/reading-metrics/policy.ts`).
 - `estimated_seconds = ceil(word_count * 60 / 220)`.
 - `word_count = NULL` → metric unknown / not computed; **omit the UI badge**.
-- `word_count = 0` → verified empty content; shows a zero estimate.
-- Hebrew-aware counting (`web/shared/reading-metrics/`): HTML is converted
-  to plain text first — markup, entities, scripts/styles, and
-  non-counted decoration are stripped; words split on Hebrew-aware
-  whitespace/word boundaries. The TypeScript counter and its Rust port feed
-  admin writes, imports/packs, and the backfill, so stored values share one
-  definition.
-- `calc_version` pins the counting algorithm version. Version **2** is
-  the current article policy: canonical/legacy footnote and endnote
-  apparatus (for example `ol.footnotes`, `role="doc-endnotes"`, or a
-  `section` labelled `הערות שוליים`) is reference material rather than
-  main prose, so article words and progress blocks stop at that boundary;
-  ordinary headings, lists and non-reference superscripts remain counted.
-  `source_hash` (SHA-256 over the canonical counted text, after that
-  article end-matter exclusion) lets readers/backfill detect content
-  drift without recounting.
+- `word_count = 0` → verified empty content with an honest zero-second
+  estimate. It remains distinct from unknown `NULL` metadata and must not
+  be rounded into a fabricated one-minute estimate.
+- The TypeScript counter (`web/shared/reading-metrics/`) and its Rust port
+  (`data/reading-metrics`) feed admin writes, imports/packs, and the
+  backfill, so stored values share one definition.
+
+### Counted content scope
+
+- **Perek:** the canonical pasuk segment stream only. Commentary, articles,
+  source labels and doubled presentation chrome are outside the count. A
+  ktiv segment paired with a differing qri is skipped in favor of the qri
+  reading; an orphan ktiv (כתיב ולא קרי) is the only written form and is
+  counted. פתוחה/סתומה section marks are layout, not words.
+- **Article:** the full authored `content` HTML only — never the title,
+  abstract, or a duplicate preview rendering of that abstract.
+- **Perush:** the authored `note_content` HTML of the notes inside the
+  selected perek/range, aggregated from the stored per-note rows rather
+  than the commentator's whole corpus.
+- **Tanahpedia:** the authored entry `content` HTML only. Map controls,
+  generated family trees, occurrence tables and page chrome are not entry
+  prose even when they render on the same page.
+
+### HTML and token normalization
+
+HTML is converted to a counting view without modifying the stored authored
+text: script/style blocks vanish, markup and attributes drop, structural
+block closes plus `br`/`hr` form the ordered `*_metric_block` boundaries,
+and entities decode only after markup stripping so an encoded tag cannot
+become markup. The decoded non-breaking space is whitespace, not a joiner.
+
+Plain-text tokenization then applies these rules:
+
+- NFD decomposition drops every combining mark (`\p{M}`), so niqqud and
+  taamim never become words and never split one.
+- ASCII/typographic quotes and Hebrew geresh/gershayim drop inside a token,
+  so abbreviations such as תנ"ך and שליט"א remain single words.
+- Biblical maqaf (`־`) and the ASCII hyphen join the words around them:
+  בית־לחם and authored hyphenated compounds count as one word.
+- Letters and digits are word characters; every other character —
+  whitespace including NBSP, punctuation and sof pasuq — separates words.
+- Joiners at token edges and a run containing only joiners do not count as
+  words.
+
+`calc_version` pins the counting algorithm version. Version **2** is the
+current article policy: canonical/legacy footnote and endnote apparatus
+(for example `ol.footnotes`, `role="doc-endnotes"`, or a `section`
+labelled `הערות שוליים`) is reference material rather than main prose, so
+article words and progress blocks stop at that boundary; ordinary headings,
+lists and non-reference superscripts remain counted. `source_hash` (SHA-256
+over the canonical counted text, after that article end-matter exclusion)
+lets readers/backfill detect content drift without recounting.
 
 ## Tables
 
