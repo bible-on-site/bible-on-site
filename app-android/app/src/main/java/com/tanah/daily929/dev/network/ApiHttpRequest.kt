@@ -34,11 +34,7 @@ class ApiHttpRequest(
     init {
         require(method.isNotBlank()) { "HTTP method must not be blank" }
         require(method.none(Char::isWhitespace)) { "HTTP method must not contain whitespace" }
-        require(uri.isAbsolute) { "request URI must be absolute" }
-        require(uri.scheme?.lowercase() in HTTP_SCHEMES) { "request URI must use http or https" }
-        require(!uri.host.isNullOrBlank()) { "request URI must include a host" }
-        require(uri.userInfo == null) { "request URI must not contain user info" }
-        require(uri.rawFragment == null) { "request URI must not contain a fragment" }
+        validateHttpUri(uri)
         require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
         require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
     }
@@ -57,6 +53,20 @@ class ApiHttpRequest(
     companion object {
         /** Conservative default for API calls whose callers do not specify a tighter budget. */
         const val DEFAULT_TIMEOUT_MILLIS = 5_000
+
+        /**
+         * Validates the absolute HTTP(S), host, user-info, and fragment boundaries
+         * every API wire request enforces. Configuration parsers use the same
+         * boundary so endpoint validation cannot drift from execution.
+         */
+        internal fun validateHttpUri(uri: URI): URI {
+            require(uri.isAbsolute) { "request URI must be absolute" }
+            require(uri.scheme?.lowercase() in HTTP_SCHEMES) { "request URI must use http or https" }
+            require(!uri.host.isNullOrBlank()) { "request URI must include a host" }
+            require(uri.userInfo == null) { "request URI must not contain user info" }
+            require(uri.rawFragment == null) { "request URI must not contain a fragment" }
+            return uri
+        }
 
         private val HTTP_SCHEMES = setOf("http", "https")
     }
