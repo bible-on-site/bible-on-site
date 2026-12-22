@@ -106,7 +106,7 @@ A rerun that fails again with the identical signature is no longer a rerun probl
 
 ## Operational gotchas that cost cycles
 
-- **Auto Create PR race**: the workflow opens the PR after the first push. Never `gh pr create` immediately — wait, then `gh pr list --head <branch>`. Only create manually if the workflow finished without producing one. Note (verified 2026-12-22): the workflow is currently `disabled_manually`, so manual creation after a short check is the de-facto path — re-check `gh api repos/bible-on-site/bible-on-site/actions/workflows/auto-create-pr.yml --jq .state` before assuming.
+- **PR creation is a state machine**: never `gh pr create` before checking `gh pr list --head <branch>` (creation collides with the automation), and never end a lane without a PR — CI triggers on `pull_request` events only, so a branch without a PR has no CI at all. Wait only when the Auto Create PR workflow is enabled AND has a pending/running run for the push; if it is disabled or finished without producing one, create the PR manually. Verified 2026-12-22: the workflow is `disabled_manually`, making manual creation the de-facto path — re-check `gh api repos/bible-on-site/bible-on-site/actions/workflows/auto-create-pr.yml --jq .state` before assuming either way.
 - **Concurrency cancellation**: `ci.yml` cancels in-progress PR runs on new pushes. Every extra push destroys the previous run's signal — the batching rule is mechanical, not stylistic.
 - **UTC**: CI runs in UTC with clean installs; validate date/locale-sensitive suites with `TZ=UTC` locally.
 - **prek auto-fixes**: pre-commit hooks modify files at commit time; re-stage and amend before pushing, or the first CI cycle tests the wrong bytes.

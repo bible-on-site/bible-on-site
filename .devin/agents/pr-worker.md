@@ -27,7 +27,7 @@ The spawn prompt assigns: an absolute worktree path, a branch name, the task spe
 2. Implement the task with tests, following existing module conventions.
 3. Run the assigned validation commands until green.
 4. Commit, check `git status` for hook auto-fixes, amend until clean, push.
-5. Do not create the PR yourself — the Auto Create PR workflow opens it. Wait briefly, then locate it: `gh pr list --head <branch>`. Only if the workflow finished without producing one, create it with `gh pr create`.
+5. Ensure the PR exists — never end the lane without one, because CI only triggers on pull requests, not branch pushes. Check `gh pr list --head <branch>`: if a PR exists, use it. If none, check whether the Auto Create PR workflow is enabled AND has a pending/running run for this push — only then wait for it briefly and re-check. If it is disabled (currently `disabled_manually`) or finished without producing a PR, create it yourself: `gh pr create --base <base>`. Use the assigned base — for stacked lanes the base is the parent branch, not master.
 6. Fill the PR body with `gh pr edit`: summary, test plan, and for visual changes before/after evidence per the repo rules.
 7. Do not watch CI. Your job ends at handoff.
 

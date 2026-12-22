@@ -25,7 +25,7 @@ Per lane, per task:
 2. Implement with tests. Coverage gates are hard requirements (per-module targets in CI-REFERENCE) — add tests before pushing, not after codecov fails.
 3. Validate locally before pushing (per-module command table in CI-REFERENCE). A CI failure you could have caught locally costs a 30–60 minute cycle — it is a process failure, not bad luck.
 4. Push once. Re-pushes cancel in-progress PR runs (concurrency `cancel-in-progress`), destroying CI signal — batch every pending fix into the same push; never drip-feed.
-5. The Auto Create PR workflow opens the PR — never race it with `gh pr create`. Wait for it, locate by head branch (`gh pr list --head <branch>`), then `gh pr edit` the body.
+5. PR creation is a state machine, not a wait: check `gh pr list --head <branch>` — if a PR exists, `gh pr edit` the body and move on. If none, check whether the Auto Create PR workflow is enabled AND has a pending/running run for this push: then let it finish (it takes a short while) and re-check. If it is disabled or finished without producing a PR — the de-facto path while it stays `disabled_manually` — create it yourself with `gh pr create --base <base>`. Never create before checking, or creation collides; never end a lane without a PR — a pushed branch without a PR has no CI at all (CI triggers on `pull_request`, not branch pushes).
 6. Record the lane: branch, PR number, local-validation evidence. Move on — zero polling.
 
 ## Milestone sweeps — the only CI checks in pipeline phase
