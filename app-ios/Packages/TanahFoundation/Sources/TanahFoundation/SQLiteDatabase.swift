@@ -253,18 +253,22 @@ public actor SQLiteDatabase {
         case SQLITE_FLOAT:
             return .double(sqlite3_column_double(statement, columnIndex))
         case SQLITE_BLOB:
+            guard let bytes = sqlite3_column_blob(statement, columnIndex) else {
+                return .blob(Data())
+            }
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
-            guard byteCount > 0,
-                let bytes = sqlite3_column_blob(statement, columnIndex)
-            else {
+            guard byteCount > 0 else {
                 return .blob(Data())
             }
             return .blob(Data(bytes: bytes, count: byteCount))
         default:
+            // Force the UTF-8 representation before taking its byte count, as
+            // SQLite's result-value API requires for stable conversion semantics.
+            guard let bytes = sqlite3_column_text(statement, columnIndex) else {
+                return .text("")
+            }
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
-            guard byteCount > 0,
-                let bytes = sqlite3_column_text(statement, columnIndex)
-            else {
+            guard byteCount > 0 else {
                 return .text("")
             }
             let data = Data(bytes: bytes, count: byteCount)
