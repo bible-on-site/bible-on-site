@@ -1,0 +1,213 @@
+import SwiftUI
+import TanahFeatureState
+
+struct IndexPickerView: View {
+    @ObservedObject var viewModel: ShellViewModel
+    @State private var pickerModel: PerekIndexPickerModel?
+    @State private var loadFailed = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("בחירת פרק")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(HomeColors.blue)
+            if let pickerModel {
+                pickerContent(pickerModel)
+            } else if loadFailed {
+                failureContent
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(HomeColors.background)
+        .accessibilityIdentifier("PerekPickerPopup")
+        .task {
+            await loadCatalog()
+        }
+    }
+
+    private func pickerContent(_ model: PerekIndexPickerModel) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                columnHeader("קטגוריה")
+                    .frame(width: 86)
+                columnHeader("ספר")
+                    .frame(maxWidth: .infinity)
+                columnHeader("פרק")
+                    .frame(width: 76)
+            }
+            HStack(alignment: .top, spacing: 6) {
+                groupColumn(model)
+                    .frame(width: 86)
+                seferColumn(model)
+                    .frame(maxWidth: .infinity)
+                perekColumn(model)
+                    .frame(width: 76)
+            }
+            .frame(maxHeight: .infinity)
+            HStack(spacing: 12) {
+                Button("בטל") {
+                    viewModel.indexPickerPresented = false
+                }
+                .buttonStyle(PickerSecondaryButtonStyle())
+                .accessibilityIdentifier("PerekPickerCancel")
+                Button("בחר") {
+                    if let selected = pickerModel?.selectedPerekID {
+                        viewModel.selectIndexedPerek(selected)
+                    }
+                }
+                .buttonStyle(PickerPrimaryButtonStyle())
+                .disabled(pickerModel.selectedPerekID == nil)
+                .accessibilityIdentifier("PerekPickerConfirm")
+            }
+            .padding(12)
+        }
+        .padding(8)
+    }
+
+    private func columnHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 12))
+            .foregroundStyle(Color.secondary)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func groupColumn(_ model: PerekIndexPickerModel) -> some View {
+        pickerList {
+            ForEach(PerekIndexPickerModel.groups, id: \.id) { group in
+                selectableRow(
+                    title: group.title,
+                    selected: model.selectedGroupID == group.id,
+                    automationID: "PickerGroupItem"
+                ) {
+                    pickerModel?.selectGroup(group.id)
+                }
+            }
+        }
+        .accessibilityIdentifier("PerekPickerGroupList")
+    }
+
+    private func seferColumn(_ model: PerekIndexPickerModel) -> some View {
+        pickerList {
+            ForEach(model.sefarim, id: \.seferID) { sefer in
+                selectableRow(
+                    title: sefer.displayName,
+                    selected: model.selectedSeferID == sefer.seferID,
+                    automationID: "PickerSeferItem"
+                ) {
+                    pickerModel?.selectSefer(sefer.seferID)
+                }
+            }
+        }
+        .accessibilityIdentifier("PerekPickerSeferList")
+    }
+
+    private func perekColumn(_ model: PerekIndexPickerModel) -> some View {
+        pickerList {
+            ForEach(model.perakim, id: \.perekID) { perek in
+                selectableRow(
+                    title: perek.displayText,
+                    selected: model.selectedPerekID == perek.perekID,
+                    automationID: "PickerPerekItem"
+                ) {
+                    pickerModel?.selectPerek(perek.perekID)
+                }
+            }
+        }
+        .accessibilityIdentifier("PerekPickerPerekList")
+    }
+
+    private func pickerList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0, content: content)
+        }
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func selectableRow(
+        title: String,
+        selected: Bool,
+        automationID: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundStyle(selected ? Color.white : HomeColors.primaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 10)
+                .background(selected ? HomeColors.blue : Color.clear)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(automationID)
+    }
+
+    private var failureContent: some View {
+        VStack(spacing: 12) {
+            Text("לא ניתן לטעון את רשימת הפרקים")
+                .foregroundStyle(HomeColors.primaryText)
+            Button("ניסיון נוסף") {
+                loadFailed = false
+                Task {
+                    await loadCatalog()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func loadCatalog() async {
+        guard pickerModel == nil else {
+            return
+        }
+        do {
+            let catalog = try await viewModel.services.catalogService.loadCatalog(
+                todayDateNumber: viewModel.services.hebrewClock.todayDateNumber()
+            )
+            let featuredPerekID: Int?
+            if case .resolved(let presentation) = viewModel.homeState {
+                featuredPerekID = presentation.perekID
+            } else {
+                featuredPerekID = nil
+            }
+            pickerModel = PerekIndexPickerModel(
+                entries: catalog.entries,
+                preselectedPerekID: featuredPerekID
+            )
+        } catch {
+            loadFailed = true
+        }
+    }
+}
+
+struct PickerPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(HomeColors.blue.opacity(configuration.isPressed ? 0.75 : 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct PickerSecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(HomeColors.blue)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(HomeColors.border, lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
