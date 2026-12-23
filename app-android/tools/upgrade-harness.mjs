@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { constants as fsConstants } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -183,17 +184,51 @@ async function assertPrimaryForegroundUser(serial) {
 	}
 }
 
+/**
+ * Resolves the java executable with the same precedence the checked-in wrapper
+ * scripts implement: JAVA_HOME first — a set-but-broken JAVA_HOME is a hard
+ * error rather than silent confusion — then the PATH.
+ */
+async function resolveJavaExecutable() {
+	const javaHome = process.env.JAVA_HOME?.replace(/^"+|"+$/g, "");
+	if (!javaHome) return "java";
+	const executable = path.join(javaHome, "bin", process.platform === "win32" ? "java.exe" : "java");
+	try {
+		await access(executable, process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
+	} catch {
+		throw new Error(
+			`JAVA_HOME is set to an invalid directory: ${javaHome}\n` +
+				"Please set the JAVA_HOME variable in your environment to match the location of your Java installation.",
+		);
+	}
+	return executable;
+}
+
 async function buildDebugApk() {
 	console.log("Building the debug lane APK");
-	// The checked-in wrapper scripts implement the repository's JAVA_HOME
-	// selection; a bare `java` launch would bypass it. Node refuses to spawn
-	// .bat files directly (CVE-2024-27980), so Windows runs the batch through
-	// cmd.exe as the spawned executable — no shell string interpolation, and
-	// every argument is a constant. `./gradlew` is directly executable elsewhere.
-	const wrapperArgs = ["--no-daemon", "assembleDebug"];
-	const [command, args] =
-		process.platform === "win32" ? ["cmd.exe", ["/c", "gradlew.bat", ...wrapperArgs]] : ["./gradlew", wrapperArgs];
-	await runProcess(command, args, { cwd: androidRoot });
+	// No shell anywhere: the wrapper scripts only resolve java and exec it with
+	// constant arguments, so the harness replicates exactly that (verified
+	// against gradlew/gradlew.bat — same JVM options, appname marker, wrapper
+	// jar, and main class org.gradle.wrapper.GradleWrapperMain, which the jar
+	// carries). This also preserves the repository's JAVA_HOME selection, the
+	// original review finding. JAVA_OPTS/GRADLE_OPTS are deliberately not
+	// passed through: they are shell-tokenized strings and re-parsing them
+	// would reintroduce the tokenization hazard this structure removes.
+	const javaExecutable = await resolveJavaExecutable();
+	await runProcess(
+		javaExecutable,
+		[
+			"-Xmx64m",
+			"-Xms64m",
+			"-Dorg.gradle.appname=gradlew",
+			"-classpath",
+			path.join(androidRoot, "gradle", "wrapper", "gradle-wrapper.jar"),
+			"org.gradle.wrapper.GradleWrapperMain",
+			"--no-daemon",
+			"assembleDebug",
+		],
+		{ cwd: androidRoot },
+	);
 }
 
 async function installCleanDebugApp(serial) {
