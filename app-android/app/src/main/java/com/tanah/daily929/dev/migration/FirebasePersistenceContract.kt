@@ -38,17 +38,6 @@ object FirebasePersistenceContract {
     private const val INSTALLATION_PREFIX = "PersistedInstallation."
     private const val INSTALLATION_SUFFIX = ".json"
     private const val SHARED_PREFERENCES_FILE_SUFFIX = ".xml"
-    private const val BASE64_URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-    private const val BYTE_MASK = 0xff
-    private const val FIRST_INPUT_BYTE_SHIFT = 16
-    private const val SECOND_INPUT_BYTE_SHIFT = 8
-    private const val BITS_PER_BASE64_GROUP = 6
-    private const val FIRST_GROUP_SHIFT = 18
-    private const val SECOND_GROUP_SHIFT = 12
-    private const val THIRD_GROUP_SHIFT = 6
-    private const val GROUP_MASK = 0x3f
-    private const val BYTES_PER_BASE64_GROUP = 3
-    private const val OUTPUT_CHARS_PER_BASE64_GROUP = 4
 
     /**
      * Derives the exact `FirebaseApp.getPersistenceKey()` value for a Firebase app.
@@ -82,41 +71,52 @@ object FirebasePersistenceContract {
 
     /** Returns the FCM registration-token SharedPreferences key for the default app's empty subtype. */
     fun fcmTokenKey(senderId: String): String = "|T|$senderId|*"
+}
 
-    private fun base64UrlNoPadding(bytes: ByteArray): String {
-        val result = StringBuilder((bytes.size + 2) / BYTES_PER_BASE64_GROUP * OUTPUT_CHARS_PER_BASE64_GROUP)
-        var index = 0
-        while (index + BYTES_PER_BASE64_GROUP <= bytes.size) {
-            val chunk = ((bytes[index].toInt() and BYTE_MASK) shl FIRST_INPUT_BYTE_SHIFT) or
-                ((bytes[index + 1].toInt() and BYTE_MASK) shl SECOND_INPUT_BYTE_SHIFT) or
-                (bytes[index + 2].toInt() and BYTE_MASK)
-            result.append(BASE64_URL_ALPHABET[chunk ushr FIRST_GROUP_SHIFT])
-            result.append(BASE64_URL_ALPHABET[(chunk ushr SECOND_GROUP_SHIFT) and GROUP_MASK])
-            result.append(BASE64_URL_ALPHABET[(chunk ushr THIRD_GROUP_SHIFT) and GROUP_MASK])
-            result.append(BASE64_URL_ALPHABET[chunk and GROUP_MASK])
-            index += BYTES_PER_BASE64_GROUP
-        }
-        when (bytes.size - index) {
-            1 -> appendOneRemainingByte(result, bytes[index].toInt() and BYTE_MASK)
-            2 -> appendTwoRemainingBytes(
-                result,
-                bytes[index].toInt() and BYTE_MASK,
-                bytes[index + 1].toInt() and BYTE_MASK,
-            )
-        }
-        return result.toString()
-    }
+private const val BASE64_URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+private const val BYTE_MASK = 0xff
+private const val FIRST_INPUT_BYTE_SHIFT = 16
+private const val SECOND_INPUT_BYTE_SHIFT = 8
+private const val FIRST_GROUP_SHIFT = 18
+private const val SECOND_GROUP_SHIFT = 12
+private const val THIRD_GROUP_SHIFT = 6
+private const val GROUP_MASK = 0x3f
+private const val BYTES_PER_BASE64_GROUP = 3
+private const val OUTPUT_CHARS_PER_BASE64_GROUP = 4
 
-    private fun appendOneRemainingByte(result: StringBuilder, first: Int) {
-        val chunk = first shl FIRST_INPUT_BYTE_SHIFT
-        result.append(BASE64_URL_ALPHABET[chunk ushr FIRST_GROUP_SHIFT])
-        result.append(BASE64_URL_ALPHABET[(chunk ushr SECOND_GROUP_SHIFT) and GROUP_MASK])
-    }
-
-    private fun appendTwoRemainingBytes(result: StringBuilder, first: Int, second: Int) {
-        val chunk = (first shl FIRST_INPUT_BYTE_SHIFT) or (second shl SECOND_INPUT_BYTE_SHIFT)
+private fun base64UrlNoPadding(bytes: ByteArray): String {
+    val result = StringBuilder((bytes.size + 2) / BYTES_PER_BASE64_GROUP * OUTPUT_CHARS_PER_BASE64_GROUP)
+    var index = 0
+    while (index + BYTES_PER_BASE64_GROUP <= bytes.size) {
+        val chunk = ((bytes[index].toInt() and BYTE_MASK) shl FIRST_INPUT_BYTE_SHIFT) or
+            ((bytes[index + 1].toInt() and BYTE_MASK) shl SECOND_INPUT_BYTE_SHIFT) or
+            (bytes[index + 2].toInt() and BYTE_MASK)
         result.append(BASE64_URL_ALPHABET[chunk ushr FIRST_GROUP_SHIFT])
         result.append(BASE64_URL_ALPHABET[(chunk ushr SECOND_GROUP_SHIFT) and GROUP_MASK])
         result.append(BASE64_URL_ALPHABET[(chunk ushr THIRD_GROUP_SHIFT) and GROUP_MASK])
+        result.append(BASE64_URL_ALPHABET[chunk and GROUP_MASK])
+        index += BYTES_PER_BASE64_GROUP
     }
+    when (bytes.size - index) {
+        1 -> appendOneRemainingByte(result, bytes[index].toInt() and BYTE_MASK)
+        2 -> appendTwoRemainingBytes(
+            result,
+            bytes[index].toInt() and BYTE_MASK,
+            bytes[index + 1].toInt() and BYTE_MASK,
+        )
+    }
+    return result.toString()
+}
+
+private fun appendOneRemainingByte(result: StringBuilder, first: Int) {
+    val chunk = first shl FIRST_INPUT_BYTE_SHIFT
+    result.append(BASE64_URL_ALPHABET[chunk ushr FIRST_GROUP_SHIFT])
+    result.append(BASE64_URL_ALPHABET[(chunk ushr SECOND_GROUP_SHIFT) and GROUP_MASK])
+}
+
+private fun appendTwoRemainingBytes(result: StringBuilder, first: Int, second: Int) {
+    val chunk = (first shl FIRST_INPUT_BYTE_SHIFT) or (second shl SECOND_INPUT_BYTE_SHIFT)
+    result.append(BASE64_URL_ALPHABET[chunk ushr FIRST_GROUP_SHIFT])
+    result.append(BASE64_URL_ALPHABET[(chunk ushr SECOND_GROUP_SHIFT) and GROUP_MASK])
+    result.append(BASE64_URL_ALPHABET[(chunk ushr THIRD_GROUP_SHIFT) and GROUP_MASK])
 }
