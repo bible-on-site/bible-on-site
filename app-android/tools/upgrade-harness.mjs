@@ -109,7 +109,6 @@ function runProcess(command, args, options = {}) {
 	return new Promise((resolve, reject) => {
 		const child = spawn(command, args, {
 			cwd: options.cwd,
-			shell: options.shell === true,
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		const stdout = [];
@@ -187,15 +186,14 @@ async function assertPrimaryForegroundUser(serial) {
 async function buildDebugApk() {
 	console.log("Building the debug lane APK");
 	// The checked-in wrapper scripts implement the repository's JAVA_HOME
-	// selection; a bare `java` launch would bypass it. The bare command names
-	// resolve in the shell's working directory, so no path quoting is needed.
-	const wrapperCommand = process.platform === "win32" ? "gradlew.bat" : "./gradlew";
-	// The whole command line is a constant, so folding the arguments into it is
-	// injection-free and avoids the DEP0190 warning for args with `shell: true`.
-	await runProcess(`${wrapperCommand} --no-daemon assembleDebug`, [], {
-		cwd: androidRoot,
-		shell: true,
-	});
+	// selection; a bare `java` launch would bypass it. Node refuses to spawn
+	// .bat files directly (CVE-2024-27980), so Windows runs the batch through
+	// cmd.exe as the spawned executable — no shell string interpolation, and
+	// every argument is a constant. `./gradlew` is directly executable elsewhere.
+	const wrapperArgs = ["--no-daemon", "assembleDebug"];
+	const [command, args] =
+		process.platform === "win32" ? ["cmd.exe", ["/c", "gradlew.bat", ...wrapperArgs]] : ["./gradlew", wrapperArgs];
+	await runProcess(command, args, { cwd: androidRoot });
 }
 
 async function installCleanDebugApp(serial) {
