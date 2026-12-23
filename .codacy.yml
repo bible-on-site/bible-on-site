@@ -86,6 +86,17 @@ engines:
       # constants. No request or remote input reaches those fs calls, while
       # literal-only paths would make the development-environment tool brittle.
       - "devops/setup-dev-env.mts"
+  # This migration fixture is deliberately invalid JSON: it pins how the
+  # Android migration reader degrades a corrupt bookmark-names file, so syntax
+  # validation cannot apply to it by design. Scoped to the Jackson JSON engine
+  # only — the well-formed sibling fixtures stay analyzed, and every other
+  # engine keeps scanning this file. The engine-scoped entry is also the one
+  # Codacy honors while a PR is open: the default branch's existing global
+  # exclude list takes precedence over additions there until merge, and no
+  # other engine needs this file excluded.
+  jackson:
+    exclude_paths:
+      - "app-android/app/src/test/resources/migration/bookmarked-perek-names.corrupt.json"
 
 # Exclude MySQL/SQLite schema files: SQL analyzer uses T-SQL dialect and flags
 # valid MySQL backticks and SQLite PRAGMA/AUTOINCREMENT as syntax errors
