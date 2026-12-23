@@ -55,6 +55,20 @@ reproducibility state rather than the security inventory: application lock state
 is scoped to variant/test dependency resolution, while dependency submission and
 Dependabot use the complete resolved build/tool graph.
 
+Security-relevant build-tool implementation transitives that upstream tools have
+not raised are catalog-owned floors rather than application dependencies. Their
+entries use the `buildtool-` prefix and the `buildtool-security` bundle; the root
+buildscript classpath and the project-owned `androidLintTool`/`detekt`
+configurations apply that bundle as dependency constraints. Constraints raise a
+module only when an upstream tool already brings it into the graph, so they do
+not weaken the application dependency boundary or turn unused floors into
+runtime dependencies. A transitive-only snapshot node is not a Dependabot
+update target. Because the floors are version-catalog entries, Dependabot and
+Renovate have updatable manifest coordinates while strict locking keeps the
+buildscript resolution atomic. The unmaintained `org.lz4:lz4-java` coordinate is
+substituted with the maintained drop-in continuation `at.yawk.lz4:lz4-java` in
+those tool graphs.
+
 Strict Gradle lock drift needs explicit validation before graph extraction.
 Dependency metadata resolution can report an unresolved module without failing;
 one probe let the extraction task exit zero while omitting the stale `junit`
@@ -101,7 +115,6 @@ reusable submission job logs directly; the parent workflow log may omit them.
 | --- | --- | --- |
 | `app/mobile-e2e/package.json`: `appium-uiautomator2-driver 8.7.0` | Its published bundle includes axios 1.19.0, brace-expansion 5.0.9, morgan 1.11.0 and proxy-addr 2.0.7; 13 alerts. | [Replace the vulnerable Android driver bundle](https://github.com/bible-on-site/bible-on-site/issues/1995) |
 | `web/bible-on-site/package.json`: `jest 30.5.2` | Coverage tooling resolves `sprintf-js 1.0.3` through legacy YAML/argparse; one alert. The latest sprintf-js 1.1.3 is also vulnerable. | [Remove the unpatched coverage dependency](https://github.com/bible-on-site/bible-on-site/issues/1996) |
-| `app-android/gradle/libs.versions.toml`: AGP 9.5.3, Kotlin 2.5.0 and detekt 2.0.0-alpha.8 | Build/validation tool graphs resolve vulnerable lz4, Guava, OpenTelemetry, commons-lang3, Apache HttpClient and Bouncy Castle transitives. The direct tool pins are current, and lz4 needs a maintained-coordinate migration. | [Remediate Gradle build-tool transitive vulnerability chain](https://github.com/bible-on-site/bible-on-site/issues/4275) |
 
 The Android driver's vulnerable packages are marked `inBundle: true`. Exact patched
 npm overrides followed by install, update and clean installation did not replace
