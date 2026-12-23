@@ -12,10 +12,10 @@ Every behavior described here is specified **as of**:
 
 | | |
 | --- | --- |
-| Commit | `7fccbac28a28a37c6749e79935a64f31a487c683` |
-| Date | 2026-12-20 01:42:29 +0000 |
-| Subject | `fix(ci): mirror Docker Hub pulls in BuildKit (#4148)` |
-| App version | `5.1.83` (display), build `50100083` |
+| Commit | `6279840a283d1c6e2d1522a99f915323e448edc5` |
+| Date | 2026-12-23 07:44:35 +0000 |
+| Subject | `fix(deps): update all non-major bun dependencies (#4278)` |
+| App version | `5.1.96` (display), build `50100096` |
 
 All relative links in these specs point at files in this repository and are
 normative **at the pinned commit**. When the tree later moves, check out the
@@ -44,13 +44,40 @@ the evidence.
   platform. `Tizen` code exists in the tree but its target framework is
   commented out — it is **not** a shipping platform and is out of scope.
 
+### Native-rewrite target scope
+
+The consuming rewrites are the native **Android and iOS** apps. This
+specification inventories the whole MAUI app so behavior is not ambiguous,
+but the following are intentionally **not** native-rewrite milestone
+requirements:
+
+- Windows-only desktop chrome and input mechanics (window placement,
+  WinUI accelerators, wheel hit-testing, popup focus scopes, MSIX packaging).
+  They remain normative for the existing Windows app and for migration
+  continuity, not acceptance criteria of the Android/iOS rewrites.
+- MacCatalyst, which compiles but does not ship at the pin, and Tizen,
+  which does not compile as a target.
+- The compile-time legacy flyout navigation model. It is documented because
+  shared behavior still references it and the Windows rollback binary
+  exercises it; the native apps implement the shipping home-navigation
+  model only.
+- MAUI-specific implementation mechanisms (CarouselView virtualization,
+  WinUI/UIKit/Android handler wiring, the WebView-based audio decoder).
+  The observable behavior is contractual; those mechanisms are not.
+
+Everything else marked normative — especially scripture rendering,
+navigation, local-first state, reading progress, commentary, recitation,
+search, sharing, preferences/sync, notifications, analytics privacy, and
+the data contracts — is in scope for native parity unless an individual
+spec explicitly narrows it by platform.
+
 ## Spec inventory
 
 | Spec | Covers | Depth |
 | --- | --- | --- |
 | [platform-and-release.md](platform-and-release.md) | App identities, versions, target frameworks, build flags, packaging, store requirements, update compatibility, build/test entry points | Deep |
 | [startup-and-connectivity.md](startup-and-connectivity.md) | Cold start sequence, local-first startup, offline behavior, connectivity recovery, startup failure handling | Deep |
-| [navigation.md](navigation.md) | Shell, routes, home-UX navigation model, legacy flyout model, Back/Up policy, deep links/app links, navigation serialization | Deep |
+| [navigation.md](navigation.md) | Shell, routes, home-UX navigation model, legacy flyout model, Back/Up policy, deep links/app links, navigation serialization, Windows desktop window/input/focus contract | Deep |
 | [home-screen.md](home-screen.md) | Home page content, featured perek, destination tiles, home search host | Standard |
 | [perek-reader.md](perek-reader.md) | The core reader: carousel, pesukim, reading modes (tikkun / shnayim mikra), selection, gestures, chrome, reading progress, error recovery | Deep |
 | [text-display.md](text-display.md) | Fonts, taamim variants, qri/ktiv, divine-name masking, letter spacing, HTML content rendering, RTL rules, accessibility idioms | Deep |
@@ -145,6 +172,7 @@ documents win until the conflict is corrected.
 | Revision | Pinned commit | Change |
 | --- | --- | --- |
 | 1 | `7fccbac28a28a37c6749e79935a64f31a487c683` | Initial behavioral inventory for the native reimplementation baseline |
+| 2 | `6279840a283d1c6e2d1522a99f915323e448edc5` | Re-pin to app 5.1.96: starter/article revisions and caches, perek illustrations, reading-progress measurement, perush metrics, Windows desktop contract, schema/test inventory updates |
 
 ## Gap register (rolled up)
 

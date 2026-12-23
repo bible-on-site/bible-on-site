@@ -1,7 +1,7 @@
 # Home screen
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The home screen is the root of the shipping navigation model — a launchpad
 combining the daily-learning entry point with tiles to every app area.
@@ -76,10 +76,14 @@ In grid order (each with icon, Hebrew heading, subtitle):
 ## 4. Home search host (`HomeSearchPage`)
 
 - Pushed by the global search field; hosts the unified search experience
-  ([search.md](search.md)) with the full kind set.
+  ([search.md](search.md)) with the full kind set. On Windows, Ctrl+F from
+  the home screen takes the same route, and Ctrl+F on the search host
+  refocuses the already-open input.
 - Back from the search page is always consumed by the search surface itself
   (`UnifiedSearch.HandleBack()`) — closing an open result/detail layer
-  first, then popping.
+  first, then popping. On Windows the initial focus is the search input;
+  the home page's initial focus is its global search affordance, while its
+  open 929 picker owns Esc/Back first.
 - Result routing per [search.md](search.md) §5.
 
 ## 5. App-link handoff

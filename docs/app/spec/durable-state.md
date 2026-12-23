@@ -1,7 +1,7 @@
 # Durable state matrix
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Every piece of state the app leaves on a device, where it lives, and what
 a reimplementation must do about it. This is the migration inventory for
@@ -43,6 +43,7 @@ The full key/default/shape inventory is normative in
 | `inAppBackButton` | Android-only back-button tri-state | device-specific by design — read on Android only |
 | `alwaysOnTop` | Windows-only window pinning | device-specific by design — read on Windows only and never sync it to other platforms |
 | `BibleOnSite.WindowsNavPanePinned` | Windows nav pane collapse | Windows-only; a desktop reimplementation concern |
+| `BibleOnSite.WindowsWindowPlacement` | Windows window rectangle/maximized token (`rect\|maximized`) | Windows-only; preserve so the desktop reimplementation restores the same position without inheriting invalid off-screen bounds |
 | `cloudSyncDeviceId` | sync device identity (GUID-N) | preserve so the device's sync authorship history stays coherent |
 | sync stamp store | per-key timestamps + tombstones (parallel key set written by `SyncStampingPreferencesStorage`) | needed if the rewrite keeps the same sync document semantics; resetting stamps re-uploads everything as new — acceptable but lossy |
 | `RecentSearches.v1` | search history JSON | convenience state |
@@ -66,9 +67,10 @@ them must not duplicate or drop the user's rolling window
 | `sefaria-dump-5784-sivan-4.perushim_catalog.sqlite` (+`.srcver`) | commentary catalog copy | same |
 | `sefaria-dump-5784-sivan-4.perushim_notes.sqlite` (+`.removed` tombstone) | commentary notes (pack content) | [extension-packs.md](extension-packs.md) — hundreds of MB; reuse if the pack contract is kept |
 | `recitation-catalog.json` copy/cache artifacts | recitation catalog working state | [recitation.md](recitation.md) |
-| `extensions/recitation/{sha256}.mp3` (+ possible `.download` fragments) | installed recitation audio, hash-named | reuse: filenames are content hashes — re-verifying is cheap |
+| `extensions/recitation/{playbackSha256}.ogg` or `{audioSha256}.mp3` (+ possible `.download` fragments) | installed recitation audio, hash-named by playback variant ([recitation.md](recitation.md) §1) | reuse: filenames are content hashes — re-verifying is cheap |
 | `asset_packs/{version}-{build}/` | generation-scoped extraction caches | disposable — sweep or ignore; current generation only |
-| `starter_cache.json` | article/author snapshot | readable JSON — reuse or refresh |
+| `starter_cache.json` | article/author snapshot including article revisions | readable JSON — reuse or refresh; revision-bearing rows drive cache invalidation |
+| `article-content-cache.sqlite` | durable revision-keyed article bodies (`article_content_cache`) | disposable/revalidatable, but preserving it avoids network dependence; never treat a row as current without matching the starter revision ([articles.md](articles.md) §8) |
 | `moadim_cache.json` | moadim catalogue snapshot | same |
 | `bookmarked-perek-names.json` | bookmark custom names | migration-critical (user-authored data) |
 | diagnostic logs | support export state | not migration-relevant |
@@ -78,6 +80,7 @@ them must not duplicate or drop the user's rolling window
 | Path | Content | Note |
 | --- | --- | --- |
 | `hebrew-search.sqlite` (+ delivered-index staging + `.delivered-fat` rejection markers) | derived FTS5 index | disposable by design — the rewrite can rebuild or re-adopt; never migrate blindly because layout generations differ |
+| `perek-illustrations/{sha256(s3-key)}.webp` | downloaded editorial illustration display variants | disposable and content-addressed by key hash; safe to preserve as an offline optimization, with zero-length/corrupt candidates replaced ([perek-reader.md](perek-reader.md) §4) |
 
 ## 4. OS-held state outside app storage
 
@@ -120,6 +123,9 @@ them must not duplicate or drop the user's rolling window
 - AC-4: The cloud sync document converges rather than being overwritten
   with empty/default state.
 - AC-5: No stale-generation cache file is read as if current.
+- AC-6: On Windows, nav-pane state and window placement restore within
+  valid visible bounds after migration; on any platform, a preserved
+  article cache row is used only when its starter revision still matches.
 
 ## Test mapping
 

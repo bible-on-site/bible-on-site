@@ -1,7 +1,7 @@
 # Learning calendar, 929 schedule, and the מועדים catalogue
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The 929 program is a daily-learning cycle: one perek per study day, 929
 perakim per cycle. This spec defines the schedule arithmetic, Hebrew-date
@@ -66,6 +66,10 @@ Evidence: [`Services/PerekScheduleService.cs`](../../../app/BibleOnSite/Services
   `CalendarCyclePicker`).
 - **PDF download** (`CalendarDownloadPdf`) — see §4.
 - Weekday headers א ב ג ד ה ו ש — RTL, Sunday at the right edge.
+- On Windows (`WinUI`) the calendar content column (`CalendarContentColumn`)
+  caps at `DesktopLayout.ContentColumnMaxWidth` — 960 dip — while retaining
+  Fill layout inside the cap so star columns use the full capped width.
+  Touch platforms keep unconstrained fill.
 
 ### Month view
 
@@ -139,14 +143,17 @@ Evidence: `MoedService`, `Models/MoedUnit.cs`; reader behavior in
   errors.
 - AC-7: A catalogue edit reaches the app after a connectivity recovery
   refresh without an app-store update.
+- AC-8: On a maximized Windows window the calendar grid remains capped and
+  centered at the desktop content width rather than stretching edge to edge.
 
 ## Test mapping
 
 - Unit: `PerekScheduleService` cycle/review/projection tests,
   `HebrewDateHelper` tzeit/weekend/numbering tests,
-  `LearningCalendarPolicy` tests, `MoedService` cache/refresh tests,
-  `CalendarPdfAssetService` manifest tests.
-- E2e: calendar navigation scenarios in the mobile suites.
+  `LearningCalendarPolicy` tests, `LearningCalendarLayoutTests`,
+  `MoedService` cache/refresh tests, `CalendarPdfAssetService` manifest tests.
+- E2e: calendar navigation scenarios in the mobile suites and the Windows
+  `LearningCalendarLayoutTests` width measurement.
 
 ## Gaps
 

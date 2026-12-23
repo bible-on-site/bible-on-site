@@ -1,7 +1,7 @@
 # Sharing and copy behavior
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Every share produces canonical public URLs on the Hebrew-spelled origin
 **`https://תנך.co.il`** — the website is the public face, and shared links
@@ -21,7 +21,7 @@ share call sites in `Pages/PerekPage.xaml.cs`, `ParashaPage.Selection.cs`,
 | Whole perek | `/929/{perekId}` |
 | Perek + pasuk anchor | `/929/{perekId}#pasuk-{n}` |
 | Selection within a perek | anchored at the **first selected pasuk in ascending order** — **unless the selection covers the whole perek** (count == pasuk count, first == 1, max == count), in which case it is the whole-perek share with no anchor |
-| Division-reader selection | `/{divisionRoot}/{unitSlug}#pasuk-{perekId}-{pasukNumber}[-{anchorScope}]` — canonical coordinates in the anchor, so a unit crossing perakim or a Haftarah jumping sefarim still lands on the shared pasuk itself |
+| Division-reader selection | anchored at the **first selected pasuk in rendered reading order** as `/{divisionRoot}/{unitSlug}#pasuk-{perekId}-{pasukNumber}[-{anchorScope}]` — canonical coordinates in the anchor, so a unit crossing perakim or a Haftarah jumping sefarim still lands on the shared pasuk itself. `anchorScope` is appended only when the selected occurrence has one (for example an auxiliary/custom reading or repeat); the primary reading occurrence omits it |
 | Division fallback | missing unit slug or invalid coordinates → the precise canonical `/929/{perekId}#pasuk-{n}` URL — never a broken link |
 | Empty selection | no share at all (empty string, nothing shared) |
 

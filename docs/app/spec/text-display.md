@@ -1,7 +1,7 @@
 # Text display, fonts, RTL, theming, and accessibility
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Scripture typography is a core product feature of this app: the text carries
 full niqqud and taamim, is justified, RTL, and user-scalable. This spec is
@@ -15,7 +15,7 @@ Evidence: [`Helpers/ScriptureFonts.cs`](../../../app/BibleOnSite/Helpers/Scriptu
 
 | Face | Role | Registration |
 | --- | --- | --- |
-| **Al Heperek** (`AlHeperekUI-Regular.ttf`, alias `AlHeperekRegular`) | **the** scripture face — every pasuk glyph everywhere: all readers, focused-pasuk overlay, שניים מקרא rows, and the drawn תיקון קוראים flow. Chosen for complete niqqud + taamim coverage (v0.9.5+), replacing Taamey D in #3685 | bundled; SemiBold/Bold variants registered for UI emphasis |
+| **Al Heperek** (`AlHeperekUI-Regular.ttf`, alias `AlHeperekRegular`) | **the** scripture face — every pasuk glyph everywhere: all readers, focused-pasuk overlay, שניים מקרא rows, and the drawn תיקון קוראים flow. The bundled release at the pin is **v1.0.2** (`docs/branding/font-manifest.json`), using the Moreshet (`ss03`) Hebrew drawings with full niqqud + taamim coverage; it replaced Taamey D in #3685 | bundled from `web/shared/branding/fonts`; SemiBold/Bold variants registered for UI emphasis |
 | **Taamey D** (`TaameyD-Regular.ttf`, alias `TaameyD`) | bundled alternative traditional taamim face, kept registered; license file ships alongside | bundled |
 | **Fluent System Icons** (`FluentSystemIcons-Regular.ttf`, alias `FluentIcons`) | all iconography — glyphs referenced by name from `Resources/Fonts/FluentUI.cs` | bundled |
 
@@ -29,8 +29,19 @@ Contract points:
 - Drawn presentations (the תיקון קוראים flow canvas) cannot use the registrar
   alias — each platform resolves the font through its own native loader
   (Android asset filename, iOS PostScript name `AlHeperekUI-Regular`, Windows
-  `uri#family`). A reimplementation must reproduce the same visual identity,
-  ideally by bundling the same font files (they are in the repo).
+  `uri#family`). The drawn flow additionally shapes once through the embedded
+  Regular TTF and paints pre-baked base/mark contours from
+  `Resources/Fonts/AlHeperekUI-outlines.json`. That outline asset pins
+  `FontSha256` to the packaged TTF and the app **fails asset loading** when
+  they drift, rather than silently drawing contours for another font build;
+  a font upgrade must regenerate the outline asset. This is how hiding
+  marks preserves the exact shaped bases without substituting a stripped
+  string. A reimplementation must reproduce the same visual identity,
+  ideally by bundling the same font files (they are in the repo). Note the
+  font is **not** open-licensed: `AlHeperek-license.txt` is a restricted
+  proprietary DoradSoft license — the project's own apps/sites are
+  authorized, but independent reuse or redistribution of the font files is
+  not granted.
 - Icons are font glyphs, not images — they must mirror with the RTL layout
   only where explicitly chosen (see [navigation.md](navigation.md) §5 capsule
   glyph rules).
@@ -164,8 +175,8 @@ Evidence: [`Controls/HtmlView.cs`](../../../app/BibleOnSite/Controls/HtmlView.cs
 ## Test mapping
 
 - Unit: font/scaling normalization tests, `TextSpacing` conversion tests,
-  pasuk marker/masking/taamim transform tests, HTML-rendering tests —
-  `app/BibleOnSite.Tests`.
+  pasuk marker/masking/taamim transform tests, `TikkunGlyphRun`/outline-hash
+  tests, HTML-rendering tests — `app/BibleOnSite.Tests`.
 - E2e: accessibility-tree assertions across the mobile e2e suites (semantic
   descriptions, exclusion rules).
 

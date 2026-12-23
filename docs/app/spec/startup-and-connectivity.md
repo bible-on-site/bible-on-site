@@ -1,7 +1,7 @@
 # Startup, offline-first behavior, and connectivity recovery
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The app is **local-first**: first readable navigation never waits for the
 network. This spec defines the cold-start sequence, what is bundled versus
@@ -95,7 +95,7 @@ builds bundle them because local installs cannot reach store delivery. See
 
 | Snapshot | Cache file | Contents |
 | --- | --- | --- |
-| Starter | `starter_cache.json` (app-data) | authors, article headers, per-perek article counters (929 entries), article Hebrew-date overrides, reading metrics |
+| Starter | `starter_cache.json` (app-data) | durable starter revision, authors, article headers with per-article revisions, per-perek article counters (929 entries), article Hebrew-date overrides, reading metrics, active perek-illustration metadata |
 | Moadim | `moadim_cache.json` (app-data) | the published מועדים catalogue with full detail |
 
 Cache contract (both services share the pattern — evidence
@@ -113,11 +113,22 @@ Cache contract (both services share the pattern — evidence
   the API refreshes in the background; with no usable cache the caller
   awaits one bounded refresh (starter fetch timeout: 5 s) so an online
   first run can still render.
+- Starter refresh is revision-aware: when memory/cache already carries the
+  durable revision, a 2 s `GetStarterRevision` probe runs first. Equal
+  revision plus a current-generation snapshot (one that carries the
+  illustration field, even if empty) skips the full payload; changed,
+  missing, or failed probes fall back to the compatible full `GetStarter`
+  fetch. Probe failure never blocks startup because the refresh remains
+  fire-and-forget after local snapshots.
+- A successful starter refresh also removes article-body cache rows whose
+  article disappeared or whose known revision moved
+  ([articles.md](articles.md) §8).
 - Cache writes are atomic (temp + move).
 - The starter response also carries per-article reading metrics so the
-  offline reader keeps its reading-time badges, and article Hebrew-date
+  offline reader keeps its reading-time badges, article Hebrew-date
   overrides (recurring month/day → article assignments, uniform month
-  numbering 13/14 = Adar I/II).
+  numbering 13/14 = Adar I/II), and editorial illustration metadata whose
+  absence as a field marks a legacy API/cache generation.
 
 ## 3. Connectivity recovery
 
@@ -136,8 +147,9 @@ Evidence: [`Services/NetworkService.cs`](../../../app/BibleOnSite/Services/Netwo
 - Nothing in the app **requires** connectivity to read scripture: text,
   commentary catalog, schedules, bookmarks, and preferences are local.
   Connectivity is required for: articles/authors content beyond cached
-  snapshots, Tanahpedia, remote search kinds, extension-pack downloads,
-  cloud sync, and push registration.
+  snapshots and revision-matching cached article bodies, illustration
+  pixels not already cached, Tanahpedia, remote search kinds,
+  extension-pack downloads, cloud sync, and push registration.
 
 ## 4. Reader-level load failure and recovery
 
@@ -173,6 +185,9 @@ screen raises it when its first content load finishes.
   (atomic writes).
 - AC-6: The loading screen is never visible after startup completes and
   never reappears within the session.
+- AC-7: A current unchanged starter snapshot skips the full startup payload
+  after the revision probe; a changed snapshot refreshes atomically and
+  cleans stale article-body cache rows without disturbing first navigation.
 
 ## Test mapping
 

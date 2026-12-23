@@ -1,7 +1,7 @@
 # Miscellaneous screens: contact, donations, terms, daily bulletin, support
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The smaller content/utility screens. Each is a pushed page with the shared
 top bar; none has special navigation behavior beyond the standard contract.

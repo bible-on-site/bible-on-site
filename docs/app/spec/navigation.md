@@ -1,7 +1,7 @@
 # Navigation, shell, Back policy, and deep links
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 This spec defines how users move through the app: the navigation container,
 the two compile-time navigation models, the route table, the Back/Up input
@@ -116,7 +116,10 @@ Evidence: `ShellAppNavigator` + `Helpers/NavigationGate` in
   `OpenHomeUxAppLinkAsync` pushes `calendarReader`; the reader consumes the
   pending target. If any `PerekPage` already exists in the navigation stack,
   the reader owns the link instead. Failures keep the pending target for the
-  next appearance.
+  next appearance. A link arriving while the startup root is still
+  materializing is queued until the startup content raises `Loaded`, then
+  the same queued navigation runs — the dependent reader transition never
+  races the Shell content swap or disappears with the loading page.
 
 ### Capsule chrome in home-navigation builds
 
@@ -200,17 +203,22 @@ Shell location (`FlyoutMenuState`).
 Evidence: `AppShell.xaml.cs` adaptive-pane region,
 [`docs/app/windows-desktop-ux.md`](../windows-desktop-ux.md).
 
-- Above a width breakpoint the flyout **pins** as a locked navigation pane
+- The pin decision uses the **measured native client width minus the
+  measured open-pane width**: docking is allowed only while at least
+  `DesktopLayout.ReaderViewportMinWidth` (700 dip) remains for reading
+  (stock pane width is 300 dip, so its compatibility breakpoint is 1000).
+  Above that threshold the flyout **pins** as a locked navigation pane
   beside the content (`FlyoutBehavior.Locked`); below it, it is a transient
   overlay. The transition never pops an overlay open on a narrow crossing.
 - The hamburger toggles collapse/expand when locked, opens the overlay
   otherwise. The collapse choice persists in
   `BibleOnSite.WindowsNavPanePinned` (Windows-only, MAUI Preferences —
-  **not** part of cloud sync).
-- The native WinUI `NavigationView` back arrow is suppressed; the window
-  title bar owns Back. `FlyoutIsPresented` is re-asserted onto the native
-  control after it finishes loading because MAUI drops the sync in minimal
-  mode.
+  **not** part of cloud sync) and survives narrow/wide crossings.
+- The native WinUI `NavigationView` back arrow and pane-toggle button are
+  suppressed; the window title bar and shared top bar own their respective
+  affordances. `FlyoutIsPresented` is re-asserted onto the native control
+  after it finishes loading because MAUI drops the sync in minimal mode.
+  See §8 for the shared desktop chrome layer.
 
 ## 5. Shared Back/Up policy
 
@@ -254,7 +262,7 @@ platform.
 | --- | --- | --- | --- |
 | Android | Capsule hidden by default; tri-state override in Preferences → תצוגה (`inAppBackButton`: default/show/hide — visibility only, never disables OS Back, ignored off-Android, **excluded from cloud sync**) | always-enabled dispatcher callback → shared pipeline; predictive-Back safe | exit confirmation |
 | iOS/iPadOS | capsule visible on pushed pages (no universal system Back); native edge-swipe preserved | UIKit interactive pop gated on real history (`InteractivePopGestureRecognizer.Enabled = stack.Count > 1`) | **no root exit path** — iOS has no root Back source; stale interactive-pop probes are deferred/cancelled rather than showing the exit dialog |
-| Windows | **no capsule Back** — the window title bar owns it (`TitleBar.LeadingContent`), disabled at root; Alt+Left accelerator in the reader | same shared pipeline | exit confirmation |
+| Windows | **no capsule Back** — the window title bar owns it (`TitleBar.LeadingContent`), disabled at root except when a transient overlay gives it work; Alt+Left and mouse XButton1 are shared window accelerators | same shared pipeline | exit confirmation |
 | MacCatalyst | as iOS | as iOS | as iOS (no exit path) |
 
 ### Capsule layout contract (both models)
@@ -365,6 +373,123 @@ button order, radius, and typography cannot drift. `DisplayChoiceAsync`
 returns true only on explicit accept — never on cancel or presentation
 failure; destructive confirmations render the affirmative in red.
 
+## 8. Windows desktop window contract
+
+Evidence: [`Platforms/Windows/DesktopWindowChrome.cs`](../../../app/BibleOnSite/Platforms/Windows/DesktopWindowChrome.cs),
+[`Helpers/DesktopInput.cs`](../../../app/BibleOnSite/Helpers/DesktopInput.cs),
+[`Helpers/DesktopLayout.cs`](../../../app/BibleOnSite/Helpers/DesktopLayout.cs),
+[`Helpers/DesktopNavPlan.cs`](../../../app/BibleOnSite/Helpers/DesktopNavPlan.cs),
+[`Helpers/WindowPlacementPlan.cs`](../../../app/BibleOnSite/Helpers/WindowPlacementPlan.cs),
+[`Platforms/Windows/PopupFocusScope.cs`](../../../app/BibleOnSite/Platforms/Windows/PopupFocusScope.cs),
+[`Platforms/Windows/ReaderWheelNavigation.cs`](../../../app/BibleOnSite/Platforms/Windows/ReaderWheelNavigation.cs).
+
+The Windows app is a desktop reader, not a stretched tablet window. One
+shared per-window chrome layer owns this contract; pages opt in through
+`IWindowsDesktopSurface` and the optional search/fullscreen/unit-navigation
+surfaces.
+
+### Window size and placement
+
+- Minimum window size is 460×560 dip. First run opens centered in the work
+  area at a desktop-class size (target 1140×840, clamped to the work area),
+  not maximized.
+- Placement persists in the Windows-only preference key
+  `BibleOnSite.WindowsWindowPlacement` as invariant-culture
+  `x,y,width,height|maximized` (`maximized` is `0`/`1`). It is applied
+  before the platform window exists, so there is no visible jump.
+- While running, only the restored/non-maximized frame updates the saved
+  rectangle. Closing maximized (including after a minimize) restores
+  maximized with the previous normal rectangle.
+- Saved rectangles are repaired rather than trusted: malformed values fall
+  back to first-run placement; valid rectangles clamp to the work area they
+  overlap most, shrink when the display shrank, and keep at least an 80-dip
+  grabbable edge on screen. This state is local and never cloud-synced
+  ([durable-state.md](durable-state.md)).
+- The Windows-only `alwaysOnTop` preference is pushed to the Win32 z-order
+  band live, including after startup preference load and fullscreen/presenter
+  transitions.
+
+### Readable layout
+
+- Desktop caps are normative: scripture/article reader column 920 dip,
+  reader bottom bar 560 dip, perushim sheet 760 dip, generic content column
+  960 dip. Caps center their content while the surrounding shell chrome and
+  carousel cells still fill the viewport.
+- The legacy navigation pane contract is in §4.3; in shipping home
+  navigation there is no pinned pane at all. Where the pane exists, docking
+  must leave at least 700 dip of reader viewport after subtracting the
+  measured native open-pane width from the measured client width.
+
+### Keyboard and mouse input
+
+- Keyboard accelerators are real WinUI `KeyboardAccelerator`s rather than
+  preview hooks: a focused child control first gets its normal caret,
+  selection, scrolling, or inner-navigation keys. Only unclaimed input
+  reaches the window layer.
+- **Back input**: Alt+Left and mouse XButton1 share the exact Back pipeline.
+  Their ordering is blocking dialog (safe dismiss) → open transient flyout →
+  the current page's topmost transient surface → in-app navigation history.
+  At root they are consumed without exiting; exit confirmation remains
+  behind the real title-bar Back/system path. Esc uses the same transient
+  peeling but **never navigates and never exits**.
+- **Ctrl+F** invokes the current page's desktop search surface: readers open
+  or refocus their unit search, home opens the search page, and catalogue
+  pages focus their visible filter input. Pages without such a surface leave
+  the key unhandled.
+- **F11** toggles fullscreen only on a reader implementing the fullscreen
+  surface and only while no flyout overlay owns input.
+- **PgUp/PgDn** and unclaimed horizontal arrows step one reading unit on
+  reader surfaces. In Hebrew RTL flow left means next (+1) and right means
+  previous (−1). A picker, menu, search, selection, fullscreen chrome, or
+  other transient surface makes the key do nothing rather than changing the
+  unit underneath it; corpus edges leave the key unhandled.
+- **Mouse wheel** belongs to the innermost scrollable reading pane first.
+  Only overflow at that pane's edge accumulates toward unit navigation; one
+  physical detent is 120 delta, high-resolution partial deltas accumulate,
+  and even a multi-detent event performs at most one unit step while keeping
+  only the partial remainder. Wheel toward the user steps next; wheel away
+  steps previous. Fixed headings/chrome outside every reading pane,
+  horizontal wheel input, modifier chords, direction changes, and scrollable
+  panes reset accumulation and never repurpose input.
+- The title bar has one Back button and the duplicate native WinUI
+  NavigationView back/pane-toggle buttons are suppressed. Pages keep their
+  shared top-bar navigation affordance.
+
+### Keyboard focus and modal surfaces
+
+- After every navigation — and after the startup content swap, which is not
+  a navigation — the current page receives a sensible initial focus target.
+  A page surface wins (for example an open reader search input); otherwise
+  home-navigation pages focus their shared navigation control and legacy
+  pages use the title-bar navigation entry point. Focus hand-off is
+  re-evaluated when a page's native handler materializes, and unloaded pages
+  are unhooked.
+- Opening a transient navigation overlay moves focus to its first enabled
+  row once native containers realize; closing it returns focus to the title
+  bar navigation control. A locked pane is persistent chrome and does not
+  steal focus on pin/unpin.
+- In-tree modal overlays (unit pickers and search filter sheets) capture
+  the pre-open focused element **once per open session**, move focus into
+  the modal, and set Tab/Shift+Tab cycling inside it. Entry retries stop as
+  soon as focus arrives by any path, so they never yank focus away from a
+  user choice. Closing restores the captured element when focus is inside
+  the dying popup or lost, but never when focus has legitimately moved to a
+  live outside element.
+- Catalogue filter inputs have a two-step Esc contract: a focused non-empty
+  input clears its query; a focused empty input unfocuses. Neither step
+  navigates Back.
+
+### Reader carousel stability
+
+Windows reader carousels show exactly one unit in the measured viewport
+(zero peek insets) and keep programmatic jumps unanimated. Resize,
+navigation, and native realization can expose recycled item containers
+before the target exists; the shared carousel therefore re-resolves the
+logical current item before deferred native scrolling, coalesces resize
+notifications until after layout, and never snaps to a stale projection.
+Reader-specific consequences are specified in
+[perek-reader.md](perek-reader.md) §13.
+
 ## Acceptance criteria
 
 - AC-1: In a shipping (home) build there is no way to open a flyout drawer;
@@ -390,17 +515,36 @@ failure; destructive confirmations render the affirmative in red.
   already in the stack returns to that reader with its state intact;
   activating a non-reader destination and pressing Back returns to the
   reading.
+- AC-10: On Windows, Alt+Left and mouse Back peel transients before
+  navigating, Esc never navigates, Ctrl+F reaches the page's search/filter
+  surface, and PgUp/PgDn plus free horizontal arrows step one reading unit
+  in the Hebrew direction only when no transient surface owns input.
+- AC-11: On Windows, ordinary wheel input scrolls a reading pane; only a
+  full detent overflowing its top/bottom edge steps one unit, while fixed
+  chrome and horizontal/modified wheel input never navigate.
+- AC-12: Closing and reopening the Windows app restores its last valid
+  normal rectangle and maximized state within visible work-area bounds;
+  corrupt or off-screen placement falls back safely.
+- AC-13: Opening a Windows picker or filter sheet traps Tab inside the
+  modal and closing it restores the pre-open focus unless focus was
+  deliberately moved elsewhere.
 
 ## Test mapping
 
 - Unit: `BackChromePolicyTests`, `BackChromeTests`, `BackExitPlanTests`,
   `NavigationGateTests`, `NavigationSettleWatchTests`, `NavigationTests`,
   navigation failure/recovery tests, `AppLinkHelper` tests, flyout-destination
-  tests (#3263), `ReaderBackPolicyTests` — all in `app/BibleOnSite.Tests`.
+  tests (#3263), `ReaderBackPolicyTests`, `DesktopInputPlanTests`,
+  `DesktopUnitNavigationTests`, `DesktopNavPlanTests`,
+  `WindowPlacementPlanTests`, `PopupFocusPlanTests`, `DesktopSearchInput` tests —
+  all in `app/BibleOnSite.Tests`.
 - Mobile e2e: configuration tests for Android/iOS back/edge gestures,
   `HomeReaderDestinationTests`, `IosReaderTests`.
-- Windows e2e: navigation suites in `app/BibleOnSite.Tests.E2E`, including
-  the legacy-pane rollback binary (`UseHomeNavigation=false`).
+- Windows e2e: navigation, popup-focus, wheel, and layout suites in
+  `app/BibleOnSite.Tests.E2E` (`WindowsDesktopLayoutTests`,
+  `PerekWheelNavigationTests`, `ParashaWheelNavigationTests`, picker/focus
+  suites), including the legacy-pane rollback binary
+  (`UseHomeNavigation=false`).
 
 ## Gaps
 

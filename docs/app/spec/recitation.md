@@ -1,7 +1,7 @@
 # Recitation (קריינות), media playback, and audio ownership
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 קריינות is the app's signature audio feature: word-aligned recordings of all
 929 perakim with live word highlighting. Delivery of the audio files is an
@@ -22,11 +22,15 @@ Evidence: [`Services/RecitationService.cs`](../../../app/BibleOnSite/Services/Re
 
 - `RecitationExtensionCatalog`: version 1, a package of per-perek tracks
   plus a per-sefer book-pack list.
-- `RecitationTrack` per perek: `perekId` (1-929), canonical audio URL
-  (`/recordings/{perekId}_record.mp3`), `audioSha256` of the alignment MP3,
-  `textSha256` of the canonical word stream, duration, alignment status
-  (`ready` / `pending` / `needs_review`), and the word list
-  (pasuk, segment, text, start/end ms).
+- `RecitationTrack` per perek: `perekId` (1-929), an absolute HTTPS/HTTP
+  audio URL with no user-info/query/fragment in one of two accepted object
+  forms — the archival `/recordings/{perekId}_record.mp3` or a corrected
+  edition pinned by content hash at
+  `/recordings/corrected/{audioSha256}/{perekId}_record.mp3` —
+  `audioSha256` of the alignment MP3, `textSha256` of the canonical word
+  stream, duration, alignment status (`ready` / `pending` / `needs_review`),
+  and the word list (pasuk, segment, text, start/end ms). A corrected URL
+  whose path hash does not equal the manifest's `audioSha256` is invalid.
 - `RecitationPlayback`: optional derived **ogg-opus** playback variant
   (24 kbps) with its own hash/size; playback prefers it when present —
   playback file name is `{playbackHash}.ogg` or `{audioHash}.mp3`.
