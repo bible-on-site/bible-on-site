@@ -73,7 +73,9 @@ final class GraphQLOperationTests: XCTestCase {
             articles { id perekId authorId abstract name priority revision coverageVerified
             coveringSources { perekId pasuk } readingMetric { wordCount estimatedSeconds
             wordsPerMinute calcVersion sourceHash } } perekArticlesCounters
-            articleHebrewDateOverrides { articleId hebrewMonth hebrewDay } } }
+            articleHebrewDateOverrides { articleId hebrewMonth hebrewDay } perekIllustrations {
+            id perekId sortOrder altText caption captionMarkdown description credit variants {
+            role format width height s3Key bytes } } } }
             """
         XCTAssertEqual(
             normalizedQuery(GetStarterOperation.query),
@@ -145,7 +147,7 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(context["masora"] as? Bool, false)
     }
 
-    func testStarterDecodingCoversAuthorsArticlesCountersMetricsAndDateOverrides() throws {
+    func testStarterDecodingCoversAuthorsArticlesCountersMetricsDateOverridesAndIllustrations() throws {
         let json = #"""
             {"data":{"starter":{"revision":"42","authors":[{"id":1,"articlesCount":4,
             "details":"אב\"ד, רב העיר רמת גן","name":"הרב יעקב אריאל שליט\"א"}],
@@ -154,7 +156,10 @@ final class GraphQLOperationTests: XCTestCase {
             "coveringSources":[{"perekId":1,"pasuk":2}],"readingMetric":{"wordCount":361,
             "estimatedSeconds":99,"wordsPerMinute":220,"calcVersion":2,"sourceHash":"abc123"}}],
             "perekArticlesCounters":[5,0,2],"articleHebrewDateOverrides":[{"articleId":594,
-            "hebrewMonth":1,"hebrewDay":1}]}}}
+            "hebrewMonth":1,"hebrewDay":1}],"perekIllustrations":[{"id":9,"perekId":1,
+            "sortOrder":2,"altText":"איור של ירושלים","caption":"ירושלים","captionMarkdown":"**ירושלים**",
+            "description":"תיאור ארוך","credit":"קרדיט","variants":[{"role":"display","format":"webp",
+            "width":1200,"height":800,"s3Key":"illustrations/1/display.webp","bytes":12345}]}]}}}
             """#
         let envelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<GetStarterOperation.ResponseData>.self,
@@ -175,6 +180,24 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(article.coveringSources.first?.pasuk, 2)
         XCTAssertEqual(article.readingMetric?.estimatedSeconds, 99)
         XCTAssertEqual(article.readingMetric?.sourceHash, "abc123")
+
+        let illustration = try XCTUnwrap(starter.perekIllustrations.first)
+        XCTAssertEqual(illustration.id, 9)
+        XCTAssertEqual(illustration.perekId, 1)
+        XCTAssertEqual(illustration.sortOrder, 2)
+        XCTAssertEqual(illustration.altText, "איור של ירושלים")
+        XCTAssertEqual(illustration.caption, "ירושלים")
+        XCTAssertEqual(illustration.captionMarkdown, "**ירושלים**")
+        XCTAssertEqual(illustration.description, "תיאור ארוך")
+        XCTAssertEqual(illustration.credit, "קרדיט")
+
+        let variant = try XCTUnwrap(illustration.variants.first)
+        XCTAssertEqual(variant.role, "display")
+        XCTAssertEqual(variant.format, "webp")
+        XCTAssertEqual(variant.width, 1200)
+        XCTAssertEqual(variant.height, 800)
+        XCTAssertEqual(variant.s3Key, "illustrations/1/display.webp")
+        XCTAssertEqual(variant.bytes, 12345)
     }
 
     func testArticleOperationsDecodeListDetailProgressAndNullDetail() throws {
@@ -301,7 +324,7 @@ final class GraphQLOperationClientTests: XCTestCase {
                 body: Data(
                     #"""
                     {"data":{"starter":{"authors":[{"id":null,"articlesCount":0,"details":"","name":""}],
-                    "articles":[],"perekArticlesCounters":[],"articleHebrewDateOverrides":[]}}}
+                    "articles":[],"perekArticlesCounters":[],"articleHebrewDateOverrides":[],"perekIllustrations":[]}}}
                     """#.utf8)
             )
         )
