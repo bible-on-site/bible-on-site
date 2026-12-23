@@ -74,8 +74,9 @@ public enum ContentDatabaseValidator {
         )
         let fingerprint = rows.first.flatMap { stringValue($0["value"]) }
         if let fingerprint,
-           let value = Int64(fingerprint),
-           value > 0 {
+            let value = Int64(fingerprint),
+            value > 0
+        {
             return .valid(fingerprint: fingerprint)
         }
         return .invalid(
@@ -104,7 +105,7 @@ public enum ContentDatabaseValidator {
     }
 
     private static func textValue(_ value: SQLiteValue?) -> String? {
-        guard case let .text(text) = value else {
+        guard case .text(let text) = value else {
             return nil
         }
         return text
@@ -112,9 +113,9 @@ public enum ContentDatabaseValidator {
 
     private static func stringValue(_ value: SQLiteValue?) -> String? {
         switch value {
-        case let .text(text):
+        case .text(let text):
             return text
-        case let .integer(integer):
+        case .integer(let integer):
             return String(integer)
         default:
             return nil

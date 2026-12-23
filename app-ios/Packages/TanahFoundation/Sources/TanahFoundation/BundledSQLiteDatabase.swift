@@ -96,11 +96,12 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
         let marker = URL(fileURLWithPath: destination.path + Self.markerSuffix)
 
         if let sourceVersion,
-           copyMatchesMarker(
+            copyMatchesMarker(
                 destination: destination,
                 marker: marker,
                 sourceIdentifier: sourceVersion.sourceIdentifier
-            ) {
+            )
+        {
             return destination
         }
 
@@ -122,7 +123,8 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
             throw error
         }
         if copyExists,
-           try sha256Hex(contentsOf: destination) == packagedFingerprint {
+            try sha256Hex(contentsOf: destination) == packagedFingerprint
+        {
             writeMarker(marker: marker, destination: destination, sourceVersion: sourceVersion)
             return destination
         }
@@ -149,9 +151,10 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
 
     private func copyMatchesMarker(destination: URL, marker: URL, sourceIdentifier: String) -> Bool {
         guard FileManager.default.fileExists(atPath: destination.path),
-              let stamp = readMarker(marker),
-              stamp.version == sourceIdentifier,
-              let metadata = fileMetadata(destination) else {
+            let stamp = readMarker(marker),
+            stamp.version == sourceIdentifier,
+            let metadata = fileMetadata(destination)
+        else {
             return false
         }
         return metadata.length == stamp.length && metadata.writeTimeUtcTicks == stamp.writeTimeUtcTicks
@@ -159,7 +162,8 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
 
     private func writeMarker(marker: URL, destination: URL, sourceVersion: PackagedContentVersion?) {
         guard let sourceVersion,
-              let metadata = fileMetadata(destination) else {
+            let metadata = fileMetadata(destination)
+        else {
             return
         }
 
@@ -169,15 +173,16 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
         } catch {
             // The marker only memoizes a verified copy. A failed write costs
             // one content hash on the next launch and must not fail refresh.
-            let diagnostic = "Packaged database marker write failed for '\(marker.path)': " +
-                "\(error.localizedDescription)\n"
+            let diagnostic =
+                "Packaged database marker write failed for '\(marker.path)': " + "\(error.localizedDescription)\n"
             writeStandardErrorDiagnostic(diagnostic)
         }
     }
 
     private func readMarker(_ marker: URL) -> SourceStamp? {
         guard let data = try? Data(contentsOf: marker),
-              let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        else {
             return nil
         }
 
@@ -194,8 +199,9 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
         let lengthText = String(beforeTicks[lengthStart..<beforeTicks.endIndex])
         let ticksText = String(text[text.index(after: ticksSeparator)...])
         guard !version.isEmpty,
-              let length = parseMarkerInteger(lengthText),
-              let writeTimeUtcTicks = parseMarkerInteger(ticksText) else {
+            let length = parseMarkerInteger(lengthText),
+            let writeTimeUtcTicks = parseMarkerInteger(ticksText)
+        else {
             return nil
         }
         return SourceStamp(version: version, length: length, writeTimeUtcTicks: writeTimeUtcTicks)
@@ -203,7 +209,8 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
 
     private func parseMarkerInteger(_ text: String) -> Int64? {
         guard !text.isEmpty,
-              text.allSatisfy({ character in character.asciiValue.map { (48...57).contains($0) } == true }) else {
+            text.allSatisfy({ character in character.asciiValue.map { (48...57).contains($0) } == true })
+        else {
             return nil
         }
         return Int64(text)
@@ -211,8 +218,9 @@ private struct PackagedSQLiteDatabaseAdopter: Sendable {
 
     private func fileMetadata(_ url: URL) -> (length: Int64, writeTimeUtcTicks: Int64)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let length = (attributes[.size] as? NSNumber)?.int64Value,
-              let modificationDate = attributes[.modificationDate] as? Date else {
+            let length = (attributes[.size] as? NSNumber)?.int64Value,
+            let modificationDate = attributes[.modificationDate] as? Date
+        else {
             return nil
         }
         let unixSeconds = modificationDate.timeIntervalSince1970 + Self.dotNetEpochSeconds

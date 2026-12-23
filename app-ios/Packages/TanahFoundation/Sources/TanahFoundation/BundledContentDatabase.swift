@@ -83,19 +83,20 @@ public actor BundledContentDatabase {
     }
 
     private func reportIfUnavailable(_ result: ContentDatabaseOpenResult) {
-        guard case let .unavailable(reason, _) = result else {
+        guard case .unavailable(let reason, _) = result else {
             return
         }
         // The contract initializer validates diagnosticName; diagnosticDetail
         // is a fixed machine-token mapping.
-        diagnosticLogger.log(event: DiagnosticEvent(
-            severity: .warning,
-            component: "content-database",
-            action: "open",
-            detail: reason.diagnosticDetail,
-            subject: contract.diagnosticName,
-            errorType: nil
-        ))
+        diagnosticLogger.log(
+            event: DiagnosticEvent(
+                severity: .warning,
+                component: "content-database",
+                action: "open",
+                detail: reason.diagnosticDetail,
+                subject: contract.diagnosticName,
+                errorType: nil
+            ))
     }
 
     private static func validatePackagedDatabase(
@@ -124,7 +125,7 @@ public actor BundledContentDatabase {
         }
         await database.close()
 
-        guard case let .invalid(rejection, detail) = validation else {
+        guard case .invalid(let rejection, let detail) = validation else {
             return
         }
         throw PackagedContentValidationError(
@@ -143,11 +144,12 @@ public actor BundledContentDatabase {
         }
 
         switch validation {
-        case let .valid(fingerprint):
+        case .valid(let fingerprint):
             return .ready(database: database, fingerprint: fingerprint)
-        case let .invalid(rejection, detail):
+        case .invalid(let rejection, let detail):
             await database.close()
-            let reason: ContentDatabaseUnavailableReason = rejection == .schemaMismatch
+            let reason: ContentDatabaseUnavailableReason =
+                rejection == .schemaMismatch
                 ? .schemaMismatch
                 : .contentFingerprintMismatch
             return .unavailable(reason: reason, detail: detail)
@@ -163,8 +165,8 @@ public actor BundledContentDatabase {
     }
 }
 
-private extension ContentDatabaseUnavailableReason {
-    var diagnosticDetail: String {
+extension ContentDatabaseUnavailableReason {
+    fileprivate var diagnosticDetail: String {
         switch self {
         case .packagedSourceUnavailable:
             return "packaged_source_unavailable"

@@ -3,15 +3,13 @@ import Foundation
 /// Platform-neutral output edge for structured diagnostic events.
 public typealias DiagnosticLogSink = @Sendable (DiagnosticSeverity, String, String) -> Void
 
-/**
- * Host-testable logging and crash-free degradation boundary.
- *
- * `captureIODegradation` is for blocking platform input/output edges where the
- * MAUI app deliberately converts failure into a reduced feature state. It is
- * not a general error-hiding mechanism: successful values flow through
- * unchanged, cancellation and non-I/O failures propagate, and fallback
- * behavior stays in the caller.
- */
+/// Host-testable logging and crash-free degradation boundary.
+///
+/// `captureIODegradation` is for blocking platform input/output edges where the
+/// MAUI app deliberately converts failure into a reduced feature state. It is
+/// not a general error-hiding mechanism: successful values flow through
+/// unchanged, cancellation and non-I/O failures propagate, and fallback
+/// behavior stays in the caller.
 public struct DiagnosticLogger: Sendable {
     /// Stable native-rewrite log tag for platform edges that support tags.
     public static let logTag = "TanahNative"
@@ -30,12 +28,10 @@ public struct DiagnosticLogger: Sendable {
         sink(event.severity, Self.logTag, event.logMessage)
     }
 
-    /**
-     * Runs `operation` and degrades to `fallback` only for a recognized
-     * blocking platform file-I/O failure. Cancellation, programming errors,
-     * and non-I/O failures propagate unchanged. The logged diagnostic contains
-     * the error type, never its message.
-     */
+    /// Runs `operation` and degrades to `fallback` only for a recognized
+    /// blocking platform file-I/O failure. Cancellation, programming errors,
+    /// and non-I/O failures propagate unchanged. The logged diagnostic contains
+    /// the error type, never its message.
     public func captureIODegradation<Value>(
         component: String,
         action: String,
@@ -51,13 +47,14 @@ public struct DiagnosticLogger: Sendable {
             guard Self.isPlatformIOError(error) else {
                 throw error
             }
-            log(event: try DiagnosticEvent.forError(
-                severity: .warning,
-                component: component,
-                action: action,
-                detail: detail,
-                error: error
-            ))
+            log(
+                event: try DiagnosticEvent.forError(
+                    severity: .warning,
+                    component: component,
+                    action: action,
+                    detail: detail,
+                    error: error
+                ))
             return fallback()
         }
     }

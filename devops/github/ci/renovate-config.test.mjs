@@ -86,7 +86,11 @@ test("GitHub digest datasources keep their own timestamped stability-check worka
 	);
 
 	assert.ok(rule, "renovate.json must cover timestamped GitHub digest updates");
-	assert.deepEqual(rule.matchDatasources, ["github-digest", "github-tags"]);
+	assert.deepEqual(rule.matchDatasources, [
+		"github-digest",
+		"github-release-attachments",
+		"github-tags",
+	]);
 	assert.deepEqual(rule.matchUpdateTypes, ["digest", "pinDigest"]);
 	assert.equal(rule.minimumReleaseAgeBehaviour, "timestamp-optional");
 	assert.match(rule.description, /renovatebot\/renovate\/issues\/45236/);
@@ -101,6 +105,38 @@ test("GitHub digest datasources keep their own timestamped stability-check worka
 		2,
 		"digest timestamp exceptions must stay limited to the reviewed Docker Hub and GitHub scopes",
 	);
+});
+
+test("the pinned SwiftLint archive keeps version and asset digest updates together", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const manager = config.customManagers.find(
+		(candidate) => candidate.depNameTemplate === "realm/SwiftLint",
+	);
+
+	assert.ok(manager, "renovate.json must track the pinned SwiftLint archive");
+	assert.equal(manager.datasourceTemplate, "github-release-attachments");
+	assert.equal(manager.versioningTemplate, "semver");
+	assert.deepEqual(manager.managerFilePatterns, [
+		"/^\\.github\\/workflows\\/ci\\.yml$/",
+	]);
+	assert.equal(manager.matchStrings.length, 1);
+
+	const workflow = readFileSync(join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8");
+	// The config-supplied pattern is the behavior under test.
+	const configuredPattern = Reflect.construct(RegExp, [manager.matchStrings[0], "g"]);
+	const matches = Array.from(workflow.matchAll(configuredPattern));
+	assert.equal(matches.length, 1, "the workflow must contain exactly one pinned archive");
+	assert.match(matches[0].groups.currentValue, /^[0-9]+\.[0-9]+\.[0-9]+$/);
+	assert.match(matches[0].groups.currentDigest, /^[a-f0-9]{64}$/);
+
+	const rule = config.packageRules.find(
+		(candidate) =>
+			candidate.matchDatasources?.includes("github-release-attachments") &&
+			candidate.matchDepNames?.includes("realm/SwiftLint"),
+	);
+	assert.ok(rule, "SwiftLint must stay outside grouped dependency auto-merge");
+	assert.equal(rule.groupName, "SwiftLint");
+	assert.equal(rule.automerge, false);
 });
 
 test("the CLI entrypoint validates the repo regardless of cwd", () => {

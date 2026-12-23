@@ -2894,6 +2894,33 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
+      - name: Validate Swift formatting
+        run: |
+          swift_format="$(xcrun --find swift-format)"
+          "$swift_format" lint --strict --recursive --parallel \
+            --configuration .swift-format \
+            TanahDaily929 TanahDaily929Tests Packages
+
+      - name: Install pinned SwiftLint
+        run: |
+          tools_dir="$RUNNER_TEMP/swiftlint"
+          archive="$tools_dir/portable_swiftlint.zip"
+          mkdir -p "$tools_dir"
+          curl -fsSL \
+            -o "$archive" \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip
+          # Renovate updates the version and archive hash together.
+          expected_hash="c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0"
+          echo "$expected_hash  $archive" | shasum -a 256 -c -
+          unzip -q -o "$archive" -d "$tools_dir"
+          "$tools_dir/swiftlint" --version
+
+      - name: Lint Swift source
+        run: |
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint \
+            --strict --no-cache \
+            --config "$GITHUB_WORKSPACE/.swiftlint.yml"
+
       - name: Select an available iPhone simulator
         id: simulator
         run: |
@@ -2907,6 +2934,10 @@ jobs:
 
       # The test action includes the build. Keep the lane artifact-free: Xcode
       # writes only ignored DerivedData and the workflow uploads nothing.
+      # Parallel XCTest runners clone the simulator through CoreSimulatorService;
+      # on the hosted Xcode 27 fleet that boot handoff can stall after "Testing
+      # started" until the lane deadline. This contract suite is small enough
+      # that avoiding clone boot is the reliable shape.
       - name: Build and test the Swift scaffold
         run: |
           xcodebuild test \
@@ -2915,6 +2946,7 @@ jobs:
             -configuration Debug \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
+            -parallel-testing-enabled NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \

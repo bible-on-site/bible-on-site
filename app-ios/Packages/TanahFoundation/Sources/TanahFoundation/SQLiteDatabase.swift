@@ -32,6 +32,8 @@ public enum SQLiteDatabaseError: Error, Equatable, Sendable {
     case invalidParameter(index: Int, reason: String)
     case bindFailed(index: Int, code: Int32, message: String)
     case stepFailed(code: Int32, message: String)
+    case columnConversionFailed(column: String, code: Int32, message: String)
+    case invalidTextEncoding(column: String)
     case multipleStatementsUnsupported
     case closed
 }
@@ -117,7 +119,8 @@ public actor SQLiteDatabase {
             }
 
             if let tail,
-               !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                !String(cString: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
                 sqlite3_finalize(statement)
                 throw SQLiteDatabaseError.multipleStatementsUnsupported
             }
@@ -158,7 +161,12 @@ public actor SQLiteDatabase {
             values.reserveCapacity(Int(columnCount))
             for columnIndex in 0..<columnCount {
                 let name = sqlite3_column_name(statement, columnIndex).map(String.init(cString:)) ?? ""
-                values[name] = columnValue(statement: statement, columnIndex: columnIndex)
+                values[name] = try columnValue(
+                    statement: statement,
+                    columnIndex: columnIndex,
+                    columnName: name,
+                    handle: handle
+                )
             }
             rows.append(SQLiteRow(values: values))
         }
@@ -175,11 +183,11 @@ public actor SQLiteDatabase {
         switch value {
         case .null:
             result = sqlite3_bind_null(statement, index)
-        case let .integer(value):
+        case .integer(let value):
             result = sqlite3_bind_int64(statement, index, value)
-        case let .double(value):
+        case .double(let value):
             result = sqlite3_bind_double(statement, index, value)
-        case let .text(value):
+        case .text(let value):
             result = try bindBytes(
                 Array(value.utf8),
                 at: index,
@@ -195,7 +203,7 @@ public actor SQLiteDatabase {
                     )
                 }
             )
-        case let .blob(value):
+        case .blob(let value):
             result = try bindBytes(
                 Array(value),
                 at: index,
@@ -238,7 +246,12 @@ public actor SQLiteDatabase {
         return binder(statement, index, allocation, Int32(bytes.count), nil)
     }
 
-    private func columnValue(statement: OpaquePointer, columnIndex: Int32) -> SQLiteValue {
+    private func columnValue(
+        statement: OpaquePointer,
+        columnIndex: Int32,
+        columnName: String,
+        handle: OpaquePointer
+    ) throws -> SQLiteValue {
         switch sqlite3_column_type(statement, columnIndex) {
         case SQLITE_NULL:
             return .null
@@ -247,26 +260,61 @@ public actor SQLiteDatabase {
         case SQLITE_FLOAT:
             return .double(sqlite3_column_double(statement, columnIndex))
         case SQLITE_BLOB:
+            guard let bytes = sqlite3_column_blob(statement, columnIndex) else {
+                return .blob(Data())
+            }
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
-            guard byteCount > 0,
-                  let bytes = sqlite3_column_blob(statement, columnIndex) else {
+            guard byteCount > 0 else {
                 return .blob(Data())
             }
             return .blob(Data(bytes: bytes, count: byteCount))
         default:
+            // Force the UTF-8 representation before taking its byte count, as
+            // SQLite's result-value API requires for stable conversion semantics.
+            // SQL NULL is handled above and empty text still has a valid pointer,
+            // so a nil pointer is a failed conversion rather than empty content.
+            guard let bytes = sqlite3_column_text(statement, columnIndex) else {
+                throw SQLiteDatabaseError.columnConversionFailed(
+                    column: columnName,
+                    code: sqlite3_errcode(handle),
+                    message: Self.message(handle: handle)
+                )
+            }
             let byteCount = Int(sqlite3_column_bytes(statement, columnIndex))
-            guard byteCount > 0,
-                  let bytes = sqlite3_column_text(statement, columnIndex) else {
+            guard byteCount > 0 else {
                 return .text("")
             }
             let data = Data(bytes: bytes, count: byteCount)
-            return .text(String(decoding: data, as: UTF8.self))
+            guard let text = Self.strictUTF8String(from: data) else {
+                throw SQLiteDatabaseError.invalidTextEncoding(column: columnName)
+            }
+            return .text(text)
+        }
+    }
+
+    /// Decodes UTF-8 without repairing malformed input or treating a leading
+    /// U+FEFF scalar as a byte-order mark. SQLite already supplies a byte length
+    /// and forces the UTF-8 representation, so every scalar is payload content.
+    private static func strictUTF8String(from data: Data) -> String? {
+        var decoder = UTF8()
+        var byteIterator = data.makeIterator()
+        var scalars = String.UnicodeScalarView()
+        while true {
+            switch decoder.decode(&byteIterator) {
+            case .scalarValue(let scalar):
+                scalars.append(scalar)
+            case .emptyInput:
+                return String(scalars)
+            case .error:
+                return nil
+            }
         }
     }
 
     private static func message(handle: OpaquePointer?) -> String {
         guard let handle,
-              let message = sqlite3_errmsg(handle) else {
+            let message = sqlite3_errmsg(handle)
+        else {
             return "SQLite error"
         }
         return String(cString: message)

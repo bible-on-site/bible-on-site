@@ -811,6 +811,17 @@ describe("detectChanges", () => {
 		}
 	});
 
+	test("root SwiftLint contract selects only native iOS scaffold validation", () => {
+		const changes = detectChanges([".swiftlint.yml"]);
+		for (const [key, flags] of Object.entries(changes)) {
+			assert.deepEqual(
+				flags,
+				{ module_changed: false, ci_changed: key === "app_ios_swift" },
+				key,
+			);
+		}
+	});
+
 	test("shared bundled SQLite snapshots validate the native iOS scaffold without releasing it", () => {
 		const files = [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
@@ -2706,6 +2717,49 @@ describe("merge-group workflow contract", () => {
 		);
 		assert.ok(!scaffold.includes("outputs.app_module_changed"));
 		assert.ok(!scaffold.includes("outputs.app_ci_changed"));
+	});
+
+	test("iOS scaffold CI gates formatting and pinned strict lint before build", () => {
+		const scaffold = job("app_ios_swift_ci");
+		for (const fragment of [
+			"- name: Validate Swift formatting",
+			"lint --strict --recursive --parallel",
+			"--configuration .swift-format",
+			"- name: Install pinned SwiftLint",
+			"SwiftLint/releases/download/",
+			"shasum -a 256 -c -",
+			"- name: Lint Swift source",
+			"--strict --no-cache",
+			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
+			"-parallel-testing-enabled NO",
+		]) {
+			assert.ok(scaffold.includes(fragment), fragment);
+		}
+		assert.match(
+			scaffold,
+			/SwiftLint\/releases\/download\/[0-9]+\.[0-9]+\.[0-9]+\/portable_swiftlint\.zip/,
+			"the archive URL must pin a semantic SwiftLint release without pinning the test to that release",
+		);
+		assert.match(
+			scaffold,
+			/expected_hash="[a-f0-9]{64}"/,
+			"the archive must carry a pinned SHA-256 without pinning the test to that digest",
+		);
+		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
+		const install = scaffold.indexOf("- name: Install pinned SwiftLint");
+		const checksum = scaffold.indexOf("shasum -a 256 -c -");
+		const extract = scaffold.indexOf("unzip -q -o");
+		const lint = scaffold.indexOf("- name: Lint Swift source");
+		const build = scaffold.indexOf("- name: Build and test the Swift scaffold");
+		assert.ok(
+			formatting >= 0 &&
+				install >= 0 &&
+				checksum > install &&
+				extract > checksum &&
+				lint > formatting &&
+				lint > extract &&
+				build > lint,
+		);
 	});
 
 	test("queue perushim and native audio producers have matching required gates", () => {

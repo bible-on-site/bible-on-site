@@ -18,13 +18,11 @@ public enum DiagnosticEventValidationError: Error, Equatable, Sendable {
     case invalidSubjectToken
 }
 
-/**
- * Structured low-cardinality diagnostic event.
- *
- * Token fields deliberately reject prose, whitespace, paths, Hebrew user
- * content, and arbitrary runtime values. Error messages are never part of the
- * event because they can contain paths, server input, or credential material.
- */
+/// Structured low-cardinality diagnostic event.
+///
+/// Token fields deliberately reject prose, whitespace, paths, Hebrew user
+/// content, and arbitrary runtime values. Error messages are never part of the
+/// event because they can contain paths, server input, or credential material.
 public struct DiagnosticEvent: Equatable, Sendable {
     /// Severity passed through to the platform logging edge.
     public let severity: DiagnosticSeverity
@@ -56,8 +54,9 @@ public struct DiagnosticEvent: Equatable, Sendable {
     public static func isMachineToken(_ value: String) -> Bool {
         let bytes = Array(value.utf8)
         guard let first = bytes.first,
-              bytes.count <= 96,
-              isLowercaseASCIIAlphanumeric(first) else {
+            bytes.count <= 96,
+            isLowercaseASCIIAlphanumeric(first)
+        else {
             return false
         }
         return bytes.allSatisfy { byte in
@@ -108,10 +107,8 @@ extension DiagnosticEvent {
         )
     }
 
-    /**
-     * Creates an event for `error` using only its sanitized type name.
-     * The error message is deliberately unavailable to the platform log.
-     */
+    /// Creates an event for `error` using only its sanitized type name.
+    /// The error message is deliberately unavailable to the platform log.
     public static func forError(
         severity: DiagnosticSeverity,
         component: String,

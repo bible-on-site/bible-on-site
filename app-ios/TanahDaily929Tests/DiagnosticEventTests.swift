@@ -50,8 +50,8 @@ final class DiagnosticEventTests: XCTestCase {
 
         XCTAssertEqual(event.errorType, "SensitiveLocalizedError")
         XCTAssertEqual(
-            "packaged-config.read-trimmed subject=packaged-asset " +
-                "detail=asset-unreadable errorType=SensitiveLocalizedError",
+            "packaged-config.read-trimmed subject=packaged-asset "
+                + "detail=asset-unreadable errorType=SensitiveLocalizedError",
             event.logMessage
         )
         XCTAssertFalse(event.logMessage.contains("credential=value"))

@@ -3,24 +3,24 @@ import TanahFoundation
 import XCTest
 
 private let packagedConfigTestInfoPlist = """
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.tanah.daily929.dev.tests.packaged-config</string>
-    <key>CFBundleName</key>
-    <string>PackagedConfig</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundlePackageType</key>
-    <string>BNDL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
-</dict>
-</plist>
-"""
+    <?xml version="1.0" encoding="UTF-8"?>
+    <plist version="1.0">
+    <dict>
+        <key>CFBundleIdentifier</key>
+        <string>com.tanah.daily929.dev.tests.packaged-config</string>
+        <key>CFBundleName</key>
+        <string>PackagedConfig</string>
+        <key>CFBundleInfoDictionaryVersion</key>
+        <string>6.0</string>
+        <key>CFBundlePackageType</key>
+        <string>BNDL</string>
+        <key>CFBundleShortVersionString</key>
+        <string>1.0</string>
+        <key>CFBundleVersion</key>
+        <string>1</string>
+    </dict>
+    </plist>
+    """
 
 private func makeTemporaryResource(
     named fileName: String,
@@ -171,8 +171,7 @@ final class PackagedAppConfigurationTests: XCTestCase {
 
         XCTAssertNil(value)
         let write = try XCTUnwrap(recorder.writes().first)
-        let prefix = "warning|TanahNative|packaged-config.read-trimmed " +
-            "detail=asset-unreadable errorType="
+        let prefix = "warning|TanahNative|packaged-config.read-trimmed " + "detail=asset-unreadable errorType="
         XCTAssertTrue(write.hasPrefix(prefix), write)
         let errorType = write.dropFirst(prefix.count)
         XCTAssertFalse(errorType.isEmpty, write)

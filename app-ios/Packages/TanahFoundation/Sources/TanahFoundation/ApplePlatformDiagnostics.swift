@@ -1,4 +1,5 @@
 import Foundation
+
 #if canImport(OSLog)
 import OSLog
 #endif
@@ -10,10 +11,8 @@ public enum ApplePlatformDiagnostics {
     /// Stable category for native-scaffold contract diagnostics.
     public static let category = "native"
 
-    /**
-     * Creates a logger backed by Apple's unified logging system when available.
-     * Non-Apple validation platforms do not emulate the runtime edge.
-     */
+    /// Creates a logger backed by Apple's unified logging system when available.
+    /// Non-Apple validation platforms do not emulate the runtime edge.
     public static func makeLogger() -> DiagnosticLogger {
         #if canImport(OSLog)
         let logger = Logger(subsystem: subsystem, category: category)
