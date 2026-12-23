@@ -152,6 +152,50 @@ class BundledContentDatabaseTest {
         )
     }
 
+    /** Verifies corrupt or contract-invalid application updates cannot erase usable offline content. */
+    @Test
+    fun `open retains valid offline content after an invalid packaged update`() {
+        withTemporaryDirectory { directory ->
+            val packageFile = File(directory, PACKAGE_FILE_NAME)
+            createSqliteDatabase(packageFile, TANAH_SCHEMA_FILE)
+            val firstResult = open(packageFile, directory, BundledContentDatabaseContracts.TANAH_VIEW)
+            (firstResult as ContentDatabaseOpenResult.Ready).database.close()
+
+            packageFile.writeBytes("corrupt".toByteArray(Charsets.UTF_8))
+            val secondResult = open(
+                packageFile,
+                directory,
+                BundledContentDatabaseContracts.TANAH_VIEW,
+                sourceVersion = UPDATED_SOURCE_VERSION,
+            )
+
+            val ready = secondResult as ContentDatabaseOpenResult.Ready
+            ready.database.close()
+        }
+
+        withTemporaryDirectory { directory ->
+            val packageFile = File(directory, PACKAGE_FILE_NAME)
+            createSqliteDatabase(packageFile, TANAH_SCHEMA_FILE)
+            val firstResult = open(packageFile, directory, BundledContentDatabaseContracts.TANAH_VIEW)
+            (firstResult as ContentDatabaseOpenResult.Ready).database.close()
+
+            createSqliteDatabase(
+                packageFile,
+                TANAH_SCHEMA_FILE,
+                listOf("DROP TABLE tanah_perek"),
+            )
+            val secondResult = open(
+                packageFile,
+                directory,
+                BundledContentDatabaseContracts.TANAH_VIEW,
+                sourceVersion = UPDATED_SOURCE_VERSION,
+            )
+
+            val ready = secondResult as ContentDatabaseOpenResult.Ready
+            ready.database.close()
+        }
+    }
+
     /** Verifies corrupt bytes retained offline degrade as unreadable instead of crashing startup. */
     @Test
     fun `open degrades a corrupt offline copy when no package can repair it`() = withTemporaryDirectory { directory ->
@@ -195,11 +239,12 @@ class BundledContentDatabaseTest {
         directory: File,
         contract: BundledContentDatabaseContract,
         workingDirectory: File = File(directory, "work"),
+        sourceVersion: String = SOURCE_VERSION,
     ): ContentDatabaseOpenResult = BundledContentDatabase(
         contract = contract,
         packagedSource = FileSource(packageFile),
         databaseFactory = JdbcSqliteDatabase.Factory,
-        sourceVersion = SOURCE_VERSION,
+        sourceVersion = sourceVersion,
         workingDirectory = workingDirectory,
         platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
     ).open()
@@ -217,5 +262,6 @@ class BundledContentDatabaseTest {
         private const val TANAH_SCHEMA_FILE = "tanah_structure.sql"
         private const val CATALOG_SCHEMA_FILE = "perushim_catalog_structure.sql"
         private const val SOURCE_VERSION = "0.1+100000"
+        private const val UPDATED_SOURCE_VERSION = "0.1+100001"
     }
 }
