@@ -1,4 +1,5 @@
 import Foundation
+import TanahFeatureState
 import TanahPlatform
 import XCTest
 
@@ -50,6 +51,7 @@ final class ApiSignedURLSessionTransportTests: XCTestCase {
     private static let timestamp: Int64 = 1_770_000_000
     private static let nonce = "01ab23cd45ef"
     private static let body = Data(#"{"query":"{ starter { generatedAt } }"}"#.utf8)
+    private static let endpoint = URL(string: "https://api.example.test/")!
 
     func testSignedRequestProducesTheSharedGoldenHeaders() async throws {
         let transport = makeTransport()
@@ -220,6 +222,49 @@ final class ApiSignedURLSessionTransportTests: XCTestCase {
             generatedNonce.range(of: #"^[0-9a-f]{32}$"#, options: .regularExpression),
             generatedNonce
         )
+    }
+
+    func testSigningIntegrationUsesTheExactTypedRequestBody() async throws {
+        let credential = ApiSigningCredential(keyID: Self.keyID, secret: Self.secret)
+        let operation = ArticlesByPerekIdOperation(perekId: 9)
+        let unsigned = try GraphQLRequestFactory.makeURLRequest(
+            for: operation,
+            endpoint: Self.endpoint
+        )
+        let body = try XCTUnwrap(unsigned.httpBody)
+
+        let signed = try await makeTransport().signedRequest(from: unsigned)
+
+        XCTAssertEqual(signed.httpBody, body)
+        let expectedSignature = ApiRequestSigner.sign(
+            request: ApiRequestSigner.Request(
+                method: "POST",
+                path: "/",
+                unixTimestamp: Self.timestamp,
+                nonce: Self.nonce,
+                body: body
+            ),
+            credential: credential
+        )
+        XCTAssertEqual(
+            signed.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader),
+            expectedSignature
+        )
+    }
+
+    func testUnsignedDevelopmentPassesTypedOperationsThroughUnchanged() async throws {
+        let operation = ArticleByIdOperation(id: 594)
+        let unsigned = try GraphQLRequestFactory.makeURLRequest(
+            for: operation,
+            endpoint: Self.endpoint
+        )
+
+        let passedThrough = try await makeTransport(credentialResolver: { nil }).signedRequest(from: unsigned)
+
+        XCTAssertEqual(passedThrough.httpBody, unsigned.httpBody)
+        XCTAssertEqual(passedThrough.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.keyIDHeader))
+        XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader))
     }
 
     private func makeTransport(
