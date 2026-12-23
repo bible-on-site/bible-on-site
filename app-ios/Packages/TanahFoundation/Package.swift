@@ -8,11 +8,19 @@ let package = Package(
     ],
     products: [
         .library(
-            name: "TanahFoundation",
-            targets: ["TanahFoundation"]
+            name: "TanahPlatform",
+            targets: ["TanahPlatform"]
+        ),
+        .library(
+            name: "TanahFeatureState",
+            targets: ["TanahFeatureState"]
         )
     ],
     targets: [
-        .target(name: "TanahFoundation")
+        .target(name: "TanahPlatform"),
+        .target(
+            name: "TanahFeatureState",
+            dependencies: ["TanahPlatform"]
+        )
     ]
 )
