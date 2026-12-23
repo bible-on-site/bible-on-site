@@ -68,7 +68,11 @@ class BundledContentDatabase(
     workingDirectory: File,
     platformEdges: BundledContentPlatformEdges,
 ) {
-    private val installer = BundledSqliteInstaller(workingDirectory, platformEdges.atomicRename)
+    private val installer = BundledSqliteInstaller(
+        workingDirectory,
+        platformEdges.atomicRename,
+        validatePackagedCandidate = ::validPackagedCandidate,
+    )
     private val diagnosticLogger = platformEdges.diagnosticLogger
 
     /** Opens the validated database, degrading missing/corrupt/mismatched input without throwing. */
@@ -104,6 +108,15 @@ class BundledContentDatabase(
     } catch (ex: IOException) {
         RefreshOutcome.Failed(ex)
     }
+
+    private fun validPackagedCandidate(databaseFile: File): Boolean =
+        when (val result = openDatabase(databaseFile)) {
+            is ContentDatabaseOpenResult.Ready -> {
+                result.database.close()
+                true
+            }
+            is ContentDatabaseOpenResult.Unavailable -> false
+        }
 
     private fun openDatabase(databaseFile: File): ContentDatabaseOpenResult {
         val database = try {

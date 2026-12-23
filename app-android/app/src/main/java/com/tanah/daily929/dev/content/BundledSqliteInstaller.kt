@@ -92,13 +92,16 @@ object SourceVersionMarker {
  * Host-testable packaged database refresher implementing the MAUI copy contract:
  * a matching `.srcver` marker is trusted only for the same app source version and exact copy stat;
  * otherwise both copies are hash-verified and a changed package replaces the working copy through
- * a same-directory temporary file plus atomic rename. If the package is absent, an existing working
- * copy is retained for offline use.
+ * a same-directory temporary file plus atomic rename. A caller-validated replacement candidate is
+ * rejected before rename when it cannot be trusted, retaining the existing copy. If the package is
+ * absent, an existing working copy is retained for offline use.
  */
 class BundledSqliteInstaller(
     private val workingDirectory: File,
     private val atomicRename: AtomicFileRename,
     private val diagnostic: (String) -> Unit = {},
+    /** Returns true when a temporary replacement candidate may atomically replace an existing copy. */
+    private val validatePackagedCandidate: (File) -> Boolean = { true },
 ) {
     /**
      * Refreshes [fileName] from [packagedSource] and returns the working copy.
@@ -143,8 +146,7 @@ class BundledSqliteInstaller(
         val packagedHash = packagedHashOrNull(packagedSource, destination.name) ?: return
         if (sha256(destination) == packagedHash) {
             writeMarker(marker, sourceVersion, destination)
-        } else {
-            copyPackage(packagedSource, destination, packagedHash)
+        } else if (copyPackage(packagedSource, destination, packagedHash)) {
             writeMarker(marker, sourceVersion, destination)
         }
     }
@@ -160,8 +162,9 @@ class BundledSqliteInstaller(
         packagedSource: PackagedBinarySource,
         destination: File,
         expectedHash: String? = null,
-    ) {
+    ): Boolean {
         ensureWorkingDirectory()
+        val replacingExistingCopy = destination.isFile
         val temporary = File(workingDirectory, ".${destination.name}.tmp")
         try {
             packagedSource.open().use { input ->
@@ -173,7 +176,12 @@ class BundledSqliteInstaller(
             if (expectedHash != null && sha256(temporary) != expectedHash) {
                 throw IOException("Packaged database changed while being copied")
             }
+            if (replacingExistingCopy && !validatePackagedCandidate(temporary)) {
+                diagnostic("Packaged database '${destination.name}' failed validation; retaining the offline copy")
+                return false
+            }
             atomicRename.rename(temporary, destination)
+            return true
         } finally {
             if (temporary.isFile && !temporary.delete()) {
                 temporary.deleteOnExit()
