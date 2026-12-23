@@ -22,9 +22,10 @@ private const val VERSION_CODE = 100000
 private const val GENERATED_FIXTURE_PART = "fixture"
 private const val GENERATED_FIXTURE_REPETITIONS = 5
 private const val CATALOG_SCHEMA_FILE = "perushim_catalog_structure.sql"
+private const val DEFAULT_FIXTURE_BUILD_TIMESTAMP = "1700000000"
 
-private val FIXTURE_CATALOG_STATEMENTS = listOf(
-    "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', '1700000000')",
+private fun fixtureCatalogStatements(buildTimestamp: String): List<String> = listOf(
+    "INSERT INTO _metadata (key, value) VALUES ('build_timestamp', '$buildTimestamp')",
     "INSERT INTO parshan (id, name, birth_year, has_pic) VALUES (1, 'רשי', NULL, 0)",
     "INSERT INTO perush (id, name, parshan_id, comp_date, pub_date, priority) " +
         "VALUES (1, 'תרגום', 1, NULL, NULL, 0)",
@@ -70,27 +71,30 @@ internal fun syntheticSigningCredential(): String {
     return "$SYNTHETIC_KEY_ID:$generatedKeyMaterial"
 }
 
-internal fun createCatalogFixture(packageFile: File) {
-    createSqliteDatabase(packageFile, CATALOG_SCHEMA_FILE, FIXTURE_CATALOG_STATEMENTS)
+internal fun createCatalogFixture(packageFile: File, buildTimestamp: String = DEFAULT_FIXTURE_BUILD_TIMESTAMP) {
+    createSqliteDatabase(packageFile, CATALOG_SCHEMA_FILE, fixtureCatalogStatements(buildTimestamp))
 }
 
 internal fun catalogDatabaseFactory(
     packageFile: File,
     workingDirectory: File,
+    sourceVersion: String? = CONTENT_SOURCE_VERSION,
 ): DebugContentDatabaseFactory = catalogDatabaseFactory(
     packagedSource = FilePackagedBinarySource(packageFile),
     workingDirectory = workingDirectory,
+    sourceVersion = sourceVersion,
 )
 
 internal fun catalogDatabaseFactory(
     packagedSource: PackagedBinarySource,
     workingDirectory: File,
+    sourceVersion: String? = CONTENT_SOURCE_VERSION,
 ): DebugContentDatabaseFactory = DebugContentDatabaseFactory { contract ->
     BundledContentDatabase(
         contract = contract,
         packagedSource = packagedSource,
         databaseFactory = JdbcSqliteDatabase.Factory,
-        sourceVersion = CONTENT_SOURCE_VERSION,
+        sourceVersion = sourceVersion,
         workingDirectory = workingDirectory,
         platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
     )

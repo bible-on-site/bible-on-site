@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.debugshell
 
+import com.tanah.daily929.dev.config.LayeredAppConfiguration
 import com.tanah.daily929.dev.content.withTemporaryDirectory
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
 import java.io.File
@@ -36,6 +37,12 @@ class DebugContractShellTest {
 
         assertTrue(entries.any { entry -> entry.label == "Build lane" && entry.value == "debug" })
         assertTrue(entries.any { entry -> entry.label == "GraphQL API" })
+    }
+
+    /** Verifies the permission dispatch seam receives the shell's resolved signed-API endpoint. */
+    @Test
+    fun contractShellExposesSignedApiEndpointForPermissionDispatch() = withTemporaryDirectory { directory ->
+        assertEquals(LayeredAppConfiguration.DEVELOPMENT_API_URL, shell(directory).signedApiEndpoint())
     }
 
     private fun shell(directory: File): DebugContractShell {

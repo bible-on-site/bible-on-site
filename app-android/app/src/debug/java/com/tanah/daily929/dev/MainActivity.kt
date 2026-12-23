@@ -12,6 +12,7 @@ import android.widget.TextView
 import com.tanah.daily929.dev.debugshell.AndroidDebugContractShellFactory
 import com.tanah.daily929.dev.debugshell.DebugContractShell
 import com.tanah.daily929.dev.debugshell.DebugShellProbeKind
+import com.tanah.daily929.dev.debugshell.LocalNetworkPermissionCoordinator
 import java.util.concurrent.Executors
 
 private const val TITLE_TEXT_SIZE_SP = 20f
@@ -26,11 +27,18 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var contractShell: DebugContractShell
+    private lateinit var localNetworkPermissionCoordinator: LocalNetworkPermissionCoordinator
     private lateinit var resultLog: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         contractShell = AndroidDebugContractShellFactory.create(this)
+        localNetworkPermissionCoordinator = LocalNetworkPermissionCoordinator(
+            activity = this,
+            apiEndpointProvider = contractShell::signedApiEndpoint,
+            dispatchProbes = ::dispatchProbes,
+            reportProbeResult = { result -> appendLog(result.render()) },
+        )
         resultLog = TextView(this).apply {
             textSize = LOG_TEXT_SIZE_SP
             setTextIsSelectable(true)
@@ -43,6 +51,15 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        localNetworkPermissionCoordinator.onRequestPermissionsResult(requestCode, grantResults)
     }
 
     private fun createContentView(): View {
@@ -107,6 +124,13 @@ class MainActivity : Activity() {
         }
         val probeLabel = if (kinds.size == 1) kinds.single().logLabel else "all contract probes"
         appendLog(getString(R.string.debug_shell_running, probeLabel))
+        localNetworkPermissionCoordinator.dispatch(kinds)
+    }
+
+    private fun dispatchProbes(kinds: List<DebugShellProbeKind>) {
+        if (kinds.isEmpty() || executor.isShutdown) {
+            return
+        }
         executor.execute {
             val results = kinds.map(contractShell::run)
             mainHandler.post {

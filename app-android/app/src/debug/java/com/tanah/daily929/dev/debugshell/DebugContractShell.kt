@@ -16,5 +16,7 @@ internal class DebugContractShell(
 
     fun runAll(): List<DebugShellProbeResult> = DebugShellProbeKind.entries.map(::run)
 
+    fun signedApiEndpoint(): String = configurationSnapshot.apiEndpoint()
+
     fun configurationEntries(): List<DebugShellConfigurationEntry> = configurationSnapshot.entries()
 }

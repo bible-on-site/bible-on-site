@@ -25,7 +25,6 @@ internal object AndroidDebugContractShellFactory {
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
         )
-        val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
         return DebugContractShell(
             signedApiProbe = SignedApiProbe(
                 starterRevisionProbe = StarterRevisionProbe {
@@ -38,7 +37,9 @@ internal object AndroidDebugContractShellFactory {
                     AndroidContentDatabaseFactory.create(
                         context = applicationContext,
                         contract = contract,
-                        sourceVersion = sourceVersion,
+                        // Debug reinstalls may replace a same-version catalog asset;
+                        // null keeps the installer's hash comparison authoritative.
+                        sourceVersion = null,
                     )
                 },
             ),

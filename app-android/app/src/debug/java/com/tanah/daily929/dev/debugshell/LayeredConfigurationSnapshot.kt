@@ -11,6 +11,8 @@ internal class LayeredConfigurationSnapshot(
     private val configuration: LayeredAppConfiguration,
     private val metadata: DebugShellApplicationMetadata,
 ) {
+    fun apiEndpoint(): String = configuration.apiUrl()
+
     fun entries(): List<DebugShellConfigurationEntry> = listOf(
         DebugShellConfigurationEntry("Build lane", metadata.buildType),
         DebugShellConfigurationEntry("Application id", metadata.applicationId),
