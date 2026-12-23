@@ -1,0 +1,291 @@
+import Foundation
+import TanahFeatureState
+import TanahPlatform
+
+struct ShellServices {
+    let startupCoordinator: StartupCoordinator
+    let navigationCoordinator: ShellNavigationCoordinator
+    let homeModel: HomeModel
+    let starterService: StarterSnapshotService
+    let moadimService: MoadimCatalogService
+    let catalogService: PerekCatalogService
+    let restorationController: RouteRestorationController
+    let recoveryCoordinator: ConnectivityRecoveryCoordinator
+    let connectivityMonitor: NetworkConnectivityMonitor
+    let hebrewClock: JerusalemHebrewClock
+    let preferences: ShellPreferences
+}
+
+enum ShellCompositionError: Error {
+    case invalidAPIEndpoint(String)
+}
+
+private struct ShellCompositionRuntime {
+    let diagnosticLogger: DiagnosticLogger
+    let configuration: LayeredAppConfiguration
+    let graphQLClients: ShellGraphQLClientProvider
+    let applicationDataDirectory: URL
+    let cachesDirectory: URL
+    let catalogService: PerekCatalogService
+    let preferences: ShellPreferences
+    let clock: JerusalemHebrewClock
+    let connectivityMonitor: NetworkConnectivityMonitor
+}
+
+actor ShellGraphQLClientProvider {
+    private let configuration: LayeredAppConfiguration
+    private var clients: [TimeInterval: GraphQLOperationClient] = [:]
+
+    init(configuration: LayeredAppConfiguration) {
+        self.configuration = configuration
+    }
+
+    func client(timeout: TimeInterval) async throws -> GraphQLOperationClient {
+        if let client = clients[timeout] {
+            return client
+        }
+        let endpointText = await configuration.apiURL()
+        guard let endpoint = URL(string: endpointText) else {
+            throw ShellCompositionError.invalidAPIEndpoint(endpointText)
+        }
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.timeoutIntervalForRequest = timeout
+        sessionConfiguration.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: sessionConfiguration)
+        let transport = ApiSignedURLSessionTransport(session: session) {
+            await self.configuration.apiSigningCredential()
+        }
+        let client = GraphQLOperationClient(endpoint: endpoint, transport: transport)
+        clients[timeout] = client
+        return client
+    }
+}
+
+enum ShellComposition {
+    static func makeServices() -> ShellServices {
+        let runtime = makeRuntime()
+        let starterService = makeStarterService(runtime: runtime)
+        let moadimService = makeMoadimService(runtime: runtime)
+        let startupCoordinator = makeStartupCoordinator(
+            runtime: runtime,
+            starterService: starterService,
+            moadimService: moadimService
+        )
+        let homeModel = makeHomeModel(runtime: runtime, starterService: starterService)
+        let restorationController = makeRestorationController(runtime: runtime)
+        let recoveryCoordinator = makeRecoveryCoordinator(
+            starterService: starterService,
+            moadimService: moadimService,
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+        return ShellServices(
+            startupCoordinator: startupCoordinator,
+            navigationCoordinator: ShellNavigationCoordinator(),
+            homeModel: homeModel,
+            starterService: starterService,
+            moadimService: moadimService,
+            catalogService: runtime.catalogService,
+            restorationController: restorationController,
+            recoveryCoordinator: recoveryCoordinator,
+            connectivityMonitor: runtime.connectivityMonitor,
+            hebrewClock: runtime.clock,
+            preferences: runtime.preferences
+        )
+    }
+
+    private static func makeRuntime() -> ShellCompositionRuntime {
+        let diagnosticLogger = ApplePlatformDiagnostics.makeLogger()
+        let configuration = LayeredAppConfiguration()
+        let applicationDataDirectory =
+            FileManager.default.urls(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask
+            ).first ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let cachesDirectory =
+            FileManager.default.urls(
+                for: .cachesDirectory,
+                in: .userDomainMask
+            ).first ?? applicationDataDirectory
+        let tanahDatabase = makeBundledDatabase(
+            contract: BundledContentDatabaseContracts.tanahView,
+            applicationDataDirectory: applicationDataDirectory,
+            sourceVersion: packagedContentVersion(),
+            diagnosticLogger: diagnosticLogger
+        )
+        return ShellCompositionRuntime(
+            diagnosticLogger: diagnosticLogger,
+            configuration: configuration,
+            graphQLClients: ShellGraphQLClientProvider(configuration: configuration),
+            applicationDataDirectory: applicationDataDirectory,
+            cachesDirectory: cachesDirectory,
+            catalogService: PerekCatalogService(bundledDatabase: tanahDatabase),
+            preferences: ShellPreferences(store: UserDefaultsPreferenceStore()),
+            clock: JerusalemHebrewClock(),
+            connectivityMonitor: NetworkConnectivityMonitor()
+        )
+    }
+
+    private static func makeStarterService(runtime: ShellCompositionRuntime) -> StarterSnapshotService {
+        StarterSnapshotService(
+            cacheStore: FileJSONSnapshotCacheStore(
+                fileURL: runtime.applicationDataDirectory.appendingPathComponent(
+                    "starter_cache.json",
+                    isDirectory: false
+                )
+            ),
+            revisionProbe: {
+                let client = try await runtime.graphQLClients.client(timeout: 2)
+                return try await client.execute(GetStarterRevisionOperation()).starterRevision
+            },
+            snapshotFetch: {
+                let client = try await runtime.graphQLClients.client(timeout: 5)
+                return try await client.execute(GetStarterOperation())
+            },
+            cacheMaintenance: {
+                // Article body cache adoption is a reader-slice concern. This
+                // hook intentionally preserves the ordering seam without doing
+                // Phase-later cache work.
+            },
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
+    private static func makeMoadimService(runtime: ShellCompositionRuntime) -> MoadimCatalogService {
+        MoadimCatalogService(
+            cacheStore: FileJSONSnapshotCacheStore(
+                fileURL: runtime.applicationDataDirectory.appendingPathComponent(
+                    "moadim_cache.json",
+                    isDirectory: false
+                )
+            ),
+            catalogueFetch: {
+                let client = try await runtime.graphQLClients.client(timeout: 5)
+                return try await client.execute(GetMoadimOperation())
+            },
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
+    private static func makeStartupCoordinator(
+        runtime: ShellCompositionRuntime,
+        starterService: StarterSnapshotService,
+        moadimService: MoadimCatalogService
+    ) -> StartupCoordinator {
+        StartupCoordinator(
+            dependencies: StartupBootstrapDependencies(
+                loadCatalog: {
+                    try await runtime.catalogService.loadCatalog(todayDateNumber: runtime.clock.todayDateNumber())
+                },
+                initializeConfiguration: {
+                    await runtime.configuration.initialize()
+                },
+                loadPreferences: {
+                    runtime.preferences.load()
+                },
+                startCloudSync: {},
+                reapplyPushPreferences: {},
+                reapplyReminder: {},
+                loadStarterCache: {
+                    await starterService.loadCached()
+                },
+                loadMoadimCache: {
+                    await moadimService.loadCached()
+                },
+                refreshStarter: {
+                    _ = await starterService.refresh()
+                },
+                refreshMoadim: {
+                    _ = await moadimService.refresh()
+                },
+                startConnectivityMonitoring: {
+                    runtime.connectivityMonitor.start()
+                }
+            ),
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
+    private static func makeHomeModel(
+        runtime: ShellCompositionRuntime,
+        starterService: StarterSnapshotService
+    ) -> HomeModel {
+        HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: {
+                    try await runtime.catalogService.loadCatalog(todayDateNumber: runtime.clock.todayDateNumber())
+                },
+                preferencesProvider: {
+                    runtime.preferences.load()
+                },
+                pasukCountProvider: { perekID in
+                    try await runtime.catalogService.pasukCount(perekID: perekID)
+                },
+                starterStateProvider: {
+                    await starterService.currentState()
+                },
+                todayDateNumberProvider: {
+                    runtime.clock.todayDateNumber()
+                },
+                startupSettled: {}
+            ),
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
+    private static func makeRestorationController(runtime: ShellCompositionRuntime) -> RouteRestorationController {
+        RouteRestorationController(
+            store: FileRouteSnapshotStore(
+                fileURL: runtime.cachesDirectory.appendingPathComponent("ios_route_state.json", isDirectory: false)
+            ),
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
+    private static func makeRecoveryCoordinator(
+        starterService: StarterSnapshotService,
+        moadimService: MoadimCatalogService,
+        diagnosticLogger: DiagnosticLogger
+    ) -> ConnectivityRecoveryCoordinator {
+        ConnectivityRecoveryCoordinator(
+            dependencies: ConnectivityRecoveryDependencies(
+                starterRefresh: {
+                    _ = await starterService.refresh()
+                },
+                moadimRefresh: {
+                    _ = await moadimService.refresh()
+                },
+                pushPreferenceReapply: {},
+                reminderReapply: {}
+            ),
+            diagnosticLogger: diagnosticLogger
+        )
+    }
+
+    private static func packagedContentVersion() -> PackagedContentVersion? {
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        else {
+            return nil
+        }
+        return PackagedContentVersion(version: version, build: build)
+    }
+
+    private static func makeBundledDatabase(
+        contract: BundledContentDatabaseContract,
+        applicationDataDirectory: URL,
+        sourceVersion: PackagedContentVersion?,
+        diagnosticLogger: DiagnosticLogger
+    ) -> BundledContentDatabase {
+        do {
+            return try BundledContentDatabase(
+                contract: contract,
+                applicationDataDirectory: applicationDataDirectory,
+                resourceLocator: BundlePackagedResourceLocator(),
+                sourceVersion: sourceVersion,
+                diagnosticLogger: diagnosticLogger
+            )
+        } catch {
+            preconditionFailure("Bundled content database contract must be valid")
+        }
+    }
+}

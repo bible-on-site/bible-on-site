@@ -1,0 +1,137 @@
+import Foundation
+import TanahFeatureState
+import TanahPlatform
+import XCTest
+
+final class PerekCatalogServiceTests: XCTestCase {
+    private static let today = 5_780_0101
+
+    func testAdoptedBundledDatabaseProducesCatalogScheduleAdditionalsAndPasukCounts() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))
+        let service = try makeCatalogService(fixture: fixture)
+
+        let catalog = try await service.loadCatalog(todayDateNumber: Self.today)
+
+        XCTAssertEqual(catalog.entries.map(\.perekID), [1, 2, 3, 4, 5])
+        XCTAssertEqual(catalog.displayCycle, 1)
+        XCTAssertEqual(catalog.todaysPerekID(dateNumber: Self.today), 1)
+        let genesis = try XCTUnwrap(catalog.perek(1))
+        XCTAssertEqual(genesis.source, "בראשית א")
+        XCTAssertEqual(genesis.date, "5780-01-01")
+        XCTAssertEqual(genesis.hebrewDate, "א תשרי תשפ")
+        XCTAssertEqual(genesis.hebrewDateNumeric, Self.today)
+        XCTAssertEqual(genesis.tseit, "17:00")
+
+        let samuelFirstOpening = try XCTUnwrap(catalog.perek(3))
+        XCTAssertEqual(samuelFirstOpening.perekNumber, 1)
+        XCTAssertEqual(samuelFirstOpening.additional, 1)
+        XCTAssertEqual(samuelFirstOpening.source, "שמואל א א")
+        XCTAssertEqual(samuelFirstOpening.seferTanahUsName, "Samuel I")
+
+        let samuelFirstContinuation = try XCTUnwrap(catalog.perek(4))
+        XCTAssertEqual(samuelFirstContinuation.perekNumber, 2)
+        XCTAssertEqual(samuelFirstContinuation.source, "שמואל א ב")
+
+        let samuelSecondOpening = try XCTUnwrap(catalog.perek(5))
+        XCTAssertEqual(samuelSecondOpening.perekNumber, 1)
+        XCTAssertEqual(samuelSecondOpening.additional, 2)
+        XCTAssertEqual(samuelSecondOpening.source, "שמואל ב א")
+        XCTAssertEqual(samuelSecondOpening.seferTanahUsName, "Samuel II")
+
+        let pasukCount = try await service.pasukCount(perekID: 1)
+        XCTAssertEqual(pasukCount, 2)
+    }
+
+    func testCatalogAndPasukReadsReuseOneAdoptedDatabaseOpening() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))
+        let recorder = OfflineShellEventRecorder()
+        let contentDatabase = try BundledContentDatabase(
+            contract: contract,
+            applicationDataDirectory: fixture.applicationDataURL,
+            resourceLocator: fixture.locator,
+            sourceVersion: BundledSQLiteTestData.version
+        )
+        let service = PerekCatalogService(openDatabase: {
+            await recorder.record("open")
+            return await contentDatabase.open()
+        })
+
+        _ = try await service.loadCatalog(todayDateNumber: Self.today)
+        _ = try await service.loadCatalog(todayDateNumber: Self.today)
+        _ = try await service.pasukCount(perekID: 1)
+
+        await xctAssertEqualAsync(await recorder.count(of: "open"), 1)
+    }
+
+    func testMissingOrCorruptBundledContentSurfacesTypedUnavailableInsteadOfThrowingSQLiteDetails() async {
+        let service = PerekCatalogService(openDatabase: {
+            .unavailable(reason: .schemaMismatch, detail: "fixture schema mismatch")
+        })
+
+        do {
+            _ = try await service.loadCatalog(todayDateNumber: Self.today)
+            XCTFail("Expected catalog loading to fail")
+        } catch let error as PerekCatalogServiceError {
+            XCTAssertEqual(error, .contentUnavailable(.schemaMismatch))
+        } catch {
+            XCTFail("Expected a typed catalog error, got \(error)")
+        }
+    }
+
+    func testCatalogSurvivesEmptyScheduleRowsAndFallsBackToPerekOne() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: false))
+        let service = try makeCatalogService(fixture: fixture)
+
+        let catalog = try await service.loadCatalog(todayDateNumber: Self.today)
+
+        XCTAssertEqual(catalog.entries.count, 5)
+        XCTAssertEqual(catalog.schedule.confirmedCycleCount, 0)
+        XCTAssertEqual(catalog.todaysPerekID(dateNumber: Self.today), 1)
+        XCTAssertEqual(catalog.perek(1)?.date, "")
+        XCTAssertEqual(catalog.perek(1)?.hebrewDate, "")
+    }
+
+    private func makeCatalogService(fixture: AdoptionFixture) throws -> PerekCatalogService {
+        let contentDatabase = try BundledContentDatabase(
+            contract: BundledContentDatabaseContracts.tanahView,
+            applicationDataDirectory: fixture.applicationDataURL,
+            resourceLocator: fixture.locator,
+            sourceVersion: BundledSQLiteTestData.version
+        )
+        return PerekCatalogService(bundledDatabase: contentDatabase)
+    }
+
+    private func catalogFixtureStatements(includeScheduleRows: Bool) -> [String] {
+        var statements = BundledSQLiteTestData.tanahSchemaStatements
+        statements.append(contentsOf: [
+            "INSERT INTO tanah_sefer VALUES (1, 'בראשית', 'Genesis', 1, 2)",
+            "INSERT INTO tanah_sefer VALUES (8, 'שמואל', 'Samuel', 3, 5)",
+            "INSERT INTO tanah_additional VALUES (1, 8, 3, 4, 'א', 'Samuel I')",
+            "INSERT INTO tanah_additional VALUES (2, 8, 5, 5, 'ב', 'Samuel II')",
+            "INSERT INTO tanah_perek VALUES (1, 1, 'בראשית')",
+            "INSERT INTO tanah_perek VALUES (2, 2, 'נח')",
+            "INSERT INTO tanah_perek VALUES (3, 1, 'שמואל א')",
+            "INSERT INTO tanah_perek VALUES (4, 2, 'שמואל א')",
+            "INSERT INTO tanah_perek VALUES (5, 1, 'שמואל ב')",
+            "INSERT INTO tanah_pasuk_segment VALUES (11, 1, 1, 'qri')",
+            "INSERT INTO tanah_pasuk_segment VALUES (12, 1, 1, 'ktiv')",
+            "INSERT INTO tanah_pasuk_segment VALUES (13, 1, 2, 'qri')"
+        ])
+        if includeScheduleRows {
+            statements.append(contentsOf: [
+                "INSERT INTO tanah_perek_date VALUES (1, 1, 57800101, 57800101, '17:00')",
+                "INSERT INTO tanah_perek_date VALUES (2, 1, 57800102, 57800102, '17:01')",
+                "INSERT INTO tanah_perek_date VALUES (3, 1, 57800103, 57800103, '17:02')",
+                "INSERT INTO tanah_perek_date VALUES (4, 1, 57800104, 57800104, '17:03')",
+                "INSERT INTO tanah_perek_date VALUES (5, 1, 57800107, 57800107, '17:04')"
+            ])
+        }
+        return statements
+    }
+}
