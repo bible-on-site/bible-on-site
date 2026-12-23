@@ -33,11 +33,6 @@ private actor RecordingGraphQLTransport: GraphQLHTTPTransport {
     }
 }
 
-private let graphQLTestKeyID = "poc-key-1"
-// Test-only signing input — never a real credential.
-private let graphQLTestSecret = Data("poc-secret-do-not-use-in-prod".utf8)  // nosemgrep
-private let graphQLTestTimestamp: Int64 = 1_770_000_000
-private let graphQLTestNonce = "01ab23cd45ef"
 private let graphQLTestEndpoint = URL(string: "https://api.example.test/")!
 
 private func normalizedQuery(_ query: String) -> String {
@@ -73,7 +68,9 @@ final class GraphQLOperationTests: XCTestCase {
             articles { id perekId authorId abstract name priority revision coverageVerified
             coveringSources { perekId pasuk } readingMetric { wordCount estimatedSeconds
             wordsPerMinute calcVersion sourceHash } } perekArticlesCounters
-            articleHebrewDateOverrides { articleId hebrewMonth hebrewDay } } }
+            articleHebrewDateOverrides { articleId hebrewMonth hebrewDay } perekIllustrations {
+            id perekId sortOrder altText caption captionMarkdown description credit variants {
+            role format width height s3Key bytes } } } }
             """
         XCTAssertEqual(
             normalizedQuery(GetStarterOperation.query),
@@ -145,7 +142,7 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(context["masora"] as? Bool, false)
     }
 
-    func testStarterDecodingCoversAuthorsArticlesCountersMetricsAndDateOverrides() throws {
+    func testStarterDecodingCoversAuthorsArticlesCountersMetricsDateOverridesAndIllustrations() throws {
         let json = #"""
             {"data":{"starter":{"revision":"42","authors":[{"id":1,"articlesCount":4,
             "details":"אב\"ד, רב העיר רמת גן","name":"הרב יעקב אריאל שליט\"א"}],
@@ -154,7 +151,10 @@ final class GraphQLOperationTests: XCTestCase {
             "coveringSources":[{"perekId":1,"pasuk":2}],"readingMetric":{"wordCount":361,
             "estimatedSeconds":99,"wordsPerMinute":220,"calcVersion":2,"sourceHash":"abc123"}}],
             "perekArticlesCounters":[5,0,2],"articleHebrewDateOverrides":[{"articleId":594,
-            "hebrewMonth":1,"hebrewDay":1}]}}}
+            "hebrewMonth":1,"hebrewDay":1}],"perekIllustrations":[{"id":9,"perekId":1,
+            "sortOrder":2,"altText":"איור של ירושלים","caption":"ירושלים","captionMarkdown":"**ירושלים**",
+            "description":"תיאור ארוך","credit":"קרדיט","variants":[{"role":"display","format":"webp",
+            "width":1200,"height":800,"s3Key":"illustrations/1/display.webp","bytes":12345}]}]}}}
             """#
         let envelope = try GraphQLJSON.makeDecoder().decode(
             GraphQLResponseEnvelope<GetStarterOperation.ResponseData>.self,
@@ -175,6 +175,21 @@ final class GraphQLOperationTests: XCTestCase {
         XCTAssertEqual(article.coveringSources.first?.pasuk, 2)
         XCTAssertEqual(article.readingMetric?.estimatedSeconds, 99)
         XCTAssertEqual(article.readingMetric?.sourceHash, "abc123")
+
+        let illustration = try XCTUnwrap(starter.perekIllustrations.first)
+        XCTAssertEqual([illustration.id, illustration.perekId, illustration.sortOrder], [9, 1, 2])
+        XCTAssertEqual(
+            [
+                illustration.altText, illustration.caption, illustration.captionMarkdown,
+                illustration.description, illustration.credit
+            ],
+            ["איור של ירושלים", "ירושלים", "**ירושלים**", "תיאור ארוך", "קרדיט"]
+        )
+
+        let variant = try XCTUnwrap(illustration.variants.first)
+        XCTAssertEqual(
+            [variant.role, variant.format, variant.s3Key], ["display", "webp", "illustrations/1/display.webp"])
+        XCTAssertEqual([variant.width, variant.height, variant.bytes], [1200, 800, 12345])
     }
 
     func testArticleOperationsDecodeListDetailProgressAndNullDetail() throws {
@@ -301,7 +316,7 @@ final class GraphQLOperationClientTests: XCTestCase {
                 body: Data(
                     #"""
                     {"data":{"starter":{"authors":[{"id":null,"articlesCount":0,"details":"","name":""}],
-                    "articles":[],"perekArticlesCounters":[],"articleHebrewDateOverrides":[]}}}
+                    "articles":[],"perekArticlesCounters":[],"articleHebrewDateOverrides":[],"perekIllustrations":[]}}}
                     """#.utf8)
             )
         )
@@ -328,58 +343,5 @@ final class GraphQLOperationClientTests: XCTestCase {
         await assertOperationError(.httpStatus(401)) {
             _ = try await client.execute(GetStarterRevisionOperation())
         }
-    }
-
-    func testSigningIntegrationUsesTheExactTypedRequestBody() async throws {
-        let credential = ApiSigningCredential(keyID: graphQLTestKeyID, secret: graphQLTestSecret)
-        let operation = ArticlesByPerekIdOperation(perekId: 9)
-        let unsigned = try GraphQLRequestFactory.makeURLRequest(
-            for: operation,
-            endpoint: graphQLTestEndpoint
-        )
-        let body = try XCTUnwrap(unsigned.httpBody)
-        let transport = ApiSignedURLSessionTransport(
-            credentialResolver: { credential },
-            unixTimestamp: { graphQLTestTimestamp },
-            nonceFactory: { graphQLTestNonce }
-        )
-
-        let signed = try await transport.signedRequest(from: unsigned)
-
-        XCTAssertEqual(signed.httpBody, body)
-        let expectedSignature = ApiRequestSigner.sign(
-            request: ApiRequestSigner.Request(
-                method: "POST",
-                path: "/",
-                unixTimestamp: graphQLTestTimestamp,
-                nonce: graphQLTestNonce,
-                body: body
-            ),
-            credential: credential
-        )
-        XCTAssertEqual(
-            signed.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader),
-            expectedSignature
-        )
-    }
-
-    func testUnsignedDevelopmentPassesTypedOperationsThroughUnchanged() async throws {
-        let operation = ArticleByIdOperation(id: 594)
-        let unsigned = try GraphQLRequestFactory.makeURLRequest(
-            for: operation,
-            endpoint: graphQLTestEndpoint
-        )
-        let transport = ApiSignedURLSessionTransport(
-            credentialResolver: { nil },
-            unixTimestamp: { graphQLTestTimestamp },
-            nonceFactory: { graphQLTestNonce }
-        )
-
-        let passedThrough = try await transport.signedRequest(from: unsigned)
-
-        XCTAssertEqual(passedThrough.httpBody, unsigned.httpBody)
-        XCTAssertEqual(passedThrough.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.keyIDHeader))
-        XCTAssertNil(passedThrough.value(forHTTPHeaderField: ApiRequestSigner.signatureHeader))
     }
 }

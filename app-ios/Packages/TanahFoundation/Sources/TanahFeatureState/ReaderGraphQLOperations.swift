@@ -48,7 +48,8 @@ public struct GetStarterRevisionOperation: GraphQLOperation {
 }
 
 /// Startup snapshot consumed by the first reader milestone: authors, article
-/// headers, counters, recurring Hebrew-date assignments, and reading metrics.
+/// headers, counters, recurring Hebrew-date assignments, illustrations, and
+/// reading metrics.
 public struct GetStarterOperation: GraphQLOperation {
     public typealias Variables = GraphQLNoVariables
 
@@ -90,6 +91,24 @@ public struct GetStarterOperation: GraphQLOperation {
                     hebrewMonth
                     hebrewDay
                 }
+                perekIllustrations {
+                    id
+                    perekId
+                    sortOrder
+                    altText
+                    caption
+                    captionMarkdown
+                    description
+                    credit
+                    variants {
+                        role
+                        format
+                        width
+                        height
+                        s3Key
+                        bytes
+                    }
+                }
             }
         }
         """
@@ -108,6 +127,7 @@ public struct GetStarterOperation: GraphQLOperation {
         public let articles: [StarterArticle]
         public let perekArticlesCounters: [Int]
         public let articleHebrewDateOverrides: [ArticleHebrewDateOverride]
+        public let perekIllustrations: [PerekIllustration]
     }
 
     public struct StarterArticle: Decodable, Equatable, Sendable {
@@ -127,6 +147,27 @@ public struct GetStarterOperation: GraphQLOperation {
         public let articleId: Int
         public let hebrewMonth: Int
         public let hebrewDay: Int
+    }
+
+    public struct PerekIllustration: Decodable, Equatable, Sendable {
+        public let id: Int
+        public let perekId: Int
+        public let sortOrder: Int
+        public let altText: String
+        public let caption: String
+        public let captionMarkdown: String?
+        public let description: String?
+        public let credit: String?
+        public let variants: [PerekIllustrationVariant]
+    }
+
+    public struct PerekIllustrationVariant: Decodable, Equatable, Sendable {
+        public let role: String
+        public let format: String
+        public let width: Int
+        public let height: Int
+        public let s3Key: String
+        public let bytes: Int?
     }
 }
 
