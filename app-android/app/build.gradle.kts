@@ -15,6 +15,8 @@ val internalBuildType = "internal"
 val productionBuildType = "production"
 val implicitReleaseBuildType = "release"
 val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildType)
+val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
+val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
 val generatedAssetsDirectory = layout.buildDirectory.dir("generated/bundled-content-assets")
@@ -140,6 +142,24 @@ val validateBuildLaneMatrix = tasks.register("validateBuildLaneMatrix") {
                 "Missing Android build-lane task: $taskName"
             }
         }
+        check(file("src/debug/java/com/tanah/daily929/dev/MainActivity.kt").isFile) {
+            "Missing debug-lane contract shell launcher"
+        }
+        check(file("src/debug/java/$debugShellPackagePath").isDirectory) {
+            "Missing debug-lane contract shell source package"
+        }
+        val misplacedShellSources = nonDebugLaneSourceRoots.flatMap { sourceRoot ->
+            fileTree(sourceRoot) {
+                include("**/*.kt", "**/*.java", "**/*.kts", "**/*.xml")
+            }.files.filter { sourceFile ->
+                sourceFile.invariantSeparatorsPath.contains(debugShellPackagePath) ||
+                    sourceFile.readText().contains("debugshell")
+            }
+        }
+        check(misplacedShellSources.isEmpty()) {
+            "Debug shell sources leaked outside src/debug: " +
+                misplacedShellSources.joinToString(", ") { sourceFile -> sourceFile.invariantSeparatorsPath }
+        }
     }
 }
 
@@ -194,8 +214,16 @@ detekt {
     source.setFrom(
         "src/main/java",
         "src/main/kotlin",
+        "src/debug/java",
+        "src/debug/kotlin",
+        "src/internal/java",
+        "src/internal/kotlin",
+        "src/production/java",
+        "src/production/kotlin",
         "src/test/java",
         "src/test/kotlin",
+        "src/testDebug/java",
+        "src/testDebug/kotlin",
         "build.gradle.kts",
         rootProject.layout.projectDirectory.file("build.gradle.kts"),
         rootProject.layout.projectDirectory.file("settings.gradle.kts"),

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_shell_title">Native contract shell (debug)</string>
+    <string name="debug_shell_configuration_heading">Resolved layered configuration</string>
+    <string name="debug_shell_configuration_row">%1$s: %2$s</string>
+    <string name="debug_shell_results_heading">Result log</string>
+    <string name="debug_shell_run_all">Run all contract probes</string>
+    <string name="debug_shell_probe_signed_api">Signed API probe</string>
+    <string name="debug_shell_probe_bundled_sqlite">Bundled SQLite read</string>
+    <string name="debug_shell_probe_storage">Storage round-trip</string>
+    <string name="debug_shell_probe_diagnostics">Diagnostics degradation</string>
+    <string name="debug_shell_ready">debug shell ready; probes run on a background thread</string>
+    <string name="debug_shell_running">running %1$s</string>
+</resources>

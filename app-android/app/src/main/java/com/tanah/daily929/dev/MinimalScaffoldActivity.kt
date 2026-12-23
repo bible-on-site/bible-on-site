@@ -8,8 +8,8 @@ import android.widget.TextView
 
 private const val SCAFFOLD_TEXT_SIZE_SP = 20f
 
-/** Minimal launchable shell for the isolated native rewrite scaffold. */
-class MainActivity : Activity() {
+/** Minimal launchable scaffold shared by the non-debug validation lanes. */
+open class MinimalScaffoldActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val message = TextView(this).apply {

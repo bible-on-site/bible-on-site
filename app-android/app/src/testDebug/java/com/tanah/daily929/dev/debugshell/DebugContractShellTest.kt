@@ -1,0 +1,73 @@
+package com.tanah.daily929.dev.debugshell
+
+import com.tanah.daily929.dev.config.LayeredAppConfiguration
+import com.tanah.daily929.dev.content.withTemporaryDirectory
+import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val STARTER_REVISION = "fixture-starter-revision"
+private const val PACKAGE_FILE_NAME = "shell-catalog.sqlite"
+private const val CATALOG_WORK_DIRECTORY = "catalog-work"
+
+/** Host coverage for the debug shell orchestration layer shared by the debug launcher UI. */
+class DebugContractShellTest {
+    /** Verifies each probe kind is dispatched to its matching interaction seam and all kinds run in one batch. */
+    @Test
+    fun contractShellDispatchesEveryProbeKindAndAggregatesOrderedResults() {
+        withTemporaryDirectory { directory ->
+            val shell = shell(directory)
+
+            for (kind in DebugShellProbeKind.entries) {
+                assertEquals(kind, shell.run(kind).kind)
+            }
+            val results = shell.runAll()
+
+            assertEquals(DebugShellProbeKind.entries.toList(), results.map { result -> result.kind })
+            assertTrue(results.all { result -> result.status == DebugShellProbeStatus.SUCCESS })
+        }
+    }
+
+    /** Verifies configuration rows are available independently of probe execution. */
+    @Test
+    fun contractShellExposesConfigurationEntriesWithoutRunningProbes() = withTemporaryDirectory { directory ->
+        val entries = shell(directory).configurationEntries()
+
+        assertTrue(entries.any { entry -> entry.label == "Build lane" && entry.value == "debug" })
+        assertTrue(entries.any { entry -> entry.label == "GraphQL API" })
+    }
+
+    /** Verifies the permission dispatch seam receives the shell's resolved signed-API endpoint. */
+    @Test
+    fun contractShellExposesSignedApiEndpointForPermissionDispatch() = withTemporaryDirectory { directory ->
+        assertEquals(LayeredAppConfiguration.DEVELOPMENT_API_URL, shell(directory).signedApiEndpoint())
+    }
+
+    private fun shell(directory: File): DebugContractShell {
+        val packageFile = File(directory, PACKAGE_FILE_NAME)
+        createCatalogFixture(packageFile)
+        return DebugContractShell(
+            signedApiProbe = SignedApiProbe(
+                starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
+                credentialProvider = ApiSigningCredentialProvider(
+                    packagedAssetReader = { null },
+                    environment = { null },
+                ),
+            ),
+            bundledContentProbe = BundledContentProbe(
+                databaseFactory = catalogDatabaseFactory(packageFile, File(directory, CATALOG_WORK_DIRECTORY)),
+            ),
+            storageRoundTripProbe = StorageRoundTripProbe(
+                preferenceStorage = MemoryDebugShellPreferenceStorage(),
+                namesFileStorage = AppFileDebugShellTextFileStorage(directory),
+            ),
+            diagnosticsProbe = DiagnosticsProbe(),
+            configurationSnapshot = LayeredConfigurationSnapshot(
+                configuration = testLayeredConfiguration(),
+                metadata = testDebugShellApplicationMetadata(),
+            ),
+        )
+    }
+}
