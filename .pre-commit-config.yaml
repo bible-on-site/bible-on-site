@@ -25,7 +25,10 @@ repos:
       - id: check-json
         priority: 10
         # tsconfig and VS Code files are JSONC (comments, trailing commas).
-        exclude: ((^|/)tsconfig[^/]*\.json$|^\.vscode/)
+        # The migration corrupt fixture is deliberately invalid JSON: it pins
+        # how the Android migration reader degrades a corrupt bookmark-names
+        # file, so syntax validation cannot apply to it.
+        exclude: ((^|/)tsconfig[^/]*\.json$|^\.vscode/|^app-android/app/src/test/resources/migration/bookmarked-perek-names\.corrupt\.json$)
       - id: check-ast
         priority: 10
       - id: check-added-large-files
@@ -33,6 +36,10 @@ repos:
         exclude: ^(data/mysql/.*_data\.sql|app/BibleOnSite/Resources/Raw/.*\.sqlite|app/BibleOnSite/Resources/Fonts/.*\.ttf|app/BibleOnSite/Platforms/Android/AssetPacks/.*\.sqlite\.gz|web/bulletin/data/.*\.json|web/shared/branding/fonts/.*\.ttf)$
       - id: check-xml
         priority: 10
+        # The migration malformed fixture is deliberately unclosed XML: it pins
+        # the reader's malformed-input read-miss behavior, so syntax validation
+        # cannot apply to it.
+        exclude: ^app-android/app/src/test/resources/migration/maui-shared-preferences\.malformed\.xml$
       - id: check-case-conflict
         priority: 10
       - id: check-symlinks
@@ -46,6 +53,8 @@ repos:
     hooks:
       - id: check-json5
         priority: 10
+        # Same deliberately corrupt migration fixture as the check-json exclusion.
+        exclude: ^app-android/app/src/test/resources/migration/bookmarked-perek-names\.corrupt\.json$
   # Native parallel/background steps are not supported upstream yet:
   # https://github.com/rhysd/actionlint/issues/693
   # This Astral revision supports them and retains the existing Pyflakes checks.

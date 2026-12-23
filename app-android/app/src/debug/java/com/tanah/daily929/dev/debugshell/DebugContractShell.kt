@@ -4,6 +4,7 @@ internal class DebugContractShell(
     private val signedApiProbe: SignedApiProbe,
     private val bundledContentProbe: BundledContentProbe,
     private val storageRoundTripProbe: StorageRoundTripProbe,
+    private val legacyMigrationProbe: LegacyMigrationProbe,
     private val diagnosticsProbe: DiagnosticsProbe,
     private val configurationSnapshot: LayeredConfigurationSnapshot,
 ) {
@@ -11,6 +12,7 @@ internal class DebugContractShell(
         DebugShellProbeKind.SIGNED_API -> signedApiProbe.run()
         DebugShellProbeKind.BUNDLED_SQLITE -> bundledContentProbe.run()
         DebugShellProbeKind.STORAGE_ROUND_TRIP -> storageRoundTripProbe.run()
+        DebugShellProbeKind.LEGACY_MIGRATION -> legacyMigrationProbe.run()
         DebugShellProbeKind.DIAGNOSTICS_DEGRADATION -> diagnosticsProbe.run()
     }
 

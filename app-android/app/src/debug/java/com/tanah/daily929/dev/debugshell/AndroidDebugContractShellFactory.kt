@@ -47,6 +47,12 @@ internal object AndroidDebugContractShellFactory {
                 preferenceStorage = SharedPreferencesDebugShellPreferenceStorage(applicationContext),
                 namesFileStorage = AppFileDebugShellTextFileStorage(applicationContext.filesDir),
             ),
+            legacyMigrationProbe = LegacyMigrationProbe(
+                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(applicationContext.dataDir),
+                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(applicationContext.filesDir),
+                reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,

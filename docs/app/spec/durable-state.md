@@ -14,12 +14,15 @@ plus the app-data directory (files) and cache directory per platform.
 
 Android migration fact: MAUI Essentials uses the platform default
 SharedPreferences store when no shared name is supplied. For the production
-application id that XML file is `com.tanah.daily929_preferences.xml`. MAUI
-writes strings, integers, booleans, longs, floats, and string sets using the
+application id that XML file is `com.tanah.daily929_preferences.xml`. The MAUI
+storage API writes strings, integers, booleans, longs, and floats using the
 matching Android XML element types; doubles are strings rendered with the
-invariant culture. A migration reader must treat corrupt XML, malformed
-primitive payloads, and wrong-typed entries as unreadable input rather than a
-reason to reset user-authored state.
+invariant culture. Its supported-type surface also has `DateTime` as a long and
+`DateTimeOffset` as a string, but the production preference inventory does not
+use those types. The public MAUI API does not write string sets; `<set>` remains
+only a defensive Android XML shape for a reader. A migration reader must treat
+corrupt XML, malformed primitive payloads, and wrong-typed entries as unreadable
+input rather than a reason to reset user-authored state.
 
 ## 1. Preference keys (platform key/value store)
 

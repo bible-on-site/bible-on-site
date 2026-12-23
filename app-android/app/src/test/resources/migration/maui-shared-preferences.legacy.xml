@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="qriynotEnabled" value="false" />
+    <string name="fontFactor">1.25</string>
+    <int name="lastLearntPerek" value="42" />
+    <string name="aliyahCustom">חב&quot;ד</string>
+    <int name="perekToLoad" value="1" />
+    <string name="divineNameMaskElohim">hyphen</string>
+    <string name="recitationSpeed">1.5</string>
+    <string name="reminder.cancel_pending">1</string>
+    <boolean name="dailyPerekPushEnabled" value="true" />
+    <string name="articleFontPercent">87.5</string>
+    <string name="divineNameMaskYhwh">heh</string>
+    <string name="pasukFontPercent">100</string>
+    <boolean name="masoraMenuEnabled" value="true" />
+    <string name="divineNameMaskEl">hyphen</string>
+    <int name="inAppBackButton" value="1" />
+    <boolean name="divineNameMaskingEnabled" value="false" />
+    <string name="bookmarkedPerekNames">{&quot;2&quot;:&quot;\u05DE\u05D3\u05D5\u05E8\u05EA \u0026 \u0022quoted\u0022 \u003Ctag\u003E&quot;,&quot;42&quot;:&quot;\u05D1\u05E8\u05D0\u05E9\u05D9\u05EA \u05D9 \u05D0&quot;}</string>
+    <int name="taamimMode" value="2" />
+    <string name="perushFontPercent">112.5</string>
+    <string name="divineNameMaskElohimCustom">א&amp;&lt;</string>
+    <string name="divineNameMaskYhwhCustom"></string>
+    <long name="cloudSyncFloor.v1" value="1766000000001" />
+    <string name="bookmarkedPerakim">[2,42]</string>
+    <string name="haftaraCustom">ashkenazi</string>
+    <string name="cloudSyncStamps.v1">{&quot;perekToLoad&quot;:{&quot;UpdatedAtMs&quot;:1766000000000,&quot;Tombstone&quot;:false}}</string>
+    <string name="readingLetterSpacing">0.65</string>
+    <string name="divineNameMaskShaddai">asis</string>
+    <string name="RecentSearches.v1">[&quot;\u05D1\u05E8\u05D0\u05E9\u05D9\u05EA&quot;]</string>
+    <boolean name="recitationAutoScroll" value="false" />
+    <string name="effectsVolume">0.25</string>
+    <int name="inlineCommentaryLimit" value="7" />
+    <string name="recitationVolume">0.75</string>
+    <string name="lessonsVolume">0.5</string>
+    <string name="recitationVersePauseMs">250</string>
+    <boolean name="systemNotificationsEnabled" value="true" />
+    <string name="cloudSyncDeviceId">00000000000000000000000000000000</string>
+    <string name="divineNameMaskShaddaiCustom"></string>
+    <string name="push.pending_unsubscribe">daily_perek</string>
+</map>

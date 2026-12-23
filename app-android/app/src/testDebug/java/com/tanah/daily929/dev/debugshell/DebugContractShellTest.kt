@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.debugshell
 
 import com.tanah.daily929.dev.config.LayeredAppConfiguration
 import com.tanah.daily929.dev.content.withTemporaryDirectory
+import com.tanah.daily929.dev.migration.MigrationFixtureResources
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -48,6 +49,16 @@ class DebugContractShellTest {
     private fun shell(directory: File): DebugContractShell {
         val packageFile = File(directory, PACKAGE_FILE_NAME)
         createCatalogFixture(packageFile)
+        val migrationDataDirectory = File(directory, "migration-data")
+        val migrationFilesDirectory = File(directory, "migration-files")
+        writeFixture(
+            LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
+            "maui-shared-preferences.current.xml",
+        )
+        writeFixture(
+            LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
+            "bookmarked-perek-names.current.json",
+        )
         return DebugContractShell(
             signedApiProbe = SignedApiProbe(
                 starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
@@ -63,11 +74,22 @@ class DebugContractShellTest {
                 preferenceStorage = MemoryDebugShellPreferenceStorage(),
                 namesFileStorage = AppFileDebugShellTextFileStorage(directory),
             ),
+            legacyMigrationProbe = LegacyMigrationProbe(
+                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
+                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
+                reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
+                applicationId = testDebugShellApplicationMetadata().applicationId,
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = testLayeredConfiguration(),
                 metadata = testDebugShellApplicationMetadata(),
             ),
         )
+    }
+
+    private fun writeFixture(file: File, fixture: String) {
+        file.parentFile?.mkdirs()
+        file.writeBytes(MigrationFixtureResources.bytes(fixture))
     }
 }
