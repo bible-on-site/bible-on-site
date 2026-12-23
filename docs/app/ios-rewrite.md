@@ -31,8 +31,10 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - a standalone SwiftUI Xcode project and shared `TanahDaily929` scheme;
 - a minimal Hebrew/RTL home surface with stable accessibility identifiers for
   future UI tests;
-- a local SwiftPM `TanahFoundation` package for host-testable platform
-  contracts, keeping deterministic services separate from the SwiftUI runtime;
+- a local SwiftPM `TanahFoundation` package with explicit module boundaries:
+  `TanahPlatform` owns host-testable platform services and contracts,
+  `TanahFeatureState` depends on that platform module for typed feature/read
+  models, and the SwiftUI application target remains the UI composition edge;
 - byte-exact API signing primitives for the shared `key-id:secret` contract,
   with XCTest golden vectors for canonical strings, SHA-256 body hashes, and
   HMAC-SHA256 signatures;
@@ -43,7 +45,14 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - typed GraphQL operation models for the first reader milestone: starter
   revision/snapshot, per-perek article summaries, article detail, and reader
   dedications, with deterministic request construction, response decoding,
-  and error mapping at the signed transport boundary;
+  and error mapping at the signed transport boundary. Opt-in XCTest
+  integration cases execute those operations against a local Rust API supplied
+  through `TANAH_API_INTEGRATION_URL`; adding
+  `TANAH_API_INTEGRATION_ENFORCING_URL` and
+  `TANAH_API_INTEGRATION_SIGNING_CREDENTIAL` also proves that an enforcing API
+  rejects the unsigned request and accepts the signed transport. The narrow
+  macOS lane does not provision the Rust/MySQL local API, so those cases skip
+  there unless the environment is supplied explicitly;
 - a layered configuration boundary that mirrors the MAUI endpoint contract:
   trimmed packaged raw assets whose unreadable or non-UTF-8 bytes degrade
   through diagnostics, environment fallbacks, debug virtual-device loopback

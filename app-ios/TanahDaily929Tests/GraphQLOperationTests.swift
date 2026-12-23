@@ -1,5 +1,6 @@
 import Foundation
-import TanahFoundation
+import TanahFeatureState
+import TanahPlatform
 import XCTest
 
 #if canImport(FoundationNetworking)

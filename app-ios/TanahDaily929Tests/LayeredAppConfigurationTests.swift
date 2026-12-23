@@ -1,5 +1,5 @@
 import Foundation
-import TanahFoundation
+import TanahPlatform
 import XCTest
 
 private actor PackagedConfigurationProbe {
