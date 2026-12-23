@@ -192,7 +192,11 @@ async function assertPrimaryForegroundUser(serial) {
 async function resolveJavaExecutable() {
 	const javaHome = process.env.JAVA_HOME?.replace(/^"+|"+$/g, "");
 	if (!javaHome) return "java";
-	const executable = path.join(javaHome, "bin", process.platform === "win32" ? "java.exe" : "java");
+	// Anchor a relative JAVA_HOME at the build working directory: the java
+	// spawn runs with cwd androidRoot, so resolving against anything else
+	// (or leaving the path relative) would point at the wrong installation.
+	// An absolute JAVA_HOME is unaffected — path.resolve discards the anchor.
+	const executable = path.resolve(androidRoot, javaHome, "bin", process.platform === "win32" ? "java.exe" : "java");
 	try {
 		await access(executable, process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
 	} catch {
@@ -208,10 +212,9 @@ async function buildDebugApk() {
 	console.log("Building the debug lane APK");
 	// No shell anywhere: the wrapper scripts only resolve java and exec it with
 	// constant arguments, so the harness replicates exactly that (verified
-	// against gradlew/gradlew.bat — same JVM options, appname marker, wrapper
-	// jar, and main class org.gradle.wrapper.GradleWrapperMain, which the jar
-	// carries). This also preserves the repository's JAVA_HOME selection, the
-	// original review finding. JAVA_OPTS/GRADLE_OPTS are deliberately not
+	// against gradlew/gradlew.bat — same JVM options, appname marker, and
+	// wrapper jar). This also preserves the repository's JAVA_HOME selection,
+	// the original review finding. JAVA_OPTS/GRADLE_OPTS are deliberately not
 	// passed through: they are shell-tokenized strings and re-parsing them
 	// would reintroduce the tokenization hazard this structure removes.
 	const javaExecutable = await resolveJavaExecutable();
@@ -221,9 +224,19 @@ async function buildDebugApk() {
 			"-Xmx64m",
 			"-Xms64m",
 			"-Dorg.gradle.appname=gradlew",
-			"-classpath",
-			path.join(androidRoot, "gradle", "wrapper", "gradle-wrapper.jar"),
-			"org.gradle.wrapper.GradleWrapperMain",
+			// `-jar` rather than `-classpath` + main class, and a relative
+			// jar path rather than an absolute one: java splits classpath
+			// entries at the platform separator — including the entry it
+			// derives internally for `-jar` — so an absolute path containing
+			// `;` (Windows) or `:` (POSIX) breaks the wrapper's class loading
+			// no matter which shape is used (verified empirically: only the
+			// relative form survives a separator in the checkout prefix).
+			// The spawn pins cwd to androidRoot, so this constant relative
+			// path never carries the checkout prefix at all. The jar manifest
+			// carries Main-Class: org.gradle.wrapper.GradleWrapperMain, which
+			// is how the checked-in wrapper scripts launch it too.
+			"-jar",
+			"gradle/wrapper/gradle-wrapper.jar",
 			"--no-daemon",
 			"assembleDebug",
 		],
