@@ -108,6 +108,9 @@ class LegacyAndroidSharedPreferencesTest {
                 <string name="grouped">1,234.5</string>
                 <string name="leadingDecimal">.75</string>
                 <string name="trailingDecimal">2.</string>
+                <string name="trailingNegative">1.5-</string>
+                <string name="spacedTrailingNegative">1 -</string>
+                <string name="trailingPositiveExponent">1e2+</string>
             </map>
             """.trimIndent(),
         )
@@ -117,6 +120,9 @@ class LegacyAndroidSharedPreferencesTest {
         assertEquals(1_234.5, preferences.getMauiDouble("grouped", 0.0), 0.0)
         assertEquals(0.75, preferences.getMauiDouble("leadingDecimal", 0.0), 0.0)
         assertEquals(2.0, preferences.getMauiDouble("trailingDecimal", 0.0), 0.0)
+        assertEquals(-1.5, preferences.getMauiDouble("trailingNegative", 0.0), 0.0)
+        assertEquals(-1.0, preferences.getMauiDouble("spacedTrailingNegative", 0.0), 0.0)
+        assertEquals(100.0, preferences.getMauiDouble("trailingPositiveExponent", 0.0), 0.0)
     }
 
     /** Verifies MAUI's corrupt-double fallback edges are pinned rather than reinterpreted. */
@@ -128,6 +134,9 @@ class LegacyAndroidSharedPreferencesTest {
                 <string name="corrupt">not-a-number</string>
                 <string name="max">1.7976931348623157E+308</string>
                 <string name="blank">   </string>
+                <string name="lowerNan">nan</string>
+                <string name="signedInfinity">+infinity</string>
+                <string name="invalidTrailingSigns">+1+</string>
                 <int name="wrongType" value="4" />
             </map>
             """.trimIndent(),
@@ -136,6 +145,9 @@ class LegacyAndroidSharedPreferencesTest {
         assertEquals(-Double.MAX_VALUE, preferences.getMauiDouble("corrupt", 1.0), 0.0)
         assertEquals(Double.MAX_VALUE, preferences.getMauiDouble("max", 1.0), 0.0)
         assertEquals(1.0, preferences.getMauiDouble("blank", 1.0), 0.0)
+        assertTrue(preferences.getMauiDouble("lowerNan", 1.0).isNaN())
+        assertEquals(Double.POSITIVE_INFINITY, preferences.getMauiDouble("signedInfinity", 1.0), 0.0)
+        assertEquals(-Double.MAX_VALUE, preferences.getMauiDouble("invalidTrailingSigns", 1.0), 0.0)
         assertEquals(1.0, preferences.getMauiDouble("wrongType", 1.0), 0.0)
         assertEquals(1.0, preferences.getMauiDouble(MISSING_KEY, 1.0), 0.0)
     }

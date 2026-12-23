@@ -231,6 +231,11 @@ Scope:
 - build a repeatable upgrade harness from a released MAUI artifact to a native
   artifact with representative local/cloud state.
 
+The first read-only slice of this phase — the production preference/bookmark
+wire contract, golden real-shape fixtures, and the repeatable debug-only
+upgrade harness — is documented in
+[android-migration-continuity.md](android-migration-continuity.md).
+
 Exit gate: an in-place upgrade preserves preferences, bookmarks, bookmark
 names, downloaded content references, sync convergence, and the anonymous uid
 or an explicitly approved equivalent continuity design. This gate is the

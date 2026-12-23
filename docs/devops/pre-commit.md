@@ -76,16 +76,16 @@ These checks run on all staged files regardless of module:
 | `trailing-whitespace` | Removes trailing whitespace |
 | `check-yaml` | Validates YAML syntax (excludes CloudFormation templates) |
 | `check-toml` | Validates TOML syntax (Cargo.toml, pyproject.toml, Makefile.toml, fly.toml) |
-| `check-json` | Validates JSON syntax |
+| `check-json` | Validates JSON syntax (excludes JSONC tsconfig/VS Code files and the deliberately corrupt Android migration fixture) |
 | `check-ast` | Validates Python AST |
 | `check-added-large-files` | Prevents large files from being committed |
-| `check-xml` | Validates XML syntax |
+| `check-xml` | Validates XML syntax (excludes the deliberately malformed Android migration fixture) |
 | `check-case-conflict` | Detects case-insensitive filename conflicts |
 | `check-symlinks` | Validates symlinks |
 | `check-illegal-windows-names` | Detects Windows-reserved filenames (incl. `nul`) |
 | `check-merge-conflict` | Detects unresolved merge conflicts |
 | `mixed-line-ending` | Enforces consistent line endings |
-| `check-json5` | Validates JSON5 syntax |
+| `check-json5` | Validates JSON5 syntax (excludes the deliberately corrupt Android migration fixture) |
 | `actionlint` | Lints GitHub Actions workflows |
 | `check-app-version` | Keeps app display version and platform build numbers aligned |
 | `hadolint` | Lints Dockerfiles ([hadolint-py](https://github.com/AleksaC/hadolint-py) ships the binary as a wheel — no Docker daemon or system install needed, so it also runs on pre-commit.ci) |

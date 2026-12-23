@@ -57,6 +57,12 @@ internal class DebugShellContent(
         )
         content.addView(
             button(
+                context.getString(R.string.debug_shell_probe_legacy_migration),
+                listOf(DebugShellProbeKind.LEGACY_MIGRATION),
+            ),
+        )
+        content.addView(
+            button(
                 context.getString(R.string.debug_shell_probe_diagnostics),
                 listOf(DebugShellProbeKind.DIAGNOSTICS_DEGRADATION),
             ),

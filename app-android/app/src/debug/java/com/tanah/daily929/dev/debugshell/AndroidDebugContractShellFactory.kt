@@ -4,6 +4,7 @@ import android.content.Context
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.network.AndroidApiNetworkFactory
@@ -46,6 +47,13 @@ internal object AndroidDebugContractShellFactory {
             storageRoundTripProbe = StorageRoundTripProbe(
                 preferenceStorage = SharedPreferencesDebugShellPreferenceStorage(applicationContext),
                 namesFileStorage = AppFileDebugShellTextFileStorage(applicationContext.filesDir),
+            ),
+            legacyMigrationProbe = LegacyMigrationProbe(
+                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(applicationContext.dataDir),
+                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(applicationContext.filesDir),
+                reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+                atomicRename = AndroidAtomicFileRename,
             ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(

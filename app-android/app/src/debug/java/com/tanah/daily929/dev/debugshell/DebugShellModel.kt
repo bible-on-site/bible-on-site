@@ -7,6 +7,7 @@ internal enum class DebugShellProbeKind(val logLabel: String) {
     SIGNED_API("signed-api"),
     BUNDLED_SQLITE("bundled-sqlite"),
     STORAGE_ROUND_TRIP("storage-round-trip"),
+    LEGACY_MIGRATION("legacy-migration"),
     DIAGNOSTICS_DEGRADATION("diagnostics-degradation"),
 }
 
