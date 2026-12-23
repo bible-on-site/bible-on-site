@@ -1,7 +1,7 @@
 # Testing entry points and spec-to-test traceability
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The test suites are the executable half of this specification. This spec
 maps each suite to the specs it pins, and documents how to run everything.
@@ -82,20 +82,23 @@ strategy should reproduce in spirit:
 
 | Suite (examples, not exhaustive) | Pins |
 | --- | --- |
-| `Services/*Tests` (unit): `StarterServiceTests`, `PerekDataServiceTests`, `PackagedDatabase*Tests` | [startup-and-connectivity](startup-and-connectivity.md), [data-contracts](data-contracts.md) |
+| `Services/*Tests` (unit): `StarterServiceTests`, `StarterRevisionTests`, `StarterPerekIllustrationTests`, `ArticleContentCacheTests`, `PerekIllustrationImageLoaderTests`, `PerekDataServiceTests`, `PackagedDatabase*Tests` | [startup-and-connectivity](startup-and-connectivity.md), [data-contracts](data-contracts.md), [articles](articles.md), [perek-reader](perek-reader.md) |
 | `ScriptureShareLinkBuilder*Tests` | [sharing](sharing.md) AC-1…AC-4, AC-7 |
-| `HebrewTextFormatter` / `TaamimTextTransformer` / masking tests | [text-display](text-display.md) |
-| `Perushim*` service tests, catalog-compat tests, validation tests | [perushim](perushim.md), [extension-packs](extension-packs.md) |
-| `SearchIndexService*` / `Searcher*` / recent-search tests | [search](search.md) |
+| `HebrewTextFormatter` / `TaamimTextTransformer` / masking / `TikkunGlyphRun` tests | [text-display](text-display.md) |
+| `Perushim*` service tests, `PerushProgressUnitsTests`, catalog-compat tests, validation tests | [perushim](perushim.md), [extension-packs](extension-packs.md), [perek-reader](perek-reader.md) §8 |
+| `SearchIndexService*` / `Searcher*` / recent-search / `ArticleSearchServiceTests` / `ReadingMetricBadgeTests` | [search](search.md), [articles](articles.md) |
 | `Recitation*ServiceTests`, timing/highlight tests, catalog validation | [recitation](recitation.md) |
 | `ExtensionPack*` / delivery / verification tests | [extension-packs](extension-packs.md) |
 | `PreferencesService*` / sync-stamping / cloud-sync tests | [preferences-and-sync](preferences-and-sync.md) |
 | Notification scheduling/rotation/deep-link tests | [notifications](notifications.md) |
 | `AnalyticsScreens` naming/clamping/spoof tests | [analytics](analytics.md) |
 | `ReadingUnit*` / masora/parasha slicing tests | [division-readers](division-readers.md) |
-| Hebrew-date/schedule/calendar tests | [learning-calendar](learning-calendar.md) |
-| Windows e2e: `PerekWheelNavigationTests`, `TikkunFlowModeTests`, `SelectionModeTests`, `FloatingSearchBarTests`, `BookmarkFlowTests`, `MinhagPreferencesFlowTests`, `SharedToolbarTests`, `WindowsNavigationPaneTests` (legacy model) | reader/navigation/selection/search/compact-mode behaviors across [perek-reader](perek-reader.md), [navigation](navigation.md), [search](search.md) |
-| Mobile e2e (Appium): reader scroll/selection chrome, calendar snapshot, tile navigation | the mobile-facing acceptance criteria across reader/calendar/home specs |
+| Hebrew-date/schedule/calendar tests, `LearningCalendarLayoutTests`, `ParashaListLayoutTests` | [learning-calendar](learning-calendar.md), [division-readers](division-readers.md) |
+| Desktop input/layout unit tests: `DesktopInputPlanTests`, `DesktopUnitNavigationTests` (incl. wheel accumulation), `DesktopNavPlanTests`, `DesktopLayoutTests`, `DesktopSearchInputTests`, `WindowPlacementPlanTests`, `PopupFocusPlanTests`, `XamlPlatformTokenTests` | [navigation](navigation.md) §8, [perek-reader](perek-reader.md) §13 |
+| Reader measurement/progress unit tests: `ReaderScrollMetricsTests`, `ReadingProgressAnchorResolverTests`, `ReadingProgressPlacementContractTests`, `TikkunReadingProgressTests`, carousel/chrome contract tests | [perek-reader](perek-reader.md) §§4, 8 |
+| Illustration unit tests: `PerekIllustrationTests`, `PerekIllustrationGalleryTests`, `AspectRatioFrameTests`, `PerekIllustrationSwipeGestureTests` | [perek-reader](perek-reader.md) §4 |
+| Windows e2e: `PerekWheelNavigationTests`, `ParashaWheelNavigationTests`, `TikkunFlowModeTests`, `PerushReadingProgressTests`, `SelectionModeTests`, `FloatingSearchBarTests`, `PickerPopupFocusTests`, `WindowsDesktopLayoutTests`, `LearningCalendarLayoutTests`, `ParashaListLayoutTests`, `BookmarkFlowTests`, `MinhagPreferencesFlowTests`, `SharedToolbarTests`, `WindowsNavigationPaneTests` (legacy model) | reader/navigation/selection/search/progress/compact-mode behaviors across [perek-reader](perek-reader.md), [navigation](navigation.md), [search](search.md), [learning-calendar](learning-calendar.md) |
+| Mobile e2e (Appium): reader scroll/selection chrome, redefined verse-landing viewport assertions, calendar snapshot, tile navigation | the mobile-facing acceptance criteria across reader/calendar/home specs |
 
 ## 5. Coverage and quality gates
 

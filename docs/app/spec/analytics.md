@@ -1,7 +1,7 @@
 # Analytics
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Firebase Analytics on Android/iOS only, in the shared `tanah-al-haperek`
 project. No-op on Windows/MacCatalyst. Privacy posture is contractual: no

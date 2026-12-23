@@ -1,7 +1,7 @@
 # Search
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The app has one unified search architecture used in two surfaces: the global
 search (home search field → `HomeSearchPage`) and the in-reader floating
@@ -113,6 +113,13 @@ Evidence: `SearchIndexService` header comments and layout logic.
 - Every hit renders: category chip (Hebrew kind name), title, and an HTML
   **snippet** with the matched phrase highlighted
   (`SearchText.Snippet`). Thumbnails where available (authors).
+- Article hits also render a reading-time badge
+  (`SearchResultReadingTimeBadge`) when the API batches a persisted metric
+  for the **full article body** — never the excerpt or abstract. The badge
+  is the shared rounded label (for example `זמן קריאה משוער: 2 דקות` for
+  61 seconds); absent metrics and verified-empty bodies render no badge.
+  Other result kinds expose no reading-time badge, so unrelated catalogues
+  cannot accidentally inherit one.
 - Result list is paged by a user-adjustable limit (default 10, clamped
   1-50) with load-more growth.
 - Remote kinds merge beside the local pipeline: article/Tanahpedia requests
@@ -144,7 +151,22 @@ instance in the Perek division — Back returns to the search context (see
 - Scope: the current chapter by default; while a pasuk is focused the scope
   narrows to that pasuk and the header says so.
 - Results navigate **within the chapter** — scroll-and-highlight rather
-  than page navigation, when the hit is in the current unit.
+  than page navigation, when the hit is in the current unit. Landing is
+  platform-verified rather than one fire-and-forget `ScrollTo`, because a
+  virtualized/recycled row can silently undo an early scroll:
+  - a pasuk hit lands with its row at the top of the **readable viewport** —
+    the later of the list's own top and the bottom of overlay toolbar chrome,
+    with bottom-dock occlusion likewise excluded. When the list physically
+    cannot scroll far enough, keeping the row visible inside that viewport
+    is the final landing rather than oscillating forever;
+  - a perush hit first enables/reveals the matched perush when needed, then
+    lands the matched note line below the same chrome with the perush-name
+    header kept visible when both fit. The target band is 96 dip below the
+    readable top; a very long pasuk whose name and match cannot share the
+    viewport accepts the readable match itself;
+  - the landing is re-verified over consecutive settled frames. Once the
+    requested row stays landed, that row becomes the intentional reading-
+    progress anchor even if the platform never emitted a user-scroll tick.
 - The reader's chapter search paints above every other reader overlay and
   owns Back while open ([perek-reader.md](perek-reader.md) §12).
 
@@ -174,8 +196,10 @@ Evidence: `Services/SearchHistoryService.cs`.
   row; installing the pack and returning re-runs the search to include
   commentary hits.
 - AC-3: Typing quickly never shows results for a superseded query.
-- AC-4: Tapping a pasuk hit opens the reader scrolled to that pasuk with
-  the highlight visible; Back returns to search results.
+- AC-4: Tapping a pasuk hit opens the reader with that pasuk's first
+  readable row at the unobstructed viewport top and the highlight visible;
+  Back returns to search results, and the landed row becomes the reading-
+  progress anchor.
 - AC-5: Screen results always outrank content results.
 - AC-6: A slow API never delays local pasuk results; remote hits merge in
   when they arrive.
@@ -183,6 +207,9 @@ Evidence: `Services/SearchHistoryService.cs`.
   late acharonim) within relevance ordering.
 - AC-8: The first-ever perush search after pack install uses the delivered
   prebuilt index — no multi-minute device-side build.
+- AC-9: An article hit with a persisted full-body metric shows the rounded
+  reading-time badge in the result row; one without a metric, with a
+  verified-empty metric, or of any non-article kind shows no badge.
 
 ## Test mapping
 
@@ -190,7 +217,7 @@ Evidence: `Services/SearchHistoryService.cs`.
   management, debounce versioning), `SearchIndexService` tests (tiered
   query fallback, generation ordering, adoption/rejection markers, LRU
   bounds), `SearchHistoryService` tests, `HomeNavigationSearch` tests,
-  snippet/highlight tests.
+  `ArticleSearchService`/result-badge tests, snippet/highlight tests.
 - E2e: search scenarios across mobile suites (including the warmup
   posture); Windows e2e search suites.
 

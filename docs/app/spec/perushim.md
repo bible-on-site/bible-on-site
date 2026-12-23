@@ -1,7 +1,7 @@
 # Perushim (commentary)
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Perushim are the classic commentaries layered onto the reading experience:
 inline beneath pesukim, in a bottom sheet for selection, and complete in the
@@ -21,7 +21,7 @@ Two separate SQLite databases with deliberately different delivery:
 | Database | Bundled? | Contents |
 | --- | --- | --- |
 | `sefaria-dump-5784-sivan-4.perushim_catalog.sqlite` | **yes** (~40 KB in the app package) | perush metadata: id, name, priority |
-| `sefaria-dump-5784-sivan-4.perushim_notes.sqlite` | **no** — extension pack | the commentary text per pasuk (hundreds of MB) plus a ready-to-query FTS5 search index sidecar (`…hebrew_search.sqlite`) |
+| `sefaria-dump-5784-sivan-4.perushim_notes.sqlite` | **no** — extension pack | the commentary text per pasuk (hundreds of MB), stored reading metrics, plus a ready-to-query FTS5 search index sidecar (`…hebrew_search.sqlite`) |
 
 - The catalog refreshes from the installed app on every use through the
   `PackagedDatabase` mechanism — generated IDs can change between releases,
@@ -31,6 +31,12 @@ Two separate SQLite databases with deliberately different delivery:
   local notes DB against the catalog; incompatible payloads are rejected
   (see [extension-packs.md](extension-packs.md) for the fingerprint contract).
 - Both databases open read-only.
+- Current notes packs also carry two metric tables: `tanah_perush_metric`
+  (per perush+perek stored word-count/reading-time metadata) and
+  `tanah_note_metric` (`perush_id, perek_id, pasuk, note_idx, word_count,
+  cumulative_words`, keyed so selected perushim can be read in one batched
+  ordered query). Packs predating those tables still work as commentary;
+  the metric reads degrade to empty/null without blocking reading (§6).
 - Without notes, all perushim surfaces degrade to empty states with a
   download affordance — never errors, never blocked reading.
 
@@ -93,6 +99,11 @@ Opened from the bottom bar **פרושים** chevron. Contents:
   bold (primary/accent color) followed by the HTML commentary body —
   justified, RTL, line height 1.4, sized by the perush font factor
   ([text-display.md](text-display.md)).
+- Notes of the same perush under one pasuk aggregate into one rendered
+  commentary block in note-index order. Blocks under the pasuk follow the
+  catalog/display priority order, not the order in which the user happened
+  to check boxes. This rendered-block order is also the reading-progress
+  axis order (§6).
 - A perush row surfaces as **one unit**: a fixed-height loading slot holds
   the row until the HTML body materializes, so the name never flashes alone
   and recycled cells never pair a new name with stale content (#2451).
@@ -105,11 +116,41 @@ The focused-pasuk view ([perek-reader.md](perek-reader.md) §6) lists **all**
 commentaries covering the pasuk — independent of the sheet's checked
 selection and not limited by the inline cap. Same rendering rules as inline.
 
-## 6. Reading-time badges
+## 6. Reading metrics and progress
+
+Evidence: [`Services/PerushimNotesService.cs`](../../../app/BibleOnSite/Services/PerushimNotesService.cs)
+(`GetPerushMetricsForPerekAsync`, `GetNoteProgressUnitsForPerekAsync`),
+[`Helpers/PerushProgressUnits.cs`](../../../app/BibleOnSite/Helpers/PerushProgressUnits.cs).
 
 Perushim carry stored reading metrics (word count → estimated minutes)
 rendered as a badge in the sheet rows. Metrics are best-effort: absent
 metrics hide the badge without affecting anything else.
+
+The same notes pack also powers a second reading-progress hairline in the
+perek reader ([perek-reader.md](perek-reader.md) §8):
+
+- `GetNoteProgressUnitsForPerekAsync(perekId, perushIds)` reads
+  `tanah_note_metric` in one ordered, parameter-bound IN query keyed by
+  `(perush_id, perek_id)`. A unit key is `{pasuk}:{note_idx}` and carries
+  that note's word count plus cumulative words within the perush/perek.
+  A `SQLiteException` — notably a pack predating the metric tables —
+  degrades to an empty map.
+- The projection validates each selected perush independently: keys must
+  parse and advance strictly in pasuk/note-index order, remain inside the
+  chapter, carry nonnegative word counts, keep exact cumulative totals,
+  and sum to the perush's stored perek metric. Valid notes aggregate into
+  the same `(pasuk, perush)` blocks the inline reader renders.
+- The flattened axis follows visual reading order — pasukim in chapter
+  order, then selected perushim in catalog/display order. Any unknown,
+  corrupt, or incomplete selected perush collapses the entire projection
+  to hidden rather than presenting a partial axis as if complete.
+- During scrolling, blocks in earlier pasukim count in full, realized
+  blocks in the anchor row interpolate by the measured portion already
+  above the viewport top, later pasukim count zero, and the reader's
+  reading-content-end measurement completes the axis. Unrealized blocks
+  never fabricate interpolation.
+- The hairline is described `התקדמות קריאת הפירושים המוצגים` and hides in
+  תיקון קוראים because that scripture-only surface renders no commentary.
 
 ## 7. Ordering contract
 
@@ -140,13 +181,22 @@ metrics hide the badge without affecting anything else.
   another's rows (generation stamping).
 - AC-7: Removing the pack in Preferences and returning to the reader clears
   all commentary surfaces without a restart.
+- AC-8: On a current pack, checking perushim with complete metrics shows
+  the commentary progress hairline and advances it through the rendered
+  perush/pasuk blocks; a pack lacking or corrupting the metric tables hides
+  the axis while still rendering commentary.
+- AC-9: Multiple checked perushim render beneath each pasuk in catalog
+  priority order with each perush's notes aggregated in note-index order.
 
 ## Test mapping
 
 - Unit: perushim load generation/ordering tests, notes validation tests,
-  inline-limit tests — `app/BibleOnSite.Tests` (`*Perushim*`).
-- Mobile e2e: synthetic-perushim seam (`TryApplySyntheticPerushimForE2e`)
-  lets e2e exercise inline/focused rendering without the real pack.
+  inline-limit tests, `PerushimNotesServiceTests`, `PerushProgressUnitsTests` —
+  `app/BibleOnSite.Tests` (`*Perushim*`).
+- Mobile/Windows e2e: `PerushReadingProgressTests` covers the live
+  commentary hairline; the synthetic-perushim seam
+  (`TryApplySyntheticPerushimForE2e`) lets e2e exercise inline/focused
+  rendering without the real pack.
 
 ## Gaps
 

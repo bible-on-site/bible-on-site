@@ -1,7 +1,7 @@
 # Preferences, bookmarks, and cloud sync
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Every user-facing setting, its storage key, default, range, and the
 cross-device synchronization contract. This spec is normative for durable
@@ -114,6 +114,7 @@ pages when they differ from ambient state.
 - `RecentSearches.v1` — search history ([search.md](search.md)) — **not** synced.
 - `cloudSyncDeviceId` — the sync device identity (§4) — not synced itself.
 - `BibleOnSite.WindowsNavPanePinned` — Windows-only nav-pane collapse state — not synced.
+- `BibleOnSite.WindowsWindowPlacement` — Windows-only window rectangle/maximized token ([navigation.md](navigation.md) §8) — not synced.
 - The sync stamp store itself (parallel key set).
 - Notification scheduling state — see [notifications.md](notifications.md).
 

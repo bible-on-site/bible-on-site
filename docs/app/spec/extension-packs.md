@@ -1,7 +1,7 @@
 # Extension packs: delivery, lifecycle, removal
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Large optional content — commentary notes and recitation audio — ships as
 store-delivered extension packs so the base app stays small. The detailed
@@ -14,8 +14,8 @@ mechanics, which are infrastructure rather than app behavior).
 
 | Pack | Payload | Delivery per platform |
 | --- | --- | --- |
-| Commentary notes | `….perushim_notes.sqlite` + `….hebrew_search.sqlite` (prebuilt FTS5 index — the device never rebuilds it, #2222) | Android: PAD on-demand pack `perushim_notes` inside the AAB. iOS: Apple-hosted managed pack `perushim-notes-slim`. Windows: MSIX optional package / Store durable add-on, with HTTPS release-payload fallback |
-| Recitation audio ×39 sefarim | `recitation_{seferId}.zip` of SHA-named MP3s | Android: PAD `recitation_{seferId}`. iOS: managed `recitation-{seferId}`. Windows: optional packages/add-ons + fallback |
+| Commentary notes | `….perushim_notes.sqlite` (current generation includes note/perush reading-metric tables) + `….hebrew_search.sqlite` (prebuilt FTS5 index — the device never rebuilds it, #2222) | Android: PAD on-demand pack `perushim_notes` inside the AAB. iOS: Apple-hosted managed pack `perushim-notes-slim`. Windows: MSIX optional package / Store durable add-on, with HTTPS release-payload fallback |
+| Recitation audio ×39 sefarim | `recitation_{seferId}.zip` of SHA-named playback files — `{playbackSha256}.ogg` for the catalogued 24 kbps ogg-opus variant, or `{audioSha256}.mp3` when no derived variant exists. The opus variant is catalogued for Android/iOS packaging; Windows packs carry the archival MP3 | Android: PAD `recitation_{seferId}`. iOS: managed `recitation-{seferId}`. Windows: optional packages/add-ons + fallback |
 | Commentary catalog (~40 KB) | perush metadata | **bundled in the app**, refreshed by hash — never a pack |
 | Recitation catalog | `recitation-catalog.json` tracks/hashes/timings | **bundled in the app** — never a pack |
 
@@ -42,8 +42,9 @@ mechanics, which are infrastructure rather than app behavior).
 - **Recitation**: installing resolves the selected perakim to their sefer
   packs, fetches each zip, verifies zip SHA-256 + size + exact entry
   inventory against the bundled catalog, then extracts tracks to
-  `extensions/recitation/{audioSha256}.mp3` with per-file hash verification
-  and atomic rename. **Completed chapters survive cancellation.**
+  `extensions/recitation/{playbackSha256}.ogg` (or `{audioSha256}.mp3`
+  without a derived variant) with per-file hash verification and atomic
+  rename. **Completed chapters survive cancellation.**
 - Download progress is visible in the extension-packs management UI
   (Preferences → packs) and in the reader's in-place download states
   ([recitation.md](recitation.md) §2).
@@ -57,10 +58,13 @@ mechanics, which are infrastructure rather than app behavior).
   channel.
 - On app update the stores redeliver changed packs automatically.
   Commentary compares `build_timestamp` on every init and replaces the
-  local DB when the store copy is newer. Recitation reuses local MP3s whose
-  hash still matches the new catalog and re-extracts only changed books;
-  word timings live in the bundled catalog so timing fixes ride app
-  releases without re-downloading unchanged audio.
+  local DB when the store copy is newer. Recitation reuses local playback
+  files whose hash still matches the new catalog and re-extracts only
+  changed books; when a new derived ogg-opus variant appears, the install
+  state follows the playback file, while the archival MP3 is retained only
+  until its verified replacement installs and is then swept as obsolete.
+  Word timings live in the bundled catalog so
+  timing fixes ride app releases without re-downloading unchanged audio.
 - Extraction caches are generation-scoped (`asset_packs/{version}-{build}`)
   so an updated app re-extracts rather than trusting stale copies; prior
   generations are swept. `UpdateAsync` also sweeps audio files the current
@@ -73,8 +77,8 @@ mechanics, which are infrastructure rather than app behavior).
 
 ## 4. Removal semantics (normative, #2098)
 
-- **Recitation removal is clean**: deleted MP3s stay deleted until the user
-  downloads again — init never re-downloads audio on its own.
+- **Recitation removal is clean**: deleted playback files stay deleted
+  until the user downloads again — init never re-downloads audio on its own.
 - **Commentary removal needs a tombstone**: because the store keeps its
   copy delivered, deleting the app-data DB alone is silently undone on the
   next init. Deliberate removal writes a persistent `.removed` marker

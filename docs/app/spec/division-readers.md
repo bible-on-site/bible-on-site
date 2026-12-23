@@ -1,7 +1,7 @@
 # Division readers (parasha, masora, moed) and the learning calendar
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 Beyond the perek reader, the app offers three alternative reading divisions
 — alternative ways of slicing the same canonical text — plus the 929
@@ -31,10 +31,13 @@ endSegmentIndex?}`:
   pesukim. Boundary pesukim are included whole when a range clips a perek.
 - Data source for parasha/masora: the bundled tanah-view SQLite's shared
   `tanah_reading_unit`/`tanah_reading_unit_range` tables (contract version
-  1 — see [data-contracts.md](data-contracts.md)). Moed units come from the
-  API catalogue (cached offline).
+  1 — see [data-contracts.md](data-contracts.md)). The unit row's **`slug`**
+  column is required at the pinned schema generation: decimal `unit_id` for
+  מסורה and the hyphen-joined Hebrew parasha name for פרשה. Moed units come
+  from the API catalogue (cached offline).
 - A division is **unavailable** when the packaged database ships no units
-  for it — surfaces degrade rather than error.
+  for it — or predates the required unit schema such as `slug` — and its
+  surfaces degrade rather than error.
 
 ## 2. פרשה על הפרק (parasha reader)
 
@@ -56,7 +59,10 @@ endSegmentIndex?}`:
   units, same reading modes/selection/playback as the perek reader.
   Recitation chains across the unit's perakim in reading order.
 - `ParashaListPage` is the listing above the reader (the flyout/menu
-  destination); it links into specific units.
+  destination); it links into specific units. On Windows its rows cap and
+  center at the desktop content width (960 dip — [navigation.md](navigation.md)
+  §8) instead of stretching edge to edge; touch platforms keep
+  unconstrained fill.
 - Units resolve perek-level deep links and resume points to the selected
   reading instance (`GetParashaContainingPasuk`).
 
@@ -98,7 +104,12 @@ endSegmentIndex?}`:
 - The same chrome: top bar, bottom bar (perushim/text/articles/fullscreen),
   selection model, focused-pasuk view, perushim sheet, chapter search,
   recitation engine with multi-perek clip queue, reading progress, Windows
-  desktop surfaces.
+  desktop surfaces. On Windows all division readers participate in unit
+  stepping (PgUp/PgDn and free horizontal arrows), edge-overflow wheel
+  navigation, initial focus, and fullscreen; parasha additionally has an
+  in-page search surface, while masora/moed deliberately do not implement
+  Ctrl+F search. The shared input/focus/placement contract is
+  [navigation.md](navigation.md) §8.
 - Analytics emit unit-scoped screen views from lifecycle and carousel
   swipes (see [analytics.md](analytics.md)).
 - Swiping between units lazy-loads rows; the carousel rebinds on lazy
@@ -136,6 +147,10 @@ Perek-division instance) so Back returns to the viewed month —
   recitation chains the unit's perakim in reading order.
 - AC-8: Sharing a selection spanning a Haftarah jump produces a URL that
   lands on the shared pasuk.
+- AC-9: On Windows, every division reader steps exactly one unit with
+  PgUp/PgDn/free arrows or edge-overflow wheel only when no transient
+  surface owns input; masora/moed leave Ctrl+F unhandled because they have
+  no unit search surface.
 
 ## Test mapping
 
@@ -143,7 +158,8 @@ Perek-division instance) so Back returns to the viewed month —
   schedule-service cycle/review/projection tests, range clipping and
   `PerekIdsForRange` tests, share-link builder tests —
   `app/BibleOnSite.Tests`.
-- E2e: calendar navigation scenarios, parasha reader suites.
+- E2e: calendar navigation scenarios, parasha reader suites, Windows
+  `ParashaWheelNavigationTests` and division picker/focus coverage.
 
 ## Gaps
 

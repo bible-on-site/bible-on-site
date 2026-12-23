@@ -1,7 +1,7 @@
 # Perek reader (על הפרק)
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 The perek reader is the app's core reading surface: one of the 929 perakim
 at a time, swiped horizontally, with layered reading modes, pesukim
@@ -15,9 +15,16 @@ Evidence: [`Pages/PerekPage.xaml`](../../../app/BibleOnSite/Pages/PerekPage.xaml
 [`PerekPage.Recitation.cs`](../../../app/BibleOnSite/Pages/PerekPage.Recitation.cs),
 [`PerekPage.Search.cs`](../../../app/BibleOnSite/Pages/PerekPage.Search.cs),
 [`ViewModels/PerekViewModel.cs`](../../../app/BibleOnSite/ViewModels/PerekViewModel.cs),
-and the shared reader coordinators under `Helpers/Reader*.cs` (introduced in
+[`Controls/PerekIllustrationGallery.xaml`](../../../app/BibleOnSite/Controls/PerekIllustrationGallery.xaml),
+[`Models/PerekIllustration.cs`](../../../app/BibleOnSite/Models/PerekIllustration.cs),
+[`Services/PerekIllustrationImageLoader.cs`](../../../app/BibleOnSite/Services/PerekIllustrationImageLoader.cs),
+the shared reader coordinators under `Helpers/Reader*.cs` (introduced in
 #2573 so all four reader pages share one implementation with per-division
-adapters).
+adapters), and the reading-measurement helpers
+[`ReaderScrollMetrics.cs`](../../../app/BibleOnSite/Helpers/ReaderScrollMetrics.cs),
+[`PerushProgressUnits.cs`](../../../app/BibleOnSite/Helpers/PerushProgressUnits.cs),
+[`TikkunReadingProgress.cs`](../../../app/BibleOnSite/Helpers/TikkunReadingProgress.cs),
+[`ReadingProgressAnchorResolver.cs`](../../../app/BibleOnSite/Helpers/ReadingProgressAnchorResolver.cs).
 
 ## 1. Reader instances and identity
 
@@ -77,6 +84,9 @@ Evidence: `PerekDataService.GetTodaysPerekId`,
 - After load: the carousel snaps without animation to the target position,
   adjacent perakim preload, the chapter's perushim load in background, and
   the search-landing (if any) applies.
+- A starter snapshot that arrives after the reader opened refreshes the
+  article badge/list and reapplies the illustration metadata to every
+  realized reader perek; image bytes still load lazily in the background.
 - Returning to an already-running reader honors a pending `?perekId=` query
   like a fresh navigation, re-checks perushim availability (packs may have
   been installed meanwhile), and re-raises the search introduction.
@@ -86,12 +96,13 @@ Evidence: `PerekDataService.GetTodaysPerekId`,
 ```
 ┌ ReaderToolbar (SharedTopBar; hidden while searching/selection-mode) ─┐
 │  [capsule back/home] [perek source title ▾] [bookmark] [⋮ menu]      │
-├ ReadingProgressBar (hairline, word-weighted fraction) ───────────────┤
+├ ReadingProgressLayer (scripture + commentary hairlines) ─────────────┤
 │ ContentArea:                                                         │
 │   PerekCarousel → per perek:                                         │
 │     header: source, header line, Hebrew date, reading-time badge,    │
 │             [play ▶] (when recitation published + qriynot on)        │
 │     dedication lines (when present)                                  │
+│     scrolling header: editorial illustration gallery (when present)  │
 │     PasukimCollection (vertical) or TikkunScrollView (flow)          │
 │   ArticlesCollection (replaces text surface in articles mode)        │
 │   overlays: PerushimSheet, ReaderMenuOverlay, FocusedPasukOverlay,   │
@@ -147,6 +158,62 @@ Prev/next disable at the edges of the 929-perek corpus. In home builds the
 fan menu is removed entirely and its functions live in the toolbar title
 (picker) and capsule.
 
+### Editorial perek illustrations
+
+Evidence: [`Controls/PerekIllustrationGallery.xaml`](../../../app/BibleOnSite/Controls/PerekIllustrationGallery.xaml),
+[`Models/PerekIllustration.cs`](../../../app/BibleOnSite/Models/PerekIllustration.cs),
+[`Services/PerekIllustrationImageLoader.cs`](../../../app/BibleOnSite/Services/PerekIllustrationImageLoader.cs),
+[`Services/StarterService.cs`](../../../app/BibleOnSite/Services/StarterService.cs).
+
+The perek reader can show editorial illustrations for the chapter. This is
+metadata-driven optional content, never a rendering prerequisite:
+
+- The starter snapshot carries `perekIllustrations`. Only entries with a
+  WebP **display** variant participate; a perek's gallery orders them by
+  editorial `sortOrder` and then id. The regular perek reader hosts the
+  gallery in the scrolling header of `PasukimCollection`; it is not part of
+  the division readers' multi-perek units and it collapses completely when
+  the perek has no usable illustrations. In home-navigation builds the
+  chapter heading itself is prepended to the same scrolling header, so the
+  illustrations scroll with the chapter rather than pinning under the
+  toolbar.
+- The gallery frame reserves the display variant's aspect ratio before
+  pixels arrive (16:9 when dimensions are absent), is capped at 520 dip,
+  and centers in the reading column. Image pixels download asynchronously
+  into the shared metadata object — scripture text, swiping, and recycled
+  carousel pages never wait for the network. A zero-image state takes no
+  space.
+- Pixel loading is a durable-cache concern only in the disposable cache
+  directory: `perek-illustrations/{sha256(s3Key)}.webp`. The asset URL is
+  the assets origin plus each S3 key segment percent-encoded; downloads use
+  a 15 s client timeout, share concurrent requests for the same key, write
+  atomically, and delete an empty result. Any failure or missing bytes
+  yields null rather than an error surface.
+- While pixels load, the frame shows a spinner described `טוען איור`; on
+  failure it shows `האיור אינו זמין כרגע` inside the reserved frame. The
+  caption remains available. Captions render at most two lines with tail
+  truncation; `captionMarkdown` supports only `**emphasis**` spans as bold
+  and falls back to the plain caption, while credit is appended as a plain
+  ` · {credit}` suffix. Image accessibility text falls back in the chain
+  alt text → description → caption.
+- Multiple illustrations expose non-looping navigation: position text
+  `{current}/{count}` (accessibility `איור {current} מתוך {count}`), RTL
+  previous/next chevrons described `האיור הקודם`/`האיור הבא`, and disabled
+  buttons at the ends. A single illustration hides those controls and does
+  not claim horizontal gestures.
+- On Android the nested gallery owns an axis-locked horizontal drag inside
+  its visible bounds: right-to-left advances and left-to-right returns in
+  Hebrew reading flow, vertical drags remain ordinary chapter scrolling,
+  and the outer perek carousel must not consume the same gesture. On
+  Windows, focused gallery buttons also answer the matching Hebrew-flow
+  arrows through accelerators scoped to the gallery, so unclaimed arrows
+  still belong to perek navigation.
+- Illustrations are optional rollout data. A pre-rollout starter response
+  or cache without the `perekIllustrations` field degrades to no gallery;
+  because revision equality cannot prove such a snapshot is complete, the
+  starter refresh performs the full refresh once rather than treating the
+  missing field as current ([startup-and-connectivity.md](startup-and-connectivity.md) §2).
+
 ## 5. Reading modes
 
 ### Default mode
@@ -169,7 +236,9 @@ per-pasuk rows — the scroll-training view. Tapping the text **toggles
 hiding niqqud and taamim** (the marks), leaving the consonantal text; the
 mode remembers nothing — leaving tikkun mode always restores the marked
 display (`TikkunMarksHidden` resets). The pasuk numbers remain visible in
-the flow.
+the flow. The scripture progress hairline stays live in this mode (§8);
+the surface is scripture-only, so commentary never renders there and the
+commentary hairline hides rather than freezing at its last value.
 
 ### טעמי עשרת הדברות (taamim variants)
 
@@ -279,19 +348,94 @@ Evidence: [`Helpers/ScriptureShareLinkBuilder.cs`](../../../app/BibleOnSite/Help
 
 ## 8. Reading progress
 
-Evidence: `PerekViewModel.UpdateReadingProgress`, `ReadingProgressEngine`,
+Evidence: `PerekViewModel.UpdateReadingProgress`,
+`PerekViewModel.UpdateTikkunReadingProgress`,
+[`Helpers/ReadingProgressEngine.cs`](../../../app/BibleOnSite/Helpers/ReadingProgressEngine.cs),
+[`Helpers/ReaderScrollMetrics.cs`](../../../app/BibleOnSite/Helpers/ReaderScrollMetrics.cs),
+[`Helpers/PerushProgressUnits.cs`](../../../app/BibleOnSite/Helpers/PerushProgressUnits.cs),
+[`Helpers/TikkunReadingProgress.cs`](../../../app/BibleOnSite/Helpers/TikkunReadingProgress.cs),
 issue #2607.
 
-- A hairline progress bar above the content shows the **word-weighted
-  fraction** of the chapter already scrolled past, computed from stored
-  per-pasuk word metrics in the bundled database — not a naive pasuk count.
-- The anchor is the pasuk at the viewport top; when the content tail is
-  visible the fraction reads 100% (the web engine's rule). A chapter that
-  fits entirely on screen reads 100%.
-- Missing metric data (older packs) degrades to no progress and no badge —
-  reading never blocks on metrics.
+The reading-progress layer holds two stacked hairlines at the top of the
+reader viewport: the scripture axis first and the inline-commentary axis
+beneath it in the commentary color. Both are current-position indicators —
+back-scrolling lowers them; they are not completion records.
+
+### Scripture axis
+
+- The perek axis is the **word-weighted fraction** of the chapter before
+  the current reading anchor, computed from the stored
+  `tanah_perek_pasuk_metric` rows in the bundled database — not a naive
+  pasuk count. The virtualized list keeps display-item granularity: the
+  anchor is the first visible pasuk, and the anchor pasuk's own words count
+  only after scrolling advances beyond it.
+- Completion is deliberately measured at reading content, not at layout
+  padding: the final **reading row's** bottom edge must be inside the
+  native scroller viewport after subtracting the portion occluded by the
+  floating bottom bar. The blank footer exists only to keep that row clear
+  of the dock and never counts as unread or read text. An unrealized final
+  row cannot complete the axis.
+- The end measurement is re-evaluated when rows load or resize, when the
+  native scroller reports a layout/content-size pass, when fullscreen or
+  home-preview chrome visibility changes, and when the list handler or
+  viewport is recreated/resized. Native layout subscriptions attach to the
+  exact live scroller object and are re-armed after handler replacement;
+  chrome fade transitions re-measure at completion because a fading overlay
+  does not relayout the scroller.
+- Pasuk rows are realized and measured by object identity. Because the
+  display-item converter can rebuild rows for font/masking/שניים מקרא
+  changes, the cached anchor re-resolves to the replacement item for the
+  same logical pasuk and copy flags before measurement; a transient rebuild
+  must not erase the logical anchor. Likewise a virtualized adapter's
+  transient negative first-visible index is ignored rather than resetting
+  the anchor to the chapter start.
+- A programmatic search/deep-link landing is an intentional reading
+  position: once the target row remains landed for consecutive settled
+  frames, it publishes itself as the anchor even when the platform emitted
+  no user-scroll tick. End completion still uses the native final-row
+  measurement above.
+- A chapter whose reading end fits inside the unobstructed viewport reads
+  100% even without a scroll event. Missing metric data degrades to zero/no
+  visible progress and no badge — reading never blocks on metrics.
 - The header shows a **reading-time badge** (`PerekReadingTimeBadge`) from
-  the article/perek reading metrics (word count → estimated minutes).
+  the stored perek metric (word count → estimated minutes); a missing or
+  verified-empty metric hides it.
+
+### Inline-commentary axis
+
+Evidence: [`perushim.md`](perushim.md) §6 for the metric tables.
+
+- When inline perushim are selected, a second hairline measures the
+  word-weighted position through the **rendered commentary blocks**: pasuk
+  order, then the pasuk's selected perushim in the same catalog order used
+  for display. Stored `tanah_note_metric` rows are validated per perush
+  (ordered `pasuk:note_idx` units, nonnegative counts, exact cumulative
+  totals, and equality with the per-perek perush metric). Unknown,
+  corrupt, incomplete, or legacy-pack data collapses the whole commentary
+  projection rather than painting partial progress as complete.
+- Commentary interpolation uses the measured fraction of each realized
+  perush block inside the anchor row that has passed the viewport top.
+  Missing/unrealized blocks contribute no fabricated share; reaching the
+  same reading-content end as the scripture axis completes the commentary
+  axis too.
+- The commentary hairline is visible only when a complete projection
+  exists **and** the surface is not תיקון קוראים. It is described
+  `התקדמות קריאת הפירושים המוצגים`.
+
+### תיקון קוראים axis
+
+- In the continuous flow, shaped words carry their canonical pasuk number
+  in reading order. The anchor is the first pasuk whose drawable word
+  intersects the unobstructed viewport; pasuk markers and paragraph-break
+  ink carry no progress metadata. This matters because two pesukim can
+  share one justified line and שניים מקרא intentionally repeats copies —
+  the anchor follows reading order, not vertical geometry alone.
+- Flow completion uses the bottom edge of drawable reading content against
+  the viewport minus visible bottom chrome; trailing intentional paragraph
+  whitespace cannot hold completion hostage. Scroll, flow layout/size,
+  viewport resize, and chrome changes all re-evaluate the same measurement.
+- The scripture hairline therefore remains live in תיקון קוראים, while the
+  commentary hairline hides because that surface renders no commentary.
 
 ## 9. Reader search (in-chapter)
 
@@ -341,13 +485,55 @@ Only when nothing transient is up does Back navigate.
 
 ## 13. Windows desktop specifics
 
-Evidence: [`PerekPage.DesktopSurface.cs`](../../../app/BibleOnSite/Pages/PerekPage.DesktopSurface.cs).
+Evidence: [`PerekPage.DesktopSurface.cs`](../../../app/BibleOnSite/Pages/PerekPage.DesktopSurface.cs),
+[`Platforms/Windows/DesktopWindowChrome.cs`](../../../app/BibleOnSite/Platforms/Windows/DesktopWindowChrome.cs),
+[`Platforms/Windows/ReaderWheelNavigation.cs`](../../../app/BibleOnSite/Platforms/Windows/ReaderWheelNavigation.cs),
+[`Helpers/DesktopInput.cs`](../../../app/BibleOnSite/Helpers/DesktopInput.cs),
+[`Helpers/DesktopLayout.cs`](../../../app/BibleOnSite/Helpers/DesktopLayout.cs).
+The shared window/placement/focus contract is
+[navigation.md](navigation.md) §8; the reader-specific surface is:
 
-- F11 toggles reader fullscreen; the bottom bar labels the button
-  `מסך מלא (F11)`.
-- Alt+Left is a Back accelerator.
-- Keyboard/unit navigation surface (`IWindowsUnitNavSurface`) supports
-  direct perek navigation.
+- **Readable widths**: the scripture column caps at 920 dip and centers,
+  the floating bottom bar caps at 560 dip, and the perushim sheet caps at
+  760 dip. The carousel cell itself still fills the measured viewport —
+  only the inner reading column is capped — so adjacent chapters cannot
+  peek around the centered column. Windows sets carousel peek insets to
+  exactly zero (touch platforms keep the one-dip swipe hint) and keeps
+  programmatic jumps unanimated.
+- **Keyboard**: F11 toggles reader fullscreen (the bottom bar labels the
+  button `מסך מלא (F11)`) unless the picker or chapter search owns input;
+  Ctrl+F opens/refocuses chapter search unless the picker is open; Alt+Left
+  and the mouse Back button run the shared Back pipeline; Esc peels only
+  transient surfaces and never navigates. PgUp/PgDn and unclaimed
+  Left/Right arrows step one perek when no transient surface owns input —
+  left means next and right means previous in Hebrew RTL reading flow.
+  Focused controls keep their own caret/navigation/scrolling keys first.
+- **Mouse wheel**: the wheel handler attaches to the reading surface, not
+  the window. Ordinary vertical scrolling keeps priority. Only when the
+  innermost vertical reading pane under the pointer is already at the
+  scrolled edge does a full physical wheel detent (120 delta, accumulating
+  high-resolution partial deltas) overflow into one previous/next-perek
+  step. Fixed chrome neither navigates nor accumulates; horizontal wheel
+  input, modifier chords, and direction changes reset accumulation; even a
+  multi-detent event performs at most one navigation and preserves only the
+  partial remainder.
+- **Transient input ownership**: unit stepping, fullscreen, and Back all
+  refuse to act underneath the picker, search, selection, menu, or
+  fullscreen chrome. In-tree modal surfaces use the Windows popup focus
+  contract: Tab cycles inside the modal, entry retries stop as soon as
+  focus arrives by any path, and close restores the pre-open focus unless
+  focus legitimately moved elsewhere. The search filter sheet follows the
+  same scope; Ctrl+F while it is open targets the sheet rather than the
+  covered search input.
+- **Resize/navigation stability**: after resize, navigation, or native
+  carousel realization, the current logical perek is re-resolved before any
+  deferred native `ScrollIntoView`; layout notifications are coalesced and
+  evaluated after the WinUI layout pass so carousel correction never
+  re-enters measure and never snaps to a stale projection.
+- **Focus**: arriving at the reader gives focus to an open search input or
+  otherwise to the page's navigation entry point; Back can restore an
+  already-open search surface whose native presenter was destroyed, and the
+  focus retry loop yields once the user focuses any other element.
 - Pesukim text is not selectable in the list rows (the tap chain owns
   pointer input) but is selectable in the focused-pasuk view.
 
@@ -378,19 +564,46 @@ Evidence: [`PerekPage.DesktopSurface.cs`](../../../app/BibleOnSite/Pages/PerekPa
   cause clears; a concurrent successful navigation is never overwritten by a
   stale failure.
 - AC-10: The progress hairline reflects word-weighted position and reads
-  full when the chapter end is visible.
+  full exactly when the final reading row's edge is visible inside the
+  unobstructed viewport; the blank footer alone never completes it, and a
+  chapter fitting on screen completes without scrolling.
 - AC-11: Airplane-mode reading of any perek works fully offline except
   articles/perushim that were never downloaded.
+- AC-12: With starter illustration metadata available, the gallery reserves
+  the correct frame before pixels arrive, renders cached/downloaded images
+  without blocking scripture, and shows the non-blocking unavailable
+  fallback for a failed asset. Without metadata it consumes no space.
+- AC-13: A multi-image gallery steps in editorial order through its buttons
+  and Android horizontal swipe, clamps at both ends, and never lets the
+  same horizontal gesture turn the outer perek carousel; vertical drag
+  remains chapter scrolling.
+- AC-14: With complete perush metrics and inline commentary selected, the
+  commentary hairline advances through rendered blocks and reaches full at
+  the reading-content end; legacy/incomplete metrics hide it. Entering
+  תיקון קוראים hides the commentary axis while keeping the scripture axis
+  live.
+- AC-15: On Windows, wheel overflow at a reading edge, PgUp/PgDn, and free
+  horizontal arrows each step exactly one perek in the Hebrew direction,
+  while scrollable content, transient surfaces, and focused controls retain
+  their own input.
 
 ## Test mapping
 
 - Unit: `ReaderBackPolicyTests`, `ReaderSurfaceStateTests`, reading-progress
-  engine tests, taamim/divine-name masking tests, `PerekViewModel` tests,
-  carousel/scroll-top helpers — `app/BibleOnSite.Tests`.
+  engine tests, `ReaderScrollMetricsTests`, `ReadingProgressAnchorResolverTests`,
+  `ReadingProgressPlacementContractTests`, `PerushProgressUnitsTests`,
+  `TikkunReadingProgressTests`, `PerekIllustrationTests`,
+  `PerekIllustrationGalleryTests`, `PerekIllustrationImageLoaderTests`,
+  `PerekIllustrationSwipeGestureTests`, `StarterPerekIllustrationTests`,
+  taamim/divine-name masking tests, `PerekViewModel` tests,
+  carousel/scroll-top helpers, popup-focus and Windows input/layout helpers —
+  `app/BibleOnSite.Tests`.
 - Mobile e2e: reader scenarios (swipe, selection, focus, playback) in
-  `app/BibleOnSite.Tests.MobileE2E`.
-- Windows e2e: `app/BibleOnSite.Tests.E2E` reader suites incl. fullscreen
-  and picker flows.
+  `app/BibleOnSite.Tests.MobileE2E`, including the redefined verse-landing
+  viewport contract.
+- Windows e2e: `app/BibleOnSite.Tests.E2E` reader suites incl. fullscreen,
+  picker/focus, wheel navigation, desktop-layout measurement, and
+  `TikkunFlowModeTests`.
 
 ## Gaps
 
@@ -401,3 +614,11 @@ Evidence: [`PerekPage.DesktopSurface.cs`](../../../app/BibleOnSite/Pages/PerekPa
   the typography contract is in [text-display.md](text-display.md).
 - Gesture timing constants (`ReaderGestureTiming`) are contractual only in
   their roles (long-press duration, scroll debounce), not exact values.
+- Editorial illustration content, the server-side image pipeline, and the
+  exact published variant set are content/infrastructure. The app contract
+  consumes only the starter metadata shape. Variants carry byte counts but
+  no content hash, so cache trust is the atomic nonempty-file contract
+  rather than content authentication.
+- The exact WinUI/Android native scrolling implementation is platform
+  detail; the contract is the observable gesture ownership, one-unit steps,
+  and stale-projection safety described above.

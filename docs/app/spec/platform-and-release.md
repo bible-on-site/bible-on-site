@@ -1,7 +1,7 @@
 # Platform, build, release, and store contract
 
 > Part of the [app specification](README.md) at pinned commit
-> `7fccbac28a28a37c6749e79935a64f31a487c683`.
+> `6279840a283d1c6e2d1522a99f915323e448edc5`.
 
 This spec captures what a reimplementation must reproduce about application
 identity, versioning, packaging, store presence, and update compatibility —
@@ -32,13 +32,13 @@ Evidence: [`app/BibleOnSite/BibleOnSite.csproj`](../../../app/BibleOnSite/BibleO
 
 ## 2. Versioning contract
 
-At the pinned commit `ApplicationDisplayVersion` is `5.1.83`.
+At the pinned commit `ApplicationDisplayVersion` is `5.1.96`.
 
 | Platform | Version fields | Rule |
 | --- | --- | --- |
-| Android | `versionName` = display version; `versionCode` = `major*10^7 + minor*10^5 + patch` (5.1.83 → `50100083`) | versionCode must strictly increase; it continues the Play Store's legacy base (40000017-era), so the formula never regresses across marketing-version bumps |
-| iOS / MacCatalyst | `CFBundleShortVersionString` = display version; `CFBundleVersion` = same computed integer (`50100083`) | must never regress |
-| Windows | MSIX 4-part version `major.minor.patch.0` (e.g. `5.1.83.0`) | the Store owns the revision component; the NUKE packer pins it to 0. Leading marketing version keeps packages strictly increasing (`5.1.0.0 > 5.0.224.0`) |
+| Android | `versionName` = display version; `versionCode` = `major*10^7 + minor*10^5 + patch` (5.1.96 → `50100096`) | versionCode must strictly increase; it continues the Play Store's legacy base (40000017-era), so the formula never regresses across marketing-version bumps |
+| iOS / MacCatalyst | `CFBundleShortVersionString` = display version; `CFBundleVersion` = same computed integer (`50100096`) | must never regress |
+| Windows | MSIX 4-part version `major.minor.patch.0` (e.g. `5.1.96.0`) | the Store owns the revision component; the NUKE packer pins it to 0. Leading marketing version keeps packages strictly increasing (`5.1.0.0 > 5.0.224.0`) |
 
 Evidence: the version block and comments in
 [`BibleOnSite.csproj`](../../../app/BibleOnSite/BibleOnSite.csproj) (lines
@@ -159,7 +159,8 @@ targets.
 - `extension-packs.json5` is packaged logically as
   `windows-extension-packs.json`.
 - Desktop chrome is customized: RTL title bar, pinned/adaptive navigation
-  pane, always-on-top option — see [navigation.md](navigation.md) §Windows.
+  pane (legacy navigation builds), always-on-top option, placement restore,
+  keyboard/wheel/focus layer — see [navigation.md](navigation.md) §8.
 
 ## 8. MacCatalyst status (explicit gap)
 
@@ -202,9 +203,10 @@ update in place from the MAUI app:
 2. **Monotonic build numbers** (§2) continuing the MAUI sequence.
 3. **Durable local state migration**: the MAUI app leaves MAUI Preferences
    key/value stores, files in the app-data directory (bookmarks file,
-   cached API snapshots, packaged-database copies with `.srcver` markers),
-   the cache directory (search index, recitation clips), and extension
-   payload files. The complete matrix is [durable-state.md](durable-state.md).
+   cached API snapshots, article-body cache, packaged-database copies with
+   `.srcver` markers, extension payload files), and the cache directory
+   (search index, illustration variants). The complete matrix is
+   [durable-state.md](durable-state.md).
    A native rewrite must either read or deliberately migrate this state —
    users must not lose bookmarks, preferences, or downloaded packs across
    the technology switch. Platform note: Android/iOS preference stores are
