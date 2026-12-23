@@ -109,6 +109,7 @@ function runProcess(command, args, options = {}) {
 	return new Promise((resolve, reject) => {
 		const child = spawn(command, args, {
 			cwd: options.cwd,
+			shell: options.shell === true,
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		const stdout = [];
@@ -165,19 +166,36 @@ async function selectDevice(requestedSerial) {
 	return devices[0];
 }
 
+/**
+ * Refuses multi-user devices whose foreground user is not the primary user.
+ * `pm clear`, `run-as`, and the report poll all operate on user 0, while
+ * `am start` launches in the foreground user — with a secondary user active
+ * the harness would wipe primary-profile data and never see the probe report.
+ */
+async function assertPrimaryForegroundUser(serial) {
+	const result = await adbOnDevice(serial, ["shell", "am", "get-current-user"]);
+	const foregroundUser = result.stdout.toString("utf8").trim();
+	if (foregroundUser !== "0") {
+		throw new Error(
+			`The upgrade harness clears, stages, and polls only the primary Android user (user 0), ` +
+				`but the foreground user on ${serial} is "${foregroundUser}". ` +
+				`Switch the device foreground back to the primary user before running the harness.`,
+		);
+	}
+}
+
 async function buildDebugApk() {
 	console.log("Building the debug lane APK");
-	await runProcess(
-		"java",
-		[
-			"-cp",
-			path.join("gradle", "wrapper", "gradle-wrapper.jar"),
-			"org.gradle.wrapper.GradleWrapperMain",
-			"--no-daemon",
-			"assembleDebug",
-		],
-		{ cwd: androidRoot },
-	);
+	// The checked-in wrapper scripts implement the repository's JAVA_HOME
+	// selection; a bare `java` launch would bypass it. The bare command names
+	// resolve in the shell's working directory, so no path quoting is needed.
+	const wrapperCommand = process.platform === "win32" ? "gradlew.bat" : "./gradlew";
+	// The whole command line is a constant, so folding the arguments into it is
+	// injection-free and avoids the DEP0190 warning for args with `shell: true`.
+	await runProcess(`${wrapperCommand} --no-daemon assembleDebug`, [], {
+		cwd: androidRoot,
+		shell: true,
+	});
 }
 
 async function installCleanDebugApp(serial) {
@@ -296,6 +314,7 @@ async function main() {
 		return;
 	}
 	const serial = await selectDevice(options.serial);
+	await assertPrimaryForegroundUser(serial);
 	if (!options.skipBuild) {
 		await buildDebugApk();
 	}

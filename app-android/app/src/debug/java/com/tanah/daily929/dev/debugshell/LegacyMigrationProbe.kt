@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.debugshell
 
+import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.migration.LegacyAndroidSharedPreferences
 import com.tanah.daily929.dev.migration.LegacyReadingState
 import com.tanah.daily929.dev.migration.LegacyReadingStateMigration
@@ -54,6 +55,7 @@ internal class LegacyMigrationProbe(
     private val bookmarkNamesFile: File,
     private val reportFile: File,
     private val applicationId: String,
+    private val atomicRename: AtomicFileRename,
 ) {
     fun run(): DebugShellProbeResult {
         val report = createReport()
@@ -112,12 +114,28 @@ internal class LegacyMigrationProbe(
         error = error,
     )
 
+    /**
+     * Writes the report to a temporary sibling and atomically renames it over
+     * the report path, so existence of the report file on the host-side poll
+     * is a reliable readiness signal rather than a partially written file.
+     */
     private fun writeReport(report: LegacyMigrationProbeReport) {
         val parent = reportFile.parentFile
         if (parent != null && !parent.isDirectory && !parent.mkdirs()) {
             throw IOException("Could not create legacy migration report directory")
         }
-        reportFile.writeText(Json.encodeToString(report), Charsets.UTF_8)
+        val temporary = File(parent, ".${reportFile.name}.tmp")
+        try {
+            temporary.outputStream().use { output ->
+                output.write(Json.encodeToString(report).toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            atomicRename.rename(temporary, reportFile)
+        } finally {
+            if (temporary.isFile && !temporary.delete()) {
+                temporary.deleteOnExit()
+            }
+        }
     }
 
     private fun resultFor(report: LegacyMigrationProbeReport): DebugShellProbeResult {

@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.debugshell
 
 import com.tanah.daily929.dev.config.LayeredAppConfiguration
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import com.tanah.daily929.dev.content.withTemporaryDirectory
 import com.tanah.daily929.dev.migration.MigrationFixtureResources
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
@@ -79,6 +80,7 @@ class DebugContractShellTest {
                 bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
                 reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
                 applicationId = testDebugShellApplicationMetadata().applicationId,
+                atomicRename = JavaAtomicFileRename,
             ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
