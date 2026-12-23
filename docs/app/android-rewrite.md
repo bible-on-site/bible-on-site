@@ -223,7 +223,9 @@ Scope:
   shapes;
 - investigate whether the MAUI Firebase SDK and native Firebase Android SDK
   share compatible anonymous-auth/installation state when the application id
-  and signing identity are unchanged;
+  and signing identity are unchanged — the evidence record, version decision,
+  and verification plan are in
+  [android-firebase-continuity.md](android-firebase-continuity.md);
 - if the uid does not survive naturally, design a migration that adopts remote
   truth first and never overwrites it with empty state;
 - build a repeatable upgrade harness from a released MAUI artifact to a native
@@ -368,7 +370,7 @@ removal work is unblocked.
 
 | Risk | Why it matters | Required proof or control |
 | --- | --- | --- |
-| Firebase anonymous uid continuity | The uid keys the Firestore preference document and push registration. Losing it can strand the existing cloud document; blindly uploading empty defaults would be data loss. This is the single biggest migration risk. | Device upgrade proof with the same application id/signing, plus a documented fallback that adopts remote truth before merging local state by timestamp |
+| Firebase anonymous uid continuity | The uid keys the Firestore preference document and push registration. Losing it can strand the existing cloud document; blindly uploading empty defaults would be data loss. This is the single biggest migration risk. | [android-firebase-continuity.md](android-firebase-continuity.md): production Firebase closure pinned pre-encryption, harness-namespace upgrade proof, then production-shaped device proof with the same application id/signing before cutover |
 | SharedPreferences implementation details | MAUI Essentials chooses platform storage file names and serialized types. Assuming rather than inspecting them can lose every preference. | Contract tests against a real released MAUI install and native reads of the exact keys/types |
 | Bookmark names dual storage | Production writes the aggregate to `bookmarked-perek-names.json` and keeps `bookmarkedPerekNames` as a small valid legacy marker. | Legacy preference-only, file-backed, corrupt, blank, orphan, and large-aggregate migration tests |
 | PAD/asset-pack state | Notes and recitation payloads can be hundreds of MB. Store-managed pack visibility depends on the same application identity, while extracted files have their own generation rules. | Upgrade tests for installed, partially downloaded, extracted, missing, and corrupt pack states |
