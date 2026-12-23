@@ -181,15 +181,15 @@ Exit criteria already required for this phase:
 
 ### Phase 1 — architecture and platform contracts
 
-**Status: in progress.** The API network signing boundary,
+**Status: complete.** The API network signing boundary,
 preference/file storage adapter slice, bundled SQLite content-access
 contract, structured diagnostics/crash-free degradation seam, layered
 endpoint/asset configuration contract, typed reader GraphQL operation
 contract, wired reader GraphQL service composition/diagnostics boundary,
 Kotlin static analysis beyond the existing Android lint gate, Gradle
-build-type/flavor lane boundaries, and the explicit dependency/version policy
-with Gradle dependency-graph integration are implemented. Exercising the
-contract layer from the debug shell remains open.
+build-type/flavor lane boundaries, the explicit dependency/version policy
+with Gradle dependency-graph integration, and the debug-only shell exercising
+those contracts are implemented.
 
 Purpose: choose the native architecture and implement the platform-facing
 contract layer before feature screens.
