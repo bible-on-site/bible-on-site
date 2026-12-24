@@ -14,10 +14,13 @@ namespace BibleOnSite;
 /// Windows keyboard contract for scripture rows inside MAUI CollectionView.
 /// WinUI's ItemsView keeps keyboard focus on the item container rather than
 /// descending into the row's native Button: Tab enters the collection once,
-/// arrows move the current item, and Enter/Space/UIA Invoke raise the
-/// collection's item invocation. The row Button still owns pointer input;
-/// this adapter gives the container focus the same activation, selection and
-/// copy actions without making every pasuk a separate Tab stop.
+/// arrows move the current item, and Enter/Space activate the current row.
+/// Lists whose rows are all activatable can also use WinUI item invocation;
+/// lists interleaving non-actionable headings keep that native invocation off
+/// so those headings do not advertise a dead UIA Invoke action. The row Button
+/// still owns pointer input; this adapter gives the container focus the same
+/// activation, selection and copy actions without making every pasuk a
+/// separate Tab stop.
 /// </summary>
 internal sealed class ReaderItemsViewKeyboard
 {
@@ -29,6 +32,7 @@ internal sealed class ReaderItemsViewKeyboard
 	private EventHandler<MauiTappedEventArgs> _keyboardActivated = static (_, _) => { };
 	private EventHandler<MauiTappedEventArgs> _secondaryActivated = static (_, _) => { };
 	private EventHandler<MauiTappedEventArgs> _copyActivated = static (_, _) => { };
+	private bool _nativeInvokeEnabled;
 	private WItemsView? _itemsView;
 
 	private ReaderItemsViewKeyboard(CollectionView view)
@@ -48,7 +52,8 @@ internal sealed class ReaderItemsViewKeyboard
 		Func<object?, object?> itemParameter,
 		EventHandler<MauiTappedEventArgs> keyboardActivated,
 		EventHandler<MauiTappedEventArgs> secondaryActivated,
-		EventHandler<MauiTappedEventArgs> copyActivated)
+		EventHandler<MauiTappedEventArgs> copyActivated,
+		bool nativeInvokeEnabled)
 	{
 		if (view.GetValue(AdapterProperty) is not ReaderItemsViewKeyboard keyboard)
 		{
@@ -60,6 +65,7 @@ internal sealed class ReaderItemsViewKeyboard
 		keyboard._keyboardActivated = keyboardActivated;
 		keyboard._secondaryActivated = secondaryActivated;
 		keyboard._copyActivated = copyActivated;
+		keyboard._nativeInvokeEnabled = nativeInvokeEnabled;
 		keyboard.AttachPlatformView();
 	}
 
@@ -68,6 +74,10 @@ internal sealed class ReaderItemsViewKeyboard
 		var itemsView = _view.Handler?.PlatformView as WItemsView;
 		if (ReferenceEquals(itemsView, _itemsView))
 		{
+			if (_itemsView is not null)
+			{
+				_itemsView.IsItemInvokedEnabled = _nativeInvokeEnabled;
+			}
 			return;
 		}
 
@@ -78,7 +88,7 @@ internal sealed class ReaderItemsViewKeyboard
 			return;
 		}
 
-		_itemsView.IsItemInvokedEnabled = true;
+		_itemsView.IsItemInvokedEnabled = _nativeInvokeEnabled;
 		_itemsView.ItemInvoked += OnItemInvoked;
 		_itemsView.KeyDown += OnKeyDown;
 	}
@@ -92,6 +102,7 @@ internal sealed class ReaderItemsViewKeyboard
 
 		_itemsView.ItemInvoked -= OnItemInvoked;
 		_itemsView.KeyDown -= OnKeyDown;
+		_itemsView.IsItemInvokedEnabled = false;
 		_itemsView = null;
 	}
 
@@ -108,6 +119,12 @@ internal sealed class ReaderItemsViewKeyboard
 	{
 		if (ItemAtCurrentIndex() is not { } item)
 		{
+			return;
+		}
+
+		if (e.Key is VirtualKey.Enter or VirtualKey.Space)
+		{
+			e.Handled = Invoke(_keyboardActivated, item);
 			return;
 		}
 

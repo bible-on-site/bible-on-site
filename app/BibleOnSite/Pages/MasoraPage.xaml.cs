@@ -349,7 +349,8 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
                 static item => item is MasoraPasukRow row ? row : null,
                 OnPasukKeyboardActivated,
                 OnPasukRightClicked,
-                OnPasukCopyActivated);
+                OnPasukCopyActivated,
+                true);
         }
 #endif
         _platformChrome.ReaderSurfaceRealized();

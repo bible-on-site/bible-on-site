@@ -459,7 +459,8 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
                 static item => item is ParashaDisplayItem { Pasuk: not null } row ? row : null,
                 OnPasukKeyboardActivated,
                 OnPasukRightClicked,
-                OnPasukCopyActivated);
+                OnPasukCopyActivated,
+                false);
         }
 #endif
         _platformChrome.ReaderSurfaceRealized();

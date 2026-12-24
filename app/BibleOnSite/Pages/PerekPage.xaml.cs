@@ -658,7 +658,8 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
                 static item => item is PasukDisplayItem row ? row.PasukNum : null,
                 OnPasukKeyboardActivated,
                 OnPasukRightClicked,
-                OnPasukCopyActivated);
+                OnPasukCopyActivated,
+                true);
         }
 #endif
         // Android is still walking its child array during Loaded. Reparenting

@@ -253,7 +253,8 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
                 static item => item is MoedDisplayRow { Pasuk: not null } row ? row : null,
                 OnPasukKeyboardActivated,
                 OnPasukRightClicked,
-                OnPasukCopyActivated);
+                OnPasukCopyActivated,
+                false);
         }
 #endif
         _platformChrome.ReaderSurfaceRealized();
