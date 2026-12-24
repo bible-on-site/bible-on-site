@@ -31,6 +31,19 @@ internal class ShellNavigator(
         state.gate.runQueuedNavigation { performPush(route) }
     }
 
+    /** Rail destination navigation — alternating top-level destinations replace rather than accumulate. */
+    fun pushRailDestination(route: ShellRoute) {
+        if (state.navigationModel.currentRoute() == route) {
+            return
+        }
+        state.gate.runUserNavigation {
+            if (state.navigationModel.navigateRailDestination(route)) {
+                renderCurrentRoute()
+            }
+            settleGate()
+        }
+    }
+
     /** The capsule home action — absolute root navigation, no-op never arms the gate. */
     fun navigateHome() {
         state.gate.runUserNavigation {

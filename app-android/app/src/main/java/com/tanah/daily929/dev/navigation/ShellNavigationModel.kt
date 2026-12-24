@@ -62,6 +62,25 @@ class ShellNavigationModel {
         entries[index] = route
     }
 
+    /**
+     * Rail destination switches replace the visible rail destination instead
+     * of accumulating alternating top-level entries. Non-rail context beneath
+     * the rail destination stays intact as the Back target.
+     */
+    fun navigateRailDestination(route: ShellRoute): Boolean {
+        require(isRailDestination(route)) { "navigateRailDestination only accepts rail destinations" }
+        val current = currentRoute()
+        if (current == route) {
+            return false
+        }
+        if (isRailDestination(current)) {
+            entries[entries.lastIndex] = route
+        } else {
+            entries.add(route)
+        }
+        return true
+    }
+
     /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
 
@@ -81,6 +100,13 @@ class ShellNavigationModel {
      */
     fun appLinkRouting(): AppLinkRouting =
         if (hasReaderInStack()) AppLinkRouting.RETARGET_EXISTING_READER else AppLinkRouting.PUSH_CALENDAR_READER
+
+    companion object {
+        /** Search and preferences are the rail's push-capable top-level destinations. */
+        fun isRailDestination(route: ShellRoute): Boolean =
+            route is ShellRoute.HomeSearch ||
+                route == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)
+    }
 
     /** How the shell routes an incoming app link. */
     enum class AppLinkRouting {

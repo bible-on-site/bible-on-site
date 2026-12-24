@@ -192,16 +192,11 @@ private fun ShellAdaptiveRail(
         currentRoute = currentRoute,
         onHome = navigator::navigateHome,
         onSearch = {
-            if (currentRoute !is ShellRoute.HomeSearch) {
-                navigator.pushUser(ShellRoute.HomeSearch)
-            }
+            navigator.pushRailDestination(ShellRoute.HomeSearch)
         },
         onIndexPicker = navigator::openIndexPicker,
         onPreferences = {
-            val preferencesRoute = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)
-            if (currentRoute != preferencesRoute) {
-                navigator.pushUser(preferencesRoute)
-            }
+            navigator.pushRailDestination(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
         },
     )
 }

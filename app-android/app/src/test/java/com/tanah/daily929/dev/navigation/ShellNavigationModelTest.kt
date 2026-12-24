@@ -95,4 +95,27 @@ class ShellNavigationModelTest {
         assertEquals(3, model.topmostReaderIndex())
     }
 
+    /** Alternating rail destinations replace the visible destination instead of growing the stack. */
+    @Test
+    fun `rail destination switches replace the visible rail destination`() {
+        val model = ShellNavigationModel()
+        val preferences = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)
+        model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 3))
+        assertTrue(model.navigateRailDestination(ShellRoute.HomeSearch))
+        assertTrue(model.navigateRailDestination(preferences))
+        assertTrue(model.navigateRailDestination(ShellRoute.HomeSearch))
+        assertEquals(ShellRoute.HomeSearch, model.currentRoute())
+        assertEquals(3, model.stackSnapshot().size)
+        assertTrue(model.pop())
+        assertEquals(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 3), model.currentRoute())
+    }
+
+    /** Re-selecting the visible rail destination is a navigation no-op. */
+    @Test
+    fun `rail destination reselection is a no-op`() {
+        val model = ShellNavigationModel()
+        assertTrue(model.navigateRailDestination(ShellRoute.HomeSearch))
+        assertFalse(model.navigateRailDestination(ShellRoute.HomeSearch))
+        assertEquals(2, model.stackSnapshot().size)
+    }
 }
