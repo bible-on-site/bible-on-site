@@ -137,6 +137,8 @@ private fun IndexPickerBottomSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
+        // Nested list flings otherwise reach the sheet as accidental dismiss gestures.
+        sheetGesturesEnabled = false,
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
     ) {

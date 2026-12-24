@@ -3,8 +3,10 @@ package com.tanah.daily929.dev.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -58,26 +61,30 @@ internal fun PickerColumn(
     val canScrollBackward by remember { derivedStateOf { listState.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
     Column(modifier = modifier) {
-        PickerScrollArrow(
-            upAutomationId,
-            true,
-            canScrollBackward,
-            if (canScrollBackward) MORE_ABOVE_DESCRIPTION else LIST_START_DESCRIPTION,
-        )
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .testTag(ShellAutomation.resourceId(automationId))
-                .semantics { collectionInfo = CollectionInfo(rowCount = itemCount, columnCount = 1) },
-            state = listState,
-            content = content,
-        )
-        PickerScrollArrow(
-            downAutomationId,
-            false,
-            canScrollForward,
-            if (canScrollForward) MORE_BELOW_DESCRIPTION else LIST_END_DESCRIPTION,
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag(ShellAutomation.resourceId(automationId))
+                    .semantics { collectionInfo = CollectionInfo(rowCount = itemCount, columnCount = 1) },
+                state = listState,
+                content = content,
+            )
+            PickerScrollArrow(
+                upAutomationId,
+                true,
+                canScrollBackward,
+                if (canScrollBackward) MORE_ABOVE_DESCRIPTION else LIST_START_DESCRIPTION,
+                Modifier.align(Alignment.TopCenter),
+            )
+            PickerScrollArrow(
+                downAutomationId,
+                false,
+                canScrollForward,
+                if (canScrollForward) MORE_BELOW_DESCRIPTION else LIST_END_DESCRIPTION,
+                Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 }
 
@@ -87,10 +94,11 @@ private fun PickerScrollArrow(
     up: Boolean,
     active: Boolean,
     description: String,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = if (up) "⌃" else "⌄",
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(22.dp)
             // Scrolled rows may otherwise occlude the active boundary arrow from accessibility.
