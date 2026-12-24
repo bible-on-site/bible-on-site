@@ -31,6 +31,7 @@ import com.tanah.daily929.dev.shell.ShellCopy
 internal fun HomeScreen(
     featuredState: FeaturedCardUiState,
     masoraVisible: Boolean,
+    capsuleVisible: Boolean,
     preferenceVersion: Int,
     callbacks: HomeScreenCallbacks,
 ) {
@@ -40,7 +41,8 @@ internal fun HomeScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp)
+            .padding(horizontal = 20.dp)
+            .padding(top = if (capsuleVisible) 56.dp else 20.dp, bottom = 20.dp)
             .testTag(ShellAutomation.resourceId("HomeScrollView")),
     ) {
         HomeHeaderSection(callbacks::onPreferences, callbacks::onSearch)

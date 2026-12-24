@@ -53,6 +53,7 @@ internal fun ProductShellScreen(
                         is ShellRoute.Home -> HomeScreen(
                             featuredState = state.featuredCard,
                             masoraVisible = state.preferences?.masoraMenuEnabled == true,
+                            capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW,
                             preferenceVersion = state.preferenceVersion,
                             callbacks = homeCallbacks(navigator),
                         )
@@ -62,25 +63,7 @@ internal fun ProductShellScreen(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
-                ) {
-                    if (state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW) {
-                        CapsuleTopBar(
-                            backEnabled = BackNavigationPolicy.backEnabled(
-                                navigationHistoryPresent = state.navigationModel.canPop(),
-                                transientSurfacePresent = state.indexPickerVisible,
-                            ),
-                            onBack = backPipeline::handleBackPress,
-                            onHome = navigator::navigateHome,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp),
-                        )
-                    }
-                }
+                ShellCapsuleOverlay(state, backPipeline, navigator)
             }
         }
         if (state.indexPickerVisible) {
@@ -94,6 +77,33 @@ internal fun ProductShellScreen(
         }
         if (state.exitPromptVisible) {
             ExitConfirmationPrompt(backPipeline::resolveExitPrompt)
+        }
+    }
+}
+
+@Composable
+private fun ShellCapsuleOverlay(
+    state: ShellState,
+    backPipeline: ShellBackPipeline,
+    navigator: ShellNavigator,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        if (state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW) {
+            CapsuleTopBar(
+                backEnabled = BackNavigationPolicy.backEnabled(
+                    navigationHistoryPresent = state.navigationModel.canPop(),
+                    transientSurfacePresent = state.indexPickerVisible,
+                ),
+                onBack = backPipeline::handleBackPress,
+                onHome = navigator::navigateHome,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+            )
         }
     }
 }
