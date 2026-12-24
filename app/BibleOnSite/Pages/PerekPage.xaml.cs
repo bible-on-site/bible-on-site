@@ -27,8 +27,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     // Article from a cold-start app link, opened after the initial load.
     private int? _pendingArticleId;
-    private int _pressedPasukNum = -1;
-    private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
     private readonly Dictionary<CollectionView, NativeObserverLease> _readerEndLayoutObservers = new();
     private static readonly IReadOnlyDictionary<int, double> NoPerushBlockFractions =
@@ -356,8 +354,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         }
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
-        _longPressTokenSource?.Cancel();
-        _pressedPasukNum = -1;
 #if !ANDROID
         // Android cancels the active press once its own touch moves beyond slop.
         // A scroll event from a previous fling must not cancel a new hold, and
@@ -1199,82 +1195,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     }
 
     /// <summary>
-    /// Handles pointer press - starts long-press timer.
-    /// </summary>
-    private void OnPasukPointerPressed(object? sender, PointerEventArgs e)
-    {
-        // Mobile platforms use native long-press recognition.
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
-        {
-            return;
-        }
-
-        // Don't start long-press detection if scrolling
-        if (IsScrolling)
-        {
-            return;
-        }
-
-        _longPressTokenSource?.Cancel();
-        _longPressTokenSource?.Dispose();
-        _longPressTokenSource = new CancellationTokenSource();
-
-        if (sender is Border border && ResolvePasuk(border.BindingContext) is { } pasuk)
-        {
-            _pressedPasukNum = pasuk.PasukNum;
-
-            // Start long-press detection
-            _ = DetectLongPressAsync(pasuk.PasukNum, _longPressTokenSource.Token);
-        }
-    }
-
-    /// <summary>
-    /// Handles pointer release - cancels long-press timer.
-    /// </summary>
-    private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
-    {
-        _longPressTokenSource?.Cancel();
-        _pressedPasukNum = -1;
-    }
-
-    /// <summary>
-    /// Detects long press after duration.
-    /// </summary>
-    private async Task DetectLongPressAsync(int pasukNum, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
-
-            // If we get here, the press was held long enough
-            // Double-check we're not scrolling and pasuk is still pressed
-            if (!token.IsCancellationRequested && _pressedPasukNum == pasukNum && !IsScrolling)
-            {
-                _gestureTiming.NoteLongPress();
-
-                ResetRecitationContext(stopPlayback: false);
-                var wasEmpty = _viewModel.SelectedPasukNums.Count == 0;
-                _viewModel.ToggleSelectedPasuk(pasukNum);
-
-                // Must run on UI thread
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    UpdateSelectionBar();
-                    // Vibrate when entering selection mode
-                    if (wasEmpty && _viewModel.SelectedPasukNums.Count > 0)
-                    {
-                        SelectionHaptics.Trigger();
-                    }
-                });
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Press was released before long press duration - ignore
-        }
-    }
-
-    /// <summary>
     /// Handles long press on pasuk via custom LongPressBehavior - enters selection mode (Android).
     /// </summary>
     private void OnPasukLongPressed(object? sender, EventArgs e)
@@ -1747,8 +1667,6 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         }
 
         LongPressBehavior.CancelAllPending();
-        _longPressTokenSource?.Cancel();
-        _pressedPasukNum = -1;
 
         ResetRecitationSession();
 

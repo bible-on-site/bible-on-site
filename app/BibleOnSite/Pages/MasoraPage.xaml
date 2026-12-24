@@ -192,8 +192,6 @@
                                                     <Border.GestureRecognizers>
                                                         <TapGestureRecognizer Tapped="OnPasukDoubleTapped" NumberOfTapsRequired="2"
                                                                               CommandParameter="{Binding .}"/>
-                                                        <PointerGestureRecognizer PointerPressed="OnPasukPointerPressed"
-                                                                                  PointerReleased="OnPasukPointerReleased"/>
                                                     </Border.GestureRecognizers>
                                                     <Border.Behaviors>
                                                         <behaviors:LongPressBehavior

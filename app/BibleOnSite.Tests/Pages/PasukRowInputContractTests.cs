@@ -5,8 +5,8 @@ namespace BibleOnSite.Tests.Pages;
 
 /// <summary>
 /// #2766 slice 3: scripture rows must expose the same keyboard/UIA activation
-/// contract as the other desktop rows while preserving their press/long-press
-/// input chain inside the row content.
+/// contract as the other desktop rows while preserving double-tap input inside
+/// the row content. Windows press-and-hold rides the native button's RightTapped.
 /// </summary>
 public class PasukRowInputContractTests
 {
@@ -38,8 +38,8 @@ public class PasukRowInputContractTests
         row.Descendants(Maui + "TapGestureRecognizer")
             .Where(recognizer => (string?)recognizer.Attribute("Tapped") is "OnPasukTapped" or "OnPasukRightClicked")
             .Should().BeEmpty("primary and secondary activation live on TappableView; duplicating them would toggle twice");
-        row.Descendants(Maui + "PointerGestureRecognizer").Should().ContainSingle(
-            "desktop press/release still drives long-press selection inside the row");
+        row.Descendants(Maui + "PointerGestureRecognizer").Should().BeEmpty(
+            "the native button owns Windows press input; a parallel timer can survive a short click and toggle selection late");
     }
 
     private static string FindAppRoot()

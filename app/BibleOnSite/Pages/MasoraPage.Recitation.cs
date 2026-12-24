@@ -33,8 +33,6 @@ public partial class MasoraPage
     private RecitationWord? _recitingWord;
     private readonly Dictionary<int, Span> _focusedWordSpans = [];
     private ReaderRecitationEngine? _recitation;
-    private (int PerekId, int PasukNum) _pressedPasuk = (-1, -1);
-    private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
     /// <summary>True while the user is scrolling — suppresses long-press arming.</summary>
@@ -411,60 +409,6 @@ public partial class MasoraPage
 #endif
     }
 
-    /// <summary>Handles pointer press — starts the Windows/desktop long-press timer.</summary>
-    private void OnPasukPointerPressed(object? sender, PointerEventArgs e)
-    {
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || IsScrolling)
-        {
-            return;
-        }
-
-        _longPressTokenSource?.Cancel();
-        _longPressTokenSource?.Dispose();
-        _longPressTokenSource = new CancellationTokenSource();
-
-        if (sender is Border border && border.BindingContext is MasoraPasukRow row)
-        {
-            _pressedPasuk = (row.PerekId, row.PasukNum);
-            _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
-        }
-    }
-
-    /// <summary>Handles pointer release — cancels the long-press timer.</summary>
-    private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
-    {
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
-    }
-
-    /// <summary>Detects a held pointer past the long-press duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum) pasuk, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
-            if (!token.IsCancellationRequested && _pressedPasuk == pasuk && !IsScrolling)
-            {
-                _gestureTiming.NoteLongPress();
-                ResetRecitationContext();
-                var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum);
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    UpdateSelectionBar();
-                    if (wasEmpty && _viewModel.SelectedPasukCount > 0)
-                    {
-                        SelectionHaptics.Trigger();
-                    }
-                });
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Press was released before long press duration — ignore.
-        }
-    }
-
     /// <summary>Handles long press on pasuk via LongPressBehavior — enters selection mode.</summary>
     private void OnPasukLongPressed(object? sender, EventArgs e)
     {
@@ -490,8 +434,6 @@ public partial class MasoraPage
     {
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
 #if !ANDROID
         LongPressBehavior.CancelAllPending();
 #endif
