@@ -75,6 +75,21 @@ val copyBundledContentAssets = tasks.register<Copy>("copyBundledContentAssets") 
         }
     }
 }
+// עשרת הדברות variant mapping — the same shared, source-verified bytes the
+// website and the MAUI app embed; keyed by canonical coordinates so variant
+// display never changes reference identity.
+val taamimMappingSource = rootProject.layout.projectDirectory.file("../web/shared/taamim/aseret-hadibrot.json")
+val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
+    doFirst {
+        check(taamimMappingSource.asFile.isFile) {
+            "Missing shared taamim mapping: $taamimMappingSource"
+        }
+    }
+    from(taamimMappingSource.asFile.parent) {
+        include(taamimMappingSource.asFile.name)
+    }
+    into(generatedAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -158,6 +173,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
             task.destinationDirectory
         }
     }
