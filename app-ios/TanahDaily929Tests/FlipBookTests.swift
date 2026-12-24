@@ -1,8 +1,10 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 import XCTest
+
+@testable import TanahFlipBook
 
 final class FlipBookTests: XCTestCase {
     func testHebrewConfigurationUsesRightSpineForSinglePageAndCenteredSpread() {
@@ -15,6 +17,71 @@ final class FlipBookTests: XCTestCase {
         XCTAssertTrue(single.doubleSided)
         XCTAssertEqual(spread.spineLocation, .midpoint)
         XCTAssertTrue(spread.usesSpread)
+    }
+
+    func testScrollDataSourceDirectionFlipsOnlyForRightToLeftScroll() {
+        XCTAssertEqual(
+            FlipBookNavigationPolicy.uiKitDataSourceLogicalDelta(
+                edge: .before,
+                transitionStyle: .scroll,
+                layoutDirection: .rightToLeft
+            ),
+            1
+        )
+        XCTAssertEqual(
+            FlipBookNavigationPolicy.uiKitDataSourceLogicalDelta(
+                edge: .after,
+                transitionStyle: .scroll,
+                layoutDirection: .rightToLeft
+            ),
+            -1
+        )
+        XCTAssertEqual(
+            FlipBookNavigationPolicy.uiKitDataSourceLogicalDelta(
+                edge: .before,
+                transitionStyle: .pageCurl,
+                layoutDirection: .rightToLeft
+            ),
+            -1
+        )
+        XCTAssertEqual(
+            FlipBookNavigationPolicy.uiKitDataSourceLogicalDelta(
+                edge: .before,
+                transitionStyle: .scroll,
+                layoutDirection: .leftToRight
+            ),
+            -1
+        )
+    }
+
+    func testVisibleSpreadPositionUsesPrimaryLeaf() {
+        let companion = FlipBookHostingController(
+            pageID: AnyHashable(2),
+            pane: .companion,
+            rootView: AnyView(EmptyView())
+        )
+        let primary = FlipBookHostingController(
+            pageID: AnyHashable(3),
+            pane: .primary,
+            rootView: AnyView(EmptyView())
+        )
+
+        XCTAssertEqual(
+            FlipBookVisiblePosition.logicalIndex(
+                in: [companion, primary],
+                usesSpreadLeaves: true,
+                indexByID: [AnyHashable(2): 1, AnyHashable(3): 2]
+            ),
+            2
+        )
+        XCTAssertEqual(
+            FlipBookVisiblePosition.logicalIndex(
+                in: [companion],
+                usesSpreadLeaves: false,
+                indexByID: [AnyHashable(2): 1, AnyHashable(3): 2]
+            ),
+            1
+        )
     }
 
     func testProgrammaticTurnDirectionFollowsLogicalPageOrder() {

@@ -589,6 +589,12 @@ semantics matter, while implementation stays native.
 - Hebrew logical forward order is perek `n` → `n + 1`; next chapter is a
   leftward touch/pointer/keyboard turn and previous chapter is rightward.
   The wrapper translates that logical order to UIKit's direction vocabulary.
+  Page-curl uses logical book order, while UIKit's scroll transition exposes
+  physical leaf order and may chain several leaf transitions in one strong
+  pan. RTL scroll therefore reverses the data-source edge vocabulary, and
+  every completed transition reconciles canonical state with the realized
+  visible leaf so a strong pan cannot leave visible and persisted positions
+  on different perakim.
 - Programmatic previous/next turns use the same completion contract as
   interactive turns and never bypass route-state persistence.
 - An interactive turn that is released before completion reports cancellation
