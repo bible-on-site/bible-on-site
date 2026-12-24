@@ -182,9 +182,11 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 
 	// A self-closing JSX tag ends in a contiguous `/>`, but the same characters
 	// can open a regex whose pattern starts with `>`. Only expression-like token
-	// boundaries are JSX here; operators still allow the regex scan.
+	// boundaries are JSX here; operators still allow the regex scan, except the
+	// type-argument close before a TSX self-closing slash.
 	const isJsxSelfClosingTag = (slash, token) =>
-		src[slash + 1] === ">" && (token?.type === "operand" || token?.value === "block-close");
+		src[slash + 1] === ">" &&
+		(token?.type === "operand" || token?.value === "block-close" || token?.value === ">");
 
 	const statementBraceKeywords = new Set(["else", "do", "try", "finally", "control-close", "block-close"]);
 	// A brace closes as an operand when it opened in expression position (an

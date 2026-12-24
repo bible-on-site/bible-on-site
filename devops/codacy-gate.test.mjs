@@ -233,4 +233,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /greater-than-regex\.mjs:1/);
 	});
+
+	it("does not let type-parameterized JSX self-closing tags mask later code", () => {
+		const r = runFixture("jsx-type-arg-self-closing.tsx", [
+			'const element = <div><Component<string> />{input.replaceAll("a", "b")}</div>;',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /jsx-type-arg-self-closing\.tsx:1/);
+	});
 });
