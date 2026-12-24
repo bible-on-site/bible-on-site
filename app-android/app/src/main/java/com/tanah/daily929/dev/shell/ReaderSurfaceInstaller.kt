@@ -45,6 +45,9 @@ internal class ReaderSurfaceInstaller(
         val resolution = resolveReaderLaunch(route)
         surface.pendingPasukLanding = resolution.pasukNumber
         surface.openAt(resolution.perekId)
+        controller.onUserPerekNavigation = { perekId ->
+            state.navigationModel.updateCurrentReaderPosition(perekId)
+        }
         return surface
     }
 

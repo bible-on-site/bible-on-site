@@ -17,7 +17,8 @@ class ShellNavigationModel {
     fun stackSnapshot(): List<ShellRoute> = entries.toList()
 
     /** Whether in-app navigation history exists above the root. */
-    fun canPop(): Boolean = entries.size > 1
+    val canPop: Boolean
+        get() = entries.size > 1
 
     /** Pushes [route] above the current stack. */
     fun push(route: ShellRoute) {
@@ -30,7 +31,7 @@ class ShellNavigationModel {
      * the exit-confirmation step of the shared pipeline.
      */
     fun pop(): Boolean {
-        if (!canPop()) {
+        if (!canPop) {
             return false
         }
         entries.removeAt(entries.lastIndex)
@@ -43,7 +44,7 @@ class ShellNavigationModel {
      * the root because a no-op navigation never arms the settle gate.
      */
     fun navigateHome(): Boolean {
-        if (!canPop()) {
+        if (!canPop) {
             return false
         }
         while (entries.size > 1) {
@@ -62,12 +63,42 @@ class ShellNavigationModel {
         entries[index] = route
     }
 
-    /** Whether any perek-division reader instance currently exists in the stack. */
-    fun hasReaderInStack(): Boolean = entries.any { it is ShellRoute.PerekReader }
+    /**
+     * Rail destination switches replace the visible rail destination instead
+     * of accumulating alternating top-level entries. Non-rail context beneath
+     * the rail destination stays intact as the Back target.
+     */
+    fun navigateRailDestination(route: ShellRoute): Boolean {
+        require(isRailDestination(route)) { "navigateRailDestination only accepts rail destinations" }
+        val current = currentRoute()
+        if (current == route) {
+            return false
+        }
+        if (isRailDestination(current)) {
+            entries[entries.lastIndex] = route
+        } else {
+            entries.add(route)
+        }
+        return true
+    }
 
-    /** The deepest live perek reader entry, or null when none is in the stack. */
-    fun deepestReader(): ShellRoute.PerekReader? =
-        entries.filterIsInstance<ShellRoute.PerekReader>().firstOrNull()
+    /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
+    fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
+
+    /**
+     * Updates the visible reader entry after user-driven carousel/chrome navigation.
+     * Link and search anchors are launch inputs, so moving to another perek consumes
+     * them instead of letting a recreated surface land on the stale anchor.
+     */
+    fun updateCurrentReaderPosition(perekId: Int): Boolean {
+        val current = currentRoute() as? ShellRoute.PerekReader
+        val updated = current?.copy(perekId = perekId, pasukNumber = null, articleId = null)
+        val changed = updated != null && updated != current
+        if (changed) {
+            entries[entries.lastIndex] = updated
+        }
+        return changed
+    }
 
     /**
      * Shell-side routing decision for an app link exactly as the reference
@@ -77,7 +108,11 @@ class ShellNavigationModel {
      * `calendarReader` and the new reader consumes the pending target.
      */
     fun appLinkRouting(): AppLinkRouting =
-        if (hasReaderInStack()) AppLinkRouting.RETARGET_EXISTING_READER else AppLinkRouting.PUSH_CALENDAR_READER
+        if (entries.any { it is ShellRoute.PerekReader }) {
+            AppLinkRouting.RETARGET_EXISTING_READER
+        } else {
+            AppLinkRouting.PUSH_CALENDAR_READER
+        }
 
     /** How the shell routes an incoming app link. */
     enum class AppLinkRouting {
@@ -88,3 +123,8 @@ class ShellNavigationModel {
         RETARGET_EXISTING_READER,
     }
 }
+
+/** Search and preferences are the rail's push-capable top-level destinations. */
+private fun isRailDestination(route: ShellRoute): Boolean =
+    route is ShellRoute.HomeSearch ||
+        route == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)

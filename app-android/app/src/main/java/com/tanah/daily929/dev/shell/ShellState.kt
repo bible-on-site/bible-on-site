@@ -1,19 +1,24 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.catalog.PerekSchedule
 import com.tanah.daily929.dev.navigation.NavigationGate
 import com.tanah.daily929.dev.navigation.PendingAppLinkChannel
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.shell.home.HomeScreenView
+import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 
 /**
- * Mutable shell runtime state shared by the shell's collaborators. Pure data —
- * every behavioral decision lives in the navigation/startup collaborators;
- * this holder only exists so the Android-side wiring classes share one truth
- * without circular construction.
+ * Mutable shell runtime state shared by the shell's collaborators. Navigation
+ * and startup behavior still live in their pure collaborators; Compose
+ * snapshot state makes this holder the single rendered truth without
+ * reintroducing imperative view swapping.
  */
 internal class ShellState {
     /** The navigation back-stack state machine. */
@@ -26,25 +31,43 @@ internal class ShellState {
     val linkChannel = PendingAppLinkChannel()
 
     /** The validated catalog once startup resolves it, null while unavailable. */
-    var catalog: PerekCatalog? = null
+    var catalog by mutableStateOf<PerekCatalog?>(null)
 
     /** The resolved schedule once startup resolves it, null while unavailable. */
-    var schedule: PerekSchedule? = null
+    var schedule by mutableStateOf<PerekSchedule?>(null)
 
     /** Durable preferences once startup loads them. */
-    var preferences: AppPreferences? = null
+    var preferences by mutableStateOf<AppPreferences?>(null)
 
     /** The offline starter snapshot when a valid cache exists. */
-    var starterSnapshot: StarterSnapshotCache.StarterSnapshot? = null
+    var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)
 
     /** Whether startup completed — the shell renders loading until it does. */
-    var startupComplete = false
+    var startupComplete by mutableStateOf(false)
 
-    /** The live home screen instance while home renders. */
-    var homeScreen: HomeScreenView? = null
+    /** Render version incremented by the navigator whenever the active route rendering changes. */
+    var navigationVersion by mutableIntStateOf(0)
 
-    /** The live index-picker transient while it shows. */
-    var indexPicker: IndexPickerDialog? = null
+    /** Live predictive-back gesture progress in the platform's 0..1 range. */
+    var predictiveBackProgress by mutableFloatStateOf(0f)
+
+    /** Signed visual drift direction of the live predictive-back edge (-1 left, +1 right, 0 none). */
+    var predictiveBackEdgeDirection by mutableFloatStateOf(0f)
+
+    /** Preference version incremented whenever durable preferences notify a change. */
+    var preferenceVersion by mutableIntStateOf(0)
+
+    /** The featured card's current contractual UI state. */
+    var featuredCard by mutableStateOf<FeaturedCardUiState>(FeaturedCardUiState.Loading)
+
+    /** Whether the cascading index picker is currently visible. */
+    var indexPickerVisible by mutableStateOf(false)
+
+    /** Whether the root exit confirmation is currently visible. */
+    var exitPromptVisible by mutableStateOf(false)
+
+    /** The scaffold resolution summary captured for the currently rendered non-home route. */
+    var scaffoldResolutionSummary by mutableStateOf<List<Pair<String, String>>>(emptyList())
 
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface: com.tanah.daily929.dev.reader.ui.PerekReaderSurface? = null

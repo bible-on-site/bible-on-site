@@ -3,6 +3,7 @@ import org.gradle.api.tasks.testing.Test
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -123,6 +124,7 @@ val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
 android {
     namespace = "com.tanah.daily929.dev"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         // Deliberately distinct from the production com.tanah.daily929 identity.
@@ -170,6 +172,7 @@ android {
     buildFeatures {
         // The compile-time build lane is part of the layered configuration contract.
         buildConfig = true
+        compose = true
     }
 }
 
@@ -344,6 +347,12 @@ dependencies {
             }
         }
     }
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3.window.size)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
     // The continuity-verification wiring is debug-lane-only on purpose: the
     // pins reproduce the production Firebase closure exactly so the debug

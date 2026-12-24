@@ -46,7 +46,7 @@ jobs:
           test -x "$sdkmanager"
           # Bounded generated answers avoid the pipefail/SIGPIPE failure of `yes | sdkmanager`.
           "$sdkmanager" --licenses >/dev/null < <(printf 'y\n%.0s' {1..100})
-          "$sdkmanager" --install --channel=0 "platforms;android-37.0" "build-tools;36.0.0"
+          "$sdkmanager" --install --channel=0 "platforms;android-37.1" "build-tools;36.0.0"
 
       - name: Run unit tests, Android lint, and assemble the debug scaffold
         working-directory: app-android

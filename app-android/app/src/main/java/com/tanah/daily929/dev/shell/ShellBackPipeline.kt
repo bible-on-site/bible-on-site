@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.shell
 
-import android.app.AlertDialog
 import android.app.Activity
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
@@ -8,16 +7,20 @@ import com.tanah.daily929.dev.navigation.ExitConfirmationController
 /**
  * The single Back pipeline binding — system/gesture/predictive Back and the
  * capsule affordance land in the same consumption order with no parallel pop
- * handlers. The exit confirmation is the reference's single-Back protection:
- * repeated presses while it shows are swallowed.
+ * handlers. The Material 3 exit prompt is a Compose surface, while the
+ * injected state machine remains the exact host-tested contract.
  */
 internal class ShellBackPipeline(
     private val activity: Activity,
     private val state: ShellState,
     private val navigator: ShellNavigator,
 ) {
+    private var exitPromptCompletion: ((Boolean) -> Unit)? = null
     private val exitController = ExitConfirmationController(
-        showPrompt = { completion -> showExitPrompt(completion) },
+        showPrompt = { completion ->
+            exitPromptCompletion = completion
+            state.exitPromptVisible = true
+        },
         exit = { activity.finish() },
     )
 
@@ -30,27 +33,25 @@ internal class ShellBackPipeline(
         }
         val decision = BackNavigationPolicy.resolve(
             BackNavigationPolicy.BackState(
-                transientSurfacePresent = state.indexPicker?.isShowing == true,
-                navigationHistoryPresent = state.navigationModel.canPop(),
+                transientSurfacePresent = state.indexPickerVisible,
+                navigationHistoryPresent = state.navigationModel.canPop,
                 exitPromptShowing = exitController.isPromptShowing,
                 navigationInFlight = state.gate.isInFlight(),
             ),
         )
         when (decision) {
-            BackNavigationPolicy.BackAction.CONSUME_TRANSIENT -> state.indexPicker?.dismiss()
+            BackNavigationPolicy.BackAction.CONSUME_TRANSIENT -> navigator.closeIndexPicker()
             BackNavigationPolicy.BackAction.POP_NAVIGATION -> navigator.pop()
             BackNavigationPolicy.BackAction.SHOW_EXIT_CONFIRMATION -> exitController.request()
             BackNavigationPolicy.BackAction.SWALLOW -> Unit
         }
     }
 
-    private fun showExitPrompt(completion: (Boolean) -> Unit) {
-        AlertDialog.Builder(activity)
-            .setTitle(ExitConfirmationController.TITLE)
-            .setMessage(ExitConfirmationController.MESSAGE)
-            .setPositiveButton(ExitConfirmationController.EXIT_LABEL) { _, _ -> completion(true) }
-            .setNegativeButton(ExitConfirmationController.STAY_LABEL) { _, _ -> completion(false) }
-            .setOnCancelListener { completion(false) }
-            .show()
+    /** Resolves the Compose exit confirmation through the state machine's injected completion. */
+    fun resolveExitPrompt(accepted: Boolean) {
+        val completion = exitPromptCompletion
+        exitPromptCompletion = null
+        state.exitPromptVisible = false
+        completion?.invoke(accepted)
     }
 }
