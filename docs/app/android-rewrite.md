@@ -248,9 +248,14 @@ Exit gate: an in-place upgrade preserves preferences, bookmarks, bookmark
 names, downloaded content references, sync convergence, and the anonymous uid
 or an explicitly approved equivalent continuity design. This gate is the
 largest technical risk in the rewrite. Harness-identity evidence for the uid,
-fid, preferences, bookmarks, and bookmark names now exists; downloaded-content
-references, sync convergence of the native sync implementation (not yet
-built), and the production-identity transfer remain open within this gate.
+fid, preferences, bookmarks, bookmark names, and downloaded-content
+references now exists — the content proof covers bit-identical survival of
+the release-pinned notes database, staged search index, and recitation
+playback files, reference resolution through the production contract, and
+removal-tombstone continuity; see
+[android-content-continuity.md](android-content-continuity.md). Sync
+convergence of the native sync implementation (not yet built) and the
+production-identity transfer remain open within this gate.
 
 ### Phase 3 — offline reader core
 

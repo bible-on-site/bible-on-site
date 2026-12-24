@@ -1,11 +1,13 @@
 package com.tanah.daily929.dev.debugshell
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.AndroidSqliteDatabase
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.migration.FirebasePersistenceContract
 import com.tanah.daily929.dev.network.AndroidApiNetworkFactory
@@ -60,6 +62,20 @@ internal object AndroidDebugContractShellFactory {
                 atomicRename = AndroidAtomicFileRename,
             ),
             firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
+            contentReferencesProbe = ContentReferencesProbe(
+                filesDirectory = applicationContext.filesDir,
+                cacheDirectory = applicationContext.cacheDir,
+                reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+                atomicRename = AndroidAtomicFileRename,
+                // The probe measures foreign content it must never destroy: the default
+                // corruption handler deletes a corrupt database even on a read-only
+                // connection, so measurement opens carry an explicit no-op handler and
+                // corruption degrades to unreadable metadata instead.
+                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(
+                    errorHandler = DatabaseErrorHandler { },
+                ),
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,

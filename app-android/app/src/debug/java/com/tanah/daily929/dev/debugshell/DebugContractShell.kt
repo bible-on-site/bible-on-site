@@ -6,6 +6,7 @@ internal class DebugContractShell(
     private val storageRoundTripProbe: StorageRoundTripProbe,
     private val legacyMigrationProbe: LegacyMigrationProbe,
     private val firebaseContinuityProbe: FirebaseContinuityProbe,
+    private val contentReferencesProbe: ContentReferencesProbe,
     private val diagnosticsProbe: DiagnosticsProbe,
     private val configurationSnapshot: LayeredConfigurationSnapshot,
 ) {
@@ -15,6 +16,7 @@ internal class DebugContractShell(
         DebugShellProbeKind.STORAGE_ROUND_TRIP -> storageRoundTripProbe.run()
         DebugShellProbeKind.LEGACY_MIGRATION -> legacyMigrationProbe.run()
         DebugShellProbeKind.FIREBASE_CONTINUITY -> firebaseContinuityProbe.run()
+        DebugShellProbeKind.CONTENT_REFERENCES -> contentReferencesProbe.run()
         DebugShellProbeKind.DIAGNOSTICS_DEGRADATION -> diagnosticsProbe.run()
     }
 

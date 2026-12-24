@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 
 internal const val EXTRA_RUN_LEGACY_MIGRATION_PROBE = "com.tanah.daily929.dev.extra.RUN_LEGACY_MIGRATION_PROBE"
 internal const val EXTRA_RUN_FIREBASE_CONTINUITY_PROBE = "com.tanah.daily929.dev.extra.RUN_FIREBASE_CONTINUITY_PROBE"
+internal const val EXTRA_RUN_CONTENT_REFERENCES_PROBE = "com.tanah.daily929.dev.extra.RUN_CONTENT_REFERENCES_PROBE"
 
 /**
  * Optional integer extra overriding the continuity seam's end-to-end SDK budget.
@@ -67,6 +68,9 @@ internal class DebugShellActivityController(
             }
             if (activity.intent?.getBooleanExtra(EXTRA_RUN_FIREBASE_CONTINUITY_PROBE, false) == true) {
                 add(DebugShellProbeKind.FIREBASE_CONTINUITY)
+            }
+            if (activity.intent?.getBooleanExtra(EXTRA_RUN_CONTENT_REFERENCES_PROBE, false) == true) {
+                add(DebugShellProbeKind.CONTENT_REFERENCES)
             }
         }
         if (requested.isNotEmpty()) {
