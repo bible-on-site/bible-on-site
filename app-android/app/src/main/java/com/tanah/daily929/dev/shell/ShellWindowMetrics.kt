@@ -36,15 +36,14 @@ internal fun rememberShellWindowMetrics(): ShellWindowMetrics {
     val containerSize = LocalWindowInfo.current.containerSize
     val widthDp = with(density) { containerSize.width.toDp().value }
     val heightDp = with(density) { containerSize.height.toDp().value }
-    var hinge by remember { mutableStateOf<ShellHingeMetrics?>(null) }
+    var foldingFeature by remember { mutableStateOf<FoldingFeature?>(null) }
     LaunchedEffect(activity) {
-        hinge = null
+        foldingFeature = null
         if (activity != null) {
             WindowInfoTracker.getOrCreate(context).windowLayoutInfo(activity).collect { layoutInfo ->
-                hinge = layoutInfo.displayFeatures
+                foldingFeature = layoutInfo.displayFeatures
                     .filterIsInstance<FoldingFeature>()
                     .firstOrNull()
-                    ?.toShellHingeMetrics(density)
             }
         }
     }
@@ -52,7 +51,7 @@ internal fun rememberShellWindowMetrics(): ShellWindowMetrics {
         widthDp = widthDp,
         heightDp = heightDp,
         widthClass = materialWidthClass?.toShellWidthClass() ?: ShellAdaptive.widthClass(widthDp),
-        hinge = hinge,
+        hinge = foldingFeature?.toShellHingeMetrics(density),
     )
 }
 
