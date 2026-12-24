@@ -930,6 +930,10 @@ test.describe("Sefer view", () => {
 		await page.keyboard.press("Space");
 		await seferPage.verifySeferViewIsOpen();
 
+		await page.getByRole("button", { name: 'ספרי התנ"ך' }).click();
+		const bookshelf = page.locator("dialog");
+		await expect(bookshelf).toBeVisible();
+
 		const paneSelector =
 			'.he-book .page.current-page [class*="perekTextScrollWrapper"]';
 		const paneIndex = await page.evaluate((selector) => {
@@ -963,6 +967,7 @@ test.describe("Sefer view", () => {
 		await expect(toggle).toBeHidden();
 		await expect(overlay).toBeHidden();
 		await expect(overlay).toHaveAttribute("data-narrow-fallback", "true");
+		await expect(bookshelf).toHaveCount(0);
 		await expect(page.locator("main.seo-content")).toBeVisible();
 		await expect(page.getByRole("main")).toHaveCount(1);
 		await expect(page.locator("html")).not.toHaveAttribute("data-book-view");
