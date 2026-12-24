@@ -260,4 +260,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /jsx-function-type-arg\.tsx:1/);
 	});
+
+	it("does not let JSX in plain .js files mask later code", () => {
+		const r = runFixture("plain-js-jsx.js", [
+			'const element = <div></div>; input.replaceAll("a", "b"); const re = /x/;',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /plain-js-jsx\.js:1/);
+	});
 });

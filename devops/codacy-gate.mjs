@@ -423,7 +423,7 @@ function maskedJs(file, src) {
 		blockComment: ["/*", "*/"],
 		strings: ['"', "'", "`"],
 		regexLiterals: true,
-		jsx: /\.[jt]sx$/.test(file),
+		jsx: /\.(?:[jt]sx|js)$/.test(file),
 	});
 }
 
