@@ -24,6 +24,14 @@ class ShellMotionTest {
         assertFalse(ShellMotion.useFullHeightPicker(720f))
     }
 
+    /** Boundary arrows keep automation nodes present without consuming a very short column. */
+    @Test
+    fun `picker boundary arrows shrink only in very short columns`() {
+        assertEquals(6f, ShellMotion.pickerArrowHeightDp(44f), 0.0001f)
+        assertEquals(6f, ShellMotion.pickerArrowHeightDp(95f), 0.0001f)
+        assertEquals(22f, ShellMotion.pickerArrowHeightDp(96f), 0.0001f)
+    }
+
     /** Left-edge predictive Back drifts the surface right; right-edge Back drifts it left. */
     @Test
     fun `predictive edge direction mirrors the gesture edge`() {

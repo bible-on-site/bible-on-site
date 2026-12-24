@@ -3,8 +3,10 @@ package com.tanah.daily929.dev.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -30,10 +33,14 @@ import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.catalog.CatalogPerek
 
+private const val LIST_START_DESCRIPTION = "תחילת הרשימה"
+private const val LIST_END_DESCRIPTION = "סוף הרשימה"
 private const val MORE_ABOVE_DESCRIPTION = "יש עוד פריטים למעלה"
 private const val MORE_BELOW_DESCRIPTION = "יש עוד פריטים למטה"
 internal const val PICKER_MIN_TOUCH_TARGET = 48
@@ -57,29 +64,37 @@ internal fun PickerColumn(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val canScrollBackward = listState.canScrollBackward
-    val canScrollForward = listState.canScrollForward
-    Column(modifier = modifier) {
-        if (canScrollBackward) {
+    val canScrollBackward = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+    val canScrollForward = with(listState.layoutInfo) {
+        visibleItemsInfo.lastOrNull()?.let { item ->
+            item.index < totalItemsCount - 1 || item.offset + item.size > viewportEndOffset
+        } == true
+    }
+    BoxWithConstraints(modifier = modifier) {
+        // Boundary nodes stay present for automation, but shrink before they consume the rows' space.
+        val arrowHeight = ShellMotion.pickerArrowHeightDp(maxHeight.value).dp
+        Column(modifier = Modifier.fillMaxSize()) {
             PickerScrollArrow(
                 automation.upId,
                 true,
-                MORE_ABOVE_DESCRIPTION,
+                canScrollBackward,
+                if (canScrollBackward) MORE_ABOVE_DESCRIPTION else LIST_START_DESCRIPTION,
+                arrowHeight,
             )
-        }
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .testTag(ShellAutomation.resourceId(automation.listId))
-                .semantics { collectionInfo = CollectionInfo(rowCount = itemCount, columnCount = 1) },
-            state = listState,
-            content = content,
-        )
-        if (canScrollForward) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(ShellAutomation.resourceId(automation.listId))
+                    .semantics { collectionInfo = CollectionInfo(rowCount = itemCount, columnCount = 1) },
+                state = listState,
+                content = content,
+            )
             PickerScrollArrow(
                 automation.downId,
                 false,
-                MORE_BELOW_DESCRIPTION,
+                canScrollForward,
+                if (canScrollForward) MORE_BELOW_DESCRIPTION else LIST_END_DESCRIPTION,
+                arrowHeight,
             )
         }
     }
@@ -89,13 +104,17 @@ internal fun PickerColumn(
 private fun PickerScrollArrow(
     automationId: String,
     up: Boolean,
+    active: Boolean,
     description: String,
+    height: Dp,
 ) {
     Text(
         text = if (up) "⌃" else "⌄",
         modifier = Modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(height)
+            .zIndex(1f)
+            .alpha(if (active) ACTIVE_ARROW_ALPHA else INACTIVE_ARROW_ALPHA)
             .automationResourceId(automationId, description),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium,
@@ -287,3 +306,5 @@ private fun perekPickerLabel(perek: CatalogPerek): String {
 internal const val GROUP_COLUMN_WEIGHT = 1f
 internal const val SEFER_COLUMN_WEIGHT = 1.2f
 internal const val PEREK_COLUMN_WEIGHT = 0.7f
+private const val ACTIVE_ARROW_ALPHA = 1f
+private const val INACTIVE_ARROW_ALPHA = 0.35f

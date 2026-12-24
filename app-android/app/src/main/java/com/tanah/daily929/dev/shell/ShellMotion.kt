@@ -14,6 +14,10 @@ internal object ShellMotion {
     /** Short split-screen windows cannot afford the picker's normal breathing room. */
     fun useFullHeightPicker(heightDp: Float): Boolean = heightDp < SHORT_WINDOW_HEIGHT_LIMIT_DP
 
+    /** Boundary arrows shrink in very short columns so they cannot consume every row. */
+    fun pickerArrowHeightDp(columnHeightDp: Float): Float =
+        if (columnHeightDp < COMPACT_COLUMN_HEIGHT_LIMIT_DP) COMPACT_ARROW_HEIGHT_DP else ARROW_HEIGHT_DP
+
     /** The current surface's predictive-back scale, clamped at the gesture boundaries. */
     fun predictiveScale(progress: Float): Float =
         1f - progress.coerceIn(0f, 1f) * PREDICTIVE_SCALE_DEPTH
@@ -36,4 +40,7 @@ internal object ShellMotion {
     private const val DRIFT_NONE = 0f
     private const val DRIFT_RIGHT = 1f
     private const val PREDICTIVE_SCALE_DEPTH = 0.08f
+    private const val ARROW_HEIGHT_DP = 22f
+    private const val COMPACT_ARROW_HEIGHT_DP = 6f
+    private const val COMPACT_COLUMN_HEIGHT_LIMIT_DP = 96f
 }
