@@ -137,6 +137,16 @@ public class TappableViewTests
     }
 
     [Fact]
+    public void HasSecondaryActivation_TracksSubscriberPresence()
+    {
+        var view = new TappableView();
+        view.HasSecondaryActivation.Should().BeFalse();
+        view.SecondaryActivated += (_, _) => { };
+
+        view.HasSecondaryActivation.Should().BeTrue();
+    }
+
+    [Fact]
     public void SendKeyboardActivated_RaisesKeyboardActivationWithParameter()
     {
         var marker = new object();

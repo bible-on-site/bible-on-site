@@ -11,7 +11,7 @@ namespace BibleOnSite.Tests.E2E.Pages;
 /// <summary>
 /// #2766 pasuk-row desktop input coverage: a scripture row is a real UIA
 /// button, reachable by keyboard, invocable with Enter, selectable with
-/// Shift+F10/right-click and copyable with Ctrl+C without stealing copy from
+/// Shift+F10/right-click/mouse-hold and copyable with Ctrl+C without stealing copy from
 /// editable text. Keyboard input uses Windows' brokered injection channel.
 /// </summary>
 [Collection("Offline reader")]
@@ -33,7 +33,9 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             "pasuk rows must expose UIA Invoke rather than a gesture-only container");
         row.Properties.IsKeyboardFocusable.ValueOrDefault.Should().BeTrue();
         row.Name.Should().NotBeNullOrWhiteSpace("the row's accessible name comes from its scripture text");
-        var pasukText = row.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText"))?.Name;
+        var pasukTextElement = row.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText"));
+        pasukTextElement.Should().NotBeNull("the native row hosts the realized scripture text");
+        var pasukText = pasukTextElement!.Name;
         pasukText.Should().NotBeNullOrWhiteSpace();
         CaptureScreenshot("pasuk-row-keyboard-focus.png");
 
@@ -77,6 +79,14 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         await Task.Delay(800, TestContext.Current.CancellationToken);
         (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue(
             "a short mouse click must not leave a long-press timer alive to select the row after release");
+
+        await fixture.HoldLeftClickAsync(row, TimeSpan.FromMilliseconds(800));
+        var mouseHoldCount = await fixture.WaitForVisibleAsync("SelectionCountLabel", TimeSpan.FromSeconds(5));
+        mouseHoldCount.Should().NotBeNull("a stationary left-mouse hold enters selection mode without releasing into a primary tap");
+        CaptureScreenshot("pasuk-row-mouse-hold-selection.png");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue("Escape clears mouse-hold selection");
     }
 
     private async Task<AutomationElement> FocusPasukRowWithKeyboardAsync()

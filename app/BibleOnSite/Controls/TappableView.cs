@@ -41,9 +41,9 @@ public class TappableView : ContentView
 	public event EventHandler<TappedEventArgs>? Activated;
 
 	/// <summary>
-	/// Raised for the row's secondary action — right-click, Shift+F10 or the
-	/// keyboard Menu key on Windows, secondary tap elsewhere. Rows without a
-	/// secondary action simply decline the input.
+	/// Raised for the row's secondary action — right-click, Shift+F10, the
+	/// keyboard Menu key or a stationary left-mouse hold on Windows, secondary
+	/// tap elsewhere. Rows without a secondary action simply decline the input.
 	/// </summary>
 	public event EventHandler<TappedEventArgs>? SecondaryActivated;
 
@@ -61,6 +61,8 @@ public class TappableView : ContentView
 	/// </summary>
 	public event EventHandler<TappedEventArgs>? CopyActivated;
 #pragma warning restore S3264
+
+	internal bool HasSecondaryActivation => SecondaryActivated is not null;
 
 	/// <summary>
 	/// Raises <see cref="Activated"/> and executes <see cref="Command"/>

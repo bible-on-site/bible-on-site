@@ -23,6 +23,9 @@ namespace BibleOnSite.Handlers;
 /// </summary>
 public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI.Xaml.Controls.Button>
 {
+	private const double MouseHoldSlopDips = 12;
+	private readonly PressGestureTracker _mouseHoldPress = new();
+	private Microsoft.UI.Xaml.DispatcherTimer? _mouseHoldTimer;
 	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
 
@@ -48,6 +51,9 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		platformView.RightTapped += OnButtonRightTapped;
 		_pointerPressedHandler = OnButtonPointerPressed;
 		platformView.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, _pointerPressedHandler, handledEventsToo: true);
+		platformView.PointerMoved += OnButtonPointerMoved;
+		platformView.PointerReleased += OnButtonPointerEnded;
+		platformView.PointerCanceled += OnButtonPointerEnded;
 		platformView.PointerCaptureLost += OnButtonPointerCaptureLost;
 		platformView.KeyDown += OnButtonKeyDown;
 		// The name is collected from the row's visible text — refresh it on
@@ -70,6 +76,10 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			platformView.RemoveHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, _pointerPressedHandler);
 			_pointerPressedHandler = null;
 		}
+		StopMouseHoldTimer();
+		platformView.PointerMoved -= OnButtonPointerMoved;
+		platformView.PointerReleased -= OnButtonPointerEnded;
+		platformView.PointerCanceled -= OnButtonPointerEnded;
 		platformView.PointerCaptureLost -= OnButtonPointerCaptureLost;
 		platformView.KeyDown -= OnButtonKeyDown;
 		platformView.Loaded -= OnPlatformEvent;
@@ -90,6 +100,10 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			_pendingPointerPressCount--;
 		}
+		if (_mouseHoldPress.ConsumeLongPress())
+		{
+			return;
+		}
 		if (pointerDriven || !VirtualView.SendKeyboardActivated())
 		{
 			VirtualView.SendActivated();
@@ -106,7 +120,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			return;
 		}
 
-		var properties = e.GetCurrentPoint(element).Properties;
+		var point = e.GetCurrentPoint(element);
+		var properties = point.Properties;
 		if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || properties.IsBarrelButtonPressed ||
 			(e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !properties.IsLeftButtonPressed))
 		{
@@ -114,16 +129,97 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		_pendingPointerPressCount++;
+		// WinUI turns touch/pen press-and-hold into RightTapped, but mouse
+		// devices generally do not produce that gesture.
+		if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
+			VirtualView.HasSecondaryActivation)
+		{
+			_mouseHoldPress.Begin(point.Position.X, point.Position.Y, MouseHoldSlopDips);
+			StartMouseHoldTimer();
+		}
+	}
+
+	private void OnButtonPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+	{
+		if (!_mouseHoldPress.IsPressed ||
+			e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+			sender is not Microsoft.UI.Xaml.UIElement element)
+		{
+			return;
+		}
+
+		var point = e.GetCurrentPoint(element).Position;
+		_mouseHoldPress.Move(point.X, point.Y, isScrolling: false);
+		if (!_mouseHoldPress.IsPressed)
+		{
+			StopMouseHoldTimer();
+		}
+	}
+
+	private void OnButtonPointerEnded(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+	{
+		if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+		{
+			return;
+		}
+
+		_mouseHoldPress.End();
+		StopMouseHoldTimer();
+	}
+
+	private void StartMouseHoldTimer()
+	{
+		StopMouseHoldTimer();
+		var timer = new Microsoft.UI.Xaml.DispatcherTimer
+		{
+			Interval = TimeSpan.FromMilliseconds(ReaderGestureTiming.LongPressDurationMs)
+		};
+		timer.Tick += OnMouseHoldTimerTick;
+		_mouseHoldTimer = timer;
+		timer.Start();
+	}
+
+	private void StopMouseHoldTimer()
+	{
+		if (_mouseHoldTimer is not { } timer)
+		{
+			return;
+		}
+
+		timer.Stop();
+		timer.Tick -= OnMouseHoldTimerTick;
+		_mouseHoldTimer = null;
+	}
+
+	private void OnMouseHoldTimerTick(object? sender, object args)
+	{
+		StopMouseHoldTimer();
+		if (!VirtualView.HasSecondaryActivation)
+		{
+			return;
+		}
+
+		_mouseHoldPress.DispatchLongPress(
+			_mouseHoldPress.PressId,
+			action => action(),
+			() => VirtualView.SendSecondaryActivated(),
+			() => false);
 	}
 
 	private void OnButtonPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
+		StopMouseHoldTimer();
+		_mouseHoldPress.Cancel();
 		// A release that becomes Click is processed before this queued cleanup,
 		// a canceled capture leaves no stale press behind for a later keyboard
 		// or UIA activation to inherit.
 		if (sender is Microsoft.UI.Xaml.Controls.Button button)
 		{
-			button.DispatcherQueue.TryEnqueue(() => _pendingPointerPressCount = 0);
+			button.DispatcherQueue.TryEnqueue(() =>
+			{
+				_pendingPointerPressCount = 0;
+				_mouseHoldPress.ConsumeLongPress();
+			});
 		}
 	}
 

@@ -6,7 +6,8 @@ namespace BibleOnSite.Tests.Pages;
 /// <summary>
 /// #2766 slice 3: scripture rows must expose the same keyboard/UIA activation
 /// contract as the other desktop rows while preserving double-tap input inside
-/// the row content. Windows press-and-hold rides the native button's RightTapped.
+/// the row content. Touch/pen press-and-hold rides the native button's
+/// RightTapped; mouse holds use the Windows host's movement-cancelling timer.
 /// </summary>
 public class PasukRowInputContractTests
 {
