@@ -3,8 +3,11 @@ package com.tanah.daily929.dev.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -44,6 +47,16 @@ private const val LIST_END_DESCRIPTION = "סוף הרשימה"
 private const val MORE_ABOVE_DESCRIPTION = "יש עוד פריטים למעלה"
 private const val MORE_BELOW_DESCRIPTION = "יש עוד פריטים למטה"
 internal const val PICKER_MIN_TOUCH_TARGET = 48
+private const val DEFAULT_SCROLL_INDICATOR_HEIGHT_DP = 22f
+
+/** Heights the non-interactive boundary indicators can occupy without shrinking rows below 48dp. */
+internal fun pickerScrollIndicatorHeightDp(columnHeightDp: Float): Float {
+    val defaultColumnHeight = PICKER_MIN_TOUCH_TARGET + DEFAULT_SCROLL_INDICATOR_HEIGHT_DP * 2
+    if (columnHeightDp >= defaultColumnHeight) {
+        return DEFAULT_SCROLL_INDICATOR_HEIGHT_DP
+    }
+    return ((columnHeightDp - PICKER_MIN_TOUCH_TARGET) / 2f).coerceAtLeast(0f)
+}
 
 @Composable
 internal fun PickerColumn(
@@ -51,18 +64,20 @@ internal fun PickerColumn(
     upAutomationId: String,
     downAutomationId: String,
     itemCount: Int,
+    indicatorHeightDp: Float,
     modifier: Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
     val canScrollBackward by remember { derivedStateOf { listState.canScrollBackward } }
     val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
-    Column(modifier = modifier) {
+    Column(modifier = modifier.fillMaxHeight()) {
         PickerScrollArrow(
             upAutomationId,
             true,
             canScrollBackward,
             if (canScrollBackward) MORE_ABOVE_DESCRIPTION else LIST_START_DESCRIPTION,
+            indicatorHeightDp,
         )
         LazyColumn(
             modifier = Modifier
@@ -77,6 +92,7 @@ internal fun PickerColumn(
             false,
             canScrollForward,
             if (canScrollForward) MORE_BELOW_DESCRIPTION else LIST_END_DESCRIPTION,
+            indicatorHeightDp,
         )
     }
 }
@@ -87,12 +103,13 @@ private fun PickerScrollArrow(
     up: Boolean,
     active: Boolean,
     description: String,
+    heightDp: Float,
 ) {
     Text(
         text = if (up) "⌃" else "⌄",
         modifier = Modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(heightDp.dp)
             // Scrolled rows may otherwise occlude the active boundary arrow from accessibility.
             .zIndex(1f)
             .alpha(if (active) ACTIVE_ARROW_ALPHA else INACTIVE_ARROW_ALPHA)
@@ -165,27 +182,33 @@ internal fun IndexPickerColumns(
     initialFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.testTag(ShellAutomation.resourceId("PerekPickerCard")),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        GroupPickerColumn(
-            selection,
-            callbacks,
-            initialFocus,
-            Modifier.weight(GROUP_COLUMN_WEIGHT),
-        )
-        SeferPickerColumn(
-            selection,
-            sefarim,
-            callbacks,
-            Modifier.weight(SEFER_COLUMN_WEIGHT),
-        )
-        PerekPickerColumn(
-            selection,
-            callbacks,
-            Modifier.weight(PEREK_COLUMN_WEIGHT),
-        )
+    BoxWithConstraints(modifier = modifier.testTag(ShellAutomation.resourceId("PerekPickerCard"))) {
+        val indicatorHeight = pickerScrollIndicatorHeightDp(maxHeight.value)
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GroupPickerColumn(
+                selection,
+                callbacks,
+                initialFocus,
+                indicatorHeight,
+                Modifier.weight(GROUP_COLUMN_WEIGHT),
+            )
+            SeferPickerColumn(
+                selection,
+                sefarim,
+                callbacks,
+                indicatorHeight,
+                Modifier.weight(SEFER_COLUMN_WEIGHT),
+            )
+            PerekPickerColumn(
+                selection,
+                callbacks,
+                indicatorHeight,
+                Modifier.weight(PEREK_COLUMN_WEIGHT),
+            )
+        }
     }
 }
 
@@ -194,6 +217,7 @@ private fun GroupPickerColumn(
     selection: IndexPickerSelection,
     callbacks: IndexPickerCallbacks,
     initialFocus: FocusRequester,
+    indicatorHeightDp: Float,
     modifier: Modifier,
 ) {
     PickerColumn(
@@ -201,6 +225,7 @@ private fun GroupPickerColumn(
         upAutomationId = "PerekPickerGroupUp",
         downAutomationId = "PerekPickerGroupDown",
         itemCount = SeferGroup.entries.size,
+        indicatorHeightDp = indicatorHeightDp,
         modifier = modifier,
     ) {
         itemsIndexed(SeferGroup.entries.toList()) { index, group ->
@@ -222,6 +247,7 @@ private fun SeferPickerColumn(
     selection: IndexPickerSelection,
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
+    indicatorHeightDp: Float,
     modifier: Modifier,
 ) {
     PickerColumn(
@@ -229,6 +255,7 @@ private fun SeferPickerColumn(
         upAutomationId = "PerekPickerSeferUp",
         downAutomationId = "PerekPickerSeferDown",
         itemCount = sefarim.size,
+        indicatorHeightDp = indicatorHeightDp,
         modifier = modifier,
     ) {
         itemsIndexed(sefarim) { index, perakim ->
@@ -249,6 +276,7 @@ private fun SeferPickerColumn(
 private fun PerekPickerColumn(
     selection: IndexPickerSelection,
     callbacks: IndexPickerCallbacks,
+    indicatorHeightDp: Float,
     modifier: Modifier,
 ) {
     PickerColumn(
@@ -256,6 +284,7 @@ private fun PerekPickerColumn(
         upAutomationId = "PerekPickerPerekUp",
         downAutomationId = "PerekPickerPerekDown",
         itemCount = selection.visiblePerakim.size,
+        indicatorHeightDp = indicatorHeightDp,
         modifier = modifier,
     ) {
         itemsIndexed(selection.visiblePerakim) { index, perek ->
