@@ -9,7 +9,7 @@ struct IndexPickerView: View {
     var body: some View {
         VStack(spacing: 0) {
             Text("בחירת פרק")
-                .font(.system(size: 18, weight: .bold))
+                .font(.headline)
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
@@ -72,7 +72,7 @@ struct IndexPickerView: View {
 
     private func columnHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 12))
+            .font(.caption)
             .foregroundStyle(Color.secondary)
             .frame(maxWidth: .infinity)
     }
@@ -138,15 +138,14 @@ struct IndexPickerView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14))
+                .font(.subheadline)
                 .foregroundStyle(selected ? Color.white : HomeColors.primaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 10)
-                .background(selected ? HomeColors.blue : Color.clear)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SelectableRowButtonStyle(selected: selected))
         .accessibilityIdentifier(automationID)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var failureContent: some View {
@@ -187,10 +186,22 @@ struct IndexPickerView: View {
     }
 }
 
+struct SelectableRowButtonStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: 45)
+            .background(selected ? HomeColors.blue : Color.clear)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
 struct PickerPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .bold))
+            .font(.headline)
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(HomeColors.blue.opacity(configuration.isPressed ? 0.75 : 1))
@@ -201,7 +212,7 @@ struct PickerPrimaryButtonStyle: ButtonStyle {
 struct PickerSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .bold))
+            .font(.headline)
             .foregroundStyle(HomeColors.blue)
             .frame(maxWidth: .infinity, minHeight: 48)
             .overlay(

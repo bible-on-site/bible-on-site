@@ -3,6 +3,7 @@ import TanahFeatureState
 
 struct HomeView: View {
     @ObservedObject var viewModel: ShellViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,39 +40,20 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                HStack(spacing: 9) {
-                    Image(systemName: "book")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 32, height: 32)
-                        .background(HomeColors.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .rotationEffect(.degrees(-8))
-                        .accessibilityHidden(true)
-                    Text("על הפרק")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(HomeColors.primaryText)
-                }
-                Spacer()
-                Button {
-                    viewModel.activate(route: .preferences)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 20))
-                        Text("העדפות")
-                            .font(.system(size: 17, weight: .bold))
+            Group {
+                if dynamicTypeSize.usesAccessibilityLayout {
+                    VStack(alignment: .leading, spacing: 12) {
+                        brand
+                        preferencesButton
                     }
-                    .foregroundStyle(HomeColors.blue)
-                    .padding(.horizontal, 14)
-                    .frame(minWidth: 118, minHeight: 56)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(HomeColors.border, lineWidth: 1)
-                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 12) {
+                        brand
+                        Spacer()
+                        preferencesButton
+                    }
                 }
-                .accessibilityIdentifier("HomePreferences")
             }
 
             Button {
@@ -79,13 +61,12 @@ struct HomeView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22))
+                        .font(.title3)
                         .foregroundStyle(HomeColors.blue)
                         .accessibilityHidden(true)
                     Text("חיפוש בתנ\"ך ובאפליקציה")
-                        .font(.system(size: 16))
+                        .font(.body)
                         .foregroundStyle(HomeColors.primaryText)
-                        .lineLimit(1)
                     Spacer()
                 }
                 .padding(.horizontal, 16)
@@ -109,10 +90,47 @@ struct HomeView: View {
         .background(HomeColors.background)
     }
 
+    private var brand: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "book")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .frame(width: 32, height: 32)
+                .background(HomeColors.blue)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .rotationEffect(.degrees(-8))
+                .accessibilityHidden(true)
+            Text("על הפרק")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(HomeColors.primaryText)
+        }
+    }
+
+    private var preferencesButton: some View {
+        Button {
+            viewModel.activate(route: .preferences)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "gearshape")
+                    .font(.title3)
+                Text("העדפות")
+                    .font(.headline)
+            }
+            .foregroundStyle(HomeColors.blue)
+            .padding(.horizontal, 14)
+            .frame(minWidth: 118, minHeight: 56)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(HomeColors.border, lineWidth: 1)
+            )
+        }
+        .accessibilityIdentifier("HomePreferences")
+    }
+
     private var hero: some View {
         HStack(alignment: .bottom) {
             Text("פרק אחד.\nעולם שלם.")
-                .font(.system(size: 43, weight: .bold))
+                .font(.largeTitle.weight(.bold))
                 .foregroundStyle(HomeColors.primaryText)
                 .lineSpacing(2)
             Spacer()
@@ -121,7 +139,7 @@ struct HomeView: View {
                     .fill(HomeColors.blue)
                     .frame(width: 35, height: 5)
                 Text(viewModel.services.hebrewClock.learningWeekdayName())
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(HomeColors.primaryText)
             }
             .padding(.bottom, 7)
@@ -133,12 +151,12 @@ struct HomeView: View {
             featuredCard
             if case .failed = viewModel.homeState {
                 Text("לא ניתן לטעון את הפרק כרגע")
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
                 Button("ניסיון נוסף") {
                     viewModel.retryFeaturedPerek()
                 }
-                .font(.system(size: 16, weight: .bold))
+                .font(.headline)
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 17)
                 .padding(.vertical, 13)
@@ -187,10 +205,10 @@ struct HomeView: View {
     private var verse: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ")
-                .font(.system(size: 18, weight: .bold))
+                .font(.headline)
                 .foregroundStyle(HomeColors.primaryText)
             Text("תהלים קיט יח")
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(HomeColors.primaryText.opacity(0.72))
         }
     }
@@ -205,6 +223,7 @@ struct FeaturedPerekCardContent: View {
     let verseCountText: String
     let articleCountText: String
     let actionTitle: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ZStack {
@@ -218,44 +237,35 @@ struct FeaturedPerekCardContent: View {
             VStack(spacing: 12) {
                 HStack {
                     Text(heading)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.subheadline.weight(.bold))
                     Spacer()
                     if let caption {
                         Text(caption)
-                            .font(.system(size: 12))
+                            .font(.caption)
                     }
                 }
                 Text(source)
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.title.weight(.bold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("HomeDailySource")
                 if !title.isEmpty {
                     Text(title)
-                        .font(.system(size: 14))
-                        .lineLimit(2)
+                        .font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verseCountText)
-                            .font(.system(size: 13))
-                            .accessibilityIdentifier("HomeVerseCount")
-                        Text(articleCountText)
-                            .font(.system(size: 13))
-                            .accessibilityIdentifier("HomeArticleCount")
+                Group {
+                    if dynamicTypeSize.usesAccessibilityLayout {
+                        VStack(alignment: .leading, spacing: 12) {
+                            counts
+                            actionContent
+                        }
+                    } else {
+                        HStack(spacing: 12) {
+                            counts
+                            Spacer()
+                            actionContent
+                        }
                     }
-                    Spacer()
-                    HStack(spacing: 16) {
-                        Text(actionTitle)
-                            .font(.system(size: 16, weight: .bold))
-                        Image(systemName: "arrow.left")
-                            .font(.system(size: 20, weight: .semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 17)
-                    .padding(.vertical, 13)
-                    .background(HomeColors.blue)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .padding(.top, 4)
             }
@@ -264,5 +274,30 @@ struct FeaturedPerekCardContent: View {
         }
         .background(HomeColors.navy)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    private var counts: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verseCountText)
+                .font(.footnote)
+                .accessibilityIdentifier("HomeVerseCount")
+            Text(articleCountText)
+                .font(.footnote)
+                .accessibilityIdentifier("HomeArticleCount")
+        }
+    }
+
+    private var actionContent: some View {
+        HStack(spacing: 16) {
+            Text(actionTitle)
+                .font(.headline)
+            Image(systemName: "arrow.left")
+                .font(.headline)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 17)
+        .padding(.vertical, 13)
+        .background(HomeColors.blue)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

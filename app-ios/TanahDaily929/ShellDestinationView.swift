@@ -12,17 +12,17 @@ struct ShellDestinationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(title)
-                        .font(.system(size: 32, weight: .bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(HomeColors.primaryText)
                     if let target = route.readerTarget {
                         readerProof(target)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Text("יעד ניווט זמני")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.headline)
                             .foregroundStyle(HomeColors.blue)
                         Text("הניווט, השחזור והנתיב כבר פעילים. תוכן המסך ייושם בפרוסת ההמשך.")
-                            .font(.system(size: 15))
+                            .font(.body)
                             .foregroundStyle(HomeColors.primaryText.opacity(0.78))
                     }
                     .padding(18)
@@ -49,7 +49,7 @@ struct ShellDestinationView: View {
                 viewModel.goBack()
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.headline)
                     .frame(width: 50, height: 52)
             }
             .accessibilityLabel("חזרה")
@@ -60,7 +60,7 @@ struct ShellDestinationView: View {
                 viewModel.goHome()
             } label: {
                 Image(systemName: "house")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.headline)
                     .frame(width: 50, height: 52)
             }
             .accessibilityLabel("מסך הבית")
@@ -81,7 +81,7 @@ struct ShellDestinationView: View {
     private func readerProof(_ target: AppLinkTarget) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(readerSource ?? "פרק \(target.perekID)")
-                .font(.system(size: 22, weight: .bold))
+                .font(.title3.weight(.bold))
                 .foregroundStyle(HomeColors.primaryText)
             if let articleID = target.articleID {
                 Text("מאמר \(articleID)")

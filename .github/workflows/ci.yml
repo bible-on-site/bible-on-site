@@ -2899,7 +2899,7 @@ jobs:
           swift_format="$(xcrun --find swift-format)"
           "$swift_format" lint --strict --recursive --parallel \
             --configuration .swift-format \
-            TanahDaily929 TanahDaily929Tests Packages
+            TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages
 
       - name: Install pinned SwiftLint
         run: |
