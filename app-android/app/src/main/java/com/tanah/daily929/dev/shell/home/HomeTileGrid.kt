@@ -20,33 +20,85 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The Material 3 two-column destination grid with the contractual masora
- * reflow: hidden masora removes its tile and Tanahpedia spans the row;
- * enabling the preference reflows the grid live through recomposition.
+ * The Material 3 destination grid with the contractual masora reflow: hidden
+ * masora removes its tile and Tanahpedia spans the row. Compact windows keep
+ * the reference two-column layout exactly; medium and expanded windows reuse
+ * the same tiles in wider adaptive rows without changing their automation ids.
  */
 @Composable
 internal fun HomeTileGrid(
     masoraVisible: Boolean,
+    columns: Int,
     onTile: (ShellRoute.ScaffoldDestination) -> Unit,
     onIndexPicker: () -> Unit,
 ) {
     val tiles = HomeTiles.all.filter { masoraVisible || !it.isMasora }
-    var index = 0
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        while (index < tiles.size) {
-            val tile = tiles[index]
-            if (spansFullRow(tile, masoraVisible)) {
-                HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+        if (columns <= COMPACT_COLUMNS) {
+            CompactTileRows(tiles, masoraVisible, onTile, onIndexPicker)
+        } else {
+            AdaptiveTileRows(tiles, masoraVisible, columns, onTile, onIndexPicker)
+        }
+    }
+}
+
+@Composable
+private fun CompactTileRows(
+    tiles: List<HomeTiles.Tile>,
+    masoraVisible: Boolean,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
+) {
+    var index = 0
+    while (index < tiles.size) {
+        val tile = tiles[index]
+        if (spansFullRow(tile, masoraVisible)) {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        } else if (index + 1 < tiles.size && !spansFullRow(tiles[index + 1], masoraVisible)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeTile(tile, Modifier.weight(1f), onTile, onIndexPicker)
+                HomeTile(tiles[index + 1], Modifier.weight(1f), onTile, onIndexPicker)
+            }
+            index += COMPACT_COLUMNS
+        } else {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveTileRows(
+    tiles: List<HomeTiles.Tile>,
+    masoraVisible: Boolean,
+    columns: Int,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
+) {
+    var index = 0
+    while (index < tiles.size) {
+        val tile = tiles[index]
+        if (spansFullRow(tile, masoraVisible)) {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        } else {
+            val rowTiles = mutableListOf<HomeTiles.Tile>()
+            while (
+                index < tiles.size &&
+                rowTiles.size < columns &&
+                !spansFullRow(tiles[index], masoraVisible)
+            ) {
+                rowTiles.add(tiles[index])
                 index++
-            } else if (index + 1 < tiles.size && !spansFullRow(tiles[index + 1], masoraVisible)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeTile(tile, Modifier.weight(1f), onTile, onIndexPicker)
-                    HomeTile(tiles[index + 1], Modifier.weight(1f), onTile, onIndexPicker)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (rowTile in rowTiles) {
+                    HomeTile(rowTile, Modifier.weight(1f), onTile, onIndexPicker)
                 }
-                index += 2
-            } else {
-                HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
-                index++
+                repeat(columns - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -95,3 +147,5 @@ private fun HomeTile(
         }
     }
 }
+
+private const val COMPACT_COLUMNS = 2

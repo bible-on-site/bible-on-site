@@ -311,6 +311,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3.window.size)
+    implementation(libs.androidx.window)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
     // The continuity-verification wiring is debug-lane-only on purpose: the
