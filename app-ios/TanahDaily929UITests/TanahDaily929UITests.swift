@@ -25,8 +25,24 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(indexButton.waitForExistence(timeout: 15))
         indexButton.tap()
 
-        let seferRow = app.buttons.matching(identifier: "PickerSeferItem").firstMatch
-        XCTAssertTrue(seferRow.waitForExistence(timeout: 15))
+        let seferRows = app.buttons.matching(identifier: "PickerSeferItem")
+        XCTAssertTrue(seferRows.firstMatch.waitForExistence(timeout: 15))
+
+        var unselectedRow: XCUIElement?
+        for index in 0..<min(seferRows.count, 5) {
+            let candidate = seferRows.element(boundBy: index)
+            if candidate.exists && !candidate.isSelected {
+                unselectedRow = candidate
+                break
+            }
+        }
+
+        let seferRow = try XCTUnwrap(unselectedRow)
         XCTAssertGreaterThanOrEqual(seferRow.frame.height, 44)
+
+        seferRow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        let selectedPredicate = NSPredicate(format: "selected == true")
+        expectation(for: selectedPredicate, evaluatedWith: seferRow)
+        waitForExpectations(timeout: 2)
     }
 }

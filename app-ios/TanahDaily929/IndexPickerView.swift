@@ -143,11 +143,9 @@ struct IndexPickerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 8)
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, minHeight: 45)
-        .background(selected ? HomeColors.blue : Color.clear)
-        .contentShape(Rectangle())
+        .buttonStyle(SelectableRowButtonStyle(selected: selected))
         .accessibilityIdentifier(automationID)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var failureContent: some View {
@@ -185,6 +183,18 @@ struct IndexPickerView: View {
         } catch {
             loadFailed = true
         }
+    }
+}
+
+struct SelectableRowButtonStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, minHeight: 45)
+            .background(selected ? HomeColors.blue : Color.clear)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }
 
