@@ -2,7 +2,6 @@ package com.tanah.daily929.dev.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,16 +71,6 @@ class ShellNavigationModelTest {
         val reader = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(9, reader.perekId)
         assertEquals(4, reader.pasukNumber)
-    }
-
-    /** DeepestReader finds the first reader from the root. */
-    @Test
-    fun `deepestReader finds the first reader from the root`() {
-        val model = ShellNavigationModel()
-        assertNull(model.deepestReader())
-        model.push(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TERMS))
-        model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 7))
-        assertEquals(7, model.deepestReader()?.perekId)
     }
 
     /** Links retarget the reader nearest the visible top when multiple readers are live. */

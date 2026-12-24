@@ -73,14 +73,9 @@ internal class ShellNavigator(
         state.indexPickerVisible = false
     }
 
-    /** Confirms a perek selection from the cascading picker and pushes its reader. */
-    fun chooseIndexPerek(perekId: Int) {
-        state.indexPickerVisible = false
-        pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId))
-    }
-
     /** Whether startup supplied the dependencies the real reader surface requires. */
-    fun canCreateReaderSurface(): Boolean = state.catalog != null && state.preferences != null
+    val readerSurfaceAvailable: Boolean
+        get() = state.catalog != null && state.preferences != null
 
     /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
     fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
@@ -89,13 +84,6 @@ internal class ShellNavigator(
         val surface = installer.createSurface(route)
         state.readerSurface = surface
         return surface
-    }
-
-    /** Drops the Back pipeline's reader reference when Compose releases that exact surface. */
-    fun releaseReaderSurface(surface: PerekReaderSurface) {
-        if (state.readerSurface === surface) {
-            state.readerSurface = null
-        }
     }
 
     /**
@@ -114,7 +102,7 @@ internal class ShellNavigator(
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()
         } else {
-            resolutionSummary(route, state, consumePending = !canCreateReaderSurface())
+            resolutionSummary(route, state, consumePending = !readerSurfaceAvailable)
         }
         state.navigationVersion++
         if (route is ShellRoute.Home) {

@@ -55,7 +55,11 @@ internal fun ScaffoldScreen(
         ReaderScaffoldScreen(route, resolutionSummary, capsuleVisible, windowMetrics, navigator)
     } else {
         SingleScaffoldColumn(
-            title = titleOf(route),
+            title = when (route) {
+                is ShellRoute.HomeSearch -> ShellCopy.SEARCH_PLACEHOLDER
+                is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
+                else -> ShellCopy.LOADING_TITLE
+            },
             resolutionSummary = resolutionSummary,
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
@@ -89,57 +93,91 @@ private fun ReaderScaffoldScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        ReaderPaneArrangement.VERTICAL_SPREAD -> Row(
+        ReaderPaneArrangement.VERTICAL_SPREAD -> ReaderVerticalSpread(
+            route = route,
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            navigator = navigator,
+            layout = layout,
+        )
+        ReaderPaneArrangement.HORIZONTAL_SPLIT -> ReaderHorizontalSplit(
+            route = route,
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            navigator = navigator,
+            layout = layout,
+        )
+    }
+}
+
+@Composable
+private fun ReaderVerticalSpread(
+    route: ShellRoute.PerekReader,
+    resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
+    navigator: ShellNavigator,
+    layout: ReaderAdaptiveLayout,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        // The shell is pinned RTL, so the first row child is the physical right pane.
+        ReaderPane(
+            route = route,
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            navigator = navigator,
             modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
-            // The shell is pinned RTL, so the first row child is the physical right pane.
-            ReaderPane(
-                route = route,
-                resolutionSummary = resolutionSummary,
-                capsuleVisible = capsuleVisible,
-                navigator = navigator,
-                modifier = Modifier
-                    .weight(layout.primaryWeight)
-                    .fillMaxHeight(),
-            )
-            if (layout.gapDp > 0f) {
-                Spacer(modifier = Modifier.width(layout.gapDp.dp))
-            }
-            ReaderCompanionPane(
-                capsuleVisible = capsuleVisible,
-                modifier = Modifier
-                    .weight(layout.secondaryWeight)
-                    .fillMaxHeight(),
-            )
+                .weight(layout.primaryWeight)
+                .fillMaxHeight(),
+        )
+        if (layout.gapDp > 0f) {
+            Spacer(modifier = Modifier.width(layout.gapDp.dp))
         }
-        ReaderPaneArrangement.HORIZONTAL_SPLIT -> Column(
+        ReaderCompanionPane(
+            capsuleVisible = capsuleVisible,
             modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-        ) {
-            ReaderPane(
-                route = route,
-                resolutionSummary = resolutionSummary,
-                capsuleVisible = capsuleVisible,
-                navigator = navigator,
-                modifier = Modifier
-                    .weight(layout.primaryWeight)
-                    .fillMaxWidth(),
-            )
-            if (layout.gapDp > 0f) {
-                Spacer(modifier = Modifier.height(layout.gapDp.dp))
-            }
-            ReaderCompanionPane(
-                capsuleVisible = capsuleVisible,
-                modifier = Modifier
-                    .weight(layout.secondaryWeight)
-                    .fillMaxWidth(),
-            )
+                .weight(layout.secondaryWeight)
+                .fillMaxHeight(),
+        )
+    }
+}
+
+@Composable
+private fun ReaderHorizontalSplit(
+    route: ShellRoute.PerekReader,
+    resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
+    navigator: ShellNavigator,
+    layout: ReaderAdaptiveLayout,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        ReaderPane(
+            route = route,
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            navigator = navigator,
+            modifier = Modifier
+                .weight(layout.primaryWeight)
+                .fillMaxWidth(),
+        )
+        if (layout.gapDp > 0f) {
+            Spacer(modifier = Modifier.height(layout.gapDp.dp))
         }
+        ReaderCompanionPane(
+            capsuleVisible = capsuleVisible,
+            modifier = Modifier
+                .weight(layout.secondaryWeight)
+                .fillMaxWidth(),
+        )
     }
 }
 
@@ -206,7 +244,7 @@ private fun ReaderPane(
 ) {
     val context = LocalContext.current
     val activity = context.findActivity()
-    val canHostReader = activity != null && navigator.canCreateReaderSurface()
+    val canHostReader = activity != null && navigator.readerSurfaceAvailable
     Surface(
         modifier = modifier.then(
             if (canHostReader) Modifier else Modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface")),
@@ -218,7 +256,6 @@ private fun ReaderPane(
                 AndroidView(
                     factory = { requireNotNull(navigator.createReaderSurface(activity, route)) },
                     modifier = Modifier.fillMaxSize(),
-                    onRelease = navigator::releaseReaderSurface,
                 )
             }
         } else {
@@ -290,14 +327,6 @@ private fun ScaffoldTextContent(
             style = MaterialTheme.typography.bodyMedium,
         )
     }
-}
-
-/** The Hebrew title of every scaffoldable route — the destination's tile copy. */
-private fun titleOf(route: ShellRoute): String = when (route) {
-    is ShellRoute.Home -> ShellCopy.LOADING_TITLE
-    is ShellRoute.HomeSearch -> ShellCopy.SEARCH_PLACEHOLDER
-    is ShellRoute.PerekReader -> READER_SCAFFOLD_TITLE
-    is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
 }
 
 private val DESTINATION_TITLES = mapOf(

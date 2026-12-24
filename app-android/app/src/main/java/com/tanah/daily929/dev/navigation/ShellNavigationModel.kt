@@ -84,13 +84,6 @@ class ShellNavigationModel {
     /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
 
-    /** Whether any perek-division reader instance currently exists in the stack. */
-    fun hasReaderInStack(): Boolean = entries.any { it is ShellRoute.PerekReader }
-
-    /** The deepest live perek reader entry, or null when none is in the stack. */
-    fun deepestReader(): ShellRoute.PerekReader? =
-        entries.filterIsInstance<ShellRoute.PerekReader>().firstOrNull()
-
     /**
      * Shell-side routing decision for an app link exactly as the reference
      * home-navigation model makes it: while any perek reader exists in the
@@ -99,14 +92,11 @@ class ShellNavigationModel {
      * `calendarReader` and the new reader consumes the pending target.
      */
     fun appLinkRouting(): AppLinkRouting =
-        if (hasReaderInStack()) AppLinkRouting.RETARGET_EXISTING_READER else AppLinkRouting.PUSH_CALENDAR_READER
-
-    companion object {
-        /** Search and preferences are the rail's push-capable top-level destinations. */
-        fun isRailDestination(route: ShellRoute): Boolean =
-            route is ShellRoute.HomeSearch ||
-                route == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)
-    }
+        if (entries.any { it is ShellRoute.PerekReader }) {
+            AppLinkRouting.RETARGET_EXISTING_READER
+        } else {
+            AppLinkRouting.PUSH_CALENDAR_READER
+        }
 
     /** How the shell routes an incoming app link. */
     enum class AppLinkRouting {
@@ -117,3 +107,8 @@ class ShellNavigationModel {
         RETARGET_EXISTING_READER,
     }
 }
+
+/** Search and preferences are the rail's push-capable top-level destinations. */
+private fun isRailDestination(route: ShellRoute): Boolean =
+    route is ShellRoute.HomeSearch ||
+        route == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)

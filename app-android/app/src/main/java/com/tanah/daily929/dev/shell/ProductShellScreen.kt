@@ -105,7 +105,12 @@ internal fun ProductShellScreen(
                 IndexPickerDialog(
                     catalog = catalog,
                     onDismiss = navigator::closeIndexPicker,
-                    onPerekChosen = navigator::chooseIndexPerek,
+                    onPerekChosen = { perekId ->
+                        navigator.closeIndexPicker()
+                        navigator.pushUser(
+                            ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                        )
+                    },
                 )
             }
         }
@@ -151,14 +156,6 @@ private fun ShellNavigationContent(
     navigationVersion: Int,
     windowMetrics: ShellWindowMetrics,
 ) {
-    val context = LocalContext.current
-    val animationsEnabled = remember {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) != 0f
-    }
     val frame = ShellNavigationFrame(
         route = state.navigationModel.currentRoute(),
         version = navigationVersion,
@@ -173,7 +170,6 @@ private fun ShellNavigationContent(
                 navigator = navigator,
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,
-                animationsEnabled = animationsEnabled,
             )
         }
     }
@@ -208,8 +204,15 @@ private fun ShellAnimatedNavigationContent(
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
-    animationsEnabled: Boolean,
 ) {
+    val context = LocalContext.current
+    val animationsEnabled = remember {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) != 0f
+    }
     AnimatedContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
