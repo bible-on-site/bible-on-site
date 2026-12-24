@@ -51,6 +51,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
     @Published public var indexPickerPresented = false
+    public private(set) var readerVisiblePasukByPerek: [Int: Int] = [:]
 
     public let services: ShellServices
     private var startupTask: Task<Void, Never>?
@@ -191,6 +192,16 @@ public final class ShellViewModel: ObservableObject {
         let state = await services.navigationCoordinator.state()
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
+        if !state.stack.contains(where: \.isReader) {
+            readerVisiblePasukByPerek.removeAll()
+        }
+    }
+
+    public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
+        guard readerVisiblePasukByPerek[perekID] != pasukNumber else {
+            return
+        }
+        readerVisiblePasukByPerek[perekID] = pasukNumber
     }
 
     private func scheduleSettle(generation: Int) {

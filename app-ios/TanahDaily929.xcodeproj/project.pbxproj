@@ -37,6 +37,7 @@
 		AABBCC000000000000000001 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000002 /* TanahFlipBook */; };
 		AABBCC000000000000000003 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000004 /* TanahFlipBook */; };
 		AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000011 /* ReaderFlipBookView.swift */; };
+		AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */; };
 		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
 		060C7C6ECC84916E0451EEB0 /* OfflineShellTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */; };
 		C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */; };
@@ -81,6 +82,7 @@
 		F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929App.swift; sourceTree = "<group>"; };
 		E52DAC47647B71644E108C4A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000011 /* ReaderFlipBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookView.swift; sourceTree = "<group>"; };
+		AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookPageView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000013 /* FlipBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipBookTests.swift; sourceTree = "<group>"; };
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -166,6 +168,7 @@
 				D07CA2E68EDA7E3CB0B2A516 /* IndexPickerView.swift */,
 				6DFC284EC4AF86A17F1005FF /* ShellDestinationView.swift */,
 				AABBCC000000000000000011 /* ReaderFlipBookView.swift */,
+				AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */,
 				FE437029F0B582206D142E83 /* Assets.xcassets */,
 			);
 			path = TanahDaily929;
@@ -380,6 +383,7 @@
 				AC5D9D259414756BB660455A /* IndexPickerView.swift in Sources */,
 				C3AAE2E9FF71266B1B639645 /* ShellDestinationView.swift in Sources */,
 				AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */,
+				AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

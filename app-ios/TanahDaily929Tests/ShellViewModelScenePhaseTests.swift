@@ -49,6 +49,40 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         XCTAssertTrue(secondResolved, "Returning active after dusk must reload the featured perek")
     }
 
+    func testReaderVisiblePasukSurvivesNavigationUpdatesAndClearsAtHome() async throws {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog)
+        )
+
+        viewModel.start()
+        let startupFinished = await waitForShellCondition { viewModel.startupComplete }
+        XCTAssertTrue(startupFinished)
+        viewModel.activate(route: .calendarReader(AppLinkTarget(perekID: 1)))
+        let readerPresented = await waitForShellCondition { viewModel.navigationPath.count == 1 }
+        XCTAssertTrue(readerPresented)
+        viewModel.navigationPresentationDidSettle()
+        let readerSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(readerSettled)
+
+        viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        viewModel.goHome()
+        let homePresented = await waitForShellCondition { viewModel.navigationPath.isEmpty }
+        XCTAssertTrue(homePresented)
+        XCTAssertTrue(viewModel.readerVisiblePasukByPerek.isEmpty)
+    }
+
     private func makeLearningDayCatalog() -> PerekCatalog {
         PerekCatalog(
             entries: [
