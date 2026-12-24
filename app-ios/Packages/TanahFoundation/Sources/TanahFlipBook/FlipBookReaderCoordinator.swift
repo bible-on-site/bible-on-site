@@ -84,9 +84,8 @@ public final class FlipBookReaderCoordinator<ID: Hashable, Content: View>:
         previousViewControllers: [UIViewController],
         transitionCompleted completed: Bool
     ) {
-        if completed {
-            synchronizeVisiblePosition(in: pageViewController.viewControllers ?? [])
-        }
+        let visibleControllers = completed ? pageViewController.viewControllers ?? [] : previousViewControllers
+        synchronizeVisiblePosition(in: visibleControllers)
         finishPendingTurn(completed: completed, visibleViewControllers: pageViewController.viewControllers ?? [])
     }
 }
