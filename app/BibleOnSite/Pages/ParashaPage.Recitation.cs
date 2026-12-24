@@ -355,6 +355,46 @@ public partial class ParashaPage
 #endif
     }
 
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not ParashaDisplayItem row || row.Pasuk == null)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            await HandlePasukTapAsync(row);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(row);
+        }
+    }
+
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        string text;
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            text = GetSelectedPesukimText();
+        }
+        else if (e.Parameter is ParashaDisplayItem { Pasuk: { } pasuk } row)
+        {
+            var source = PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty;
+            text = $"{_viewModel.Title}\n\n{source} {pasuk.PasukNumHeb}. {pasuk.Text}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
+    }
+
     private async Task OpenFocusedPasukAsync(ParashaDisplayItem row)
     {
         var pasuk = row.Pasuk;

@@ -508,6 +508,46 @@ public partial class MasoraPage
 #endif
     }
 
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not MasoraPasukRow row)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            await HandlePasukTapAsync(row);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(row);
+        }
+    }
+
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        string text;
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            text = GetSelectedPesukimText();
+        }
+        else if (e.Parameter is MasoraPasukRow row)
+        {
+            var source = PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty;
+            text = $"{_viewModel.Heading}\n\n{source} {row.Pasuk.PasukNumHeb}. {row.Pasuk.Text}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
+    }
+
     private async Task OpenFocusedPasukAsync(MasoraPasukRow row)
     {
         var pasuk = row.Pasuk;

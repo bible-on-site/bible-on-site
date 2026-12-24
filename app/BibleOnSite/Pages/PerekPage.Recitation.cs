@@ -399,6 +399,63 @@ public partial class PerekPage
 #endif
     }
 
+    /// <summary>
+    /// Windows keyboard activation opens the full focused-pasuk surface instead
+    /// of merely previewing audio; in selection mode it keeps Button semantics
+    /// and toggles the focused row.
+    /// </summary>
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not int number ||
+            _viewModel.Perek?.Pasukim.FirstOrDefault(p => p.PasukNum == number) is not { } pasuk)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukNums.Count > 0)
+        {
+            await HandlePasukTapAsync(pasuk);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(pasuk);
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+C on a focused pasuk row copies the active pesukim selection when
+    /// one exists, otherwise that row — the same canonical Hebrew text shape
+    /// the selection bar copies, without hijacking copy inside editable text.
+    /// </summary>
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        if (_viewModel.Perek is not { Pasukim: { } pasukim })
+        {
+            return;
+        }
+
+        IEnumerable<Pasuk> copied;
+        if (_viewModel.SelectedPasukNums.Count > 0)
+        {
+            copied = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum));
+        }
+        else if (e.Parameter is int number &&
+            pasukim.FirstOrDefault(pasuk => pasuk.PasukNum == number) is { } pasuk)
+        {
+            copied = [pasuk];
+        }
+        else
+        {
+            return;
+        }
+
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, copied);
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
+    }
+
     private async Task OpenFocusedPasukAsync(Pasuk pasuk)
     {
         if (_focusedPasuk == pasuk)

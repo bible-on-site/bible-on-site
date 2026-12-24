@@ -541,6 +541,46 @@ public partial class MoedPage
 #endif
     }
 
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not MoedDisplayRow row || row.Pasuk == null)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            await HandlePasukTapAsync(row);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(row);
+        }
+    }
+
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        string text;
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            text = GetSelectedPesukimText();
+        }
+        else if (e.Parameter is MoedDisplayRow { Pasuk: { } pasuk } row)
+        {
+            var source = PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty;
+            text = $"{_viewModel.Heading}\n\n{source} {pasuk.PasukNumHeb}. {pasuk.Text}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
+    }
+
     private async Task OpenFocusedPasukAsync(MoedDisplayRow row)
     {
         var pasuk = row.Pasuk;

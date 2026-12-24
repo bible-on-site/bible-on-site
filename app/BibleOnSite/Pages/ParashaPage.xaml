@@ -237,65 +237,67 @@
                                                    FontAttributes="Bold"
                                                    Padding="8,10,8,2"
                                                    TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
-                                            <controls:ReaderCellBorder Padding="12,8"
-                                                    Margin="0,4"
-                                                    StrokeShape="RoundRectangle 8"
-                                                    Stroke="Transparent"
-                                                    x:Name="PasukBorder"
-                                                    IsVisible="{Binding Display, Converter={StaticResource NotNullToBoolConverter}}"
-                                                    BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
-                                                <Border.FlowDirection>
-                                                    <OnPlatform x:TypeArguments="FlowDirection">
-                                                        <On Platform="iOS" Value="RightToLeft"/>
-                                                        <On Platform="MacCatalyst" Value="RightToLeft"/>
-                                                    </OnPlatform>
-                                                </Border.FlowDirection>
-                                                <Border.Triggers>
-                                                    <DataTrigger TargetType="Border" Binding="{Binding Pasuk.IsSelected}" Value="True">
-                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SelectedPasukBackground}, Dark={StaticResource SelectedPasukBackgroundDark}}"/>
-                                                    </DataTrigger>
-                                                </Border.Triggers>
-                                                <Border.GestureRecognizers>
-                                                    <TapGestureRecognizer Tapped="OnPasukTapped"
-                                                                          CommandParameter="{Binding .}"/>
-                                                    <TapGestureRecognizer Tapped="OnPasukDoubleTapped" NumberOfTapsRequired="2"
-                                                                          CommandParameter="{Binding .}"/>
-                                                    <TapGestureRecognizer Tapped="OnPasukRightClicked"
-                                                                          CommandParameter="{Binding .}"
-                                                                          Buttons="Secondary"/>
-                                                    <PointerGestureRecognizer PointerPressed="OnPasukPointerPressed"
-                                                                              PointerReleased="OnPasukPointerReleased"/>
-                                                </Border.GestureRecognizers>
-                                                <Border.Behaviors>
-                                                    <behaviors:LongPressBehavior
-                                                                                 LongPressed="OnPasukLongPressed"
-                                                                                 NativeTapped="OnPasukNativeTapped"/>
-                                                </Border.Behaviors>
-                                                <VerticalStackLayout Spacing="2">
-                                                    <controls:PasukTextLabel AutomationId="PasukText"
-                                                             FontSize="{Binding PasukFontSize}"
-                                                             FlowDirection="RightToLeft"
-                                                             LineBreakMode="WordWrap"
-                                                             LineHeight="1.4">
-                                                        <controls:PasukTextLabel.FormattedText>
-                                                            <MultiBinding Converter="{StaticResource PasukMarkerTextConverter}">
-                                                                <!-- Observe Pasuk.FormattedText directly so the
-                                                                     binding repulls on theme-change notifications
-                                                                     (PasukFormattedText is a non-observable
-                                                                     passthrough, #2601 review). -->
-                                                                <Binding Path="Pasuk.FormattedText"/>
-                                                                <Binding Path="PasukNumHeb"/>
-                                                                <Binding Path="PasukMarkerFontSize"/>
-                                                            </MultiBinding>
-                                                        </controls:PasukTextLabel.FormattedText>
-                                                    </controls:PasukTextLabel>
-                                                    <!-- Perushim render once per pasuk on its last copy so
-                                                         שניים מקרא reads מקרא, מקרא, פירוש (#2403) -->
-                                                    <controls:InlinePerushimView ItemsSource="{Binding PerushNotes}"
-                                                                             LinkTapped="OnContentLinkTapped"
-                                                                                 IsVisible="{Binding IsLastCopy}"/>
-                                                </VerticalStackLayout>
-                                            </controls:ReaderCellBorder>
+                                            <controls:TappableView Activated="OnPasukTapped"
+                                                                       KeyboardActivated="OnPasukKeyboardActivated"
+                                                                       CopyActivated="OnPasukCopyActivated"
+                                                                       SecondaryActivated="OnPasukRightClicked"
+                                                                       SemanticProperties.Hint="Enter לפתיחת הפסוק הממוקד, Shift+F10 לבחירה, Ctrl+C להעתקה"
+                                                                       CommandParameter="{Binding .}"
+                                                                       IsVisible="{Binding Display, Converter={StaticResource NotNullToBoolConverter}}">
+                                                <controls:ReaderCellBorder Padding="12,8"
+                                                        Margin="0,4"
+                                                        StrokeShape="RoundRectangle 8"
+                                                        Stroke="Transparent"
+                                                        x:Name="PasukBorder"
+                                                        BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+                                                    <Border.FlowDirection>
+                                                        <OnPlatform x:TypeArguments="FlowDirection">
+                                                            <On Platform="iOS" Value="RightToLeft"/>
+                                                            <On Platform="MacCatalyst" Value="RightToLeft"/>
+                                                        </OnPlatform>
+                                                    </Border.FlowDirection>
+                                                    <Border.Triggers>
+                                                        <DataTrigger TargetType="Border" Binding="{Binding Pasuk.IsSelected}" Value="True">
+                                                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SelectedPasukBackground}, Dark={StaticResource SelectedPasukBackgroundDark}}"/>
+                                                        </DataTrigger>
+                                                    </Border.Triggers>
+                                                    <Border.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnPasukDoubleTapped" NumberOfTapsRequired="2"
+                                                                              CommandParameter="{Binding .}"/>
+                                                        <PointerGestureRecognizer PointerPressed="OnPasukPointerPressed"
+                                                                                  PointerReleased="OnPasukPointerReleased"/>
+                                                    </Border.GestureRecognizers>
+                                                    <Border.Behaviors>
+                                                        <behaviors:LongPressBehavior
+                                                                                     LongPressed="OnPasukLongPressed"
+                                                                                     NativeTapped="OnPasukNativeTapped"/>
+                                                    </Border.Behaviors>
+                                                    <VerticalStackLayout Spacing="2">
+                                                        <controls:PasukTextLabel AutomationId="PasukText"
+                                                                 FontSize="{Binding PasukFontSize}"
+                                                                 FlowDirection="RightToLeft"
+                                                                 LineBreakMode="WordWrap"
+                                                                 LineHeight="1.4">
+                                                            <controls:PasukTextLabel.FormattedText>
+                                                                <MultiBinding Converter="{StaticResource PasukMarkerTextConverter}">
+                                                                    <!-- Observe Pasuk.FormattedText directly so the
+                                                                         binding repulls on theme-change notifications
+                                                                         (PasukFormattedText is a non-observable
+                                                                         passthrough, #2601 review). -->
+                                                                    <Binding Path="Pasuk.FormattedText"/>
+                                                                    <Binding Path="PasukNumHeb"/>
+                                                                    <Binding Path="PasukMarkerFontSize"/>
+                                                                </MultiBinding>
+                                                            </controls:PasukTextLabel.FormattedText>
+                                                        </controls:PasukTextLabel>
+                                                        <!-- Perushim render once per pasuk on its last copy so
+                                                             שניים מקרא reads מקרא, מקרא, פירוש (#2403) -->
+                                                        <controls:InlinePerushimView ItemsSource="{Binding PerushNotes}"
+                                                                                 LinkTapped="OnContentLinkTapped"
+                                                                                     IsVisible="{Binding IsLastCopy}"/>
+                                                    </VerticalStackLayout>
+                                                </controls:ReaderCellBorder>
+                                            </controls:TappableView>
                                         </VerticalStackLayout>
                                     </DataTemplate>
                                 </CollectionView.ItemTemplate>

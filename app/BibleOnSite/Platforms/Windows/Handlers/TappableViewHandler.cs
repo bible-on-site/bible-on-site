@@ -4,6 +4,11 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 using AutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
+using InputKeyboardSource = Microsoft.UI.Input.InputKeyboardSource;
+using KeyRoutedEventArgs = Microsoft.UI.Xaml.Input.KeyRoutedEventArgs;
+using PointerEventHandler = Microsoft.UI.Xaml.Input.PointerEventHandler;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace BibleOnSite.Handlers;
 
@@ -18,6 +23,9 @@ namespace BibleOnSite.Handlers;
 /// </summary>
 public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI.Xaml.Controls.Button>
 {
+	private int _pendingPointerPressCount;
+	private PointerEventHandler? _pointerPressedHandler;
+
 	public static readonly IPropertyMapper<TappableView, TappableViewHandler> Mapper =
 		new PropertyMapper<TappableView, TappableViewHandler>(ViewMapper)
 		{
@@ -37,6 +45,11 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	{
 		base.ConnectHandler(platformView);
 		platformView.Click += OnButtonClick;
+		platformView.RightTapped += OnButtonRightTapped;
+		_pointerPressedHandler = OnButtonPointerPressed;
+		platformView.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, _pointerPressedHandler, handledEventsToo: true);
+		platformView.PointerCaptureLost += OnButtonPointerCaptureLost;
+		platformView.KeyDown += OnButtonKeyDown;
 		// The name is collected from the row's visible text — refresh it on
 		// the events that precede a screen-reader or pointer query so text
 		// bound or changed after connect (filter chips, summaries) reads
@@ -51,6 +64,14 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	protected override void DisconnectHandler(Microsoft.UI.Xaml.Controls.Button platformView)
 	{
 		platformView.Click -= OnButtonClick;
+		platformView.RightTapped -= OnButtonRightTapped;
+		if (_pointerPressedHandler is not null)
+		{
+			platformView.RemoveHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, _pointerPressedHandler);
+			_pointerPressedHandler = null;
+		}
+		platformView.PointerCaptureLost -= OnButtonPointerCaptureLost;
+		platformView.KeyDown -= OnButtonKeyDown;
 		platformView.Loaded -= OnPlatformEvent;
 		platformView.GotFocus -= OnPlatformEvent;
 		platformView.PointerEntered -= OnPlatformEvent;
@@ -58,7 +79,57 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		base.DisconnectHandler(platformView);
 	}
 
-	private void OnButtonClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => VirtualView.SendActivated();
+	private void OnButtonClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+	{
+		// Click carries no activation source. Pointer presses are the row's
+		// ordinary tap action; keyboard and UIA Invoke get the row's explicit
+		// keyboard action when one is wired, so a pasuk opens its focused
+		// surface instead of merely starting a pointer-oriented audio preview.
+		var pointerDriven = _pendingPointerPressCount > 0;
+		if (_pendingPointerPressCount > 0)
+		{
+			_pendingPointerPressCount--;
+		}
+		if (pointerDriven || !VirtualView.SendKeyboardActivated())
+		{
+			VirtualView.SendActivated();
+		}
+	}
+
+	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+		_pendingPointerPressCount++;
+
+	private void OnButtonPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+	{
+		// A release that becomes Click is processed before this queued cleanup;
+		// a canceled capture leaves no stale press behind for a later keyboard
+		// or UIA activation to inherit.
+		if (sender is Microsoft.UI.Xaml.Controls.Button button)
+		{
+			button.DispatcherQueue.TryEnqueue(() => _pendingPointerPressCount = 0);
+		}
+	}
+
+	private void OnButtonRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e) =>
+		e.Handled = VirtualView.SendSecondaryActivated();
+
+	private void OnButtonKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		var controlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+			.HasFlag(CoreVirtualKeyStates.Down);
+		if (e.Key == VirtualKey.C && controlDown)
+		{
+			e.Handled = VirtualView.SendCopyActivated();
+			return;
+		}
+
+		var shiftDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+			.HasFlag(CoreVirtualKeyStates.Down);
+		if (e.Key == VirtualKey.Application || (e.Key == VirtualKey.F10 && shiftDown))
+		{
+			e.Handled = VirtualView.SendSecondaryActivated();
+		}
+	}
 
 	private void OnPlatformEvent(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => MapPresentation(this, VirtualView);
 
