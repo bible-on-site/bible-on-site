@@ -5,6 +5,16 @@
 	font-family: inherit;
 }
 
+/* Keep the one-pane reading column in the RTL-leading foldable segment.
+   Unsupported browsers ignore the query and keep the centered column. */
+@media (horizontal-viewport-segments: 2) {
+	.container {
+		width: min(960px, calc(100% - env(viewport-segment-left 1 0)));
+		margin-inline-start: 0;
+		margin-inline-end: auto;
+	}
+}
+
 .header {
 	margin-bottom: 24px;
 }

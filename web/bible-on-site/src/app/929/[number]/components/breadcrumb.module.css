@@ -179,6 +179,15 @@
     color 0.2s ease;
 }
 
+@media (pointer: coarse) {
+  .drop ul li a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+}
+
 @media (hover: hover) {
   .drop ul li a:hover {
     background-color: #f5f5f5;
@@ -248,7 +257,7 @@
 
 .perek-grid {
   width: auto;
-  max-height: 400px;
+  max-height: min(400px, calc(100dvh - 120px));
   overflow-y: auto;
 }
 
@@ -267,7 +276,7 @@
 /* Torah sefarim: 5 rows */
 .sefer-grid-torah {
   width: auto;
-  max-height: 400px;
+  max-height: min(400px, calc(100dvh - 120px));
   overflow-y: auto;
 }
 
@@ -311,7 +320,7 @@
 /* Default sefarim grid: 2 columns for Ketuvim (11 sefarim) */
 .sefer-grid {
   width: auto;
-  max-height: 500px;
+  max-height: min(500px, calc(100dvh - 120px));
   overflow-y: auto;
 }
 
@@ -347,7 +356,7 @@
 /* Wider scrollable category menu with two-level hierarchy */
 .tanahpedia-category-drop {
   min-width: 220px;
-  max-height: min(70vh, 520px);
+  max-height: min(520px, calc(100dvh - 120px));
   overflow-y: auto;
 }
 

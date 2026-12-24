@@ -1286,6 +1286,17 @@ describe("Sefer component", () => {
 		expect(screen.queryByTestId("mock-modal")).toBeNull();
 	});
 
+	it("closes the bookshelf when the reader becomes hidden", () => {
+		const props = { perekObj: minimalPerek, articles: [], perushim: [] };
+		const view = render(<Sefer {...props} />);
+		fireEvent.click(screen.getByLabelText('ספרי התנ"ך'));
+		expect(screen.getByTestId("mock-modal")).toBeInTheDocument();
+
+		view.rerender(<Sefer {...props} isVisible={false} />);
+
+		expect(screen.queryByTestId("mock-modal")).toBeNull();
+	});
+
 	it("onNavigate calls jumpToPage on flipBookRef", () => {
 		render(<Sefer perekObj={minimalPerek} articles={[]} perushim={[]} />);
 		const onNavigate = capturedTocProps.onNavigate as (idx: number) => void;

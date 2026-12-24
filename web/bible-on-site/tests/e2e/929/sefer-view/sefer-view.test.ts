@@ -916,6 +916,83 @@ test.describe("Sefer view", () => {
 		await expect(indicator).toHaveValue("א / נ");
 	});
 
+	test("keeps book state through a split-window narrow resize", async ({
+		page,
+	}) => {
+		test.setTimeout(90_000);
+		await page.setViewportSize({ width: 1024, height: 800 });
+		const seferPage = new SeferPage(page);
+		await seferPage.navigateToPerek(1);
+
+		// Keyboard operation is part of the responsive reader contract.
+		const toggle = page.getByRole("checkbox", { name: "תצוגת ספר" });
+		await toggle.focus();
+		await page.keyboard.press("Space");
+		await seferPage.verifySeferViewIsOpen();
+
+		await page.getByRole("button", { name: 'ספרי התנ"ך' }).click();
+		const bookshelf = page.locator("dialog");
+		await expect(bookshelf).toBeVisible();
+
+		const paneSelector =
+			'.he-book .page.current-page [class*="perekTextScrollWrapper"]';
+		const paneIndex = await page.evaluate((selector) => {
+			const panes = Array.from(
+				document.querySelectorAll<HTMLElement>(selector),
+			);
+			let widestScrollable = 0;
+			for (const [index, pane] of panes.entries()) {
+				if (
+					pane.scrollHeight - pane.clientHeight >
+					(panes[widestScrollable]?.scrollHeight ?? 0) -
+						(panes[widestScrollable]?.clientHeight ?? 0)
+				) {
+					widestScrollable = index;
+				}
+			}
+			return widestScrollable;
+		}, paneSelector);
+		const pane = page.locator(paneSelector).nth(paneIndex);
+		const originalScrollTop = await pane.evaluate((element) => {
+			element.scrollTop = Math.min(
+				320,
+				Math.max(0, element.scrollHeight - element.clientHeight),
+			);
+			return element.scrollTop;
+		});
+		expect(originalScrollTop).toBeGreaterThan(0);
+
+		await page.setViewportSize({ width: 600, height: 800 });
+		const overlay = page.locator('[class*="seferOverlay"]');
+		await expect(toggle).toBeHidden();
+		await expect(overlay).toBeHidden();
+		await expect(overlay).toHaveAttribute("data-narrow-fallback", "true");
+		await expect(bookshelf).toHaveCount(0);
+		await expect(page.locator("main.seo-content")).toBeVisible();
+		await expect(page.getByRole("main")).toHaveCount(1);
+		await expect(page.locator("html")).not.toHaveAttribute("data-book-view");
+		await expect(page.locator("html")).not.toHaveAttribute("data-sefer-view");
+		const flatScrolls = await page.evaluate(() => {
+			const container = document.querySelector<HTMLElement>(
+				'[class*="perekContainer"]',
+			);
+			if (!container) return false;
+			container.scrollTop = 120;
+			return container.scrollTop > 0;
+		});
+		expect(flatScrolls).toBe(true);
+
+		await page.setViewportSize({ width: 1024, height: 800 });
+		await expect(toggle).toBeVisible();
+		await expect(overlay).toBeVisible();
+		await expect(overlay).not.toHaveAttribute("data-narrow-fallback");
+		await expect(page.locator("html")).toHaveAttribute("data-book-view", "");
+		await expect(page.locator("html")).toHaveAttribute("data-sefer-view", "");
+		expect(await pane.evaluate((element) => element.scrollTop)).toBe(
+			originalScrollTop,
+		);
+	});
+
 	test("locks outer page scrolling while open and restores it on close", async ({
 		page,
 	}) => {

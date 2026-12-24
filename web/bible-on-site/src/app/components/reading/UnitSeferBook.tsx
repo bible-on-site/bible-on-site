@@ -101,6 +101,10 @@ export function UnitSeferBook({
 	const seferColor = getSeferColor(seferName);
 	const [isBookshelfOpen, setIsBookshelfOpen] = useState(false);
 
+	useEffect(() => {
+		if (!isVisible) setIsBookshelfOpen(false);
+	}, [isVisible]);
+
 	// Router navigation to another book URL keeps this instance; move to
 	// the requested spread without pushing a duplicate history entry.
 	useEffect(() => {

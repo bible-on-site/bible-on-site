@@ -314,4 +314,25 @@ describe("UnitSeferBook", () => {
 		fireEvent.click(screen.getByTestId("close-modal"));
 		expect(screen.queryByTestId("mock-modal")).toBeNull();
 	});
+
+	it("closes the bookshelf when the reader becomes hidden", () => {
+		const props = {
+			seferName: "בראשית",
+			coverSubtitle: "מסורה על הפרק",
+			contentPages: [<div key="u1" />, <div key="u2" />],
+			contentOffset: 3,
+			pageSemantics,
+			historyMapper,
+			of: "ב",
+			mouseModeStorageKey: "masora-sefer-mouse-book-mode",
+			pageIndicatorLabel: "עבור לפרשה (מספר עברי)",
+		};
+		const view = render(<UnitSeferBook {...props} />);
+		fireEvent.click(screen.getByLabelText('ספרי התנ"ך'));
+		expect(screen.getByTestId("mock-modal")).toBeInTheDocument();
+
+		view.rerender(<UnitSeferBook {...props} isVisible={false} />);
+
+		expect(screen.queryByTestId("mock-modal")).toBeNull();
+	});
 });

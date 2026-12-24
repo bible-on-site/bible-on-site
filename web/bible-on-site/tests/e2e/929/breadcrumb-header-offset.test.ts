@@ -53,6 +53,35 @@ test.describe("Perek breadcrumb selectors", () => {
 		await page.locator("#pasuk-10").click({ position: { x: 5, y: 5 } });
 		await expect(helek).toHaveAttribute("aria-expanded", "false");
 	});
+
+	test.describe("tablet landscape", () => {
+		test.use({
+			viewport: { width: 768, height: 360 },
+			hasTouch: true,
+		});
+
+		test("keeps the perek picker inside a short viewport with touch-sized rows", async ({
+			page,
+		}) => {
+			await page.goto("/929/1");
+			const breadcrumb = page.getByTestId("perek-breadcrumb-1");
+			const perek = breadcrumb.getByRole("button", { name: /פרק נוכחי/ });
+			await perek.click();
+			await expect(perek).toHaveAttribute("aria-expanded", "true");
+
+			const grid = breadcrumb.locator('[class*="perek-grid"]').first();
+			await expect(grid).toBeVisible();
+			const gridBox = await grid.boundingBox();
+			expect(gridBox).not.toBeNull();
+			if (!gridBox) return;
+			expect(gridBox.y + gridBox.height).toBeLessThanOrEqual(360);
+
+			const firstOptionBox = await breadcrumb
+				.getByRole("link", { name: "א", exact: true })
+				.boundingBox();
+			expect(firstOptionBox?.height).toBeGreaterThanOrEqual(44);
+		});
+	});
 });
 
 async function expectBelowHeader(page: Page, target: Locator) {
