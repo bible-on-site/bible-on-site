@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -61,7 +63,8 @@ private fun ReaderScaffoldScreen(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
-    val layout = ShellAdaptive.readerLayout(windowMetrics)
+    val layoutWindow = insetAdjustedWindowMetrics(windowMetrics)
+    val layout = ShellAdaptive.readerLayout(layoutWindow)
     when (layout.arrangement) {
         ReaderPaneArrangement.SINGLE -> SingleScaffoldColumn(
             title = READER_SCAFFOLD_TITLE,
@@ -118,6 +121,20 @@ private fun ReaderScaffoldScreen(
             )
         }
     }
+}
+
+@Composable
+private fun insetAdjustedWindowMetrics(windowMetrics: ShellWindowMetrics): ShellWindowMetrics {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val safeDrawing = WindowInsets.safeDrawing
+    return ShellAdaptive.windowInsideInsets(
+        window = windowMetrics,
+        leftDp = with(density) { safeDrawing.getLeft(density, layoutDirection).toDp().value },
+        topDp = with(density) { safeDrawing.getTop(density).toDp().value },
+        rightDp = with(density) { safeDrawing.getRight(density, layoutDirection).toDp().value },
+        bottomDp = with(density) { safeDrawing.getBottom(density).toDp().value },
+    )
 }
 
 @Composable

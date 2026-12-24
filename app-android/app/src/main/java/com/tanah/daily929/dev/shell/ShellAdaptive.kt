@@ -128,6 +128,24 @@ internal object ShellAdaptive {
         ShellWindowWidthClass.EXPANDED -> EXPANDED_GRID_COLUMNS
     }
 
+    /** Converts full-window metrics into the coordinate space inside safe-drawing insets. */
+    fun windowInsideInsets(
+        window: ShellWindowMetrics,
+        leftDp: Float,
+        topDp: Float,
+        rightDp: Float,
+        bottomDp: Float,
+    ): ShellWindowMetrics = window.copy(
+        widthDp = (window.widthDp - leftDp - rightDp).coerceAtLeast(0f),
+        heightDp = (window.heightDp - topDp - bottomDp).coerceAtLeast(0f),
+        hinge = window.hinge?.copy(
+            leftDp = window.hinge.leftDp - leftDp,
+            topDp = window.hinge.topDp - topDp,
+            rightDp = window.hinge.rightDp - leftDp,
+            bottomDp = window.hinge.bottomDp - topDp,
+        ),
+    )
+
     /** Scaffold prose and resolution content caps at the reader's readable column width. */
     fun scaffoldContentMaxWidthDp(window: ShellWindowMetrics): Float = when (window.widthClass) {
         ShellWindowWidthClass.COMPACT -> COMPACT_CONTENT_MAX_WIDTH_DP
