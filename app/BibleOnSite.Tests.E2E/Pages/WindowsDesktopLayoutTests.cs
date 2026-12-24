@@ -134,6 +134,73 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
     }
 
+    [Fact]
+    public async Task WideWindows_PerushimOpenAsDockedCompanion_AndNarrowWindowsRestoreBottomSheet()
+    {
+        await fixture.OpenHomeAsync();
+        var scale = fixture.WindowScale();
+        var desktopLogicalWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var wideTarget = Math.Min(1320, desktopLogicalWidth - 60);
+        wideTarget.Should().BeGreaterThan(1100,
+            "the perushim dock evidence must exceed the 1076-dip adaptive breakpoint");
+        await fixture.ResizeLogicalAsync(wideTarget, 840);
+        fixture.MoveWindowAsideForNativeInput();
+
+        await fixture.OpenDailyPerekAsync();
+        await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        await InvokeButtonAsync("PerushimChevronButton");
+        var sheet = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
+        var wideWindow = fixture.MainWindow.BoundingRectangle;
+        CaptureScreenshot("4266-perushim-dock-wide.png");
+        var wideMeasurements = new Dictionary<string, MeasuredElement>
+        {
+            ["perushim"] = Measure(sheet, scale),
+            ["reading"] = Measure(reading, scale),
+            ["bottomBar"] = Measure(bottomBar, scale),
+        };
+        WriteMeasurements("4266-perushim-dock-wide-measurements.json", scale, wideWindow, wideMeasurements);
+
+        var wideSheet = wideMeasurements["perushim"];
+        var wideReading = wideMeasurements["reading"];
+        wideSheet.Right.Should().BeLessThanOrEqualTo(wideReading.Left + 4,
+            "the perushim companion docks in the physical left lane while Hebrew scripture remains on the right");
+        wideSheet.Width.Should().BeInRange(356, 564,
+            "the dock uses the same 360–560 dip companion width rule as the reading spread");
+        wideSheet.Height.Should().BeGreaterThan(560,
+            "a docked companion is a full-height pane rather than a bottom sheet");
+        wideMeasurements["bottomBar"].Width.Should().BeGreaterThanOrEqualTo(ReaderBarMaxWidth - 4,
+            "the docked selector does not compress the floating reader actions");
+        Math.Abs(Center(wideMeasurements["bottomBar"]) - Center(wideReading)).Should().BeLessThanOrEqualTo(12,
+            "the floating reader actions stay centered under scripture while perushim are docked");
+
+        await fixture.ResizeLogicalAsync(1000, 840);
+        var narrowSheetElement = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var narrowWindow = fixture.MainWindow.BoundingRectangle;
+        CaptureScreenshot("4266-perushim-sheet-narrow.png");
+        var narrowMeasurements = new Dictionary<string, MeasuredElement>
+        {
+            ["perushim"] = Measure(narrowSheetElement, scale),
+        };
+        WriteMeasurements("4266-perushim-sheet-narrow-measurements.json", scale, narrowWindow, narrowMeasurements);
+
+        var narrowSheet = narrowMeasurements["perushim"];
+        narrowSheet.Width.Should().BeGreaterThan(wideSheet.Width + 150,
+            "narrow windows restore the wider capped bottom sheet instead of squeezing it into the companion lane");
+        narrowSheet.Height.Should().BeLessThan(wideSheet.Height - 150,
+            "narrow windows restore the bottom sheet's partial height");
+
+        await fixture.ResizeLogicalAsync(wideTarget, 840);
+        var restoredSheet = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var restoredReading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        var restoredSheetMeasurement = Measure(restoredSheet, scale);
+        var restoredReadingMeasurement = Measure(restoredReading, scale);
+        restoredSheetMeasurement.Right.Should().BeLessThanOrEqualTo(restoredReadingMeasurement.Left + 4,
+            "widening redocks the selector without closing it or losing the checked-perushim state");
+        restoredSheetMeasurement.Width.Should().BeInRange(356, 564);
+    }
+
     private async Task InvokeButtonAsync(string automationId)
     {
         var button = await fixture.WaitForElementAsync(

@@ -38,10 +38,10 @@ public interface IReaderPerushimSheetSurface
     event EventHandler<bool>? IsOpenChanged;
 
     /// <summary>Toggles the sheet open/closed with a slide animation.</summary>
-    Task ToggleAsync(double hostHeight, double maxExpandedHeight);
+    Task ToggleAsync(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth);
 
     /// <summary>Fits the open sheet to the current reader layout.</summary>
-    void Resize(double hostHeight, double maxExpandedHeight);
+    void Resize(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth);
 
     /// <summary>Closes the sheet without animation (e.g. entering articles view).</summary>
     void CloseImmediate();
@@ -201,6 +201,7 @@ public sealed class ReaderChrome
     private double _readerTransitionWidth;
     private (bool InputTransparent, Action RestoreAccessibility)? _readerInteraction;
     private bool _spreadActive;
+    private bool _articlesSpreadActive;
     private bool _spreadBaselineCaptured;
     private Thickness _readingBaseMargin;
     private Thickness _articlesBaseMargin;
@@ -253,7 +254,11 @@ public sealed class ReaderChrome
         _ui.BottomBar.ReadingRequested += (_, _) => ShowReading();
         _ui.BottomBar.ArticlesRequested += OnArticlesRequested;
         _ui.BottomBar.FullScreenRequested += OnFullScreenRequested;
-        _ui.PerushimSheet.IsOpenChanged += (_, isOpen) => _ui.BottomBar.IsPerushimOpen = isOpen;
+        _ui.PerushimSheet.IsOpenChanged += (_, isOpen) =>
+        {
+            _ui.BottomBar.IsPerushimOpen = isOpen;
+            ApplyCompanionSpreadLayout(IsShowingArticles);
+        };
         _ui.Host.SizeChanged += OnPerushimLayoutChanged;
         _ui.ContentArea.SizeChanged += OnPerushimLayoutChanged;
         _ui.Toolbar.SizeChanged += OnPerushimLayoutChanged;
@@ -551,50 +556,61 @@ public sealed class ReaderChrome
     private void ApplyCompanionSpreadLayout(bool articles)
     {
         var canSpread = TryGetWideSpreadPlan(out var plan);
-        var useSpread = articles && canSpread;
+        var useArticlesSpread = articles && canSpread;
+        var usePerushimSpread = _ui.PerushimSheet.IsOpen && canSpread;
+        var useSpread = useArticlesSpread || usePerushimSpread;
         if (!useSpread && !_spreadActive) { return; }
 
         CaptureCompanionSpreadBaseline();
         if (!useSpread)
         {
             SetMargin(ReadingSurface, _readingBaseMargin);
-            SetMargin(_ui.ArticlesView, _articlesBaseMargin);
             SetMargin(_ui.ReadingProgressIndicator, _progressBaseMargin);
             SetMargin(_ui.BottomBar, _bottomBarBaseMargin);
             _ui.FanMenu.SetContentRightInset(0);
-            SetColumnCount(_ui.ArticlesView, _articlesBaseColumnCount);
-            _spreadActive = false;
-            return;
+        }
+        else
+        {
+            var readingInset = plan.CompanionWidth + plan.Gap;
+            SetMargin(ReadingSurface, new Thickness(
+                _readingBaseMargin.Left,
+                _readingBaseMargin.Top,
+                readingInset + _readingBaseMargin.Right,
+                _readingBaseMargin.Bottom));
+            SetMargin(_ui.ReadingProgressIndicator, new Thickness(
+                _progressBaseMargin.Left,
+                _progressBaseMargin.Top,
+                readingInset + _progressBaseMargin.Right,
+                _progressBaseMargin.Bottom));
+            // MAUI subtracts horizontal margins even from a capped Fill width, so
+            // balanced opposing margins are the lane shift that does not shrink the
+            // dock. WinUI mirrors the logical shift beneath the scripture lane.
+            var bottomBarShift = readingInset / 2;
+            SetMargin(_ui.BottomBar, new Thickness(
+                -bottomBarShift,
+                _bottomBarBaseMargin.Top,
+                bottomBarShift,
+                _bottomBarBaseMargin.Bottom));
+            _ui.FanMenu.SetContentRightInset(readingInset);
         }
 
-        var readingInset = plan.CompanionWidth + plan.Gap;
-        SetMargin(ReadingSurface, new Thickness(
-            _readingBaseMargin.Left,
-            _readingBaseMargin.Top,
-            readingInset + _readingBaseMargin.Right,
-            _readingBaseMargin.Bottom));
-        SetMargin(_ui.ArticlesView, new Thickness(
-            Math.Max(0, _ui.ContentArea.Width - plan.CompanionWidth),
-            _articlesBaseMargin.Top,
-            _articlesBaseMargin.Right,
-            _articlesBaseMargin.Bottom));
-        SetMargin(_ui.ReadingProgressIndicator, new Thickness(
-            _progressBaseMargin.Left,
-            _progressBaseMargin.Top,
-            readingInset + _progressBaseMargin.Right,
-            _progressBaseMargin.Bottom));
-        // MAUI subtracts horizontal margins even from a capped Fill width, so
-        // balanced opposing margins are the lane shift that does not shrink the
-        // dock. WinUI mirrors the logical shift beneath the scripture lane.
-        var bottomBarShift = readingInset / 2;
-        SetMargin(_ui.BottomBar, new Thickness(
-            -bottomBarShift,
-            _bottomBarBaseMargin.Top,
-            bottomBarShift,
-            _bottomBarBaseMargin.Bottom));
-        _ui.FanMenu.SetContentRightInset(readingInset);
-        SetColumnCount(_ui.ArticlesView, 1);
-        _spreadActive = true;
+        if (useArticlesSpread)
+        {
+            SetMargin(_ui.ArticlesView, new Thickness(
+                Math.Max(0, _ui.ContentArea.Width - plan.CompanionWidth),
+                _articlesBaseMargin.Top,
+                _articlesBaseMargin.Right,
+                _articlesBaseMargin.Bottom));
+            SetColumnCount(_ui.ArticlesView, 1);
+        }
+        else
+        {
+            SetMargin(_ui.ArticlesView, _articlesBaseMargin);
+            SetColumnCount(_ui.ArticlesView, _articlesBaseColumnCount);
+        }
+
+        _spreadActive = useSpread;
+        _articlesSpreadActive = useArticlesSpread;
     }
 
     private void CancelReaderTransition()
@@ -618,15 +634,22 @@ public sealed class ReaderChrome
             return;
         }
 
-        if (!IsShowingArticles) { return; }
-
-        var useSpread = TryGetWideSpreadPlan(out _);
-        if (useSpread != _spreadActive)
+        if (IsShowingArticles)
         {
-            FinishReaderMode(true, notify: false);
+            var useSpread = TryGetWideSpreadPlan(out _);
+            if (useSpread != _articlesSpreadActive)
+            {
+                FinishReaderMode(true, notify: false);
+                return;
+            }
+            ApplyCompanionSpreadLayout(true);
             return;
         }
-        ApplyCompanionSpreadLayout(true);
+
+        if (_ui.PerushimSheet.IsOpen || _spreadActive)
+        {
+            ApplyCompanionSpreadLayout(false);
+        }
     }
 
     private void OnReaderViewportUnloaded(object? sender, EventArgs e)
@@ -639,18 +662,18 @@ public sealed class ReaderChrome
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
     private async void OnPerushimToggleRequested(object? sender, EventArgs e)
     {
-        var (hostHeight, availableHeight) = MeasurePerushimSpace();
-        await _ui.PerushimSheet.ToggleAsync(hostHeight, availableHeight);
+        var (hostHeight, availableHeight, hostWidth, dockedWidth) = MeasurePerushimSpace();
+        await _ui.PerushimSheet.ToggleAsync(hostHeight, availableHeight, hostWidth, dockedWidth);
     }
 
     private void OnPerushimLayoutChanged(object? sender, EventArgs e)
     {
         if (!_ui.PerushimSheet.IsOpen) { return; }
-        var (hostHeight, availableHeight) = MeasurePerushimSpace();
-        _ui.PerushimSheet.Resize(hostHeight, availableHeight);
+        var (hostHeight, availableHeight, hostWidth, dockedWidth) = MeasurePerushimSpace();
+        _ui.PerushimSheet.Resize(hostHeight, availableHeight, hostWidth, dockedWidth);
     }
 
-    private (double HostHeight, double AvailableHeight) MeasurePerushimSpace()
+    private (double HostHeight, double AvailableHeight, double HostWidth, double DockedWidth) MeasurePerushimSpace()
     {
         var hostHeight = Math.Max(0, _ui.Host.Height);
         var content = _ui.ContentArea.Bounds;
@@ -659,7 +682,9 @@ public sealed class ReaderChrome
         var top = _ui.Toolbar.IsVisible ? Math.Max(content.Top, _ui.Toolbar.Bounds.Bottom) : content.Top;
         var bottom = Math.Min(hostHeight, content.Bottom);
         const double toolbarClearance = 8;
-        return (hostHeight, Math.Max(0, bottom - Math.Max(0, top) - toolbarClearance));
+        var hostWidth = Math.Max(0, _ui.ContentArea.Width);
+        var dockedWidth = TryGetWideSpreadPlan(out var plan) ? plan.CompanionWidth : 0;
+        return (hostHeight, Math.Max(0, bottom - Math.Max(0, top) - toolbarClearance), hostWidth, dockedWidth);
     }
 
     /// <summary>Fan open — refresh prev/next before the satellites fade in.</summary>

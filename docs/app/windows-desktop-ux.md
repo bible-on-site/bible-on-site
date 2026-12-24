@@ -110,20 +110,23 @@ platforms keep `Fill`):
 | --- | --- |
 | `ReaderColumnMaxWidth` (920) | Scripture columns in Perek/Parasha/Masora carousel pages; expanded search results panel. |
 | `ReaderBarMaxWidth` (560) | Floating reader bottom bar (its actions were scattered to window edges). |
-| `ReaderSheetMaxWidth` (760) | Perushim bottom sheet. |
+| `ReaderSheetMaxWidth` (760) | Perushim bottom sheet below the reader-spread breakpoint. |
 | `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
 | `NavPaneBreakpoint` (1008) | Window width at which the flyout locks into the persistent nav pane. |
-| `ReaderCompanionMinWidth`/`MaxWidth` (360–560), `ReaderSpreadGap` (16) | Wide reader/articles spread geometry, planned by `DesktopSpreadPlan`. |
+| `ReaderCompanionMinWidth`/`MaxWidth` (360–560), `ReaderSpreadGap` (16) | Wide reader companion geometry for articles and docked perushim, planned by `DesktopSpreadPlan`. |
 
 At least `ReaderSpreadMinWidth` (1076 dip), opening articles keeps the
 scripture reader visible on the physical right and places a single-column
-articles companion on the physical left. The reader lane keeps at least
-`ReaderViewportMinWidth`; the companion grows from 360 toward 560 dip with
-the window. The floating bottom bar and reading-progress hairline align to
-the scripture lane instead of the whole window. Narrowing below the rule
-collapses back to the existing single-pane articles/text swap; widening
-restores the spread without reloading the unit, article selection, reading
-position or recitation state. Other platforms keep the existing swap.
+articles companion on the physical left. Opening the perushim selector in
+reading mode docks it as a full-height companion in the same left lane
+instead of overlapping the text as a bottom sheet. The reader lane keeps at
+least `ReaderViewportMinWidth`; the companion grows from 360 toward 560 dip
+with the window. The floating bottom bar and reading-progress hairline align
+to the scripture lane instead of the whole window. Narrowing below the rule
+collapses articles back to the single-pane articles/text swap and perushim
+back to the partial-height bottom sheet; widening restores the active spread
+without reloading the unit, article or perushim selection, reading position
+or recitation state. Other platforms keep the existing swap and sheet.
 
 `PointerOver` in the shared Button/ImageButton styles now dims to 0.85 —
 touch platforms never enter that state.

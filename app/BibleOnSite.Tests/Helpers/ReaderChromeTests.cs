@@ -555,20 +555,20 @@ public class ReaderChromeTests
             remove => _isOpenChanged -= value;
         }
 
-        public List<(double Host, double Max)> Toggles { get; } = new();
-        public List<(double Host, double Max)> Sizes { get; } = new();
+        public List<(double Host, double Max, double Width, double DockedWidth)> Toggles { get; } = new();
+        public List<(double Host, double Max, double Width, double DockedWidth)> Sizes { get; } = new();
         public int CloseImmediateCount { get; private set; }
         public bool IsOpen { get; private set; }
 
-        public Task ToggleAsync(double hostHeight, double maxExpandedHeight)
+        public Task ToggleAsync(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth)
         {
-            Toggles.Add((hostHeight, maxExpandedHeight));
+            Toggles.Add((hostHeight, maxExpandedHeight, hostWidth, dockedWidth));
             RaiseOpenChanged(!IsOpen);
             return Task.CompletedTask;
         }
 
-        public void Resize(double hostHeight, double maxExpandedHeight) =>
-            Sizes.Add((hostHeight, maxExpandedHeight));
+        public void Resize(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth) =>
+            Sizes.Add((hostHeight, maxExpandedHeight, hostWidth, dockedWidth));
 
         public void CloseImmediate()
         {
@@ -789,7 +789,7 @@ public class ReaderChromeTests
         rig.BottomBar.RaisePerushimToggle();
 
         rig.Sheet.Toggles.Should().ContainSingle()
-            .Which.Should().Be((800d, 768d - 96d - 8d),
+            .Which.Should().Be((800d, 768d - 96d - 8d, 400d, 0d),
                 "the actual space between the toolbar and the content's bottom limits expansion");
         rig.BottomBar.IsPerushimOpen.Should().BeTrue("the sheet's IsOpenChanged mirrors onto the chevron");
     }
@@ -804,7 +804,7 @@ public class ReaderChromeTests
         rig.BottomBar.RaisePerushimToggle();
 
         rig.Sheet.Toggles.Should().ContainSingle()
-            .Which.Should().Be((800d, 700d - 8d));
+            .Which.Should().Be((800d, 700d - 8d, 400d, 0d));
     }
 
     [Fact]
@@ -816,18 +816,98 @@ public class ReaderChromeTests
 
         // The keyboard can shrink only the row before the host frame changes.
         rig.ContentArea.Arrange(new Rect(0, 0, 400, 420));
-        rig.Sheet.Sizes.Last().Should().Be((800d, 356d));
+        rig.Sheet.Sizes.Last().Should().Be((800d, 356d, 400d, 0d));
         rig.Host.Arrange(new Rect(0, 0, 400, 500));
         rig.Toolbar.Arrange(new Rect(0, 0, 400, 72));
-        rig.Sheet.Sizes.Last().Should().Be((500d, 340d));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 340d, 400d, 0d));
 
         rig.ContentArea.Arrange(new Rect(0, 0, 400, 70));
-        rig.Sheet.Sizes.Last().Should().Be((500d, 0d));
+        rig.Sheet.Sizes.Last().Should().Be((500d, 0d, 400d, 0d));
 
         rig.BottomBar.RaisePerushimToggle();
         var updates = rig.Sheet.Sizes.Count;
         rig.ContentArea.Arrange(new Rect(0, 0, 400, 500));
         rig.Sheet.Sizes.Should().HaveCount(updates);
+    }
+
+
+    [Fact]
+    public void PerushimToggle_OnWideWindows_DocksThePaneBesideScripture()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Host.Arrange(new Rect(0, 0, 1600, 800));
+            rig.ContentArea.Arrange(new Rect(0, 56, 1600, 744));
+            rig.Toolbar.Arrange(new Rect(0, 0, 1600, 56));
+            _ = rig.CreateChrome();
+
+            rig.BottomBar.RaisePerushimToggle();
+
+            var plan = DesktopSpreadPlan.ForWidth(1600);
+            plan.IsActive.Should().BeTrue();
+            rig.Sheet.Toggles.Should().ContainSingle()
+                .Which.Should().Be((800d, 736d, 1600d, plan.CompanionWidth),
+                    "a wide Windows reader hands the sheet the companion lane instead of bottom-sheet geometry");
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
+                "WinUI mirrors the logical right inset into the physical scripture lane");
+            rig.Progress.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
+                "the floating dock shifts beneath scripture without losing its authored width");
+            FanContainerOf(rig.Fan).Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            rig.Articles.Margin.Should().Be(new Thickness(),
+                "the perushim dock does not realize or move the inactive articles surface");
+
+            rig.Sheet.RaiseOpenChanged(false);
+
+            rig.Content.Margin.Should().Be(new Thickness());
+            rig.Progress.Margin.Should().Be(new Thickness());
+            rig.BottomBar.Margin.Should().Be(new Thickness());
+            FanContainerOf(rig.Fan).Margin.Should().Be(new Thickness());
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
+    public void OpenPerushimDock_NarrowingRestoresTheSheetAndWideningRedocksIt()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Host.Arrange(new Rect(0, 0, 1600, 800));
+            rig.ContentArea.Arrange(new Rect(0, 56, 1600, 744));
+            rig.Toolbar.Arrange(new Rect(0, 0, 1600, 56));
+            _ = rig.CreateChrome();
+            rig.BottomBar.RaisePerushimToggle();
+            rig.Content.Margin.Right.Should().BeGreaterThan(0);
+
+            rig.ContentArea.Arrange(new Rect(0, 56, 1000, 744));
+
+            rig.Content.Margin.Should().Be(new Thickness(),
+                "below the spread breakpoint the selector returns to the ordinary bottom-sheet layout");
+            rig.BottomBar.Margin.Should().Be(new Thickness());
+            rig.Sheet.Sizes.Last().Width.Should().Be(1000);
+            rig.Sheet.Sizes.Last().DockedWidth.Should().Be(0);
+
+            rig.ContentArea.Arrange(new Rect(0, 56, 1400, 744));
+
+            var plan = DesktopSpreadPlan.ForWidth(1400);
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
+                "widening recalculates the docked lane in place without reloading reader state");
+            rig.Sheet.Sizes.Last().Width.Should().Be(1400);
+            rig.Sheet.Sizes.Last().DockedWidth.Should().Be(plan.CompanionWidth);
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
     }
 
     [Fact]
