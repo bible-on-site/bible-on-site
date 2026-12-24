@@ -109,10 +109,16 @@ internal sealed class ReaderItemsViewKeyboard
 	private void OnItemInvoked(WItemsView sender, ItemsViewItemInvokedEventArgs e)
 	{
 		var item = UnwrapInvokedItem(e.InvokedItem) ?? ItemAtCurrentIndex();
-		if (item is not null)
+		if (item is null || _itemParameter(item) is not { } parameter)
 		{
-			Invoke(_keyboardActivated, item);
+			return;
 		}
+
+		// UIA Invoke runs inside the automation provider callback. Opening the
+		// focused-pasuk surface after that callback returns keeps UIA out of the
+		// visual-tree mutation it triggered; Enter/Space already run outside it.
+		sender.DispatcherQueue.TryEnqueue(() =>
+			_keyboardActivated(_view, new MauiTappedEventArgs(parameter)));
 	}
 
 	private void OnKeyDown(object sender, KeyRoutedEventArgs e)
