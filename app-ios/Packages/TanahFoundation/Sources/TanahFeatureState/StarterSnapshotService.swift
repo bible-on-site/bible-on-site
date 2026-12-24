@@ -53,6 +53,34 @@ public enum StarterArticleCounting {
         }
         return snapshot.perekArticlesCounters[perekID - 1]
     }
+
+    /// Articles for the daily reading surface. A recurring override replaces
+    /// the ordinary per-perek list only when the viewed perek is the schedule's
+    /// resolved perek for the active Hebrew date.
+    public static func articles(
+        snapshot: GetStarterOperation.StarterSnapshot?,
+        perekID: Int,
+        activeHebrewDateNumber: Int?,
+        schedule: PerekSchedule?
+    ) -> [GetStarterOperation.StarterArticle] {
+        guard let snapshot else {
+            return []
+        }
+        if let activeHebrewDateNumber,
+            let schedule,
+            let resolved = try? schedule.resolveDay(activeHebrewDateNumber),
+            resolved.perekID == perekID,
+            let override = snapshot.articleHebrewDateOverrides.first(where: {
+                $0.hebrewMonth == (activeHebrewDateNumber / 100) % 100
+                    && $0.hebrewDay == activeHebrewDateNumber % 100
+            })
+        {
+            return snapshot.articles.filter { $0.id == override.articleId }.prefix(1).map { $0 }
+        }
+        return snapshot.articles
+            .filter { $0.perekId == perekID }
+            .sorted { $0.priority < $1.priority }
+    }
 }
 
 /// Offline-first starter snapshot service. Disk cache reads never touch the

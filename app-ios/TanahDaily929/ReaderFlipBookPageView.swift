@@ -172,9 +172,12 @@ struct ReaderFlipBookPageView: View {
     }
 
     private var companionArticles: [GetStarterOperation.StarterArticle] {
-        starterSnapshot?.articles
-            .filter { $0.perekId == perekID }
-            .sorted { $0.priority < $1.priority } ?? []
+        StarterArticleCounting.articles(
+            snapshot: starterSnapshot,
+            perekID: perekID,
+            activeHebrewDateNumber: viewModel.services.hebrewClock.todayDateNumber(),
+            schedule: catalog?.schedule
+        )
     }
 
     private var companionContent: some View {

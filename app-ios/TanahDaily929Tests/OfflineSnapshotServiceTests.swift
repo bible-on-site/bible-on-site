@@ -266,3 +266,64 @@ final class OfflineSnapshotServiceTests: XCTestCase {
     }
 
 }
+
+final class StarterDailyArticleOverrideTests: XCTestCase {
+    func testDailyArticleOverrideReturnsAssignedArticleAcrossPerekBoundary() throws {
+        let snapshot = try makeStarterResponseData(
+            revision: "r1",
+            articles: [
+                StarterArticleFixture(id: 7, perekID: 2, priority: 1),
+                StarterArticleFixture(id: 8, perekID: 9, priority: 1)
+            ],
+            overrides: [ArticleHebrewDateOverrideFixture(month: 3, day: 30, articleID: 8)]
+        ).starter
+        let schedule = makeSchedule(entries: [
+            makeScheduleEntry(perekID: 1, cycle: 1, dateNumber: 5_775_0329),
+            makeScheduleEntry(perekID: 2, cycle: 1, dateNumber: 5_775_0330)
+        ])
+
+        XCTAssertEqual(
+            StarterArticleCounting.articles(
+                snapshot: snapshot,
+                perekID: 2,
+                activeHebrewDateNumber: 5_775_0330,
+                schedule: schedule
+            ).map(\.id),
+            [8]
+        )
+    }
+
+    func testDailyArticleOverrideDoesNotApplyToOtherDatesOrPerakim() throws {
+        let snapshot = try makeStarterResponseData(
+            revision: "r1",
+            articles: [
+                StarterArticleFixture(id: 7, perekID: 2, priority: 1),
+                StarterArticleFixture(id: 8, perekID: 9, priority: 1)
+            ],
+            overrides: [ArticleHebrewDateOverrideFixture(month: 3, day: 30, articleID: 8)]
+        ).starter
+        let schedule = makeSchedule(entries: [
+            makeScheduleEntry(perekID: 1, cycle: 1, dateNumber: 5_775_0329),
+            makeScheduleEntry(perekID: 2, cycle: 1, dateNumber: 5_775_0330)
+        ])
+
+        XCTAssertEqual(
+            StarterArticleCounting.articles(
+                snapshot: snapshot,
+                perekID: 2,
+                activeHebrewDateNumber: 5_775_0329,
+                schedule: schedule
+            ).map(\.id),
+            [7]
+        )
+        XCTAssertEqual(
+            StarterArticleCounting.articles(
+                snapshot: snapshot,
+                perekID: 1,
+                activeHebrewDateNumber: 5_775_0330,
+                schedule: schedule
+            ).map(\.id),
+            []
+        )
+    }
+}
