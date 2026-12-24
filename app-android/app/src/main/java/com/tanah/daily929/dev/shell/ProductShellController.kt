@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.shell
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -52,6 +53,18 @@ internal class ProductShellController(
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
         restoreInstanceState(savedInstanceState)
+        rootFrame.setOnApplyWindowInsetsListener { view, insets ->
+            // Android 15+ enforces edge-to-edge for this target. The custom shell
+            // has no framework app bar to absorb the system insets, so the root
+            // content must yield them explicitly; otherwise the status bar owns
+            // the entire floating reader toolbar and the ⋮ menu cannot be tapped.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            }
+            insets
+        }
+        rootFrame.setBackgroundColor(android.graphics.Color.WHITE)
         rootFrame.removeAllViews()
         rootFrame.addView(LoadingScreenView.create(activity))
         capsule.update(navigationHistoryPresent = false, transientSurfacePresent = false, visible = false)

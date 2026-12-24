@@ -14,7 +14,7 @@ internal const val LAST_PEREK_ID = 929
 /**
  * The perek reader's runtime coordinator — a thin coordination layer over
  * three single-responsibility collaborators: [PerekLoadPipeline] owns the
- * generation-gated loading, [ReaderDisplayState] owns the display inputs and
+ * per-perek load memoization, [ReaderDisplayState] owns the display inputs and
  * reading modes, and the controller itself owns navigation position and the
  * selection set. Threading follows the shell's existing pattern: blocking
  * reads run on the shared background executor, results post to the main
@@ -114,7 +114,7 @@ class PerekReaderController(
 
     // --- Navigation and loading --------------------------------------------------
 
-    /** The currently displayed perek — the generation-owned target. */
+    /** The currently displayed perek — the navigation-owned target. */
     var currentPerekId: Int = 0
         private set
 

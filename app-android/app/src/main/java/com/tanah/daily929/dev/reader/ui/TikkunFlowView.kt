@@ -9,7 +9,7 @@ import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.reader.text.PasukSpanColor
-
+import kotlin.math.floor
 
 /**
  * The תיקון קוראים continuous-flow rendering surface — pesukim flow inline
@@ -48,6 +48,9 @@ class TikkunFlowView(
     private var lineHeightPx = 0f
     private var stumaGapPx = 0f
 
+    /** Runs after a measured reading layout — progress measurement re-evaluates there. */
+    var onReadingLayout: (() -> Unit)? = null
+
     /** Rebuilds the layout inputs — the actual line break waits for measure. */
     fun render(words: List<TikkunWord>, marksHidden: Boolean, fontFactor: Double) {
         val spUnit = android.util.TypedValue.applyDimension(
@@ -79,6 +82,45 @@ class TikkunFlowView(
     private var rawWords: List<PositionedWord> = emptyList()
     private var linesDirty = true
 
+    /**
+     * The canonical pasuk of the first drawable scripture word intersecting
+     * [viewportTopPx] in this view's coordinates. Pasuk markers and paragraph
+     * whitespace carry no progress metadata, exactly like the reference.
+     */
+    fun anchorPasukAt(viewportTopPx: Float): Int? {
+        var anchor: Int? = null
+        if (lines.isNotEmpty() && lineHeightPx > 0f) {
+            val firstLine = floor((viewportTopPx - paddingTop) / lineHeightPx)
+                .toInt()
+                .coerceIn(0, lines.lastIndex)
+            for (lineIndex in firstLine..lines.lastIndex) {
+                val word = lines[lineIndex].words.firstOrNull { positioned ->
+                    positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum > 0
+                }
+                if (word != null) {
+                    anchor = word.word.pasukNum
+                    break
+                }
+            }
+        }
+        return anchor
+    }
+
+    /**
+     * The bottom edge of drawable reading content in this view's coordinates,
+     * excluding intentional trailing paragraph whitespace and the measurement
+     * tail that exists only to keep the final line clear of chrome.
+     */
+    fun readingEndPx(): Float {
+        val lastReadingLine = lines.indexOfLast { line ->
+            line.words.any { positioned -> positioned.word.kind == TikkunWordKind.TEXT }
+        }
+        if (lastReadingLine < 0) {
+            return 0f
+        }
+        return paddingTop + (lastReadingLine + 1) * lineHeightPx
+    }
+
     private fun widthOf(word: TikkunWord, text: String): Float {
         if (word.kind != TikkunWordKind.TEXT) {
             return 0f
@@ -100,6 +142,7 @@ class TikkunFlowView(
             MeasureSpec.getSize(widthMeasureSpec),
             totalHeight + paddingTop + paddingBottom,
         )
+        post { onReadingLayout?.invoke() }
     }
 
     /** Greedy RTL line breaking with the typed paragraph tokens. */

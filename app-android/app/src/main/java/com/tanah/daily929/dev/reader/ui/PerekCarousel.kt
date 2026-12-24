@@ -11,8 +11,9 @@ import kotlin.math.abs
 
 /**
  * The 929-perek horizontal pager — a custom ViewGroup because the shell
- * carries no androidx dependency. Hebrew reading flow: the NEXT perek sits
- * to the LEFT, so a leftward swipe advances (spec §1). At most three pages
+ * carries no androidx dependency. Hebrew reading flow: a leftward swipe
+ * advances, so the next perek waits at the RTL start edge and moves into view
+ * leftward (spec §1). At most three pages
  * are realized — current plus the two adjacents — and page content loads
  * lazily through the controller, so swiping never waits on SQLite.
  *
@@ -99,13 +100,12 @@ class PerekCarousel(
         if (width == 0) {
             return
         }
-        // Positive offsetX moves content leftward — toward the next perek.
-        // Hebrew flow: previous sits to the RIGHT, next to the LEFT.
+        // Positive offsetX moves content leftward. The next perek starts at
+        // the RTL start edge so a leftward finger drag brings it into view.
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             val perekId = child.tag as? Int ?: continue
-            val slotOffset = (position - perekId) * width
-            val left = (slotOffset - offsetX).toInt()
+            val left = PerekCarouselGeometry.pageLeft(position, perekId, width, offsetX)
             child.layout(left, 0, left + width, height)
             // Only the displayed carousel page belongs in the accessibility tree.
             child.importantForAccessibility =

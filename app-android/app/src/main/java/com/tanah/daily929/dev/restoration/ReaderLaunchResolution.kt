@@ -48,6 +48,8 @@ object ReaderLaunchResolution {
         val searchLandingPasuk: Int? = null,
         /** The consumed pending deep-link target, when one was stored. */
         val pendingLinkTarget: AppLink.Target? = null,
+        /** A deep-link target already carried by a pushed or retargeted reader route. */
+        val routedLinkTarget: AppLink.Target? = null,
         /** The `perekToLoad` preference: 0=today's, 1=last learnt. */
         val perekToLoadMode: Int,
         /** The stored last-learnt perek, null when absent. */
@@ -75,8 +77,9 @@ object ReaderLaunchResolution {
         Resolution(it, input.searchLandingPasuk, null, Source.SEARCH_LANDING)
     }
 
-    private fun deepLinkResolution(input: Input): Resolution? = input.pendingLinkTarget?.let { target ->
-        Resolution(target.perekId, target.pasukNumber, target.articleId, Source.DEEP_LINK)
+    private fun deepLinkResolution(input: Input): Resolution? {
+        val target = input.pendingLinkTarget ?: input.routedLinkTarget ?: return null
+        return Resolution(target.perekId, target.pasukNumber, target.articleId, Source.DEEP_LINK)
     }
 
     private fun preferenceResolution(input: Input): Resolution {

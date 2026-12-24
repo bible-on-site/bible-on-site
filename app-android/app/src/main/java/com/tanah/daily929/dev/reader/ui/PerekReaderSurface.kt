@@ -15,6 +15,8 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
+import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.text.TaamimPassages
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import java.util.concurrent.ExecutorService
 
@@ -58,7 +60,7 @@ class PerekReaderSurface(
     private val titleButton = TextView(context)
     private val menuButton = TextView(context)
     internal val bottomBar = LinearLayout(context)
-    internal val progressTrack = View(context)
+    internal val progressTrack = FrameLayout(context)
     internal val progressFill = View(context)
     internal val menuOverlayFrame = FrameLayout(context)
     internal val selectionBarFrame = LinearLayout(context)
@@ -80,6 +82,9 @@ class PerekReaderSurface(
     init {
         id = R.id.PerekReaderSurface
         layoutDirection = View.LAYOUT_DIRECTION_RTL
+        // The reader typography uses the reference light palette; make that
+        // contract explicit instead of leaking the dark Material window through.
+        setBackgroundColor(Color.WHITE)
         buildChrome()
         controller.listener = this
         carousel.adapter = object : PerekCarousel.PageAdapter {
@@ -90,8 +95,6 @@ class PerekReaderSurface(
                     page.bind(perekId)
                 }
                 pageRenderer.renderPageState(page, perekId)
-                // Adjacent preload fires as pages realize — the load never blocks the swipe.
-                controller.loads.startLoad(perekId)
                 return page
             }
 
@@ -99,6 +102,9 @@ class PerekReaderSurface(
                 controller.navigateTo(perekId)
                 displayedPerekId = perekId
                 navigation.refreshChrome()
+                (carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                    page.scrollProbe.publishScrollAnchor(userDriven = false)
+                }
             }
         }
         addView(carousel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -210,12 +216,27 @@ class PerekReaderSurface(
             controller.loads.startLoad(displayedPerekId)
         }
 
-        override fun onScrollAnchor(anchorPasukNum: Int, contentEndVisible: Boolean) {
+        override fun onScrollAnchor(
+            perekId: Int,
+            anchorPasukNum: Int,
+            contentEndVisible: Boolean,
+            userDriven: Boolean,
+        ) {
+            if (perekId != displayedPerekId) {
+                return
+            }
             lastAnchorPasuk = anchorPasukNum
             contentEndReached = contentEndVisible
             refreshProgress()
-            // Reading motion hides the floating chrome — it never occludes scripture.
-            if (chromeVisible && !controller.selectionActive) {
+            if (!userDriven || controller.selectionActive) {
+                return
+            }
+            // Progress measurement never owns chrome. User scroll normally hides
+            // it; in תיקון קוראים the same gesture reveals it because taps are
+            // reserved for the marks and the menu is the mode's exit path.
+            if (controller.modes.tikkunKorimEnabled) {
+                navigation.showChrome(true)
+            } else if (chromeVisible) {
                 navigation.showChrome(false)
             }
         }
@@ -249,7 +270,9 @@ class PerekReaderSurface(
         )
         progressTrack.post {
             val width = (progressTrack.width * fraction).toInt().coerceAtLeast(0)
-            progressFill.layoutParams = progressFill.layoutParams.apply { this.width = width }
+            val fillParams = progressFill.layoutParams
+            fillParams.width = width
+            progressFill.layoutParams = fillParams
             progressFill.requestLayout()
         }
     }
@@ -291,10 +314,16 @@ class PerekReaderSurface(
         bottomBar.addView(barButton("›", R.id.PrevPerekButton) { navigation.stepPerek(-1) })
         bottomBar.addView(barButton("⛶", R.id.FullScreenButton) { navigation.setFullscreen(!fullscreen) })
 
-        // Progress hairline — the track sits on the bottom bar's top edge.
+        // Progress hairline — the fill is an attached zero-width RTL-start
+        // child before the first measurement, so progress can never dereference
+        // a parentless view's missing layout parameters.
         progressTrack.setBackgroundColor(PROGRESS_TRACK_BACKGROUND)
         progressFill.setBackgroundColor(PROGRESS_INK)
         progressTrack.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        progressTrack.addView(
+            progressFill,
+            FrameLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, Gravity.START),
+        )
 
         selectionChrome.build()
         menu.build()
@@ -387,6 +416,12 @@ class PerekReaderSurface(
 
         private fun renderLoaded(page: PerekPageContentView, payload: PerekReaderController.PerekPayload) {
             val fontFactor = preferences.pasukFontFactor
+            // Variant hydration invalidates and re-renders when the table arrives;
+            // a landing consumed before that final render would lose its highlight.
+            val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
+                TaamimPassages.isPassagePerek(payload.perekId) &&
+                controller.modes.requireTaamimTable() == null &&
+                !controller.modes.taamimTableLoadFailed
             page.renderHeader(
                 source = controller.perekSource(payload.perekId),
                 hebrewDate = payload.hebrewDateText,
@@ -415,7 +450,7 @@ class PerekReaderSurface(
             // A pending pasuk landing publishes once the chapter renders — the
             // deep-link/search anchor waits for real content, never a spinner frame.
             val landing = pendingPasukLanding
-            if (landing != null && payload.perekId == displayedPerekId) {
+            if (landing != null && payload.perekId == displayedPerekId && !taamimTablePending) {
                 pendingPasukLanding = null
                 page.post { page.scrollToPasuk(landing) }
             }

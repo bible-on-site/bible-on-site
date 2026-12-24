@@ -9,6 +9,7 @@ import android.widget.TextView
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.text.TaamimPassages
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
@@ -83,12 +84,14 @@ internal class ReaderMenuController(
                 surface.preferences.divineNameMaskingEnabled,
             ) { surface.controller.modes.toggleMasking() },
         )
-        panel.addView(
-            menuAction(taamimLabel()) {
-                surface.controller.modes.applyTaamimMode(nextTaamimMode())
-                hideMenu()
-            },
-        )
+        if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
+            panel.addView(
+                menuAction(taamimLabel()) {
+                    surface.controller.modes.applyTaamimMode(nextTaamimMode())
+                    hideMenu()
+                },
+            )
+        }
         panel.addView(
             menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
                 surface.preferences.toggleBookmark(surface.displayedPerekId)

@@ -187,6 +187,7 @@ object PasukTextRenderer {
         view.textDirection = View.TEXT_DIRECTION_RTL
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
         view.textSize = fontSizeSp
+        view.setTextColor(BODY_LIGHT)
         val lineHeightPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
             fontSizeSp * LINE_HEIGHT_SCALE,

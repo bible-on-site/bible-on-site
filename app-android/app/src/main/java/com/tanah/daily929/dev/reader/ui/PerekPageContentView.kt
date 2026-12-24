@@ -65,8 +65,17 @@ class PerekPageContentView(
         /** The error panel retry action. */
         fun onRetry()
 
-        /** Scroll/anchor signal: first visible pasuk + content-end visibility. */
-        fun onScrollAnchor(anchorPasukNum: Int, contentEndVisible: Boolean)
+        /**
+         * Scroll/anchor signal: first visible pasuk + content-end visibility.
+         * [userDriven] is true only for scroll-driven measurement; render-time
+         * measurement updates progress without owning chrome visibility.
+         */
+        fun onScrollAnchor(
+            perekId: Int,
+            anchorPasukNum: Int,
+            contentEndVisible: Boolean,
+            userDriven: Boolean,
+        )
     }
 
     var callbacks: Callbacks? = null
@@ -105,7 +114,12 @@ class PerekPageContentView(
         loadingOverlay.visibility = View.GONE
         errorPanel.visibility = View.GONE
         scrollView.viewTreeObserver.addOnScrollChangedListener {
-            scrollProbe.publishScrollAnchor()
+            scrollProbe.publishScrollAnchor(userDriven = true)
+        }
+        rowsColumn.viewTreeObserver.addOnGlobalLayoutListener {
+            if (rowsColumn.visibility == View.VISIBLE) {
+                scrollProbe.publishScrollAnchor(userDriven = false)
+            }
         }
     }
 
@@ -136,6 +150,7 @@ class PerekPageContentView(
             id = R.id.PerekLoadingLabel
             text = "טוען את הפרק…"
             textSize = 16f
+            setTextColor(PasukTextRenderer.BODY_LIGHT)
         }
         loadingOverlay.addView(
             label,
@@ -156,6 +171,7 @@ class PerekPageContentView(
             textSize = 16f
             gravity = Gravity.CENTER
             textDirection = View.TEXT_DIRECTION_RTL
+            setTextColor(PasukTextRenderer.BODY_LIGHT)
         }
         errorPanel.addView(
             label,
@@ -244,7 +260,7 @@ class PerekPageContentView(
         // bottom bar; it never counts as read or unread text.
         val footer = View(context)
         rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
-        scrollProbe.publishScrollAnchor()
+        rowsColumn.post { scrollProbe.publishScrollAnchor(userDriven = false) }
     }
 
     /** Re-renders selection states in place — toggle feedback without a full rebuild. */
@@ -281,8 +297,8 @@ class PerekPageContentView(
         flow.id = R.id.TikkunText
         flow.visibility = View.VISIBLE
         flow.setOnClickListener { callbacks?.onTikkunTap() }
+        flow.onReadingLayout = { scrollProbe.publishScrollAnchor(userDriven = false) }
         flow.render(words, marksHidden, fontFactor)
-        scrollProbe.publishScrollAnchor()
     }
 
     /** Removes the tikkun flow when the list surface returns. */
@@ -365,8 +381,13 @@ class PerekPageContentView(
     /** Scroll-anchor measurement — first-visible pasuk and completion visibility. */
     inner class ScrollAnchorProbe {
         /** Publishes the first-visible pasuk anchor plus the completion visibility. */
-        fun publishScrollAnchor() {
+        fun publishScrollAnchor(userDriven: Boolean) {
             if (pesukim.isEmpty()) {
+                return
+            }
+            val flow = tikkunView?.takeIf { it.visibility == View.VISIBLE }
+            if (flow != null) {
+                publishTikkunAnchor(flow, userDriven)
                 return
             }
             val scrollY = scrollView.scrollY
@@ -376,7 +397,17 @@ class PerekPageContentView(
                     row.tag is Int && row.top + rowsColumn.top + column.top + row.height > scrollY
                 }
             val anchor = (anchorRow?.tag as? Int) ?: pesukim.first().pasukNum
-            callbacks?.onScrollAnchor(anchor, contentEndVisible())
+            callbacks?.onScrollAnchor(perekId, anchor, contentEndVisible(), userDriven)
+        }
+
+        /** Tikkun measurement reads the shaped flow itself — never the hidden row list. */
+        private fun publishTikkunAnchor(flow: TikkunFlowView, userDriven: Boolean) {
+            val flowTop = flow.top + column.top
+            val viewportTop = scrollView.scrollY - flowTop
+            val viewportBottom = viewportTop + scrollView.height
+            val anchor = flow.anchorPasukAt(viewportTop.toFloat()) ?: return
+            val endVisible = scrollView.height > 0 && flow.readingEndPx() <= viewportBottom
+            callbacks?.onScrollAnchor(perekId, anchor, endVisible, userDriven)
         }
 
         /** Completion measured at reading content — the final row bottom inside the viewport. */
@@ -409,6 +440,9 @@ class PerekPageContentView(
                 row.post {
                     val rowTop = row.top + rowsColumn.top + column.top
                     scrollView.smoothScrollTo(0, (rowTop - dp(LANDING_TOP_INSET_DP)).coerceAtLeast(0))
+                    // A programmatic landing is an intentional reading position even when
+                    // the target was already visible and no scroll tick follows.
+                    callbacks?.onScrollAnchor(perekId, pasukNum, scrollProbe.contentEndVisible(), userDriven = false)
                     row.setBackgroundColor(LANDING_HIGHLIGHT_COLOR)
                     row.postDelayed({
                         if (row.tag as? Int == pasukNum) {

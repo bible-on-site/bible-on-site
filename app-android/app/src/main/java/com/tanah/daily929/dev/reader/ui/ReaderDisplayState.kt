@@ -31,6 +31,10 @@ class ReaderDisplayState(
     private var taamimTable: TaamimVariantsTable? = null
     private var taamimTableRequested = false
 
+    /** Terminal asset-load failure — fallback canonical rendering must not wait forever. */
+    internal var taamimTableLoadFailed = false
+        private set
+
     /** שניים מקרא doubling — session state exactly like the reference. */
     var shnayimMikraEnabled = false
         private set
@@ -97,6 +101,11 @@ class ReaderDisplayState(
                         taamimTable = table
                         invalidate()
                     }
+                }.onFailure {
+                    handler.post {
+                        taamimTableLoadFailed = true
+                        invalidate()
+                    }
                 }
             }
         }
@@ -130,6 +139,9 @@ class ReaderDisplayState(
             TaamimMode.TACHTON -> AppPreferences.TAAMIM_TACHTON
             TaamimMode.ELYON -> AppPreferences.TAAMIM_ELYON
             TaamimMode.MESHULAV -> AppPreferences.TAAMIM_MESHULAV
+        }
+        if (mode != TaamimMode.MESHULAV) {
+            requireTaamimTable()
         }
         invalidate()
     }
