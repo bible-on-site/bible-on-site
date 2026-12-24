@@ -112,15 +112,21 @@ internal sealed class PopupFocusScope
                 return;
             }
 
+            DebugLog.Write($"[DEBUG-uia2] entry before locate attempt={attempt}");
             var focusWithinPopup = LocateFocus(platform) == PopupFocusLocation.Inside;
+            DebugLog.Write($"[DEBUG-uia2] entry after locate attempt={attempt} focusWithinPopup={focusWithinPopup} visible={_popup.IsVisible}");
             if (!PopupFocusPlan.ShouldAttemptFocusEntry(_popup.IsVisible, focusWithinPopup))
             {
                 return;
             }
 
+            DebugLog.Write($"[DEBUG-uia2] entry before resolve attempt={attempt}");
             var target = ResolveEntryTarget(platform, attempt);
+            DebugLog.Write($"[DEBUG-uia2] entry after resolve attempt={attempt} target={DescribeFocus(target)}");
             var focusAccepted = target?.Focus(FocusState.Keyboard) == true;
+            DebugLog.Write($"[DEBUG-uia2] entry after focus attempt={attempt} accepted={focusAccepted}");
             var locationAfter = LocateFocus(platform);
+            DebugLog.Write($"[DEBUG-uia2] entry after second locate attempt={attempt} location={locationAfter}");
             DebugLog.Write($"[PopupFocus] entry attempt={attempt} target={DescribeFocus(target)} actual={DescribeFocus(FocusedObject(platform))} accepted={focusAccepted} visible={_popup.IsVisible} location={locationAfter}");
             if (locationAfter == PopupFocusLocation.Inside)
             {
