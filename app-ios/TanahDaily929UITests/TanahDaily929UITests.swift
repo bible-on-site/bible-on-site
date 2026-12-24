@@ -60,12 +60,8 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    func testRegularWidthTrailingEdgeSwipeReturnsFromDetailToHome() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else {
-            throw XCTSkip("regular-width detail navigation regression")
-        }
-        let app = XCUIApplication()
-        app.launch()
+    func testTrailingEdgeSwipeReturnsFromDetailToHome() throws {
+        let app = launchIsolatedApp()
 
         let searchButton = app.buttons["HomeGlobalSearch"]
         XCTAssertTrue(searchButton.waitForExistence(timeout: 15))

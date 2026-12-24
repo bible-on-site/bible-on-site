@@ -121,9 +121,33 @@ struct ShellNavigationController: UIViewControllerRepresentable {
 
         // UIKit disables the edge-swipe pop gesture when a custom item replaces the
         // stock back button; delegating it here restores the system gesture, limited
-        // to presentations that can actually pop.
+        // to settled presentations that can actually pop.
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigationController?.viewControllers.count ?? 0) > 1
+            guard let navigationController else {
+                return false
+            }
+            return navigationController.viewControllers.count > 1
+                && navigationController.transitionCoordinator == nil
+                && !model.navigationInFlight
+        }
+
+        // Replacing the system delegate to re-enable the custom-back-button pop
+        // drops UIKit's built-in coexistence with scroll views. Search is a
+        // full-screen SwiftUI scroll container, so without this the trailing-edge
+        // drag is claimed as vertical scrolling and never reaches the pop
+        // transition. Scope coexistence to scroll surfaces so the reader's
+        // non-scroll page-turn gestures keep their existing negotiation.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard let interactivePop = navigationController?.interactivePopGestureRecognizer,
+                gestureRecognizer == interactivePop,
+                otherGestureRecognizer.view is UIScrollView
+            else {
+                return false
+            }
+            return true
         }
 
         func synchronize(navigationController: UINavigationController, allowsAnimatedTransitions: Bool = true) {
