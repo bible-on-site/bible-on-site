@@ -87,7 +87,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: xcode-acquisition-recovery-control
+      # Recovery passes are independent per completed CI run. A global group can
+      # evict a waiting pass when a third CI run completes, losing that recovery.
+      group: xcode-acquisition-recovery-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     permissions:
       contents: read

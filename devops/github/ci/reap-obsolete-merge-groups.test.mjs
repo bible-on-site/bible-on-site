@@ -330,6 +330,8 @@ test("workflow_run passes stay bounded to CI starts and completions",async()=>{
  assert.match(text,/inspect:[\s\S]*?github\.event\.action == 'in_progress'/);
  assert.match(text,/merged:[\s\S]*?github\.event\.action == 'in_progress'/);
  assert.match(text,/recover:[\s\S]*?github\.event\.action == 'completed'/);
+ assert.match(text,/recover:[\s\S]*?group: xcode-acquisition-recovery-\$\{\{ github\.event\.workflow_run\.id \}\}/);
+ assert.doesNotMatch(text,/xcode-acquisition-recovery-control/);
  assert.doesNotMatch(text,/workflow_run:[\s\S]*?requested/);
 });
 
