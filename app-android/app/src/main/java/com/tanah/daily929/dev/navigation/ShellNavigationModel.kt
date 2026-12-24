@@ -1,0 +1,90 @@
+package com.tanah.daily929.dev.navigation
+
+/**
+ * The shell navigation back-stack as a pure state machine. The root entry is
+ * always the home screen — the shipping navigation model has no flyout and no
+ * reader-at-root legacy shape. All behavioral decisions (what Back does,
+ * whether the capsule is enabled, how a deep link routes) are computed here
+ * so host tests pin them without a device.
+ */
+class ShellNavigationModel {
+    private val entries = mutableListOf<ShellRoute>(ShellRoute.Home)
+
+    /** The current visible route — the top of the stack. */
+    fun currentRoute(): ShellRoute = entries.last()
+
+    /** Snapshot of the stack from root to top, unmodifiable. */
+    fun stackSnapshot(): List<ShellRoute> = entries.toList()
+
+    /** Whether in-app navigation history exists above the root. */
+    fun canPop(): Boolean = entries.size > 1
+
+    /** Pushes [route] above the current stack. */
+    fun push(route: ShellRoute) {
+        require(route !is ShellRoute.Home) { "Home is the root — navigateHome pops to it instead of pushing" }
+        entries.add(route)
+    }
+
+    /**
+     * Pops one level. Returns false at the root, where Back instead reaches
+     * the exit-confirmation step of the shared pipeline.
+     */
+    fun pop(): Boolean {
+        if (!canPop()) {
+            return false
+        }
+        entries.removeAt(entries.lastIndex)
+        return true
+    }
+
+    /**
+     * The capsule home action — an absolute navigation that pops the entire
+     * stack back to the root in one action. Returns false when already at
+     * the root because a no-op navigation never arms the settle gate.
+     */
+    fun navigateHome(): Boolean {
+        if (!canPop()) {
+            return false
+        }
+        while (entries.size > 1) {
+            entries.removeAt(entries.lastIndex)
+        }
+        return true
+    }
+
+    /**
+     * Replaces the entry at [index] — the in-place retarget a live reader
+     * performs when it owns an arriving deep link. The root can never be
+     * replaced: the home root is structural.
+     */
+    fun replaceAt(index: Int, route: ShellRoute) {
+        require(index in 1 until entries.size) { "replaceAt targets live entries above the root" }
+        entries[index] = route
+    }
+
+    /** Whether any perek-division reader instance currently exists in the stack. */
+    fun hasReaderInStack(): Boolean = entries.any { it is ShellRoute.PerekReader }
+
+    /** The deepest live perek reader entry, or null when none is in the stack. */
+    fun deepestReader(): ShellRoute.PerekReader? =
+        entries.filterIsInstance<ShellRoute.PerekReader>().firstOrNull()
+
+    /**
+     * Shell-side routing decision for an app link exactly as the reference
+     * home-navigation model makes it: while any perek reader exists in the
+     * stack the reader owns the link (the shell delivers the target and
+     * performs no navigation); otherwise the shell itself pushes
+     * `calendarReader` and the new reader consumes the pending target.
+     */
+    fun appLinkRouting(): AppLinkRouting =
+        if (hasReaderInStack()) AppLinkRouting.RETARGET_EXISTING_READER else AppLinkRouting.PUSH_CALENDAR_READER
+
+    /** How the shell routes an incoming app link. */
+    enum class AppLinkRouting {
+        /** No reader exists — the shell pushes `calendarReader` for the target. */
+        PUSH_CALENDAR_READER,
+
+        /** A live reader owns the link — deliver the target without navigating. */
+        RETARGET_EXISTING_READER,
+    }
+}
