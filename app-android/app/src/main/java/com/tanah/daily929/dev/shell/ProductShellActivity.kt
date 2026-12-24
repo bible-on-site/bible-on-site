@@ -5,8 +5,11 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
+import androidx.annotation.RequiresApi
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
@@ -47,17 +50,57 @@ open class ProductShellActivity : ComponentActivity() {
                 )
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // The platform dispatcher replaces the legacy callback entirely on
-            // API 33+ — targeting 36+ means gesture Back never reaches the
-            // legacy override there, so this registration is the only channel
-            // that keeps the consumption pipeline complete.
+        registerPlatformBackCallback()
+    }
+
+    private fun registerPlatformBackCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // API 34+ reports gesture progress as well as completion. Feeding
+            // that progress into Compose gives the live predictive-back visual
+            // while completion still enters exactly the same shell pipeline.
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                object : OnBackAnimationCallback {
+                    override fun onBackStarted(backEvent: BackEvent) {
+                        controller.setPredictiveBackProgress(
+                            backEvent.progress,
+                            predictiveEdgeDirection(backEvent),
+                        )
+                    }
+
+                    override fun onBackProgressed(backEvent: BackEvent) {
+                        controller.setPredictiveBackProgress(
+                            backEvent.progress,
+                            predictiveEdgeDirection(backEvent),
+                        )
+                    }
+
+                    override fun onBackCancelled() {
+                        controller.setPredictiveBackProgress(0f, 0f)
+                    }
+
+                    override fun onBackInvoked() {
+                        controller.setPredictiveBackProgress(0f, 0f)
+                        controller.handleBackPress()
+                    }
+                },
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // API 33 has the dispatcher without animation callbacks. It still
+            // replaces the legacy override for gesture Back under this target.
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
             ) {
                 controller.handleBackPress()
             }
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun predictiveEdgeDirection(backEvent: BackEvent): Float = when (backEvent.swipeEdge) {
+        BackEvent.EDGE_LEFT -> DRIFT_RIGHT
+        BackEvent.EDGE_RIGHT -> DRIFT_LEFT
+        else -> DRIFT_NONE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -109,5 +152,11 @@ open class ProductShellActivity : ComponentActivity() {
     override fun onDestroy() {
         controller.onDestroy()
         super.onDestroy()
+    }
+
+    private companion object {
+        private const val DRIFT_LEFT = -1f
+        private const val DRIFT_NONE = 0f
+        private const val DRIFT_RIGHT = 1f
     }
 }

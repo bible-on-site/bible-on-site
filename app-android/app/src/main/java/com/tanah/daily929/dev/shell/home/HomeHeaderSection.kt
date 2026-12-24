@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.ShellCopy
@@ -52,9 +53,9 @@ internal fun HomeHeaderSection(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
+                .height(48.dp)
                 .automationResourceId("HomeGlobalSearch", ShellCopy.SEARCH_PLACEHOLDER)
-                .clickable(onClick = onSearch),
+                .clickable(role = Role.Button, onClick = onSearch),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {

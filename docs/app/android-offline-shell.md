@@ -91,10 +91,25 @@ Back handling deliberately keeps the platform dual mechanism instead of a
 Compose navigation back handler: the `OnBackInvokedDispatcher` callback on
 API 33+ (where targeting 36+ means gesture Back never reaches the legacy
 path) and the `KEYCODE_BACK` key-event channel on older levels, the exact
-channel the platform's legacy callback itself was invoked from. Both channels
-funnel into the single consumption pipeline, so every press — system,
-gesture, or capsule — honors the exit-confirmation contract, and the
-predictive-back gesture can never bypass it.
+channel the platform's legacy callback itself was invoked from. On API 34+
+the callback is the animation-aware platform interface: gesture progress
+feeds a bounded Compose scale/edge-drift rendering effect, while completion
+and cancellation clear that progress. Both channels funnel into the single
+consumption pipeline, so every press — system, gesture, or capsule — honors
+the exit-confirmation contract, and the predictive-back gesture can never
+bypass it. Route pushes and pops use short RTL-aware Material parallax
+transitions and honor the system animator-off setting.
+
+**Adaptive transient surfaces.** The cascading 929 picker is a Material 3
+modal bottom sheet below the medium window-width breakpoint and a centered
+Material 3 dialog at medium and expanded widths. Both presentations expose
+the same cascading content, initial keyboard-focus target, collection and
+selected-state semantics, 48dp minimum touch targets, ripples, Hebrew labels,
+and automation ids. Material 3 supplies the sheet's predictive-back scale and
+dismissal animation. The root exit confirmation is a Material 3 alert dialog
+with the shared contract's cancel-first/affirmative-last logical order and
+red destructive foreground. Its outside dismissal resolves to the safe stay
+outcome.
 
 **Threading without coroutines.** Startup overlap uses two explicit lanes over
 a bounded executor with main-thread completion posting. The pipeline's
@@ -136,22 +151,17 @@ Inventoried ids implemented in this slice:
 | Home structure | `HomeScrollView`, `HomePreferences`, `HomeGlobalSearch` |
 | Featured card | `HomeDailyPerek`, `HomeDailySource`, `HomeVerseCount`, `HomeArticleCount` |
 | Tiles | `HomeIndex`, `HomeCalendar`, `HomeParasha`, `HomeTanahpedia`, `HomeMasora`, `HomeMoadim`, `HomeAuthors`, `HomeBulletin`, `HomeContact`, `HomeDonations`, `HomeTerms` |
-| Index picker | `HomeIndexPicker`, `PerekPickerPopup`, `PerekPickerCard`, `PerekPickerGroupList`, `PerekPickerSeferList`, `PerekPickerPerekList` |
+| Index picker | `HomeIndexPicker`, `PerekPickerPopup`, `PerekPickerCard`, `PerekPickerGroupList`, `PerekPickerSeferList`, `PerekPickerPerekList`, `PickerGroupItem`, `PickerSeferItem`, `PickerPerekItem`, `PerekPickerGroupUp`, `PerekPickerGroupDown`, `PerekPickerSeferUp`, `PerekPickerSeferDown`, `PerekPickerPerekUp`, `PerekPickerPerekDown`, `PerekPickerCancel`, `PerekPickerConfirm` |
+| Exit confirmation | `ExitConfirmationCard`, `ExitConfirmationTitle`, `ExitConfirmationMessage`, `ExitConfirmationStay`, `ExitConfirmationExit` |
 | Reader scaffold | `PerekReaderSurface` |
 
-Two inventory caveats shape the e2e lane:
-
-1. Compose exposes the tag verbatim rather than adding the installing
-   application's package prefix. The shell therefore uses the fully qualified
-   production resource id as the tag in every validation lane, so locators see
-   exactly `com.tanah.daily929:id/<AutomationId>` before the production
-   identity ships.
-2. MAUI's list-item-level ids (for example `PickerGroupItem` on picker rows)
-   are data-bound per-item artifacts of the CollectionView virtualization
-   layer. The native picker's rows are generated composable items without
-   row-level automation tags; row-level e2e that needs them should locate by
-   text within the column lists. This is an intentional adaptation, documented
-   here rather than silently dropped.
+Compose exposes the tag verbatim rather than adding the installing
+application's package prefix. The shell therefore uses the fully qualified
+production resource id as the tag in every validation lane, so locators see
+exactly `com.tanah.daily929:id/<AutomationId>` before the production identity
+ships. Item rows intentionally share the same repeated id as the MAUI
+CollectionView rows did; row-level e2e disambiguates by visible text exactly
+like the reference suite.
 
 ## Verification
 

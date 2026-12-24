@@ -1,0 +1,20 @@
+package com.tanah.daily929.dev.shell
+
+/** Pure interaction-motion decisions shared by the shell surfaces. */
+internal object ShellMotion {
+    /** Width below Material's medium window-size breakpoint, where the picker is a sheet. */
+    const val COMPACT_WIDTH_LIMIT_DP = 600f
+
+    /** Compact windows use the modal bottom sheet; medium and expanded windows use a dialog. */
+    fun useBottomSheet(widthDp: Float): Boolean = widthDp < COMPACT_WIDTH_LIMIT_DP
+
+    /** The current surface's predictive-back scale, clamped at the gesture boundaries. */
+    fun predictiveScale(progress: Float): Float =
+        1f - progress.coerceIn(0f, 1f) * PREDICTIVE_SCALE_DEPTH
+
+    /** The current surface's predictive-back parallax translation in pixels. */
+    fun predictiveTranslationPx(progress: Float, edgeDirection: Float, maxTranslationPx: Float): Float =
+        progress.coerceIn(0f, 1f) * edgeDirection.coerceIn(-1f, 1f) * maxTranslationPx
+
+    private const val PREDICTIVE_SCALE_DEPTH = 0.08f
+}

@@ -3,32 +3,61 @@ package com.tanah.daily929.dev.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.catalog.CatalogPerek
 import com.tanah.daily929.dev.catalog.PerekCatalog
 
@@ -36,7 +65,9 @@ private const val FIRST_SEFER_ID = 1
 private const val LAST_TORAH_SEFER_ID = 5
 private const val LAST_NEVIIM_SEFER_ID = 24
 private const val LAST_SEFER_ID = 35
-private const val CONFIRM_COPY = "פתח פרק"
+private const val PICKER_TITLE = "בחירת פרק"
+private const val CANCEL_COPY = "בטל"
+private const val CONFIRM_COPY = "בחר"
 
 /** Sefer-group ranges of the Tanah canon — identical to the reference static data. */
 internal enum class SeferGroup(
@@ -60,10 +91,10 @@ internal enum class SeferGroup(
 }
 
 /**
- * The cascading 929 index picker as a Material 3 dialog — group
- * (תורה/נביאים/כתובים) → sefer → perek exactly like the reference. It is a
- * page-owned transient surface: dismissal never navigates; confirming a perek
- * is the only navigation edge.
+ * The cascading 929 index picker as an adaptive Material 3 transient surface.
+ * Compact windows use a predictive-back-aware modal bottom sheet; medium and
+ * expanded windows use a centered dialog. Both presentations carry the same
+ * UiAutomator resource-id contract and page-owned dismissal semantics.
  */
 @Composable
 internal fun IndexPickerDialog(
@@ -76,7 +107,81 @@ internal fun IndexPickerDialog(
     var selectedPerekId by remember { mutableStateOf<Int?>(null) }
     var visiblePerakim by remember { mutableStateOf<List<CatalogPerek>>(emptyList()) }
     val sefarim = remember(catalog, selectedGroup) { sefarimFor(catalog, selectedGroup) }
+    val selection = IndexPickerSelection(
+        selectedGroup = selectedGroup,
+        selectedSeferKey = selectedSeferKey,
+        visiblePerakim = visiblePerakim,
+        selectedPerekId = selectedPerekId,
+    )
+    val callbacks = IndexPickerCallbacks(
+        onGroupSelected = { group ->
+            selectedGroup = group
+            selectedSeferKey = null
+            selectedPerekId = null
+            visiblePerakim = emptyList()
+        },
+        onSeferSelected = { key, perakim ->
+            selectedSeferKey = key
+            selectedPerekId = null
+            visiblePerakim = perakim
+        },
+        onPerekSelected = { selectedPerekId = it },
+    )
+    val widthDp = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp().value
+    }
+    val useBottomSheet = ShellMotion.useBottomSheet(widthDp)
+    if (useBottomSheet) {
+        IndexPickerBottomSheet(selection, sefarim, callbacks, onDismiss, onPerekChosen)
+    } else {
+        IndexPickerCenteredDialog(selection, sefarim, callbacks, onDismiss, onPerekChosen)
+    }
+}
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IndexPickerBottomSheet(
+    selection: IndexPickerSelection,
+    sefarim: List<List<CatalogPerek>>,
+    callbacks: IndexPickerCallbacks,
+    onDismiss: () -> Unit,
+    onPerekChosen: (Int) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(SHEET_HEIGHT_RATIO)
+                .indexPickerRootSemantics(),
+        ) {
+            IndexPickerBody(
+                selection = selection,
+                sefarim = sefarim,
+                callbacks = callbacks,
+                onDismiss = onDismiss,
+                onPerekChosen = onPerekChosen,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IndexPickerCenteredDialog(
+    selection: IndexPickerSelection,
+    sefarim: List<List<CatalogPerek>>,
+    callbacks: IndexPickerCallbacks,
+    onDismiss: () -> Unit,
+    onPerekChosen: (Int) -> Unit,
+) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -84,136 +189,126 @@ internal fun IndexPickerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(DIALOG_WIDTH_RATIO)
+                .widthIn(max = DIALOG_MAX_WIDTH.dp)
                 .fillMaxHeight(DIALOG_HEIGHT_RATIO)
-                .testTag(ShellAutomation.resourceId("HomeIndexPicker"))
-                .semantics { testTagsAsResourceId = true },
-            shape = MaterialTheme.shapes.large,
+                .indexPickerRootSemantics(),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-                    .testTag(ShellAutomation.resourceId("PerekPickerPopup")),
-            ) {
-                IndexPickerColumns(
-                    selection = IndexPickerSelection(
-                        selectedGroup = selectedGroup,
-                        selectedSeferKey = selectedSeferKey,
-                        visiblePerakim = visiblePerakim,
-                        selectedPerekId = selectedPerekId,
-                    ),
-                    sefarim = sefarim,
-                    callbacks = IndexPickerCallbacks(
-                        onGroupSelected = { group ->
-                            selectedGroup = group
-                            selectedSeferKey = null
-                            selectedPerekId = null
-                            visiblePerakim = emptyList()
-                        },
-                        onSeferSelected = { key, perakim ->
-                            selectedSeferKey = key
-                            selectedPerekId = null
-                            visiblePerakim = perakim
-                        },
-                        onPerekSelected = { selectedPerekId = it },
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                IndexPickerConfirmButton(selectedPerekId, onPerekChosen)
-            }
+            IndexPickerBody(
+                selection = selection,
+                sefarim = sefarim,
+                callbacks = callbacks,
+                onDismiss = onDismiss,
+                onPerekChosen = onPerekChosen,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
 
-@Composable
-private fun IndexPickerConfirmButton(selectedPerekId: Int?, onPerekChosen: (Int) -> Unit) {
-    Button(
-        onClick = { selectedPerekId?.let(onPerekChosen) },
-        enabled = selectedPerekId != null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp),
-    ) {
-        Text(CONFIRM_COPY)
-    }
-}
-
-private data class IndexPickerSelection(
-    val selectedGroup: SeferGroup,
-    val selectedSeferKey: Int?,
-    val visiblePerakim: List<CatalogPerek>,
-    val selectedPerekId: Int?,
-)
-
-private data class IndexPickerCallbacks(
-    val onGroupSelected: (SeferGroup) -> Unit,
-    val onSeferSelected: (Int, List<CatalogPerek>) -> Unit,
-    val onPerekSelected: (Int) -> Unit,
-)
+/** Applies the two migration-critical popup root ids inside each modal window. */
+private fun Modifier.indexPickerRootSemantics(): Modifier =
+    testTag(ShellAutomation.resourceId("HomeIndexPicker"))
+        .semantics {
+            testTagsAsResourceId = true
+            paneTitle = PICKER_TITLE
+        }
 
 @Composable
-private fun IndexPickerColumns(
+private fun IndexPickerBody(
     selection: IndexPickerSelection,
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
+    onDismiss: () -> Unit,
+    onPerekChosen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.testTag(ShellAutomation.resourceId("PerekPickerCard")),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        initialFocus.requestFocus()
+    }
+    Column(
+        modifier = modifier
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp)
+            .testTag(ShellAutomation.resourceId("PerekPickerPopup"))
+            .semantics { isTraversalGroup = true },
     ) {
-        PickerColumn("PerekPickerGroupList", Modifier.weight(1f)) {
-            items(SeferGroup.entries.toList()) { group ->
-                PickerItem(group.title, group == selection.selectedGroup) {
-                    callbacks.onGroupSelected(group)
-                }
-            }
-        }
-        PickerColumn("PerekPickerSeferList", Modifier.weight(1f)) {
-            items(sefarim) { perakim ->
-                val key = perakim.first().perekId
-                PickerItem(perakim.first().seferName, key == selection.selectedSeferKey) {
-                    callbacks.onSeferSelected(key, perakim)
-                }
-            }
-        }
-        PickerColumn("PerekPickerPerekList", Modifier.weight(1f)) {
-            items(selection.visiblePerakim) { perek ->
-                PickerItem(perekPickerLabel(perek), perek.perekId == selection.selectedPerekId) {
-                    callbacks.onPerekSelected(perek.perekId)
-                }
-            }
-        }
+        Text(
+            text = PICKER_TITLE,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+        IndexPickerHeaderRow()
+        IndexPickerColumns(
+            selection = selection,
+            sefarim = sefarim,
+            callbacks = callbacks,
+            initialFocus = initialFocus,
+            modifier = Modifier.weight(1f),
+        )
+        IndexPickerActions(selection.selectedPerekId, onDismiss, onPerekChosen)
     }
 }
 
 @Composable
-private fun PickerColumn(
-    automationId: String,
-    modifier: Modifier,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
-) {
-    LazyColumn(
-        modifier = modifier.testTag(ShellAutomation.resourceId(automationId)),
-        content = content,
+private fun IndexPickerHeaderRow() {
+    Row(modifier = Modifier.padding(bottom = 4.dp)) {
+        PickerColumnHeader("קטגוריה", Modifier.weight(GROUP_COLUMN_WEIGHT))
+        PickerColumnHeader("ספר", Modifier.weight(SEFER_COLUMN_WEIGHT))
+        PickerColumnHeader("פרק", Modifier.weight(PEREK_COLUMN_WEIGHT))
+    }
+}
+
+@Composable
+private fun PickerColumnHeader(label: String, modifier: Modifier) {
+    Text(
+        text = label,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center,
     )
 }
 
 @Composable
-private fun PickerItem(label: String, selected: Boolean, onClick: () -> Unit) {
-    val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    Text(
-        text = label,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.bodyLarge,
-    )
+private fun IndexPickerActions(
+    selectedPerekId: Int?,
+    onDismiss: () -> Unit,
+    onPerekChosen: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OutlinedButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = PICKER_MIN_TOUCH_TARGET.dp)
+                .automationResourceId("PerekPickerCancel", CANCEL_COPY),
+        ) {
+            Text(CANCEL_COPY)
+        }
+        Button(
+            onClick = { selectedPerekId?.let(onPerekChosen) },
+            enabled = selectedPerekId != null,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = PICKER_MIN_TOUCH_TARGET.dp)
+                .automationResourceId("PerekPickerConfirm", CONFIRM_COPY),
+        ) {
+            Text(CONFIRM_COPY)
+        }
+    }
 }
 
 private fun sefarimFor(catalog: PerekCatalog, group: SeferGroup): List<List<CatalogPerek>> =
@@ -224,14 +319,7 @@ private fun sefarimFor(catalog: PerekCatalog, group: SeferGroup): List<List<Cata
         .values
         .map { parts -> parts.sortedBy { it.perekId } }
 
-private fun perekPickerLabel(perek: CatalogPerek): String {
-    val number = Gematria.toLetters(perek.perekNumber)
-    return if (perek.additional == null) {
-        number
-    } else {
-        "${Gematria.toLetters(perek.additional)} $number"
-    }
-}
-
 private const val DIALOG_WIDTH_RATIO = 0.92f
 private const val DIALOG_HEIGHT_RATIO = 0.75f
+private const val SHEET_HEIGHT_RATIO = 0.86f
+private const val DIALOG_MAX_WIDTH = 560

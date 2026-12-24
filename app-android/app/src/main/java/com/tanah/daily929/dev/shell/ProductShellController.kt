@@ -61,6 +61,12 @@ internal class ProductShellController(
     /** The activity's platform Back callback funnels into the shell pipeline. */
     fun handleBackPress() = backPipeline.handleBackPress()
 
+    /** Records or clears live platform predictive-back progress for the rendered shell surface. */
+    fun setPredictiveBackProgress(progress: Float, edgeDirection: Float) {
+        state.predictiveBackProgress = progress
+        state.predictiveBackEdgeDirection = edgeDirection
+    }
+
     /** Home re-resolves its dated card whenever the activity returns to the foreground. */
     fun onResume() {
         if (state.startupComplete && state.navigationModel.currentRoute() is ShellRoute.Home) {

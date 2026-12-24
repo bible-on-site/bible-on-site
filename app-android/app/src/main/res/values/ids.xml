@@ -39,6 +39,23 @@
     <item name="PerekPickerGroupList" type="id" />
     <item name="PerekPickerSeferList" type="id" />
     <item name="PerekPickerPerekList" type="id" />
+    <item name="PickerGroupItem" type="id" />
+    <item name="PickerSeferItem" type="id" />
+    <item name="PickerPerekItem" type="id" />
+    <item name="PerekPickerGroupUp" type="id" />
+    <item name="PerekPickerGroupDown" type="id" />
+    <item name="PerekPickerSeferUp" type="id" />
+    <item name="PerekPickerSeferDown" type="id" />
+    <item name="PerekPickerPerekUp" type="id" />
+    <item name="PerekPickerPerekDown" type="id" />
+    <item name="PerekPickerCancel" type="id" />
+    <item name="PerekPickerConfirm" type="id" />
+    <!-- Root exit confirmation -->
+    <item name="ExitConfirmationCard" type="id" />
+    <item name="ExitConfirmationTitle" type="id" />
+    <item name="ExitConfirmationMessage" type="id" />
+    <item name="ExitConfirmationStay" type="id" />
+    <item name="ExitConfirmationExit" type="id" />
     <!-- Reader scaffold surface — the channel half of the reader slice -->
     <item name="PerekReaderSurface" type="id" />
 </resources>
