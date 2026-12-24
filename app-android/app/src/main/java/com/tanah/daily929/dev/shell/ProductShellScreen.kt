@@ -48,12 +48,17 @@ internal fun ProductShellScreen(
             if (!state.startupComplete) {
                 LoadingScreen()
             } else {
+                val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
+                    navigationHistoryPresent = state.navigationModel.canPop(),
+                    transientSurfacePresent = state.indexPickerVisible,
+                )
                 key(state.navigationVersion) {
                     when (val route = state.navigationModel.currentRoute()) {
                         is ShellRoute.Home -> HomeScreen(
                             featuredState = state.featuredCard,
                             masoraVisible = state.preferences?.masoraMenuEnabled == true,
-                            capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW,
+                            capsuleVisible = capsuleVisible,
                             preferenceVersion = state.preferenceVersion,
                             callbacks = homeCallbacks(navigator),
                         )
@@ -63,7 +68,12 @@ internal fun ProductShellScreen(
                         )
                     }
                 }
-                ShellCapsuleOverlay(state, backPipeline, navigator)
+                ShellCapsuleOverlay(
+                    visible = capsuleVisible,
+                    backEnabled = capsuleBackEnabled,
+                    onBack = backPipeline::handleBackPress,
+                    onHome = navigator::navigateHome,
+                )
             }
         }
         if (state.indexPickerVisible) {
@@ -83,23 +93,21 @@ internal fun ProductShellScreen(
 
 @Composable
 private fun ShellCapsuleOverlay(
-    state: ShellState,
-    backPipeline: ShellBackPipeline,
-    navigator: ShellNavigator,
+    visible: Boolean,
+    backEnabled: Boolean,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        if (state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW) {
+        if (visible) {
             CapsuleTopBar(
-                backEnabled = BackNavigationPolicy.backEnabled(
-                    navigationHistoryPresent = state.navigationModel.canPop(),
-                    transientSurfacePresent = state.indexPickerVisible,
-                ),
-                onBack = backPipeline::handleBackPress,
-                onHome = navigator::navigateHome,
+                backEnabled = backEnabled,
+                onBack = onBack,
+                onHome = onHome,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp),
