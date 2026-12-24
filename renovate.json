@@ -22,6 +22,20 @@
 			"enabled": false
 		},
 		{
+			"description": "Firebase transport-support floors share the continuity-sensitive runtime closure: protobuf-javalite and okio major updates can alter gRPC/Firestore transport compatibility, so they are deliberate continuity-reviewed events while minor/patch security-floor updates continue. Guava is excluded because the same artifact is also the build-tool security floor, where holding majors could strand build-tool security fixes.",
+			"matchManagers": [
+				"gradle"
+			],
+			"matchPackageNames": [
+				"com.google.protobuf:protobuf-javalite",
+				"com.squareup.okio:okio"
+			],
+			"matchUpdateTypes": [
+				"major"
+			],
+			"enabled": false
+		},
+		{
 			"description": "Renovate's branch-stage stability check does not propagate the matched-version timestamp used to age digest and pinDigest updates; timestamp-required can therefore leave already-aged updates pending forever. Scope timestamp-optional to these Docker Hub images because Docker Hub lookup aging uses tag_last_pushed. Registries without release timestamps, such as the GHCR RustFS image, must not bypass the one-day gate. Extend this allowlist only with dependencies verified to expose lookup timestamps. Remove after the upstream fix: https://github.com/renovatebot/renovate/issues/45236",
 			"matchDatasources": [
 				"docker"
