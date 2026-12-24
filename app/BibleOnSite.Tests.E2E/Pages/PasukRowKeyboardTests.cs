@@ -3,15 +3,16 @@ using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
 /// <summary>
-/// #2766 pasuk-row desktop keyboard coverage: a scripture row is a real UIA
+/// #2766 pasuk-row desktop input coverage: a scripture row is a real UIA
 /// button, reachable by keyboard, invocable with Enter, selectable with
-/// Shift+F10 and copyable with Ctrl+C without stealing copy from editable text.
-/// Input uses Windows' brokered injection channel rather than automation Invoke.
+/// Shift+F10/right-click and copyable with Ctrl+C without stealing copy from
+/// editable text. Keyboard input uses Windows' brokered injection channel.
 /// </summary>
 [Collection("Offline reader")]
 public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
@@ -19,7 +20,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
     private const uint CfUnicodeText = 13;
 
     [Fact]
-    public async Task PasukRow_KeyboardActivationSelectionAndCopy_WorkWithoutPointer()
+    public async Task PasukRow_DesktopInputActivationSelectionAndCopy_PreserveInputModes()
     {
         await fixture.OpenChapterFromHomeAsync("בראשית 1", "בראשית א");
         fixture.MoveWindowAsideForNativeInput();
@@ -36,9 +37,19 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         pasukText.Should().NotBeNullOrWhiteSpace();
         CaptureScreenshot("pasuk-row-keyboard-focus.png");
 
+        fixture.Click(row, MouseButton.Right);
+        var rightClickCount = await fixture.WaitForVisibleAsync("SelectionCountLabel", TimeSpan.FromSeconds(5));
+        rightClickCount.Should().NotBeNull("right-click performs the row's secondary selection action");
+        CaptureScreenshot("pasuk-row-right-click-selection.png");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue("Escape clears pointer-entered selection");
+
         WindowsInputInjection.PressKey(VirtualKeyShort.RETURN);
         var focusedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
-        focusedPasuk.Should().NotBeNull("Enter opens the full focused-pasuk surface, not a pointer-oriented preview");
+        focusedPasuk.Should().NotBeNull("Enter after right-click selection opens the focused pasuk rather than inheriting a stale pointer press");
+        (await WaitForFocusInsideOverlayAsync()).Should().BeTrue(
+            "opening the transient reading surface must move keyboard focus into it instead of leaving input on the covered row");
         CaptureScreenshot("pasuk-row-enter-focused.png");
 
         WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
@@ -58,10 +69,14 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         copied.Should().NotBeNull(
             "Ctrl+C on the focused row copies canonical pasuk text preserving the Hebrew content");
 
-        WindowsInputInjection.PressKey(VirtualKeyShort.RETURN);
-        (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue(
-            "Enter in selection mode toggles the focused row off instead of opening a nested focused pasuk");
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue("Escape clears keyboard-entered selection");
         CaptureScreenshot("pasuk-row-selection-cleared.png");
+
+        fixture.Click(row);
+        await Task.Delay(800, TestContext.Current.CancellationToken);
+        (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue(
+            "a short mouse click must not leave a long-press timer alive to select the row after release");
     }
 
     private async Task<AutomationElement> FocusPasukRowWithKeyboardAsync()
@@ -86,6 +101,28 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
 
         throw new Xunit.Sdk.XunitException(
             $"no pasuk row received keyboard focus within 24 Tab presses — focused element: {DescribeFocused()}");
+    }
+
+    private async Task<bool> WaitForFocusInsideOverlayAsync()
+    {
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            var focused = SafeFocusedElement();
+            if (focused is not null)
+            {
+                for (AutomationElement? node = focused; node is not null; node = node.Parent)
+                {
+                    if (node.AutomationId == "FocusedPasukOverlay")
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        return false;
     }
 
     private async Task<AutomationElement?> FocusedPasukRowAsync()
