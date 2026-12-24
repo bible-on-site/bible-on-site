@@ -195,7 +195,7 @@ internal sealed class ReaderItemsViewKeyboard
 		{
 			return context.Item;
 		}
-		if (invokedItem?.GetType().FullName == "Microsoft.Maui.Controls.Handlers.Items2.ItemTemplateContext2")
+		if (invokedItem is not null && invokedItem.GetType().FullName == "Microsoft.Maui.Controls.Handlers.Items2.ItemTemplateContext2")
 		{
 			return invokedItem.GetType().GetProperty("Item")?.GetValue(invokedItem);
 		}
