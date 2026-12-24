@@ -122,7 +122,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             {
                 for (AutomationElement? node = focused; node is not null; node = node.Parent)
                 {
-                    if (node.AutomationId == "FocusedPasukOverlay")
+                    if (node.Properties.AutomationId.ValueOrDefault == "FocusedPasukOverlay")
                     {
                         return true;
                     }
@@ -250,7 +250,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             return "<none>";
         }
 
-        return $"{focused.ControlType}#{focused.AutomationId} '{focused.Name}'";
+        return $"{focused.ControlType}#{focused.Properties.AutomationId.ValueOrDefault} '{focused.Name}'";
     }
 
     private void CaptureScreenshot(string name)
