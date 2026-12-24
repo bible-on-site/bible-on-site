@@ -17,8 +17,6 @@ namespace BibleOnSite.Tests.E2E.Pages;
 [Collection("Offline reader")]
 public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
 {
-    private const uint CfUnicodeText = 13;
-
     [Fact]
     public async Task PasukRow_DesktopInputActivationSelectionAndCopy_PreserveInputModes()
     {
@@ -194,7 +192,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < deadline)
         {
-            var text = ReadClipboardText();
+            var text = await ReadClipboardTextAsync();
             if (predicate(text))
             {
                 return text;
@@ -206,40 +204,12 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         return null;
     }
 
-    private static string? ReadClipboardText()
+    private static async Task<string?> ReadClipboardTextAsync()
     {
-        if (!OpenClipboard(IntPtr.Zero))
-        {
-            return null;
-        }
-
-        try
-        {
-            var handle = GetClipboardData(CfUnicodeText);
-            if (handle == IntPtr.Zero)
-            {
-                return null;
-            }
-
-            var pointer = GlobalLock(handle);
-            if (pointer == IntPtr.Zero)
-            {
-                return null;
-            }
-
-            try
-            {
-                return Marshal.PtrToStringUni(pointer);
-            }
-            finally
-            {
-                GlobalUnlock(handle);
-            }
-        }
-        finally
-        {
-            CloseClipboard();
-        }
+        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+        return content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)
+            ? await content.GetTextAsync()
+            : null;
     }
 
     private string DescribeFocused()
@@ -260,19 +230,4 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         using var capture = Capture.Element(fixture.MainWindow);
         capture.ToFile(Path.Join(artifacts, name));
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool OpenClipboard(IntPtr newOwner); //NOSONAR — clipboard verification is Win32-only.
-
-    [DllImport("user32.dll")]
-    private static extern bool CloseClipboard(); //NOSONAR — clipboard verification is Win32-only.
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetClipboardData(uint format); //NOSONAR — clipboard verification is Win32-only.
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GlobalLock(IntPtr memory); //NOSONAR — clipboard data handles are Win32 global memory.
-
-    [DllImport("kernel32.dll")]
-    private static extern bool GlobalUnlock(IntPtr memory); //NOSONAR — clipboard data handles are Win32 global memory.
 }

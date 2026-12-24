@@ -28,6 +28,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	private const double HoldSlopDips = 12;
 	private readonly PressGestureTracker _holdPress = new();
 	private Microsoft.UI.Xaml.DispatcherTimer? _holdTimer;
+	private EventHandler<object>? _holdTimerTickHandler;
 	private bool _penBarrelPress;
 	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
@@ -176,7 +177,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			Interval = TimeSpan.FromMilliseconds(ReaderGestureTiming.LongPressDurationMs)
 		};
-		timer.Tick += OnHoldTimerTick;
+		_holdTimerTickHandler = (_, _) => OnHoldTimerTick(timer);
+		timer.Tick += _holdTimerTickHandler;
 		_holdTimer = timer;
 		timer.Start();
 	}
@@ -189,12 +191,21 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		timer.Stop();
-		timer.Tick -= OnHoldTimerTick;
+		if (_holdTimerTickHandler is not null)
+		{
+			timer.Tick -= _holdTimerTickHandler;
+			_holdTimerTickHandler = null;
+		}
 		_holdTimer = null;
 	}
 
-	private void OnHoldTimerTick(object? _, object __)
+	private void OnHoldTimerTick(Microsoft.UI.Xaml.DispatcherTimer timer)
 	{
+		if (!ReferenceEquals(timer, _holdTimer))
+		{
+			return;
+		}
+
 		StopHoldTimer();
 		if (!VirtualView.HasSecondaryActivation)
 		{
