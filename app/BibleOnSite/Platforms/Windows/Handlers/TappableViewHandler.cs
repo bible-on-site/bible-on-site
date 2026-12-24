@@ -96,8 +96,25 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 	}
 
-	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+	{
+		// Only primary mouse presses can become Button.Click. Right/middle
+		// mouse presses neither capture nor click, so counting them would make
+		// the next keyboard or UIA activation inherit a stale pointer press.
+		if (sender is not Microsoft.UI.Xaml.UIElement element)
+		{
+			return;
+		}
+
+		var properties = e.GetCurrentPoint(element).Properties;
+		if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || properties.IsBarrelButtonPressed ||
+			(e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !properties.IsLeftButtonPressed))
+		{
+			return;
+		}
+
 		_pendingPointerPressCount++;
+	}
 
 	private void OnButtonPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
