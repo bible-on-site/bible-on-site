@@ -832,6 +832,17 @@ test("a failed-checks ejection is proved in dry run and re-enqueued with durable
   jobIds: [902], annotations: [ACQUISITION_ANNOTATION], proof: "dequeued-merge-group"}), /JOURNAL_SCHEMA/);
 });
 
+test("a failed-checks ejection can be re-enqueued while its old queue ref still exists", async () => {
+ const f = dequeuedFixture();
+ const {head_branch: branch, head_sha: head} = f.state.run;
+ f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: head});
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+});
+
 test("a dequeued run cannot re-enqueue a closed, merged, drafted, changed, or already queued PR", async () => {
  for (const [reason, change] of [
   ["pr-not-open", f => { f.state.pull.state = "CLOSED"; }],

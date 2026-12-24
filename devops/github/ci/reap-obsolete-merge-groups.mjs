@@ -406,7 +406,7 @@ async function proveMergeGroupRecovery(api, run) {
   const refCurrent = ref.status === 200 && ref.sha === run.head_sha;
   if (entry && !current) return { safe: false, reason: "superseded-or-dequeued" };
   if (ref.status === 200 && !refCurrent) return { safe: false, reason: "superseded-or-dequeued" };
-  if (!queue.pullRequestHeads.has(number) && ref.status === 404) {
+  if (!queue.pullRequestHeads.has(number)) {
     return proveDequeuedMergeGroup(api, run, pr);
   }
   if (!(current || refCurrent)) return { safe: false, reason: "superseded-or-dequeued" };
