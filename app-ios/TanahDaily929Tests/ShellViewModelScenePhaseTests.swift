@@ -1,0 +1,150 @@
+import Foundation
+import TanahFeatureState
+import TanahPlatform
+import XCTest
+
+@MainActor
+final class ShellViewModelScenePhaseTests: XCTestCase {
+    private static let firstDay = 5_780_0101
+    private static let secondDay = 5_780_0102
+
+    func testBackgroundToActiveAfterTheLearningDayChangesReloadsFeaturedPerek() async throws {
+        let todayBox = MutableDateNumberBox(initial: Self.firstDay)
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { todayBox.current() },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog)
+        )
+
+        viewModel.start()
+        let startupFinished = await waitForShellCondition { viewModel.startupComplete }
+        XCTAssertTrue(startupFinished)
+        let firstResolved = await waitForShellCondition {
+            guard case .resolved(let presentation) = viewModel.homeState else {
+                return false
+            }
+            return presentation.perekID == 1
+        }
+        XCTAssertTrue(firstResolved)
+
+        todayBox.set(Self.secondDay)
+        viewModel.scenePhaseDidChange(isActive: false)
+        viewModel.scenePhaseDidChange(isActive: true)
+
+        let secondResolved = await waitForShellCondition {
+            guard case .resolved(let presentation) = viewModel.homeState else {
+                return false
+            }
+            return presentation.perekID == 2
+        }
+        XCTAssertTrue(secondResolved, "Returning active after dusk must reload the featured perek")
+    }
+
+    private func makeLearningDayCatalog() -> PerekCatalog {
+        PerekCatalog(
+            entries: [
+                makePerekCatalogEntry(perekID: 1, perekNumber: 1),
+                makePerekCatalogEntry(perekID: 2, perekNumber: 2)
+            ],
+            schedule: makeSchedule(entries: [
+                makeScheduleEntry(perekID: 1, cycle: 1, dateNumber: Self.firstDay),
+                makeScheduleEntry(perekID: 2, cycle: 1, dateNumber: Self.secondDay)
+            ]),
+            displayCycle: 1
+        )
+    }
+
+    private func makeServices(homeModel: HomeModel, catalog: PerekCatalog) -> ShellServices {
+        let starterService = StarterSnapshotService(
+            cacheStore: MemoryJSONSnapshotStore(),
+            revisionProbe: { nil },
+            snapshotFetch: { throw OfflineShellTestError("starter fetch unavailable") }
+        )
+        let moadimService = MoadimCatalogService(
+            cacheStore: MemoryJSONSnapshotStore(),
+            catalogueFetch: { throw OfflineShellTestError("moadim fetch unavailable") }
+        )
+        return ShellServices(
+            startupCoordinator: StartupCoordinator(
+                dependencies: StartupBootstrapDependencies(
+                    loadCatalog: { catalog },
+                    initializeConfiguration: {},
+                    loadPreferences: { ShellPreferenceSnapshot() },
+                    startCloudSync: {},
+                    reapplyPushPreferences: {},
+                    reapplyReminder: {},
+                    loadStarterCache: { false },
+                    loadMoadimCache: { false },
+                    refreshStarter: {},
+                    refreshMoadim: {},
+                    startConnectivityMonitoring: {}
+                )
+            ),
+            navigationCoordinator: ShellNavigationCoordinator(),
+            homeModel: homeModel,
+            starterService: starterService,
+            moadimService: moadimService,
+            catalogService: PerekCatalogService(openDatabase: {
+                .unavailable(reason: .packagedSourceUnavailable, detail: "unused scene-phase fixture")
+            }),
+            restorationController: RouteRestorationController(store: MemoryRouteSnapshotStore()),
+            recoveryCoordinator: ConnectivityRecoveryCoordinator(
+                dependencies: ConnectivityRecoveryDependencies(
+                    starterRefresh: {},
+                    moadimRefresh: {},
+                    pushPreferenceReapply: {},
+                    reminderReapply: {}
+                )
+            ),
+            connectivityMonitor: NetworkConnectivityMonitor(),
+            hebrewClock: JerusalemHebrewClock(),
+            preferences: ShellPreferences(store: StaticPreferenceStore())
+        )
+    }
+
+    private func waitForShellCondition(
+        timeoutNanoseconds: UInt64 = 1_000_000_000,
+        condition: () -> Bool
+    ) async -> Bool {
+        let deadline = DispatchTime.now().uptimeNanoseconds + timeoutNanoseconds
+        while DispatchTime.now().uptimeNanoseconds < deadline {
+            if condition() {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return condition()
+    }
+}
+
+private final class MutableDateNumberBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Int
+
+    init(initial: Int) {
+        value = initial
+    }
+
+    func current() -> Int {
+        lock.lock()
+        defer {
+            lock.unlock()
+        }
+        return value
+    }
+
+    func set(_ value: Int) {
+        lock.lock()
+        self.value = value
+        lock.unlock()
+    }
+}
