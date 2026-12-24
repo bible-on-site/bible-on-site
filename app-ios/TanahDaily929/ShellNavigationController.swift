@@ -38,6 +38,10 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         navigationController.navigationBar.standardAppearance = appearance
         navigationController.navigationBar.compactAppearance = appearance
         navigationController.navigationBar.scrollEdgeAppearance = appearance
+        // Restored routes already exist when this controller is first created.
+        // Install them before UIKit's initial didShow so that presentation is
+        // not mistaken for a system Back pop of every restored destination.
+        context.coordinator.synchronize(navigationController: navigationController, allowsAnimatedTransitions: false)
         return navigationController
     }
 
@@ -122,7 +126,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             (navigationController?.viewControllers.count ?? 0) > 1
         }
 
-        func synchronize(navigationController: UINavigationController) {
+        func synchronize(navigationController: UINavigationController, allowsAnimatedTransitions: Bool = true) {
             self.navigationController = navigationController
             let desiredRoutes = model.navigationPath
             guard desiredRoutes != routes else {
@@ -166,7 +170,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             for index in commonCount..<desiredRoutes.count {
                 controllers.append(makeController(route: desiredRoutes[index]))
             }
-            let animated = isSimplePushOrPop(from: routes, to: desiredRoutes)
+            let animated = allowsAnimatedTransitions && isSimplePushOrPop(from: routes, to: desiredRoutes)
             routes = desiredRoutes
             navigationController.setViewControllers(controllers, animated: animated)
         }
