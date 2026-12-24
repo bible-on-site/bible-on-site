@@ -40,4 +40,34 @@
     <item name="PerekPickerPerekList" type="id" />
     <!-- Reader scaffold surface — the channel half of the reader slice -->
     <item name="PerekReaderSurface" type="id" />
+    <!-- Perek reader — the migration-critical names of the reference surface -->
+    <item name="PasukText" type="id" />
+    <item name="PasukimCollection" type="id" />
+    <item name="PerekHeader" type="id" />
+    <item name="PerekLoadingLabel" type="id" />
+    <item name="PerekPickerButton" type="id" />
+    <item name="PerekReadingColumn" type="id" />
+    <item name="PerekReadingTimeBadge" type="id" />
+    <item name="PerekSource" type="id" />
+    <item name="PrevPerekButton" type="id" />
+    <item name="NextPerekButton" type="id" />
+    <item name="ReaderBookmarkButton" type="id" />
+    <item name="ReaderMenuButton" type="id" />
+    <item name="ReaderNavigationButton" type="id" />
+    <item name="ReaderBottomBarSurface" type="id" />
+    <item name="ReaderMenuOverlay" type="id" />
+    <item name="ReadingProgressBar" type="id" />
+    <item name="ReadingProgressLayer" type="id" />
+    <item name="TodayButton" type="id" />
+    <item name="FullScreenButton" type="id" />
+    <item name="TikkunScrollView" type="id" />
+    <item name="TikkunText" type="id" />
+    <item name="TikkunKorimCheckBox" type="id" />
+    <item name="ShnayimMikraCheckBox" type="id" />
+    <item name="DivineNameMaskingCheckBox" type="id" />
+    <item name="SelectionBar" type="id" />
+    <item name="SelectionBackButton" type="id" />
+    <item name="SelectionCopyButton" type="id" />
+    <item name="SelectionShareButton" type="id" />
+    <item name="SelectionCountLabel" type="id" />
 </resources>

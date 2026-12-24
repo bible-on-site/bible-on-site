@@ -63,45 +63,51 @@ class DebugContractShellTest {
             "bookmarked-perek-names.current.json",
         )
         return DebugContractShell(
-            signedApiProbe = SignedApiProbe(
-                starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
-                credentialProvider = ApiSigningCredentialProvider(
-                    packagedAssetReader = { null },
-                    environment = { null },
+            probes = DebugShellProbes(
+                signedApiProbe = SignedApiProbe(
+                    starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
+                    credentialProvider = ApiSigningCredentialProvider(
+                        packagedAssetReader = { null },
+                        environment = { null },
+                    ),
                 ),
+                contentProbes = DebugContentProbes(
+                    bundledContentProbe = BundledContentProbe(
+                        databaseFactory = catalogDatabaseFactory(packageFile, File(directory, CATALOG_WORK_DIRECTORY)),
+                    ),
+                    storageRoundTripProbe = StorageRoundTripProbe(
+                        preferenceStorage = MemoryDebugShellPreferenceStorage(),
+                        namesFileStorage = AppFileDebugShellTextFileStorage(directory),
+                    ),
+                    legacyMigrationProbe = LegacyMigrationProbe(
+                        legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
+                        bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
+                        reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
+                        applicationId = testDebugShellApplicationMetadata().applicationId,
+                        atomicRename = JavaAtomicFileRename,
+                    ),
+                    contentReferencesProbe = contentReferencesProbe(directory, migrationFilesDirectory),
+                ),
+                firebaseContinuityProbe = FirebaseContinuityProbe(
+                    files = FirebaseContinuityProbe.ProbeFiles(
+                        authStoreFile = File(migrationDataDirectory, "unused-auth-store.xml"),
+                        installationFile = File(migrationFilesDirectory, "unused-installation.json"),
+                        reportFile = FirebaseContinuityProbe.reportFile(migrationFilesDirectory),
+                    ),
+                    applicationId = testDebugShellApplicationMetadata().applicationId,
+                    persistenceKey = "fixture-persistence-key",
+                    atomicRename = JavaAtomicFileRename,
+                    sdkSnapshotLoader = {
+                        FirebaseSdkSnapshot(
+                            authUserUid = null,
+                            authUserAnonymous = null,
+                            installationsFid = null,
+                            sdkError = null,
+                        )
+                    },
+                ),
+                diagnosticsProbe = DiagnosticsProbe(),
             ),
-            bundledContentProbe = BundledContentProbe(
-                databaseFactory = catalogDatabaseFactory(packageFile, File(directory, CATALOG_WORK_DIRECTORY)),
-            ),
-            storageRoundTripProbe = StorageRoundTripProbe(
-                preferenceStorage = MemoryDebugShellPreferenceStorage(),
-                namesFileStorage = AppFileDebugShellTextFileStorage(directory),
-            ),
-            legacyMigrationProbe = LegacyMigrationProbe(
-                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
-                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
-                reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
-                applicationId = testDebugShellApplicationMetadata().applicationId,
-                atomicRename = JavaAtomicFileRename,
-            ),
-            firebaseContinuityProbe = FirebaseContinuityProbe(
-                authStoreFile = File(migrationDataDirectory, "unused-auth-store.xml"),
-                installationFile = File(migrationFilesDirectory, "unused-installation.json"),
-                reportFile = FirebaseContinuityProbe.reportFile(migrationFilesDirectory),
-                applicationId = testDebugShellApplicationMetadata().applicationId,
-                persistenceKey = "fixture-persistence-key",
-                atomicRename = JavaAtomicFileRename,
-                sdkSnapshotLoader = {
-                    FirebaseSdkSnapshot(
-                        authUserUid = null,
-                        authUserAnonymous = null,
-                        installationsFid = null,
-                        sdkError = null,
-                    )
-                },
-            ),
-            contentReferencesProbe = contentReferencesProbe(directory, migrationFilesDirectory),
-            diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = testLayeredConfiguration(),
                 metadata = testDebugShellApplicationMetadata(),

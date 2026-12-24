@@ -43,7 +43,7 @@ internal class ProductShellController(
             onBack = { backPipeline.handleBackPress() },
             onHome = { navigator.navigateHome() },
         )
-        navigator = ShellNavigator(activity, state, rootFrame, capsule, handler)
+        navigator = ShellNavigator(activity, state, rootFrame, capsule, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
                 ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),

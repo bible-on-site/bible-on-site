@@ -1,0 +1,148 @@
+package com.tanah.daily929.dev.reader.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.model.ShareCopyComposition
+
+/**
+ * The selection chrome — the bar that replaces the floating toolbar in
+ * selection mode (back-to-clear, count, copy, share) plus the copy/share
+ * composition actions. Extracted from the surface so selection carries its
+ * own cohesion; the bar never exists in tikkun mode, where taps toggle marks
+ * instead.
+ */
+internal class SelectionChromeController(
+    private val surface: PerekReaderSurface,
+) {
+    private val context = surface.context
+
+    /** Builds the bar's static structure. */
+    fun build() {
+        val bar = surface.selectionBarFrame
+        bar.id = R.id.SelectionBar
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setBackgroundColor(PerekReaderSurface.SELECTION_BACKGROUND)
+        bar.gravity = Gravity.CENTER_VERTICAL
+        val back = TextView(context).apply {
+            id = R.id.SelectionBackButton
+            text = "←"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { surface.controller.clearSelection() }
+        }
+        bar.addView(back, LinearLayout.LayoutParams(surface.dp(56f), surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP)))
+        surface.selectionCountLabel.textSize = 16f
+        surface.selectionCountLabel.setTextColor(Color.WHITE)
+        surface.selectionCountLabel.gravity = Gravity.CENTER_VERTICAL
+        surface.selectionCountLabel.id = R.id.SelectionCountLabel
+        bar.addView(
+            surface.selectionCountLabel,
+            LinearLayout.LayoutParams(0, surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP), 1f),
+        )
+        bar.addView(selectionAction("העתק", R.id.SelectionCopyButton) { copySelection() })
+        bar.addView(selectionAction("שתף", R.id.SelectionShareButton) { shareSelection() })
+    }
+
+    /** Reflects the selection state — the bar owns the top edge while selection lives. */
+    fun refreshSelectionBar() {
+        if (surface.controller.selectionActive) {
+            surface.selectionBarFrame.visibility = View.VISIBLE
+            surface.topChrome.visibility = View.GONE
+            surface.selectionCountLabel.text = "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+        } else {
+            surface.selectionBarFrame.visibility = View.GONE
+            if (surface.chromeVisible && !surface.fullscreen) {
+                surface.topChrome.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun selectionAction(label: String, viewId: Int, action: () -> Unit): TextView {
+        val button = TextView(context)
+        button.id = viewId
+        button.text = label
+        button.textSize = 15f
+        button.setTextColor(Color.WHITE)
+        button.gravity = Gravity.CENTER
+        button.setPadding(surface.dp(12f), 0, surface.dp(12f), 0)
+        button.setOnClickListener { action() }
+        button.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP),
+        )
+        return button
+    }
+
+    /** The selected pesukim of the loaded chapter in pasuk order. */
+    private fun selectedPesukim(): List<Pasuk> {
+        val state = surface.controller.loads.loadState(surface.displayedPerekId)
+            as? PerekReaderController.LoadState.Loaded
+            ?: return emptyList()
+        val selected = surface.controller.selectedPasukNums
+        return state.payload.pesukim.filter { selected.contains(it.pasukNum) }
+    }
+
+    /** Composes the copy/share payload exactly like the reference — body plus one URL line. */
+    private fun composeSharedText(): String {
+        val pesukim = selectedPesukim()
+        if (pesukim.isEmpty()) {
+            return ""
+        }
+        val inputs = surface.controller.modes.displayInputs()
+        val body = ShareCopyComposition.formatPerekText(
+            surface.controller.perekSource(surface.displayedPerekId),
+            pesukim,
+            inputs.masking,
+            inputs.taamim,
+            inputs.taamimMode,
+        )
+        val state = surface.controller.loads.loadState(surface.displayedPerekId)
+            as? PerekReaderController.LoadState.Loaded
+        val url = ShareCopyComposition.forPerekSelection(
+            surface.displayedPerekId,
+            surface.controller.selectedPasukNums,
+            state?.payload?.pesukim?.size ?: pesukim.size,
+        )
+        return ShareCopyComposition.appendToSharedText(body, url)
+    }
+
+    private fun copySelection() {
+        val text = composeSharedText()
+        if (text.isEmpty()) {
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+        Toast.makeText(context, "הועתק", Toast.LENGTH_SHORT).show()
+        surface.controller.clearSelection()
+    }
+
+    private fun shareSelection() {
+        val text = composeSharedText()
+        if (text.isEmpty()) {
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }
+
+    /** Selection constants. */
+    private companion object {
+        /** The clipboard label of copied scripture. */
+        private const val CLIP_LABEL = "תנך"
+    }
+}

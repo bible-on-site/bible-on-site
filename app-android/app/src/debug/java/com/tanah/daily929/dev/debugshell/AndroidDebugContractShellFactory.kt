@@ -33,13 +33,15 @@ internal object AndroidDebugContractShellFactory {
             versionCode = BuildConfig.VERSION_CODE,
         )
         return DebugContractShell(
-            signedApiProbe = SignedApiProbe(
+            probes = DebugShellProbes(
+                signedApiProbe = SignedApiProbe(
                 starterRevisionProbe = StarterRevisionProbe {
                     serviceFactory.create().getStarterRevision()
                 },
                 credentialProvider = signingCredentialProvider(applicationContext),
             ),
-            bundledContentProbe = BundledContentProbe(
+            contentProbes = DebugContentProbes(
+                bundledContentProbe = BundledContentProbe(
                 databaseFactory = DebugContentDatabaseFactory { contract ->
                     AndroidContentDatabaseFactory.create(
                         context = applicationContext,
@@ -61,7 +63,6 @@ internal object AndroidDebugContractShellFactory {
                 applicationId = BuildConfig.APPLICATION_ID,
                 atomicRename = AndroidAtomicFileRename,
             ),
-            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
             contentReferencesProbe = ContentReferencesProbe(
                 filesDirectory = applicationContext.filesDir,
                 cacheDirectory = applicationContext.cacheDir,
@@ -76,7 +77,10 @@ internal object AndroidDebugContractShellFactory {
                     errorHandler = DatabaseErrorHandler { },
                 ),
             ),
+            ),
+            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
             diagnosticsProbe = DiagnosticsProbe(),
+            ),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,
                 metadata = metadata,
@@ -99,9 +103,11 @@ internal object AndroidDebugContractShellFactory {
             FirebasePersistenceContract.PRODUCTION_MOBILESDK_APP_ID,
         )
         return FirebaseContinuityProbe(
-            authStoreFile = FirebaseContinuityProbe.authStoreFile(context.dataDir, persistenceKey),
-            installationFile = FirebaseContinuityProbe.installationFile(context.filesDir, persistenceKey),
-            reportFile = FirebaseContinuityProbe.reportFile(context.filesDir),
+            files = FirebaseContinuityProbe.ProbeFiles(
+                authStoreFile = FirebaseContinuityProbe.authStoreFile(context.dataDir, persistenceKey),
+                installationFile = FirebaseContinuityProbe.installationFile(context.filesDir, persistenceKey),
+                reportFile = FirebaseContinuityProbe.reportFile(context.filesDir),
+            ),
             applicationId = BuildConfig.APPLICATION_ID,
             persistenceKey = persistenceKey,
             atomicRename = AndroidAtomicFileRename,

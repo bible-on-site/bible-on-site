@@ -90,6 +90,22 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
     }
     into(generatedAssetsDirectory)
 }
+// The Al Heperek scripture face — the shared brand asset the website and MAUI
+// use, bundled so scripture renders in the correct face fully offline.
+val scriptureFontAssetsDirectory = layout.buildDirectory.dir("generated/scripture-font-assets")
+val scriptureFontSource = rootProject.layout.projectDirectory.file("../web/shared/branding/fonts/AlHeperekUI-Regular.ttf")
+val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
+    doFirst {
+        check(scriptureFontSource.asFile.isFile) {
+            "Missing shared scripture font: $scriptureFontSource"
+        }
+    }
+    from(scriptureFontSource.asFile.parent) {
+        include(scriptureFontSource.asFile.name)
+        into("fonts")
+    }
+    into(scriptureFontAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -176,6 +192,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyScriptureFontAsset) { task ->
             task.destinationDirectory
         }
     }

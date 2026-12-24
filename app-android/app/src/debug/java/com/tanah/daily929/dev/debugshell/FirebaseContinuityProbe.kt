@@ -68,14 +68,19 @@ internal data class FirebaseContinuityPostInitState(
  * The probe never signs in and never writes to any Firebase-owned file.
  */
 internal class FirebaseContinuityProbe(
-    private val authStoreFile: File,
-    private val installationFile: File,
-    private val reportFile: File,
+    private val files: ProbeFiles,
     private val applicationId: String,
     private val persistenceKey: String,
     private val atomicRename: AtomicFileRename,
     private val sdkSnapshotLoader: () -> FirebaseSdkSnapshot,
 ) {
+    /** The probe-owned file locations — the donor auth store, the installation file, and the report target. */
+    internal data class ProbeFiles(
+        val authStoreFile: File,
+        val installationFile: File,
+        val reportFile: File,
+    )
+
     fun run(): DebugShellProbeResult {
         val preUpgrade = readPreUpgradeState()
         val snapshot = runCatching(sdkSnapshotLoader).getOrElse { error ->
@@ -101,17 +106,17 @@ internal class FirebaseContinuityProbe(
 
     private fun readPreUpgradeState(): FirebaseContinuityPreUpgradeState {
         val authState = LegacyFirebaseAuthStore.readStoreXml(
-            if (authStoreFile.isFile) authStoreFile.readText(Charsets.UTF_8) else null,
+            if (files.authStoreFile.isFile) files.authStoreFile.readText(Charsets.UTF_8) else null,
         )
         val installationState = LegacyPersistedInstallation.read(
-            if (installationFile.isFile) installationFile.readText(Charsets.UTF_8) else null,
+            if (files.installationFile.isFile) files.installationFile.readText(Charsets.UTF_8) else null,
         )
         return FirebaseContinuityPreUpgradeState(
-            authStorePresent = authStoreFile.isFile,
+            authStorePresent = files.authStoreFile.isFile,
             authClassification = classificationOf(authState),
             authUid = (authState as? LegacyFirebaseAuthStoreState.PlaintextUser)?.uid,
             authAnonymous = (authState as? LegacyFirebaseAuthStoreState.PlaintextUser)?.anonymous,
-            installationPresent = installationFile.isFile,
+            installationPresent = files.installationFile.isFile,
             fid = (installationState as? LegacyPersistedInstallationState.PersistedInstallation)?.fid,
             fidRegistered = (installationState as? LegacyPersistedInstallationState.PersistedInstallation)?.registered,
         )
@@ -160,17 +165,17 @@ internal class FirebaseContinuityProbe(
         "$FILES_DIRECTORY/" + FirebasePersistenceContract.installationFileName(persistenceKey)
 
     private fun writeReport(report: FirebaseContinuityProbeReport) {
-        val parent = reportFile.parentFile
+        val parent = files.reportFile.parentFile
         if (parent != null && !parent.isDirectory && !parent.mkdirs()) {
             throw IOException("Could not create firebase continuity report directory")
         }
-        val temporary = File(parent, ".${reportFile.name}.tmp")
+        val temporary = File(parent, ".${files.reportFile.name}.tmp")
         try {
             temporary.outputStream().use { output ->
                 output.write(Json.encodeToString(report).toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            atomicRename.rename(temporary, reportFile)
+            atomicRename.rename(temporary, files.reportFile)
         } finally {
             if (temporary.isFile && !temporary.delete()) {
                 temporary.deleteOnExit()

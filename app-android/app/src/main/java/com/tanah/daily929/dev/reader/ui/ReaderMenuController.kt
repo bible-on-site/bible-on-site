@@ -1,0 +1,146 @@
+package com.tanah.daily929.dev.reader.ui
+
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.TaamimMode
+
+/**
+ * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
+ * הסתר שם השם), the עשרת הדברות taamim cycle, the bookmark toggle, and the
+ * scroll-to-start action. Extracted from the surface so the menu carries its
+ * own cohesion exactly like the reference overlay.
+ */
+internal class ReaderMenuController(
+    private val surface: PerekReaderSurface,
+) {
+    private val context = surface.context
+
+    /** Builds the overlay's static scaffold — panel mount happens per-open. */
+    fun build() {
+        surface.menuOverlayFrame.id = R.id.ReaderMenuOverlay
+        surface.menuOverlayFrame.setBackgroundColor(OVERLAY_DIM)
+        surface.menuOverlayFrame.setOnClickListener { hideMenu() }
+    }
+
+    /** Opens the menu with live state — toggle checkmarks reflect the current modes. */
+    fun showMenu() {
+        val overlay = surface.menuOverlayFrame
+        overlay.removeAllViews()
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            val pad = surface.dp(20f)
+            setPadding(pad, surface.dp(12f), pad, surface.dp(12f))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setOnClickListener { /* consume — taps inside the panel never dismiss */ }
+        }
+        panel.addView(
+            menuToggle(
+                "שניים מקרא ואחד תרגום",
+                R.id.ShnayimMikraCheckBox,
+                surface.controller.modes.shnayimMikraEnabled,
+            ) { surface.controller.modes.toggleShnayimMikra() },
+        )
+        panel.addView(
+            menuToggle(
+                "תיקון קוראים",
+                R.id.TikkunKorimCheckBox,
+                surface.controller.modes.tikkunKorimEnabled,
+            ) { surface.controller.modes.toggleTikkunKorim() },
+        )
+        panel.addView(
+            menuToggle(
+                "הסתר שם השם",
+                R.id.DivineNameMaskingCheckBox,
+                surface.preferences.divineNameMaskingEnabled,
+            ) { surface.controller.modes.toggleMasking() },
+        )
+        panel.addView(
+            menuAction(taamimLabel()) {
+                surface.controller.modes.applyTaamimMode(nextTaamimMode())
+                hideMenu()
+            },
+        )
+        panel.addView(
+            menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
+                surface.preferences.toggleBookmark(surface.displayedPerekId)
+                hideMenu()
+            },
+        )
+        panel.addView(
+            menuAction("גלול להתחלה") {
+                (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                    page.post { page.scrollToPasuk(1) }
+                }
+                hideMenu()
+            },
+        )
+        val wrap = LinearLayout(context)
+        wrap.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        overlay.addView(
+            wrap,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP)
+            },
+        )
+        overlay.visibility = View.VISIBLE
+    }
+
+    /** Dismisses the overlay — Back and scrim taps land here. */
+    fun hideMenu() {
+        surface.menuOverlayFrame.visibility = View.GONE
+    }
+
+    private fun menuToggle(label: String, viewId: Int, checked: Boolean, action: () -> Unit): TextView {
+        val row = menuRow((if (checked) "☑ " else "☐ ") + label)
+        row.id = viewId
+        row.setOnClickListener {
+            action()
+            hideMenu()
+        }
+        return row
+    }
+
+    private fun menuAction(label: String, action: () -> Unit): TextView {
+        val row = menuRow(label)
+        row.setOnClickListener { action() }
+        return row
+    }
+
+    private fun menuRow(label: String): TextView {
+        val row = TextView(context)
+        row.text = label
+        row.textSize = 17f
+        row.setTextColor(PasukTextRenderer.BODY_LIGHT)
+        row.setPadding(0, surface.dp(10f), 0, surface.dp(10f))
+        row.textDirection = View.TEXT_DIRECTION_RTL
+        return row
+    }
+
+    private fun isBookmarked(): Boolean = surface.preferences.bookmarkedPerakim.contains(surface.displayedPerekId)
+
+    private fun taamimLabel(): String = when (surface.preferences.taamimMode) {
+        AppPreferences.TAAMIM_TACHTON -> "עשרת הדברות: טעם תחתון"
+        AppPreferences.TAAMIM_ELYON -> "עשרת הדברות: טעם עליון"
+        else -> "עשרת הדברות: טעם משולב"
+    }
+
+    private fun nextTaamimMode(): TaamimMode = when (surface.preferences.taamimMode) {
+        AppPreferences.TAAMIM_MESHULAV -> TaamimMode.TACHTON
+        AppPreferences.TAAMIM_TACHTON -> TaamimMode.ELYON
+        else -> TaamimMode.MESHULAV
+    }
+
+    /** Menu constants. */
+    private companion object {
+        /** The scrim dim behind the open menu panel. */
+        private const val OVERLAY_DIM = 0x88000000.toInt()
+    }
+}
