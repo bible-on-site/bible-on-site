@@ -33,8 +33,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         row.Name.Should().NotBeNullOrWhiteSpace("the row's accessible name comes from its scripture text");
         var pasukTextElement = row.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText"));
         pasukTextElement.Should().NotBeNull("the native row hosts the realized scripture text");
-        var pasukText = pasukTextElement!.Name;
-        pasukText.Should().NotBeNullOrWhiteSpace();
+        pasukTextElement!.Name.Should().NotBeNullOrWhiteSpace();
         CaptureScreenshot("pasuk-row-keyboard-focus.png");
 
         fixture.Click(row, MouseButton.Right);
@@ -65,7 +64,9 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
 
         WindowsInputInjection.PressChord([VirtualKeyShort.CONTROL], VirtualKeyShort.KEY_C);
         var copied = await WaitForClipboardTextAsync(text =>
-            !string.IsNullOrEmpty(text) && text.Contains(pasukText!, StringComparison.Ordinal));
+            !string.IsNullOrEmpty(text) &&
+            text.Contains("א. בְּרֵאשִׁ֖ית", StringComparison.Ordinal) &&
+            text.Contains("אֱלֹהִ֑ים", StringComparison.Ordinal));
         copied.Should().NotBeNull(
             "Ctrl+C on the focused row copies canonical pasuk text preserving the Hebrew content");
 
@@ -204,12 +205,106 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         return null;
     }
 
-    private static async Task<string?> ReadClipboardTextAsync()
+    private static Task<string?> ReadClipboardTextAsync()
     {
-        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-        return content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)
-            ? await content.GetTextAsync()
-            : null;
+        return RunOnStaThreadAsync(async () =>
+        {
+            var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            return content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)
+                ? await content.GetTextAsync()
+                : null;
+        });
+    }
+
+    private static Task<T> RunOnStaThreadAsync<T>(Func<Task<T>> action)
+    {
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            var context = new StaSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                var task = action();
+                task.ContinueWith(completed =>
+                {
+                    if (completed.Exception is { } exception)
+                    {
+                        completion.TrySetException(exception);
+                    }
+                    else if (completed.IsCanceled)
+                    {
+                        completion.TrySetCanceled();
+                    }
+                    else
+                    {
+                        completion.TrySetResult(completed.Result);
+                    }
+                    context.Complete();
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+                context.Complete();
+            }
+            context.Run();
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        return completion.Task;
+    }
+
+    private sealed class StaSynchronizationContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> _callbacks = new();
+        private bool _completed;
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            lock (_callbacks)
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                _callbacks.Enqueue((callback, state));
+                Monitor.PulseAll(_callbacks);
+            }
+        }
+
+        public void Complete()
+        {
+            lock (_callbacks)
+            {
+                _completed = true;
+                Monitor.PulseAll(_callbacks);
+            }
+        }
+
+        public void Run()
+        {
+            while (true)
+            {
+                (SendOrPostCallback Callback, object? State) work;
+                lock (_callbacks)
+                {
+                    while (_callbacks.Count == 0 && !_completed)
+                    {
+                        Monitor.Wait(_callbacks);
+                    }
+                    if (_callbacks.Count == 0)
+                    {
+                        return;
+                    }
+                    work = _callbacks.Dequeue();
+                }
+                work.Callback(work.State);
+            }
+        }
     }
 
     private string DescribeFocused()
