@@ -153,66 +153,12 @@ struct RegularSplitShellView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ShellSidebarView(viewModel: viewModel)
         } detail: {
-            detailContent
+            ShellNavigationController(
+                model: viewModel,
+                rootContent: AnyView(HomeView(viewModel: viewModel))
+            )
         }
         .accessibilityIdentifier("AdaptiveSplitShell")
-    }
-
-    @ViewBuilder
-    private var detailContent: some View {
-        Group {
-            if let route = viewModel.navigationPath.last {
-                destinationDetail(route: route)
-            } else {
-                homeDetail
-            }
-        }
-        .task(id: viewModel.navigationPath) {
-            viewModel.navigationPresentationDidSettle()
-        }
-    }
-
-    private var homeDetail: some View {
-        HomeView(viewModel: viewModel)
-            .navigationTitle("על הפרק")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        viewModel.activate(route: .preferences)
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("העדפות")
-                    .accessibilityIdentifier("HomePreferences")
-                }
-            }
-    }
-
-    private func destinationDetail(route: ShellRoute) -> some View {
-        ShellDestinationView(route: route, viewModel: viewModel)
-            .navigationTitle(route.navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        viewModel.goBack()
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .accessibilityLabel("חזרה")
-                    .accessibilityIdentifier("TopBarBackButton")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        viewModel.goHome()
-                    } label: {
-                        Image(systemName: "house")
-                    }
-                    .accessibilityLabel("מסך הבית")
-                    .accessibilityIdentifier("TopBarHomeButton")
-                }
-            }
     }
 }
 

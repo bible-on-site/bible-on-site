@@ -63,6 +63,28 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
+    func testRegularWidthTrailingEdgeSwipeReturnsFromDetailToHome() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("regular-width detail navigation regression")
+        }
+        let app = XCUIApplication()
+        app.launch()
+
+        let searchButton = app.buttons["HomeGlobalSearch"]
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 15))
+        searchButton.tap()
+        XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
+
+        let window = app.windows.firstMatch
+        let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
+        let inward = window.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
+        trailingEdge.press(forDuration: 0.05, thenDragTo: inward)
+
+        XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
+        captureScreenshot(name: "after-detail-edge-swipe-home")
+    }
+
+    @MainActor
     func testIndexPickerUsesNativeAccessibleSheetChrome() throws {
         let app = XCUIApplication()
         app.launch()
