@@ -34,6 +34,10 @@
 		974B08EED96D406D9997305B /* TanahPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahPlatform */; };
 		B99A0C6EDA1C6448C29CA67F /* TanahFeatureState in Frameworks */ = {isa = PBXBuildFile; productRef = 772756F55E1DCABC7B44B8E7 /* TanahFeatureState */; };
 		8F1D661D074486B47418EC95 /* TanahFeatureState in Frameworks */ = {isa = PBXBuildFile; productRef = AFAD36EF6A22F713EB5552AE /* TanahFeatureState */; };
+		AABBCC000000000000000001 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000002 /* TanahFlipBook */; };
+		AABBCC000000000000000003 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000004 /* TanahFlipBook */; };
+		AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000011 /* ReaderFlipBookView.swift */; };
+		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
 		060C7C6ECC84916E0451EEB0 /* OfflineShellTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */; };
 		C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */; };
 		031BC3334975025BA5AD173B /* HebrewCalendarScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */; };
@@ -76,6 +80,8 @@
 		98C82C8384E03AD933729C3B /* TanahDaily929Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TanahDaily929Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TanahDaily929App.swift; sourceTree = "<group>"; };
 		E52DAC47647B71644E108C4A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AABBCC000000000000000011 /* ReaderFlipBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookView.swift; sourceTree = "<group>"; };
+		AABBCC000000000000000013 /* FlipBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipBookTests.swift; sourceTree = "<group>"; };
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite"; sourceTree = "<group>"; };
@@ -113,6 +119,7 @@
 			files = (
 				B6F1D6CB79A040A69D6189D4 /* TanahPlatform in Frameworks */,
 				B99A0C6EDA1C6448C29CA67F /* TanahFeatureState in Frameworks */,
+				AABBCC000000000000000001 /* TanahFlipBook in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -122,6 +129,7 @@
 			files = (
 				974B08EED96D406D9997305B /* TanahPlatform in Frameworks */,
 				8F1D661D074486B47418EC95 /* TanahFeatureState in Frameworks */,
+				AABBCC000000000000000003 /* TanahFlipBook in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,6 +165,7 @@
 				9802665D95C3D520E978E232 /* HomeTiles.swift */,
 				D07CA2E68EDA7E3CB0B2A516 /* IndexPickerView.swift */,
 				6DFC284EC4AF86A17F1005FF /* ShellDestinationView.swift */,
+				AABBCC000000000000000011 /* ReaderFlipBookView.swift */,
 				FE437029F0B582206D142E83 /* Assets.xcassets */,
 			);
 			path = TanahDaily929;
@@ -188,6 +197,7 @@
 				AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */,
 				E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */,
 				8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */,
+				AABBCC000000000000000013 /* FlipBookTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -238,6 +248,7 @@
 			packageProductDependencies = (
 				0FD34EF8F3684338ABFEB626 /* TanahPlatform */,
 				772756F55E1DCABC7B44B8E7 /* TanahFeatureState */,
+				AABBCC000000000000000002 /* TanahFlipBook */,
 			);
 			productName = TanahDaily929;
 			productReference = C884BB9F734130949B9EE273 /* TanahDaily929.app */;
@@ -260,6 +271,7 @@
 			packageProductDependencies = (
 				23367BB202D58EE02568C439 /* TanahPlatform */,
 				AFAD36EF6A22F713EB5552AE /* TanahFeatureState */,
+				AABBCC000000000000000004 /* TanahFlipBook */,
 			);
 			productName = TanahDaily929Tests;
 			productReference = 98C82C8384E03AD933729C3B /* TanahDaily929Tests.xctest */;
@@ -367,6 +379,7 @@
 				0E3FF402137A36BE7D9455B8 /* HomeTiles.swift in Sources */,
 				AC5D9D259414756BB660455A /* IndexPickerView.swift in Sources */,
 				C3AAE2E9FF71266B1B639645 /* ShellDestinationView.swift in Sources */,
+				AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -397,6 +410,7 @@
 				9C8E73337C398348D159A320 /* ShellNavigationTests.swift in Sources */,
 				9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */,
 				7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */,
+				AABBCC000000000000000012 /* FlipBookTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -777,6 +791,14 @@
 		AFAD36EF6A22F713EB5552AE /* TanahFeatureState */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TanahFeatureState;
+		};
+		AABBCC000000000000000002 /* TanahFlipBook */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TanahFlipBook;
+		};
+		AABBCC000000000000000004 /* TanahFlipBook */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TanahFlipBook;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

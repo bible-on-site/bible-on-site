@@ -59,6 +59,54 @@ public actor PerekCatalogService {
         return rows.first.flatMap { integerValue($0["pasuk_count"]) } ?? 0
     }
 
+    /// Reads the canonical qri words for display, falling back to ktiv only
+    /// when a fixture or legacy pack has no qri rows at all. Segment rows are
+    /// word-sized values in stable SQLite id order.
+    public func pesukim(perekID: Int) async throws -> [PerekPasuk] {
+        let database = try await requiredDatabase()
+        let qri = try await loadPesukim(database: database, perekID: perekID, segmentType: "qri")
+        guard qri.isEmpty else {
+            return qri
+        }
+        return try await loadPesukim(database: database, perekID: perekID, segmentType: "ktiv")
+    }
+
+    private func loadPesukim(
+        database: SQLiteDatabase,
+        perekID: Int,
+        segmentType: String
+    ) async throws -> [PerekPasuk] {
+        let rows = try await database.query(
+            "SELECT s.pasuk_id AS pasuk_id, v.value AS word "
+                + "FROM tanah_pasuk_segment s "
+                + "JOIN tanah_pasuk_segment_value v ON v.id = s.id "
+                + "WHERE s.perek_id = ? AND s.segment_type = ? "
+                + "ORDER BY s.pasuk_id, s.id",
+            parameters: [.integer(Int64(perekID)), .text(segmentType)]
+        )
+        var wordsByPasuk: [Int: [String]] = [:]
+        for row in rows {
+            guard let pasuk = integerValue(row["pasuk_id"]),
+                let word = stringValue(row["word"])
+            else {
+                continue
+            }
+            wordsByPasuk[pasuk, default: []].append(word)
+        }
+        return wordsByPasuk.keys.sorted().map { pasuk in
+            PerekPasuk(number: pasuk, text: joinWords(wordsByPasuk[pasuk, default: []]))
+        }
+    }
+
+    private func joinWords(_ words: [String]) -> String {
+        words.reduce(into: "") { text, word in
+            if !text.isEmpty, !text.hasSuffix("\u{05BE}") {
+                text += " "
+            }
+            text += word
+        }
+    }
+
     private func requiredDatabase() async throws -> SQLiteDatabase {
         if let database {
             return database

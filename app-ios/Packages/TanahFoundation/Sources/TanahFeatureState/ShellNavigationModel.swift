@@ -227,6 +227,33 @@ public actor ShellNavigationCoordinator {
         stack.removeLast()
     }
 
+    /// In-reader unit navigation retargets the visible reader without arming
+    /// a shell transition. Shell pushes, pops and deep links still use the
+    /// transition-admission commands above.
+    @discardableResult
+    public func updateCurrentReaderTarget(_ target: AppLinkTarget) -> Bool {
+        guard startupComplete,
+            !navigationInFlight,
+            let readerIndex = stack.lastIndex(where: \.isReader),
+            stack[readerIndex].readerTarget != target
+        else {
+            return false
+        }
+        switch stack[readerIndex] {
+        case .calendarReader:
+            stack[readerIndex] = .calendarReader(target)
+        case .parashaReader:
+            stack[readerIndex] = .parashaReader(target)
+        case .masoraReader:
+            stack[readerIndex] = .masoraReader(target)
+        case .moedReader:
+            stack[readerIndex] = .moedReader(target)
+        default:
+            return false
+        }
+        return true
+    }
+
     /// Releases a bounded Navigating→Navigated settle window. A generation
     /// token prevents a stale watchdog for one transition from releasing a
     /// later transition. Queued dependent navigation starts immediately in the

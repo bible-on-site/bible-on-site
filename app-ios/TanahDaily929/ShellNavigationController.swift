@@ -129,6 +129,38 @@ struct ShellNavigationController: UIViewControllerRepresentable {
                 return
             }
 
+            // Only a completed turn may update in place; an in-flight shell
+            // navigation still needs UIKit's didShow completion edge.
+            let isInPlaceRetarget =
+                !model.navigationInFlight
+                && isInPlaceReaderRetarget(from: routes, to: desiredRoutes)
+            let changedRetargetIndexes =
+                isInPlaceRetarget
+                ? desiredRoutes.indices.filter { routes[$0] != desiredRoutes[$0] }
+                : []
+            let canApplyRetargetInPlace =
+                isInPlaceRetarget
+                && changedRetargetIndexes.allSatisfy { index in
+                    let controllerIndex = index + 1
+                    return navigationController.viewControllers.indices.contains(controllerIndex)
+                        && navigationController.viewControllers[controllerIndex] is UIHostingController<AnyView>
+                }
+            if canApplyRetargetInPlace {
+                for index in changedRetargetIndexes {
+                    let controller = navigationController.viewControllers[index + 1] as? UIHostingController<AnyView>
+                    controller?.rootView = AnyView(ShellDestinationView(route: desiredRoutes[index], viewModel: model))
+                    if let controller {
+                        ShellNavigationController.configureDestinationNavigationItem(
+                            controller,
+                            route: desiredRoutes[index],
+                            coordinator: self
+                        )
+                    }
+                }
+                routes = desiredRoutes
+                return
+            }
+
             let commonCount = commonPrefixCount(routes, desiredRoutes)
             var controllers = Array(navigationController.viewControllers.prefix(commonCount + 1))
             for index in commonCount..<desiredRoutes.count {
@@ -170,6 +202,16 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             controller.view.backgroundColor = .systemBackground
             ShellNavigationController.configureDestinationNavigationItem(controller, route: route, coordinator: self)
             return controller
+        }
+
+        private func isInPlaceReaderRetarget(from oldRoutes: [ShellRoute], to newRoutes: [ShellRoute]) -> Bool {
+            guard oldRoutes.count == newRoutes.count else {
+                return false
+            }
+            return zip(oldRoutes, newRoutes).allSatisfy { oldRoute, newRoute in
+                oldRoute == newRoute
+                    || (oldRoute.isReader && newRoute.isReader && oldRoute.routeName == newRoute.routeName)
+            }
         }
 
         private func commonPrefixCount(_ first: [ShellRoute], _ second: [ShellRoute]) -> Int {
