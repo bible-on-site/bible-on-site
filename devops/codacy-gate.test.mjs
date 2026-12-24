@@ -251,4 +251,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /comparison-greater-than-regex\.mjs:1/);
 	});
+
+	it("does not let function-typed JSX type arguments mask later code", () => {
+		const r = runFixture("jsx-function-type-arg.tsx", [
+			'const element = <div><Component<() => void> />{input.replaceAll("a", "b")}</div>;',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /jsx-function-type-arg\.tsx:1/);
+	});
 });

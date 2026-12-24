@@ -80,7 +80,7 @@ function lineMapper(src) {
  * the checks because they hold executable code (their own strings, comments
  * and nested templates are masked recursively).
  */
-function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = false }) {
+function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = false, jsx = false }) {
 	const out = src.split("");
 	const blank = (i) => {
 		if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
@@ -165,7 +165,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 	// JSX closing tags are not regex literals; recognize their tag-name shape so
 	// a </div> or </> in TSX/JSX does not start a regex scan.
 	const isJsxClosingTag = (slash) => {
-		if (src[slash - 1] !== "<") return false;
+		if (!jsx || src[slash - 1] !== "<") return false;
 		let i = slash + 1;
 		if (src[i] === ">") return true;
 		if (!isIdentifierStart(src[i] ?? "")) return false;
@@ -180,31 +180,14 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		return src[i] === ">";
 	};
 
-	// A self-closing JSX tag ends in a contiguous `/>`, but the same characters
-	// can open a regex whose pattern starts with `>`. Only expression-like token
-	// boundaries are JSX here; operators still allow the regex scan, except a
-	// type-argument close before a TSX self-closing slash.
-	const looksLikeJsxTypeArguments = (slash) => {
-		let depth = 0;
-		for (let i = slash - 1; i >= 0; i--) {
-			if (out[i] === ">") depth++;
-			else if (out[i] === "<") {
-				depth--;
-				if (depth !== 0) continue;
-				if (!isIdentifierPart(out[i - 1] ?? "")) return false;
-				let end = i - 1;
-				while (end >= 0 && isIdentifierPart(out[end])) end--;
-				const componentStart = out[end + 1] ?? "";
-				return componentStart >= "A" && componentStart <= "Z";
-			} else if (out[i] === ";" || out[i] === "{" || out[i] === "}") return false;
-		}
-		return false;
-	};
+	// In JSX-capable files a self-closing tag ends in contiguous `/>`. The same
+	// characters can open a regex whose pattern starts with `>`, so only
+	// expression-like token boundaries are treated as JSX here; operators still
+	// allow the regex scan, except the type-argument close before the slash.
 	const isJsxSelfClosingTag = (slash, token) =>
+		jsx &&
 		src[slash + 1] === ">" &&
-		(token?.type === "operand" ||
-			token?.value === "block-close" ||
-			(token?.value === ">" && looksLikeJsxTypeArguments(slash)));
+		(token?.type === "operand" || token?.value === "block-close" || token?.value === ">");
 
 	const statementBraceKeywords = new Set(["else", "do", "try", "finally", "control-close", "block-close"]);
 	// A brace closes as an operand when it opened in expression position (an
@@ -434,12 +417,13 @@ function checkRustArgs(file, src) {
 /**
  * JS/TS masked-code checks. `lang` tweaks the masker (TS/JS share syntax here).
  */
-function maskedJs(src) {
+function maskedJs(file, src) {
 	return maskNonCode(src, {
 		lineComment: "//",
 		blockComment: ["/*", "*/"],
 		strings: ['"', "'", "`"],
 		regexLiterals: true,
+		jsx: /\.[jt]sx$/.test(file),
 	});
 }
 
@@ -640,7 +624,7 @@ for (const file of files) {
 	}
 	if (RUST_RE.test(file)) checkRustArgs(file, src);
 	if (JS_RE.test(file)) {
-		const masked = maskedJs(src);
+		const masked = maskedJs(file, src);
 		checkReplaceAll(file, src, masked);
 		checkNonLiteralRegExp(file, src, masked);
 		checkShellSpawn(file, src, masked);
