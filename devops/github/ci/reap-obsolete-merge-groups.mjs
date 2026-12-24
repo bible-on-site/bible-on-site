@@ -35,6 +35,7 @@ export const POLICY = Object.freeze({
   maxJobs: 1000,
   maxRecoveryLeaves: 16,
   maxAutomaticRunAttempt: 3,
+  maxReenqueuePerPrHead: 1,
 });
 export const ACQUISITION_ANNOTATION = "The job was not acquired by Runner of type hosted even after multiple attempts";
 export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
@@ -66,7 +67,8 @@ function httpError(status) {
 }
 const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
   "getPullRequest", "getRef", "getQueue", "cancelRun", "listJobs",
-  "getCheckRunAnnotations", "rerunFailedJobs", "listPullRequestsForCommit"];
+  "getCheckRunAnnotations", "rerunFailedJobs", "listPullRequestsForCommit",
+  "getPullRequestTimeline", "listMergeGroupRunsSince", "enqueuePullRequest"];
 function meteredApi(api) {
   let logicalRequests = 0;
   const metered = {};
@@ -136,12 +138,12 @@ export function fullQueue(response) {
     && Number.isSafeInteger(entries.totalCount)
     && entries.totalCount === entries.nodes.length
     && entries.totalCount <= POLICY.maxPage, "INCOMPLETE_QUEUE_PAGE");
-  const heads = [], bases = [], prs = new Set(), entriesByPr = new Map();
+  const heads = [], bases = [], pullRequestHeads = new Map(), entriesByPr = new Map();
   for (const [index, node] of entries.nodes.entries()) {
     requireValue(node && states.has(node.state) && node.position === index + 1
       && positive(node.pullRequest?.number) && hex(node.pullRequest.headRefOid)
-      && !prs.has(node.pullRequest.number), "QUEUE_TOPOLOGY");
-    prs.add(node.pullRequest.number);
+      && !pullRequestHeads.has(node.pullRequest.number), "QUEUE_TOPOLOGY");
+    pullRequestHeads.set(node.pullRequest.number, node.pullRequest.headRefOid);
     const head = node.headCommit?.oid ?? null;
     const base = node.baseCommit?.oid ?? null;
     // An unmergeable entry may retain its place in the chain through its
@@ -161,7 +163,7 @@ export function fullQueue(response) {
     bases.push(base);
     entriesByPr.set(node.pullRequest.number, { head, base, pullRequestHead: node.pullRequest.headRefOid });
   }
-  return { heads, bases, entriesByPr };
+  return { heads, bases, entriesByPr, pullRequestHeads };
 }
 // A listing can be served inconsistent mid-replication; reread it within a
 // bounded window rather than going red on a transient shape. An inconsistency
@@ -224,18 +226,22 @@ async function freshProof(api, listed, merged) {
 function queuePrNumber(branch) {
   return Number(branch.split("/")[2].split("-")[1]);
 }
+function isoTimestamp(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
 function immutableRecoveryRun(run) {
   if (!(positive(run?.id) && run.workflow_id === POLICY.workflowId
     && repository(run.repository) && repository(run.head_repository)
     && hex(run.head_sha) && run.head_commit?.id === run.head_sha
-    && positive(run.run_attempt))) return false;
+    && positive(run.run_attempt) && isoTimestamp(run.created_at))) return false;
   if (run.event === "merge_group") return queueRef(run.head_branch);
   return run.event === "pull_request" && typeof run.head_branch === "string"
     && run.head_branch.length > 0 && run.head_branch.length <= 128;
 }
 function sameRecoveryRun(a, b) {
   return immutableRecoveryRun(b) && a.id === b.id && a.event === b.event
-    && a.head_sha === b.head_sha && a.head_branch === b.head_branch;
+    && a.head_sha === b.head_sha && a.head_branch === b.head_branch && a.created_at === b.created_at;
 }
 function validateJob(job) {
   requireValue(positive(job?.id) && positive(job.run_attempt)
@@ -344,6 +350,43 @@ function normalizePull(response) {
   return { number: response.number, state: response.merged_at ? "MERGED" : response.state.toUpperCase(),
     mergedAt: response.merged_at, headSha };
 }
+async function proveDequeuedMergeGroup(api, run, pr) {
+  const timeline = await api.getPullRequestTimeline(pr.number);
+  requireValue(timeline.number === pr.number && typeof timeline.id === "string"
+    && timeline.id.length > 0 && typeof timeline.isDraft === "boolean", "PR_TIMELINE_IDENTITY");
+  if (timeline.state !== "OPEN") return { safe: false, reason: "pr-not-open" };
+  if (timeline.isDraft) return { safe: false, reason: "pr-draft" };
+  if (!hex(timeline.headRefOid) || timeline.headRefOid !== pr.headSha) {
+    return { safe: false, reason: "pr-head-changed" };
+  }
+  const { nodes } = timeline.timelineItems;
+  const removed = nodes.at(-1), added = nodes.at(-2);
+  const failedChecks = item => item?.__typename === "RemovedFromMergeQueueEvent" && item.reason === "failed_checks";
+  if (!failedChecks(removed) || added?.__typename !== "AddedToMergeQueueEvent"
+    || !isoTimestamp(removed.createdAt) || !isoTimestamp(added.createdAt)
+    || Date.parse(added.createdAt) > Date.parse(run.created_at)
+    || Date.parse(removed.createdAt) < Date.parse(run.created_at)) {
+    return { safe: false, reason: "not-failed-checks-ejection" };
+  }
+  let failedChecksCount = 0;
+  for (let index = nodes.length - 1; index >= 0; index--) {
+    const item = nodes[index];
+    if (["PullRequestCommit", "HeadRefForcePushedEvent"].includes(item?.__typename)) break;
+    requireValue(item?.__typename === "AddedToMergeQueueEvent"
+      || (item?.__typename === "RemovedFromMergeQueueEvent" && typeof item.reason === "string"), "PR_TIMELINE_ITEM");
+    if (failedChecks(item) && ++failedChecksCount > POLICY.maxReenqueuePerPrHead) {
+      return { safe: false, reason: "reenqueue-cap" };
+    }
+  }
+  const runs = await api.listMergeGroupRunsSince(added.createdAt);
+  const prefix = "gh-readonly-queue/" + POLICY.base + "/pr-" + pr.number + "-";
+  if (runs.some(other => other.head_branch.startsWith(prefix) && other.id > run.id)) {
+    return { safe: false, reason: "superseded-by-newer-merge-group-run" };
+  }
+  requireValue(runs.some(other => sameRecoveryRun(run, other)), "RECOVERY_RUN_NOT_LISTED");
+  return { safe: true, kind: "dequeued-merge-group", prNumber: pr.number,
+    prNodeId: timeline.id, prHeadSha: timeline.headRefOid };
+}
 async function proveMergeGroupRecovery(api, run) {
   const number = queuePrNumber(run.head_branch);
   const pr = await api.getPullRequest(number);
@@ -363,6 +406,9 @@ async function proveMergeGroupRecovery(api, run) {
   const refCurrent = ref.status === 200 && ref.sha === run.head_sha;
   if (entry && !current) return { safe: false, reason: "superseded-or-dequeued" };
   if (ref.status === 200 && !refCurrent) return { safe: false, reason: "superseded-or-dequeued" };
+  if (!queue.pullRequestHeads.has(number)) {
+    return proveDequeuedMergeGroup(api, run, pr);
+  }
   if (!(current || refCurrent)) return { safe: false, reason: "superseded-or-dequeued" };
   if (!entry || !hex(pr.headSha) || entry.pullRequestHead !== pr.headSha) {
     return { safe: false, reason: "pr-head-changed" };
@@ -389,10 +435,36 @@ async function proveRecoveryIdentity(api, run) {
   return run.event === "merge_group" ? proveMergeGroupRecovery(api, run) : provePullRequestRecovery(api, run);
 }
 
+async function reenqueuePullRequest(client, run, proof, evaluation, action, journal) {
+  const identity = { runId: run.id, head: run.head_sha, attempt: run.run_attempt,
+    prNumber: proof.prNumber, prHeadSha: proof.prHeadSha };
+  await journal({ kind: "reenqueue-intent", ...identity,
+    jobIds: evaluation.leaves.map(leaf => leaf.jobId),
+    annotations: evaluation.leaves.map(leaf => leaf.annotation), proof: proof.kind });
+  let requestError;
+  try {
+    await client.enqueuePullRequest(proof.prNodeId, proof.prHeadSha);
+  } catch (error) {
+    requestError = error;
+  }
+  const queue = fullQueue(await client.getQueue({ essential: true }));
+  const observedHead = queue.pullRequestHeads.get(proof.prNumber) ?? null;
+  await journal({ kind: "reenqueue-observed", ...identity, observedHead, requestAccepted: !requestError });
+  if (observedHead === proof.prHeadSha) {
+    action.outcome = "reenqueued";
+    return true;
+  }
+  if (observedHead === null && (requestError?.code === "ENQUEUE_GRAPHQL_ERRORS"
+    || [403, 409, 422].includes(requestError?.httpStatus))) {
+    action.outcome = "deferred"; action.reason = "github-reenqueue-rejected";
+    return false;
+  }
+  throw new ReaperError("REENQUEUE_OUTCOME_UNCONFIRMED");
+}
+
 /**
  * Bounded recovery for the narrow hosted xcode-27 acquisition cancellation.
- * It performs at most one rerun-failed-jobs POST for a completed CI run and
- * relies on run_attempt < 3 as the immutable per-run loop bound.
+ * It performs at most one rerun or enqueue POST for a completed CI run.
  */
 export async function recoverAcquisitionCancellations({ payload, api, dryRun = true, journal }) {
   const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
@@ -433,6 +505,15 @@ export async function recoverAcquisitionCancellations({ payload, api, dryRun = t
     action.proof = proof;
     if (!proof.safe) {
       action.outcome = "skipped"; action.reason = proof.reason;
+      report.complete = true; return report;
+    }
+    if (proof.kind === "dequeued-merge-group") {
+      if (dryRun) {
+        action.outcome = "would-reenqueue-pull-request";
+      } else {
+        requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
+        if (await reenqueuePullRequest(client, run, proof, evaluation, action, journal)) report.mutationConfirmed++;
+      }
       report.complete = true; return report;
     }
     if (dryRun) {
@@ -677,6 +758,15 @@ export class GitHubApi {
       + POLICY.workflowId + "/runs?event=merge_group&status=" + status + "&per_page=100&page=1");
     return { ...r.data, hasNextPage: r.hasNextPage };
   }
+  async listMergeGroupRunsSince(sinceIso) {
+    requireValue(isoTimestamp(sinceIso), "RUN_HISTORY_SINCE");
+    const r = await this.request("/repos/" + POLICY.repository + "/actions/workflows/" + POLICY.workflowId
+      + "/runs?event=merge_group&created=%3E%3D" + encodeURIComponent(sinceIso) + "&per_page=100&page=1");
+    const runs = fullRunPage({ ...r.data, hasNextPage: r.hasNextPage });
+    requireValue(runs.every(run => positive(run?.id) && run.event === "merge_group"
+      && run.workflow_id === POLICY.workflowId && typeof run.head_branch === "string"), "RUN_HISTORY");
+    return runs;
+  }
   async getRun(id, { essential = false } = {}) {
     requireValue(positive(id), "RUN_ID");
     return (await this.request("/repos/" + POLICY.repository + "/actions/runs/" + id,
@@ -720,9 +810,27 @@ export class GitHubApi {
     return (await this.request("/repos/" + POLICY.repository + "/actions/runs/" + runId
       + "/rerun-failed-jobs", { method: "POST" })).status;
   }
-  async getQueue() {
+  async getPullRequestTimeline(number) {
+    requireValue(positive(number), "PR_NUMBER");
+    const query = 'query($number: Int!) { repository(owner:"bible-on-site",name:"bible-on-site") { pullRequest(number:$number) { id number state isDraft headRefOid createdAt timelineItems(last:100,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]) { pageInfo { hasPreviousPage } nodes { __typename ... on AddedToMergeQueueEvent { createdAt } ... on RemovedFromMergeQueueEvent { createdAt reason } ... on HeadRefForcePushedEvent { createdAt afterCommit { oid } } ... on PullRequestCommit { commit { oid committedDate } } } } } } }';
+    const r = await this.request("/graphql", { method: "POST", data: { query, variables: { number } }, idempotent: true });
+    const pull = r.data?.data?.repository?.pullRequest;
+    requireValue(!r.data?.errors && pull, "PR_TIMELINE");
+    const page = pull.timelineItems;
+    requireValue(page?.pageInfo?.hasPreviousPage === false && Array.isArray(page.nodes)
+      && page.nodes.length <= POLICY.maxPage, "INCOMPLETE_PR_TIMELINE");
+    return pull;
+  }
+  async enqueuePullRequest(pullRequestId, expectedHeadOid) {
+    requireValue(typeof pullRequestId === "string" && pullRequestId.length > 0 && hex(expectedHeadOid), "ENQUEUE_INPUT");
+    const query = 'mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) { mergeQueueEntry { id state position } } }';
+    const r = await this.request("/graphql", { method: "POST", data: { query, variables: { pullRequestId, expectedHeadOid } } });
+    requireValue(!r.data?.errors, "ENQUEUE_GRAPHQL_ERRORS");
+    requireValue(typeof r.data?.data?.enqueuePullRequest?.mergeQueueEntry?.id === "string", "ENQUEUE_NOT_ACCEPTED");
+  }
+  async getQueue({ essential = false } = {}) {
     const query = 'query { repository(owner:"bible-on-site",name:"bible-on-site") { databaseId nameWithOwner defaultBranchRef { target { oid } } mergeQueue(branch:"master") { entries(first:100) { totalCount pageInfo { hasNextPage } nodes { position state headCommit { oid } baseCommit { oid } pullRequest { number headRefOid } } } } } }';
-    const r = await this.request("/graphql", { method: "POST", data: { query }, idempotent: true });
+    const r = await this.request("/graphql", { method: "POST", data: { query }, idempotent: true, essential });
     requireValue(!r.data.errors && r.data.data, "GRAPHQL_ERRORS");
     return r.data.data;
   }
@@ -734,9 +842,10 @@ export class GitHubApi {
 
 export function durableJournal(path) {
   return async value => {
-    const allowed = new Set(["cancel-intent", "cancel-observed", "recovery-intent", "recovery-observed"]);
+    const allowed = new Set(["cancel-intent", "cancel-observed", "recovery-intent", "recovery-observed",
+      "reenqueue-intent", "reenqueue-observed"]);
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
-    if (value.kind === "recovery-intent") {
+    if (value.kind === "recovery-intent" || value.kind === "reenqueue-intent") {
       requireValue(positive(value.attempt) && Array.isArray(value.jobIds) && value.jobIds.length > 0
         && value.jobIds.every(positive) && Array.isArray(value.annotations)
         && value.annotations.length === value.jobIds.length
@@ -746,6 +855,13 @@ export function durableJournal(path) {
     if (value.kind === "recovery-observed") {
       requireValue(positive(value.attempt) && positive(value.observedAttempt)
         && typeof value.status === "string" && typeof value.requestAccepted === "boolean", "JOURNAL_SCHEMA");
+    }
+    if (value.kind === "reenqueue-intent" || value.kind === "reenqueue-observed") {
+      requireValue(positive(value.attempt) && positive(value.prNumber) && hex(value.prHeadSha), "JOURNAL_SCHEMA");
+    }
+    if (value.kind === "reenqueue-observed") {
+      requireValue((value.observedHead === null || hex(value.observedHead))
+        && typeof value.requestAccepted === "boolean", "JOURNAL_SCHEMA");
     }
     await mkdir(dirname(path), { recursive: true });
     const handle = await open(path, "a", 0o600);

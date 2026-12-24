@@ -71,7 +71,8 @@ function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1"),reje
 function recoveryRun({event="merge_group",number=10,head=sha("a"),attempt=1,conclusion="failure"}={}) {
  const headBranch=event==="merge_group"?`gh-readonly-queue/master/pr-${number}-${sha("b")}`:"feature/recovery";
  return {id:900,workflow_id:POLICY.workflowId,event,repository:repo(),head_repository:repo(),head_sha:head,
-  head_branch:headBranch,head_commit:{id:head},status:"completed",conclusion,run_attempt:attempt};
+  head_branch:headBranch,head_commit:{id:head},status:"completed",conclusion,run_attempt:attempt,
+  created_at:"2026-12-22T14:24:24Z"};
 }
 function recoveryJob(id,name="Job",overrides={}) {
  return {id,name,status:"completed",conclusion:"success",labels:["ubuntu-latest"],runner_id:1000+id,
@@ -112,6 +113,39 @@ function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,
  return {state,api,payload,journal};
 }
 const recoverCall=(f,options={})=>recoverAcquisitionCancellations({payload:f.payload,api:f.api,journal:f.journal,...options});
+
+const addedToQueue = (createdAt = "2026-12-22T14:18:28Z") =>
+ ({__typename: "AddedToMergeQueueEvent", createdAt});
+const removedFromQueue = (reason = "failed_checks", createdAt = "2026-12-22T14:41:12Z") =>
+ ({__typename: "RemovedFromMergeQueueEvent", reason, createdAt});
+function dequeuedFixture(options = {}) {
+ const f = recoveryFixture({...options, queueNodes: []});
+ const {state, api} = f;
+ const {number, headSha} = state.pull;
+ state.timeline = {id: "PR_node", number, state: "OPEN", isDraft: false, headRefOid: headSha,
+  timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: [addedToQueue(), removedFromQueue()]}};
+ state.history = [structuredClone(state.run)];
+ state.enqueues = [];
+ const queue = api.getQueue;
+ api.getQueue = async options => {
+  assert.equal(options?.essential, state.enqueues.length ? true : undefined);
+  return queue();
+ };
+ api.getPullRequestTimeline = async requested => {
+  assert.equal(requested, number);
+  return structuredClone(state.timeline);
+ };
+ api.listMergeGroupRunsSince = async since => {
+  assert.equal(since, state.timeline.timelineItems.nodes.at(-2).createdAt);
+  return structuredClone(state.history);
+ };
+ api.enqueuePullRequest = async (...args) => {
+  assert.equal(state.journal.at(-1)?.kind, "reenqueue-intent");
+  state.enqueues.push(args);
+  state.queueNodes = [{...ungrouped(number), pullRequest: {number, headRefOid: headSha}}];
+ };
+ return f;
+}
 
 test("dry run records two independent proofs and cannot mutate",async()=>{
  const f=fixture();const result=await call(f);assert.equal(result.mode,"dry-run");assert.equal(result.actions[0].outcome,"would-cancel");assert.equal(result.actions[0].proofs.length,2);assert.deepEqual(f.state.cancels,[]);assert.deepEqual(f.state.journal,[]);
@@ -331,6 +365,7 @@ test("workflow_run passes stay bounded to CI starts and completions",async()=>{
  assert.match(text,/inspect:[\s\S]*?github\.event\.action == 'in_progress'/);
  assert.match(text,/merged:[\s\S]*?github\.event\.action == 'in_progress'/);
  assert.match(text,/recover:[\s\S]*?github\.event\.action == 'completed'/);
+ assert.match(text,/recover:[\s\S]*?permissions:\s+contents: write\s+actions: write\s+pull-requests: write/);
  assert.match(text,/recover:[\s\S]*?group: xcode-acquisition-recovery-\$\{\{ github\.event\.workflow_run\.id \}\}/);
  assert.doesNotMatch(text,/xcode-acquisition-recovery-control/);
  assert.doesNotMatch(text,/workflow_run:[\s\S]*?requested/);
@@ -738,9 +773,8 @@ test("acquisition recovery stops at the immutable attempt cap", async () => {
  assert.deepEqual(f.state.reruns, []);
 });
 
-test("superseded or dequeued merge groups are never recovered", async () => {
+test("superseded merge groups and manual dequeues are never recovered", async () => {
  for (const setup of [
-  f => { f.state.queueNodes = []; },
   f => {
    const branch = f.payload.workflow_run.head_branch;
    f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: sha("f")});
@@ -756,6 +790,189 @@ test("superseded or dequeued merge groups are never recovered", async () => {
   const result = await recoverCall(f, {dryRun: false});
   assert.equal(result.actions[0].reason, "superseded-or-dequeued");
   assert.deepEqual(f.state.reruns, []);
+ }
+ const manual = dequeuedFixture();
+ manual.state.timeline.timelineItems.nodes[1].reason = "manual";
+ const result = await recoverCall(manual, {dryRun: false});
+ assert.equal(result.actions[0].reason, "not-failed-checks-ejection");
+ assert.deepEqual(manual.state.enqueues, []);
+});
+
+test("a failed-checks ejection is proved in dry run and re-enqueued with durable evidence in apply", async t => {
+ const f = dequeuedFixture();
+ const plan = await recoverCall(f);
+ assert.equal(plan.complete, true);
+ assert.equal(plan.actions[0].outcome, "would-reenqueue-pull-request");
+ assert.deepEqual(plan.actions[0].proof, {safe: true, kind: "dequeued-merge-group",
+  prNumber: 10, prNodeId: "PR_node", prHeadSha: sha("d")});
+ assert.deepEqual(f.state.enqueues, []);
+ assert.deepEqual(f.state.journal, []);
+
+ const directory = await mkdtemp(join(tmpdir(), "reenqueue-journal-"));
+ const path = join(directory, "actions.jsonl");
+ t.after(async () => { await rm(directory, {recursive: true}); });
+ const write = durableJournal(path);
+ const result = await recoverCall(f, {dryRun: false, journal: async value => {
+  await write(value);
+  await f.journal(value);
+ }});
+ assert.equal(result.complete, true);
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+ const identity = {runId: 900, head: sha("a"), attempt: 1, prNumber: 10, prHeadSha: sha("d")};
+ assert.deepEqual((await readFile(path, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+  {kind: "reenqueue-intent", ...identity, jobIds: [902],
+   annotations: [ACQUISITION_ANNOTATION], proof: "dequeued-merge-group"},
+  {kind: "reenqueue-observed", ...identity, observedHead: sha("d"), requestAccepted: true},
+ ]);
+ await assert.rejects(write({kind: "reenqueue-observed", ...identity, requestAccepted: true}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "reenqueue-intent", ...identity, prHeadSha: null,
+  jobIds: [902], annotations: [ACQUISITION_ANNOTATION], proof: "dequeued-merge-group"}), /JOURNAL_SCHEMA/);
+});
+
+test("a failed-checks ejection can be re-enqueued while its old queue ref still exists", async () => {
+ const f = dequeuedFixture();
+ const {head_branch: branch, head_sha: head} = f.state.run;
+ f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: head});
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+});
+
+test("a dequeued run cannot re-enqueue a closed, merged, drafted, changed, or already queued PR", async () => {
+ for (const [reason, change] of [
+  ["pr-not-open", f => { f.state.pull.state = "CLOSED"; }],
+  ["pr-not-open", f => { f.state.pull.state = "MERGED"; f.state.pull.mergedAt = f.state.run.created_at; }],
+  ["pr-not-open", f => { f.state.timeline.state = "CLOSED"; }],
+  ["pr-draft", f => { f.state.timeline.isDraft = true; }],
+  ["pr-head-changed", f => { f.state.timeline.headRefOid = sha("e"); }],
+  ["superseded-or-dequeued", f => { f.state.queueNodes = [ungrouped(10)]; }],
+ ]) {
+  const f = dequeuedFixture();
+  change(f);
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, reason);
+  assert.deepEqual(f.state.enqueues, []);
+  assert.deepEqual(f.state.journal, []);
+ }
+});
+
+test("re-enqueue requires an adjacent add and failed-checks removal bracketing the run creation", async () => {
+ const commit = {__typename: "PullRequestCommit", commit: {oid: sha("d")}};
+ const forcePush = {__typename: "HeadRefForcePushedEvent", afterCommit: {oid: sha("d")}};
+ for (const nodes of [
+  [],
+  [removedFromQueue()],
+  [addedToQueue(), commit, removedFromQueue()],
+  [addedToQueue(), forcePush, removedFromQueue()],
+  [addedToQueue(), removedFromQueue(), commit],
+  [addedToQueue(), removedFromQueue(), forcePush],
+  [addedToQueue(), removedFromQueue(), addedToQueue("2026-12-22T14:52:00Z")],
+  [addedToQueue("2026-12-22T14:24:25Z"), removedFromQueue()],
+  [addedToQueue(), removedFromQueue("failed_checks", "2026-12-22T14:24:23Z")],
+  [addedToQueue(), removedFromQueue("failed_checks", "not-a-date")],
+ ]) {
+  const f = dequeuedFixture();
+  f.state.timeline.timelineItems.nodes = nodes;
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "not-failed-checks-ejection");
+  assert.deepEqual(f.state.enqueues, []);
+ }
+});
+
+test("re-enqueue cap counts failed-checks removals since the last head change", async () => {
+ const previous = [addedToQueue("2026-12-22T13:48:51Z"),
+  removedFromQueue("failed_checks", "2026-12-22T14:18:15Z")];
+ const f = dequeuedFixture();
+ f.state.timeline.timelineItems.nodes.unshift(...previous);
+ assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "reenqueue-cap");
+ assert.deepEqual(f.state.enqueues, []);
+
+ for (const boundary of ["PullRequestCommit", "HeadRefForcePushedEvent"]) {
+  const nextHead = dequeuedFixture();
+  nextHead.state.timeline.timelineItems.nodes.unshift(...previous, {__typename: boundary});
+  assert.equal((await recoverCall(nextHead)).actions[0].outcome, "would-reenqueue-pull-request");
+ }
+ previous[1].reason = "manual";
+ assert.equal((await recoverCall(f)).actions[0].outcome, "would-reenqueue-pull-request");
+});
+
+test("a newer run supersedes re-enqueue only for the same PR", async () => {
+ const f = dequeuedFixture();
+ f.state.history.push({...recoveryRun({number: 100}), id: 901});
+ assert.equal((await recoverCall(f)).actions[0].outcome, "would-reenqueue-pull-request");
+ f.state.history.push({...recoveryRun({head: sha("f")}), id: 902});
+ assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "superseded-by-newer-merge-group-run");
+ assert.deepEqual(f.state.enqueues, []);
+ f.state.history = [];
+ await assert.rejects(recoverCall(f, {dryRun: false}), /RECOVERY_RUN_NOT_LISTED/);
+});
+
+test("invalid or changed immutable recovery identity cannot re-enqueue", async () => {
+ const f = dequeuedFixture();
+ f.payload.workflow_run.created_at = "December 22";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /TRIGGER_RUN/);
+ f.payload.workflow_run.created_at = "2026-12-22T14:24:23Z";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /RUN_CHANGED/);
+ f.payload.workflow_run.created_at = f.state.run.created_at;
+ f.state.timeline.number = 100;
+ await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE_IDENTITY/);
+ f.state.timeline.number = 10;
+ f.state.timeline.id = "";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE_IDENTITY/);
+ assert.deepEqual(f.state.enqueues, []);
+});
+
+test("re-enqueue is never attempted without a durable journal or acquisition-only evidence", async () => {
+ const qualified = dequeuedFixture();
+ await assert.rejects(recoverCall(qualified, {dryRun: false, journal: null}), /DURABLE_JOURNAL_REQUIRED/);
+ assert.deepEqual(qualified.state.enqueues, []);
+ for (const f of [
+  dequeuedFixture({jobs: [acquisitionJob(902), recoveryJob(904, "Website CI", {conclusion: "failure"})]}),
+  dequeuedFixture({jobs: [{...acquisitionJob(902), labels: ["macos-latest"]}]}),
+  dequeuedFixture(),
+ ]) {
+  f.state.annotations.set(902, [{annotation_level: "failure", message: "Other failure"}]);
+  f.api.getPullRequestTimeline = async () => { assert.fail("must not reach identity proof"); };
+  assert.equal((await recoverCall(f, {dryRun: false})).actions[0].outcome, "skipped");
+  assert.deepEqual(f.state.enqueues, []);
+ }
+});
+
+test("re-enqueue rejection is deferred only after confirming absence; uncertain POSTs are never replayed", async () => {
+ for (const error of [{code: "ENQUEUE_GRAPHQL_ERRORS"}, ...[403, 409, 422].map(httpStatus => ({httpStatus}))]) {
+  const f = dequeuedFixture();
+  f.api.enqueuePullRequest = async (...args) => {
+   f.state.enqueues.push(args);
+   throw Object.assign(new Error("rejected"), error);
+  };
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.complete, true);
+  assert.equal(result.mutationConfirmed, 0);
+  assert.equal(result.actions[0].outcome, "deferred");
+  assert.equal(result.actions[0].reason, "github-reenqueue-rejected");
+  assert.equal(f.state.journal.at(-1).requestAccepted, false);
+  assert.equal(f.state.journal.at(-1).observedHead, null);
+  assert.equal(f.state.enqueues.length, 1);
+ }
+ for (const observed of [null, sha("e"), sha("d")]) {
+  const f = dequeuedFixture();
+  f.api.enqueuePullRequest = async (...args) => {
+   f.state.enqueues.push(args);
+   if (observed) f.state.queueNodes = [{...ungrouped(10), pullRequest: {number: 10, headRefOid: observed}}];
+   if (observed !== sha("e")) throw new Error("transport lost");
+  };
+  if (observed === sha("d")) {
+   assert.equal((await recoverCall(f, {dryRun: false})).actions[0].outcome, "reenqueued");
+  } else {
+   await assert.rejects(recoverCall(f, {dryRun: false}), /REENQUEUE_OUTCOME_UNCONFIRMED/);
+  }
+  assert.equal(f.state.enqueues.length, 1);
+  assert.equal(f.state.journal.at(-1).observedHead, observed);
  }
 });
 
@@ -876,6 +1093,82 @@ test("HTTP recovery endpoints use complete bounded inventories and the exact rer
   "/repos/" + POLICY.repository + "/check-runs/902/annotations?per_page=100&page=1",
   "/repos/" + POLICY.repository + "/actions/runs/900/rerun-failed-jobs",
  ]);
+});
+
+test("HTTP re-enqueue uses a scoped history, GraphQL variables and the essential queue read", async () => {
+ const f = dequeuedFixture();
+ const requests = [];
+ const api = new GitHubApi("test-token", async (url, {method, body}) => {
+  const data = body === undefined ? null : JSON.parse(body);
+  requests.push({path: url.pathname + url.search, method, data});
+  if (method === "GET") return Response.json({workflow_runs: f.state.history, total_count: 1});
+  if (data.query.includes("timelineItems")) {
+   return Response.json({data: {repository: {pullRequest: f.state.timeline}}});
+  }
+  if (data.query.includes("enqueuePullRequest")) {
+   return Response.json({data: {enqueuePullRequest: {mergeQueueEntry: {id: "queue_entry", state: "QUEUED", position: 1}}}});
+  }
+  return Response.json({data: await f.api.getQueue()});
+ });
+ assert.deepEqual(await api.getPullRequestTimeline(10), f.state.timeline);
+ assert.deepEqual(await api.listMergeGroupRunsSince(addedToQueue().createdAt), f.state.history);
+ await api.enqueuePullRequest("PR_node", sha("d"));
+ api.requests = POLICY.maxRequests;
+ assert.deepEqual(await api.getQueue({essential: true}), await f.api.getQueue());
+ assert.deepEqual(requests.map(({path, method}) => [method, path]), [
+  ["POST", "/graphql"],
+  ["GET", "/repos/" + POLICY.repository + "/actions/workflows/" + POLICY.workflowId
+   + "/runs?event=merge_group&created=%3E%3D2026-12-22T14%3A18%3A28Z&per_page=100&page=1"],
+  ["POST", "/graphql"],
+  ["POST", "/graphql"],
+ ]);
+ assert.deepEqual(requests[0].data.variables, {number: 10});
+ assert.match(requests[0].data.query, /timelineItems\(last:100,itemTypes:\[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT\]/);
+ assert.match(requests[2].data.query, /enqueuePullRequest\(input: \{ pullRequestId: \$pullRequestId, expectedHeadOid: \$expectedHeadOid \}/);
+ assert.deepEqual(requests[2].data.variables, {pullRequestId: "PR_node", expectedHeadOid: sha("d")});
+});
+
+test("HTTP timeline and history inventories fail closed when truncated, missing or malformed", async () => {
+ const f = dequeuedFixture();
+ const {timeline, history} = f.state;
+ const read = (data, headers) => new GitHubApi("test-token", async () =>
+  Response.json(data, {headers}));
+ for (const data of [
+  {errors: [{message: "denied"}], data: {repository: {pullRequest: timeline}}},
+  {data: {repository: {pullRequest: null}}},
+ ]) {
+  const transport = read(data);
+  f.api.getPullRequestTimeline = number => transport.getPullRequestTimeline(number);
+  await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE/);
+ }
+ const truncated = {...timeline, timelineItems: {...timeline.timelineItems, pageInfo: {hasPreviousPage: true}}};
+ const truncation = read({data: {repository: {pullRequest: truncated}}});
+ f.api.getPullRequestTimeline = number => truncation.getPullRequestTimeline(number);
+ await assert.rejects(recoverCall(f, {dryRun: false}), /INCOMPLETE_PR_TIMELINE/);
+ const complete = read({data: {repository: {pullRequest: timeline}}});
+ f.api.getPullRequestTimeline = number => complete.getPullRequestTimeline(number);
+ for (const [data, headers, error] of [
+  [{workflow_runs: history, total_count: 1}, {link: '<https://api.github.com/x?page=2>; rel="next"'}, /INCOMPLETE_RUN_PAGE/],
+  [{workflow_runs: history, total_count: 2}, undefined, /INCOMPLETE_RUN_PAGE/],
+  [{workflow_runs: [{}], total_count: 1}, undefined, /RUN_HISTORY/],
+ ]) {
+  const transport = read(data, headers);
+  f.api.listMergeGroupRunsSince = since => transport.listMergeGroupRunsSince(since);
+  await assert.rejects(recoverCall(f, {dryRun: false}), error);
+ }
+ assert.deepEqual(f.state.enqueues, []);
+});
+
+test("HTTP enqueue does not replay the POST on GraphQL or server errors", async () => {
+ for (const [status, data, error] of [
+  [200, {errors: [{message: "head changed"}]}, /ENQUEUE_GRAPHQL_ERRORS/],
+  [200, {data: {enqueuePullRequest: null}}, /ENQUEUE_NOT_ACCEPTED/],
+  [500, null, /HTTP_500/],
+ ]) {
+  const api = new GitHubApi("test-token", async () => Response.json(data, {status}));
+  await assert.rejects(api.enqueuePullRequest("PR_node", sha("d")), error);
+  assert.equal(api.requests, 1);
+ }
 });
 
 test("pagination detects only a next link, not previous-page links", async () => {
