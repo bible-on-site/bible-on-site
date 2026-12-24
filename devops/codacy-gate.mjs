@@ -80,7 +80,7 @@ function lineMapper(src) {
  * the checks because they hold executable code (their own strings, comments
  * and nested templates are masked recursively).
  */
-function maskNonCode(src, { lineComment, blockComment, strings }) {
+function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = false, jsx = false }) {
 	const out = src.split("");
 	const blank = (i) => {
 		if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
@@ -104,6 +104,156 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 		return i;
 	};
 
+	const regexPrefixKeywords = new Set([
+		"await",
+		"case",
+		"default",
+		"delete",
+		"do",
+		"else",
+		"extends",
+		"in",
+		"instanceof",
+		"new",
+		"of",
+		"return",
+		"throw",
+		"typeof",
+		"void",
+		"yield",
+	]);
+	const controlKeywords = new Set(["catch", "for", "if", "switch", "while", "with"]);
+	// Token-boundary scanning only needs a heuristic: non-ASCII characters are
+	// treated as identifier text so Unicode identifiers scan without embedding
+	// Unicode tables.
+	const isDigit = (char) => char >= "0" && char <= "9";
+	const isAsciiLetter = (char) => (char >= "a" && char <= "z") || (char >= "A" && char <= "Z");
+	const isIdentifierStart = (char) =>
+		char === "$" || char === "_" || isAsciiLetter(char) || char >= "\u0080";
+	const isIdentifierPart = (char) => isIdentifierStart(char) || isDigit(char);
+	const isWhitespace = (char) => char !== "" && char.trim() === "";
+	const operandToken = { type: "operand" };
+	const opensRegex = (token) => !token || token.type !== "operand";
+
+	// Masks a valid /.../flags literal starting at start; returns the index past
+	// any flags, or -1 when the slash is not a complete regex literal. Regex
+	// literals cannot cross a line terminator, so failing that validation avoids
+	// masking the rest of a file after JSX or another non-regex slash.
+	const scanRegex = (start) => {
+		let i = start + 1;
+		let inClass = false;
+		while (i < src.length) {
+			if (src[i] === "\n" || src[i] === "\r") return -1;
+			if (src[i] === "\\") {
+				if (i + 1 >= src.length || src[i + 1] === "\n" || src[i + 1] === "\r") return -1;
+				i += 2;
+				continue;
+			}
+			if (src[i] === "[") inClass = true;
+			else if (src[i] === "]") inClass = false;
+			else if (src[i] === "/" && !inClass) {
+				i++;
+				while (i < src.length && isIdentifierPart(src[i])) i++;
+				for (let j = start; j < i; j++) blank(j);
+				return i;
+			}
+			i++;
+		}
+		return -1;
+	};
+
+	// JSX closing tags are not regex literals; recognize their tag-name shape so
+	// a </div> or </> in TSX/JSX does not start a regex scan.
+	const isJsxClosingTag = (slash) => {
+		if (!jsx || src[slash - 1] !== "<") return false;
+		let i = slash + 1;
+		if (src[i] === ">") return true;
+		if (!isIdentifierStart(src[i] ?? "")) return false;
+		i++;
+		while (
+			i < src.length &&
+			(isIdentifierPart(src[i]) || src[i] === "." || src[i] === "-" || src[i] === ":")
+		) {
+			i++;
+		}
+		while (i < src.length && isWhitespace(src[i])) i++;
+		return src[i] === ">";
+	};
+
+	// In JSX-capable files a self-closing tag ends in contiguous `/>`. The same
+	// characters can open a regex whose pattern starts with `>`, so only
+	// expression-like token boundaries are treated as JSX here; operators still
+	// allow the regex scan, except the type-argument close before the slash.
+	const isJsxSelfClosingTag = (slash, token) =>
+		jsx &&
+		src[slash + 1] === ">" &&
+		(token?.type === "operand" || token?.value === "block-close" || token?.value === ">");
+
+	const statementBraceKeywords = new Set(["else", "do", "try", "finally", "control-close", "block-close"]);
+	// A brace closes as an operand when it opened in expression position (an
+	// object literal or arrow body); otherwise it closes a statement
+	// block, after which a regex may start a new statement.
+	const braceOpensOperand = (token) => {
+		if (!token || token.type === "operand" || token.type === "control") return false;
+		if (token.type === "keyword") return !statementBraceKeywords.has(token.value);
+		return token.type === "operator" && token.value !== ";";
+	};
+
+	const scanPlainToken = (i, previousToken, controlParens, braceOperands) => {
+		if (isWhitespace(src[i])) return { next: i + 1, token: previousToken };
+		if (isIdentifierStart(src[i])) {
+			let end = i + 1;
+			while (end < src.length && isIdentifierPart(src[end])) end++;
+			const value = src.slice(i, end);
+			const dotted = previousToken?.type === "operator" && previousToken.value === ".";
+			const type = dotted
+				? "operand"
+				: controlKeywords.has(value)
+					? "control"
+					: regexPrefixKeywords.has(value)
+						? "keyword"
+						: "operand";
+			return { next: end, token: { type, value } };
+		}
+		if (isDigit(src[i]) || (src[i] === "." && isDigit(src[i + 1] ?? ""))) {
+			let end = i + 1;
+			while (end < src.length && (isIdentifierPart(src[end]) || src[end] === ".")) end++;
+			return { next: end, token: operandToken };
+		}
+		const pair = src.slice(i, i + 2);
+		if (pair === "=>") return { next: i + 2, token: { type: "operator", value: pair } };
+		if (isJsxSelfClosingTag(i, previousToken)) return { next: i + 2, token: operandToken };
+		if (src[i] === "(") {
+			controlParens.push(previousToken?.type === "control");
+			return { next: i + 1, token: { type: "operator", value: src[i] } };
+		}
+		if (src[i] === ")") {
+			const closesControlHead = controlParens.pop() === true;
+			return {
+				next: i + 1,
+				token: closesControlHead ? { type: "keyword", value: "control-close" } : operandToken,
+			};
+		}
+		if (src[i] === "{") {
+			braceOperands.push(braceOpensOperand(previousToken));
+			return { next: i + 1, token: { type: "operator", value: src[i] } };
+		}
+		if (src[i] === "}") {
+			const closesOperand = braceOperands.pop() === true;
+			return {
+				next: i + 1,
+				token: closesOperand ? operandToken : { type: "keyword", value: "block-close" },
+			};
+		}
+		if (src[i] === "!" && previousToken?.type === "operand" && src[i + 1] !== "=") {
+			return { next: i + 1, token: operandToken };
+		}
+		if (pair === "++" || pair === "--" || src[i] === "]") {
+			return { next: i + (pair === "++" || pair === "--" ? 2 : 1), token: operandToken };
+		}
+		return { next: i + 1, token: { type: "operator", value: src[i] } };
+	};
+
 	const scanTemplate = (i) => {
 		blank(i++); // opening backtick
 		while (i < src.length) {
@@ -119,6 +269,9 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 			if (src[i] === "$" && src[i + 1] === "{") {
 				i += 2; // ${ stays unmasked — it is executable code
 				let depth = 1;
+				let expressionToken = { type: "operator", value: "${" };
+				const expressionControlParens = [];
+				const expressionBraceOperands = [];
 				while (i < src.length && depth > 0) {
 					const two = src.slice(i, i + 2);
 					if (lineComment && two === lineComment) {
@@ -135,21 +288,56 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 					}
 					if (src[i] === "'" || src[i] === '"') {
 						i = scanQuoted(i, src[i]);
+						expressionToken = operandToken;
 						continue;
 					}
 					if (src[i] === "`") {
 						i = scanTemplate(i);
+						expressionToken = operandToken;
 						continue;
 					}
-					if (src[i] === "{") depth++;
-					else if (src[i] === "}") {
+					if (
+						regexLiterals &&
+						src[i] === "/" &&
+						opensRegex(expressionToken) &&
+						!isJsxClosingTag(i) &&
+						!isJsxSelfClosingTag(i, expressionToken)
+					) {
+						const regexEnd = scanRegex(i);
+						if (regexEnd !== -1) {
+							i = regexEnd;
+							expressionToken = operandToken;
+							continue;
+						}
+					}
+					if (src[i] === "{") {
+						depth++;
+						expressionBraceOperands.push(braceOpensOperand(expressionToken));
+						expressionToken = { type: "operator", value: "{" };
+						i++;
+						continue;
+					}
+					if (src[i] === "}") {
 						depth--;
 						if (depth === 0) {
 							i++;
 							break;
 						}
+						expressionToken =
+							expressionBraceOperands.pop() === true
+								? operandToken
+								: { type: "keyword", value: "block-close" };
+						i++;
+						continue;
 					}
-					i++;
+					const scanned = scanPlainToken(
+						i,
+						expressionToken,
+						expressionControlParens,
+						expressionBraceOperands,
+					);
+					expressionToken = scanned.token;
+					i = scanned.next;
 				}
 				continue;
 			}
@@ -159,6 +347,9 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 	};
 
 	let i = 0;
+	let token = null;
+	const controlParens = [];
+	const braceOperands = [];
 	while (i < src.length) {
 		const two = src.slice(i, i + 2);
 		if (lineComment && two === lineComment) {
@@ -175,9 +366,26 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 		}
 		if (strings.includes(src[i])) {
 			i = src[i] === "`" ? scanTemplate(i) : scanQuoted(i, src[i]);
+			token = operandToken;
 			continue;
 		}
-		i++;
+		if (
+			regexLiterals &&
+			src[i] === "/" &&
+			opensRegex(token) &&
+			!isJsxClosingTag(i) &&
+			!isJsxSelfClosingTag(i, token)
+		) {
+			const regexEnd = scanRegex(i);
+			if (regexEnd !== -1) {
+				i = regexEnd;
+				token = operandToken;
+				continue;
+			}
+		}
+		const scanned = scanPlainToken(i, token, controlParens, braceOperands);
+		token = scanned.token;
+		i = scanned.next;
 	}
 	return out.join("");
 }
@@ -209,11 +417,13 @@ function checkRustArgs(file, src) {
 /**
  * JS/TS masked-code checks. `lang` tweaks the masker (TS/JS share syntax here).
  */
-function maskedJs(src) {
+function maskedJs(file, src) {
 	return maskNonCode(src, {
 		lineComment: "//",
 		blockComment: ["/*", "*/"],
 		strings: ['"', "'", "`"],
+		regexLiterals: true,
+		jsx: /\.(?:[jt]sx|js)$/.test(file),
 	});
 }
 
@@ -414,7 +624,7 @@ for (const file of files) {
 	}
 	if (RUST_RE.test(file)) checkRustArgs(file, src);
 	if (JS_RE.test(file)) {
-		const masked = maskedJs(src);
+		const masked = maskedJs(file, src);
 		checkReplaceAll(file, src, masked);
 		checkNonLiteralRegExp(file, src, masked);
 		checkShellSpawn(file, src, masked);
