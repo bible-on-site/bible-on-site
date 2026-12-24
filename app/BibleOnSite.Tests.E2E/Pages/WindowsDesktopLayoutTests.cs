@@ -149,7 +149,7 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         await fixture.OpenDailyPerekAsync();
         await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         await InvokeButtonAsync("PerushimChevronButton");
-        var sheet = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
         var wideWindow = fixture.MainWindow.BoundingRectangle;
@@ -176,7 +176,7 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "the floating reader actions stay centered under scripture while perushim are docked");
 
         await fixture.ResizeLogicalAsync(1000, 840);
-        var narrowSheetElement = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var narrowSheetElement = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         var narrowWindow = fixture.MainWindow.BoundingRectangle;
         CaptureScreenshot("4266-perushim-sheet-narrow.png");
         var narrowMeasurements = new Dictionary<string, MeasuredElement>
@@ -192,12 +192,12 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "narrow windows restore the bottom sheet's partial height");
 
         await fixture.ResizeLogicalAsync(wideTarget, 840);
-        var restoredSheet = await WaitForVisibleLayoutElementAsync("PerushimSheet");
+        var restoredSheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         var restoredReading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var restoredSheetMeasurement = Measure(restoredSheet, scale);
         var restoredReadingMeasurement = Measure(restoredReading, scale);
         restoredSheetMeasurement.Right.Should().BeLessThanOrEqualTo(restoredReadingMeasurement.Left + 4,
-            "widening redocks the selector without closing it or losing the checked-perushim state");
+            "widening redocks the selector without closing it");
         restoredSheetMeasurement.Width.Should().BeInRange(356, 564);
     }
 
