@@ -69,4 +69,17 @@
             </DataTemplate>
         </CollectionView.ItemTemplate>
     </CollectionView>
+    <!-- Windows desktop close affordance: a stable simple focus target keeps
+         modal entry off the virtualized perushim collection, whose native
+         ItemsView crashes when programmatically refocused after its rows are
+         rebuilt (#2766). -->
+    <Button x:Name="CloseButton"
+            Style="{x:Static controls:AppButtonStyles.CompactIcon}"
+            Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
+            AutomationId="FocusedPasukCloseButton"
+            SemanticProperties.Description="סגירת הפסוק"
+            ToolTipProperties.Text="סגירת הפסוק"
+            HorizontalOptions="Start" VerticalOptions="Start" Margin="10"
+            IsVisible="False"
+            Clicked="OnCloseClicked"/>
 </Grid>

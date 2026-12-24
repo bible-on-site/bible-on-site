@@ -499,7 +499,8 @@
 
         <!-- Focused pasuk overlay - double-tap pasuk detail + its perushim -->
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
-              PlayRequested="OnFocusedPlayClicked"/>
+              PlayRequested="OnFocusedPlayClicked"
+              CloseRequested="OnSelectionBackClicked"/>
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>
         <controls:RecitationPlaybackHost x:Name="RecitationPlayerHost" Grid.Row="1"/>
         <controls:PerekPickerPopup x:Name="PerekPickerPopup" Grid.RowSpan="2"

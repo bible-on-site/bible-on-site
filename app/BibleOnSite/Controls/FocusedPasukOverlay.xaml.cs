@@ -24,6 +24,9 @@ public partial class FocusedPasukOverlay : Grid
     public event EventHandler? PlayRequested;
 #pragma warning restore S3264
 
+    /// <summary>Desktop close button pressed — the page owns the same teardown as Back/Escape.</summary>
+    public event EventHandler? CloseRequested;
+
     /// <summary>
     /// The pasuk text label — the page sets FormattedText with per-word
     /// tap gestures when word-level recitation is available.
@@ -33,10 +36,11 @@ public partial class FocusedPasukOverlay : Grid
     public FocusedPasukOverlay()
     {
         DebugLog.Write("[Startup] FocusedPasukOverlay InitializeComponent");
-#if WINDOWS
-        _focusScope = new PopupFocusScope(this);
-#endif
         InitializeComponent();
+#if WINDOWS
+        CloseButton.IsVisible = true;
+        _focusScope = new PopupFocusScope(this, CloseButton);
+#endif
         DebugLog.Write("[Startup] FocusedPasukOverlay constructed");
     }
 
@@ -121,6 +125,9 @@ public partial class FocusedPasukOverlay : Grid
 
     private void OnPlayClicked(object? sender, EventArgs e) =>
         PlayRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnCloseClicked(object? sender, EventArgs e) =>
+        CloseRequested?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
     /// Links inside rendered note content: /929/ targets navigate natively,

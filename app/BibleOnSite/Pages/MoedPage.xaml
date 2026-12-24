@@ -307,7 +307,8 @@
 
         <!-- Focused pasuk overlay - double-tap pasuk detail + its perushim -->
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
-              PlayRequested="OnFocusedPlayClicked"/>
+              PlayRequested="OnFocusedPlayClicked"
+              CloseRequested="OnSelectionBackClicked"/>
 
         <!-- Recitation player + decoder hosts (offscreen, drive moed/pasuk/word playback) -->
         <controls:RecitationDecoderHost x:Name="RecitationDecoder" Grid.Row="1"/>

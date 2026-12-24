@@ -288,7 +288,8 @@
 
         <!-- Focused pasuk overlay - double-tap pasuk detail + its perushim -->
         <controls:FocusedPasukOverlay x:Name="FocusedPasukOverlay" Grid.Row="1" ZIndex="150"
-              PlayRequested="OnFocusedPlayClicked"/>
+              PlayRequested="OnFocusedPlayClicked"
+              CloseRequested="OnSelectionBackClicked"/>
 
         <controls:MasoraUnitPickerPopup x:Name="MasoraUnitPickerPopup" Grid.RowSpan="2"
                                         ZIndex="200"/>
