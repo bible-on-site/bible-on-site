@@ -25,7 +25,7 @@ kotlinx-serialization-json = "1.13.0"
 lz4 = "1.16.0"
 okio = "1.17.6"
 opentelemetry = "1.69.1"
-protobuf-javalite = "3.25.9"
+protobuf-javalite = "4.37.1"
 sqlite-jdbc = "3.55.0.0"
 
 [libraries]
