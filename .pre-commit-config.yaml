@@ -116,6 +116,54 @@ repos:
         files: ^web/(bible-on-site|admin)/.*\.(ts|tsx|js|jsx|mjs|cjs)$
         pass_filenames: true
         priority: 10
+      # Native iOS formatting/lint parity (#4291): strict toolchain gates run
+      # on staged Swift files when the optional host tools are present. The
+      # wrapper skips cleanly on fresh clones/pre-commit.ci and scans the
+      # tracked app-ios tree when a lint contract or the wrapper itself changes.
+      - id: swift-format-strict
+        name: swift-format strict (app-ios)
+        entry: node devops/precommit-swift.mjs --format
+        language: node
+        additional_dependencies: ["@types/node@26.6.12"]
+        files: ^(app-ios/.*\.swift|app-ios/\.swift-format|\.swiftlint\.yml|devops/precommit-swift\.mjs)$
+        pass_filenames: true
+        priority: 10
+      - id: swiftlint-strict
+        name: SwiftLint strict (app-ios)
+        entry: node devops/precommit-swift.mjs --swiftlint
+        language: node
+        additional_dependencies: ["@types/node@26.6.12"]
+        files: ^(app-ios/.*\.swift|app-ios/\.swift-format|\.swiftlint\.yml|devops/precommit-swift\.mjs)$
+        pass_filenames: true
+        priority: 10
+      # Codacy detekt 1.23.8 parity (#4291): exact targeted CLI rules catch the
+      # Kotlin zero-tolerance classes in seconds without paying Gradle startup
+      # at every commit. The wrapper skips when Java or the verified optional
+      # jar cache is absent; contract/wrapper changes scan all tracked Kotlin.
+      - id: codacy-detekt-parity
+        name: Codacy detekt parity (Kotlin)
+        entry: node devops/precommit-detekt.mjs
+        language: node
+        additional_dependencies: ["@types/node@26.6.12"]
+        files: ^(.+\.(kt|kts)|devops/precommit-detekt\.mjs|devops/codacy-detekt\.yml)$
+        pass_filenames: true
+        priority: 10
+      # #4288 parity: a deliberately corrupt JSON fixture can never pass
+      # Jackson Linter. Keep the exact fixture list and engine-scoped
+      # jacksonlinter exclusions synchronized in both directions. This is
+      # always_run because upstream pre-commit and prek omit deleted paths
+      # from filename matching; deleting a fixture must not leave a stale
+      # exclusion behind. Limit it to the pre-commit stage so the inexpensive
+      # repository-state check does not run again in no-file post-commit hooks.
+      - id: codacy-corrupt-fixture-sync
+        name: Codacy corrupt fixture exclusions
+        entry: node devops/codacy-fixture-sync.mjs
+        language: node
+        additional_dependencies: ["@types/node@26.6.12", "yaml@2.9.1"]
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+        priority: 10
       # Module checks migrated from .husky/pre-commit. precommit-run.mjs
       # re-derives the changed-file set relative to MERGE_HEAD during merges,
       # so incoming (already-published) changes do not trigger module checks.
@@ -127,7 +175,7 @@ repos:
         name: html-flip-book-react pinned to npm
         entry: node devops/flip-book-dep.mjs pre
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^web/bible-on-site/
         pass_filenames: false
         # Mutates package.json/bun.lock and stages them — runs alone
@@ -142,7 +190,7 @@ repos:
         # Quoted — a bare ` :` inside the entry would end the YAML scalar.
         entry: "node devops/precommit-run.mjs --related web/bible-on-site bun run test:unit :: bun run test:unit --findRelatedTests"
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^web/bible-on-site/
         pass_filenames: false
         priority: 10
@@ -150,7 +198,7 @@ repos:
         name: web/admin unit tests
         entry: "node devops/precommit-run.mjs --related web/admin bun run test:unit :: bun run test:unit:related"
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^web/admin/
         pass_filenames: false
         priority: 10
@@ -161,7 +209,7 @@ repos:
         name: app unit tests
         entry: node devops/precommit-dotnet.mjs --tests
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^app/
         pass_filenames: false
         # Reuses the analyzer gate's build outputs; avoid concurrent writers.
@@ -174,7 +222,7 @@ repos:
         name: dotnet analyzers (per-project build)
         entry: node devops/precommit-dotnet.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^(app/.*\.(cs|csproj)|\.editorconfig|(app/)?global\.json|app/Directory\.Build\.props)$
         pass_filenames: false
         priority: 10
@@ -192,7 +240,7 @@ repos:
         name: generic-catch justification (S2221-exempt sites)
         entry: node devops/review-audit/scan-catch.cjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^app/.*\.cs$
         pass_filenames: true
         priority: 10
@@ -202,7 +250,7 @@ repos:
         name: rust lint + fmt (per-module)
         entry: node devops/precommit-rust.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^(web/(api|bulletin|qa-service)|data)/
         pass_filenames: false
         priority: 10
@@ -212,20 +260,20 @@ repos:
         name: rust unit tests (per-module)
         entry: node devops/precommit-rust.mjs --tests
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^web/(api|bulletin|qa-service)/
         pass_filenames: false
         priority: 10
       # Local gate for recurring Codacy findings with no analyzer equivalent
-      # in the repo toolchains: non-unicode SQL string literals, non-literal
-      # RegExp(), String.prototype.replaceAll, and env::args[_os] without a
-      # nosemgrep justification. C# Codacy patterns are covered at build time
+      # in the repo toolchains: non-literal RegExp(), String.prototype.replaceAll,
+      # child-process shell options, and env::args[_os] without a nosemgrep
+      # justification. C# Codacy patterns are covered at build time
       # by SonarAnalyzer.CSharp (app/Directory.Build.props + .editorconfig).
       - id: codacy-gate
         name: codacy-gate (Codacy parity patterns)
         entry: node devops/codacy-gate.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: \.(rs|[cm]?[jt]sx?)$
         pass_filenames: true
         priority: 10
@@ -236,7 +284,7 @@ repos:
         name: setup-node cache input enum
         entry: node devops/github/ci/setup-node-cache.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^\.github/(workflows|actions)/
         pass_filenames: true
         priority: 10
@@ -247,7 +295,7 @@ repos:
         name: parasha-aliyot.json drift check
         entry: node devops/import-parasha-aliyot.mjs --check
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-aliyot\.json)$
         pass_filenames: false
         priority: 10
@@ -262,7 +310,7 @@ repos:
         name: cargo-make ZIP ingestion gate
         entry: node devops/github/ci/cargo-make-zip-guard.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         files: (^|/)Makefile\.toml$|(^|/)Cargo\.toml$|\.ds$|^\.github/workflows/[^/]+\.ya?ml$|^renovate\.json$|^devops/github/ci/cargo-make-(zip-guard\.test\.mjs|zip-guard\.mjs|archive-allowlist\.json)$
         pass_filenames: false
         priority: 10
@@ -270,7 +318,7 @@ repos:
         name: restore local html-flip-book-react
         entry: node devops/flip-book-dep.mjs post
         language: node
-        additional_dependencies: ["@types/node@26.6.5"]
+        additional_dependencies: ["@types/node@26.6.12"]
         stages: [post-commit]
         always_run: true
         pass_filenames: false

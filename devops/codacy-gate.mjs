@@ -17,6 +17,13 @@
  *   - "The string method replaceAll is not supported ... older browsers"
  *     (JS/TS): String.prototype.replaceAll is not transpiled; use a global
  *     regex replace.
+ *   - #4288 round 3, "Found '$SPAWN' with '{shell: ...}'" (JS/TS): child-process spawn/exec
+ *     calls whose inline options object carries a `shell` value other than
+ *     literal false, unless the call carries an adjacent `nosemgrep`
+ *     justification. Semgrep's source rule covers spawn/spawnSync; the gate
+ *     also covers exec/execFile and their sync forms because `shell` opts
+ *     those process launches into the same shell interpretation layer.
+ *     Evidence: https://github.com/bible-on-site/bible-on-site/pull/4288#issuecomment-8010346077
  *   - XAML *Request="-1" / property-element Default="-1" (*.xaml): not a
  *     Codacy pattern — a functional trap. An explicitly assigned -1 counts
  *     as a *set* bound and collapses the element on Android/iOS (blank
@@ -252,6 +259,120 @@ function checkNonLiteralRegExp(file, src, masked) {
 	}
 }
 
+/** Find the offset past the closer balancing openIndex in already-masked code. */
+function balancedEnd(masked, openIndex, opener, closer) {
+	let depth = 0;
+	for (let i = openIndex; i < masked.length; i++) {
+		if (masked[i] === opener) depth++;
+		else if (masked[i] === closer) {
+			depth--;
+			if (depth === 0) return i;
+		}
+	}
+	return -1;
+}
+
+/** Locate comma-separated spans outside nested delimiters in masked code. */
+function splitTopLevelCommaSpans(text) {
+	const spans = [];
+	let start = 0;
+	let parens = 0;
+	let braces = 0;
+	let brackets = 0;
+	for (let i = 0; i < text.length; i++) {
+		switch (text[i]) {
+			case "(":
+				parens++;
+				break;
+			case ")":
+				parens--;
+				break;
+			case "{":
+				braces++;
+				break;
+			case "}":
+				braces--;
+				break;
+			case "[":
+				brackets++;
+				break;
+			case "]":
+				brackets--;
+				break;
+			case ",":
+				if (parens === 0 && braces === 0 && brackets === 0) {
+					spans.push({ start, end: i });
+					start = i + 1;
+				}
+				break;
+		}
+	}
+	spans.push({ start, end: text.length });
+	return spans;
+}
+
+/**
+ * True when an inline object literal carries a shell property Semgrep would
+ * match. The upstream rule excludes only literal `shell: false`; bindings,
+ * comparisons and shell paths are all launching-policy input and are flagged.
+ */
+function hasUnsafeShellProperty(maskedObjectLiteral, originalObjectLiteral) {
+	const maskedTrimmed = maskedObjectLiteral.trim();
+	if (!maskedTrimmed.startsWith("{") || !maskedTrimmed.endsWith("}")) return false;
+	const originalTrimmed = originalObjectLiteral.trim();
+	if (!originalTrimmed.startsWith("{") || !originalTrimmed.endsWith("}")) return false;
+	const maskedInner = maskedTrimmed.slice(1, -1);
+	const originalInner = originalTrimmed.slice(1, -1);
+	for (const span of splitTopLevelCommaSpans(maskedInner)) {
+		const maskedProperty = maskedInner.slice(span.start, span.end);
+		const originalProperty = originalInner.slice(span.start, span.end);
+		if (/^\s*shell\s*$/.test(maskedProperty)) return true;
+		const match = originalProperty.match(/^\s*(?:shell|(["'])shell\1)\s*:\s*([\s\S]*)$/);
+		if (match && match[2].trim() !== "false") return true;
+	}
+	return false;
+}
+
+/**
+ * child_process spawn/exec-family calls with a shell-enabled inline options
+ * object. This is a textual parity gate for Semgrep's spawn-shell-true rule,
+ * not a JS parser: balanced delimiters are reliable here because comments and
+ * literal contents have already been blanked by maskedJs().
+ */
+function checkShellSpawn(file, src, masked) {
+	const toLine = lineMapper(src);
+	const rawLines = src.split("\n");
+	const callRe =
+		/(?<![\w$])(?:[A-Za-z_$][\w$]*\??\.)?(spawnSync|spawn|execFileSync|execFile|execSync|exec)\s*\(/g;
+	for (const match of masked.matchAll(callRe)) {
+		const line = toLine(match.index);
+		const here = rawLines[line - 1];
+		const above = line > 1 ? rawLines[line - 2] : "";
+		if (here.includes("nosemgrep") || above.includes("nosemgrep")) continue;
+		const openIndex = match.index + match[0].length - 1;
+		const closeIndex = balancedEnd(masked, openIndex, "(", ")");
+		if (closeIndex === -1) continue;
+		const maskedArgs = masked.slice(openIndex + 1, closeIndex);
+		const originalArgs = src.slice(openIndex + 1, closeIndex);
+		// The command is never the options object. spawn/execFile may omit the
+		// argv array, so inspect every later inline object argument.
+		const unsafeShell = splitTopLevelCommaSpans(maskedArgs)
+			.slice(1)
+			.some((span) =>
+				hasUnsafeShellProperty(
+					maskedArgs.slice(span.start, span.end),
+					originalArgs.slice(span.start, span.end),
+				),
+			);
+		if (!unsafeShell) continue;
+		const detail =
+			match[1] === "exec" || match[1] === "execSync"
+				? "`exec`/`execSync` already launch through a shell — use execFile/spawn with an executable plus argv array (Codacy: \"Found '$SPAWN' with '{shell: ...}'\")"
+				: "child-process launch enables shell interpretation — omit `shell` or use literal `shell: false` with an executable plus argv array (Codacy: \"Found '$SPAWN' with '{shell: ...}'\")";
+		report(file, toLine, match.index, "child-process-shell", detail);
+	}
+}
+
 /**
  * XAML *Request properties assigned -1. In MAUI an explicitly assigned -1
  * counts as a *set* bound, not "unset" — Width/Height/Min/Max*Request
@@ -296,6 +417,7 @@ for (const file of files) {
 		const masked = maskedJs(src);
 		checkReplaceAll(file, src, masked);
 		checkNonLiteralRegExp(file, src, masked);
+		checkShellSpawn(file, src, masked);
 	}
 	if (XAML_RE.test(file)) checkXamlRequestSentinel(file, src);
 }

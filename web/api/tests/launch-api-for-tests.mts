@@ -1,4 +1,4 @@
-import { execSync, fork, spawnSync } from "node:child_process";
+import { execFileSync, fork, spawnSync } from "node:child_process";
 import { mkdirSync, openSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +45,8 @@ async function populateDatabase(): Promise<void> {
 	log("[DB Setup] Checking if cargo-make is available...");
 
 	// Check if cargo-make is available
-	const cargoMakeCheck = spawnSync("cargo", ["make", "--version"], {
-		shell: true,
+	const cargoExecutable = process.platform === "win32" ? "cargo.exe" : "cargo";
+	const cargoMakeCheck = spawnSync(cargoExecutable, ["make", "--version"], {
 		stdio: "pipe",
 	});
 
@@ -71,7 +71,7 @@ async function populateDatabase(): Promise<void> {
 
 	try {
 		log("[DB Setup] Starting database population...");
-		execSync("cargo make mysql-populate", {
+		execFileSync(cargoExecutable, ["make", "mysql-populate"], {
 			cwd: dataDirectory,
 			stdio: "inherit",
 			env: {

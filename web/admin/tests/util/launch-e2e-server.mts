@@ -16,15 +16,17 @@
  * Usage: node ./tests/util/launch-e2e-server.mts
  */
 
-import { execSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBunCommand } from "../../../../devops/windows-bun.mjs";
 
 const projectRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"../..",
 );
+const bunExecutable = resolveBunCommand();
 
 // Setup logging
 const logDir = path.resolve(projectRoot, ".playwright-report/setup");
@@ -62,7 +64,7 @@ try {
 function runPopulate(script: string, label: string, fatal: boolean): void {
 	log(`[${label} Setup] Running: bun run ${script}`);
 	try {
-		execSync(`bun run ${script}`, {
+		execFileSync(bunExecutable, ["run", script], {
 			cwd: projectRoot,
 			stdio: "inherit",
 			env: process.env,
@@ -99,11 +101,10 @@ async function main(): Promise<void> {
 
 	// Inherits env so MEASURE_COV reaches vite.config.ts (istanbul instrumentation).
 	log("[Server] Starting Vite dev server: bun run dev:app");
-	const server = spawn("bun", ["run", "dev:app"], {
+	const server = spawn(bunExecutable, ["run", "dev:app"], {
 		cwd: projectRoot,
 		stdio: "inherit",
 		env: process.env,
-		shell: true,
 	});
 
 	server.on("error", (err) => {

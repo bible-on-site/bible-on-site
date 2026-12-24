@@ -17,17 +17,19 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
+import { resolveBunCommand } from "./windows-bun.mjs";
 
 const execFileAsync = promisify(execFile);
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WINDOWS = process.platform === "win32";
+const BUN_EXECUTABLE = resolveBunCommand();
 
 interface DevModule {
 	readonly name: string;
 	readonly dir: string;
-	/** Full shell command; spawned with `shell: true` so bun/cargo resolve on every OS. */
-	readonly command: string;
+	readonly executable: string;
+	readonly args: readonly string[];
 	readonly port: number;
 	readonly color: string;
 	/** Slow first-boot steps (DB sync, docker, installs) need a generous window. */
@@ -40,7 +42,8 @@ const MODULES: readonly DevModule[] = [
 	{
 		name: "website",
 		dir: "web/bible-on-site",
-		command: "bun run dev",
+		executable: "bun",
+		args: ["run", "dev"],
 		port: 3001,
 		color: "\x1b[36m",
 		readyTimeoutMs: 300_000,
@@ -48,7 +51,8 @@ const MODULES: readonly DevModule[] = [
 	{
 		name: "api",
 		dir: "web/api",
-		command: "cargo make run-api-dev",
+		executable: "cargo",
+		args: ["make", "run-api-dev"],
 		port: 3003,
 		color: "\x1b[35m",
 		readyTimeoutMs: 600_000,
@@ -56,7 +60,8 @@ const MODULES: readonly DevModule[] = [
 	{
 		name: "admin",
 		dir: "web/admin",
-		command: "bun run dev",
+		executable: "bun",
+		args: ["run", "dev"],
 		port: 3101,
 		color: "\x1b[33m",
 		readyTimeoutMs: 300_000,
@@ -241,17 +246,46 @@ process.on("SIGINT", () => {
 	shutdown(0);
 });
 
+interface LaunchSpec {
+	readonly executable: string;
+	readonly args: readonly string[];
+}
+
+function displayCommand(mod: DevModule): string {
+	return [mod.executable, ...mod.args].join(" ");
+}
+
 /**
  * Dev work shouldn't starve the user's machine: servers and everything they
  * spawn (compilers, bundlers, watchers) launch one priority notch lower.
  * An idle machine still builds at full speed; a busy one stays responsive.
+ * Windows uses cmd's `start /belownormal` builtin, but invokes cmd explicitly:
+ * every token is a compile-time constant and Node never adds hidden shell parsing.
  */
-function launchCommand(mod: DevModule): string {
-	if (argv["normal-priority"]) return mod.command;
-	// `start /wait` alone drops the child's exit code; /v:on lets us re-emit it.
-	if (IS_WINDOWS)
-		return `cmd /v:on /c "start "" /b /belownormal /wait ${mod.command} & exit !ERRORLEVEL!"`;
-	return `nice -n 10 ${mod.command}`;
+function launchSpec(mod: DevModule): LaunchSpec {
+	const directExecutable = mod.executable === "bun" ? BUN_EXECUTABLE : mod.executable;
+	if (argv["normal-priority"]) {
+		return { executable: directExecutable, args: mod.args };
+	}
+	const commandLine = displayCommand(mod);
+	if (IS_WINDOWS) {
+		// `start /wait` alone drops the child's exit code; /v:on re-emits it.
+		// The unquoted invariant commands need no title token after `start`.
+		return {
+			executable: "cmd.exe",
+			args: [
+				"/d",
+				"/s",
+				"/v:on",
+				"/c",
+				`start /b /belownormal /wait ${commandLine} & exit !ERRORLEVEL!`,
+			],
+		};
+	}
+	return {
+		executable: "nice",
+		args: ["-n", "10", directExecutable, ...mod.args],
+	};
 }
 
 const started: DevModule[] = [];
@@ -272,10 +306,10 @@ for (const mod of selected) {
 		}
 	}
 
-	console.log(`${label(mod)} starting: ${mod.command} (in ${mod.dir})`);
-	const child = spawn(launchCommand(mod), {
+	console.log(`${label(mod)} starting: ${displayCommand(mod)} (in ${mod.dir})`);
+	const launch = launchSpec(mod);
+	const child = spawn(launch.executable, [...launch.args], {
 		cwd: join(REPO_ROOT, mod.dir),
-		shell: true,
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	children.push(child);

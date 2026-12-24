@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "codacy-gate.mjs");
+
+let root;
+before(() => {
+	root = mkdtempSync(join(tmpdir(), "codacy-gate-"));
+});
+after(() => rmSync(root, { recursive: true, force: true }));
+
+function runFixture(name, lines) {
+	const file = join(root, name);
+	writeFileSync(file, `${lines.join("\n")}\n`);
+	return spawnSync(process.execPath, [SCRIPT, file], { encoding: "utf8" });
+}
+
+describe("codacy-gate child-process shell parity", () => {
+	it("flags literal shell true on spawn", () => {
+		const r = runFixture("literal-shell.mjs", [
+			'import { spawn } from "node:child_process";',
+			'spawn("ls", ["-l"], { shell: true });',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /child-process-shell/);
+		assert.match(r.stderr, /literal-shell\.mjs:2/);
+	});
+
+	it("flags a dynamic truthy shell expression like the upgrade-harness finding", () => {
+		const r = runFixture("dynamic-shell.mjs", [
+			'import { spawn } from "node:child_process";',
+			"const child = spawn(command, args, {",
+			"\tcwd: options.cwd,",
+			"\tshell: options.shell === true,",
+			'\tstdio: ["pipe", "pipe", "pipe"],',
+			"});",
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /child-process-shell/);
+		assert.match(r.stderr, /dynamic-shell\.mjs:2/);
+	});
+
+	it("flags shell-enabled exec and execFile calls", () => {
+		const r = runFixture("exec-shell.mjs", [
+			'import { exec, execFile, execFileSync, execSync, spawnSync } from "node:child_process";',
+			'exec("git --version", { shell: process.platform === "win32" });',
+			'execFile("git", ["--version"], { shell: shellPath });',
+			'execSync("git --version", { shell: true });',
+			'execFileSync("git", ["--version"], { shell });',
+			'spawnSync("git", ["--version"], { shell: "/bin/sh" });',
+		]);
+		assert.equal(r.status, 1);
+		assert.equal((r.stderr.match(/child-process-shell/g) ?? []).length, 5);
+		assert.match(r.stderr, /`exec`\/`execSync` already launch through a shell/);
+	});
+
+	it("matches quoted shell keys while still permitting quoted literal false", () => {
+		const r = runFixture("quoted-shell.mjs", [
+			'import { spawn, spawnSync } from "node:child_process";',
+			'spawn("ls", ["-l"], { "shell": true });',
+			"spawnSync('ls', ['-l'], { 'shell': false });",
+		]);
+		assert.equal(r.status, 1);
+		assert.equal((r.stderr.match(/child-process-shell/g) ?? []).length, 1);
+		assert.match(r.stderr, /quoted-shell\.mjs:2/);
+	});
+
+	it("passes omitted and literal-false shell options", () => {
+		const r = runFixture("shell-clean.mjs", [
+			'import { spawn, spawnSync } from "node:child_process";',
+			'spawn("git", ["--version"], { stdio: "inherit" });',
+			'spawnSync("git", ["--version"], { shell: false });',
+			'// spawn("x", [], { shell: true }) in a comment is not code',
+			'const text = "spawn(\\"x\\", [], { shell: true }) inside a literal";',
+		]);
+		assert.equal(r.status, 0, r.stderr);
+	});
+
+	it("honors an adjacent structured nosemgrep justification", () => {
+		const r = runFixture("justified-shell.mjs", [
+			'import { spawn } from "node:child_process";',
+			"// nosemgrep: javascript.lang.security.audit.spawn-shell-true -- static wrapper command requires shell priority semantics",
+			'const child = spawn(command, { shell: true });',
+		]);
+		assert.equal(r.status, 0, r.stderr);
+	});
+
+	it("does not treat a nested unrelated shell key as the process option", () => {
+		const r = runFixture("nested-shell.mjs", [
+			'import { spawn } from "node:child_process";',
+			'spawn("git", ["--version"], {',
+			"\tstdio: { shell: true },",
+			"});",
+		]);
+		assert.equal(r.status, 0, r.stderr);
+	});
+});
