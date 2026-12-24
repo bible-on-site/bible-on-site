@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { SeferPage } from "../../util/playwright/page-objects/sefer-page";
 import { test } from "../../util/playwright/test-fixture";
+import { setViewportHinge } from "../../util/playwright/viewport-hinge";
 
 const viewport = { width: 1000, height: 800 };
 const hinge = { offset: 480, maskLength: 40 };
@@ -9,27 +10,7 @@ const hingeEnd = hinge.offset + hinge.maskLength;
 
 async function emulateVerticalHinge(page: Page) {
 	const client = await page.context().newCDPSession(page);
-	// The deprecated displayFeature field is intentional: Chromium accepts the
-	// standalone setDisplayFeaturesOverride call but does not propagate its
-	// segments into renderer media queries in this headless test setup.
-	await client.send("Emulation.setDeviceMetricsOverride", {
-		width: viewport.width,
-		height: viewport.height,
-		deviceScaleFactor: 1,
-		mobile: false,
-		displayFeature: {
-			orientation: "vertical",
-			offset: hinge.offset,
-			maskLength: hinge.maskLength,
-		},
-	});
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() => matchMedia("(horizontal-viewport-segments: 2)").matches,
-			),
-		)
-		.toBe(true);
+	await setViewportHinge(page, client, viewport, hinge);
 }
 
 test.describe("foldable viewport segments", () => {
