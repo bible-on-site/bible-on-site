@@ -180,6 +180,12 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		return src[i] === ">";
 	};
 
+	// A self-closing JSX tag ends in a contiguous `/>`, but the same characters
+	// can open a regex whose pattern starts with `>`. Only expression-like token
+	// boundaries are JSX here; operators still allow the regex scan.
+	const isJsxSelfClosingTag = (slash, token) =>
+		src[slash + 1] === ">" && (token?.type === "operand" || token?.value === "block-close");
+
 	const statementBraceKeywords = new Set(["else", "do", "try", "finally", "control-close", "block-close"]);
 	// A brace closes as an operand when it opened in expression position (an
 	// object literal or arrow body); otherwise it closes a statement
@@ -213,7 +219,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		}
 		const pair = src.slice(i, i + 2);
 		if (pair === "=>") return { next: i + 2, token: { type: "operator", value: pair } };
-		if (pair === "/>") return { next: i + 2, token: operandToken };
+		if (isJsxSelfClosingTag(i, previousToken)) return { next: i + 2, token: operandToken };
 		if (src[i] === "(") {
 			controlParens.push(previousToken?.type === "control");
 			return { next: i + 1, token: { type: "operator", value: src[i] } };
@@ -287,7 +293,13 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 						expressionToken = operandToken;
 						continue;
 					}
-					if (regexLiterals && src[i] === "/" && src[i + 1] !== ">" && opensRegex(expressionToken) && !isJsxClosingTag(i)) {
+					if (
+						regexLiterals &&
+						src[i] === "/" &&
+						opensRegex(expressionToken) &&
+						!isJsxClosingTag(i) &&
+						!isJsxSelfClosingTag(i, expressionToken)
+					) {
 						const regexEnd = scanRegex(i);
 						if (regexEnd !== -1) {
 							i = regexEnd;
@@ -354,7 +366,13 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 			token = operandToken;
 			continue;
 		}
-		if (regexLiterals && src[i] === "/" && src[i + 1] !== ">" && opensRegex(token) && !isJsxClosingTag(i)) {
+		if (
+			regexLiterals &&
+			src[i] === "/" &&
+			opensRegex(token) &&
+			!isJsxClosingTag(i) &&
+			!isJsxSelfClosingTag(i, token)
+		) {
 			const regexEnd = scanRegex(i);
 			if (regexEnd !== -1) {
 				i = regexEnd;

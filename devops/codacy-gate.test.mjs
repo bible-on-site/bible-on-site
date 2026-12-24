@@ -224,4 +224,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /jsx-spread-self-closing\.tsx:1/);
 	});
+
+	it("masks regex literals that start with a greater-than sign", () => {
+		const r = runFixture("greater-than-regex.mjs", [
+			'const re = />"x/.test(value); input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /greater-than-regex\.mjs:1/);
+	});
 });
