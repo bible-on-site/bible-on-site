@@ -254,8 +254,23 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	{
 		// CollectionView recycles the same row control for a new item. Recompose
 		// after the binding pass so the native Button and the ItemsView automation
-		// name do not keep the previous row's text.
-		PlatformView?.DispatcherQueue.TryEnqueue(() => MapPresentation(this, VirtualView));
+		// name do not keep the previous row's text. The typed handler properties
+		// throw after teardown, so use the nullable interface view while checking
+		// whether this queued refresh still belongs to the connected row.
+		var handler = (Microsoft.Maui.IElementHandler)this;
+		if (handler.PlatformView is not Microsoft.UI.Xaml.Controls.Button button ||
+			handler.VirtualView is not TappableView view)
+		{
+			return;
+		}
+
+		button.DispatcherQueue.TryEnqueue(() =>
+		{
+			if (ReferenceEquals(handler.PlatformView, button) && ReferenceEquals(handler.VirtualView, view))
+			{
+				MapPresentation(this, view);
+			}
+		});
 	}
 
 	private static void MapContent(TappableViewHandler handler, TappableView view)
