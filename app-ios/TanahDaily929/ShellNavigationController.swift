@@ -129,9 +129,17 @@ struct ShellNavigationController: UIViewControllerRepresentable {
                 return
             }
 
-            let changedRetargetIndexes = desiredRoutes.indices.filter { routes[$0] != desiredRoutes[$0] }
+            // Only a completed turn may update in place; an in-flight shell
+            // navigation still needs UIKit's didShow completion edge.
+            let isInPlaceRetarget =
+                !model.navigationInFlight
+                && isInPlaceReaderRetarget(from: routes, to: desiredRoutes)
+            let changedRetargetIndexes =
+                isInPlaceRetarget
+                ? desiredRoutes.indices.filter { routes[$0] != desiredRoutes[$0] }
+                : []
             let canApplyRetargetInPlace =
-                isInPlaceReaderRetarget(from: routes, to: desiredRoutes)
+                isInPlaceRetarget
                 && changedRetargetIndexes.allSatisfy { index in
                     let controllerIndex = index + 1
                     return navigationController.viewControllers.indices.contains(controllerIndex)
