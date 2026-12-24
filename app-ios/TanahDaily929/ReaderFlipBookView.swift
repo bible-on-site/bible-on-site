@@ -10,7 +10,6 @@ struct ReaderFlipBookView: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @State private var selectedPerekID: Int
     @State private var catalog: PerekCatalog?
-    @State private var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @State private var turnController = FlipBookTurnController()
     @State private var cancelledTurnVisible = false
 
@@ -65,7 +64,6 @@ struct ReaderFlipBookView: View {
                         perekID: perekID,
                         pane: pane,
                         catalog: catalog,
-                        starterSnapshot: starterSnapshot,
                         showsSpineEdge: usesSpread && !accessibilityReduceMotion,
                         viewModel: viewModel
                     )
@@ -147,7 +145,6 @@ struct ReaderFlipBookView: View {
         guard catalog == nil else {
             return
         }
-        starterSnapshot = await viewModel.services.starterService.currentState().snapshot
         do {
             catalog = try await viewModel.services.catalogService.loadCatalog(
                 todayDateNumber: viewModel.services.hebrewClock.todayDateNumber()
@@ -169,7 +166,6 @@ private struct ReaderFlipBookPageView: View {
     let perekID: Int
     let pane: FlipBookPane
     let catalog: PerekCatalog?
-    let starterSnapshot: GetStarterOperation.StarterSnapshot?
     let showsSpineEdge: Bool
     @ObservedObject var viewModel: ShellViewModel
     @State private var pesukim: [PerekPasuk]?
@@ -177,6 +173,10 @@ private struct ReaderFlipBookPageView: View {
 
     private var entry: PerekCatalogEntry? {
         catalog?.perek(perekID)
+    }
+
+    private var starterSnapshot: GetStarterOperation.StarterSnapshot? {
+        viewModel.starterSnapshot
     }
 
     private var source: String {
