@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val REPORT_SCHEMA_VERSION = 1
+private const val REPORT_SCHEMA_VERSION = 2
 private const val REPORT_PROBE_NAME = "firebase-continuity"
 private const val STATUS_SUCCESS = "success"
 private const val STATUS_FAILURE = "failure"
@@ -56,7 +56,7 @@ internal data class FirebaseContinuityPostInitState(
     val sdkAuthAnonymous: Boolean?,
     val sdkFid: String?,
     val sdkError: String?,
-    val firestoreUserReadOutcome: String? = null,
+    val firestoreUserServerReadOutcome: String? = null,
     val firestoreUserDocumentExists: Boolean? = null,
 )
 
@@ -141,7 +141,7 @@ internal class FirebaseContinuityProbe(
             sdkAuthAnonymous = snapshot.authUserAnonymous,
             sdkFid = snapshot.installationsFid,
             sdkError = snapshot.sdkError,
-            firestoreUserReadOutcome = snapshot.firestoreUserReadOutcome,
+            firestoreUserServerReadOutcome = snapshot.firestoreUserServerReadOutcome,
             firestoreUserDocumentExists = snapshot.firestoreUserDocumentExists,
         ),
         verdicts = FirebaseContinuityVerdicts.derive(

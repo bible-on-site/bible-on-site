@@ -12,7 +12,7 @@ internal data class FirebaseSdkSnapshot(
     val authUserAnonymous: Boolean?,
     val installationsFid: String?,
     val sdkError: String?,
-    val firestoreUserReadOutcome: String? = null,
+    val firestoreUserServerReadOutcome: String? = null,
     val firestoreUserDocumentExists: Boolean? = null,
 )
 

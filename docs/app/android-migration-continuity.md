@@ -224,7 +224,7 @@ Upgrade-tier scenario rows (`--donor-apk` pointing at the donor artifact):
 
 | Scenario | Proof |
 | --- | --- |
-| `upgrade-continuity` | the headline row: the real donor signs in anonymously against the live Firebase backend; golden preferences/bookmarks are seeded with forensic-grade writers at the production paths; the target replaces the donor with `adb install -r` — never an uninstall — and the probe reports the same uid restored by `FirebaseAuth.currentUser`, the same fid in `PersistedInstallation`, a successful `users/{uid}` read through the production security rules, and the full migration state intact |
+| `upgrade-continuity` | the headline row: the real donor signs in anonymously against the live Firebase backend; golden preferences/bookmarks are seeded with forensic-grade writers at the production paths; the target replaces the donor with `adb install -r` — never an uninstall — and the probe reports the same uid restored by `FirebaseAuth.currentUser`, the same fid in `PersistedInstallation`, a successful server-sourced `users/{uid}` read through the production security rules (cache can never satisfy the assertion), and the full migration state intact |
 | `upgrade-never-signed-in` | negative row: a never-launched donor upgrades to a target that reports clean absence — no fabricated identity |
 | `upgrade-encrypted-store` | encrypted-era negative row: an `ENCRYPTED:`-prefixed auth value staged at the exact contract path classifies as `encrypted` on device without plaintext migration access |
 
@@ -243,6 +243,33 @@ namespace replaces the donor with the target in place, so after an upgrade row
 the on-device `com.tanah.daily929.dev.upgrade` is the native artifact — the
 next row uninstalls it first, which is safe precisely because each row installs
 its own donor fresh.
+
+Artifact verification and reuse semantics:
+
+- before any install, the harness reads every artifact's declared package id
+  and versionCode off the APK itself with `aapt` (newest Android SDK
+  build-tools first, PATH fallback): the fixture target must declare
+  `com.tanah.daily929.dev`; both upgrade-tier artifacts must declare the
+  harness namespace, the donor must carry the release-tag versionCode
+  `50100095`, and the target must strictly out-version the donor. A donor
+  built without the namespace substitution would install as a separate app
+  whose fresh sandbox still satisfies every absence assertion — the preflight
+  exists precisely so that misconfiguration fails loudly instead of passing
+  vacuously;
+- `--skip-build` reuses the one APK output path, so it is valid for a single
+  phase only. A cross-phase selection (`--scenario all`, or fixture plus
+  upgrade scenario names) combined with `--skip-build` is rejected before
+  anything touches the device, because no single file can carry both package
+  identities;
+- probe deadlines are one shared structure rather than independent timeouts:
+  the harness passes the end-to-end SDK seam budget to the device as an
+  intent extra and waits that budget plus a measured launch/write margin —
+  see [android-firebase-continuity.md](android-firebase-continuity.md) §7.
+
+The donor artifact is reproducible from scratch with the build invocation in
+the donor section above; the keeper of a prebuilt donor worktree should treat
+it as a build cache, not as evidence — the harness re-verifies identity and
+version off the artifact itself on every run.
 
 ## Fixture provenance and limits
 

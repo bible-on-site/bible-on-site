@@ -10,6 +10,14 @@ internal const val EXTRA_RUN_LEGACY_MIGRATION_PROBE = "com.tanah.daily929.dev.ex
 internal const val EXTRA_RUN_FIREBASE_CONTINUITY_PROBE = "com.tanah.daily929.dev.extra.RUN_FIREBASE_CONTINUITY_PROBE"
 
 /**
+ * Optional integer extra overriding the continuity seam's end-to-end SDK budget.
+ * The upgrade harness always passes it so host and device share one deadline
+ * structure; manual debug-shell launches fall back to the seam default.
+ */
+internal const val EXTRA_FIREBASE_CONTINUITY_SEAM_BUDGET_MS =
+    "com.tanah.daily929.dev.extra.FIREBASE_CONTINUITY_SEAM_BUDGET_MS"
+
+/**
  * Activity-facing composition root for the debug shell.
  *
  * The shell wiring, permission forwarding, probe scheduling, content creation,
@@ -19,7 +27,14 @@ internal const val EXTRA_RUN_FIREBASE_CONTINUITY_PROBE = "com.tanah.daily929.dev
 internal class DebugShellActivityController(
     private val activity: Activity,
 ) {
-    private val contractShell = AndroidDebugContractShellFactory.create(activity)
+    private val contractShell = AndroidDebugContractShellFactory.create(
+        activity,
+        continuitySeamBudgetMs = activity.intent
+            ?.getIntExtra(EXTRA_FIREBASE_CONTINUITY_SEAM_BUDGET_MS, 0)
+            ?.takeIf { budgetMs -> budgetMs > 0 }
+            ?.toLong()
+            ?: AndroidFirebaseSdkSnapshotLoader.DEFAULT_SEAM_BUDGET_MS,
+    )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val resultLog = DebugShellResultLog(activity)
     private val probeRunner = DebugShellProbeRunner(

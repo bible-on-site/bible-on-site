@@ -13,7 +13,10 @@ import com.tanah.daily929.dev.network.AndroidPackagedAssetReader
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
 
 internal object AndroidDebugContractShellFactory {
-    fun create(context: Context): DebugContractShell {
+    fun create(
+        context: Context,
+        continuitySeamBudgetMs: Long = AndroidFirebaseSdkSnapshotLoader.DEFAULT_SEAM_BUDGET_MS,
+    ): DebugContractShell {
         val applicationContext = context.applicationContext
         val configuration = AndroidAppConfigurationFactory.create(applicationContext)
         val serviceFactory = ReaderGraphQLServiceFactory(
@@ -56,7 +59,7 @@ internal object AndroidDebugContractShellFactory {
                 applicationId = BuildConfig.APPLICATION_ID,
                 atomicRename = AndroidAtomicFileRename,
             ),
-            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext),
+            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,
@@ -74,7 +77,7 @@ internal object AndroidDebugContractShellFactory {
         )
     }
 
-    private fun firebaseContinuityProbe(context: Context): FirebaseContinuityProbe {
+    private fun firebaseContinuityProbe(context: Context, seamBudgetMs: Long): FirebaseContinuityProbe {
         val persistenceKey = FirebasePersistenceContract.persistenceKey(
             FirebasePersistenceContract.DEFAULT_FIREBASE_APP_NAME,
             FirebasePersistenceContract.PRODUCTION_MOBILESDK_APP_ID,
@@ -96,7 +99,7 @@ internal object AndroidDebugContractShellFactory {
                         sdkError = "google-services asset unparseable",
                     )
                 } else {
-                    AndroidFirebaseSdkSnapshotLoader.loadSnapshot(context, configuration)
+                    AndroidFirebaseSdkSnapshotLoader.loadSnapshot(context, configuration, seamBudgetMs)
                 }
             },
         )

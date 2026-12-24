@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,22 @@ const donorSignInPollMs = 1_000;
 // Android refuses an in-place upgrade unless the target is strictly higher.
 const expectedDonorVersionCode = 50_100_095;
 const upgradeTargetVersionCode = expectedDonorVersionCode + 1;
+// Shared deadline structure with the device probe: the seam budget covers every
+// SDK read the probe performs end to end and is passed to the device as an
+// intent extra, so host and probe bound the same work instead of drifting apart.
+// Sizing is measured, not arbitrary: the full-matrix critical path from launch
+// to report lands at ~6 seconds on the harness emulator with both network reads
+// inside the seam, so 12 seconds is a 2x headroom over the measured path.
+const continuitySeamBudgetMs = 12_000;
+const continuitySeamBudgetExtra = "com.tanah.daily929.dev.extra.FIREBASE_CONTINUITY_SEAM_BUDGET_MS";
+// The host margin covers everything outside the seam: process launch, activity
+// creation, the probe's pre-upgrade file reads, the atomic report write, and
+// collection latency — measured at 1-2 seconds of the ~6 second critical path.
+// Seam budget plus margin reproduces the harness's original 15-second polling
+// deadline exactly: the regression bound is preserved, and a report inside the
+// probe's own worst case can never die to host-side impatience.
+const continuityReportMarginMs = 3_000;
+const continuityReportWaitMs = continuitySeamBudgetMs + continuityReportMarginMs;
 
 const expectedBookmarkNames = Object.freeze({
 	2: "מדורת & \"quoted\" <tag>",
@@ -111,7 +127,12 @@ The upgrade-tier scenarios exercise the genuine in-place upgrade path: a real
 MAUI donor artifact built from the release tag is installed, exercised, and then
 replaced in place (install -r) by the native target — never uninstalled. Those
 scenarios require --donor-apk pointing at the donor artifact and only touch
-${upgradePackage}.`;
+${upgradePackage}.
+
+--skip-build reuses the one APK output path for a single phase only: the fixture
+phase needs the plain debug package while the upgrade phase needs the harness
+namespace, so combining --skip-build with a cross-phase selection (including
+--scenario all) is rejected before anything touches the device.`;
 }
 
 function parseArguments(argv) {
@@ -346,18 +367,28 @@ async function resolveLaunchComponent(serial, packageName) {
 	return component;
 }
 
-async function launchPackage(serial, packageName, extras) {
+async function launchPackage(serial, packageName, extras, integerExtras = {}) {
 	await adbOnDevice(serial, ["shell", "am", "force-stop", packageName]);
 	const component = await resolveLaunchComponent(serial, packageName);
 	const args = ["shell", "am", "start", "-n", component];
 	for (const extra of extras) {
 		args.push("--ez", extra, "true");
 	}
+	for (const [name, value] of Object.entries(integerExtras)) {
+		args.push("--ei", name, String(value));
+	}
 	const start = await adbOnDevice(serial, args);
 	const output = start.stdout.toString("utf8") + start.stderr.toString("utf8");
 	if (/Error|Exception|does not exist/i.test(output)) {
 		throw new Error(`Launch of ${component} failed:\n${output}`);
 	}
+}
+
+/** Launches the upgrade target with the probe extras and the shared seam budget. */
+async function launchUpgradeTarget(serial, extras) {
+	await launchPackage(serial, upgradePackage, extras, {
+		[continuitySeamBudgetExtra]: continuitySeamBudgetMs,
+	});
 }
 
 async function launchProbe(serial) {
@@ -422,6 +453,105 @@ async function runScenario(serial, scenarioName, scenario) {
 	console.log(`PASS ${scenarioName}: ${JSON.stringify(report.state)}`);
 }
 
+/**
+ * Locates the aapt build tool: the newest Android SDK build-tools installation
+ * first (ANDROID_HOME/ANDROID_SDK_ROOT), falling back to the PATH. Artifact
+ * identity inspection is what keeps prebuilt-APK mode honest, so an
+ * unresolvable aapt is a hard error rather than a skipped check.
+ */
+async function findAaptExecutable() {
+	const executableName = process.platform === "win32" ? "aapt.exe" : "aapt";
+	const sdkRoots = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT].filter(Boolean);
+	for (const sdkRoot of sdkRoots) {
+		let versions = [];
+		try {
+			versions = await readdir(path.join(sdkRoot, "build-tools"));
+		} catch {
+			continue;
+		}
+		versions.sort((left, right) => right.localeCompare(left, undefined, { numeric: true }));
+		for (const version of versions) {
+			const candidate = path.join(sdkRoot, "build-tools", version, executableName);
+			try {
+				await access(candidate, fsConstants.X_OK);
+				return candidate;
+			} catch {
+				// Older or partial build-tools directories simply fall through.
+			}
+		}
+	}
+	return executableName;
+}
+
+/**
+ * Reads an APK's declared package id and versionCode off the artifact itself,
+ * before anything reaches the device. adb installs whatever package the APK
+ * declares, so trusting the file name or the scenario intent would let a wrong
+ * artifact silently become a fresh install rather than an in-place upgrade.
+ */
+async function inspectApk(apkFilePath) {
+	const aaptExecutable = await findAaptExecutable();
+	const dump = await runProcess(aaptExecutable, ["dump", "badging", apkFilePath]);
+	const firstLine = dump.stdout.toString("utf8").split(/\r?\n/)[0];
+	const match = firstLine.match(/name='([^']+)' versionCode='(\d+)'/);
+	if (!match) {
+		throw new Error(`Could not parse package identity from ${apkFilePath}:\n${firstLine}`);
+	}
+	return { packageName: match[1], versionCode: Number.parseInt(match[2], 10) };
+}
+
+/** Preflight for the fixture phase target: the artifact must be the plain debug lane. */
+async function assertFixtureTargetArtifact() {
+	const target = await inspectApk(apkPath);
+	if (target.packageName !== debugPackage) {
+		throw new Error(
+			`The fixture scenarios install ${debugPackage}, but ${apkPath} declares ${target.packageName}. ` +
+				"Build the plain debug lane (no -PupgradeHarness) or drop --skip-build.",
+		);
+	}
+}
+
+/**
+ * Preflight for the upgrade-tier artifacts, run before either APK is installed:
+ * both sides must declare the harness package — a donor from another package
+ * would install as a separate app and still satisfy every absence assertion —
+ * and the target must strictly out-version the donor because Android refuses
+ * the in-place upgrade otherwise. The donor's exact versionCode is the harness
+ * pin for the release tag the continuity evidence is keyed to.
+ */
+async function assertUpgradeTierArtifacts(donorApk) {
+	const target = await inspectApk(apkPath);
+	if (target.packageName !== upgradePackage) {
+		throw new Error(
+			`The upgrade-tier scenarios install ${upgradePackage}, but ${apkPath} declares ${target.packageName}. ` +
+				"Build the harness-namespace debug lane (-PupgradeHarness) or drop --skip-build.",
+		);
+	}
+	if (!donorApk) {
+		return;
+	}
+	const donor = await inspectApk(donorApk);
+	if (donor.packageName !== upgradePackage) {
+		throw new Error(
+			`The donor artifact declares ${donor.packageName}, not ${upgradePackage}: installing it would be a fresh ` +
+				"separate app, not the in-place upgrade path the harness proves. Rebuild the donor per " +
+				"docs/app/android-migration-continuity.md with -p:ApplicationId=com.tanah.daily929.dev.upgrade.",
+		);
+	}
+	if (donor.versionCode !== expectedDonorVersionCode) {
+		throw new Error(
+			`Donor artifact versionCode is ${donor.versionCode}, expected ${expectedDonorVersionCode} ` +
+				"(release tag app-v5.1.95 production formula). Rebuild the donor from the pinned tag or update the harness pin.",
+		);
+	}
+	if (target.versionCode <= donor.versionCode) {
+		throw new Error(
+			`Target artifact versionCode ${target.versionCode} is not strictly higher than the donor's ` +
+				`${donor.versionCode}; Android would refuse the in-place upgrade.`,
+		);
+	}
+}
+
 async function installApkInPlace(serial, apkFilePath) {
 	const install = await adbOnDevice(serial, ["install", "-r", "--no-incremental", apkFilePath]);
 	const installOutput = install.stdout.toString("utf8") + install.stderr.toString("utf8");
@@ -461,7 +591,11 @@ async function captureDonorSnapshot(serial) {
 }
 
 async function readContinuityReport(serial) {
-	await waitForRemoteFile(serial, upgradePackage, continuityReportRemotePath);
+	// The wait outlasts the probe's own worst case by construction: seam budget
+	// (shared with the device through the launch extra) plus the measured
+	// launch/write/collection margin. A report that arrives inside the probe's
+	// deadline therefore never dies to host-side impatience.
+	await waitForRemoteFile(serial, upgradePackage, continuityReportRemotePath, continuityReportWaitMs, probePollMs);
 	const reportBytes = await readRemoteFile(serial, upgradePackage, continuityReportRemotePath);
 	return JSON.parse(reportBytes.toString("utf8"));
 }
@@ -473,7 +607,7 @@ async function readMigrationReport(serial) {
 }
 
 function validateContinuityReportBasics(report) {
-	assert.equal(report.schemaVersion, 1, "continuity report schema version");
+	assert.equal(report.schemaVersion, 2, "continuity report schema version");
 	assert.equal(report.probe, "firebase-continuity", "continuity report probe name");
 	assert.equal(report.applicationId, upgradePackage, "continuity report application id");
 	assert.equal(report.persistenceKey, persistenceKey, "continuity report persistence key");
@@ -527,8 +661,10 @@ async function runUpgradeContinuityScenario(serial, donorApk) {
 	await writeRemoteFile(serial, upgradePackage, bookmarkNamesRemotePath, bookmarkBytes);
 	// The in-place upgrade itself: never an uninstall, never a pm clear.
 	await installApkInPlace(serial, apkPath);
-	await launchPackage(serial, upgradePackage, [probeExtra, continuityProbeExtra]);
+	const launchedAtMs = Date.now();
+	await launchUpgradeTarget(serial, [probeExtra, continuityProbeExtra]);
 	const continuity = await readContinuityReport(serial);
+	const reportElapsedMs = Date.now() - launchedAtMs;
 	validateContinuityReportBasics(continuity);
 	assert.equal(continuity.preUpgrade.authClassification, "plaintext", "pre-upgrade auth classification");
 	assert.equal(continuity.preUpgrade.authUid, donor.uid, "pre-upgrade uid matches the donor snapshot");
@@ -538,16 +674,20 @@ async function runUpgradeContinuityScenario(serial, donorApk) {
 	assert.equal(continuity.verdicts.fidSurvivedInSdk, true, "fid survived the upgrade in the SDK read");
 	assert.equal(continuity.postInit.sdkAuthUid, donor.uid, "SDK-restored uid matches the donor snapshot");
 	assert.equal(continuity.postInit.sdkAuthAnonymous, true, "SDK-restored user is anonymous");
+	// Source.SERVER is load-bearing on the device side: the default source can
+	// answer from the donor-era cache and would certify a session the server
+	// never accepted. The exact "success" string is only producible by a
+	// completed server-round-trip through the production security rules.
 	assert.equal(
-		continuity.postInit.firestoreUserReadOutcome,
+		continuity.postInit.firestoreUserServerReadOutcome,
 		"success",
-		"users/{uid} read succeeds with the restored session — the security-rules operational proof",
+		"users/{uid} server read succeeds with the restored session — the security-rules operational proof",
 	);
 	const migration = await readMigrationReport(serial);
 	validateReport("upgrade-continuity", scenarios["current-file-backed"], migration, upgradePackage);
 	console.log(
 		`PASS upgrade-continuity: uid ${donor.uid} survived in place; fid ${donor.fid} survived; ` +
-			`migration state ${JSON.stringify(migration.state)}`,
+			`migration state ${JSON.stringify(migration.state)}; report landed ${reportElapsedMs}ms after launch`,
 	);
 }
 
@@ -562,7 +702,7 @@ async function runUpgradeNeverSignedInScenario(serial, donorApk) {
 	await uninstallUpgradePackage(serial);
 	await installApkInPlace(serial, donorApk);
 	await installApkInPlace(serial, apkPath);
-	await launchPackage(serial, upgradePackage, [continuityProbeExtra]);
+	await launchUpgradeTarget(serial, [continuityProbeExtra]);
 	const continuity = await readContinuityReport(serial);
 	validateContinuityReportBasics(continuity);
 	assert.equal(continuity.preUpgrade.authClassification, "absent", "never-signed-in classification");
@@ -594,7 +734,7 @@ async function runUpgradeEncryptedStoreScenario(serial) {
 			"utf8",
 		),
 	);
-	await launchPackage(serial, upgradePackage, [continuityProbeExtra]);
+	await launchUpgradeTarget(serial, [continuityProbeExtra]);
 	const continuity = await readContinuityReport(serial);
 	validateContinuityReportBasics(continuity);
 	assert.equal(continuity.preUpgrade.authClassification, "encrypted", "encrypted classification");
@@ -633,11 +773,19 @@ async function main() {
 			`The upgrade-tier scenarios need the real MAUI donor artifact: pass --donor-apk PATH.\n${usage()}`,
 		);
 	}
+	if (options.skipBuild && selectedFixtures.length > 0 && selectedUpgrade.length > 0) {
+		throw new Error(
+			"--skip-build cannot serve a cross-phase selection: both phases share the one APK output " +
+				"path but require different package identities (plain debug vs harness namespace). " +
+				"Drop --skip-build so each phase builds its own artifact, or select scenarios from one phase only.",
+		);
+	}
 	let completed = 0;
 	if (selectedFixtures.length > 0) {
 		if (!options.skipBuild) {
 			await buildDebugApk();
 		}
+		await assertFixtureTargetArtifact();
 		for (const scenarioName of selectedFixtures) {
 			await runScenario(serial, scenarioName, scenarios[scenarioName]);
 			completed += 1;
@@ -648,6 +796,7 @@ async function main() {
 		if (!options.skipBuild) {
 			await buildDebugApk({ upgradeHarness: true });
 		}
+		await assertUpgradeTierArtifacts(donorRequired ? options.donorApk : null);
 		for (const scenarioName of selectedUpgrade) {
 			await runUpgradeTierScenario(serial, scenarioName, options.donorApk);
 			completed += 1;

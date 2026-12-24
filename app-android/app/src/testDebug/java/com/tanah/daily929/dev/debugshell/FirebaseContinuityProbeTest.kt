@@ -18,6 +18,7 @@ private const val PERSISTENCE_KEY = "fixture-key"
 private const val DONOR_UID = "donor-uid-fixture"
 private const val DONOR_FID = "donor-fid-fixture"
 private const val OTHER_UID = "other-uid-fixture"
+private const val STATUS_SUCCESS = "success"
 private const val STATUS_REGISTERED = 3
 private const val TOKEN_CREATION_EPOCH = 1798072400
 private const val EXPIRES_IN_SECS = 604800
@@ -34,7 +35,7 @@ class FirebaseContinuityProbeTest {
         val report = files.readReport()
 
         assertEquals(DebugShellProbeStatus.SUCCESS, result.status)
-        assertEquals("success", report.status)
+        assertEquals(STATUS_SUCCESS, report.status)
         assertEquals("plaintext", report.preUpgrade.authClassification)
         assertEquals(DONOR_UID, report.preUpgrade.authUid)
         assertEquals(DONOR_FID, report.preUpgrade.fid)
@@ -44,6 +45,24 @@ class FirebaseContinuityProbeTest {
         assertTrue(report.verdicts.preUpgradeUserPresent)
         assertEquals(APPLICATION_ID, report.applicationId)
         assertEquals(PERSISTENCE_KEY, report.persistenceKey)
+    }
+
+    /** Verifies the server-read outcome propagates into the report shape the harness asserts on. */
+    @Test
+    fun probePropagatesServerReadOutcomeIntoTheHarnessFacingReport() = withHarnessFiles { files ->
+        files.stageAuthStore(DONOR_UID)
+        files.stageInstallation(DONOR_FID)
+        val snapshot = continuitySdkSnapshot(uid = DONOR_UID, fid = DONOR_FID).copy(
+            firestoreUserServerReadOutcome = "success",
+            firestoreUserDocumentExists = false,
+        )
+
+        files.probe(snapshot = snapshot).run()
+        val report = files.readReport()
+
+        assertEquals(2, report.schemaVersion)
+        assertEquals(STATUS_SUCCESS, report.postInit.firestoreUserServerReadOutcome)
+        assertEquals(false, report.postInit.firestoreUserDocumentExists)
     }
 
     /** Verifies the never-signed-in negative row reports absence on both sides without degradation. */

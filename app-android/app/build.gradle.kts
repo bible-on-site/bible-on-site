@@ -289,6 +289,21 @@ dependencies {
                 }
             }
         }
+        // The Firebase closure's transport-support transitives (gRPC's guava/okio,
+        // protobuf-lite) resolve to pre-CVE-patch versions at the pins gRPC and
+        // Firebase declare — the same vulnerable resolution the production MAUI
+        // closure carries today. The floors raise exactly those support libraries
+        // inside the debug lane where Firebase exists; the continuity-relevant
+        // firebase-* pins are untouched, and the wire/persistence formats these
+        // libraries carry are stable across the raised patch lines.
+        for (dependencyConstraint in listOf(libs.guava.android, libs.protobuf.javalite, libs.okio)) {
+            add("debugImplementation", dependencyConstraint) {
+                because(
+                    "Raise the Firebase closure's vulnerable transport-support transitives " +
+                        "to the reviewed secure floor without altering the firebase-* continuity pins.",
+                )
+            }
+        }
     }
     implementation(libs.kotlinx.serialization.json)
     // The continuity-verification wiring is debug-lane-only on purpose: the
