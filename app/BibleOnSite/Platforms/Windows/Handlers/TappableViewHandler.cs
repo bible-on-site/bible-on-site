@@ -191,7 +191,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		_mouseHoldTimer = null;
 	}
 
-	private void OnMouseHoldTimerTick(object? sender, object args)
+	private void OnMouseHoldTimerTick(object? _, object __)
 	{
 		StopMouseHoldTimer();
 		if (!VirtualView.HasSecondaryActivation)
