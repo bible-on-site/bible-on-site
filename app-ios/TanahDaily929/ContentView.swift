@@ -250,7 +250,9 @@ struct ShellSidebarView: View {
             Section("לימוד") {
                 row(.calendar, title: "לוח שנה", systemImage: "calendar")
                 row(.parashaList, title: "פרשה על הפרק", systemImage: "book")
-                row(.masora, title: "מסורה על הפרק", systemImage: "book.closed")
+                if viewModel.preferencesSnapshot.masoraMenuEnabled {
+                    row(.masora, title: "מסורה על הפרק", systemImage: "book.closed")
+                }
                 row(.moadim, title: "מועדים על הפרק", systemImage: "calendar.badge.clock")
                 row(.tanahpedia, title: "תנכפדיה", systemImage: "text.book.closed")
             }
