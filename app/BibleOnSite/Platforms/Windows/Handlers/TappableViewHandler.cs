@@ -26,6 +26,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	private const double MouseHoldSlopDips = 12;
 	private readonly PressGestureTracker _mouseHoldPress = new();
 	private Microsoft.UI.Xaml.DispatcherTimer? _mouseHoldTimer;
+	private EventHandler<object>? _mouseHoldTimerTickHandler;
 	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
 
@@ -174,7 +175,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			Interval = TimeSpan.FromMilliseconds(ReaderGestureTiming.LongPressDurationMs)
 		};
-		timer.Tick += OnMouseHoldTimerTick;
+		_mouseHoldTimerTickHandler = (_, _) => OnMouseHoldTimerTick(timer);
+		timer.Tick += _mouseHoldTimerTickHandler;
 		_mouseHoldTimer = timer;
 		timer.Start();
 	}
@@ -187,13 +189,17 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		timer.Stop();
-		timer.Tick -= OnMouseHoldTimerTick;
+		if (_mouseHoldTimerTickHandler is not null)
+		{
+			timer.Tick -= _mouseHoldTimerTickHandler;
+			_mouseHoldTimerTickHandler = null;
+		}
 		_mouseHoldTimer = null;
 	}
 
-	private void OnMouseHoldTimerTick(object? sender, object __)
+	private void OnMouseHoldTimerTick(Microsoft.UI.Xaml.DispatcherTimer timer)
 	{
-		if (!ReferenceEquals(sender, _mouseHoldTimer))
+		if (!ReferenceEquals(timer, _mouseHoldTimer))
 		{
 			return;
 		}
