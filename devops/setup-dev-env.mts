@@ -14,6 +14,7 @@ import { revisionTriggerMigrations } from "./revision-trigger-migrations.mts";
 import { withDevSyncIngress } from "./rds-sync-access.mts";
 import { rdsMysqlTlsArgs } from "./rds-mysql-tls.mts";
 import { assertLocalAssetTarget, assetBucketCreateArgs, localAssetEnvironment, syncLocalAssetMirror } from "./asset-mirror.mjs";
+import { resolveBunCommand } from "./windows-bun.mjs";
 
 const __filename = fileURLToPath(import.meta.url); // get the resolved path to the file
 const __dirname = path.dirname(__filename); // get the name of the directory
@@ -990,25 +991,6 @@ function installGitHooks(): void {
 	if (result.status !== 0) {
 		throw new Error("Failed to install pre-commit git hooks");
 	}
-}
-
-function resolveBunCommand(): string {
-	if (!isWin) return "bun";
-	const lookup = spawnSync("where", ["bun"], { encoding: "utf8" });
-	const candidates = (lookup.stdout ?? "")
-		.trim()
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter(Boolean);
-	return (
-		candidates
-			.flatMap((candidate) => [
-				candidate,
-				path.join(path.dirname(candidate), "node_modules", "bun", "bin", "bun.exe"),
-			])
-			.find((candidate) => /\.exe$/i.test(candidate) && fs.existsSync(candidate)) ??
-		"bun"
-	);
 }
 
 function bunInstall(dir: string) {

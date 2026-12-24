@@ -17,17 +17,15 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { resolveBunCommand } from "./windows-bun.mjs";
 
-const isWin = process.platform === "win32";
+const bunExecutable = resolveBunCommand();
 const websiteDir = resolve("web/bible-on-site");
 const markerFile = resolve(websiteDir, ".flip-book-was-local");
 
 function bunRun(script, stdio = "inherit") {
-	// shell is required only on Windows to spawn bun's .cmd shim;
-	// argv is fully static — no user input is shelled.
-	return spawnSync("bun", ["run", script], { // nosemgrep
+	return spawnSync(bunExecutable, ["run", script], {
 		cwd: websiteDir,
-		shell: isWin,
 		stdio,
 	});
 }

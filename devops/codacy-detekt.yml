@@ -1,0 +1,28 @@
+# Targeted Codacy detekt 1.23.8 parity configuration.
+#
+# Exact trigger: #4282's MainActivity finding fired at 11 functions because
+# `TooManyFunctions` treats `thresholdInClasses: 11` as violating at equality.
+# Evidence: https://github.com/bible-on-site/bible-on-site/pull/4282#issuecomment-7998824693
+# Codacy's adapter scans explicit Kotlin file inputs, so upstream detekt test-source
+# exclusions do not apply. These are the zero-tolerance parity rules reproduced in
+# `.github/tool-registry.md`: function-count/parameter-count duplication/documentation
+# findings fire in test sources as well. Keeping `excludes` empty is intentional.
+complexity:
+  active: true
+  TooManyFunctions:
+    active: true
+    excludes: []
+  LongParameterList:
+    active: true
+    excludes: []
+  StringLiteralDuplication:
+    active: true
+    excludes: []
+comments:
+  active: true
+  UndocumentedPublicClass:
+    active: true
+    excludes: []
+  UndocumentedPublicFunction:
+    active: true
+    excludes: []

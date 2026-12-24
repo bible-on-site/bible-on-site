@@ -88,11 +88,11 @@ class LegacyFirebaseAuthStoreTest {
         val malformedInputs = listOf(
             "not-json",
             "[]",
-            serializedUser(type = "other"),
-            serializedUser(cachedTokenState = null),
-            serializedUser(applicationName = null),
-            serializedUser(anonymous = null),
-            serializedUser(version = null),
+            serializedUser(metadata = UserMetadata(type = "other")),
+            serializedUser(metadata = UserMetadata(cachedTokenState = null)),
+            serializedUser(metadata = UserMetadata(applicationName = null)),
+            serializedUser(metadata = UserMetadata(anonymous = null)),
+            serializedUser(metadata = UserMetadata(version = null)),
             serializedUser(userInfos = emptyList()),
             serializedUser(userInfos = listOf("{not-json}")),
             serializedUser(listOf(providerJson(providerId = FIREBASE_PROVIDER, uid = null))),
@@ -118,19 +118,23 @@ class LegacyFirebaseAuthStoreTest {
         <map><string name="com.google.firebase.auth.FIREBASE_USER">$serializedUser</string></map>
         """.trimIndent()
 
+    private data class UserMetadata(
+        val type: String? = "com.google.firebase.auth.internal.DefaultFirebaseUser",
+        val cachedTokenState: String? = "token-json-not-inspected",
+        val applicationName: String? = APPLICATION_NAME,
+        val anonymous: Boolean? = true,
+        val version: String? = "2",
+    )
+
     private fun serializedUser(
         userInfos: List<String> = listOf(providerJson(providerId = FIREBASE_PROVIDER, uid = UID)),
-        type: String? = "com.google.firebase.auth.internal.DefaultFirebaseUser",
-        cachedTokenState: String? = "token-json-not-inspected",
-        applicationName: String? = APPLICATION_NAME,
-        anonymous: Boolean? = true,
-        version: String? = "2",
+        metadata: UserMetadata = UserMetadata(),
     ): String = buildJsonObject {
-        type?.let { put("type", it) }
-        cachedTokenState?.let { put("cachedTokenState", it) }
-        applicationName?.let { put("applicationName", it) }
-        anonymous?.let { put("anonymous", it) }
-        version?.let { put("version", it) }
+        metadata.type?.let { put("type", it) }
+        metadata.cachedTokenState?.let { put("cachedTokenState", it) }
+        metadata.applicationName?.let { put("applicationName", it) }
+        metadata.anonymous?.let { put("anonymous", it) }
+        metadata.version?.let { put("version", it) }
         putJsonArray("userInfos") {
             for (userInfo in userInfos) {
                 add(JsonPrimitive(userInfo))

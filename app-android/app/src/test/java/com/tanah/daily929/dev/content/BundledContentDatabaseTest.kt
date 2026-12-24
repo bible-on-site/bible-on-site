@@ -234,21 +234,6 @@ class BundledContentDatabaseTest {
         ready.database.close()
     }
 
-    private fun open(
-        packageFile: File,
-        directory: File,
-        contract: BundledContentDatabaseContract,
-        workingDirectory: File = File(directory, "work"),
-        sourceVersion: String = SOURCE_VERSION,
-    ): ContentDatabaseOpenResult = BundledContentDatabase(
-        contract = contract,
-        packagedSource = FileSource(packageFile),
-        databaseFactory = JdbcSqliteDatabase.Factory,
-        sourceVersion = sourceVersion,
-        workingDirectory = workingDirectory,
-        platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
-    ).open()
-
     private class FileSource(private val file: File) : PackagedBinarySource {
         override fun open() = file.inputStream()
     }
@@ -258,6 +243,21 @@ class BundledContentDatabaseTest {
     }
 
     private companion object {
+        private fun open(
+            packageFile: File,
+            directory: File,
+            contract: BundledContentDatabaseContract,
+            workingDirectory: File = File(directory, "work"),
+            sourceVersion: String = SOURCE_VERSION,
+        ): ContentDatabaseOpenResult = BundledContentDatabase(
+            contract = contract,
+            packagedSource = FileSource(packageFile),
+            databaseFactory = JdbcSqliteDatabase.Factory,
+            sourceVersion = sourceVersion,
+            workingDirectory = workingDirectory,
+            platformEdges = BundledContentPlatformEdges(atomicRename = JavaAtomicFileRename),
+        ).open()
+
         private const val PACKAGE_FILE_NAME = "package.sqlite"
         private const val TANAH_SCHEMA_FILE = "tanah_structure.sql"
         private const val CATALOG_SCHEMA_FILE = "perushim_catalog_structure.sql"
