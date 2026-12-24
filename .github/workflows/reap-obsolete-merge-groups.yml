@@ -92,9 +92,9 @@ jobs:
       group: xcode-acquisition-recovery-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     permissions:
-      contents: read
+      contents: write
       actions: write
-      pull-requests: read
+      pull-requests: write
     steps:
       # This event runs trusted default-branch code, never candidate code/artifacts.
       - uses: actions/checkout@v7
@@ -104,7 +104,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - name: Rerun only acquisition-cancelled xcode lanes once per bounded attempt
+      - name: Recover acquisition-only xcode cancellations within bounded attempts
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node devops/github/ci/reap-obsolete-merge-groups.mjs --apply
