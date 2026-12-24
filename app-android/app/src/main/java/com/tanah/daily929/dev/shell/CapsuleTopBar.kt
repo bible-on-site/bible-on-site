@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
@@ -30,7 +31,7 @@ internal fun CapsuleTopBar(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.height(40.dp),
+        modifier = modifier.height(48.dp),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.primary.copy(alpha = CAPSULE_ALPHA),
         tonalElevation = 3.dp,
@@ -69,10 +70,10 @@ private fun CapsuleButton(
     Box(
         modifier = Modifier
             .width(52.dp)
-            .height(40.dp)
+            .height(48.dp)
             .automationResourceId(automationId, description)
             .alpha(if (enabled) ENABLED_ALPHA else DISABLED_ALPHA)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

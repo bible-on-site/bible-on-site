@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -66,7 +67,7 @@ private fun HomeTile(
         modifier = modifier
             .heightIn(min = 84.dp)
             .automationResourceId(tile.automationId, tile.heading)
-            .clickable {
+            .clickable(role = Role.Button) {
                 val destination = tile.destination
                 if (destination == null) {
                     onIndexPicker()

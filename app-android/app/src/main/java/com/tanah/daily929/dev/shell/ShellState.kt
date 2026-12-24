@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.shell
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,12 @@ internal class ShellState {
 
     /** Render version incremented by the navigator whenever the active route rendering changes. */
     var navigationVersion by mutableIntStateOf(0)
+
+    /** Live predictive-back gesture progress in the platform's 0..1 range. */
+    var predictiveBackProgress by mutableFloatStateOf(0f)
+
+    /** Signed visual drift direction of the live predictive-back edge (-1 left, +1 right, 0 none). */
+    var predictiveBackEdgeDirection by mutableFloatStateOf(0f)
 
     /** Preference version incremented whenever durable preferences notify a change. */
     var preferenceVersion by mutableIntStateOf(0)

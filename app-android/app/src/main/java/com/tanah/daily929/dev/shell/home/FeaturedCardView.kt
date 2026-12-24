@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -100,7 +102,7 @@ internal fun FeaturedCard(
         }
     }
     val clickableModifier = if (state is FeaturedCardUiState.Resolved) {
-        Modifier.clickable(onClick = onOpen)
+        Modifier.clickable(role = Role.Button, onClick = onOpen)
     } else {
         Modifier
     }
@@ -120,7 +122,12 @@ internal fun FeaturedCard(
                 FeaturedCardUiState.Error -> {
                     FeaturedCardMessage(ShellCopy.FEATURED_ERROR)
                     Spacer(modifier = Modifier.height(12.dp))
-                    TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
                         Text(ShellCopy.FEATURED_RETRY)
                     }
                 }
