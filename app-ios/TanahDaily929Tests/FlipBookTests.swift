@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import TanahFeatureState
 import TanahFlipBook
@@ -120,6 +121,26 @@ final class FlipBookTests: XCTestCase {
 
         XCTAssertEqual(tracker.finish(completed: true), .completed(event))
         XCTAssertNil(tracker.finish(completed: true))
+    }
+
+    func testScrollAnchorUsesThePasukIntersectingTheTopReadingEdge() {
+        let frames = [
+            1: CGRect(x: 0, y: -140, width: 320, height: 80),
+            2: CGRect(x: 0, y: -30, width: 320, height: 80),
+            3: CGRect(x: 0, y: 70, width: 320, height: 80)
+        ]
+
+        XCTAssertEqual(ReaderScrollAnchorPolicy.currentPasuk(frames: frames), 2)
+    }
+
+    func testScrollAnchorUsesFirstUpcomingPasukAtTheStart() {
+        let frames = [
+            1: CGRect(x: 0, y: 80, width: 320, height: 80),
+            2: CGRect(x: 0, y: 180, width: 320, height: 80)
+        ]
+
+        XCTAssertEqual(ReaderScrollAnchorPolicy.currentPasuk(frames: frames), 1)
+        XCTAssertNil(ReaderScrollAnchorPolicy.currentPasuk(frames: [:]))
     }
 
     func testInReaderTurnUpdatesCanonicalTargetWithoutArmingShellTransition() async {
