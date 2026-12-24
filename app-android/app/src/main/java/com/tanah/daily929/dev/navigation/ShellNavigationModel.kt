@@ -17,7 +17,8 @@ class ShellNavigationModel {
     fun stackSnapshot(): List<ShellRoute> = entries.toList()
 
     /** Whether in-app navigation history exists above the root. */
-    fun canPop(): Boolean = entries.size > 1
+    val canPop: Boolean
+        get() = entries.size > 1
 
     /** Pushes [route] above the current stack. */
     fun push(route: ShellRoute) {
@@ -30,7 +31,7 @@ class ShellNavigationModel {
      * the exit-confirmation step of the shared pipeline.
      */
     fun pop(): Boolean {
-        if (!canPop()) {
+        if (!canPop) {
             return false
         }
         entries.removeAt(entries.lastIndex)
@@ -43,7 +44,7 @@ class ShellNavigationModel {
      * the root because a no-op navigation never arms the settle gate.
      */
     fun navigateHome(): Boolean {
-        if (!canPop()) {
+        if (!canPop) {
             return false
         }
         while (entries.size > 1) {
@@ -83,6 +84,21 @@ class ShellNavigationModel {
 
     /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
+
+    /**
+     * Updates the visible reader entry after user-driven carousel/chrome navigation.
+     * Link and search anchors are launch inputs, so moving to another perek consumes
+     * them instead of letting a recreated surface land on the stale anchor.
+     */
+    fun updateCurrentReaderPosition(perekId: Int): Boolean {
+        val current = currentRoute() as? ShellRoute.PerekReader
+        val updated = current?.copy(perekId = perekId, pasukNumber = null, articleId = null)
+        val changed = updated != null && updated != current
+        if (changed) {
+            entries[entries.lastIndex] = updated
+        }
+        return changed
+    }
 
     /**
      * Shell-side routing decision for an app link exactly as the reference

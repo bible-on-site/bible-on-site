@@ -87,7 +87,7 @@ internal fun ProductShellScreen(
                 val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
                 val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
-                    navigationHistoryPresent = state.navigationModel.canPop(),
+                    navigationHistoryPresent = state.navigationModel.canPop,
                     transientSurfacePresent = state.indexPickerVisible,
                 )
                 ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion, windowMetrics)

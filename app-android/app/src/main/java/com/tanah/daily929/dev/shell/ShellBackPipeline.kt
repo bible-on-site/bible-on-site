@@ -34,7 +34,7 @@ internal class ShellBackPipeline(
         val decision = BackNavigationPolicy.resolve(
             BackNavigationPolicy.BackState(
                 transientSurfacePresent = state.indexPickerVisible,
-                navigationHistoryPresent = state.navigationModel.canPop(),
+                navigationHistoryPresent = state.navigationModel.canPop,
                 exitPromptShowing = exitController.isPromptShowing,
                 navigationInFlight = state.gate.isInFlight(),
             ),

@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +14,7 @@ class ShellNavigationModelTest {
     fun `the root is always home`() {
         val model = ShellNavigationModel()
         assertEquals(ShellRoute.Home, model.currentRoute())
-        assertFalse(model.canPop())
+        assertFalse(model.canPop)
     }
 
     /** Push and pop maintain the section stack. */
@@ -23,7 +24,7 @@ class ShellNavigationModelTest {
         model.push(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TERMS))
         model.push(ShellRoute.HomeSearch)
         assertEquals(ShellRoute.HomeSearch, model.currentRoute())
-        assertTrue(model.canPop())
+        assertTrue(model.canPop)
         assertTrue(model.pop())
         assertEquals(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TERMS), model.currentRoute())
         assertTrue(model.pop())
@@ -107,4 +108,5 @@ class ShellNavigationModelTest {
         assertFalse(model.navigateRailDestination(ShellRoute.HomeSearch))
         assertEquals(2, model.stackSnapshot().size)
     }
+
 }
