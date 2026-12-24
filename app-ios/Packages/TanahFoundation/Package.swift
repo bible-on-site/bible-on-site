@@ -14,6 +14,10 @@ let package = Package(
         .library(
             name: "TanahFeatureState",
             targets: ["TanahFeatureState"]
+        ),
+        .library(
+            name: "TanahFlipBook",
+            targets: ["TanahFlipBook"]
         )
     ],
     targets: [
@@ -21,6 +25,7 @@ let package = Package(
         .target(
             name: "TanahFeatureState",
             dependencies: ["TanahPlatform"]
-        )
+        ),
+        .target(name: "TanahFlipBook")
     ]
 )

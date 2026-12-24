@@ -48,6 +48,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var navigationPath: [ShellRoute] = []
     @Published public private(set) var navigationInFlight = false
     @Published public private(set) var homeState: HomeFeaturedState = .idle
+    @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
     @Published public var indexPickerPresented = false
 
@@ -228,6 +229,22 @@ public final class ShellViewModel: ObservableObject {
         }
     }
 
+    /// A completed in-reader page turn is already visible, so it retargets
+    /// the canonical route without arming a shell transition. The compact
+    /// shell applies that target in place instead of recreating the reader.
+    public func readerDidTurn(toPerek perekID: Int) {
+        Task {
+            let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
+                AppLinkTarget(perekID: perekID)
+            )
+            guard changed else {
+                return
+            }
+            await synchronizeNavigation()
+            await persistNavigation()
+        }
+    }
+
     private func completeSettledGeneration(_ generation: Int) async {
         let settled = await services.navigationCoordinator.navigationDidSettle(
             expectedGeneration: generation
@@ -285,6 +302,7 @@ public final class ShellViewModel: ObservableObject {
         let homeModel = services.homeModel
         starterObservationTask = Task {
             for await state in starterService.states() where state.isLoaded {
+                starterSnapshot = state.snapshot
                 _ = await homeModel.loadFeatured()
             }
         }

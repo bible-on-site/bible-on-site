@@ -219,9 +219,11 @@ enum ShellComposition {
     }
 
     private static func makeRestorationController(runtime: ShellCompositionRuntime) -> RouteRestorationController {
-        RouteRestorationController(
+        let testStateID = ProcessInfo.processInfo.environment["TANAH_UI_TEST_STATE_ID"]
+        let fileName = testStateID.map { "ios_route_state_ui_\($0).json" } ?? "ios_route_state.json"
+        return RouteRestorationController(
             store: FileRouteSnapshotStore(
-                fileURL: runtime.cachesDirectory.appendingPathComponent("ios_route_state.json", isDirectory: false)
+                fileURL: runtime.cachesDirectory.appendingPathComponent(fileName, isDirectory: false)
             ),
             diagnosticLogger: runtime.diagnosticLogger
         )

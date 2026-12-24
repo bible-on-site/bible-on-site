@@ -8,8 +8,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testHomeShellLoadsWithAccessibleActions() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchIsolatedApp()
 
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["HomePreferences"].exists)
@@ -20,8 +19,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testAdaptiveShellMatchesDeviceWidthClass() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchIsolatedApp()
 
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
         let splitShell = app.descendants(matching: .any).matching(identifier: "AdaptiveSplitShell").firstMatch
@@ -38,8 +36,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testNativeNavigationChromeSupportsBackAndHome() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchIsolatedApp()
 
         let termsButton = app.buttons["HomeTerms"]
         XCTAssertTrue(termsButton.waitForExistence(timeout: 15))
@@ -86,8 +83,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testIndexPickerUsesNativeAccessibleSheetChrome() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchIsolatedApp()
 
         let indexButton = app.buttons["HomeIndex"]
         XCTAssertTrue(indexButton.waitForExistence(timeout: 15))
@@ -106,8 +102,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testPickerRowsMeetMinimumTouchTarget() throws {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launchIsolatedApp()
 
         let indexButton = app.buttons["HomeIndex"]
         XCTAssertTrue(indexButton.waitForExistence(timeout: 15))
@@ -132,6 +127,140 @@ final class TanahDaily929UITests: XCTestCase {
         let selectedPredicate = NSPredicate(format: "selected == true")
         expectation(for: selectedPredicate, evaluatedWith: seferRow)
         waitForExpectations(timeout: 2)
+    }
+
+    @MainActor
+    func testReaderFlipBookLoadsHebrewContentAndProgrammaticTurns() throws {
+        let app = launchIsolatedApp()
+
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let flipBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+        XCTAssertTrue(flipBook.waitForExistence(timeout: 8))
+        let firstPasuk = app.descendants(matching: .any).matching(identifier: "ReaderFirstPasuk").firstMatch
+        XCTAssertTrue(firstPasuk.waitForExistence(timeout: 15))
+        XCTAssertFalse(firstPasuk.label.isEmpty)
+        captureScreenshot(name: "after-reader-flip-book-hebrew-content")
+
+        let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+        XCTAssertTrue(source.exists)
+        let initialSource = source.label
+        let nextButton = app.buttons["ReaderNextPerek"]
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
+        nextButton.tap()
+
+        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
+        expectation(for: changedPredicate, evaluatedWith: source)
+        waitForExpectations(timeout: 5)
+        captureScreenshot(name: "after-reader-flip-book-programmatic-turn")
+    }
+
+    @MainActor
+    func testReaderSpreadPairsCompanionOnLeftOnlyInRegularWidth() throws {
+        let app = launchIsolatedApp()
+
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let primary = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout: 8))
+        let companion = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPane").firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(companion.waitForExistence(timeout: 8))
+            XCTAssertGreaterThan(primary.frame.minX, companion.frame.minX)
+            let flipBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+            XCTAssertTrue(flipBook.exists)
+
+            let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+            XCTAssertTrue(source.exists)
+            let companionSource = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPerekSource")
+                .firstMatch
+            XCTAssertTrue(companionSource.exists)
+            XCTAssertEqual(companionSource.label, source.label)
+            let initialSource = source.label
+            dragTurn(on: flipBook, fromX: 0.98, toX: 0.08, velocity: 80, hold: 0)
+            let turnedPredicate = NSPredicate(format: "label != %@", initialSource)
+            expectation(for: turnedPredicate, evaluatedWith: source)
+            waitForExpectations(timeout: 5)
+            XCTAssertTrue(companion.waitForExistence(timeout: 3))
+            XCTAssertGreaterThan(primary.frame.minX, companion.frame.minX)
+            XCTAssertEqual(companionSource.label, source.label)
+        } else {
+            XCTAssertFalse(companion.exists)
+            XCTAssertTrue(
+                app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch.exists)
+        }
+        captureScreenshot(name: "after-reader-flip-book-adaptive-spread")
+    }
+
+    @MainActor
+    func testReaderTurnTargetRestoresAfterRelaunch() throws {
+        let app = launchIsolatedApp()
+
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+        let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        let initialSource = source.label
+        let nextButton = app.buttons["ReaderNextPerek"]
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
+        nextButton.tap()
+        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
+        expectation(for: changedPredicate, evaluatedWith: source)
+        waitForExpectations(timeout: 5)
+        let turnedSource = source.label
+        let turnedFirstPasuk = app.descendants(matching: .any).matching(identifier: "ReaderFirstPasuk").firstMatch
+        XCTAssertTrue(turnedFirstPasuk.waitForExistence(timeout: 10))
+        XCTAssertFalse(turnedFirstPasuk.label.isEmpty)
+
+        app.terminate()
+        app.launch()
+
+        let restoredSource = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
+        XCTAssertTrue(restoredSource.waitForExistence(timeout: 15))
+        XCTAssertEqual(restoredSource.label, turnedSource)
+    }
+
+    @MainActor
+    func testInteractiveFlipCancellationReportsCallback() throws {
+        let app = launchIsolatedApp()
+
+        let dailyPerek = app.buttons["HomeDailyPerek"]
+        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
+        dailyPerek.tap()
+
+        let turnSurface = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+        XCTAssertTrue(turnSurface.waitForExistence(timeout: 8))
+
+        dragTurn(on: turnSurface, fromX: 0.98, toX: 0.86, velocity: 20, hold: 0.2)
+        let cancelled = app.descendants(matching: .any).matching(identifier: "FlipBookTurnCancelled").firstMatch
+        if !cancelled.waitForExistence(timeout: 0.8) {
+            dragTurn(on: turnSurface, fromX: 0.02, toX: 0.14, velocity: 20, hold: 0.2)
+        }
+        XCTAssertTrue(cancelled.waitForExistence(timeout: 3))
+    }
+
+    private func dragTurn(
+        on surface: XCUIElement,
+        fromX: Double,
+        toX: Double,
+        velocity: XCUIGestureVelocity,
+        hold: TimeInterval
+    ) {
+        let start = surface.coordinate(withNormalizedOffset: CGVector(dx: fromX, dy: 0.48))
+        let end = surface.coordinate(withNormalizedOffset: CGVector(dx: toX, dy: 0.48))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
+    }
+
+    private func launchIsolatedApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launch()
+        return app
     }
 
     private func captureScreenshot(name: String) {
