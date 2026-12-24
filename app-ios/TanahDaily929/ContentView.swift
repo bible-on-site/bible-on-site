@@ -234,11 +234,7 @@ struct ShellSidebarView: View {
                 guard let item else {
                     return
                 }
-                if item == .home {
-                    viewModel.goHome()
-                } else if let route = item.route {
-                    viewModel.activateRoot(route: route)
-                }
+                select(item)
             }
         )
     }
@@ -268,9 +264,25 @@ struct ShellSidebarView: View {
         .accessibilityIdentifier("ShellSidebar")
     }
 
+    private func select(_ item: ShellSidebarItem) {
+        if item == .home {
+            viewModel.goHome()
+        } else if let route = item.route {
+            viewModel.activateRoot(route: route)
+        }
+    }
+
     private func row(_ item: ShellSidebarItem, title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .tag(item)
+        Button {
+            select(item)
+        } label: {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(currentItem == item ? Color.accentColor : Color.primary)
+        .tag(item)
     }
 }
 
