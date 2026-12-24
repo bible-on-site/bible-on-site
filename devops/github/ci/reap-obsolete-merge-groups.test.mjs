@@ -82,7 +82,8 @@ function acquisitionJob(id,attempt=1,name="App iOS Swift scaffold CI") {
  return recoveryJob(id,name,{conclusion:"cancelled",labels:["xcode-27"],runner_id:0,runner_name:"",steps:[],run_attempt:attempt});
 }
 function crossModuleJob(id,attempt=1) {
- return recoveryJob(id,"Cross Module CI",{conclusion:"failure",run_attempt:attempt});
+ return recoveryJob(id,"Cross Module CI",{conclusion:"failure",run_attempt:attempt,
+  steps:[{name:"Check Prerequisites",conclusion:"failure"}]});
 }
 function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,jobs,pullHead=sha("d"),queueNodes}={}) {
  const trigger=recoveryRun({event,number,head,attempt});
@@ -712,6 +713,17 @@ test("a real build/test failure or unrecognized aggregate blocks recovery", asyn
   recoveryJob(904, "Reusable aggregate", {conclusion: "failure"}),
  ]) {
   const f = recoveryFixture({jobs: [acquisitionJob(902), crossModuleJob(903), extra]});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+ for (const spoil of [
+  aggregate => { aggregate.steps = [{name: "Publish Cross Module Coverage To Codacy", conclusion: "failure"}]; },
+  aggregate => { aggregate.steps = [{name: "Checkout", conclusion: "success"}]; },
+ ]) {
+  const aggregate = crossModuleJob(903);
+  spoil(aggregate);
+  const f = recoveryFixture({jobs: [acquisitionJob(902), aggregate]});
   const result = await recoverCall(f, {dryRun: false});
   assert.equal(result.actions[0].reason, "real-failure-present");
   assert.deepEqual(f.state.reruns, []);

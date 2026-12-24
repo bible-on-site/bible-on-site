@@ -291,6 +291,11 @@ function acquisitionLeafShape(job) {
   return job.conclusion === "cancelled" && job.labels.length === 1 && job.labels[0] === "xcode-27"
     && job.runner_id === 0 && job.runner_name === "" && job.steps.length === 0;
 }
+function crossModuleAggregateShape(job) {
+  if (!["failure", "cancelled"].includes(job.conclusion)) return false;
+  const failedSteps = job.steps.filter(step => !["success", "skipped", "neutral"].includes(step?.conclusion));
+  return failedSteps.length === 1 && failedSteps[0].name === "Check Prerequisites";
+}
 async function acquisitionEvidence(api, job) {
   const annotations = await api.getCheckRunAnnotations(checkRunId(job));
   requireValue(Array.isArray(annotations), "ANNOTATION_INVENTORY");
@@ -315,7 +320,7 @@ async function evaluateRecoveryJobs(api, jobs, attempt) {
     if (job.status !== "completed") return { eligible: false, reason: "job-not-complete" };
     if (["success", "skipped", "neutral"].includes(job.conclusion)) continue;
     if (acquisitionLeafShape(job)) leafCandidates.push(job);
-    else if (job.name === "Cross Module CI" && ["failure", "cancelled"].includes(job.conclusion)) aggregates.push(job.id);
+    else if (job.name === "Cross Module CI" && crossModuleAggregateShape(job)) aggregates.push(job.id);
     else blockers.push({ jobId: job.id, name: job.name, conclusion: job.conclusion });
   }
   if (blockers.length > 0) return { eligible: false, reason: "real-failure-present", blockers };
