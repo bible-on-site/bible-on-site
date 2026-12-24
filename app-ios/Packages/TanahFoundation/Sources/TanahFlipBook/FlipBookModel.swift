@@ -167,6 +167,20 @@ public enum FlipBookNavigationPolicy {
         }
     }
 
+    /// Page-curl uses logical book order. UIKit's scroll transition exposes
+    /// physical leaf order instead, so RTL flips the edge vocabulary there.
+    public static func uiKitDataSourceLogicalDelta(
+        edge: FlipBookDataSourceEdge,
+        transitionStyle: FlipBookTransitionStyle,
+        layoutDirection: FlipBookLayoutDirection
+    ) -> Int {
+        let delta = dataSourceLogicalDelta(edge: edge)
+        guard transitionStyle == .scroll, layoutDirection == .rightToLeft else {
+            return delta
+        }
+        return -delta
+    }
+
     public static func spreadPaneOrder(layoutDirection: FlipBookLayoutDirection) -> [FlipBookPane] {
         layoutDirection == .rightToLeft ? [.companion, .primary] : [.primary, .companion]
     }
