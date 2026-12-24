@@ -26,6 +26,7 @@ struct IndexPickerView: View {
             NavigationView {
                 navigationContent
             }
+            .navigationViewStyle(.stack)
         }
     }
 
