@@ -180,7 +180,17 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		return src[i] === ">";
 	};
 
-	const scanPlainToken = (i, previousToken, controlParens) => {
+	const statementBraceKeywords = new Set(["else", "do", "try", "finally", "control-close", "block-close"]);
+	// A brace closes as an operand when it opened in expression position (an
+	// object literal or arrow body); otherwise it closes a statement
+	// block, after which a regex may start a new statement.
+	const braceOpensOperand = (token) => {
+		if (!token || token.type === "operand" || token.type === "control") return false;
+		if (token.type === "keyword") return !statementBraceKeywords.has(token.value);
+		return token.type === "operator" && token.value !== ";";
+	};
+
+	const scanPlainToken = (i, previousToken, controlParens, braceOperands) => {
 		if (isWhitespace(src[i])) return { next: i + 1, token: previousToken };
 		if (isIdentifierStart(src[i])) {
 			let end = i + 1;
@@ -201,6 +211,8 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 			while (end < src.length && (isIdentifierPart(src[end]) || src[end] === ".")) end++;
 			return { next: end, token: operandToken };
 		}
+		const pair = src.slice(i, i + 2);
+		if (pair === "=>") return { next: i + 2, token: { type: "operator", value: pair } };
 		if (src[i] === "(") {
 			controlParens.push(previousToken?.type === "control");
 			return { next: i + 1, token: { type: "operator", value: src[i] } };
@@ -212,11 +224,21 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 				token: closesControlHead ? { type: "keyword", value: "control-close" } : operandToken,
 			};
 		}
+		if (src[i] === "{") {
+			braceOperands.push(braceOpensOperand(previousToken));
+			return { next: i + 1, token: { type: "operator", value: src[i] } };
+		}
+		if (src[i] === "}") {
+			const closesOperand = braceOperands.pop() === true;
+			return {
+				next: i + 1,
+				token: closesOperand ? operandToken : { type: "keyword", value: "block-close" },
+			};
+		}
 		if (src[i] === "!" && previousToken?.type === "operand" && src[i + 1] !== "=") {
 			return { next: i + 1, token: operandToken };
 		}
-		const pair = src.slice(i, i + 2);
-		if (pair === "++" || pair === "--" || src[i] === "]" || src[i] === "}") {
+		if (pair === "++" || pair === "--" || src[i] === "]") {
 			return { next: i + (pair === "++" || pair === "--" ? 2 : 1), token: operandToken };
 		}
 		return { next: i + 1, token: { type: "operator", value: src[i] } };
@@ -237,8 +259,9 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 			if (src[i] === "$" && src[i + 1] === "{") {
 				i += 2; // ${ stays unmasked — it is executable code
 				let depth = 1;
-				let expressionToken = null;
+				let expressionToken = { type: "operator", value: "${" };
 				const expressionControlParens = [];
+				const expressionBraceOperands = [];
 				while (i < src.length && depth > 0) {
 					const two = src.slice(i, i + 2);
 					if (lineComment && two === lineComment) {
@@ -273,6 +296,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 					}
 					if (src[i] === "{") {
 						depth++;
+						expressionBraceOperands.push(braceOpensOperand(expressionToken));
 						expressionToken = { type: "operator", value: "{" };
 						i++;
 						continue;
@@ -283,11 +307,19 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 							i++;
 							break;
 						}
-						expressionToken = operandToken;
+						expressionToken =
+							expressionBraceOperands.pop() === true
+								? operandToken
+								: { type: "keyword", value: "block-close" };
 						i++;
 						continue;
 					}
-					const scanned = scanPlainToken(i, expressionToken, expressionControlParens);
+					const scanned = scanPlainToken(
+						i,
+						expressionToken,
+						expressionControlParens,
+						expressionBraceOperands,
+					);
 					expressionToken = scanned.token;
 					i = scanned.next;
 				}
@@ -301,6 +333,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 	let i = 0;
 	let token = null;
 	const controlParens = [];
+	const braceOperands = [];
 	while (i < src.length) {
 		const two = src.slice(i, i + 2);
 		if (lineComment && two === lineComment) {
@@ -328,7 +361,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 				continue;
 			}
 		}
-		const scanned = scanPlainToken(i, token, controlParens);
+		const scanned = scanPlainToken(i, token, controlParens, braceOperands);
 		token = scanned.token;
 		i = scanned.next;
 	}

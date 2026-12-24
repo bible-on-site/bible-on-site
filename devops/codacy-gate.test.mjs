@@ -193,4 +193,26 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /nonnull-division\.ts:1/);
 	});
+
+	it("does not mistake object-literal division for a regex", () => {
+		const r = runFixture("object-division.mjs", [
+			'const result = {} / input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /object-division\.mjs:1/);
+	});
+
+	it("masks a negated regex statement after a block", () => {
+		const r = runFixture("block-negated-regex.mjs", [
+			"if (ready) {",
+			"\tprepare();",
+			"}",
+			'!/a+"x/.test(value);',
+			'input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.equal((r.stderr.match(/no-replaceall/g) ?? []).length, 1, r.stderr);
+		assert.match(r.stderr, /block-negated-regex\.mjs:5/);
+	});
 });
