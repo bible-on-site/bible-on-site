@@ -50,15 +50,22 @@ internal class ProductShellController(
         }
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
-        restoreNavigationStack(savedInstanceState)
+        restoreInstanceState(savedInstanceState)
         showLoading(capsule)
-        consumeColdStartLink()
+        consumeColdStartLink(savedInstanceState)
         startStartupPipeline()
         return rootFrame
     }
 
     /** The activity's platform Back callback funnels into the shell pipeline. */
     fun handleBackPress() = backPipeline.handleBackPress()
+
+    /** Home re-resolves its dated card whenever the activity returns to the foreground. */
+    fun onResume() {
+        if (state.startupComplete && state.navigationModel.currentRoute() is ShellRoute.Home) {
+            navigator.featuredBinder?.bind()
+        }
+    }
 
     /** Deep links arriving while the shell runs route through the running-channel path. */
     fun onNewIntent(intent: Intent) {
@@ -71,13 +78,17 @@ internal class ProductShellController(
         }
     }
 
-    /** Serializes the navigation stack for process death. */
+    /** Serializes the navigation stack and any still-undelivered link for process death. */
     fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_NAV_STACK, ShellStateSnapshot.serialize(state.navigationModel.stackSnapshot()))
+        state.linkChannel.pendingTarget()?.let { target ->
+            outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
+        }
     }
 
-    /** Releases the background lanes. */
+    /** Releases the background lanes and the featured card's dated refresh. */
     fun onDestroy() {
+        navigator.featuredBinder?.close()
         background.shutdown()
     }
 
@@ -87,7 +98,10 @@ internal class ProductShellController(
         capsule.update(navigationHistoryPresent = false, transientSurfacePresent = false, visible = false)
     }
 
-    private fun consumeColdStartLink() {
+    private fun consumeColdStartLink(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null) {
+            return
+        }
         val target = AppLink.parse(activity.intent?.dataString) ?: return
         state.linkChannel.store(target)
         coldStartLinkPending = true
@@ -133,16 +147,24 @@ internal class ProductShellController(
         }
     }
 
-    private fun restoreNavigationStack(savedInstanceState: Bundle?) {
-        val payload = savedInstanceState?.getString(STATE_NAV_STACK) ?: return
-        val routes = ShellStateSnapshot.deserialize(payload) ?: return
-        for (route in routes) {
-            state.navigationModel.push(route)
+    private fun restoreInstanceState(savedInstanceState: Bundle?) {
+        val payload = savedInstanceState?.getString(STATE_NAV_STACK)
+        val routes = ShellStateSnapshot.deserialize(payload)
+        if (routes != null) {
+            for (route in routes) {
+                state.navigationModel.push(route)
+            }
+        }
+        val target = ShellStateSnapshot.deserializePendingTarget(savedInstanceState?.getString(STATE_PENDING_LINK))
+        if (target != null) {
+            state.linkChannel.store(target)
+            coldStartLinkPending = true
         }
     }
 
     private companion object {
         private const val STATE_NAV_STACK = "shell.navStack"
+        private const val STATE_PENDING_LINK = "shell.pendingLink"
         private const val BACKGROUND_THREADS = 2
     }
 }

@@ -48,6 +48,19 @@ class PerekCatalogTest {
         assertEquals("שמואל א ג", catalog.perekSource(shmuelAlefGimel.perekId))
     }
 
+    /** Ezra and Nehemiah preserve their distinguishing prefixes and distinct targets. */
+    @Test
+    fun `ezra and nehemiah preserve their distinguishing prefixes and distinct targets`() {
+        val catalog = loadGoldenCatalog()
+
+        val ezraOne = catalog.getPerek(842)!!
+        val nehemiahOne = catalog.getPerek(852)!!
+        assertEquals(70, ezraOne.additional)
+        assertEquals(50, nehemiahOne.additional)
+        assertEquals("עזרא ע א", catalog.perekSource(ezraOne.perekId))
+        assertEquals("עזרא נ א", catalog.perekSource(nehemiahOne.perekId))
+    }
+
     /** Perek source formats with gematria numerals including the fifteen substitution. */
     @Test
     fun `perek source formats with gematria numerals including the fifteen substitution`() {

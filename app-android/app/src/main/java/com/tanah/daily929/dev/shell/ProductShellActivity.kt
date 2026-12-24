@@ -18,13 +18,13 @@ import android.window.OnBackInvokedDispatcher
  * death restores through the versioned navigation snapshot.
  *
  * Back handling uses the platform's own dual mechanism — no androidx needed.
- * On API 33+ every back invocation (gesture or key) reaches the registered
- * `OnBackInvokedDispatcher` callback; on older levels every back press —
- * button or gesture — arrives as a `KEYCODE_BACK` key event through the
- * activity's key dispatch, the exact channel the platform's legacy callback
- * itself was invoked from. Either way the shell's single consumption pipeline
- * sees every press, so the predictive-back gesture can never bypass the
- * exit-confirmation contract.
+ * The manifest opts into `OnBackInvokedDispatcher`, so on API 33+ every back
+ * invocation (gesture or key) reaches the registered callback; on older levels
+ * every back press — button or gesture — arrives as a `KEYCODE_BACK` key event
+ * through the activity's key dispatch, the exact channel the platform's legacy
+ * callback itself was invoked from. Either way the shell's single consumption
+ * pipeline sees every press, so the predictive-back gesture can never bypass
+ * the exit-confirmation contract.
  */
 open class ProductShellActivity : Activity() {
     private lateinit var controller: ProductShellController
@@ -49,6 +49,11 @@ open class ProductShellActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         controller.onNewIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller.onResume()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

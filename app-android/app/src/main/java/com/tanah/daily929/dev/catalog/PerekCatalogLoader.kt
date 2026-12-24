@@ -53,16 +53,21 @@ object PerekCatalogLoader {
 
     /**
      * Reference additional-letter mapping: the Hebrew letter text to its
-     * ordinal in the alphabet — aleph is the first additional, bet the
-     * second, and letters past yud carry no additional ordinal.
+     * gematria value — א/ב/ג for the ordinal splits and ע/נ for עזרא/נחמיה.
      */
     internal fun parseAdditionalLetter(letter: String?): Int? {
         val trimmed = letter?.trim()?.takeIf { it.length == 1 } ?: return null
-        val ordinal = trimmed[0] - ALEPH + 1
-        return ordinal.takeIf { it in FIRST_ADDITIONAL_ORDINAL..LAST_ADDITIONAL_ORDINAL }
+        return when (trimmed[0]) {
+            'א' -> 1
+            'ב' -> 2
+            'ג' -> GIMEL_ADDITIONAL
+            'נ' -> NUN_ADDITIONAL
+            'ע' -> AYIN_ADDITIONAL
+            else -> null
+        }
     }
 
-    private const val ALEPH = 'א'
-    private const val FIRST_ADDITIONAL_ORDINAL = 1
-    private const val LAST_ADDITIONAL_ORDINAL = 10
+    private const val GIMEL_ADDITIONAL = 3
+    private const val NUN_ADDITIONAL = 50
+    private const val AYIN_ADDITIONAL = 70
 }

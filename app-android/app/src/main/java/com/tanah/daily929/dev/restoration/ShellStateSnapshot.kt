@@ -99,5 +99,49 @@ object ShellStateSnapshot {
         }
     }
 
+    /**
+     * Serializes a deep link that still owes delivery across process death.
+     * Kept separate from the stack snapshot: a delivered link belongs only to
+     * its reader route, while an undelivered one must survive restoration.
+     */
+    fun serializePendingTarget(target: AppLink.Target): String = PENDING_LINK_PREFIX + listOf(
+        target.perekId.toString(),
+        target.articleId?.toString().orEmpty(),
+        target.pasukNumber?.toString().orEmpty(),
+    ).joinToString(FIELD_SEPARATOR)
+
+    /** Validates and restores a pending deep link, discarding malformed payloads. */
+    fun deserializePendingTarget(payload: String?): AppLink.Target? {
+        val fields = payload
+            ?.takeIf { it.startsWith(PENDING_LINK_PREFIX) }
+            ?.removePrefix(PENDING_LINK_PREFIX)
+            ?.split(FIELD_SEPARATOR)
+            ?.takeIf { it.size == PENDING_LINK_FIELD_COUNT }
+            ?: return null
+        return parsePendingTargetFields(fields)
+    }
+
+    private fun parsePendingTargetFields(fields: List<String>): AppLink.Target? {
+        val perekId = fields[0].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+        val articleId = parseOptionalPositiveField(fields[1])
+        val pasukNumber = parseOptionalPositiveField(fields[2])
+        val validPerek = perekId in 1..AppLink.LAST_PEREK_ID
+        val validArticle = articleId == null || articleId > 0
+        val validPasuk = pasukNumber == null || pasukNumber > 0
+        val validShape = articleId == null || pasukNumber == null
+        val validTarget = validPerek && validArticle && validPasuk && validShape
+        return if (validTarget) {
+            AppLink.Target(perekId = perekId, articleId = articleId, pasukNumber = pasukNumber)
+        } else {
+            null
+        }
+    }
+
+    private fun parseOptionalPositiveField(raw: String): Int? =
+        if (raw.isEmpty()) null else raw.toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+
     private const val READER_FIELD_COUNT = 4
+    private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"
+    private const val PENDING_LINK_FIELD_COUNT = 3
+    private const val INVALID_OPTIONAL_FIELD = -1
 }

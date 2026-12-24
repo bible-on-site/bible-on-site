@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.catalog.CatalogPerek
 import com.tanah.daily929.dev.catalog.HomePerekResolution
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.catalog.PerekSchedule
+import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.home.FeaturedCardView
 import java.util.TimeZone
 import java.util.concurrent.ExecutorService
@@ -25,17 +26,32 @@ internal class FeaturedCardBinder(
     private val background: ExecutorService,
     private val openReader: (Int) -> Unit,
 ) {
+    private var boundFeaturedPerekId: Int? = null
+    private var learningDateRefreshScheduled = false
+    private val learningDateRefresh = Runnable {
+        learningDateRefreshScheduled = false
+        if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+            bind()
+        }
+    }
+
     /** Resolves and binds the featured card onto the live home screen. */
     fun bind() {
+        bindResolution(resolveFeatured())
+    }
+
+    private fun bindResolution(resolution: HomePerekResolution?) {
         val screen = state.homeScreen ?: return
-        val resolution = resolveFeatured()
         val catalog = state.catalog
         val perek = resolution?.perek
         val isLastLearnt = resolution?.isLastLearnt == true
         if (perek == null || catalog == null) {
+            boundFeaturedPerekId = null
             screen.showFeaturedError()
         } else {
+            boundFeaturedPerekId = perek.perekId
             screen.showFeaturedResolved(buildResolvedModel(catalog, perek, isLastLearnt))
+            scheduleLearningDateRefresh()
         }
     }
 
@@ -64,22 +80,58 @@ internal class FeaturedCardBinder(
         )
     }
 
-    /** Opens the reader at the featured perek — resolution reruns fresh at tap time. */
+    /** Opens the reader at the featured perek — the rendered card and tap share one resolution. */
     fun openFeatured() {
-        val perekId = resolveFeatured()?.perek?.perekId ?: return
-        openReader(perekId)
+        val resolution = resolveFeatured()
+        val perek = resolution?.perek ?: return
+        if (perek.perekId != boundFeaturedPerekId) {
+            bindResolution(resolution)
+        }
+        openReader(perek.perekId)
     }
 
     /** The retry edge: re-run the catalog adoption read and rebind — never a dead card. */
+    @Suppress("TooGenericExceptionCaught")
     fun retry() {
         state.homeScreen?.showFeaturedLoading()
         background.execute {
-            val payload = ShellStartupBinder.catalogRead(context).blockingRead()
+            val payload = try {
+                ShellStartupBinder.catalogRead(context).blockingRead()
+            } catch (_: Exception) {
+                // Startup deliberately degrades every local-read failure; the retry
+                // edge owns the same contract so a repeated read failure re-enters
+                // the retryable error state instead of crashing the process.
+                null
+            }
             handler.post {
-                catalogOrSchedule(payload.catalog, payload.schedule)
+                if (payload == null) {
+                    state.catalog = null
+                    state.schedule = null
+                } else {
+                    catalogOrSchedule(payload.catalog, payload.schedule)
+                }
                 bind()
             }
         }
+    }
+
+    /** Releases the dated refresh callback before the activity edge tears down. */
+    fun close() {
+        learningDateRefreshScheduled = false
+        handler.removeCallbacks(learningDateRefresh)
+    }
+
+    private fun scheduleLearningDateRefresh() {
+        if (learningDateRefreshScheduled) {
+            return
+        }
+        val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
+        val nowUtc = System.currentTimeMillis()
+        val nextUtc = LearningDateResolver.nextLearningDateChangeUtcMillis(nowUtc) { utcMillis ->
+            timezone.getOffset(utcMillis).toLong()
+        }
+        learningDateRefreshScheduled = true
+        handler.postDelayed(learningDateRefresh, (nextUtc - nowUtc).coerceAtLeast(1L))
     }
 
     private fun catalogOrSchedule(newCatalog: PerekCatalog?, newSchedule: PerekSchedule?) {

@@ -72,4 +72,21 @@ class ShellStateSnapshotTest {
         val restored = ShellStateSnapshot.deserialize("v1;$entries")
         assertEquals(ShellStateSnapshot.MAX_DEPTH, restored?.size)
     }
+
+    /** An undelivered deep link round-trips separately from the stack. */
+    @Test
+    fun `an undelivered deep link round-trips separately from the stack`() {
+        val target = com.tanah.daily929.dev.links.AppLink.Target(perekId = 5, pasukNumber = 3)
+        val restored = ShellStateSnapshot.deserializePendingTarget(ShellStateSnapshot.serializePendingTarget(target))
+        assertEquals(target, restored)
+    }
+
+    /** Malformed or contradictory pending links discard atomically. */
+    @Test
+    fun `malformed or contradictory pending links discard atomically`() {
+        assertNull(ShellStateSnapshot.deserializePendingTarget(null))
+        assertNull(ShellStateSnapshot.deserializePendingTarget("linkv1;9999,,"))
+        assertNull(ShellStateSnapshot.deserializePendingTarget("linkv1;5,x,"))
+        assertNull(ShellStateSnapshot.deserializePendingTarget("linkv1;5,2,3"))
+    }
 }
