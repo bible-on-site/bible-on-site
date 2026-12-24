@@ -38,6 +38,7 @@
 		C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */; };
 		031BC3334975025BA5AD173B /* HebrewCalendarScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */; };
 		BC67A2F18A43E0E9116659E6 /* HomeOfflineShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */; };
+		A1B2C3D4E5F60718293A4B01 /* HomeLayoutPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */; };
 		3DE13822A7740DFEABE214E7 /* OfflineSnapshotServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */; };
 		86B30C571FA4FD1B038E1901 /* PerekCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */; };
 		51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */; };
@@ -94,6 +95,7 @@
 		9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkModelTests.swift; sourceTree = "<group>"; };
 		69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HebrewCalendarScheduleTests.swift; sourceTree = "<group>"; };
 		1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeOfflineShellTests.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutPolicyTests.swift; sourceTree = "<group>"; };
 		08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSnapshotServiceTests.swift; sourceTree = "<group>"; };
 		32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerekCatalogServiceTests.swift; sourceTree = "<group>"; };
 		D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteRestorationTests.swift; sourceTree = "<group>"; };
@@ -179,6 +181,7 @@
 				9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */,
 				69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */,
 				1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */,
+				A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */,
 				08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */,
 				32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */,
 				D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */,
@@ -387,6 +390,7 @@
 				C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */,
 				031BC3334975025BA5AD173B /* HebrewCalendarScheduleTests.swift in Sources */,
 				BC67A2F18A43E0E9116659E6 /* HomeOfflineShellTests.swift in Sources */,
+				A1B2C3D4E5F60718293A4B01 /* HomeLayoutPolicyTests.swift in Sources */,
 				3DE13822A7740DFEABE214E7 /* OfflineSnapshotServiceTests.swift in Sources */,
 				86B30C571FA4FD1B038E1901 /* PerekCatalogServiceTests.swift in Sources */,
 				51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */,

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class TanahDaily929UITests: XCTestCase {
@@ -15,6 +16,24 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(app.buttons["HomeDailyPerek"].exists)
         XCTAssertTrue(app.buttons["HomeIndex"].exists)
         captureScreenshot(name: "after-home-native-navigation")
+    }
+
+    @MainActor
+    func testAdaptiveShellMatchesDeviceWidthClass() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
+        let splitShell = app.descendants(matching: .any).matching(identifier: "AdaptiveSplitShell").firstMatch
+        let multiColumnHome = app.descendants(matching: .any).matching(identifier: "HomeMultiColumnLayout").firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(splitShell.waitForExistence(timeout: 5))
+            XCTAssertTrue(multiColumnHome.exists)
+        } else {
+            XCTAssertFalse(splitShell.exists)
+            XCTAssertFalse(multiColumnHome.exists)
+        }
+        captureScreenshot(name: "after-adaptive-home-shell")
     }
 
     @MainActor

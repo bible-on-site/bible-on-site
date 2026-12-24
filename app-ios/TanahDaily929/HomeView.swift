@@ -3,27 +3,30 @@ import TanahFeatureState
 
 struct HomeView: View {
     @ObservedObject var viewModel: ShellViewModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutPolicy: HomeLayoutPolicy {
+        HomeLayoutPolicy(
+            widthClass: horizontalSizeClass == .regular ? .regular : .compact,
+            usesAccessibilityLayout: dynamicTypeSize.usesAccessibilityLayout
+        )
+    }
+
+    private var homeTiles: [HomeTile] {
+        HomeTileCatalog.tiles(masoraMenuEnabled: viewModel.preferencesSnapshot.masoraMenuEnabled)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             searchEntry
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    hero
-                    featuredSection
-                    verse
-                    HomeTileGrid(
-                        tiles: HomeTileCatalog.tiles(
-                            masoraMenuEnabled: viewModel.preferencesSnapshot.masoraMenuEnabled
-                        ),
-                        activate: { viewModel.activate(tile: $0) }
-                    )
-                }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 30)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                homeLayout
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 30)
+                    .frame(maxWidth: CGFloat(layoutPolicy.maximumContentWidth))
+                    .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("HomeScrollView")
             .background(HomeColors.background)
@@ -34,6 +37,37 @@ struct HomeView: View {
         }
         .sheet(isPresented: $viewModel.indexPickerPresented) {
             IndexPickerView(viewModel: viewModel)
+        }
+    }
+
+    @ViewBuilder
+    private var homeLayout: some View {
+        if layoutPolicy.usesMultiColumn {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 20) {
+                    hero
+                    featuredSection
+                    verse
+                }
+                .frame(maxWidth: CGFloat(layoutPolicy.featureColumnWidth))
+                HomeTileGrid(
+                    tiles: homeTiles,
+                    activate: { viewModel.activate(tile: $0) }
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("HomeMultiColumnLayout")
+        } else {
+            VStack(alignment: .leading, spacing: 20) {
+                hero
+                featuredSection
+                verse
+                HomeTileGrid(
+                    tiles: homeTiles,
+                    activate: { viewModel.activate(tile: $0) }
+                )
+            }
         }
     }
 
@@ -66,7 +100,7 @@ struct HomeView: View {
         .padding(.horizontal, 22)
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .frame(maxWidth: 680)
+        .frame(maxWidth: CGFloat(layoutPolicy.maximumContentWidth))
         .frame(maxWidth: .infinity)
         .background(HomeColors.background)
     }
@@ -122,7 +156,8 @@ struct HomeView: View {
                     title: presentation.title,
                     verseCountText: presentation.verseCountText,
                     articleCountText: presentation.articleCountText,
-                    actionTitle: presentation.actionTitle
+                    actionTitle: presentation.actionTitle,
+                    usesStackedAction: layoutPolicy.usesMultiColumn
                 )
             }
             .buttonStyle(.plain)
@@ -138,7 +173,8 @@ struct HomeView: View {
                 title: "",
                 verseCountText: "פסוקים",
                 articleCountText: "מאמרים",
-                actionTitle: "לפרק של היום"
+                actionTitle: "לפרק של היום",
+                usesStackedAction: layoutPolicy.usesMultiColumn
             )
             .accessibilityLabel("פתיחת הפרק היומי")
             .accessibilityIdentifier("HomeDailyPerek")
@@ -167,6 +203,7 @@ struct FeaturedPerekCardContent: View {
     let verseCountText: String
     let articleCountText: String
     let actionTitle: String
+    var usesStackedAction = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -198,7 +235,7 @@ struct FeaturedPerekCardContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Group {
-                    if dynamicTypeSize.usesAccessibilityLayout {
+                    if dynamicTypeSize.usesAccessibilityLayout || usesStackedAction {
                         VStack(alignment: .leading, spacing: 12) {
                             counts
                             actionContent
@@ -218,6 +255,7 @@ struct FeaturedPerekCardContent: View {
         }
         .background(HomeColors.navy)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var counts: some View {
