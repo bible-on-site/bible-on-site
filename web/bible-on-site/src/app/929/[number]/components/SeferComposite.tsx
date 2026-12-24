@@ -16,6 +16,7 @@ import { TABLET_MIN_WIDTH, useIsWideEnough } from "@/hooks/useIsWideEnough";
 import {
 	useSeferBookInitialUrlSync,
 	useSeferBookToggleState,
+	useSeferNarrowFallback,
 } from "@/hooks/useSeferBookToggle";
 import type { ArticleSummary } from "@/lib/articles";
 import { isPasukCitationHash } from "@/lib/pasuk-anchor";
@@ -263,12 +264,15 @@ const ClientWrapper = (props: {
 		[presentation, props.imagesByPerek],
 	);
 
-	// Don't render anything on mobile - sefer view is tablet+ only
-	// Return null during SSR/initial render to avoid hydration mismatch,
-	// then check viewport after hydration
-	if (isWideEnough === false) {
+	const narrowFallback = useSeferNarrowFallback(isWideEnough, everToggled);
+
+	// A narrow phone or split window gets the flat one-pane chapter. Once the
+	// book has been presented on a wide layout, keep it mounted invisibly so a
+	// rotation or resize does not discard reader position, article state or audio.
+	if (isWideEnough === false && !narrowFallback) {
 		return null;
 	}
+	const bookVisible = currentlyToggled && isWideEnough === true;
 	const initialBookPage =
 		bookPageFromPath(pathname, props.perekObj.sefer) ??
 		bookPageFromQuery(searchParams.get("bookPage")) ??
@@ -288,11 +292,13 @@ const ClientWrapper = (props: {
 				onToggle={onToggleFromUser}
 			/>
 			<main
-				hidden={display === "none"}
+				hidden={display === "none" || narrowFallback}
 				style={{ display }}
+				aria-hidden={narrowFallback || undefined}
+				data-narrow-fallback={narrowFallback || undefined}
 				className={`${styles.seferOverlay} ${
 					currentlyToggled ? styles.visible : styles.hidden
-				}`}
+				}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
 			>
 				{everToggled ? (
 					<Sefer
@@ -316,7 +322,7 @@ const ClientWrapper = (props: {
 						perekPasukUnits={props.perekPasukUnits}
 						perekMetric={props.perekMetric}
 						qaEnabled={props.qaEnabled}
-						isVisible={currentlyToggled}
+						isVisible={bookVisible}
 					/>
 				) : currentlyToggled ? (
 					<SeferLoadingIndicator />

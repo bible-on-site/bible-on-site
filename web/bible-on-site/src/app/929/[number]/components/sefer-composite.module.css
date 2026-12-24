@@ -9,7 +9,7 @@
   top: 72px;
   left: 0;
   width: 100vw;
-  height: calc(100vh - 72px);
+  height: calc(100dvh - 72px);
   z-index: 9999;
   background-color: white;
   /* This opaque, viewport-sized reader owns its painted bounds. Keep fold
@@ -24,6 +24,11 @@
 
 .hidden {
   opacity: 0;
+}
+
+.narrowFallback {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .loadingContainer {

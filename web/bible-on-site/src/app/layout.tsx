@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import packageJson from "../../package.json";
 import "./globals.css";
 
@@ -37,6 +37,12 @@ export const metadata: Metadata = {
 		description: SITE_DESCRIPTION,
 		canonical: "/",
 	}),
+};
+
+// Let Android and foldable keyboards shrink the layout viewport instead of
+// covering fixed reader controls and dialog actions.
+export const viewport: Viewport = {
+	interactiveWidget: "resizes-content",
 };
 
 const siteJsonLd = buildGraph([organizationNode(), websiteNode()]);

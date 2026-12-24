@@ -4,6 +4,7 @@
 
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_launcher"
@@ -17,6 +18,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Android App Links: verified https links to perek pages on the
+                 website open directly in the app. Both Hebrew IDN domains are
+                 claimed exactly like the reference — תנך.co.il and תנך.com in
+                 punycode. 929.org.il stays unclaimed because it is a redirect
+                 that cannot host assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="xn--febl3a.co.il" />
+                <data android:host="xn--febl3a.com" />
+                <data android:pathPrefix="/929" />
             </intent-filter>
         </activity>
     </application>

@@ -425,6 +425,12 @@ export const SeferPanel = memo(function SeferPanel({
 		setArticleFullscreen(false);
 	}, []);
 
+	// A resize into the flat one-pane fallback keeps the companion article
+	// embedded, but cannot leave its body-level modal above that flat reader.
+	useEffect(() => {
+		if (!isActive && articleFullscreen) closeArticleFullscreen();
+	}, [isActive, articleFullscreen, closeArticleFullscreen]);
+
 	// Escape exits the article fullscreen (browser fullscreen stays the
 	// book's own concern — this overlay is the article's, #2544 item 7).
 	useEffect(() => {

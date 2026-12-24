@@ -19,6 +19,21 @@ val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
+// The production Firebase configuration is already public repository content;
+// the debug lane bundles it as an asset for programmatic continuity wiring.
+val googleServicesJsonSource =
+    rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
+// The upgrade harness shares one application id and signing identity between
+// the MAUI donor artifact and this native target, which is what makes the
+// genuine in-place upgrade path exercisable. `-PupgradeHarness` shifts the
+// debug lane into that harness namespace for exactly those runs.
+val upgradeHarnessApplicationIdSuffix = if (project.hasProperty("upgradeHarness")) ".upgrade" else ""
+// Android refuses an in-place upgrade whose versionCode is not strictly higher
+// than the installed donor's. The donor built from the pinned release tag
+// reports the production-formula versionCode, so harness builds take an
+// explicit override (`-PupgradeHarnessVersionCode=...`) instead of the natural
+// scaffold ordering.
+val upgradeHarnessVersionCodeOverride = (project.findProperty("upgradeHarnessVersionCode") as String?)?.toInt()
 val generatedAssetsDirectory = layout.buildDirectory.dir("generated/bundled-content-assets")
 val bundledContentFileNames = listOf(
     "sefaria-dump-5784-sivan-4.tanah_view.sqlite",
@@ -60,6 +75,17 @@ val copyBundledContentAssets = tasks.register<Copy>("copyBundledContentAssets") 
         }
     }
 }
+val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
+    doLast {
+        check(googleServicesJsonSource.asFile.isFile) {
+            "Missing shared google-services.json: $googleServicesJsonSource"
+        }
+    }
+    from(googleServicesJsonSource.asFile.parent) {
+        include(googleServicesJsonSource.asFile.name)
+    }
+    into(generatedAssetsDirectory)
+}
 
 android {
     namespace = "com.tanah.daily929.dev"
@@ -68,10 +94,11 @@ android {
     defaultConfig {
         // Deliberately distinct from the production com.tanah.daily929 identity.
         // There is intentionally no signing configuration or store deployment wiring here.
-        applicationId = "com.tanah.daily929.dev"
+        applicationId = "com.tanah.daily929.dev$upgradeHarnessApplicationIdSuffix"
         minSdk = 24
         targetSdk = 37
-        versionCode = versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
+        versionCode = upgradeHarnessVersionCodeOverride
+            ?: versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
         versionName = "$versionMajor.$versionMinor.$versionPatch"
     }
 
@@ -128,6 +155,9 @@ androidComponents {
             "Product flavors require a separate product-axis design; delivery lanes stay in build types"
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyBundledContentAssets) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
             task.destinationDirectory
         }
     }
@@ -259,8 +289,30 @@ dependencies {
                 }
             }
         }
+        // The Firebase closure's transport-support transitives (gRPC's guava/okio,
+        // protobuf-lite) resolve to pre-CVE-patch versions at the pins gRPC and
+        // Firebase declare — the same vulnerable resolution the production MAUI
+        // closure carries today. The floors raise exactly those support libraries
+        // inside the debug lane where Firebase exists; the continuity-relevant
+        // firebase-* pins are untouched, and the wire/persistence formats these
+        // libraries carry are stable across the raised patch lines.
+        for (dependencyConstraint in listOf(libs.guava.android, libs.protobuf.javalite, libs.okio)) {
+            add("debugImplementation", dependencyConstraint) {
+                because(
+                    "Raise the Firebase closure's vulnerable transport-support transitives " +
+                        "to the reviewed secure floor without altering the firebase-* continuity pins.",
+                )
+            }
+        }
     }
     implementation(libs.kotlinx.serialization.json)
+    // The continuity-verification wiring is debug-lane-only on purpose: the
+    // pins reproduce the production Firebase closure exactly so the debug
+    // upgrade harness observes the real plaintext persistence contract, while
+    // the internal and production lanes carry no Firebase dependency yet.
+    debugImplementation(libs.firebase.auth)
+    debugImplementation(libs.firebase.firestore)
+    debugImplementation(libs.firebase.installations)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
 }

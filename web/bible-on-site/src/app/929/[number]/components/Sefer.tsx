@@ -273,6 +273,9 @@ const Sefer = (props: {
 
 	const openBookshelf = useCallback(() => setIsBookshelfOpen(true), []);
 	const closeBookshelf = useCallback(() => setIsBookshelfOpen(false), []);
+	useEffect(() => {
+		if (!isVisible) closeBookshelf();
+	}, [isVisible, closeBookshelf]);
 	const toggleQaWidget = useCallback(() => {
 		document.dispatchEvent(new Event(QA_WIDGET_TOGGLE_EVENT));
 	}, []);

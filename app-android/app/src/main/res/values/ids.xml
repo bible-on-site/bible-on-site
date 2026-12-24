@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Stable automation-id compatibility surface. The reference MAUI app maps each
+  XAML AutomationId to the Android resource-id `com.tanah.daily929:id/<Name>`
+  so Appium locators bind through `By.Id` while content-description stays free
+  for semantic accessibility. Declaring the same names here keeps the
+  executable e2e contract identical across the rewrite: a view carrying
+  `R.id.HomeIndex` serializes in the UiAutomator tree exactly like its MAUI
+  predecessor. These names are migration-critical — never rename them.
+-->
+<resources>
+    <!-- Top capsule chrome -->
+    <item name="TopBarBackButton" type="id" />
+    <item name="TopBarHomeButton" type="id" />
+    <!-- Home screen -->
+    <item name="HomeScrollView" type="id" />
+    <item name="HomePreferences" type="id" />
+    <item name="HomeGlobalSearch" type="id" />
+    <item name="HomeDailyPerek" type="id" />
+    <item name="HomeDailySource" type="id" />
+    <item name="HomeVerseCount" type="id" />
+    <item name="HomeArticleCount" type="id" />
+    <item name="HomeIndex" type="id" />
+    <item name="HomeCalendar" type="id" />
+    <item name="HomeParasha" type="id" />
+    <item name="HomeTanahpedia" type="id" />
+    <item name="HomeMasora" type="id" />
+    <item name="HomeMoadim" type="id" />
+    <item name="HomeAuthors" type="id" />
+    <item name="HomeBulletin" type="id" />
+    <item name="HomeContact" type="id" />
+    <item name="HomeDonations" type="id" />
+    <item name="HomeTerms" type="id" />
+    <item name="HomeIndexPicker" type="id" />
+    <!-- Cascading 929 index picker -->
+    <item name="PerekPickerPopup" type="id" />
+    <item name="PerekPickerCard" type="id" />
+    <item name="PerekPickerGroupList" type="id" />
+    <item name="PerekPickerSeferList" type="id" />
+    <item name="PerekPickerPerekList" type="id" />
+    <!-- Reader scaffold surface — the channel half of the reader slice -->
+    <item name="PerekReaderSurface" type="id" />
+</resources>

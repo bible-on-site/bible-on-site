@@ -14,12 +14,15 @@ plus the app-data directory (files) and cache directory per platform.
 
 Android migration fact: MAUI Essentials uses the platform default
 SharedPreferences store when no shared name is supplied. For the production
-application id that XML file is `com.tanah.daily929_preferences.xml`. MAUI
-writes strings, integers, booleans, longs, floats, and string sets using the
+application id that XML file is `com.tanah.daily929_preferences.xml`. The MAUI
+storage API writes strings, integers, booleans, longs, and floats using the
 matching Android XML element types; doubles are strings rendered with the
-invariant culture. A migration reader must treat corrupt XML, malformed
-primitive payloads, and wrong-typed entries as unreadable input rather than a
-reason to reset user-authored state.
+invariant culture. Its supported-type surface also has `DateTime` as a long and
+`DateTimeOffset` as a string, but the production preference inventory does not
+use those types. The public MAUI API does not write string sets; `<set>` remains
+only a defensive Android XML shape for a reader. A migration reader must treat
+corrupt XML, malformed primitive payloads, and wrong-typed entries as unreadable
+input rather than a reason to reset user-authored state.
 
 ## 1. Preference keys (platform key/value store)
 
@@ -89,8 +92,8 @@ them must not duplicate or drop the user's rolling window
 | Scheduled local notifications | OS scheduler | re-register deterministically (§1) |
 | FCM topic subscriptions | Firebase/cloud | keyed to the FCM token, which survives app updates on the same install — re-verify opt-in state at first launch |
 | Delivered store asset packs | Play PAD / Apple managed assets / Windows optional packages | store-managed — visible to the same application identity; a rewrite with the same identity keeps them |
-| Firebase anonymous auth session | platform-keystore-backed Firebase SDK state | **critical**: the anonymous uid keys the sync document and push registration. Investigate migration continuity early — losing the uid strands the cloud document (a fresh anonymous user starts empty; last-writer-wins would then erase nothing but also restore nothing) |
-| iOS keychain / Android keystore items | Firebase installation ids | same concern |
+| Firebase anonymous auth session | Android: plaintext JSON in the SDK's SharedPreferences store (firebase-auth ≤ 23.2.0, as shipped); iOS: keychain | **critical**: the anonymous uid keys the sync document and push registration. Android continuity design: [../android-firebase-continuity.md](../android-firebase-continuity.md) — losing the uid strands the cloud document (a fresh anonymous user starts empty; last-writer-wins would then erase nothing but also restore nothing) |
+| Firebase installation ids | Android: `PersistedInstallation.<persistenceKey>.json` in the app sandbox files directory; iOS: keychain | same continuity concern — the file survives Android in-place upgrade |
 
 ## 5. Migration requirements (normative)
 
@@ -140,6 +143,9 @@ them must not duplicate or drop the user's rolling window
 - Exact platform file-system locations are platform conventions (app-data/
   cache/FileSystem.AppDataDirectory equivalents) — the rewrite targets
   native equivalents.
-- The Firebase anonymous-session continuity question (§4) requires a
-  platform-level investigation early in the rewrite — it is the single
-  biggest migration risk and cannot be resolved from this spec alone.
+- The Firebase anonymous-session continuity question (§4) is resolved as a
+  design in [../android-firebase-continuity.md](../android-firebase-continuity.md):
+  the rewrite pins the production pre-encryption Firebase closure so
+  continuity reduces to Android's in-place-upgrade sandbox preservation, with
+  a tiered harness proof plan. Production-shaped device evidence remains
+  pending behind the owner gate.

@@ -223,16 +223,39 @@ Scope:
   shapes;
 - investigate whether the MAUI Firebase SDK and native Firebase Android SDK
   share compatible anonymous-auth/installation state when the application id
-  and signing identity are unchanged;
+  and signing identity are unchanged — the evidence record, version decision,
+  and verification plan are in
+  [android-firebase-continuity.md](android-firebase-continuity.md);
 - if the uid does not survive naturally, design a migration that adopts remote
   truth first and never overwrites it with empty state;
 - build a repeatable upgrade harness from a released MAUI artifact to a native
   artifact with representative local/cloud state.
 
+The first read-only slice of this phase — the production preference/bookmark
+wire contract, golden real-shape fixtures, and the repeatable debug-only
+upgrade harness — is documented in
+[android-migration-continuity.md](android-migration-continuity.md). The second
+slice adds the genuine in-place upgrade proof at harness identity: the real
+release-tag MAUI artifact is installed, signs in anonymously against the live
+backend, is replaced in place by the native target, and the probe evidence
+shows the anonymous uid, the installations fid, and every seeded migration
+dimension surviving — including a successful `users/{uid}` read through the
+production security rules with the restored session. The execution record and
+the exact residual operator-gated items are in
+[android-firebase-continuity.md](android-firebase-continuity.md) §7–§8.
+
 Exit gate: an in-place upgrade preserves preferences, bookmarks, bookmark
 names, downloaded content references, sync convergence, and the anonymous uid
 or an explicitly approved equivalent continuity design. This gate is the
-largest technical risk in the rewrite.
+largest technical risk in the rewrite. Harness-identity evidence for the uid,
+fid, preferences, bookmarks, bookmark names, and downloaded-content
+references now exists — the content proof covers bit-identical survival of
+the release-pinned notes database, staged search index, and recitation
+playback files, reference resolution through the production contract, and
+removal-tombstone continuity; see
+[android-content-continuity.md](android-content-continuity.md). Sync
+convergence of the native sync implementation (not yet built) and the
+production-identity transfer remain open within this gate.
 
 ### Phase 3 — offline reader core
 
@@ -248,6 +271,15 @@ Scope:
 - accessibility ordering, TalkBack labels, font scaling, and automation-id
   compatibility inventory;
 - offline startup with no network.
+
+The first slice of this phase — the offline shell: startup orchestration over
+the adopted bundled database, the home screen with its featured-card states
+and tile destinations, the cascading index picker, the Back/exit-consumption
+pipeline, verified deep links through the pending-target channel, process-death
+restoration, and the automation-id compatibility inventory — is documented in
+[android-offline-shell.md](android-offline-shell.md). The reader surface in
+this slice is an honest scaffold that exercises the restoration and deep-link
+channels end to end; perek rendering lands with its own slice.
 
 Exit gate: clean offline launch reaches home and the reader; core reader
 behavior passes unit, screenshot/accessibility, and device tests against the
@@ -368,7 +400,7 @@ removal work is unblocked.
 
 | Risk | Why it matters | Required proof or control |
 | --- | --- | --- |
-| Firebase anonymous uid continuity | The uid keys the Firestore preference document and push registration. Losing it can strand the existing cloud document; blindly uploading empty defaults would be data loss. This is the single biggest migration risk. | Device upgrade proof with the same application id/signing, plus a documented fallback that adopts remote truth before merging local state by timestamp |
+| Firebase anonymous uid continuity | The uid keys the Firestore preference document and push registration. Losing it can strand the existing cloud document; blindly uploading empty defaults would be data loss. This is the single biggest migration risk. | [android-firebase-continuity.md](android-firebase-continuity.md): production Firebase closure pinned pre-encryption, harness-namespace upgrade proof, then production-shaped device proof with the same application id/signing before cutover |
 | SharedPreferences implementation details | MAUI Essentials chooses platform storage file names and serialized types. Assuming rather than inspecting them can lose every preference. | Contract tests against a real released MAUI install and native reads of the exact keys/types |
 | Bookmark names dual storage | Production writes the aggregate to `bookmarked-perek-names.json` and keeps `bookmarkedPerekNames` as a small valid legacy marker. | Legacy preference-only, file-backed, corrupt, blank, orphan, and large-aggregate migration tests |
 | PAD/asset-pack state | Notes and recitation payloads can be hundreds of MB. Store-managed pack visibility depends on the same application identity, while extracted files have their own generation rules. | Upgrade tests for installed, partially downloaded, extracted, missing, and corrupt pack states |

@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.content
 
 import android.content.Context
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.system.ErrnoException
@@ -71,16 +72,32 @@ class AndroidSqliteDatabase private constructor(
         return SqliteRow(values)
     }
 
-    /** Factory for read-only Android SQLite connections. */
-    class Factory : SqliteDatabaseFactory {
+    /**
+     * Factory for read-only Android SQLite connections. With no [errorHandler] the platform
+     * installs `DefaultDatabaseErrorHandler`, which deletes a database file — and its sidecars —
+     * when corruption surfaces, even for a read-only connection. That recovery behavior is right
+     * for the app's own regenerable working copies, but measuring foreign content (migration
+     * probes, adoption-time validation of MAUI-left payloads) must never destroy the measured
+     * bytes: pass an explicit no-op handler so corruption propagates as an exception instead.
+     */
+    class Factory(private val errorHandler: DatabaseErrorHandler? = null) : SqliteDatabaseFactory {
         /** Opens [databaseFile] read-only and wraps SQLite failures in the platform-neutral exception. */
         override fun openReadOnly(databaseFile: File): SqliteDatabase = try {
             AndroidSqliteDatabase(
-                SQLiteDatabase.openDatabase(
-                    databaseFile.absolutePath,
-                    null,
-                    SQLiteDatabase.OPEN_READONLY,
-                ),
+                if (errorHandler != null) {
+                    SQLiteDatabase.openDatabase(
+                        databaseFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READONLY,
+                        errorHandler,
+                    )
+                } else {
+                    SQLiteDatabase.openDatabase(
+                        databaseFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READONLY,
+                    )
+                },
             )
         } catch (ex: SQLiteException) {
             throw SqliteAccessException("Could not open SQLite database '${databaseFile.name}'", ex)

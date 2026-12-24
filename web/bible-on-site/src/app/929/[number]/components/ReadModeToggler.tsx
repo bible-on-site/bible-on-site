@@ -33,6 +33,7 @@ const ReadModeToggler = forwardRef<
 				className={styles.input}
 				id="toggle"
 				type="checkbox"
+				aria-label="תצוגת ספר"
 				checked={toggled}
 				onChange={handleChange}
 			/>

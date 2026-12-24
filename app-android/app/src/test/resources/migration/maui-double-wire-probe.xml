@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="wireProbe.double.positiveInfinity">Infinity</string>
+    <string name="wireProbe.double.negativeInfinity">-Infinity</string>
+    <string name="wireProbe.double.largeExponent">1E+20</string>
+    <string name="wireProbe.double.integral">1</string>
+    <string name="wireProbe.double.smallExponent">1E-07</string>
+    <string name="wireProbe.double.nan">NaN</string>
+    <string name="wireProbe.double.fraction">0.65</string>
+</map>

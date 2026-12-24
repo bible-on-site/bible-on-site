@@ -1,17 +1,24 @@
 package com.tanah.daily929.dev.debugshell
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.AndroidSqliteDatabase
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
+import com.tanah.daily929.dev.migration.FirebasePersistenceContract
 import com.tanah.daily929.dev.network.AndroidApiNetworkFactory
 import com.tanah.daily929.dev.network.AndroidPackagedAssetReader
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
 
 internal object AndroidDebugContractShellFactory {
-    fun create(context: Context): DebugContractShell {
+    fun create(
+        context: Context,
+        continuitySeamBudgetMs: Long = AndroidFirebaseSdkSnapshotLoader.DEFAULT_SEAM_BUDGET_MS,
+    ): DebugContractShell {
         val applicationContext = context.applicationContext
         val configuration = AndroidAppConfigurationFactory.create(applicationContext)
         val serviceFactory = ReaderGraphQLServiceFactory(
@@ -47,6 +54,28 @@ internal object AndroidDebugContractShellFactory {
                 preferenceStorage = SharedPreferencesDebugShellPreferenceStorage(applicationContext),
                 namesFileStorage = AppFileDebugShellTextFileStorage(applicationContext.filesDir),
             ),
+            legacyMigrationProbe = LegacyMigrationProbe(
+                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(applicationContext.dataDir),
+                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(applicationContext.filesDir),
+                reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+                atomicRename = AndroidAtomicFileRename,
+            ),
+            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
+            contentReferencesProbe = ContentReferencesProbe(
+                filesDirectory = applicationContext.filesDir,
+                cacheDirectory = applicationContext.cacheDir,
+                reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+                atomicRename = AndroidAtomicFileRename,
+                // The probe measures foreign content it must never destroy: the default
+                // corruption handler deletes a corrupt database even on a read-only
+                // connection, so measurement opens carry an explicit no-op handler and
+                // corruption degrades to unreadable metadata instead.
+                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(
+                    errorHandler = DatabaseErrorHandler { },
+                ),
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,
@@ -60,6 +89,34 @@ internal object AndroidDebugContractShellFactory {
         return ApiSigningCredentialProvider(
             packagedAssetReader = {
                 assetReader.readTrimmed(ApiSigningCredentialProvider.PACKAGED_ASSET_NAME)
+            },
+        )
+    }
+
+    private fun firebaseContinuityProbe(context: Context, seamBudgetMs: Long): FirebaseContinuityProbe {
+        val persistenceKey = FirebasePersistenceContract.persistenceKey(
+            FirebasePersistenceContract.DEFAULT_FIREBASE_APP_NAME,
+            FirebasePersistenceContract.PRODUCTION_MOBILESDK_APP_ID,
+        )
+        return FirebaseContinuityProbe(
+            authStoreFile = FirebaseContinuityProbe.authStoreFile(context.dataDir, persistenceKey),
+            installationFile = FirebaseContinuityProbe.installationFile(context.filesDir, persistenceKey),
+            reportFile = FirebaseContinuityProbe.reportFile(context.filesDir),
+            applicationId = BuildConfig.APPLICATION_ID,
+            persistenceKey = persistenceKey,
+            atomicRename = AndroidAtomicFileRename,
+            sdkSnapshotLoader = {
+                val configuration = AndroidFirebaseSdkSnapshotLoader.loadConfiguration(context)
+                if (configuration == null) {
+                    FirebaseSdkSnapshot(
+                        authUserUid = null,
+                        authUserAnonymous = null,
+                        installationsFid = null,
+                        sdkError = "google-services asset unparseable",
+                    )
+                } else {
+                    AndroidFirebaseSdkSnapshotLoader.loadSnapshot(context, configuration, seamBudgetMs)
+                }
             },
         )
     }

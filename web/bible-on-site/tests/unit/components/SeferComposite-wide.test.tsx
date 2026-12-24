@@ -10,11 +10,13 @@ jest.mock("@/app/929/[number]/components/sefer-composite.module.css", () => ({
 	hidden: "hidden",
 	loadingContainer: "loadingContainer",
 	loadingSpinner: "loadingSpinner",
+	narrowFallback: "narrowFallback",
 }));
 
+const mockUseIsWideEnough = jest.fn(() => true as boolean | undefined);
 jest.mock("@/hooks/useIsWideEnough", () => ({
 	TABLET_MIN_WIDTH: 768,
-	useIsWideEnough: () => true,
+	useIsWideEnough: () => mockUseIsWideEnough(),
 }));
 
 const mockGet = jest.fn().mockReturnValue(null);
@@ -104,6 +106,7 @@ describe("SeferComposite (wide screen)", () => {
 		mockPathname = "/929/5";
 		mockReplace.mockClear();
 		mockSeferMountCount = 0;
+		mockUseIsWideEnough.mockReturnValue(true);
 		mockGetSeferPresentationData.mockReset();
 		mockGetSeferPresentationData.mockImplementation(
 			() => new Promise(() => {}),
@@ -369,6 +372,52 @@ describe("SeferComposite (wide screen)", () => {
 		} finally {
 			jest.useRealTimers();
 		}
+	});
+
+	it("opens an initial book link when a narrow viewport becomes wide", async () => {
+		mockUseIsWideEnough.mockReturnValue(false);
+		mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
+		const props = { perekObj: minimalPerek, articles: [], perushim: [] };
+		const { rerender } = render(<SeferComposite {...props} />);
+		expect(screen.queryByTestId("sefer")).toBeNull();
+
+		mockUseIsWideEnough.mockReturnValue(true);
+		rerender(<SeferComposite {...props} />);
+		expect(await screen.findByTestId("sefer")).toHaveAttribute(
+			"data-visible",
+			"true",
+		);
+		expect(document.documentElement).toHaveAttribute("data-book-view");
+	});
+
+	it("keeps the mounted book through a temporary narrow layout", async () => {
+		const props = { perekObj: minimalPerek, articles: [], perushim: [] };
+		const { rerender } = render(<SeferComposite {...props} />);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("checkbox"));
+		});
+		const book = await screen.findByTestId("sefer");
+		const mount = book.getAttribute("data-mount");
+		expect(book).toHaveAttribute("data-visible", "true");
+
+		mockUseIsWideEnough.mockReturnValue(false);
+		rerender(<SeferComposite {...props} />);
+		const narrowBook = screen.getByTestId("sefer");
+		const overlay = narrowBook.parentElement;
+		expect(narrowBook.getAttribute("data-mount")).toBe(mount);
+		expect(narrowBook).toHaveAttribute("data-visible", "false");
+		expect(overlay).toHaveAttribute("data-narrow-fallback");
+		expect(overlay).toHaveAttribute("hidden");
+		expect(document.documentElement).not.toHaveAttribute("data-book-view");
+
+		mockUseIsWideEnough.mockReturnValue(true);
+		rerender(<SeferComposite {...props} />);
+		expect(screen.getByTestId("sefer").getAttribute("data-mount")).toBe(mount);
+		expect(screen.getByTestId("sefer")).toHaveAttribute("data-visible", "true");
+		expect(screen.getByTestId("sefer").parentElement).not.toHaveAttribute(
+			"data-narrow-fallback",
+		);
+		expect(document.documentElement).toHaveAttribute("data-book-view");
 	});
 
 	it("reopens an already mounted book after closing it", async () => {

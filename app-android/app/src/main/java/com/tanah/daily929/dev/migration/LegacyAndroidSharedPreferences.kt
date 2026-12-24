@@ -72,9 +72,13 @@ class LegacyAndroidSharedPreferences private constructor(
         private const val MAUI_DOUBLE_MAX_SERIALIZED = "1.7976931348623157E+308"
         private const val DOCTYPE_DECLARATION = "<!DOCTYPE"
         private const val VALUE_ATTRIBUTE = "value"
-        private val INVARIANT_NUMBER = Regex(
-            """[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?""",
+        private val INVARIANT_UNSIGNED_NUMBER = Regex(
+            """(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?""",
         )
+        private val INVARIANT_TRAILING_SIGN = Regex("""\s*([+-])$""")
+        private val INVARIANT_NAN = Regex("""[+-]?NaN""", RegexOption.IGNORE_CASE)
+        private val INVARIANT_POSITIVE_INFINITY = Regex("""\+?Infinity""", RegexOption.IGNORE_CASE)
+        private val INVARIANT_NEGATIVE_INFINITY = Regex("""-Infinity""", RegexOption.IGNORE_CASE)
 
         /**
          * Parses SharedPreferences XML. Missing, blank, malformed, doctype-bearing,
@@ -103,12 +107,32 @@ class LegacyAndroidSharedPreferences private constructor(
 
         private fun parseMauiDouble(serialized: String): Double {
             val trimmed = serialized.trim()
-            val parsed = if (INVARIANT_NUMBER.matches(trimmed)) {
-                trimmed.replace(",", "").toDoubleOrNull()
+            var negative = false
+            var unsigned = trimmed
+            when (unsigned.firstOrNull()) {
+                '+' -> unsigned = unsigned.drop(1)
+                '-' -> {
+                    negative = true
+                    unsigned = unsigned.drop(1)
+                }
+                else -> {
+                    val trailingSign = INVARIANT_TRAILING_SIGN.find(unsigned)
+                    if (trailingSign != null) {
+                        negative = trailingSign.groupValues[1] == "-"
+                        unsigned = unsigned.removeRange(trailingSign.range)
+                    }
+                }
+            }
+            val magnitude = if (INVARIANT_UNSIGNED_NUMBER.matches(unsigned)) {
+                unsigned.replace(",", "").toDoubleOrNull()
             } else {
                 null
             }
+            val parsed = magnitude?.let { value -> if (negative) -value else value }
             return when {
+                INVARIANT_NAN.matches(trimmed) -> Double.NaN
+                INVARIANT_POSITIVE_INFINITY.matches(trimmed) -> Double.POSITIVE_INFINITY
+                INVARIANT_NEGATIVE_INFINITY.matches(trimmed) -> Double.NEGATIVE_INFINITY
                 parsed != null -> parsed
                 serialized == MAUI_DOUBLE_MAX_SERIALIZED -> Double.MAX_VALUE
                 else -> -Double.MAX_VALUE

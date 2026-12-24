@@ -8,6 +8,7 @@
     <string name="debug_shell_probe_signed_api">Signed API probe</string>
     <string name="debug_shell_probe_bundled_sqlite">Bundled SQLite read</string>
     <string name="debug_shell_probe_storage">Storage round-trip</string>
+    <string name="debug_shell_probe_legacy_migration">Legacy migration read</string>
     <string name="debug_shell_probe_diagnostics">Diagnostics degradation</string>
     <string name="debug_shell_ready">debug shell ready; probes run on a background thread</string>
     <string name="debug_shell_running">running %1$s</string>

@@ -76,16 +76,16 @@ These checks run on all staged files regardless of module:
 | `trailing-whitespace` | Removes trailing whitespace |
 | `check-yaml` | Validates YAML syntax (excludes CloudFormation templates) |
 | `check-toml` | Validates TOML syntax (Cargo.toml, pyproject.toml, Makefile.toml, fly.toml) |
-| `check-json` | Validates JSON syntax |
+| `check-json` | Validates JSON syntax (excludes JSONC tsconfig/VS Code files and the deliberately corrupt Android migration fixture) |
 | `check-ast` | Validates Python AST |
 | `check-added-large-files` | Prevents large files from being committed |
-| `check-xml` | Validates XML syntax |
+| `check-xml` | Validates XML syntax (excludes the deliberately malformed Android migration fixture) |
 | `check-case-conflict` | Detects case-insensitive filename conflicts |
 | `check-symlinks` | Validates symlinks |
 | `check-illegal-windows-names` | Detects Windows-reserved filenames (incl. `nul`) |
 | `check-merge-conflict` | Detects unresolved merge conflicts |
 | `mixed-line-ending` | Enforces consistent line endings |
-| `check-json5` | Validates JSON5 syntax |
+| `check-json5` | Validates JSON5 syntax (excludes the deliberately corrupt Android migration fixture) |
 | `actionlint` | Lints GitHub Actions workflows |
 | `check-app-version` | Keeps app display version and platform build numbers aligned |
 | `hadolint` | Lints Dockerfiles ([hadolint-py](https://github.com/AleksaC/hadolint-py) ships the binary as a wheel — no Docker daemon or system install needed, so it also runs on pre-commit.ci) |
@@ -114,9 +114,25 @@ or a module `target/` dir — so they no-op safely on pre-commit.ci and fresh
 clones while the module CI jobs remain the authoritative remote gate. The
 post-commit `flip-book-local-restore` never runs on pre-commit.ci by design.
 
+Optional toolchains accelerate native/Codacy feedback without becoming a
+fresh-clone requirement. The Swift hooks use `xcrun --find swift-format` on
+macOS, the standard Swift installation on Windows, or `swiftlint`/`swift-format`
+on `PATH`; `BIBLE_ON_SITE_SWIFTLINT` and `BIBLE_ON_SITE_SWIFT_FORMAT` may point
+at exact executables. The detekt parity hook uses Java plus a user-level cached
+detekt 1.23.8 jar. Bootstrap that cache once with
+`node devops/precommit-detekt.mjs --install`; the installer verifies the pinned
+release SHA-256 before installing it outside Git. `BIBLE_ON_SITE_CODACY_DETEKT_JAR`
+and `BIBLE_ON_SITE_JAVA` are explicit overrides. Each hook exits 0 with a clear
+skip message when its toolchain is absent, so pre-commit.ci and unrelated-module
+clones stay fast while CI remains authoritative.
+
 | Hook | Trigger | Command | Description |
 |------|---------|---------|-------------|
 | `biome-lint` | `web/bible-on-site`, `web/admin` code files | per-module `biome lint` on staged files | Lint via [devops/precommit-biome.mjs](../../devops/precommit-biome.mjs) |
+| `swift-format-strict` | `app-ios` Swift files, `.swift-format`, `.swiftlint.yml`, wrapper | `swift-format lint --strict --recursive --parallel` on staged files | Native iOS formatting parity via [devops/precommit-swift.mjs](../../devops/precommit-swift.mjs); uses the locally installed Apple/Swift toolchain when present and skips cleanly otherwise. Contract/wrapper changes scan the tracked `app-ios` tree |
+| `swiftlint-strict` | same Swift trigger set | `swiftlint lint --strict --no-cache --config .swiftlint.yml` on staged files | Native iOS lint parity via the same wrapper; requires exactly SwiftLint 0.65.1 (CI's pin) and skips when absent or version-mismatched. On Windows the wrapper discovers the standard Swift toolchain/runtime pair so `sourcekitdInProc.dll` can load |
+| `codacy-detekt-parity` | Kotlin `.kt`/`.kts`, `devops/codacy-detekt.yml`, wrapper | targeted detekt 1.23.8 CLI scan | Codacy Kotlin parity via [devops/precommit-detekt.mjs](../../devops/precommit-detekt.mjs) and [devops/codacy-detekt.yml](../../devops/codacy-detekt.yml); scans one staged file in about two seconds and the full 99-file tree in about three seconds when the verified optional CLI jar is cached, skips cleanly when Java or the jar is absent, and scans all tracked Kotlin after contract/wrapper changes |
+| `codacy-corrupt-fixture-sync` | every pre-commit invocation (scoped to that stage) | `node devops/codacy-fixture-sync.mjs` | Keeps deliberately corrupt JSON fixtures two-way synchronized with `engines.jacksonlinter.exclude_paths` (#4288): fixtures must be invalid and covered, exact exclusions must be live and must not hide valid JSON. It runs unconditionally because pre-commit/prek omit deleted paths from filename filters, so deletion-only fixture removal would otherwise leave stale exclusions behind. The ignored legacy key is `jackson`; the honored key is `jacksonlinter` |
 | `flip-book-npm-dep` | `web/bible-on-site` | `bun run flip-book:check` → `flip-book:npm` + stage | Keeps `html-flip-book-react` on the npm version in commits ([devops/flip-book-dep.mjs](../../devops/flip-book-dep.mjs)) |
 | `web-unit-tests` | `web/bible-on-site` | `bun run test:unit --findRelatedTests <staged files>` | Website unit tests (Jest) — related-tests mode: runs only tests covering the staged files; suite-wide paths (config/dotfiles/setup, `public/`, `scripts/`) or a zero-match related run fall back to `bun run test:unit` |
 | `admin-unit-tests` | `web/admin` | `bun run test:unit:related <staged files>` | Admin unit tests (vitest) — same related/fallback semantics via `vitest related --run` |
@@ -157,8 +173,19 @@ the repo's toolchains can enforce it:
 | Python blind/bare/silent excepts, mixed implicit returns | `ruff-check` (`BLE001`, `E722`, `S110`, `RET502`) |
 | `new RegExp(nonLiteral)` / ReDoS vector | `codacy-gate` — the constructor's first argument must be a literal |
 | `String.prototype.replaceAll` | `codacy-gate` — use `.replace(/pattern/g, ...)` (not transpiled for older browsers) |
+| child-process `shell` options (`spawn`/`exec` family) | `codacy-gate` — for `spawn`/`execFile`, omit `shell` or use literal `shell: false`; `exec`/`execSync` already launch through a shell and move to `execFile`/`spawn` argv form. Comparisons, bindings and shell paths are launching-policy input. Rare invariant shell orchestration needs an adjacent rule-scoped `nosemgrep` justification, matching Semgrep's suppression contract |
+| Kotlin `TooManyFunctions` at the exact 11-function Codacy boundary, six-parameter functions, string-literal duplication, undocumented public Kotlin APIs | `codacy-detekt-parity` — targeted detekt 1.23.8 CLI config with test-source exclusions emptied, matching the adapter semantics documented in the tool registry |
+| `jackson_parse-error` on deliberately corrupt JSON fixtures | `codacy-corrupt-fixture-sync` — fixture existence/invalidity and `engines.jacksonlinter.exclude_paths` coverage are validated in both directions |
 | `env::args`/`args_os` on security decisions | `codacy-gate` — call sites need an adjacent `nosemgrep` justification (same convention Semgrep honors on Codacy) |
 | Python unused imports / docstring layout | `ruff-check` pre-commit hook (`--select F,D2`: pyflakes + docstring structure) |
+
+**Credential-looking fixture decision:** no generic credential-shape detector was
+added beyond `gitleaks`. The exact public Codacy delta for the #4274 “67 new
+issues” incident contains 50 Checkstyle lockfile line-length findings and 17
+Trivy dependency-vulnerability findings in Gradle lockfiles, not hardcoded
+credential fixtures. A broad local password/secret-shape rule would therefore
+be a false-positive machine rather than parity coverage. Real secret material
+remains covered by the existing `gitleaks` hook and the staged-PII review.
 
 **Gaps that remain Codacy-only:** Codacy's SQL dialect checks parse MySQL/SQLite
 files as T-SQL and report syntax errors on valid dialect syntax — the affected

@@ -7,8 +7,10 @@ import { expect, test } from "../util/playwright/test-fixture";
 // active-item accent still need the same guarantee.
 
 test.describe("NavBar hamburger menu layout", () => {
-	test("has no horizontal overflow at the narrowest supported width", async ({ page }) => {
-		await page.setViewportSize({ width: 320, height: 640 });
+	test("has no horizontal overflow at the narrowest supported width", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 280, height: 640 });
 		await page.goto("/accessibility");
 		await page.getByRole("button", { name: "תפריט ראשי" }).click();
 		const menu = page.locator("#main-menu");
@@ -23,6 +25,16 @@ test.describe("NavBar hamburger menu layout", () => {
 			result.scrollWidth,
 			"menu list must not scroll horizontally",
 		).toBeLessThanOrEqual(result.clientWidth);
+		await page.waitForFunction(() => {
+			const box = document.querySelector("#main-menu")?.getBoundingClientRect();
+			return box != null && box.x >= 0 && box.right <= window.innerWidth;
+		});
+		const box = await menu.boundingBox();
+		expect(box).not.toBeNull();
+		if (box) {
+			expect(box.x).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width).toBeLessThanOrEqual(280);
+		}
 	});
 
 	test("still scrolls vertically to reach תרומות on short viewports without horizontal overflow", async ({

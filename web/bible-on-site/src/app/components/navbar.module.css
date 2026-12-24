@@ -59,8 +59,8 @@
 	position: fixed;
 	top: 0;
 	right: -100%;
-	width: 300px;
-	height: 100%;
+	width: min(300px, 86vw);
+	height: 100dvh;
 	margin: 0;
 	padding: 0;
 	background-color: var(--surface-elevated, #fff);
