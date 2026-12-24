@@ -57,6 +57,14 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         (await FocusedPasukRowAsync()).Should().NotBeNull(
             "closing the transient surface must not strand keyboard focus behind the reader");
 
+        row.Patterns.Invoke.Pattern.Invoke();
+        var invokedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
+        invokedPasuk.Should().NotBeNull("UIA Invoke activates the focused pasuk row without crashing the app");
+        CaptureScreenshot("pasuk-row-uia-invoke-focused.png");
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("FocusedPasukText")).Should().BeTrue("Escape closes the UIA-invoked surface");
+        (await FocusedPasukRowAsync()).Should().NotBeNull();
+
         WindowsInputInjection.PressChord([VirtualKeyShort.SHIFT], VirtualKeyShort.F10);
         var count = await fixture.WaitForVisibleAsync("SelectionCountLabel", TimeSpan.FromSeconds(5));
         count.Should().NotBeNull("Shift+F10 performs the row's secondary selection action");
