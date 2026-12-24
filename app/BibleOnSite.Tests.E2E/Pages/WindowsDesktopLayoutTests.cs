@@ -58,16 +58,98 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         AssertCappedAndCentered(Measure(preferencesColumn, scale), preferencesWindow, scale, ContentColumnMaxWidth, "preferences column");
     }
 
-    private async Task<AutomationElement> WaitForVisibleLayoutElementAsync(string automationId)
+    [Fact]
+    public async Task WideWindows_ArticlesOpenAsRtlCompanionSpread_AndNarrowWindowsCollapse()
     {
-        var element = await fixture.WaitForElementAsync(
+        await fixture.OpenHomeAsync();
+        var scale = fixture.WindowScale();
+        var desktopLogicalWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var wideTarget = Math.Min(1320, desktopLogicalWidth - 60);
+        wideTarget.Should().BeGreaterThan(1100,
+            "the spread evidence must exceed the 1076-dip adaptive breakpoint");
+        await fixture.ResizeLogicalAsync(wideTarget, 840);
+        fixture.MoveWindowAsideForNativeInput();
+
+        await fixture.OpenDailyPerekAsync();
+        await InvokeButtonAsync("ReadingTabButton");
+        await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        CaptureScreenshot("4266-spread-scripture-mode.png");
+
+        await InvokeButtonAsync("ArticlesButton");
+        var articles = await WaitForVisibleLayoutElementAsync("ReaderArticlesView");
+        var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
+        var wideWindow = fixture.MainWindow.BoundingRectangle;
+        CaptureScreenshot("4266-spread-wide.png");
+        var wideMeasurements = new Dictionary<string, MeasuredElement>
+        {
+            ["articles"] = Measure(articles, scale),
+            ["reading"] = Measure(reading, scale),
+            ["bottomBar"] = Measure(bottomBar, scale),
+        };
+        WriteMeasurements("4266-spread-wide-measurements.json", scale, wideWindow, wideMeasurements);
+
+        var wideArticles = wideMeasurements["articles"];
+        var wideReading = wideMeasurements["reading"];
+        var wideBottomBar = wideMeasurements["bottomBar"];
+        wideArticles.Right.Should().BeLessThanOrEqualTo(wideReading.Left + 4,
+            "the articles companion occupies the physical left lane while Hebrew scripture remains on the right");
+        wideBottomBar.Left.Should().BeGreaterThanOrEqualTo(wideArticles.Right - 4,
+            "the floating reader actions align to the scripture lane rather than covering the companion");
+        Math.Abs(Center(wideBottomBar) - Center(wideReading)).Should().BeLessThanOrEqualTo(12,
+            "the floating reader actions remain centered under the scripture lane");
+
+        await fixture.ResizeLogicalAsync(1000, 840);
+        var narrowArticles = await WaitForVisibleLayoutElementAsync("ReaderArticlesView");
+        var narrowReading = await FindVisibleLayoutElementAsync("PerekReadingColumn", TimeSpan.FromSeconds(3));
+        var narrowWindow = fixture.MainWindow.BoundingRectangle;
+        CaptureScreenshot("4266-spread-narrow.png");
+        var narrowMeasurements = new Dictionary<string, MeasuredElement>
+        {
+            ["articles"] = Measure(narrowArticles, scale),
+        };
+        WriteMeasurements("4266-spread-narrow-measurements.json", scale, narrowWindow, narrowMeasurements);
+
+        narrowReading.Should().BeNull("narrow windows keep the existing single-pane articles/text swap");
+        narrowMeasurements["articles"].Width.Should().BeGreaterThan(wideArticles.Width + 200,
+            "collapsing the spread returns the articles catalogue to the full narrow window");
+
+        await fixture.ResizeLogicalAsync(wideTarget, 840);
+        (await FindVisibleLayoutElementAsync("PerekReadingColumn", TimeSpan.FromSeconds(10))).Should().NotBeNull(
+            "widening the window restores the scripture lane without reloading the reader");
+        (await FindVisibleLayoutElementAsync("ReaderArticlesView", TimeSpan.FromSeconds(10))).Should().NotBeNull(
+            "widening the window restores the articles companion without losing its surface");
+
+        await InvokeButtonAsync("ReadingTabButton");
+        await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+    }
+
+    private async Task InvokeButtonAsync(string automationId)
+    {
+        var button = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
+                .FirstOrDefault(candidate => !candidate.IsOffscreen && candidate.IsEnabled
+                    && fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate)),
+            TimeSpan.FromSeconds(30));
+        button.Should().NotBeNull($"{automationId} must be invocable on screen");
+        fixture.Invoke(button!);
+    }
+
+    private async Task<AutomationElement?> FindVisibleLayoutElementAsync(string automationId, TimeSpan timeout) =>
+        await fixture.WaitForElementAsync(
             window => window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
                 .FirstOrDefault(candidate => !candidate.IsOffscreen && candidate.BoundingRectangle.Width > 0
                     && fixture.HasCenterInsideWindow(candidate) && fixture.IsRenderedAtCenter(candidate)),
-            TimeSpan.FromSeconds(30));
+            timeout);
+
+    private async Task<AutomationElement> WaitForVisibleLayoutElementAsync(string automationId)
+    {
+        var element = await FindVisibleLayoutElementAsync(automationId, TimeSpan.FromSeconds(30));
         element.Should().NotBeNull($"{automationId} must be realized on screen");
         return element!;
     }
+
+    private static double Center(MeasuredElement element) => element.Left + (element.Width / 2.0);
 
     private static void AssertCappedAndCentered(
         MeasuredElement element,

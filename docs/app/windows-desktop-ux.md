@@ -113,6 +113,17 @@ platforms keep `Fill`):
 | `ReaderSheetMaxWidth` (760) | Perushim bottom sheet. |
 | `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
 | `NavPaneBreakpoint` (1008) | Window width at which the flyout locks into the persistent nav pane. |
+| `ReaderCompanionMinWidth`/`MaxWidth` (360–560), `ReaderSpreadGap` (16) | Wide reader/articles spread geometry, planned by `DesktopSpreadPlan`. |
+
+At least `ReaderSpreadMinWidth` (1076 dip), opening articles keeps the
+scripture reader visible on the physical right and places a single-column
+articles companion on the physical left. The reader lane keeps at least
+`ReaderViewportMinWidth`; the companion grows from 360 toward 560 dip with
+the window. The floating bottom bar and reading-progress hairline align to
+the scripture lane instead of the whole window. Narrowing below the rule
+collapses back to the existing single-pane articles/text swap; widening
+restores the spread without reloading the unit, article selection, reading
+position or recitation state. Other platforms keep the existing swap.
 
 `PointerOver` in the shared Button/ImageButton styles now dims to 0.85 —
 touch platforms never enter that state.

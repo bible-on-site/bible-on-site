@@ -488,7 +488,7 @@ public class ReaderChromeTests
         public void Dispose() => Application.Current = _previous;
     }
 
-    private sealed class FakeBottomBar : IReaderBottomBarSurface
+    private sealed class FakeBottomBar : Grid, IReaderBottomBarSurface
     {
         private EventHandler? _perushimToggleRequested;
         private EventHandler? _textModeRequested;
@@ -531,11 +531,9 @@ public class ReaderChromeTests
 
         private bool _isPerushimOpen;
         private bool _isArticlesActive;
-        private bool _isVisible = true;
 
         public bool IsPerushimOpen { get => _isPerushimOpen; set => _isPerushimOpen = value; }
         public bool IsArticlesActive { get => _isArticlesActive; set => _isArticlesActive = value; }
-        public bool IsVisible { get => _isVisible; set => _isVisible = value; }
 
         public void RaisePerushimToggle() => _perushimToggleRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseTextMode() => _textModeRequested?.Invoke(this, EventArgs.Empty);
@@ -591,6 +589,10 @@ public class ReaderChromeTests
         private EventHandler<Article>? _articleSelected;
 
         public FakeArticlesView() => IsVisible = false;
+
+        public IItemsLayout ItemsLayout { get; set; } = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+
+        public int ColumnCount => ((GridItemsLayout)ItemsLayout).Span;
 
         event EventHandler<Article>? IReaderArticlesSurface.ArticleSelected
         {
@@ -907,6 +909,91 @@ public class ReaderChromeTests
         rig.Articles.IsVisible.Should().BeFalse();
         rig.Content.IsVisible.Should().BeTrue();
         rig.BottomBar.IsArticlesActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ArticlesButton_OnWideWindows_KeepsReaderBesideCompanionPane()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
+            var chrome = rig.CreateChrome();
+
+            rig.BottomBar.RaiseArticles();
+
+            var plan = DesktopSpreadPlan.ForWidth(1600);
+            plan.IsActive.Should().BeTrue();
+            chrome.IsShowingArticles.Should().BeTrue();
+            chrome.IsReaderModeTransitioning.Should().BeFalse("the spread never un-realizes the reader for a single-pane slide");
+            rig.Content.IsVisible.Should().BeTrue("scripture stays on the right beside the articles");
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Progress.IsVisible.Should().BeTrue("the visible reader keeps its reading-position hairline");
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
+                "WinUI mirrors the RTL layout, so the logical right inset leaves the physical left lane to articles");
+            rig.Progress.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            rig.BottomBar.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            rig.Articles.Margin.Left.Should().Be(1600 - plan.CompanionWidth);
+            rig.Articles.ColumnCount.Should().Be(1, "the companion lane is a comfortable single column");
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 1400, 700));
+            var resizedPlan = DesktopSpreadPlan.ForWidth(1400);
+
+            rig.Content.Margin.Right.Should().Be(resizedPlan.CompanionWidth + resizedPlan.Gap,
+                "a size change recalculates the spread in place without leaving articles mode");
+            rig.Articles.Margin.Left.Should().Be(1400 - resizedPlan.CompanionWidth);
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
+    public void WideSpread_NarrowingCollapsesToSinglePaneAndWideningRestoresIt()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
+            var chrome = rig.CreateChrome();
+            rig.BottomBar.RaiseArticles();
+            rig.Content.Margin.Right.Should().BeGreaterThan(0);
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 1000, 700));
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeFalse("a narrow window keeps the existing single-pane articles mode");
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Should().Be(new Thickness());
+            rig.Articles.Margin.Should().Be(new Thickness());
+            rig.Articles.ColumnCount.Should().Be(2);
+            rig.Progress.IsVisible.Should().BeFalse();
+
+            rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Right.Should().BeGreaterThan(0);
+            rig.Articles.ColumnCount.Should().Be(1);
+            rig.ReloadCount.Should().Be(1, "crossing the spread breakpoint reuses the loaded reader and article surfaces");
+
+            rig.BottomBar.RaiseTextMode();
+
+            chrome.IsShowingArticles.Should().BeFalse();
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.Margin.Should().Be(new Thickness());
+            rig.Articles.Margin.Should().Be(new Thickness());
+            rig.Articles.ColumnCount.Should().Be(2);
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
     }
 
     // — ⋮ menu content mode (issue #3401) ———————————————————————————————————
