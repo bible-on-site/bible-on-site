@@ -159,7 +159,14 @@ internal class ContentReferencesProbe(
             verdicts = ContentReferencesVerdicts(
                 recitationReferencesResolve = recitation.verifiedPlaybackCount > 0 &&
                     recitation.hashMismatchCount == 0,
-                notesDatabaseReusable = notes.metadata?.supportsReuse == true,
+                // Removal intent strictly dominates content presence in the owning app's
+                // contract, so the verdict composes through the shared classifier rather
+                // than the metadata measurement alone: a tombstoned database — the
+                // interrupted-removal shape — is never reusable.
+                notesDatabaseReusable = LegacyDownloadedContentReferences.notesDatabaseReusable(
+                    metadata = notes.metadata?.let(::measurementOf),
+                    removedMarkerPresent = notes.removedMarkerPresent,
+                ),
                 searchIndexPairsWithNotes = notes.searchIndex.matchesNotesGeneration,
             ),
             error = null,
@@ -334,6 +341,15 @@ internal class ContentReferencesProbe(
         } else {
             ContentReferencesPayloadReport(present = false)
         }
+
+    // The report type carries every measurement field losslessly, so the verdict can
+    // compose through the shared classifier instead of duplicating contract semantics.
+    private fun measurementOf(metadata: ContentReferencesNotesMetadataReport) =
+        LegacyDownloadedContentReferences.NotesMetadataMeasurement(
+            schemaVersion = metadata.schemaVersion,
+            buildTimestamp = metadata.buildTimestamp,
+            perushCatalogEntries = metadata.perushCatalogEntries,
+        )
 
     private fun writeReport(report: ContentReferencesProbeReport) {
         val parent = reportFile.parentFile

@@ -170,6 +170,31 @@ class LegacyDownloadedContentReferencesTest {
         )
     }
 
+    /** Verifies removal intent strictly dominates content presence, however valid the metadata. */
+    @Test
+    fun `notesDatabaseReusable honors the removal tombstone over any metadata state`() {
+        val complete = LegacyDownloadedContentReferences.NotesMetadataMeasurement(
+            schemaVersion = "2",
+            buildTimestamp = 1_719_000_000,
+            perushCatalogEntries = 217,
+        )
+
+        // The installed shape: valid metadata, no tombstone.
+        assertTrue(LegacyDownloadedContentReferences.notesDatabaseReusable(complete, removedMarkerPresent = false))
+        // The interrupted-removal shape: MAUI writes the tombstone before deleting the
+        // database, so a crash can leave both — the tombstone must win even though the
+        // database metadata measures fully reuse-compatible.
+        assertFalse(LegacyDownloadedContentReferences.notesDatabaseReusable(complete, removedMarkerPresent = true))
+        // The completed-removal shape: tombstone and no database.
+        assertFalse(LegacyDownloadedContentReferences.notesDatabaseReusable(null, removedMarkerPresent = true))
+        // The never-installed shape.
+        assertFalse(LegacyDownloadedContentReferences.notesDatabaseReusable(null, removedMarkerPresent = false))
+        // Metadata that fails validation never rescues the verdict, tombstone or not.
+        val incompatible = complete.copy(schemaVersion = "1")
+        assertFalse(LegacyDownloadedContentReferences.notesDatabaseReusable(incompatible, removedMarkerPresent = false))
+        assertFalse(LegacyDownloadedContentReferences.notesDatabaseReusable(incompatible, removedMarkerPresent = true))
+    }
+
     /** Verifies the index-adoption fingerprint pairing follows the exact v4 fingerprint shape. */
     @Test
     fun `searchIndexMatchesNotesGeneration pairs fingerprints with the notes generation`() {

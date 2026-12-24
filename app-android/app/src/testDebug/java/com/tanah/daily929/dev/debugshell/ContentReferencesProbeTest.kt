@@ -131,6 +131,25 @@ class ContentReferencesProbeTest {
         assertFalse(report.verdicts.notesDatabaseReusable)
     }
 
+    /** Verifies the interrupted-removal shape: tombstone plus a valid database is never reusable. */
+    @Test
+    fun probeVerdictHonorsRemovalTombstoneOverValidDatabaseMetadata() = withHarnessFiles { files ->
+        files.stageNotesDatabase()
+        files.stageNotesRemovedMarker()
+
+        files.probe().run()
+        val report = files.readReport()
+
+        // Measurements surface verbatim — the database is present and its metadata valid —
+        // while the verdict follows the removal intent: MAUI writes the tombstone before
+        // deleting the database, so both existing means removal interrupted mid-flight and
+        // the content counts as removed.
+        assertTrue(report.notes.database.present)
+        assertEquals(true, report.notes.metadata?.supportsReuse)
+        assertTrue(report.notes.removedMarkerPresent)
+        assertFalse(report.verdicts.notesDatabaseReusable)
+    }
+
     /** Verifies a database the sqlite edge cannot open reports unreadable metadata, not a crash. */
     @Test
     fun probeReportsUnreadableMetadataWhenSqliteOpenFails() = withHarnessFiles { files ->

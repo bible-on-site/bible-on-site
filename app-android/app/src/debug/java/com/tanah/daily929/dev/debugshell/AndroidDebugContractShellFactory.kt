@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.debugshell
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
@@ -67,7 +68,13 @@ internal object AndroidDebugContractShellFactory {
                 reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
                 applicationId = BuildConfig.APPLICATION_ID,
                 atomicRename = AndroidAtomicFileRename,
-                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(),
+                // The probe measures foreign content it must never destroy: the default
+                // corruption handler deletes a corrupt database even on a read-only
+                // connection, so measurement opens carry an explicit no-op handler and
+                // corruption degrades to unreadable metadata instead.
+                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(
+                    errorHandler = DatabaseErrorHandler { },
+                ),
             ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(

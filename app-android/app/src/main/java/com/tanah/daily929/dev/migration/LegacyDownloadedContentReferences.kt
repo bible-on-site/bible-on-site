@@ -168,6 +168,17 @@ object LegacyDownloadedContentReferences {
             metadata.perushCatalogEntries > 0
 
     /**
+     * True when the measured notes state counts as reusable content: the metadata contract
+     * supports reuse AND no removal tombstone is present. MAUI writes the tombstone before
+     * deleting the database so an interrupted removal still records the user's intent, and
+     * its init honors the tombstone even when the database bytes still exist — removal
+     * intent strictly dominates content presence, so a tombstoned database is never reusable
+     * no matter how valid its metadata measures.
+     */
+    fun notesDatabaseReusable(metadata: NotesMetadataMeasurement?, removedMarkerPresent: Boolean): Boolean =
+        !removedMarkerPresent && metadata != null && notesMetadataSupportsReuse(metadata)
+
+    /**
      * True when the search-index fingerprint measured from `search_metadata`
      * is exactly the fingerprint the notes generation produces — the pairing
      * the owning app requires before adopting a staged index instead of rebuilding.

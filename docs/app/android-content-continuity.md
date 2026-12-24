@@ -61,7 +61,7 @@ extracted per-perek audio files themselves.
 | Delivery | PAD pack `perushim_notes` carries **two required payloads**: `sefaria-dump-5784-sivan-4.perushim_notes.sqlite` (111,149,056 bytes, SHA-256 `a5740b13…c9defb`) and `sefaria-dump-5784-sivan-4.hebrew_search.sqlite` (93,368,320 bytes, SHA-256 `3c19dbf2…022874`) — both pinned per-release in `asset-packs.json` |
 | Landing path | the notes DB is copied into the files-dir root: `files/sefaria-dump-5784-sivan-4.perushim_notes.sqlite` |
 | Validation contract (`_metadata` table) | `schema_version` must be `"2"` for the current reader; `build_timestamp` is unix-epoch seconds and orders generations (a newer store copy replaces the local one); `perush_catalog` is a JSON object `{perushId: name}` compared against the bundled catalog DB for attribution — measured 111 entries in the 5.1.95 payload |
-| Removal tombstone | `files/sefaria-dump-5784-sivan-4.perushim_notes.sqlite.removed` — a user deletion writes this marker (contents: an ISO timestamp) because `InitializeCoreAsync` would otherwise silently re-copy the DB from the still-installed store pack on next init ([extension-packs.md](extension-packs.md) removal trap, verified by `ExtensionPackLifecycleTests`) |
+| Removal tombstone | `files/sefaria-dump-5784-sivan-4.perushim_notes.sqlite.removed` — a user deletion writes this marker (contents: an ISO timestamp) because `InitializeCoreAsync` would otherwise silently re-copy the DB from the still-installed store pack on next init ([extension-packs.md](extension-packs.md) removal trap, verified by `ExtensionPackLifecycleTests`). The tombstone is written **before** the database is deleted, so an interrupted removal leaves both on disk — and removal intent strictly dominates: `InitializeCoreAsync` checks the marker first and **deletes the leftover database** before anything else runs, so a tombstoned database never counts as installed content no matter how valid its bytes measure |
 | Rejected-generation marker | `files/sefaria-dump-5784-sivan-4.perushim_notes.sqlite.rejected` — contents are the rejected build timestamp; prevents re-adopting a generation already refused |
 
 ### 2.3 Search index: staged beside the notes DB, adopted into cache by generation pairing
@@ -124,10 +124,15 @@ The thesis has three layers, each now backed by device evidence:
 `LegacyDownloadedContentReferences` (main, read-only) pins this contract for
 the native side: the exact paths, marker suffixes, metadata keys, the
 `v4:{buildTimestamp}:n2` fingerprint shape, the schema-version compatibility
-rule, and the recitation entry classification (verified playback /
-hash-mismatch / fragment / unrecognized) that mirrors production's orphan
-sweep keep-list. `ContentReferencesProbe` (debug-only) measures a device
-sandbox against that contract and emits a machine-readable report.
+rule, the removal-intent precedence over content presence, and the recitation
+entry classification (verified playback / hash-mismatch / fragment /
+unrecognized) that mirrors production's orphan sweep keep-list.
+`ContentReferencesProbe` (debug-only) measures a device sandbox against that
+contract and emits a machine-readable report. Measurement is strictly
+non-destructive: the probe's SQLite connections carry an explicit no-op
+corruption handler because Android's default handler deletes a corrupt
+database file even on a read-only connection — corruption instead degrades to
+unreadable metadata in the report, with the measured bytes untouched.
 
 ## 4. The verification design: why the donor cannot download, and what the harness does instead
 
