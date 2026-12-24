@@ -33,10 +33,10 @@ public partial class FocusedPasukOverlay : Grid
     public FocusedPasukOverlay()
     {
         DebugLog.Write("[Startup] FocusedPasukOverlay InitializeComponent");
-#if WINDOWS
-        _focusScope = new PopupFocusScope(this);
-#endif
         InitializeComponent();
+#if WINDOWS
+        _focusScope = new PopupFocusScope(this, PasukTextLabel);
+#endif
         DebugLog.Write("[Startup] FocusedPasukOverlay constructed");
     }
 
