@@ -561,6 +561,7 @@ public sealed class ReaderChrome
             SetMargin(_ui.ArticlesView, _articlesBaseMargin);
             SetMargin(_ui.ReadingProgressIndicator, _progressBaseMargin);
             SetMargin(_ui.BottomBar, _bottomBarBaseMargin);
+            _ui.FanMenu.SetContentRightInset(0);
             SetColumnCount(_ui.ArticlesView, _articlesBaseColumnCount);
             _spreadActive = false;
             return;
@@ -591,6 +592,7 @@ public sealed class ReaderChrome
             _bottomBarBaseMargin.Top,
             bottomBarShift,
             _bottomBarBaseMargin.Bottom));
+        _ui.FanMenu.SetContentRightInset(readingInset);
         SetColumnCount(_ui.ArticlesView, 1);
         _spreadActive = true;
     }

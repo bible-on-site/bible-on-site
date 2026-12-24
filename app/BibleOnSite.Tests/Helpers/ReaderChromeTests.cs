@@ -25,6 +25,9 @@ namespace BibleOnSite.Tests.Helpers;
 [Collection("Application state")]
 public class ReaderChromeTests
 {
+    private static AbsoluteLayout FanContainerOf(ReaderFanMenu fan) =>
+        fan.Children.OfType<AbsoluteLayout>().Single();
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -940,6 +943,8 @@ public class ReaderChromeTests
                 "after WinUI's RTL mirror the 560-dip capped dock occupies physical 808…1368, centered in the 576…1600 scripture lane");
             (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
                 "the balanced shift leaves the capped dock at its full authored width instead of compressing its buttons");
+            FanContainerOf(rig.Fan).Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
+                "the legacy navigation fan centers in the same scripture lane instead of overlapping the dock buttons");
             rig.Articles.Margin.Left.Should().Be(1600 - plan.CompanionWidth);
             rig.Articles.ColumnCount.Should().Be(1, "the companion lane is a comfortable single column");
 
@@ -982,6 +987,7 @@ public class ReaderChromeTests
             rig.Articles.ColumnCount.Should().Be(2);
             rig.Progress.IsVisible.Should().BeFalse();
             rig.BottomBar.Margin.Should().Be(new Thickness());
+            FanContainerOf(rig.Fan).Margin.Should().Be(new Thickness());
 
             rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
 
@@ -1000,6 +1006,7 @@ public class ReaderChromeTests
             rig.Content.Margin.Should().Be(new Thickness());
             rig.Articles.Margin.Should().Be(new Thickness());
             rig.BottomBar.Margin.Should().Be(new Thickness());
+            FanContainerOf(rig.Fan).Margin.Should().Be(new Thickness());
             rig.Articles.ColumnCount.Should().Be(2);
         }
         finally
