@@ -56,13 +56,17 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         (await FocusedPasukRowAsync()).Should().NotBeNull(
             "closing the transient surface must not strand keyboard focus behind the reader");
 
-        row.Patterns.Invoke.Pattern.Invoke();
-        var invokedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
-        invokedPasuk.Should().NotBeNull("UIA Invoke activates the focused pasuk row without crashing the app");
-        CaptureScreenshot("pasuk-row-uia-invoke-focused.png");
-        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
-        (await WaitForHiddenAsync("FocusedPasukText")).Should().BeTrue("Escape closes the UIA-invoked surface");
-        (await FocusedPasukRowAsync()).Should().NotBeNull();
+        await InvokePasukRowAndVerifyOverlayAsync(row,
+            "pasuk-row-uia-invoke-focused.png",
+            "UIA Invoke reactivates the held pasuk row reference after an Enter/Escape cycle without crashing the app");
+
+        var refreshedRow = await FocusedPasukRowAsync();
+        refreshedRow.Should().NotBeNull("the row remains keyboard-focusable after the first UIA invocation cycle");
+        var listItemInvokeTarget = ListItemPasukInvokeTarget(refreshedRow!);
+        listItemInvokeTarget.Should().NotBeNull("the ItemsView item container remains exposed as an invocable list row");
+        await InvokePasukRowAndVerifyOverlayAsync(listItemInvokeTarget!,
+            "pasuk-row-uia-invoke-list-item-focused.png",
+            "UIA Invoke on the ItemsView item container activates the pasuk row without crashing the app");
 
         WindowsInputInjection.PressChord([VirtualKeyShort.SHIFT], VirtualKeyShort.F10);
         var count = await fixture.WaitForVisibleAsync("SelectionCountLabel", TimeSpan.FromSeconds(5));
@@ -94,6 +98,39 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
 
         WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
         (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue("Escape clears mouse-hold selection");
+    }
+
+    private async Task InvokePasukRowAndVerifyOverlayAsync(AutomationElement target, string screenshotName, string activationBecause)
+    {
+        target.Patterns.Invoke.IsSupported.Should().BeTrue("the pasuk row automation peer exposes UIA Invoke");
+        target.Patterns.Invoke.Pattern.Invoke();
+        var invokedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
+        invokedPasuk.Should().NotBeNull(activationBecause);
+        CaptureScreenshot(screenshotName);
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("FocusedPasukText")).Should().BeTrue("Escape closes the UIA-invoked surface");
+        (await FocusedPasukRowAsync()).Should().NotBeNull(
+            "closing the UIA-invoked surface must return keyboard focus to the reader row");
+    }
+
+    private AutomationElement? ListItemPasukInvokeTarget(AutomationElement row)
+    {
+        for (AutomationElement? node = row; node is not null; node = node.Parent)
+        {
+            if (node.ControlType == ControlType.ListItem &&
+                node.Patterns.Invoke.IsSupported &&
+                HasPasukText(node))
+            {
+                return node;
+            }
+        }
+
+        return null;
+    }
+
+    private bool HasPasukText(AutomationElement element)
+    {
+        return element.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText")) is not null;
     }
 
     private async Task<AutomationElement> FocusPasukRowWithKeyboardAsync()

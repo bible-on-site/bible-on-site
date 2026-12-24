@@ -110,10 +110,31 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			return;
 		}
-		if (pointerDriven || !VirtualView.SendKeyboardActivated())
+		if (pointerDriven)
 		{
 			VirtualView.SendActivated();
+			return;
 		}
+
+		// UIA Invoke reaches Click inside the automation provider callback.
+		// Complete keyboard-driven activation after that callback returns so the
+		// visual-tree mutation it triggers is not re-entrant UIA work.
+		var handler = (Microsoft.Maui.IElementHandler)this;
+		var platformView = PlatformView;
+		var activatedView = VirtualView;
+		platformView.DispatcherQueue.TryEnqueue(() =>
+		{
+			if (!ReferenceEquals(handler.PlatformView, platformView) ||
+				!ReferenceEquals(handler.VirtualView, activatedView))
+			{
+				return;
+			}
+
+			if (!activatedView.SendKeyboardActivated())
+			{
+				activatedView.SendActivated();
+			}
+		});
 	}
 
 	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
