@@ -1,19 +1,27 @@
 package com.tanah.daily929.dev.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -21,20 +29,105 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 
 /**
  * Temporary Material 3 scaffold surfaces for destinations whose content
- * arrives with later slices. The reader scaffold carries the launch-resolution
- * channel forward so restoration and deep-link evidence remain executable.
+ * arrives with later slices. Large windows cap prose at readable widths. The
+ * reader scaffold already uses the adaptive spread contract: scripture stays
+ * on the physical right in an RTL book posture, companion study content sits
+ * on the left, and a tabletop hinge separates upper and lower panes without
+ * content crossing the fold.
  */
 @Composable
 internal fun ScaffoldScreen(
     route: ShellRoute,
     resolutionSummary: List<Pair<String, String>>,
     capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
 ) {
-    val automationModifier = if (route is ShellRoute.PerekReader) {
-        Modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface"))
+    if (route is ShellRoute.PerekReader) {
+        ReaderScaffoldScreen(resolutionSummary, capsuleVisible, windowMetrics)
     } else {
-        Modifier
+        SingleScaffoldColumn(
+            title = titleOf(route),
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            automation = false,
+        )
     }
+}
+
+@Composable
+private fun ReaderScaffoldScreen(
+    resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+) {
+    val layout = ShellAdaptive.readerLayout(windowMetrics)
+    when (layout.arrangement) {
+        ReaderPaneArrangement.SINGLE -> SingleScaffoldColumn(
+            title = READER_SCAFFOLD_TITLE,
+            resolutionSummary = resolutionSummary,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            automation = true,
+        )
+        ReaderPaneArrangement.VERTICAL_SPREAD -> Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            // The shell is pinned RTL, so the first row child is the physical right pane.
+            ReaderPane(
+                resolutionSummary = resolutionSummary,
+                capsuleVisible = capsuleVisible,
+                modifier = Modifier
+                    .weight(layout.primaryWeight)
+                    .fillMaxHeight(),
+            )
+            if (layout.gapDp > 0f) {
+                Spacer(modifier = Modifier.width(layout.gapDp.dp))
+            }
+            ReaderCompanionPane(
+                capsuleVisible = capsuleVisible,
+                modifier = Modifier
+                    .weight(layout.secondaryWeight)
+                    .fillMaxHeight(),
+            )
+        }
+        ReaderPaneArrangement.HORIZONTAL_SPLIT -> Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            ReaderPane(
+                resolutionSummary = resolutionSummary,
+                capsuleVisible = capsuleVisible,
+                modifier = Modifier
+                    .weight(layout.primaryWeight)
+                    .fillMaxWidth(),
+            )
+            if (layout.gapDp > 0f) {
+                Spacer(modifier = Modifier.height(layout.gapDp.dp))
+            }
+            ReaderCompanionPane(
+                capsuleVisible = capsuleVisible,
+                modifier = Modifier
+                    .weight(layout.secondaryWeight)
+                    .fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SingleScaffoldColumn(
+    title: String,
+    resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    automation: Boolean,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -43,21 +136,99 @@ internal fun ScaffoldScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp)
-            .then(automationModifier),
+            .then(
+                if (automation) {
+                    Modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface"))
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        Text(
-            text = titleOf(route),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        for ((label, value) in resolutionSummary) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics).dp)
+                    .fillMaxWidth(),
+            ) {
+                ScaffoldTextContent(title, resolutionSummary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderPane(
+    resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
+    modifier: Modifier,
+) {
+    Surface(
+        modifier = modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface")),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp),
+        ) {
+            ScaffoldTextContent(READER_SCAFFOLD_TITLE, resolutionSummary)
+        }
+    }
+}
+
+@Composable
+private fun ReaderCompanionPane(
+    capsuleVisible: Boolean,
+    modifier: Modifier,
+) {
+    Surface(
+        modifier = modifier.automationResourceId("ReaderCompanionPane", COMPANION_TITLE),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp),
+        ) {
+            Text(
+                text = COMPANION_TITLE,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmall,
+            )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "$label: $value",
+                text = COMPANION_EMPTY_COPY,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+@Composable
+private fun ScaffoldTextContent(
+    title: String,
+    resolutionSummary: List<Pair<String, String>>,
+) {
+    Text(
+        text = title,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.headlineMedium,
+    )
+    for ((label, value) in resolutionSummary) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "$label: $value",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -84,4 +255,6 @@ private val DESTINATION_TITLES = mapOf(
 )
 
 private const val READER_SCAFFOLD_TITLE = "שלד קורא הפרק"
+private const val COMPANION_TITLE = "פרושים ומאמרים"
+private const val COMPANION_EMPTY_COPY = "בחרו פסוק או מאמר כדי ללמוד אותו כאן לצד הפרק."
 private const val CAPSULE_CLEARANCE = 64

@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -59,6 +60,7 @@ internal fun ProductShellScreen(
     navigator: ShellNavigator,
     backPipeline: ShellBackPipeline,
 ) {
+    val windowMetrics = rememberShellWindowMetrics()
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -88,10 +90,11 @@ internal fun ProductShellScreen(
                     navigationHistoryPresent = state.navigationModel.canPop(),
                     transientSurfacePresent = state.indexPickerVisible,
                 )
-                ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion)
+                ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion, windowMetrics)
                 ShellCapsuleOverlay(
                     visible = capsuleVisible,
                     backEnabled = capsuleBackEnabled,
+                    railVisible = ShellAdaptive.navigationRailVisible(windowMetrics),
                     onBack = backPipeline::handleBackPress,
                     onHome = navigator::navigateHome,
                 )
@@ -116,13 +119,15 @@ internal fun ProductShellScreen(
 private fun ShellCapsuleOverlay(
     visible: Boolean,
     backEnabled: Boolean,
+    railVisible: Boolean,
     onBack: () -> Unit,
     onHome: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = if (railVisible) ADAPTIVE_RAIL_WIDTH.dp else 0.dp),
     ) {
         if (visible) {
             // In the forced-RTL shell, start is the physical right edge.
@@ -144,6 +149,7 @@ private fun ShellNavigationContent(
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
     navigationVersion: Int,
+    windowMetrics: ShellWindowMetrics,
 ) {
     val context = LocalContext.current
     val animationsEnabled = remember {
@@ -158,6 +164,57 @@ private fun ShellNavigationContent(
         version = navigationVersion,
         depth = state.navigationModel.stackSnapshot().size,
     )
+    Row(modifier = Modifier.fillMaxSize()) {
+        ShellAdaptiveRail(frame.route, navigator, windowMetrics)
+        Box(modifier = Modifier.weight(1f)) {
+            ShellAnimatedNavigationContent(
+                frame = frame,
+                state = state,
+                navigator = navigator,
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                animationsEnabled = animationsEnabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShellAdaptiveRail(
+    currentRoute: ShellRoute,
+    navigator: ShellNavigator,
+    windowMetrics: ShellWindowMetrics,
+) {
+    if (!ShellAdaptive.navigationRailVisible(windowMetrics)) {
+        return
+    }
+    AdaptiveNavigationRail(
+        currentRoute = currentRoute,
+        onHome = navigator::navigateHome,
+        onSearch = {
+            if (currentRoute !is ShellRoute.HomeSearch) {
+                navigator.pushUser(ShellRoute.HomeSearch)
+            }
+        },
+        onIndexPicker = navigator::openIndexPicker,
+        onPreferences = {
+            val preferencesRoute = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES)
+            if (currentRoute != preferencesRoute) {
+                navigator.pushUser(preferencesRoute)
+            }
+        },
+    )
+}
+
+@Composable
+private fun ShellAnimatedNavigationContent(
+    frame: ShellNavigationFrame,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    animationsEnabled: Boolean,
+) {
     AnimatedContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
@@ -188,12 +245,14 @@ private fun ShellNavigationContent(
                 masoraVisible = state.preferences?.masoraMenuEnabled == true,
                 capsuleVisible = capsuleVisible,
                 preferenceVersion = state.preferenceVersion,
+                windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
             else -> ScaffoldScreen(
                 route = route,
                 resolutionSummary = state.scaffoldResolutionSummary,
                 capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
             )
         }
     }
@@ -291,5 +350,6 @@ private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
 
 private const val PREDICTIVE_BACK_TRANSLATION = 48
 private const val NAVIGATION_PARALLAX_DIVISOR = 4
+private const val ADAPTIVE_RAIL_WIDTH = 80
 private const val EXIT_DIALOG_MAX_WIDTH = 400
 private const val MIN_TOUCH_TARGET = 48
