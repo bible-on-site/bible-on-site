@@ -223,6 +223,11 @@ their production cutover, so they do not change the rollout inventory.
 | 3. Enforce | `API_REQUIRE_SIGNATURE=enforce` | Unsigned → 401; old releases that never updated lose API access (accepted) |
 | 4. Rollback | flip back to `observe` | Config change, no redeploy |
 
+Current state: the API is deployed in `observe` mode with verification key
+material configured, so unsigned requests still pass and are counted. Release
+packaging is wired for the signing credential, but the grace clock has not
+started until signed builds reach the stores.
+
 - **Adoption verification:** the gate logs a one-line structured verdict
   per request (`api_access_verdict=signed|unsigned|authenticated` +
   reason) — counting signed vs unsigned in logs is the adoption metric;
