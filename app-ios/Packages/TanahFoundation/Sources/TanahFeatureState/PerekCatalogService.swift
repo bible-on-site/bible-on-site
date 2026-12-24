@@ -94,7 +94,16 @@ public actor PerekCatalogService {
             wordsByPasuk[pasuk, default: []].append(word)
         }
         return wordsByPasuk.keys.sorted().map { pasuk in
-            PerekPasuk(number: pasuk, text: wordsByPasuk[pasuk, default: []].joined(separator: " "))
+            PerekPasuk(number: pasuk, text: joinWords(wordsByPasuk[pasuk, default: []]))
+        }
+    }
+
+    private func joinWords(_ words: [String]) -> String {
+        words.reduce(into: "") { text, word in
+            if !text.isEmpty, !text.hasSuffix("\u{05BE}") {
+                text += " "
+            }
+            text += word
         }
     }
 

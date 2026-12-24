@@ -47,7 +47,7 @@ final class PerekCatalogServiceTests: XCTestCase {
         XCTAssertEqual(
             pesukim,
             [
-                PerekPasuk(number: 1, text: "בְּרֵאשִׁית בָּרָא"),
+                PerekPasuk(number: 1, text: "בְּרֵאשִׁית עַל־אֱלֹהִים"),
                 PerekPasuk(number: 2, text: "וְהָאָרֶץ")
             ]
         )
@@ -132,10 +132,12 @@ final class PerekCatalogServiceTests: XCTestCase {
             "INSERT INTO tanah_pasuk_segment VALUES (12, 1, 1, 'ktiv')",
             "INSERT INTO tanah_pasuk_segment VALUES (13, 1, 2, 'qri')",
             "INSERT INTO tanah_pasuk_segment VALUES (14, 1, 1, 'qri')",
+            "INSERT INTO tanah_pasuk_segment VALUES (15, 1, 1, 'qri')",
             "INSERT INTO tanah_pasuk_segment_value VALUES (11, 'בְּרֵאשִׁית')",
             "INSERT INTO tanah_pasuk_segment_value VALUES (12, 'כתיב')",
             "INSERT INTO tanah_pasuk_segment_value VALUES (13, 'וְהָאָרֶץ')",
-            "INSERT INTO tanah_pasuk_segment_value VALUES (14, 'בָּרָא')"
+            "INSERT INTO tanah_pasuk_segment_value VALUES (14, 'עַל־')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (15, 'אֱלֹהִים')"
         ])
         if includeScheduleRows {
             statements.append(contentsOf: [
