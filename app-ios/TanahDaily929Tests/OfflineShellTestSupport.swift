@@ -149,8 +149,15 @@ actor OfflineShellEventRecorder {
 actor TestAsyncGate {
     private var open = false
 
+    /// Suspends the dependency under test until the gate opens, the caller is
+    /// cancelled, or a hard cap expires. The cap and the cancellation check are
+    /// a structural termination guarantee: gate choreography never blocks test
+    /// completion itself, so a mistimed or never-opened gate degrades into
+    /// wrong values (assertion failures) instead of hanging the test process.
+    /// Healthy choreography holds gates for milliseconds, far below the cap.
     func wait() async {
-        while !open {
+        let deadline = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
+        while !open, !Task.isCancelled, DispatchTime.now().uptimeNanoseconds < deadline {
             try? await Task.sleep(nanoseconds: 1_000_000)
             await Task.yield()
         }

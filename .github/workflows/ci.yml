@@ -2932,15 +2932,31 @@ jobs:
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
-      # The test action includes the build. Keep the lane artifact-free: Xcode
-      # writes only ignored DerivedData and the workflow uploads nothing.
+      # Keep the lane artifact-free: Xcode writes only ignored DerivedData and
+      # the workflow uploads nothing. Build and test run as separate phases so a
+      # deadline death still leaves the completed phase's log behind, attributing
+      # the cost to compilation or execution instead of losing both to a
+      # cancelled combined step.
       # Parallel XCTest runners clone the simulator through CoreSimulatorService;
       # on the hosted Xcode 27 fleet that boot handoff can stall after "Testing
       # started" until the lane deadline. This contract suite is small enough
       # that avoiding clone boot is the reliable shape.
-      - name: Build and test the Swift scaffold
+      - name: Build the Swift scaffold for testing
         run: |
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test the Swift scaffold
+        run: |
+          xcodebuild test-without-building \
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
