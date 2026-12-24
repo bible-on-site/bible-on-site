@@ -356,6 +356,7 @@ async function proveMergeGroupRecovery(api, run) {
   const entry = queue.entriesByPr.get(number);
   const current = entry?.head === run.head_sha;
   const refCurrent = ref.status === 200 && ref.sha === run.head_sha;
+  if (entry && !current) return { safe: false, reason: "superseded-or-dequeued" };
   if (ref.status === 200 && !refCurrent) return { safe: false, reason: "superseded-or-dequeued" };
   if (!(current || refCurrent)) return { safe: false, reason: "superseded-or-dequeued" };
   if (!entry || !hex(pr.headSha) || entry.pullRequestHead !== pr.headSha) {

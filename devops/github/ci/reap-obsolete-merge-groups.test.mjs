@@ -733,6 +733,11 @@ test("superseded or dequeued merge groups are never recovered", async () => {
    const branch = f.payload.workflow_run.head_branch;
    f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: sha("f")});
   },
+  f => {
+   const branch = f.payload.workflow_run.head_branch;
+   f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: sha("a")});
+   f.state.queueNodes = [node(sha("f"), sha("c"), 10)];
+  },
  ]) {
   const f = recoveryFixture();
   setup(f);
