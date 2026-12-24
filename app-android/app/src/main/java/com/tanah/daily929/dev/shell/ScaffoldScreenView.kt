@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.shell
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +24,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.navigation.ShellRoute
 
 /**
@@ -43,9 +49,10 @@ internal fun ScaffoldScreen(
     resolutionSummary: List<Pair<String, String>>,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
 ) {
     if (route is ShellRoute.PerekReader) {
-        ReaderScaffoldScreen(resolutionSummary, capsuleVisible, windowMetrics)
+        ReaderScaffoldScreen(route, resolutionSummary, capsuleVisible, windowMetrics, navigator)
     } else {
         SingleScaffoldColumn(
             title = titleOf(route),
@@ -59,20 +66,29 @@ internal fun ScaffoldScreen(
 
 @Composable
 private fun ReaderScaffoldScreen(
+    route: ShellRoute.PerekReader,
     resolutionSummary: List<Pair<String, String>>,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
 ) {
     val layoutWindow = insetAdjustedWindowMetrics(windowMetrics)
     val layout = ShellAdaptive.readerLayout(layoutWindow)
     when (layout.arrangement) {
-        ReaderPaneArrangement.SINGLE -> SingleScaffoldColumn(
-            title = READER_SCAFFOLD_TITLE,
-            resolutionSummary = resolutionSummary,
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
-            automation = true,
-        )
+        ReaderPaneArrangement.SINGLE -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            ReaderPane(
+                route = route,
+                resolutionSummary = resolutionSummary,
+                capsuleVisible = capsuleVisible,
+                navigator = navigator,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         ReaderPaneArrangement.VERTICAL_SPREAD -> Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -81,8 +97,10 @@ private fun ReaderScaffoldScreen(
         ) {
             // The shell is pinned RTL, so the first row child is the physical right pane.
             ReaderPane(
+                route = route,
                 resolutionSummary = resolutionSummary,
                 capsuleVisible = capsuleVisible,
+                navigator = navigator,
                 modifier = Modifier
                     .weight(layout.primaryWeight)
                     .fillMaxHeight(),
@@ -104,8 +122,10 @@ private fun ReaderScaffoldScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             ReaderPane(
+                route = route,
                 resolutionSummary = resolutionSummary,
                 capsuleVisible = capsuleVisible,
+                navigator = navigator,
                 modifier = Modifier
                     .weight(layout.primaryWeight)
                     .fillMaxWidth(),
@@ -178,24 +198,47 @@ private fun SingleScaffoldColumn(
 
 @Composable
 private fun ReaderPane(
+    route: ShellRoute.PerekReader,
     resolutionSummary: List<Pair<String, String>>,
     capsuleVisible: Boolean,
+    navigator: ShellNavigator,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val canHostReader = activity != null && navigator.canCreateReaderSurface()
     Surface(
-        modifier = modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface")),
+        modifier = modifier.then(
+            if (canHostReader) Modifier else Modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface")),
+        ),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp),
-        ) {
-            ScaffoldTextContent(READER_SCAFFOLD_TITLE, resolutionSummary)
+        if (canHostReader) {
+            key(route) {
+                AndroidView(
+                    factory = { requireNotNull(navigator.createReaderSurface(activity, route)) },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = navigator::releaseReaderSurface,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp),
+            ) {
+                ScaffoldTextContent(READER_SCAFFOLD_TITLE, resolutionSummary)
+            }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable

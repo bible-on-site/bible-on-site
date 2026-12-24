@@ -44,6 +44,34 @@ class AndroidPreferenceKeyValueStore(
         preferences.edit { putBoolean(key, value) }
     }
 
+    /** String value for [key], or [defaultValue] when absent or type-mismatched. */
+    override fun getString(key: String, defaultValue: String): String = try {
+        preferences.getString(key, defaultValue) ?: defaultValue
+    } catch (_: ClassCastException) {
+        defaultValue
+    }
+
+    /** Stores a string value. */
+    override fun putString(key: String, value: String) {
+        preferences.edit().putString(key, value).apply()
+    }
+
+    /**
+     * Double value for [key]. MAUI Essentials has no native SharedPreferences
+     * double type — it writes the invariant-culture string — so reads parse
+     * the stored string and normalize corruption to the default.
+     */
+    override fun getDouble(key: String, defaultValue: Double): Double = try {
+        preferences.getString(key, null)?.toDoubleOrNull() ?: defaultValue
+    } catch (_: ClassCastException) {
+        defaultValue
+    }
+
+    /** Stores a double value as the invariant string MAUI Essentials writes. */
+    override fun putDouble(key: String, value: Double) {
+        preferences.edit().putString(key, value.toString()).apply()
+    }
+
     /** Removes [key] entirely — the absent state is meaningful for several keys. */
     override fun remove(key: String) {
         preferences.edit { remove(key) }

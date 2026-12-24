@@ -20,6 +20,18 @@ interface PreferenceKeyValueStore {
     /** Stores a boolean value. */
     fun putBoolean(key: String, value: Boolean)
 
+    /** String value for [key], or [defaultValue] when absent. */
+    fun getString(key: String, defaultValue: String): String
+
+    /** Stores a string value. */
+    fun putString(key: String, value: String)
+
+    /** Double value for [key], or [defaultValue] when absent or unparsable. */
+    fun getDouble(key: String, defaultValue: Double): Double
+
+    /** Stores a double value. */
+    fun putDouble(key: String, value: Double)
+
     /** Removes [key] entirely — the absent state is meaningful for several keys. */
     fun remove(key: String)
 }
@@ -74,6 +86,104 @@ class AppPreferences(
             notifyChanged()
         }
 
+    /** The master font-scaling factor — default 1.0, applied multiplicatively. */
+    var fontFactor: Double
+        get() = store.getDouble(KEY_FONT_FACTOR, 1.0).takeIf { it > 0 } ?: 1.0
+        set(value) {
+            store.putDouble(KEY_FONT_FACTOR, value)
+            notifyChanged()
+        }
+
+    /** The pasuk-specific font percent — normalized into 50–200, default 100. */
+    var pasukFontPercent: Double
+        get() = normalizeFontPercent(store.getDouble(KEY_PASUK_FONT_PERCENT, FONT_PERCENT_DEFAULT))
+        set(value) {
+            store.putDouble(KEY_PASUK_FONT_PERCENT, normalizeFontPercent(value))
+            notifyChanged()
+        }
+
+    /** Effective pasuk scaling factor: master × pasuk percent (#2461). */
+    val pasukFontFactor: Double
+        get() = fontFactor * pasukFontPercent / 100.0
+
+    /** Extra letter spacing for reading text in device-independent units — default 0.65, max 2. */
+    var readingLetterSpacing: Double
+        get() = normalizeReadingLetterSpacing(
+            store.getDouble(KEY_READING_LETTER_SPACING, READING_LETTER_SPACING_DEFAULT),
+        )
+        set(value) {
+            store.putDouble(KEY_READING_LETTER_SPACING, normalizeReadingLetterSpacing(value))
+            notifyChanged()
+        }
+
+    /** עשרת הדברות display choice as the stored ordinal — 0 meshulav, 1 tachton, 2 elyon. */
+    var taamimMode: Int
+        get() = store.getInt(KEY_TAAMIM_MODE, TAAMIM_MESHULAV).takeIf { it in TAAMIM_MESHULAV..TAAMIM_ELYON }
+            ?: TAAMIM_MESHULAV
+        set(value) {
+            store.putInt(KEY_TAAMIM_MODE, value.coerceIn(TAAMIM_MESHULAV, TAAMIM_ELYON))
+            notifyChanged()
+        }
+
+    /** הסתר שם השם master toggle — default ON exactly like the reference. */
+    var divineNameMaskingEnabled: Boolean
+        get() = store.getBoolean(KEY_MASKING_ENABLED, true)
+        set(value) {
+            store.putBoolean(KEY_MASKING_ENABLED, value)
+            notifyChanged()
+        }
+
+    /** Reads one divine-name replacement option string into the typed option. */
+    fun divineNameMaskOption(key: String, defaultValue: String): String = store.getString(key, defaultValue)
+
+    /** Writes one divine-name replacement option string. */
+    fun putDivineNameMaskOption(key: String, value: String) {
+        store.putString(key, value)
+        notifyChanged()
+    }
+
+    /** Reads one custom replacement text, capped at the reference 40 characters. */
+    fun divineNameMaskCustom(key: String): String = store.getString(key, "").take(MAX_MASK_CUSTOM_LENGTH)
+
+    /** The bookmarked perakim id set — stored as the sorted JSON array of the reference. */
+    var bookmarkedPerakim: Set<Int>
+        get() = parseBookmarks(store.getString(KEY_BOOKMARKED_PERAKIM, ""))
+        set(value) {
+            store.putString(KEY_BOOKMARKED_PERAKIM, serializeBookmarks(value))
+            notifyChanged()
+        }
+
+    /** Toggles one perek bookmark; returns the new bookmarked state. */
+    fun toggleBookmark(perekId: Int): Boolean {
+        val current = bookmarkedPerakim.toMutableSet()
+        val added = current.add(perekId)
+        if (!added) {
+            current.remove(perekId)
+        }
+        bookmarkedPerakim = current
+        return added
+    }
+
+    private fun normalizeFontPercent(value: Double): Double =
+        if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
+
+    private fun normalizeReadingLetterSpacing(value: Double): Double =
+        if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT
+
+    private fun parseBookmarks(json: String): Set<Int> {
+        if (json.isEmpty()) {
+            return emptySet()
+        }
+        val ids = mutableSetOf<Int>()
+        for (match in Regex("-?\\d+").findAll(json)) {
+            match.value.toIntOrNull()?.takeIf { it in MIN_PEREK_ID..MAX_PEREK_ID }?.let { ids.add(it) }
+        }
+        return ids
+    }
+
+    private fun serializeBookmarks(ids: Set<Int>): String =
+        ids.sorted().joinToString(",", "[", "]")
+
     /** Listener registration for the single preferences-changed event shape. */
     fun addChangeListener(listener: () -> Unit) {
         changeListeners.add(listener)
@@ -102,6 +212,54 @@ class AppPreferences(
         /** Normative key for the Android-only in-app back override. */
         const val KEY_IN_APP_BACK_BUTTON = "inAppBackButton"
 
+        /** Normative key for the master font factor. */
+        const val KEY_FONT_FACTOR = "fontFactor"
+
+        /** Normative key for the pasuk font percent. */
+        const val KEY_PASUK_FONT_PERCENT = "pasukFontPercent"
+
+        /** Normative key for the reading letter spacing. */
+        const val KEY_READING_LETTER_SPACING = "readingLetterSpacing"
+
+        /** Normative key for the taamim display mode ordinal. */
+        const val KEY_TAAMIM_MODE = "taamimMode"
+
+        /** Normative key for the masking master toggle. */
+        const val KEY_MASKING_ENABLED = "divineNameMaskingEnabled"
+
+        /** Normative key for the bookmarked perakim JSON array. */
+        const val KEY_BOOKMARKED_PERAKIM = "bookmarkedPerakim"
+
+        /** Normative keys for the per-name masking options. */
+        const val KEY_MASK_ELOHIM = "divineNameMaskElohim"
+
+        /** Normative key for the אלהים custom replacement. */
+        const val KEY_MASK_ELOHIM_CUSTOM = "divineNameMaskElohimCustom"
+
+        /** Normative key for the יהוה masking option. */
+        const val KEY_MASK_YHWH = "divineNameMaskYhwh"
+
+        /** Normative key for the יהוה custom replacement. */
+        const val KEY_MASK_YHWH_CUSTOM = "divineNameMaskYhwhCustom"
+
+        /** Normative key for the אל masking option. */
+        const val KEY_MASK_EL = "divineNameMaskEl"
+
+        /** Normative key for the שדי masking option. */
+        const val KEY_MASK_SHADDAI = "divineNameMaskShaddai"
+
+        /** Normative key for the שדי custom replacement. */
+        const val KEY_MASK_SHADDAI_CUSTOM = "divineNameMaskShaddaiCustom"
+
+        /** Taamim mode ordinals exactly as stored. */
+        const val TAAMIM_MESHULAV = 0
+
+        /** Tachton ordinal. */
+        const val TAAMIM_TACHTON = 1
+
+        /** Elyon ordinal. */
+        const val TAAMIM_ELYON = 2
+
         /** Default perek resolution — today's perek. */
         const val PEREK_TO_LOAD_DEFAULT = 0
 
@@ -113,6 +271,24 @@ class AppPreferences(
 
         /** The hide value of the in-app back tri-state. */
         const val IN_APP_BACK_HIDE = 2
+
+        /** Font percent normalization bounds and default. */
+        const val FONT_PERCENT_MIN = 50.0
+
+        /** Upper font percent bound. */
+        const val FONT_PERCENT_MAX = 200.0
+
+        /** Default font percent. */
+        const val FONT_PERCENT_DEFAULT = 100.0
+
+        /** Default reading letter spacing in dips. */
+        const val READING_LETTER_SPACING_DEFAULT = 0.65
+
+        /** Maximum reading letter spacing in dips. */
+        const val READING_LETTER_SPACING_MAX = 2.0
+
+        /** The custom replacement length cap of the reference. */
+        const val MAX_MASK_CUSTOM_LENGTH = 40
 
         private const val PEREK_TO_LOAD_LAST_LEARNT = 1
         private const val ABSENT_SENTINEL = -1

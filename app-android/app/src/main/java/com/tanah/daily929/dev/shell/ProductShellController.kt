@@ -45,7 +45,7 @@ internal class ProductShellController(
 
     /** Restores state, wires collaborators, and starts cold-start orchestration. */
     fun onCreate(savedInstanceState: Bundle?) {
-        navigator = ShellNavigator(state, handler)
+        navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
                 ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),

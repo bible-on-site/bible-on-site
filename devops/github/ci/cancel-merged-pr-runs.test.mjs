@@ -579,7 +579,7 @@ test("workflow only checks out trusted default-branch code and has no scheduler 
   assert.match(workflow, /GH_TOKEN: \$\{\{ github.token \}\}/);
   assert.doesNotMatch(workflow, /schedule:|force-cancel|BOT_PAT|pull_request\.head\.sha/);
   assert.match(workflow, /cancel-in-progress: false/);
-  assert.match(workflow, /types: \[in_progress\]/);
+  assert.match(workflow, /types: \[in_progress, completed\]/);
   const legacy = workflow.split("  inspect:")[1].split("  merged:")[0];
   assert.match(legacy, /workflow_run\.event == 'merge_group' &&\s+github.event.workflow_run.workflow_id == 105623149/);
 });

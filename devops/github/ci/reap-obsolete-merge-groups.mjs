@@ -29,7 +29,14 @@ export const POLICY = Object.freeze({
   // re-formation bursts. A persistent inconsistency still fails closed.
   maxRunPageReads: 5,
   pageRereadDelayMs: 3_000,
+  // Recovery inspects every job attempt because GitHub materializes carried-forward
+  // successes as new rows. The inventory is complete or the pass fails closed.
+  maxJobPages: 10,
+  maxJobs: 1000,
+  maxRecoveryLeaves: 16,
+  maxAutomaticRunAttempt: 3,
 });
+export const ACQUISITION_ANNOTATION = "The job was not acquired by Runner of type hosted even after multiple attempts";
 export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
 const active = new Set(ACTIVE_RUN_STATUSES);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
@@ -58,7 +65,8 @@ function httpError(status) {
   return error;
 }
 const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
-  "getPullRequest", "getRef", "getQueue", "cancelRun"];
+  "getPullRequest", "getRef", "getQueue", "cancelRun", "listJobs",
+  "getCheckRunAnnotations", "rerunFailedJobs", "listPullRequestsForCommit"];
 function meteredApi(api) {
   let logicalRequests = 0;
   const metered = {};
@@ -128,7 +136,7 @@ export function fullQueue(response) {
     && Number.isSafeInteger(entries.totalCount)
     && entries.totalCount === entries.nodes.length
     && entries.totalCount <= POLICY.maxPage, "INCOMPLETE_QUEUE_PAGE");
-  const heads = [], bases = [], prs = new Set();
+  const heads = [], bases = [], prs = new Set(), entriesByPr = new Map();
   for (const [index, node] of entries.nodes.entries()) {
     requireValue(node && states.has(node.state) && node.position === index + 1
       && positive(node.pullRequest?.number) && hex(node.pullRequest.headRefOid)
@@ -151,8 +159,9 @@ export function fullQueue(response) {
     requireValue(hex(head) && hex(base), "UNKNOWN_QUEUE_HEAD");
     heads.push(head);
     bases.push(base);
+    entriesByPr.set(node.pullRequest.number, { head, base, pullRequestHead: node.pullRequest.headRefOid });
   }
-  return { heads, bases };
+  return { heads, bases, entriesByPr };
 }
 // A listing can be served inconsistent mid-replication; reread it within a
 // bounded window rather than going red on a transient shape. An inconsistency
@@ -210,6 +219,265 @@ async function freshProof(api, listed, merged) {
   }
   return { safe: true, runId: run.id, head: run.head_sha, ref: run.head_branch,
     refDeleted, replacementRefSha, queueHeads: queue.heads, queueBases: queue.bases };
+}
+
+function queuePrNumber(branch) {
+  return Number(branch.split("/")[2].split("-")[1]);
+}
+function immutableRecoveryRun(run) {
+  if (!(positive(run?.id) && run.workflow_id === POLICY.workflowId
+    && repository(run.repository) && repository(run.head_repository)
+    && hex(run.head_sha) && run.head_commit?.id === run.head_sha
+    && positive(run.run_attempt))) return false;
+  if (run.event === "merge_group") return queueRef(run.head_branch);
+  return run.event === "pull_request" && typeof run.head_branch === "string"
+    && run.head_branch.length > 0 && run.head_branch.length <= 128;
+}
+function sameRecoveryRun(a, b) {
+  return immutableRecoveryRun(b) && a.id === b.id && a.event === b.event
+    && a.head_sha === b.head_sha && a.head_branch === b.head_branch;
+}
+function validateJob(job) {
+  requireValue(positive(job?.id) && positive(job.run_attempt)
+    && typeof job.name === "string" && job.name.length > 0
+    && typeof job.status === "string" && typeof job.conclusion === "string"
+    && Array.isArray(job.labels) && Array.isArray(job.steps)
+    && typeof job.check_run_url === "string", "JOB_INVENTORY");
+}
+function fullJobPage(page, pageNumber) {
+  const jobs = page?.jobs, total = page?.total_count;
+  const validTotal = Number.isSafeInteger(total) && total >= 0 && total <= POLICY.maxJobs;
+  const expected = validTotal ? Math.min(POLICY.maxPage, total - (pageNumber - 1) * POLICY.maxPage) : -1;
+  const complete = validTotal && Array.isArray(jobs) && expected >= 0 && jobs.length === expected
+    && page.hasNextPage === (pageNumber * POLICY.maxPage < total);
+  if (!complete) {
+    throw invariantError("INCOMPLETE_JOB_PAGE", { total_count: total,
+      rows: Array.isArray(jobs) ? jobs.length : null, page: pageNumber,
+      hasNextPage: page?.hasNextPage === true });
+  }
+  return { jobs, total, complete: pageNumber * POLICY.maxPage >= total };
+}
+async function fullJobInventory(api, runId) {
+  const jobs = [];
+  let expectedTotal = null;
+  for (let page = 1; page <= POLICY.maxJobPages; page++) {
+    const part = fullJobPage(await api.listJobs(runId, page), page);
+    if (expectedTotal === null) expectedTotal = part.total;
+    requireValue(part.total === expectedTotal, "JOB_INVENTORY_CHANGED");
+    jobs.push(...part.jobs);
+    if (part.complete) {
+      const ids = new Set();
+      for (const job of jobs) {
+        validateJob(job);
+        requireValue(!ids.has(job.id), "DUPLICATE_JOB_CHANGED");
+        ids.add(job.id);
+      }
+      return jobs;
+    }
+  }
+  throw new ReaperError("INCOMPLETE_JOB_PAGE");
+}
+function checkRunId(job) {
+  let url;
+  try { url = new URL(job.check_run_url); }
+  catch { throw new ReaperError("CHECK_RUN_URL"); }
+  const prefix = "/repos/" + POLICY.repository + "/check-runs/";
+  requireValue(url.origin === "https://api.github.com" && url.pathname.startsWith(prefix), "CHECK_RUN_URL");
+  const idText = url.pathname.slice(prefix.length);
+  requireValue(/^[1-9][0-9]{0,18}$/.test(idText), "CHECK_RUN_URL");
+  return Number(idText);
+}
+function acquisitionLeafShape(job) {
+  return job.conclusion === "cancelled" && job.labels.length === 1 && job.labels[0] === "xcode-27"
+    && job.runner_id === 0 && job.runner_name === "" && job.steps.length === 0;
+}
+function crossModuleAggregateShape(job) {
+  if (!["failure", "cancelled"].includes(job.conclusion)) return false;
+  const failedSteps = job.steps.filter(step => !["success", "skipped", "neutral"].includes(step?.conclusion));
+  return failedSteps.length === 1 && failedSteps[0].name === "Check Prerequisites";
+}
+async function acquisitionEvidence(api, job) {
+  const annotations = await api.getCheckRunAnnotations(checkRunId(job));
+  requireValue(Array.isArray(annotations), "ANNOTATION_INVENTORY");
+  if (annotations.length !== 1) return null;
+  const annotation = annotations[0];
+  if (annotation?.annotation_level !== "failure" || annotation.message !== ACQUISITION_ANNOTATION) return null;
+  return { jobId: job.id, name: job.name, annotation: annotation.message };
+}
+async function evaluateRecoveryJobs(api, jobs, attempt) {
+  const latest = [];
+  const ids = new Set();
+  for (const job of jobs) {
+    validateJob(job);
+    if (job.run_attempt !== attempt) continue;
+    requireValue(!ids.has(job.id), "DUPLICATE_JOB_CHANGED");
+    ids.add(job.id);
+    latest.push(job);
+  }
+  requireValue(latest.length > 0, "LATEST_JOB_ATTEMPT_MISSING");
+  const leafCandidates = [], aggregates = [], blockers = [];
+  for (const job of latest) {
+    if (job.status !== "completed") return { eligible: false, reason: "job-not-complete" };
+    if (["success", "skipped", "neutral"].includes(job.conclusion)) continue;
+    if (acquisitionLeafShape(job)) leafCandidates.push(job);
+    else if (job.name === "Cross Module CI" && crossModuleAggregateShape(job)) aggregates.push(job.id);
+    else blockers.push({ jobId: job.id, name: job.name, conclusion: job.conclusion });
+  }
+  if (blockers.length > 0) return { eligible: false, reason: "real-failure-present", blockers };
+  if (leafCandidates.length === 0) return { eligible: false, reason: "no-acquisition-leaf" };
+  if (leafCandidates.length > POLICY.maxRecoveryLeaves) {
+    return { eligible: false, reason: "leaf-limit" };
+  }
+  const leaves = [];
+  for (const job of leafCandidates) {
+    const evidence = await acquisitionEvidence(api, job);
+    if (!evidence) return { eligible: false, reason: "leaf-annotation-mismatch", jobId: job.id };
+    leaves.push(evidence);
+  }
+  return { eligible: true, leaves, aggregates };
+}
+function normalizePull(response) {
+  const headSha = response?.head?.sha ?? null;
+  requireValue(positive(response?.number) && ["open", "closed"].includes(response.state)
+    && (response.merged_at === null || typeof response.merged_at === "string")
+    && (headSha === null || hex(headSha)), "PR_RESPONSE");
+  return { number: response.number, state: response.merged_at ? "MERGED" : response.state.toUpperCase(),
+    mergedAt: response.merged_at, headSha };
+}
+async function proveMergeGroupRecovery(api, run) {
+  const number = queuePrNumber(run.head_branch);
+  const pr = await api.getPullRequest(number);
+  requireValue(pr.number === number && ["OPEN", "CLOSED", "MERGED"].includes(pr.state), "PR_IDENTITY");
+  const master = await api.getRef(POLICY.base);
+  requireValue(master.status === 200 && master.ref === "refs/heads/master" && hex(master.sha), "REF_READ_NOT_PROVEN");
+  if (master.sha === run.head_sha && (pr.state === "MERGED" || pr.mergedAt !== null)) {
+    return { safe: true, kind: "merged-production-validation" };
+  }
+  if (pr.state !== "OPEN" || pr.mergedAt !== null) return { safe: false, reason: "pr-not-open" };
+  const ref = await api.getRef(run.head_branch);
+  if (ref.status === 200) requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_CHANGED");
+  else requireValue(ref.status === 404 && Object.keys(ref).length === 1, "AMBIGUOUS_REF_RESULT");
+  const queue = fullQueue(await api.getQueue());
+  const entry = queue.entriesByPr.get(number);
+  const current = entry?.head === run.head_sha;
+  const refCurrent = ref.status === 200 && ref.sha === run.head_sha;
+  if (entry && !current) return { safe: false, reason: "superseded-or-dequeued" };
+  if (ref.status === 200 && !refCurrent) return { safe: false, reason: "superseded-or-dequeued" };
+  if (!(current || refCurrent)) return { safe: false, reason: "superseded-or-dequeued" };
+  if (!entry || !hex(pr.headSha) || entry.pullRequestHead !== pr.headSha) {
+    return { safe: false, reason: "pr-head-changed" };
+  }
+  return { safe: true, kind: "current-merge-group" };
+}
+async function provePullRequestRecovery(api, run) {
+  const associated = await api.listPullRequestsForCommit(run.head_sha);
+  requireValue(Array.isArray(associated) && associated.length <= POLICY.maxPage, "PR_COMMIT_INVENTORY");
+  const matches = [];
+  for (const value of associated) {
+    requireValue(positive(value?.number) && (value.headSha === null || hex(value.headSha))
+      && ["OPEN", "CLOSED", "MERGED"].includes(value.state), "PR_COMMIT_INVENTORY");
+    if (value.headSha === run.head_sha) matches.push(value);
+  }
+  if (matches.length !== 1) return { safe: false, reason: "pr-identity" };
+  const pr = await api.getPullRequest(matches[0].number);
+  if (!(pr.state === "OPEN" && pr.mergedAt === null && pr.headSha === run.head_sha)) {
+    return { safe: false, reason: "pr-head-changed" };
+  }
+  return { safe: true, kind: "open-pull-request" };
+}
+async function proveRecoveryIdentity(api, run) {
+  return run.event === "merge_group" ? proveMergeGroupRecovery(api, run) : provePullRequestRecovery(api, run);
+}
+
+/**
+ * Bounded recovery for the narrow hosted xcode-27 acquisition cancellation.
+ * It performs at most one rerun-failed-jobs POST for a completed CI run and
+ * relies on run_attempt < 3 as the immutable per-run loop bound.
+ */
+export async function recoverAcquisitionCancellations({ payload, api, dryRun = true, journal }) {
+  const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
+    actions: [], mutationConfirmed: 0 };
+  const client = meteredApi(api);
+  try {
+    requireValue(repository(payload?.repository)
+      && payload.repository.default_branch === POLICY.base, "EVENT_REPOSITORY");
+    const trigger = payload.workflow_run;
+    requireValue(immutableRecoveryRun(trigger), "TRIGGER_RUN");
+    const action = { runId: trigger.id, head: trigger.head_sha, attempt: trigger.run_attempt };
+    report.actions.push(action);
+    if (trigger.status !== "completed") {
+      report.complete = true; report.ignored = "run-not-completed"; return report;
+    }
+    if (!["failure", "cancelled"].includes(trigger.conclusion)) {
+      report.complete = true; report.ignored = "non-recoverable-conclusion"; return report;
+    }
+    if (trigger.run_attempt >= POLICY.maxAutomaticRunAttempt) {
+      action.outcome = "skipped"; action.reason = "attempt-cap";
+      report.complete = true; return report;
+    }
+    const repo = await client.getRepository();
+    requireValue(repository(repo) && repo.default_branch === POLICY.base, "API_REPOSITORY");
+    const workflow = await client.getWorkflow();
+    requireValue(workflow.id === POLICY.workflowId && workflow.path === POLICY.workflowPath,
+      "WORKFLOW_IDENTITY");
+    const run = await client.getRun(trigger.id);
+    requireValue(sameRecoveryRun(trigger, run) && run.status === trigger.status
+      && run.conclusion === trigger.conclusion && run.run_attempt === trigger.run_attempt, "RUN_CHANGED");
+    const evaluation = await evaluateRecoveryJobs(client, await fullJobInventory(client, run.id), run.run_attempt);
+    action.evaluation = evaluation;
+    if (!evaluation.eligible) {
+      action.outcome = "skipped"; action.reason = evaluation.reason;
+      report.complete = true; return report;
+    }
+    const proof = await proveRecoveryIdentity(client, run);
+    action.proof = proof;
+    if (!proof.safe) {
+      action.outcome = "skipped"; action.reason = proof.reason;
+      report.complete = true; return report;
+    }
+    if (dryRun) {
+      action.outcome = "would-rerun-failed-jobs";
+      report.complete = true; return report;
+    }
+    requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
+    await journal({ kind: "recovery-intent", runId: run.id, head: run.head_sha,
+      attempt: run.run_attempt, jobIds: evaluation.leaves.map(leaf => leaf.jobId),
+      annotations: evaluation.leaves.map(leaf => leaf.annotation), proof: proof.kind });
+    let requestError;
+    try {
+      const status = await client.rerunFailedJobs(run.id);
+      requireValue(status === 201, "RERUN_NOT_ACCEPTED");
+    } catch (error) {
+      requestError = error;
+    }
+    const after = await client.getRun(run.id, { essential: true });
+    requireValue(sameRecoveryRun(run, after), "RECONCILE_IDENTITY");
+    action.observedStatus = after.status;
+    action.observedConclusion = after.conclusion;
+    action.observedAttempt = after.run_attempt;
+    await journal({ kind: "recovery-observed", runId: run.id, head: run.head_sha,
+      attempt: run.run_attempt, status: after.status, conclusion: after.conclusion,
+      observedAttempt: after.run_attempt, requestAccepted: !requestError });
+    if (requestError) {
+      if ([403, 409, 422].includes(requestError.httpStatus) && after.status === "completed"
+        && after.run_attempt === run.run_attempt) {
+        action.outcome = "deferred"; action.reason = "github-rerun-rejected";
+        report.complete = true; return report;
+      }
+      throw new ReaperError("RERUN_OUTCOME_UNCONFIRMED");
+    }
+    report.mutationConfirmed++;
+    action.outcome = after.status !== "completed" || after.run_attempt !== run.run_attempt
+      ? "rerun-started" : "rerun-requested";
+    report.complete = true;
+    return report;
+  } catch (error) {
+    report.error = error instanceof ReaperError ? error.code : "API_READ_FAILED";
+    if (error instanceof ReaperError && error.detail !== undefined) report.detail = error.detail;
+    const failure = new ReaperError(report.error);
+    failure.report = report;
+    throw failure;
+  }
 }
 
 /**
@@ -369,7 +637,7 @@ export class GitHubApi {
         return { status: 404 };
       }
       if (!(response.status === 200 || (method === "POST"
-        && (response.status === 202 || response.status === 204)))) throw httpError(response.status);
+        && [201, 202, 204].includes(response.status)))) throw httpError(response.status);
       return await this.body(response);
     }
   }
@@ -391,8 +659,9 @@ export class GitHubApi {
     let offset = 0;
     for (const part of parts) { bytes.set(part, offset); offset += part.length; }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const link = response.headers.get("link");
     return { status: response.status, data: text ? JSON.parse(text) : null,
-      hasNextPage: Boolean(response.headers.get("link")) };
+      hasNextPage: typeof link === "string" && /rel="next"/.test(link) };
   }
   async cancel(id) {
     return this.request("/repos/" + POLICY.repository + "/actions/runs/" + id + "/cancel",
@@ -423,9 +692,33 @@ export class GitHubApi {
   async getPullRequest(number) {
     requireValue(positive(number), "PR_NUMBER");
     const response = (await this.request("/repos/" + POLICY.repository + "/pulls/" + number)).data;
-    requireValue(response.number === number && ["open", "closed"].includes(response.state)
-      && (response.merged_at === null || typeof response.merged_at === "string"), "PR_RESPONSE");
-    return { number, state: response.merged_at ? "MERGED" : response.state.toUpperCase(), mergedAt: response.merged_at };
+    const pull = normalizePull(response);
+    requireValue(pull.number === number, "PR_RESPONSE");
+    return pull;
+  }
+  async listPullRequestsForCommit(sha) {
+    requireValue(hex(sha), "COMMIT_SHA");
+    const r = await this.request("/repos/" + POLICY.repository + "/commits/" + sha + "/pulls?per_page=100&page=1");
+    requireValue(Array.isArray(r.data) && !r.hasNextPage && r.data.length <= POLICY.maxPage, "PR_COMMIT_INVENTORY");
+    return r.data.map(normalizePull);
+  }
+  async listJobs(runId, page = 1) {
+    requireValue(positive(runId) && positive(page) && page <= POLICY.maxJobPages, "JOB_PAGE_INPUT");
+    const r = await this.request("/repos/" + POLICY.repository + "/actions/runs/" + runId
+      + "/jobs?filter=all&per_page=100&page=" + page);
+    return { ...r.data, hasNextPage: r.hasNextPage };
+  }
+  async getCheckRunAnnotations(checkRunIdValue) {
+    requireValue(positive(checkRunIdValue), "CHECK_RUN_ID");
+    const r = await this.request("/repos/" + POLICY.repository + "/check-runs/" + checkRunIdValue
+      + "/annotations?per_page=100&page=1");
+    requireValue(Array.isArray(r.data) && !r.hasNextPage, "ANNOTATION_INVENTORY");
+    return r.data;
+  }
+  async rerunFailedJobs(runId) {
+    requireValue(positive(runId), "RUN_ID");
+    return (await this.request("/repos/" + POLICY.repository + "/actions/runs/" + runId
+      + "/rerun-failed-jobs", { method: "POST" })).status;
   }
   async getQueue() {
     const query = 'query { repository(owner:"bible-on-site",name:"bible-on-site") { databaseId nameWithOwner defaultBranchRef { target { oid } } mergeQueue(branch:"master") { entries(first:100) { totalCount pageInfo { hasNextPage } nodes { position state headCommit { oid } baseCommit { oid } pullRequest { number headRefOid } } } } } }';
@@ -441,8 +734,19 @@ export class GitHubApi {
 
 export function durableJournal(path) {
   return async value => {
-    const allowed = new Set(["cancel-intent", "cancel-observed"]);
+    const allowed = new Set(["cancel-intent", "cancel-observed", "recovery-intent", "recovery-observed"]);
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
+    if (value.kind === "recovery-intent") {
+      requireValue(positive(value.attempt) && Array.isArray(value.jobIds) && value.jobIds.length > 0
+        && value.jobIds.every(positive) && Array.isArray(value.annotations)
+        && value.annotations.length === value.jobIds.length
+        && value.annotations.every(annotation => annotation === ACQUISITION_ANNOTATION)
+        && typeof value.proof === "string", "JOURNAL_SCHEMA");
+    }
+    if (value.kind === "recovery-observed") {
+      requireValue(positive(value.attempt) && positive(value.observedAttempt)
+        && typeof value.status === "string" && typeof value.requestAccepted === "boolean", "JOURNAL_SCHEMA");
+    }
     await mkdir(dirname(path), { recursive: true });
     const handle = await open(path, "a", 0o600);
     try { await handle.writeFile(stableStringify(value) + "\n"); await handle.sync(); }
@@ -461,9 +765,16 @@ async function main() {
   const payload = JSON.parse(await readFile(path, "utf8"));
   let report, failed = false;
   try {
-    report = await reap({ eventName: process.env.GITHUB_EVENT_NAME, payload,
-      api: new GitHubApi(process.env.GITHUB_TOKEN), dryRun: args[0] === "--dry-run",
-      journal: durableJournal(".artifacts/obsolete-merge-groups/actions.jsonl") });
+    const recovery = process.env.GITHUB_EVENT_NAME === "workflow_run"
+      && (payload.action === "completed" || payload.workflow_run?.status === "completed")
+      && ["merge_group", "pull_request"].includes(payload.workflow_run?.event);
+    const client = new GitHubApi(process.env.GITHUB_TOKEN);
+    const journal = durableJournal(".artifacts/obsolete-merge-groups/actions.jsonl");
+    const operation = recovery ? recoverAcquisitionCancellations({ payload,
+      api: client, dryRun: args[0] === "--dry-run", journal })
+      : reap({ eventName: process.env.GITHUB_EVENT_NAME, payload,
+        api: client, dryRun: args[0] === "--dry-run", journal });
+    report = await operation;
   } catch (error) { report = error.report ?? { complete: false, error: "CONTROL_FAILED" }; failed = true; }
   const evidence = ".artifacts/obsolete-merge-groups/proof.json";
   await mkdir(dirname(evidence), { recursive: true });

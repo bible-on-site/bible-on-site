@@ -10,6 +10,8 @@ import org.junit.Test
 private class FakeStore : PreferenceKeyValueStore {
     val ints = mutableMapOf<String, Int>()
     val booleans = mutableMapOf<String, Boolean>()
+    val strings = mutableMapOf<String, String>()
+    val doubles = mutableMapOf<String, Double>()
 
     override fun getInt(key: String, defaultValue: Int): Int = ints[key] ?: defaultValue
     override fun getBoolean(key: String, defaultValue: Boolean): Boolean = booleans[key] ?: defaultValue
@@ -21,9 +23,21 @@ private class FakeStore : PreferenceKeyValueStore {
         booleans[key] = value
     }
 
+    override fun getString(key: String, defaultValue: String): String = strings[key] ?: defaultValue
+    override fun putString(key: String, value: String) {
+        strings[key] = value
+    }
+
+    override fun getDouble(key: String, defaultValue: Double): Double = doubles[key] ?: defaultValue
+    override fun putDouble(key: String, value: Double) {
+        doubles[key] = value
+    }
+
     override fun remove(key: String) {
         ints.remove(key)
         booleans.remove(key)
+        strings.remove(key)
+        doubles.remove(key)
     }
 }
 

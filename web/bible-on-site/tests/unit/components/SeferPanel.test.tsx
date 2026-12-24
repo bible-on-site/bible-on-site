@@ -758,6 +758,25 @@ describe("article fullscreen", () => {
 		expect(document.body.style.overflow).toBe("");
 	});
 
+	it("exits fullscreen without closing the article when the panel becomes inactive", async () => {
+		mockGetArticleForBook.mockResolvedValue({
+			article: mockArticles[0],
+			dedicationLines: [],
+		});
+		const view = await renderPanel(<SeferPanel {...PROPS} initialSlug="7" />);
+		fireEvent.click(await screen.findByRole("button", { name: "מסך מלא" }));
+		await screen.findByRole("dialog");
+
+		await act(async () =>
+			view.rerender(
+				<SeferPanel {...PROPS} initialSlug="7" isActive={false} />,
+			),
+		);
+
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(screen.getByRole("heading", { name: "מאמר ראשון" })).toBeTruthy();
+	});
+
 	it("carries the cover color into the body-level fullscreen portal", async () => {
 		mockGetArticleForBook.mockResolvedValue({
 			article: mockArticles[0],

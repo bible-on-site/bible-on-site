@@ -35,6 +35,18 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 	position: relative;
 }
 
+/* On a side-by-side foldable, keep toolbar actions inside the RTL-leading
+   segment rather than under the hinge. The two leaves themselves already meet
+   at the centered spine; unsupported browsers ignore the media query and keep
+   the regular full-width toolbar. */
+@media (horizontal-viewport-segments: 2) {
+	.flipbook-toolbar {
+		padding-inline-end: calc(env(viewport-segment-left 1 0) + 16px);
+		flex-wrap: wrap;
+		row-gap: 4px;
+	}
+}
+
 /* One deliberately plain scrollbar contract for every Sefer reading
    surface (#3904): browser-width, browser controls and system colors.
    Keeping color/width at auto also defers the whole control to forced-

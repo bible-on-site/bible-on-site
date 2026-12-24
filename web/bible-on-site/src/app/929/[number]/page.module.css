@@ -14,6 +14,15 @@
 	background-color: var(--surface-elevated, #fff);
 }
 
+/* Foldables with side-by-side viewport segments keep the flat one-pane
+   reading column in the RTL-leading segment instead of under the hinge.
+   Unsupported browsers ignore the query and keep the centered column. */
+@media (horizontal-viewport-segments: 2) {
+	.perekContainer {
+		padding-inline-end: env(viewport-segment-left 1 0);
+	}
+}
+
 .perekHeading {
 	max-width: 960px;
 	margin: 16px auto 12px;
@@ -68,6 +77,9 @@
 }
 
 .perekText {
+	width: min(960px, calc(100% - 32px));
+	margin-block: 16px;
+	margin-inline: auto;
 	/* Al Heperek is the default perek font since its niqqud/taamim release
 	   (#3685); reader settings scale it via CSS vars (#reader-settings).
 	   Taamey D then Noto Serif Hebrew remain as glyph fallbacks. */
@@ -79,7 +91,6 @@
 	word-spacing: var(--perek-word-spacing, 0.28em);
 	line-height: var(--perek-line-height, 2);
 	padding: 0;
-	margin: 16px;
 	text-align: justify;
 	text-align-last: right;
 }

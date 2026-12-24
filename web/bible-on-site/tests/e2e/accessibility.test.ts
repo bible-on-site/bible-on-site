@@ -528,12 +528,16 @@ test.describe("Site-wide accessibility preferences (#2767)", () => {
 		await expect(page).toHaveURL(/\/accessibility$/);
 	});
 
-	test("viewport meta never blocks pinch-zoom (SC 1.4.4)", async ({ page }) => {
+	test("viewport meta allows zoom and resizes around the on-screen keyboard", async ({
+		page,
+	}) => {
 		await page.goto("/");
 		const content =
 			(await page.locator('meta[name="viewport"]').getAttribute("content")) ??
 			"";
+		expect(content).toContain("width=device-width");
 		expect(content).not.toMatch(/user-scalable\s*=\s*(no|0)/);
 		expect(content).not.toMatch(/maximum-scale\s*=\s*1(\.0)?\b/);
+		expect(content).toContain("interactive-widget=resizes-content");
 	});
 });

@@ -253,6 +253,7 @@ private fun ShellAnimatedNavigationContent(
                 resolutionSummary = state.scaffoldResolutionSummary,
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,
+                navigator = navigator,
             )
         }
     }

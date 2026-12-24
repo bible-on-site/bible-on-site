@@ -7,6 +7,13 @@
   border: 1px solid #e5e7eb;
 }
 
+/* Flat perek reading sections align with the centered text column. In-book
+   companion panes keep their full leaf width. */
+:global(.seo-content) > .articlesSection {
+  width: min(960px, calc(100% - 32px));
+  margin-inline: auto;
+}
+
 .sectionHeader {
   display: flex;
   align-items: center;

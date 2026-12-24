@@ -6,7 +6,10 @@ import ReadModeToggler from "@/app/929/[number]/components/ReadModeToggler";
 import seferStyles from "@/app/929/[number]/components/sefer-composite.module.css";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import { TABLET_MIN_WIDTH, useIsWideEnough } from "@/hooks/useIsWideEnough";
-import { useSeferBookToggle } from "@/hooks/useSeferBookToggle";
+import {
+	useSeferBookToggle,
+	useSeferNarrowFallback,
+} from "@/hooks/useSeferBookToggle";
 import type { ArticleSummary } from "@/lib/articles";
 import {
 	getStoredMasoraViewMode,
@@ -57,9 +60,12 @@ export const MasoraSeferComposite = (props: {
 			exitPath: masoraBookExitPath,
 		});
 
-	if (isWideEnough === false) {
+	const narrowFallback = useSeferNarrowFallback(isWideEnough, everToggled);
+
+	if (isWideEnough === false && !narrowFallback) {
 		return null;
 	}
+	const bookVisible = currentlyToggled && isWideEnough === true;
 	const initialBookPage =
 		masoraBookPageFromPath(pathname) ??
 		masoraBookPageFromQuery(searchParams.get("bookPage")) ??
@@ -81,11 +87,13 @@ export const MasoraSeferComposite = (props: {
 		<>
 			<ReadModeToggler toggled={toggled} onToggle={onToggleFromUser} />
 			<main
-				hidden={display === "none"}
+				hidden={display === "none" || narrowFallback}
 				style={{ display }}
+				aria-hidden={narrowFallback || undefined}
+				data-narrow-fallback={narrowFallback || undefined}
 				className={`${seferStyles.seferOverlay} ${
 					currentlyToggled ? seferStyles.visible : seferStyles.hidden
-				}`}
+				}${narrowFallback ? ` ${seferStyles.narrowFallback}` : ""}`}
 			>
 				{everToggled ? (
 					<MasoraLoadedSefer
@@ -100,7 +108,7 @@ export const MasoraSeferComposite = (props: {
 						coverDedications={props.coverDedications}
 						initialBookPage={initialBookPage}
 						initialContent={initialContent}
-						isVisible={currentlyToggled}
+						isVisible={bookVisible}
 					/>
 				) : currentlyToggled ? (
 					<SeferLoadingIndicator />

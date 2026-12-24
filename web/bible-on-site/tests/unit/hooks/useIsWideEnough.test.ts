@@ -9,13 +9,19 @@ import {
 
 describe("useIsWideEnough", () => {
 	const originalInnerWidth = window.innerWidth;
+	const originalMatchMedia = window.matchMedia;
 
 	afterEach(() => {
-		// Restore original window width
+		// Restore original window width and media query support
 		Object.defineProperty(window, "innerWidth", {
 			writable: true,
 			configurable: true,
 			value: originalInnerWidth,
+		});
+		Object.defineProperty(window, "matchMedia", {
+			writable: true,
+			configurable: true,
+			value: originalMatchMedia,
 		});
 	});
 
@@ -113,6 +119,48 @@ describe("useIsWideEnough", () => {
 			});
 
 			expect(result.current).toBe(true);
+		});
+	});
+
+	describe("media query tracking", () => {
+		it("updates in both directions across the width boundary", () => {
+			let matches = true;
+			const listeners = new Set<() => void>();
+			const removeEventListener = jest.fn((listener: () => void) => {
+				listeners.delete(listener);
+			});
+			Object.defineProperty(window, "matchMedia", {
+				writable: true,
+				configurable: true,
+				value: jest.fn(() => ({
+					get matches() {
+						return matches;
+					},
+					addEventListener: (_event: string, listener: () => void) => {
+						listeners.add(listener);
+					},
+					removeEventListener: (_event: string, listener: () => void) =>
+						removeEventListener(listener),
+				})),
+			});
+
+			const { result, unmount } = renderHook(() => useIsWideEnough(768));
+			expect(result.current).toBe(true);
+
+			act(() => {
+				matches = false;
+				for (const listener of listeners) listener();
+			});
+			expect(result.current).toBe(false);
+
+			act(() => {
+				matches = true;
+				for (const listener of listeners) listener();
+			});
+			expect(result.current).toBe(true);
+
+			unmount();
+			expect(removeEventListener).toHaveBeenCalled();
 		});
 	});
 

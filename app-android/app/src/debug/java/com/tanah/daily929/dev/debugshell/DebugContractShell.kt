@@ -1,23 +1,38 @@
 package com.tanah.daily929.dev.debugshell
 
+/** The content-side probes of the debug contract shell — bundled data, storage, migration, references. */
+internal class DebugContentProbes(
+    val bundledContentProbe: BundledContentProbe,
+    val storageRoundTripProbe: StorageRoundTripProbe,
+    val legacyMigrationProbe: LegacyMigrationProbe,
+    val contentReferencesProbe: ContentReferencesProbe,
+)
+
+/** The executable probe set of the debug contract shell — one bundle keeps the shell readable. */
+internal class DebugShellProbes(
+    val signedApiProbe: SignedApiProbe,
+    val contentProbes: DebugContentProbes,
+    val firebaseContinuityProbe: FirebaseContinuityProbe,
+    val diagnosticsProbe: DiagnosticsProbe,
+) {
+    val bundledContentProbe: BundledContentProbe get() = contentProbes.bundledContentProbe
+    val storageRoundTripProbe: StorageRoundTripProbe get() = contentProbes.storageRoundTripProbe
+    val legacyMigrationProbe: LegacyMigrationProbe get() = contentProbes.legacyMigrationProbe
+    val contentReferencesProbe: ContentReferencesProbe get() = contentProbes.contentReferencesProbe
+}
+
 internal class DebugContractShell(
-    private val signedApiProbe: SignedApiProbe,
-    private val bundledContentProbe: BundledContentProbe,
-    private val storageRoundTripProbe: StorageRoundTripProbe,
-    private val legacyMigrationProbe: LegacyMigrationProbe,
-    private val firebaseContinuityProbe: FirebaseContinuityProbe,
-    private val contentReferencesProbe: ContentReferencesProbe,
-    private val diagnosticsProbe: DiagnosticsProbe,
+    private val probes: DebugShellProbes,
     private val configurationSnapshot: LayeredConfigurationSnapshot,
 ) {
     fun run(kind: DebugShellProbeKind): DebugShellProbeResult = when (kind) {
-        DebugShellProbeKind.SIGNED_API -> signedApiProbe.run()
-        DebugShellProbeKind.BUNDLED_SQLITE -> bundledContentProbe.run()
-        DebugShellProbeKind.STORAGE_ROUND_TRIP -> storageRoundTripProbe.run()
-        DebugShellProbeKind.LEGACY_MIGRATION -> legacyMigrationProbe.run()
-        DebugShellProbeKind.FIREBASE_CONTINUITY -> firebaseContinuityProbe.run()
-        DebugShellProbeKind.CONTENT_REFERENCES -> contentReferencesProbe.run()
-        DebugShellProbeKind.DIAGNOSTICS_DEGRADATION -> diagnosticsProbe.run()
+        DebugShellProbeKind.SIGNED_API -> probes.signedApiProbe.run()
+        DebugShellProbeKind.BUNDLED_SQLITE -> probes.bundledContentProbe.run()
+        DebugShellProbeKind.STORAGE_ROUND_TRIP -> probes.storageRoundTripProbe.run()
+        DebugShellProbeKind.LEGACY_MIGRATION -> probes.legacyMigrationProbe.run()
+        DebugShellProbeKind.FIREBASE_CONTINUITY -> probes.firebaseContinuityProbe.run()
+        DebugShellProbeKind.CONTENT_REFERENCES -> probes.contentReferencesProbe.run()
+        DebugShellProbeKind.DIAGNOSTICS_DEGRADATION -> probes.diagnosticsProbe.run()
     }
 
     fun runAll(): List<DebugShellProbeResult> = DebugShellProbeKind.entries.map(::run)

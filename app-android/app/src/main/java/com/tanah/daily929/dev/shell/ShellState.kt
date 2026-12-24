@@ -68,4 +68,7 @@ internal class ShellState {
 
     /** The scaffold resolution summary captured for the currently rendered non-home route. */
     var scaffoldResolutionSummary by mutableStateOf<List<Pair<String, String>>>(emptyList())
+
+    /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
+    var readerSurface: com.tanah.daily929.dev.reader.ui.PerekReaderSurface? = null
 }

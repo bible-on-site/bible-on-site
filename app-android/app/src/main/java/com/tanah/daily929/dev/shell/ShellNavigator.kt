@@ -1,7 +1,10 @@
 package com.tanah.daily929.dev.shell
 
+import android.app.Activity
 import android.os.Handler
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import java.util.concurrent.ExecutorService
 
 /**
  * The shell's navigation coordinator — drives the navigation model through
@@ -13,6 +16,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 internal class ShellNavigator(
     private val state: ShellState,
     private val handler: Handler,
+    private val background: ExecutorService,
 ) {
     /** Binder for the featured card — wired by the controller after construction. */
     var featuredBinder: FeaturedCardBinder? = null
@@ -62,6 +66,25 @@ internal class ShellNavigator(
         pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId))
     }
 
+    /** Whether startup supplied the dependencies the real reader surface requires. */
+    fun canCreateReaderSurface(): Boolean = state.catalog != null && state.preferences != null
+
+    /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
+    fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
+        val installer = ReaderSurfaceInstaller(activity, state, handler, background)
+        installer.onOpenPicker = { openIndexPicker() }
+        val surface = installer.createSurface(route)
+        state.readerSurface = surface
+        return surface
+    }
+
+    /** Drops the Back pipeline's reader reference when Compose releases that exact surface. */
+    fun releaseReaderSurface(surface: PerekReaderSurface) {
+        if (state.readerSurface === surface) {
+            state.readerSurface = null
+        }
+    }
+
     /**
      * Captures the current route's render snapshot. Resolution evidence is
      * computed here, not during recomposition, so the pending-link channel is
@@ -72,10 +95,13 @@ internal class ShellNavigator(
             return
         }
         val route = state.navigationModel.currentRoute()
+        if (route !is ShellRoute.PerekReader) {
+            state.readerSurface = null
+        }
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()
         } else {
-            resolutionSummary(route, state)
+            resolutionSummary(route, state, consumePending = !canCreateReaderSurface())
         }
         state.navigationVersion++
         if (route is ShellRoute.Home) {
@@ -88,7 +114,8 @@ internal class ShellNavigator(
         handler.post { state.gate.completeTransition() }
     }
 
-    private fun performPush(route: ShellRoute) {
+    /** The shared push body — every push renders synchronously then settles the gate. */
+    private val performPush: (ShellRoute) -> Unit = { route ->
         state.navigationModel.push(route)
         renderCurrentRoute()
         settleGate()
@@ -101,7 +128,11 @@ internal class ShellNavigator(
  * deep-link target is consumed exactly once, during the first render, and the
  * scaffold surfaces the consumption as channel evidence.
  */
-private fun resolutionSummary(route: ShellRoute, state: ShellState): List<Pair<String, String>> {
+private fun resolutionSummary(
+    route: ShellRoute,
+    state: ShellState,
+    consumePending: Boolean,
+): List<Pair<String, String>> {
     if (route !is ShellRoute.PerekReader) {
         return listOf("route" to route.routeName)
     }
@@ -109,8 +140,10 @@ private fun resolutionSummary(route: ShellRoute, state: ShellState): List<Pair<S
     route.perekId?.let { summary.add("perekId" to it.toString()) }
     route.pasukNumber?.let { summary.add("pasuk" to it.toString()) }
     route.articleId?.let { summary.add("articleId" to it.toString()) }
-    state.linkChannel.consume()?.let { pending ->
-        summary.add("consumedPendingPerek" to pending.perekId.toString())
+    if (consumePending) {
+        state.linkChannel.consume()?.let { pending ->
+            summary.add("consumedPendingPerek" to pending.perekId.toString())
+        }
     }
     val catalog = state.catalog
     if (catalog != null) {
