@@ -1,0 +1,187 @@
+using System.Collections;
+using Microsoft.Maui.Controls;
+using Microsoft.UI.Xaml.Input;
+using MauiTappedEventArgs = Microsoft.Maui.Controls.TappedEventArgs;
+using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
+using ItemsViewItemInvokedEventArgs = Microsoft.UI.Xaml.Controls.ItemsViewItemInvokedEventArgs;
+using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
+using InputKeyboardSource = Microsoft.UI.Input.InputKeyboardSource;
+using VirtualKey = Windows.System.VirtualKey;
+
+namespace BibleOnSite;
+
+/// <summary>
+/// Windows keyboard contract for scripture rows inside MAUI CollectionView.
+/// WinUI's ItemsView keeps keyboard focus on the item container rather than
+/// descending into the row's native Button: Tab enters the collection once,
+/// arrows move the current item, and Enter/Space/UIA Invoke raise the
+/// collection's item invocation. The row Button still owns pointer input;
+/// this adapter gives the container focus the same activation, selection and
+/// copy actions without making every pasuk a separate Tab stop.
+/// </summary>
+internal sealed class ReaderItemsViewKeyboard
+{
+	private static readonly BindableProperty AdapterProperty = BindableProperty.CreateAttached(
+		"ReaderItemsViewKeyboard", typeof(ReaderItemsViewKeyboard), typeof(ReaderItemsViewKeyboard), null);
+
+	private readonly CollectionView _view;
+	private Func<object?, object?> _itemParameter = static _ => null;
+	private EventHandler<MauiTappedEventArgs> _keyboardActivated = static (_, _) => { };
+	private EventHandler<MauiTappedEventArgs> _secondaryActivated = static (_, _) => { };
+	private EventHandler<MauiTappedEventArgs> _copyActivated = static (_, _) => { };
+	private WItemsView? _itemsView;
+
+	private ReaderItemsViewKeyboard(CollectionView view)
+	{
+		_view = view;
+		_view.HandlerChanged += (_, _) => AttachPlatformView();
+		_view.Loaded += (_, _) => AttachPlatformView();
+	}
+
+	/// <summary>
+	/// Attaches the collection's keyboard container actions. Repeated calls
+	/// update the one adapter for that collection, so carousel cells can be
+	/// realized or reloaded without accumulating native handlers.
+	/// </summary>
+	public static void Attach(
+		CollectionView view,
+		Func<object?, object?> itemParameter,
+		EventHandler<MauiTappedEventArgs> keyboardActivated,
+		EventHandler<MauiTappedEventArgs> secondaryActivated,
+		EventHandler<MauiTappedEventArgs> copyActivated)
+	{
+		if (view.GetValue(AdapterProperty) is not ReaderItemsViewKeyboard keyboard)
+		{
+			keyboard = new ReaderItemsViewKeyboard(view);
+			view.SetValue(AdapterProperty, keyboard);
+		}
+
+		keyboard._itemParameter = itemParameter;
+		keyboard._keyboardActivated = keyboardActivated;
+		keyboard._secondaryActivated = secondaryActivated;
+		keyboard._copyActivated = copyActivated;
+		keyboard.AttachPlatformView();
+	}
+
+	private void AttachPlatformView()
+	{
+		var itemsView = _view.Handler?.PlatformView as WItemsView;
+		if (ReferenceEquals(itemsView, _itemsView))
+		{
+			return;
+		}
+
+		DetachPlatformView();
+		_itemsView = itemsView;
+		if (_itemsView is null)
+		{
+			return;
+		}
+
+		_itemsView.IsItemInvokedEnabled = true;
+		_itemsView.ItemInvoked += OnItemInvoked;
+		_itemsView.KeyDown += OnKeyDown;
+	}
+
+	private void DetachPlatformView()
+	{
+		if (_itemsView is null)
+		{
+			return;
+		}
+
+		_itemsView.ItemInvoked -= OnItemInvoked;
+		_itemsView.KeyDown -= OnKeyDown;
+		_itemsView = null;
+	}
+
+	private void OnItemInvoked(WItemsView sender, ItemsViewItemInvokedEventArgs e)
+	{
+		var item = UnwrapInvokedItem(e.InvokedItem) ?? ItemAtCurrentIndex();
+		if (item is not null)
+		{
+			Invoke(_keyboardActivated, item);
+		}
+	}
+
+	private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (ItemAtCurrentIndex() is not { } item)
+		{
+			return;
+		}
+
+		var controlDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+			.HasFlag(CoreVirtualKeyStates.Down);
+		if (e.Key == VirtualKey.C && controlDown)
+		{
+			e.Handled = Invoke(_copyActivated, item);
+			return;
+		}
+
+		var shiftDown = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+			.HasFlag(CoreVirtualKeyStates.Down);
+		if (e.Key == VirtualKey.Application || (e.Key == VirtualKey.F10 && shiftDown))
+		{
+			e.Handled = Invoke(_secondaryActivated, item);
+		}
+	}
+
+	private bool Invoke(EventHandler<MauiTappedEventArgs> handler, object? item)
+	{
+		if (_itemParameter(item) is not { } parameter)
+		{
+			return false;
+		}
+
+		handler(_view, new MauiTappedEventArgs(parameter));
+		return true;
+	}
+
+	private object? ItemAtCurrentIndex()
+	{
+		var index = _itemsView?.CurrentItemIndex ?? -1;
+		return index < 0 ? null : ItemAt(_view.ItemsSource, index);
+	}
+
+	private static object? ItemAt(IEnumerable? source, int index)
+	{
+		if (source is IList list)
+		{
+			return index < list.Count ? list[index] : null;
+		}
+		if (source is null)
+		{
+			return null;
+		}
+
+		var position = 0;
+		foreach (var item in source)
+		{
+			if (position++ == index)
+			{
+				return item;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// MAUI's WinUI handler wraps templated rows in an item-context object.
+	/// The old context type is public; the handler2 context is internal, so
+	/// reading its public Item property by name keeps this adapter independent
+	/// of that implementation detail while still using the exact invoked row.
+	/// </summary>
+	private static object? UnwrapInvokedItem(object? invokedItem)
+	{
+		if (invokedItem is Microsoft.Maui.Controls.Platform.ItemTemplateContext context)
+		{
+			return context.Item;
+		}
+		if (invokedItem?.GetType().FullName == "Microsoft.Maui.Controls.Handlers.Items2.ItemTemplateContext2")
+		{
+			return invokedItem.GetType().GetProperty("Item")?.GetValue(invokedItem);
+		}
+		return invokedItem;
+	}
+}

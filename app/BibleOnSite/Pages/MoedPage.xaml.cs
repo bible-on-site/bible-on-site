@@ -243,8 +243,21 @@ public partial class MoedPage : ContentPage, IQueryAttributable, IAnalyticsScree
         _platformChrome.ScheduleHistoryRefresh();
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is MoedDisplayRow { Pasuk: not null } row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>Loads the initial moed — the pending slug/id, else the catalogue's first.</summary>
     private async Task LoadInitialUnitAsync()

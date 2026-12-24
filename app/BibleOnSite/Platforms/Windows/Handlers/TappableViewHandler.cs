@@ -8,6 +8,7 @@ using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using InputKeyboardSource = Microsoft.UI.Input.InputKeyboardSource;
 using KeyRoutedEventArgs = Microsoft.UI.Xaml.Input.KeyRoutedEventArgs;
 using PointerEventHandler = Microsoft.UI.Xaml.Input.PointerEventHandler;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace BibleOnSite.Handlers;
@@ -262,10 +263,26 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		var description = SemanticProperties.GetDescription(view) as string;
-		AutomationProperties.SetName(button, !string.IsNullOrWhiteSpace(description)
+		var name = !string.IsNullOrWhiteSpace(description)
 			? description
-			: AccessibleContentText.ComposeName(view));
-		AutomationProperties.SetHelpText(button, SemanticProperties.GetHint(view) as string ?? string.Empty);
+			: AccessibleContentText.ComposeName(view);
+		var hint = SemanticProperties.GetHint(view) as string ?? string.Empty;
+		AutomationProperties.SetName(button, name);
+		AutomationProperties.SetHelpText(button, hint);
+		for (var parent = VisualTreeHelper.GetParent(button); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is Microsoft.UI.Xaml.Controls.ItemContainer container)
+			{
+				// Collection rows receive focus on their WinUI ItemContainer rather
+				// than this inner Button, so the container needs the same row text.
+				if (!string.IsNullOrWhiteSpace(name))
+				{
+					AutomationProperties.SetName(container, name);
+				}
+				AutomationProperties.SetHelpText(container, hint);
+				break;
+			}
+		}
 		ToolTipService.SetToolTip(button, ToolTipProperties.GetText(view));
 	}
 }

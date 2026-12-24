@@ -339,8 +339,21 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
         base.OnNavigatedFrom(args);
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is MasoraPasukRow row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>Loads the initial unit and snaps the carousel to it.</summary>
     private async Task LoadInitialUnitAsync()
