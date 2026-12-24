@@ -16,6 +16,10 @@ private const val BUILDTOOL_SECURITY_BUNDLE = "buildtool-security"
 private const val ROOT_BUILD_SCRIPT = "app-android/build.gradle.kts"
 private const val APP_BUILD_SCRIPT = "app-android/app/build.gradle.kts"
 private const val BOUNCYCASTLE_VERSION_REFERENCE = "bouncycastle"
+private const val FIREBASE_AUTH_VERSION_REFERENCE = "firebase-auth"
+private const val ENCRYPTION_BOUNDARY_MAJOR = 23
+private const val ENCRYPTION_BOUNDARY_MINOR = 2
+private const val ENCRYPTION_BOUNDARY_PATCH = 1
 
 private val VERSION_ENTRY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*\x22([^\x22]+)\x22""")
 private val VERSION_REFERENCE = Regex("""version\.ref\s*=\s*\x22([^\x22]+)\x22""")
@@ -82,6 +86,29 @@ private fun isExactVersion(version: String): Boolean =
         !version.startsWith("latest.") &&
         !version.contains("snapshot", ignoreCase = true)
 
+private fun semanticVersionParts(version: String): List<Int>? =
+    version.split('.')
+        .map { segment -> segment.toIntOrNull() ?: return null }
+
+/**
+ * firebase-auth 23.2.1 introduced encryption of the persisted anonymous session,
+ * which is what breaks plaintext uid continuity across the MAUI→native upgrade.
+ * The pin policy is an upper bound — patch movement inside the plaintext era is
+ * welcome — so the comparison is semantic, not a string freeze.
+ */
+private fun isWithinPreEncryptionBoundary(version: String): Boolean {
+    val parts = semanticVersionParts(version) ?: return false
+    val major = parts.getOrElse(0) { 0 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    return major < ENCRYPTION_BOUNDARY_MAJOR ||
+        (major == ENCRYPTION_BOUNDARY_MAJOR && minor < ENCRYPTION_BOUNDARY_MINOR) ||
+        (
+            major == ENCRYPTION_BOUNDARY_MAJOR && minor == ENCRYPTION_BOUNDARY_MINOR &&
+                patch < ENCRYPTION_BOUNDARY_PATCH
+        )
+}
+
 /** Host-test coverage for the centralized exact Gradle dependency/version policy. */
 class DependencyVersionPolicyTest {
     /** Verifies every catalog version is an exact immutable coordinate rather than a dynamic selector. */
@@ -90,6 +117,34 @@ class DependencyVersionPolicyTest {
         val dynamicVersions = catalogVersions().filterValues { version -> !isExactVersion(version) }
 
         assertEquals(emptyMap<String, String>(), dynamicVersions)
+    }
+
+    /**
+     * Machine-enforces the continuity-critical pin: firebase-auth must stay within the
+     * pre-encryption boundary (< 23.2.1). Bots do not read catalog comments, and the
+     * encryption era is exactly what destroys plaintext uid continuity — the boundary
+     * analysis and the upgrade-matrix gate for crossing it live in
+     * docs/app/android-firebase-continuity.md section 4.
+     */
+    @Test
+    fun `firebase auth stays within the pre-encryption boundary`() {
+        val version = catalogVersions().getValue(FIREBASE_AUTH_VERSION_REFERENCE)
+
+        assertTrue(
+            "firebase-auth $version crosses the encryption boundary (23.2.1). " +
+                "The plaintext persistence contract is the uid-continuity mechanism; " +
+                "crossing requires the encryption-migration design in " +
+                "docs/app/android-firebase-continuity.md section 4.",
+            isWithinPreEncryptionBoundary(version),
+        )
+        assertTrue(
+            "self-check: the boundary itself must reject 23.2.1 and newer",
+            !isWithinPreEncryptionBoundary("23.2.1") && !isWithinPreEncryptionBoundary("24.0.0"),
+        )
+        assertTrue(
+            "self-check: the boundary must accept the plaintext era",
+            isWithinPreEncryptionBoundary("23.0.0") && isWithinPreEncryptionBoundary("23.2.0"),
+        )
     }
 
     /** Verifies library and plugin entries resolve only through declared catalog version keys. */

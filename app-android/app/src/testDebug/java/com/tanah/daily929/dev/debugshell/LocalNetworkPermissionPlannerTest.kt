@@ -22,6 +22,7 @@ class LocalNetworkPermissionPlannerTest {
                 DebugShellProbeKind.BUNDLED_SQLITE,
                 DebugShellProbeKind.STORAGE_ROUND_TRIP,
                 DebugShellProbeKind.LEGACY_MIGRATION,
+                DebugShellProbeKind.FIREBASE_CONTINUITY,
                 DebugShellProbeKind.DIAGNOSTICS_DEGRADATION,
             ),
             plan.immediateProbeKinds,

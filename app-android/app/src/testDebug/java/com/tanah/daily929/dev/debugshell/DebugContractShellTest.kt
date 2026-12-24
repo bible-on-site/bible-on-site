@@ -82,6 +82,22 @@ class DebugContractShellTest {
                 applicationId = testDebugShellApplicationMetadata().applicationId,
                 atomicRename = JavaAtomicFileRename,
             ),
+            firebaseContinuityProbe = FirebaseContinuityProbe(
+                authStoreFile = File(migrationDataDirectory, "unused-auth-store.xml"),
+                installationFile = File(migrationFilesDirectory, "unused-installation.json"),
+                reportFile = FirebaseContinuityProbe.reportFile(migrationFilesDirectory),
+                applicationId = testDebugShellApplicationMetadata().applicationId,
+                persistenceKey = "fixture-persistence-key",
+                atomicRename = JavaAtomicFileRename,
+                sdkSnapshotLoader = {
+                    FirebaseSdkSnapshot(
+                        authUserUid = null,
+                        authUserAnonymous = null,
+                        installationsFid = null,
+                        sdkError = null,
+                    )
+                },
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = testLayeredConfiguration(),

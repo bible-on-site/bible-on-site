@@ -170,7 +170,22 @@ Rationale:
   guarantee, which the platform itself enforces.
 - The fallback pin, if 23.0.0 proves incompatible with the native build
   chain, is firebase-auth **23.2.0** — the newest pre-encryption version —
-  never 23.2.1+.
+  never 23.2.1+. The upper bound is machine-enforced:
+  `DependencyVersionPolicyTest` fails any catalog movement to 23.2.1 or
+  newer with a pointer back to this section, because automation that
+  proposes dependency bumps does not read comments.
+- The pins cover the `firebase-*` artifacts — the artifacts whose behavior
+  the continuity thesis keys on. Their transport-support transitives are a
+  separate concern: at the versions gRPC and Firebase declare, guava,
+  protobuf-javalite, and okio resolve below their CVE-patch floors (the
+  production MAUI closure carries that same resolution today). The debug
+  harness lane therefore raises exactly those support libraries to reviewed
+  secure floors (`guava 33.8.0-android`, `protobuf-javalite 3.25.9`,
+  `okio 1.17.6`) through dependency constraints. The wire and persistence
+  formats these libraries carry are stable across the raised patch lines —
+  protobuf's runtime compatibility guarantee covers older generated code
+  within the major line — and the on-device matrix exercises the raised
+  closure end to end, which is the empirical compatibility proof.
 
 The firebase-auth encryption upgrade is **deferred to a separate,
 independently gated decision after cutover**. Preconditions for even
@@ -344,6 +359,82 @@ Samsung device given the upstream signal):
    signs in fresh — correct), donor offline through the upgrade, donor with
    pending Firestore writes.
 
+#### Tier 1 execution record (first local run, emulator API 37)
+
+The harness-namespace proof is implemented in
+`app-android/tools/upgrade-harness.mjs` (upgrade-tier scenarios) with the
+probe pair in the debug shell (`FirebaseContinuityProbe` +
+`LegacyMigrationProbe`), and the full matrix passed end to end. Deviations
+from the setup above, each deliberate and each narrowing exactly what is
+claimed:
+
+- **the production Firebase project was used, not a test project.** The
+  setup assumption that "the production API key's Android restriction binds
+  package+SHA-1 to production values anyway" is *empirically wrong*: the
+  production key accepts anonymous sign-up from the foreign harness package
+  with a debug SHA-1 (verified first by a raw REST probe, then by every
+  donor run). This is inherent to anonymous-auth ergonomics — the API key is
+  public client configuration, not a secret — but it means two things:
+  harness runs create real anonymous users in the production project (three
+  at first validation; one per continuity run), and the test-project
+  migration in §8.1 stays important precisely because production pollution
+  is otherwise unbounded. The continuity mechanics being proven are
+  project-independent, so the evidence transfers; the operator checklist
+  covers the cleanup and the long-term isolation.
+- **the machine debug keystore is the harness keystore for now.** .NET
+  Android signs debug builds with its own Xamarin keystore
+  (`%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore`), which is *not*
+  the Gradle/Android-SDK debug keystore — the first upgrade attempt failed
+  with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` until the donor build was
+  pointed at `~/.android/debug.keystore` explicitly. For CI the dedicated
+  harness keystore of §8.2 replaces both.
+- **Firestore convergence is proven read-only, server-sourced.** The target
+  reads `users/{uid}` with `Source.SERVER` through the production security
+  rules with the restored session. The server source is load-bearing:
+  Firestore's default read source may answer from the donor-era on-device
+  cache, which would certify a session the server never accepted — the report
+  field is named `firestoreUserServerReadOutcome` precisely so the evidence
+  certifies the source, and the harness accepts only the exact `success`
+  outcome that a completed server round-trip produces. A completed server
+  read is impossible without an operational authenticated pipeline, since
+  the rules require `request.auth.uid` — but no write round-trip is
+  performed, because writing probe data into production user documents is
+  exactly the pollution the test project is meant to absorb. Write
+  convergence is therefore a test-project-era item.
+- **the probe and the host share one deadline structure.** Every SDK read
+  the probe performs is bounded by the time remaining in a single end-to-end
+  seam budget, which the harness passes to the device as an intent extra;
+  the host waits that budget plus a measured margin covering process launch,
+  activity creation, the pre-upgrade file reads, and the atomic report
+  write. The sizing is measured rather than arbitrary: the full-matrix
+  critical path from launch to report lands at ~6 s on the harness emulator
+  with both network reads inside the seam, the seam budget is 12 s (2x
+  headroom), and budget plus margin reproduces the harness's original 15 s
+  polling deadline exactly — the regression bound is preserved while a
+  report arriving inside the probe's own worst case can never die to
+  host-side impatience. A missing report inside the host deadline is a
+  genuine probe failure rather than a race.
+- **push re-sync is not wired in the target yet** (no firebase-messaging
+  dependency in the debug lane). The FCM token's underlying registration
+  identity *is* the installations fid, whose continuity is proven; the
+  token-level re-sync proof is deferred with the messaging wiring.
+- the negative rows implemented are `upgrade-never-signed-in` (clean absence
+  across the upgrade) and `upgrade-encrypted-store` (encrypted-era
+  classification on device). The offline-donor and pending-writes rows
+  remain open because they require sync-facing behavior that does not exist
+  in the native target yet.
+
+Measured evidence from the headline row (values are per-run and will differ
+on every execution): donor uid `HIc9Yhyitbfo1bwRSLW9dd3Y5uG2` written by the
+real MAUI artifact through silent anonymous sign-in; after `adb install -r`
+the target's probe reported `authClassification: "plaintext"`, pre-upgrade
+uid identical to the donor snapshot, `sdkAuthUid` identical again (the SDK's
+own restore path, no sign-in), fid identical in both directions, and
+`firestoreUserServerReadOutcome: "success"` (server-sourced — see above).
+The migration probe independently
+reported the full seeded golden state — preferences, bookmarks, bookmark
+names — read correctly post-upgrade.
+
 ### Tier 2 — production-shaped validation (owner-gated, pre-cutover)
 
 Tier 1 transfers to production because the persistence-key derivation is
@@ -398,7 +489,16 @@ the Phase 9 cutover approval.
    watch anonymous-auth user creation rate and Firestore `users/` write
    patterns for upgrade cohorts. A spike of fresh anonymous users correlating
    with the rollout is the uid-loss alarm and triggers the rollback
-   procedure.
+   procedure. The same console view covers harness hygiene: every Tier 1
+   continuity run creates exactly one anonymous user in the production
+   project (the §7 deviation records why). Until the test project exists the
+   operator should periodically delete the harness-created users, identified
+   by all of: created in a burst aligned with a harness run window; anonymous
+   provider only; no `users/{uid}` document or a document carrying only the
+   initial sync merge with no subsequent write activity. The asymmetry is
+   deliberate and must drive the decision: a harness user left behind is a
+   harmless orphaned anonymous uid, while deleting a real production user
+   destroys their continuity — when in doubt, do not delete.
 6. **API-key restriction review** — confirm the production API key's Android
    restriction still lists exactly the production package+SHA-1 after any
    Play signing-key rotation; the native release must present the same
@@ -412,7 +512,7 @@ the Phase 9 cutover approval.
 
 | Risk / question | Status |
 | --- | --- |
-| uid continuity across in-place upgrade | designed from verified evidence; Tier 0 inputs pinned (this change); Tier 1 harness and Tier 2 owner-gated production-shaped proof still pending |
+| uid continuity across in-place upgrade | designed from verified evidence; Tier 0 inputs pinned; Tier 1 harness-namespace proof executed (§7 record: uid, fid, and migration state survive the genuine in-place upgrade, with a successful authenticated `users/{uid}` read); Tier 2 owner-gated production-shaped proof still pending |
 | firebase-auth 23.0.0 long-term support | no upstream patch line; accepted trade-off, revisited per release (§4.3) |
 | Maven artifact retirement of old versions | Google Maven does not retire artifacts; verify availability in Tier 1 wiring |
 | firebase-auth 23.0.0 interop with newer play-services basement on device | same closure runs in production today; matrix covers |

@@ -177,6 +177,100 @@ never installs, clears, or modifies production `com.tanah.daily929`. The probe
 and its report writer exist only in `src/debug`; internal and production-shaped
 lanes do not contain them. The migration reader itself remains read-only.
 
+### Upgrade-tier scenarios: the genuine in-place upgrade path
+
+Beyond fixture staging, the harness drives the real upgrade mechanics end to
+end with two artifacts that share one application id and one signing identity,
+which is what Android keys sandbox preservation on:
+
+- the **donor**: the MAUI app built from release tag `app-v5.1.95` with the
+  harness application id `com.tanah.daily929.dev.upgrade` substituted — no
+  source edits, msbuild properties only:
+
+  ```bash
+  git worktree add bos-wt/donor-5.1.95 app-v5.1.95
+  cd bos-wt/donor-5.1.95/app/BibleOnSite
+  # remove the AssetPacks directory first: the decompress target needs devops
+  # node_modules that a bare tag checkout does not carry, and the content
+  # databases are already present in Resources/Raw
+  dotnet build BibleOnSite.csproj -f net11.0-android \
+    -p:ApplicationId=com.tanah.daily929.dev.upgrade \
+    -p:EmbedAssembliesIntoApk=true \
+    -p:DisableAnalytics=false -p:DisablePush=false \
+    -p:AndroidKeyStore=true \
+    -p:AndroidSigningKeyStore="$USERPROFILE/.android/debug.keystore" \
+    -p:AndroidSigningStorePass=android \
+    -p:AndroidSigningKeyAlias=androiddebugkey \
+    -p:AndroidSigningKeyPass=android
+  ```
+
+  The flags matter, in order: the harness namespace matches the native target;
+  `EmbedAssembliesIntoApk` defeats Debug fast-deployment (a bare `dotnet build`
+  APK otherwise crashes on launch with `System.Private.CoreLib.dll` missing);
+  `DisableAnalytics=false`/`DisablePush=false` re-enable the production Firebase
+  behavior that Debug builds strip by default (anonymous auth, sync, push) — the
+  csproj documents exactly these escape hatches; the signing properties converge
+  the donor onto the standard Android debug keystore because .NET Android signs
+  with its own `%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore` by
+  default, which is a *different* key than the Gradle debug keystore and would
+  fail every in-place install with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
+- the **target**: the native debug lane built with `-PupgradeHarness` (shifts
+  the application id into the same harness namespace) and
+  `-PupgradeHarnessVersionCode=50100096`, because Android refuses in-place
+  upgrades whose `versionCode` is not strictly higher than the donor's
+  production-formula `50100095`. The harness passes both properties itself.
+
+Upgrade-tier scenario rows (`--donor-apk` pointing at the donor artifact):
+
+| Scenario | Proof |
+| --- | --- |
+| `upgrade-continuity` | the headline row: the real donor signs in anonymously against the live Firebase backend; golden preferences/bookmarks are seeded with forensic-grade writers at the production paths; the target replaces the donor with `adb install -r` — never an uninstall — and the probe reports the same uid restored by `FirebaseAuth.currentUser`, the same fid in `PersistedInstallation`, a successful server-sourced `users/{uid}` read through the production security rules (cache can never satisfy the assertion), and the full migration state intact |
+| `upgrade-never-signed-in` | negative row: a never-launched donor upgrades to a target that reports clean absence — no fabricated identity |
+| `upgrade-encrypted-store` | encrypted-era negative row: an `ENCRYPTED:`-prefixed auth value staged at the exact contract path classifies as `encrypted` on device without plaintext migration access |
+
+Typical invocation:
+
+```bash
+cd app-android
+node tools/upgrade-harness.mjs --serial emulator-5554 \
+  --donor-apk "path/to/com.tanah.daily929.dev.upgrade-Signed.apk"
+```
+
+`--scenario all` runs the fixture rows with a plain debug build first, then
+rebuilds with the harness properties and runs the upgrade rows; either phase
+can be selected individually by scenario name. One structural note: the harness
+namespace replaces the donor with the target in place, so after an upgrade row
+the on-device `com.tanah.daily929.dev.upgrade` is the native artifact — the
+next row uninstalls it first, which is safe precisely because each row installs
+its own donor fresh.
+
+Artifact verification and reuse semantics:
+
+- before any install, the harness reads every artifact's declared package id
+  and versionCode off the APK itself with `aapt` (newest Android SDK
+  build-tools first, PATH fallback): the fixture target must declare
+  `com.tanah.daily929.dev`; both upgrade-tier artifacts must declare the
+  harness namespace, the donor must carry the release-tag versionCode
+  `50100095`, and the target must strictly out-version the donor. A donor
+  built without the namespace substitution would install as a separate app
+  whose fresh sandbox still satisfies every absence assertion — the preflight
+  exists precisely so that misconfiguration fails loudly instead of passing
+  vacuously;
+- `--skip-build` reuses the one APK output path, so it is valid for a single
+  phase only. A cross-phase selection (`--scenario all`, or fixture plus
+  upgrade scenario names) combined with `--skip-build` is rejected before
+  anything touches the device, because no single file can carry both package
+  identities;
+- probe deadlines are one shared structure rather than independent timeouts:
+  the harness passes the end-to-end SDK seam budget to the device as an
+  intent extra and waits that budget plus a measured launch/write margin —
+  see [android-firebase-continuity.md](android-firebase-continuity.md) §7.
+
+The donor artifact is reproducible from scratch with the build invocation in
+the donor section above; the keeper of a prebuilt donor worktree should treat
+it as a build cache, not as evidence — the harness re-verifies identity and
+version off the artifact itself on every run.
+
 ## Fixture provenance and limits
 
 The strongest locally available artifact evidence was a real installed MAUI
@@ -198,10 +292,13 @@ binary-safe `adb exec-out`. The probe APK, emulator logs, release bundle copy,
 and captured run output are not repository content; only the small deterministic
 test fixtures are source-controlled inputs.
 
-This is strong local writer evidence, not a completed in-place production
-upgrade proof. The debug harness reproduces upgrade-preserved bytes in a
-different debug identity because the scaffold must not use production
-`com.tanah.daily929` before owner approval. A final same-identity/signature
-upgrade proof, Firebase continuity decision, cloud convergence, asset-pack
-reuse, and production cutover remain explicitly gated by
-[android-rewrite.md](android-rewrite.md).
+This is strong local writer evidence, and the upgrade-tier harness rows extend
+it into a completed in-place upgrade proof at the harness identity: the real
+release-tag MAUI artifact is replaced in place by the native target, and the
+migration reads plus the Firebase uid/fid continuity are asserted on device.
+What remains gated by [android-rewrite.md](android-rewrite.md) is the
+production-identity transfer of that proof: production signing chain,
+production application id, cloud convergence of the sync implementation itself
+(not yet built), asset-pack reuse, and production cutover — see
+[android-firebase-continuity.md](android-firebase-continuity.md) §7–§8 for the
+exact residual checklist.
