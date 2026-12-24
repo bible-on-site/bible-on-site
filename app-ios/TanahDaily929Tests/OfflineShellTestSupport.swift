@@ -17,6 +17,12 @@ struct ArticleHebrewDateOverrideFixture {
     let articleID: Int
 }
 
+struct StarterArticleFixture {
+    let id: Int
+    let perekID: Int
+    let priority: Int
+}
+
 func testURL(_ string: String) -> URL {
     guard let url = URL(string: string) else {
         preconditionFailure("Invalid test URL fixture: \(string)")
@@ -230,16 +236,22 @@ func makePerekCatalog(entries: [PerekCatalogEntry]? = nil) -> PerekCatalog {
 func makeStarterResponseData(
     revision: String?,
     articleCounts: [Int]? = nil,
+    articles: [StarterArticleFixture] = [],
     overrides: [ArticleHebrewDateOverrideFixture] = [],
     includeIllustrations: Bool = true
 ) throws -> GetStarterOperation.ResponseData {
     let counts = articleCounts ?? Array(repeating: 0, count: 929)
+    let articlesJSON = articles.map {
+        "{\"id\":\($0.id),\"perekId\":\($0.perekID),\"authorId\":1,\"abstract\":null,"
+            + "\"name\":\"article \($0.id)\",\"priority\":\($0.priority),\"revision\":1,"
+            + "\"coverageVerified\":false,\"coveringSources\":[],\"readingMetric\":null}"
+    }.joined(separator: ",")
     let overrideJSON = overrides.map {
         "{\"articleId\":\($0.articleID),\"hebrewMonth\":\($0.month),\"hebrewDay\":\($0.day)}"
     }.joined(separator: ",")
     let revisionJSON = revision.map { "\"\($0)\"" } ?? "null"
     var json = """
-        {"starter":{"revision":\(revisionJSON),"authors":[],"articles":[],
+        {"starter":{"revision":\(revisionJSON),"authors":[],"articles":[\(articlesJSON)],
         "perekArticlesCounters":\(counts),"articleHebrewDateOverrides":[\(overrideJSON)]
         """
     if includeIllustrations {
