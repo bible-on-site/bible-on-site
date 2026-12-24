@@ -342,15 +342,6 @@ internal class ContentReferencesProbe(
             ContentReferencesPayloadReport(present = false)
         }
 
-    // The report type carries every measurement field losslessly, so the verdict can
-    // compose through the shared classifier instead of duplicating contract semantics.
-    private fun measurementOf(metadata: ContentReferencesNotesMetadataReport) =
-        LegacyDownloadedContentReferences.NotesMetadataMeasurement(
-            schemaVersion = metadata.schemaVersion,
-            buildTimestamp = metadata.buildTimestamp,
-            perushCatalogEntries = metadata.perushCatalogEntries,
-        )
-
     private fun writeReport(report: ContentReferencesProbeReport) {
         val parent = reportFile.parentFile
         if (parent != null && !parent.isDirectory && !parent.mkdirs()) {
@@ -476,6 +467,15 @@ private class ContentReferencesSqliteReader(
         null
     }
 }
+
+// The report type carries every measurement field losslessly, so the verdict can
+// compose through the shared classifier instead of duplicating contract semantics.
+private fun measurementOf(metadata: ContentReferencesNotesMetadataReport) =
+    LegacyDownloadedContentReferences.NotesMetadataMeasurement(
+        schemaVersion = metadata.schemaVersion,
+        buildTimestamp = metadata.buildTimestamp,
+        perushCatalogEntries = metadata.perushCatalogEntries,
+    )
 
 private fun sha256Hex(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
