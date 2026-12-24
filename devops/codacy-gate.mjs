@@ -80,7 +80,7 @@ function lineMapper(src) {
  * the checks because they hold executable code (their own strings, comments
  * and nested templates are masked recursively).
  */
-function maskNonCode(src, { lineComment, blockComment, strings }) {
+function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = false }) {
 	const out = src.split("");
 	const blank = (i) => {
 		if (out[i] !== "\n" && out[i] !== "\r") out[i] = " ";
@@ -104,6 +104,78 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 		return i;
 	};
 
+	const regexPrefixKeywords = new Set([
+		"await",
+		"case",
+		"delete",
+		"do",
+		"else",
+		"extends",
+		"in",
+		"instanceof",
+		"new",
+		"of",
+		"return",
+		"throw",
+		"typeof",
+		"void",
+		"yield",
+	]);
+	const identifierStartRe = /[\p{ID_Start}$_]/u;
+	const identifierPartRe = /[\p{ID_Continue}$_\u200c\u200d]/u;
+	const digitRe = /\d/;
+	const operandToken = { type: "operand" };
+	const opensRegex = (token) => !token || token.type !== "operand";
+
+	// Masks a /.../flags literal starting at i; returns the index past any flags.
+	const scanRegex = (i) => {
+		blank(i++);
+		let inClass = false;
+		while (i < src.length) {
+			if (src[i] === "\\") {
+				blank(i++);
+				if (i < src.length) blank(i++);
+				continue;
+			}
+			if (src[i] === "[") inClass = true;
+			else if (src[i] === "]") inClass = false;
+			else if (src[i] === "/" && !inClass) {
+				blank(i++);
+				while (i < src.length && identifierPartRe.test(src[i])) blank(i++);
+				return i;
+			}
+			blank(i++);
+		}
+		return i;
+	};
+
+	const scanPlainToken = (i, previousToken) => {
+		if (/\s/.test(src[i])) return { next: i + 1, token: previousToken };
+		if (identifierStartRe.test(src[i])) {
+			let end = i + 1;
+			while (end < src.length && identifierPartRe.test(src[end])) end++;
+			const value = src.slice(i, end);
+			const dotted = previousToken?.type === "operator" && previousToken.value === ".";
+			return {
+				next: end,
+				token: {
+					type: regexPrefixKeywords.has(value) && !dotted ? "keyword" : "operand",
+					value,
+				},
+			};
+		}
+		if (digitRe.test(src[i]) || (src[i] === "." && digitRe.test(src[i + 1] ?? ""))) {
+			let end = i + 1;
+			while (end < src.length && /[\w$.]/.test(src[end])) end++;
+			return { next: end, token: operandToken };
+		}
+		const pair = src.slice(i, i + 2);
+		if (pair === "++" || pair === "--" || src[i] === ")" || src[i] === "]" || src[i] === "}") {
+			return { next: i + (pair === "++" || pair === "--" ? 2 : 1), token: operandToken };
+		}
+		return { next: i + 1, token: { type: "operator", value: src[i] } };
+	};
+
 	const scanTemplate = (i) => {
 		blank(i++); // opening backtick
 		while (i < src.length) {
@@ -119,6 +191,7 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 			if (src[i] === "$" && src[i + 1] === "{") {
 				i += 2; // ${ stays unmasked — it is executable code
 				let depth = 1;
+				let expressionToken = null;
 				while (i < src.length && depth > 0) {
 					const two = src.slice(i, i + 2);
 					if (lineComment && two === lineComment) {
@@ -135,21 +208,38 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 					}
 					if (src[i] === "'" || src[i] === '"') {
 						i = scanQuoted(i, src[i]);
+						expressionToken = operandToken;
 						continue;
 					}
 					if (src[i] === "`") {
 						i = scanTemplate(i);
+						expressionToken = operandToken;
 						continue;
 					}
-					if (src[i] === "{") depth++;
-					else if (src[i] === "}") {
+					if (regexLiterals && src[i] === "/" && opensRegex(expressionToken)) {
+						i = scanRegex(i);
+						expressionToken = operandToken;
+						continue;
+					}
+					if (src[i] === "{") {
+						depth++;
+						expressionToken = { type: "operator", value: "{" };
+						i++;
+						continue;
+					}
+					if (src[i] === "}") {
 						depth--;
 						if (depth === 0) {
 							i++;
 							break;
 						}
+						expressionToken = operandToken;
+						i++;
+						continue;
 					}
-					i++;
+					const scanned = scanPlainToken(i, expressionToken);
+					expressionToken = scanned.token;
+					i = scanned.next;
 				}
 				continue;
 			}
@@ -159,6 +249,7 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 	};
 
 	let i = 0;
+	let token = null;
 	while (i < src.length) {
 		const two = src.slice(i, i + 2);
 		if (lineComment && two === lineComment) {
@@ -175,9 +266,17 @@ function maskNonCode(src, { lineComment, blockComment, strings }) {
 		}
 		if (strings.includes(src[i])) {
 			i = src[i] === "`" ? scanTemplate(i) : scanQuoted(i, src[i]);
+			token = operandToken;
 			continue;
 		}
-		i++;
+		if (regexLiterals && src[i] === "/" && opensRegex(token)) {
+			i = scanRegex(i);
+			token = operandToken;
+			continue;
+		}
+		const scanned = scanPlainToken(i, token);
+		token = scanned.token;
+		i = scanned.next;
 	}
 	return out.join("");
 }
@@ -214,6 +313,7 @@ function maskedJs(src) {
 		lineComment: "//",
 		blockComment: ["/*", "*/"],
 		strings: ['"', "'", "`"],
+		regexLiterals: true,
 	});
 }
 

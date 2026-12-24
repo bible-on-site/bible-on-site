@@ -100,3 +100,52 @@ describe("codacy-gate child-process shell parity", () => {
 		assert.equal(r.status, 0, r.stderr);
 	});
 });
+
+describe("codacy-gate JavaScript regex literal masking", () => {
+	it("masks regex literal contents before every JavaScript check", () => {
+		const r = runFixture("regex-literal-contents.mjs", [
+			"const re = /^spawn(cmd, [], { shell: true })|RegExp(x)|.replaceAll(y)$/;",
+			'console.log(re.test("irrelevant"));',
+		]);
+		assert.equal(r.status, 0, r.stderr);
+	});
+
+	it("still flags a real replaceAll call", () => {
+		const r = runFixture("real-replaceall.mjs", [
+			'const normalized = input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /real-replaceall\.mjs:1/);
+	});
+
+	it("does not mistake a division slash for a regex opener", () => {
+		const r = runFixture("division-then-replaceall.mjs", [
+			'const result = value / input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /division-then-replaceall\.mjs:1/);
+	});
+
+	it("masks character classes and escaped slashes in regex literals", () => {
+		const r = runFixture("regex-character-class.mjs", [
+			"const re = /^[/x].replaceAll(x)?\\/end$/;",
+			'console.log(re.test("/end"));',
+		]);
+		assert.equal(r.status, 0, r.stderr);
+	});
+
+	it("masks regex literals inside template interpolation without hiding real code", () => {
+		const masked = runFixture("template-regex.mjs", [
+			"const text = `${/}.replaceAll(x)/.test(value)}`;",
+		]);
+		assert.equal(masked.status, 0, masked.stderr);
+
+		const realCall = runFixture("template-real-replaceall.mjs", [
+			'const text = `${input.replaceAll("a", "b")}`;',
+		]);
+		assert.equal(realCall.status, 1);
+		assert.match(realCall.stderr, /no-replaceall/);
+	});
+});
