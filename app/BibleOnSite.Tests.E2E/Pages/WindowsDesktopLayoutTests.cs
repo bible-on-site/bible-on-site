@@ -96,6 +96,9 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "the articles companion occupies the physical left lane while Hebrew scripture remains on the right");
         wideBottomBar.Left.Should().BeGreaterThanOrEqualTo(wideArticles.Right - 4,
             "the floating reader actions align to the scripture lane rather than covering the companion");
+        wideBottomBar.Width.Should().BeGreaterThanOrEqualTo(ReaderBarMaxWidth - 4,
+            "the self-capped dock keeps its full authored width and hit targets in the scripture lane");
+        wideBottomBar.Width.Should().BeLessThanOrEqualTo(ReaderBarMaxWidth + 4);
         Math.Abs(Center(wideBottomBar) - Center(wideReading)).Should().BeLessThanOrEqualTo(12,
             "the floating reader actions remain centered under the scripture lane");
 
@@ -115,10 +118,17 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "collapsing the spread returns the articles catalogue to the full narrow window");
 
         await fixture.ResizeLogicalAsync(wideTarget, 840);
-        (await FindVisibleLayoutElementAsync("PerekReadingColumn", TimeSpan.FromSeconds(10))).Should().NotBeNull(
+        var restoredReading = await FindVisibleLayoutElementAsync("PerekReadingColumn", TimeSpan.FromSeconds(10));
+        restoredReading.Should().NotBeNull(
             "widening the window restores the scripture lane without reloading the reader");
         (await FindVisibleLayoutElementAsync("ReaderArticlesView", TimeSpan.FromSeconds(10))).Should().NotBeNull(
             "widening the window restores the articles companion without losing its surface");
+        var restoredBottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
+        var restoredBottomBarMeasurement = Measure(restoredBottomBar, scale);
+        restoredBottomBarMeasurement.Width.Should().BeGreaterThanOrEqualTo(ReaderBarMaxWidth - 4,
+            "resize restoration keeps the dock wide enough for its reading and articles hit targets");
+        Math.Abs(Center(restoredBottomBarMeasurement) - Center(Measure(restoredReading!, scale))).Should().BeLessThanOrEqualTo(12,
+            "resize restoration recenters the dock beneath the scripture lane");
 
         await InvokeButtonAsync("ReadingTabButton");
         await WaitForVisibleLayoutElementAsync("PerekReadingColumn");

@@ -934,7 +934,12 @@ public class ReaderChromeTests
             rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
                 "WinUI mirrors the RTL layout, so the logical right inset leaves the physical left lane to articles");
             rig.Progress.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
-            rig.BottomBar.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            rig.BottomBar.Margin.Left.Should().Be(-288,
+                "MAUI subtracts margins from the capped width, so the lane shift uses balanced opposing margins");
+            rig.BottomBar.Margin.Right.Should().Be(288,
+                "after WinUI's RTL mirror the 560-dip capped dock occupies physical 808…1368, centered in the 576…1600 scripture lane");
+            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
+                "the balanced shift leaves the capped dock at its full authored width instead of compressing its buttons");
             rig.Articles.Margin.Left.Should().Be(1600 - plan.CompanionWidth);
             rig.Articles.ColumnCount.Should().Be(1, "the companion lane is a comfortable single column");
 
@@ -943,6 +948,9 @@ public class ReaderChromeTests
 
             rig.Content.Margin.Right.Should().Be(resizedPlan.CompanionWidth + resizedPlan.Gap,
                 "a size change recalculates the spread in place without leaving articles mode");
+            rig.BottomBar.Margin.Left.Should().Be(-274);
+            rig.BottomBar.Margin.Right.Should().Be(274,
+                "at 1400 dips the mirrored capped dock stays centered in the 548…1400 scripture lane");
             rig.Articles.Margin.Left.Should().Be(1400 - resizedPlan.CompanionWidth);
         }
         finally
@@ -973,6 +981,7 @@ public class ReaderChromeTests
             rig.Articles.Margin.Should().Be(new Thickness());
             rig.Articles.ColumnCount.Should().Be(2);
             rig.Progress.IsVisible.Should().BeFalse();
+            rig.BottomBar.Margin.Should().Be(new Thickness());
 
             rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
 
@@ -980,6 +989,8 @@ public class ReaderChromeTests
             rig.Articles.IsVisible.Should().BeTrue();
             rig.Content.Margin.Right.Should().BeGreaterThan(0);
             rig.Articles.ColumnCount.Should().Be(1);
+            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
+                "widening restores the dock's full capped width and hit targets");
             rig.ReloadCount.Should().Be(1, "crossing the spread breakpoint reuses the loaded reader and article surfaces");
 
             rig.BottomBar.RaiseTextMode();
@@ -988,6 +999,7 @@ public class ReaderChromeTests
             rig.Articles.IsVisible.Should().BeFalse();
             rig.Content.Margin.Should().Be(new Thickness());
             rig.Articles.Margin.Should().Be(new Thickness());
+            rig.BottomBar.Margin.Should().Be(new Thickness());
             rig.Articles.ColumnCount.Should().Be(2);
         }
         finally
