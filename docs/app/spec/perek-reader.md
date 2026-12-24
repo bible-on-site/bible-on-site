@@ -500,13 +500,6 @@ The shared window/placement/focus contract is
   peek around the centered column. Windows sets carousel peek insets to
   exactly zero (touch platforms keep the one-dip swipe hint) and keeps
   programmatic jumps unanimated.
-- **Wide companion spread**: at `DesktopSpreadPlan`'s comfortable width
-  (1076 dip or more), opening articles keeps the perek visible in the
-  physical right lane and presents the articles as a single-column companion
-  in the physical left lane. The bottom bar and reading-progress hairline
-  align to the perek lane. Narrower windows use the existing single-pane
-  articles/text swap, and crossing the width threshold preserves the loaded
-  unit, article selection, reading position and recitation state.
 - **Keyboard**: F11 toggles reader fullscreen (the bottom bar labels the
   button `מסך מלא (F11)`) unless the picker or chapter search owns input;
   Ctrl+F opens/refocuses chapter search unless the picker is open; Alt+Left
