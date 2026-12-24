@@ -7,6 +7,21 @@
 	"minimumReleaseAge": "1 day",
 	"packageRules": [
 		{
+			"description": "Firebase closure pins exact production parity for migration continuity (docs/app/android-firebase-continuity.md). firebase-auth must stay pre-encryption (< 23.2.1); firestore/installations majors drag the encryption-era closure in transitively. Bumps are deliberate continuity-reviewed events, not routine updates.",
+			"matchManagers": [
+				"gradle"
+			],
+			"matchPackageNames": [
+				"com.google.firebase:firebase-auth",
+				"com.google.firebase:firebase-firestore",
+				"com.google.firebase:firebase-installations",
+				"com.google.firebase:firebase-common",
+				"com.google.firebase:firebase-messaging",
+				"com.google.firebase:firebase-analytics"
+			],
+			"enabled": false
+		},
+		{
 			"description": "Renovate's branch-stage stability check does not propagate the matched-version timestamp used to age digest and pinDigest updates; timestamp-required can therefore leave already-aged updates pending forever. Scope timestamp-optional to these Docker Hub images because Docker Hub lookup aging uses tag_last_pushed. Registries without release timestamps, such as the GHCR RustFS image, must not bypass the one-day gate. Extend this allowlist only with dependencies verified to expose lookup timestamps. Remove after the upstream fix: https://github.com/renovatebot/renovate/issues/45236",
 			"matchDatasources": [
 				"docker"
