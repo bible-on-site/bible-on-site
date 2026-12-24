@@ -123,8 +123,8 @@ object ShellStateSnapshot {
 
     private fun parsePendingTargetFields(fields: List<String>): AppLink.Target? {
         val perekId = fields[0].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
-        val articleId = parseOptionalPositiveField(fields[1])
-        val pasukNumber = parseOptionalPositiveField(fields[2])
+        val articleId = if (fields[1].isEmpty()) null else fields[1].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+        val pasukNumber = if (fields[2].isEmpty()) null else fields[2].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
         val validPerek = perekId in 1..AppLink.LAST_PEREK_ID
         val validArticle = articleId == null || articleId > 0
         val validPasuk = pasukNumber == null || pasukNumber > 0
@@ -136,9 +136,6 @@ object ShellStateSnapshot {
             null
         }
     }
-
-    private fun parseOptionalPositiveField(raw: String): Int? =
-        if (raw.isEmpty()) null else raw.toIntOrNull() ?: INVALID_OPTIONAL_FIELD
 
     private const val READER_FIELD_COUNT = 4
     private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"

@@ -34,6 +34,7 @@ internal class ProductShellController(
     private lateinit var backPipeline: ShellBackPipeline
     private lateinit var linkRouter: DeepLinkRouter
     private var coldStartLinkPending = false
+    private var destroyed = false
 
     /** Builds the shell view hierarchy, restores state, and starts cold-start orchestration. */
     fun onCreate(savedInstanceState: Bundle?): View {
@@ -51,7 +52,9 @@ internal class ProductShellController(
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
         restoreInstanceState(savedInstanceState)
-        showLoading(capsule)
+        rootFrame.removeAllViews()
+        rootFrame.addView(LoadingScreenView.create(activity))
+        capsule.update(navigationHistoryPresent = false, transientSurfacePresent = false, visible = false)
         consumeColdStartLink(savedInstanceState)
         startStartupPipeline()
         return rootFrame
@@ -88,14 +91,9 @@ internal class ProductShellController(
 
     /** Releases the background lanes and the featured card's dated refresh. */
     fun onDestroy() {
+        destroyed = true
         navigator.featuredBinder?.close()
         background.shutdown()
-    }
-
-    private fun showLoading(capsule: CapsuleTopBar) {
-        rootFrame.removeAllViews()
-        rootFrame.addView(LoadingScreenView.create(activity))
-        capsule.update(navigationHistoryPresent = false, transientSurfacePresent = false, visible = false)
     }
 
     private fun consumeColdStartLink(savedInstanceState: Bundle?) {
@@ -124,6 +122,9 @@ internal class ProductShellController(
         catalogOutcome: StartupPipeline.ReadOutcome<CatalogLanePayload>?,
         snapshotOutcomes: List<StartupPipeline.ReadOutcome<Any?>>,
     ) {
+        if (destroyed) {
+            return
+        }
         val payload = (catalogOutcome as? StartupPipeline.ReadOutcome.Ready)?.value
         state.catalog = payload?.catalog
         state.schedule = payload?.schedule

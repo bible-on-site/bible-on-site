@@ -28,15 +28,18 @@ internal class FeaturedCardBinder(
 ) {
     private var boundFeaturedPerekId: Int? = null
     private var learningDateRefreshScheduled = false
+    private var closed = false
     private val learningDateRefresh = Runnable {
         learningDateRefreshScheduled = false
-        if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+        if (!closed && state.navigationModel.currentRoute() is ShellRoute.Home) {
             bind()
         }
     }
 
     /** Resolves and binds the featured card onto the live home screen. */
     fun bind() {
+        learningDateRefreshScheduled = false
+        handler.removeCallbacks(learningDateRefresh)
         bindResolution(resolveFeatured())
     }
 
@@ -104,25 +107,28 @@ internal class FeaturedCardBinder(
                 null
             }
             handler.post {
-                if (payload == null) {
-                    state.catalog = null
-                    state.schedule = null
-                } else {
-                    catalogOrSchedule(payload.catalog, payload.schedule)
+                if (!closed) {
+                    if (payload == null) {
+                        state.catalog = null
+                        state.schedule = null
+                    } else {
+                        catalogOrSchedule(payload.catalog, payload.schedule)
+                    }
+                    bind()
                 }
-                bind()
             }
         }
     }
 
     /** Releases the dated refresh callback before the activity edge tears down. */
     fun close() {
+        closed = true
         learningDateRefreshScheduled = false
         handler.removeCallbacks(learningDateRefresh)
     }
 
     private fun scheduleLearningDateRefresh() {
-        if (learningDateRefreshScheduled) {
+        if (closed || learningDateRefreshScheduled) {
             return
         }
         val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
