@@ -191,6 +191,7 @@ public partial class ParashaPage
         _focusedPasuk = null;
         _focusedPerekId = 0;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         ParashaCarousel.InputTransparent = false;
@@ -430,6 +431,7 @@ public partial class ParashaPage
         }
         FocusedPasukOverlay.SourceText = $"{PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty} {pasuk.PasukNumHeb}";
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         ParashaCarousel.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(ParashaCarousel, true);
         RefreshFocusedRecitation();

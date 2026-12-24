@@ -15,6 +15,10 @@ namespace BibleOnSite.Controls;
 public partial class FocusedPasukOverlay : Grid
 #pragma warning restore S2333
 {
+#if WINDOWS
+    private readonly PopupFocusScope _focusScope;
+#endif
+
     /// <summary>קריינות play button tapped — the page starts pasuk playback.</summary>
 #pragma warning disable S3264 // Subscribed by the reader pages' code-behind; Codacy's per-file analysis misses them.
     public event EventHandler? PlayRequested;
@@ -29,6 +33,9 @@ public partial class FocusedPasukOverlay : Grid
     public FocusedPasukOverlay()
     {
         DebugLog.Write("[Startup] FocusedPasukOverlay InitializeComponent");
+#if WINDOWS
+        _focusScope = new PopupFocusScope(this);
+#endif
         InitializeComponent();
         DebugLog.Write("[Startup] FocusedPasukOverlay constructed");
     }
@@ -94,6 +101,22 @@ public partial class FocusedPasukOverlay : Grid
             PlayButton.IsEnabled = value;
             PlayButton.Opacity = value ? 1 : 0.4;
         }
+    }
+
+    /// <summary>Moves Windows keyboard focus into the transient reading surface.</summary>
+    internal void EnterDesktopFocusScope()
+    {
+#if WINDOWS
+        _focusScope.Entered();
+#endif
+    }
+
+    /// <summary>Restores the row focus captured before this surface opened.</summary>
+    internal void ExitDesktopFocusScope()
+    {
+#if WINDOWS
+        _focusScope.Exited();
+#endif
     }
 
     private void OnPlayClicked(object? sender, EventArgs e) =>

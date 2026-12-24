@@ -182,6 +182,7 @@ public partial class MasoraPage
         _focusedClipStart = 0;
         _focusedClipEnd = int.MaxValue;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         MasoraCarousel.InputTransparent = false;
@@ -581,6 +582,7 @@ public partial class MasoraPage
         // focused view names the unit, not a perek/pasuk coordinate.
         FocusedPasukOverlay.SourceText = _viewModel.Heading;
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         MasoraCarousel.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(MasoraCarousel, true);
         RefreshFocusedRecitation();

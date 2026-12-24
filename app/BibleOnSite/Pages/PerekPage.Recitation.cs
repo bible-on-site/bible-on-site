@@ -235,6 +235,7 @@ public partial class PerekPage
         _chapterRecitationSelection = false;
         _focusedPasuk = null;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         PerekCarousel.InputTransparent = false;
@@ -487,6 +488,7 @@ public partial class PerekPage
         }
         FocusedPasukOverlay.SourceText = $"{_viewModel.Source} {pasuk.PasukNumHeb}";
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         PerekCarousel.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(PerekCarousel, true);
         RefreshFocusedRecitation();

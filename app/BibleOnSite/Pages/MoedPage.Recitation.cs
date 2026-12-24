@@ -194,6 +194,7 @@ public partial class MoedPage
         _focusedClipStart = 0;
         _focusedClipEnd = int.MaxValue;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         MoedRowsCollection.InputTransparent = false;
@@ -620,6 +621,7 @@ public partial class MoedPage
             ? _viewModel.Heading
             : $"{_viewModel.Heading} · {sectionLabel}";
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         MoedRowsCollection.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(MoedRowsCollection, true);
         RefreshFocusedRecitation();
