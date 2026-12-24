@@ -61,11 +61,7 @@ in Preferences and returning shows perushim **without an app restart**.
 
 ## 3. The perushim sheet (selector)
 
-Opened from the bottom bar **פרושים** chevron. On a wide Windows reader
-(at the `DesktopSpreadPlan` breakpoint) it docks as a full-height companion
-pane on the physical left while scripture remains on the right; below that
-breakpoint and on other platforms it remains the overlapping bottom sheet.
-Contents:
+Opened from the bottom bar **פרושים** chevron. Contents:
 
 - Drag handle; heading **פירושים**.
 - Search field (`חיפוש פירוש`) filtering the perush list by name.
