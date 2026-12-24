@@ -6,10 +6,11 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var layoutPolicy: HomeLayoutPolicy {
+    private func layoutPolicy(availableWidth: Double) -> HomeLayoutPolicy {
         HomeLayoutPolicy(
             widthClass: horizontalSizeClass == .regular ? .regular : .compact,
-            usesAccessibilityLayout: dynamicTypeSize.usesAccessibilityLayout
+            usesAccessibilityLayout: dynamicTypeSize.usesAccessibilityLayout,
+            availableWidth: availableWidth
         )
     }
 
@@ -18,10 +19,16 @@ struct HomeView: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            homeContent(layoutPolicy: layoutPolicy(availableWidth: geometry.size.width))
+        }
+    }
+
+    private func homeContent(layoutPolicy: HomeLayoutPolicy) -> some View {
         VStack(spacing: 0) {
-            searchEntry
+            searchEntry(layoutPolicy: layoutPolicy)
             ScrollView {
-                homeLayout
+                homeLayout(layoutPolicy: layoutPolicy)
                     .padding(.horizontal, 22)
                     .padding(.top, 8)
                     .padding(.bottom, 30)
@@ -41,12 +48,12 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var homeLayout: some View {
+    private func homeLayout(layoutPolicy: HomeLayoutPolicy) -> some View {
         if layoutPolicy.usesMultiColumn {
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 20) {
                     hero
-                    featuredSection
+                    featuredSection(layoutPolicy: layoutPolicy)
                     verse
                 }
                 .frame(maxWidth: CGFloat(layoutPolicy.featureColumnWidth))
@@ -61,7 +68,7 @@ struct HomeView: View {
         } else {
             VStack(alignment: .leading, spacing: 20) {
                 hero
-                featuredSection
+                featuredSection(layoutPolicy: layoutPolicy)
                 verse
                 HomeTileGrid(
                     tiles: homeTiles,
@@ -71,7 +78,7 @@ struct HomeView: View {
         }
     }
 
-    private var searchEntry: some View {
+    private func searchEntry(layoutPolicy: HomeLayoutPolicy) -> some View {
         Button {
             viewModel.activate(route: .search)
         } label: {
@@ -124,9 +131,9 @@ struct HomeView: View {
         }
     }
 
-    private var featuredSection: some View {
+    private func featuredSection(layoutPolicy: HomeLayoutPolicy) -> some View {
         VStack(spacing: 8) {
-            featuredCard
+            featuredCard(layoutPolicy: layoutPolicy)
             if case .failed = viewModel.homeState {
                 Text("לא ניתן לטעון את הפרק כרגע")
                     .font(.footnote)
@@ -145,7 +152,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var featuredCard: some View {
+    private func featuredCard(layoutPolicy: HomeLayoutPolicy) -> some View {
         if case .resolved(let presentation) = viewModel.homeState {
             Button(action: viewModel.openFeaturedPerek) {
                 FeaturedPerekCardContent(
