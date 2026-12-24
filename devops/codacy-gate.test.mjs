@@ -215,4 +215,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.equal((r.stderr.match(/no-replaceall/g) ?? []).length, 1, r.stderr);
 		assert.match(r.stderr, /block-negated-regex\.mjs:5/);
 	});
+
+	it("does not let JSX self-closing spread props mask later code", () => {
+		const r = runFixture("jsx-spread-self-closing.tsx", [
+			'const element = <div {...props} />; input.replaceAll("a", /x/.source);',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /jsx-spread-self-closing\.tsx:1/);
+	});
 });

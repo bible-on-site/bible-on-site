@@ -213,6 +213,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		}
 		const pair = src.slice(i, i + 2);
 		if (pair === "=>") return { next: i + 2, token: { type: "operator", value: pair } };
+		if (pair === "/>") return { next: i + 2, token: operandToken };
 		if (src[i] === "(") {
 			controlParens.push(previousToken?.type === "control");
 			return { next: i + 1, token: { type: "operator", value: src[i] } };
@@ -286,7 +287,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 						expressionToken = operandToken;
 						continue;
 					}
-					if (regexLiterals && src[i] === "/" && opensRegex(expressionToken) && !isJsxClosingTag(i)) {
+					if (regexLiterals && src[i] === "/" && src[i + 1] !== ">" && opensRegex(expressionToken) && !isJsxClosingTag(i)) {
 						const regexEnd = scanRegex(i);
 						if (regexEnd !== -1) {
 							i = regexEnd;
@@ -353,7 +354,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 			token = operandToken;
 			continue;
 		}
-		if (regexLiterals && src[i] === "/" && opensRegex(token) && !isJsxClosingTag(i)) {
+		if (regexLiterals && src[i] === "/" && src[i + 1] !== ">" && opensRegex(token) && !isJsxClosingTag(i)) {
 			const regexEnd = scanRegex(i);
 			if (regexEnd !== -1) {
 				i = regexEnd;
