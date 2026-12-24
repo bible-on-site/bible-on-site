@@ -228,10 +228,9 @@ public final class ShellViewModel: ObservableObject {
         }
     }
 
-    /// A completed in-reader page turn is already visible, so it only updates
-    /// the canonical route target and persisted snapshot. Publishing
-    /// `navigationPath` here would recreate the reader UI underneath its own
-    /// turn; shell transitions still synchronize through the normal commands.
+    /// A completed in-reader page turn is already visible, so it retargets
+    /// the canonical route without arming a shell transition. The compact
+    /// shell applies that target in place instead of recreating the reader.
     public func readerDidTurn(toPerek perekID: Int) {
         Task {
             let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
@@ -240,6 +239,7 @@ public final class ShellViewModel: ObservableObject {
             guard changed else {
                 return
             }
+            await synchronizeNavigation()
             await persistNavigation()
         }
     }
