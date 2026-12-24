@@ -63,8 +63,8 @@ they do not carry the release credential. Packaging also removes every
 `obj/**/api-signing-key.txt` intermediate after the signed artifact is
 complete, and the iOS cache guard fails before `actions/cache/save` if any
 copy remains, because validation runs may restore default-branch caches
-without receiving repository secrets. Creating the GitHub secret value itself
-remains an operational follow-up outside source control.
+without receiving repository secrets. The GitHub secret value is provisioned
+operationally and stays outside source control.
 
 ## 2. The access contract
 
@@ -183,8 +183,8 @@ unsigned one.
 
 ## 4. Platform and installed-release coverage
 
-All four platforms share one .NET `HttpMessageHandler` — no per-platform
-crypto or attestation plumbing:
+All four production platforms share one .NET `HttpMessageHandler` — no
+per-platform crypto or attestation plumbing:
 
 | Platform | Signing | Notes |
 | --- | --- | --- |
@@ -193,12 +193,18 @@ crypto or attestation plumbing:
 | Mac Catalyst | same | No attestation gap to manage |
 | Windows | same | MSIX/direct builds covered |
 
+The Kotlin and Swift rewrite scaffolds implement the same byte-exact signing
+contract behind validation-only lanes. They are not release surfaces until
+their production cutover, so they do not change the rollout inventory.
+
 - **Debug/dev builds** package an empty/absent key file → unsigned → they
   ride the grace lane while it exists, then need a dev key-id for local
   work (`API_SIGNING_KEY` env or a dev `API_SIGNING_KEYS` entry — never the
   production key in the repo or in dev `.env` files).
-- **Installed-release inventory:** every shipped release lacks the signing
-  handler, so the *entire* current install base is unsigned. There is no
+- **Installed-release inventory:** older releases either lack the signing
+  handler or carry a blank packaged credential, so they send unsigned. Only
+  store builds produced after the signing credential was injected into
+  release packaging can join the signed lane. There is no
   min-version/forced-update mechanism — the ~2-week grace window is the
   upgrade path, and the unsigned lane's residual population is accepted at
   cutoff (stores propagate updates; the env flag stays reversible).
@@ -220,15 +226,18 @@ crypto or attestation plumbing:
 - **Adoption verification:** the gate logs a one-line structured verdict
   per request (`api_access_verdict=signed|unsigned|authenticated` +
   reason) — counting signed vs unsigned in logs is the adoption metric;
-  no key material, signature, nonce or body is ever logged.
+  no key material, signature, nonce or body is ever logged. Observation
+  checks and deployment probes are excluded from adoption counts. The grace
+  clock starts when signed store builds reach production, not when the
+  packaging workflow or observe-mode API configuration lands.
 - **Production impact at enforce:** anonymous `POST /` calls that are not
   signed and not manager-authenticated get 401. `/health`, `/health/ready`
   unchanged. Response shape for rejects is a GraphQL-flavored
   `{"errors":[…]}` body, so clients that inspect errors see a normal
   failure rather than a transport exception.
-- **Approval boundary:** observing needs no production change (the flag
-  defaults to `observe`). Flipping `enforce`, changing deployed keys, and
-  the packaging-workflow injection are production/workflow changes that
+- **Approval boundary:** deploying the gate code alone changes no traffic
+  because the flag defaults to `observe`. Changing deployed keys or rollout
+  flags and flipping `enforce` are production configuration changes that
   require Dorad's explicit approval per the issue.
 
 ## 6. Public-content boundary (#3257)
@@ -263,14 +272,14 @@ completeness.
 | Query/resource budgets (depth/complexity caps, body caps, timeouts) | **Out of scope** per owner — "we don't need to rate limit anyone"; superseded by this issue's correction |
 | NGINX rate limiting / `limit_req`/`limit_conn` on `api.*` | **Out of scope** — same review; also needs the workflow/infra approval path it doesn't have |
 | Static unsigned app-key header | **Rejected** — strictly weaker than signing (identifies nothing, binds nothing) |
-| **Embedded request-signing key (this design)** | **Adopted** — the owner-requested control; PoC in this PR |
+| **Embedded request-signing key (this design)** | **Adopted** — the owner-requested control; proof implemented in #3377 |
 | Anonymous session tokens | **Set aside** — an open issuance endpoint is itself scriptable; adds renewal machinery without blocking abuse |
 | Attestation (Play Integrity / App Attest) | **Set aside** — no Windows equivalent, sideload gaps; revisit only if signature cohorts get abused at scale |
 | Persisted-operation allowlist | **Set aside** — explicitly outside this issue |
 | API Gateway / WAF / Cloudflare | **Rejected for now** — new hop + origin lockdown + cost; needs explicit AWS approval |
 | Keep anonymous public reads forever | **Superseded** — the unsigned lane is a rollout stage (~2-week grace), not a forever lane |
 
-## 8. Non-production proof delivered in this change
+## 8. Non-production proof
 
 - **API (`web/api/`):** `common/signing.rs` (canonicalization, HMAC-SHA256,
   freshness) and `startup/access_gate.rs` (env-resolved `AccessGate`,
@@ -282,9 +291,10 @@ completeness.
   `GraphQLHttpClient` construction in `BaseGraphQLService`),
   `ApiSigningCredential`, and `AppConfig.GetApiSigningCredentialAsync`
   (env `API_SIGNING_KEY` → packaged `api-signing-key.txt`). Pass-through
-  without a credential — nothing signs until CI packages a key.
+  without a credential keeps local, dev and validation builds unsigned;
+  master release packaging carries the configured credential.
 - **Shared test vector:** one independently computed golden signature
-  asserted byte-for-byte by both the Rust and C# suites.
+  asserted byte-for-byte by the Rust, C#, Kotlin and Swift suites.
 
 ### Test matrix covered
 
@@ -307,21 +317,22 @@ completeness.
   signed body → 413 (mirroring the existing edge bound).
 - **App side:** golden-vector signature, header set, pass-through without
   credential, single credential resolution, `key-id:secret` parsing,
-  packaged/env resolution and caching.
+  packaged/env resolution and caching. The validation-only Kotlin and Swift
+  rewrite scaffolds pin the same canonical string, golden signature and
+  transport pass-through contract.
 
 ## 9. Operational follow-ups
 
-- **Provision the GitHub signing secret** — create the `API_SIGNING_KEY`
-  repository secret so the wired master packaging path (`app-package.yml` env →
-  `WriteApiSigningKeyFile()` in `Build.Package.cs` → packaged
-  `api-signing-key.txt`) carries real key material in release artifacts.
-  Secret creation stays operational and outside source control.
-- **Deploy verification keys** (`API_SIGNING_KEYS` via SSM/env) and the
-  `API_REQUIRE_SIGNATURE` flag in the API's task environment — production
-  config, same approval requirement.
-- **Observe → grace → enforce transition** per §5, driven by signed-share
-  logs; the enforce flip is a production setting change.
+- **Publish signed store builds** — the master packaging path is wired and
+  the signing secret is provisioned, but the grace clock starts only when
+  signed releases reach the stores.
+- **Measure adoption** — use the signed-share logs across supported client
+  versions, excluding observation checks and deployment probes, before any
+  enforcement decision.
 - **#3257 boundary decision** (§6) — resolve whether crawlers keep any
   programmatic lane before enforcement.
+- **Observe → grace → enforce transition** per §5, driven by measured
+  adoption; the enforce flip is a production setting change requiring a
+  separate owner decision.
 - **Optional:** per-platform/per-release key-ids for finer cohort
   attribution; metrics/alerting on the signed-share log stream.
