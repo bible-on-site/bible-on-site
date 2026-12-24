@@ -9,7 +9,6 @@ import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
-import androidx.annotation.RequiresApi
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
@@ -64,14 +63,14 @@ open class ProductShellActivity : ComponentActivity() {
                     override fun onBackStarted(backEvent: BackEvent) {
                         controller.setPredictiveBackProgress(
                             backEvent.progress,
-                            predictiveEdgeDirection(backEvent),
+                            ShellMotion.predictiveEdgeDirection(backEvent.swipeEdge),
                         )
                     }
 
                     override fun onBackProgressed(backEvent: BackEvent) {
                         controller.setPredictiveBackProgress(
                             backEvent.progress,
-                            predictiveEdgeDirection(backEvent),
+                            ShellMotion.predictiveEdgeDirection(backEvent.swipeEdge),
                         )
                     }
 
@@ -94,13 +93,6 @@ open class ProductShellActivity : ComponentActivity() {
                 controller.handleBackPress()
             }
         }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun predictiveEdgeDirection(backEvent: BackEvent): Float = when (backEvent.swipeEdge) {
-        BackEvent.EDGE_LEFT -> DRIFT_RIGHT
-        BackEvent.EDGE_RIGHT -> DRIFT_LEFT
-        else -> DRIFT_NONE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -146,17 +138,11 @@ open class ProductShellActivity : ComponentActivity() {
         return true
     }
 
-    private fun isPreDispatcherBack(keyCode: Int): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && keyCode == KeyEvent.KEYCODE_BACK
-
     override fun onDestroy() {
         controller.onDestroy()
         super.onDestroy()
     }
-
-    private companion object {
-        private const val DRIFT_LEFT = -1f
-        private const val DRIFT_NONE = 0f
-        private const val DRIFT_RIGHT = 1f
-    }
 }
+
+private fun isPreDispatcherBack(keyCode: Int): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && keyCode == KeyEvent.KEYCODE_BACK

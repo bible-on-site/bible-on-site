@@ -22,5 +22,18 @@ internal object ShellMotion {
     fun predictiveTranslationPx(progress: Float, edgeDirection: Float, maxTranslationPx: Float): Float =
         progress.coerceIn(0f, 1f) * edgeDirection.coerceIn(-1f, 1f) * maxTranslationPx
 
+    /** Maps a predictive-back swipe edge to the surface's horizontal drift direction. */
+    fun predictiveEdgeDirection(swipeEdge: Int): Float = when (swipeEdge) {
+        EDGE_LEFT -> DRIFT_RIGHT
+        EDGE_RIGHT -> DRIFT_LEFT
+        else -> DRIFT_NONE
+    }
+
+    // BackEvent's edge constants stay primitive so this shared object loads before API 34.
+    private const val EDGE_LEFT = 0
+    private const val EDGE_RIGHT = 1
+    private const val DRIFT_LEFT = -1f
+    private const val DRIFT_NONE = 0f
+    private const val DRIFT_RIGHT = 1f
     private const val PREDICTIVE_SCALE_DEPTH = 0.08f
 }

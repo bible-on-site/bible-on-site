@@ -24,6 +24,14 @@ class ShellMotionTest {
         assertFalse(ShellMotion.useFullHeightPicker(720f))
     }
 
+    /** Left-edge predictive Back drifts the surface right; right-edge Back drifts it left. */
+    @Test
+    fun `predictive edge direction mirrors the gesture edge`() {
+        assertEquals(1f, ShellMotion.predictiveEdgeDirection(0), 0.0001f)
+        assertEquals(-1f, ShellMotion.predictiveEdgeDirection(1), 0.0001f)
+        assertEquals(0f, ShellMotion.predictiveEdgeDirection(2), 0.0001f)
+    }
+
     /** Predictive progress clamps out-of-range platform events at the visual endpoints. */
     @Test
     fun `predictive scale and translation clamp gesture progress`() {
