@@ -48,11 +48,20 @@ private const val MORE_ABOVE_DESCRIPTION = "יש עוד פריטים למעלה"
 private const val MORE_BELOW_DESCRIPTION = "יש עוד פריטים למטה"
 internal const val PICKER_MIN_TOUCH_TARGET = 48
 
+internal data class PickerColumnAutomation(
+    val listId: String,
+    val upId: String,
+    val downId: String,
+)
+
+internal data class PickerItemAutomation(
+    val automationId: String,
+    val rowIndex: Int,
+)
+
 @Composable
 internal fun PickerColumn(
-    automationId: String,
-    upAutomationId: String,
-    downAutomationId: String,
+    automation: PickerColumnAutomation,
     itemCount: Int,
     modifier: Modifier,
     content: LazyListScope.() -> Unit,
@@ -65,20 +74,20 @@ internal fun PickerColumn(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .testTag(ShellAutomation.resourceId(automationId))
+                    .testTag(ShellAutomation.resourceId(automation.listId))
                     .semantics { collectionInfo = CollectionInfo(rowCount = itemCount, columnCount = 1) },
                 state = listState,
                 content = content,
             )
             PickerScrollArrow(
-                upAutomationId,
+                automation.upId,
                 true,
                 canScrollBackward,
                 if (canScrollBackward) MORE_ABOVE_DESCRIPTION else LIST_START_DESCRIPTION,
                 Modifier.align(Alignment.TopCenter),
             )
             PickerScrollArrow(
-                downAutomationId,
+                automation.downId,
                 false,
                 canScrollForward,
                 if (canScrollForward) MORE_BELOW_DESCRIPTION else LIST_END_DESCRIPTION,
@@ -115,8 +124,7 @@ private fun PickerScrollArrow(
 internal fun PickerItem(
     label: String,
     selected: Boolean,
-    automationId: String,
-    rowIndex: Int,
+    automation: PickerItemAutomation,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
@@ -134,11 +142,11 @@ internal fun PickerItem(
             .clip(MaterialTheme.shapes.small)
             .background(background)
             .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
-            .automationResourceId(automationId, label)
+            .automationResourceId(automation.automationId, label)
             .semantics {
                 this.selected = selected
                 collectionItemInfo = CollectionItemInfo(
-                    rowIndex = rowIndex,
+                    rowIndex = automation.rowIndex,
                     rowSpan = 1,
                     columnIndex = 0,
                     columnSpan = 1,
@@ -163,6 +171,8 @@ internal data class IndexPickerCallbacks(
     val onGroupSelected: (SeferGroup) -> Unit,
     val onSeferSelected: (Int, List<CatalogPerek>) -> Unit,
     val onPerekSelected: (Int) -> Unit,
+    val onDismiss: () -> Unit,
+    val onPerekChosen: (Int) -> Unit,
 )
 
 @Composable
@@ -205,9 +215,11 @@ private fun GroupPickerColumn(
     modifier: Modifier,
 ) {
     PickerColumn(
-        automationId = "PerekPickerGroupList",
-        upAutomationId = "PerekPickerGroupUp",
-        downAutomationId = "PerekPickerGroupDown",
+        automation = PickerColumnAutomation(
+            listId = "PerekPickerGroupList",
+            upId = "PerekPickerGroupUp",
+            downId = "PerekPickerGroupDown",
+        ),
         itemCount = SeferGroup.entries.size,
         modifier = modifier,
     ) {
@@ -215,8 +227,7 @@ private fun GroupPickerColumn(
             PickerItem(
                 label = group.title,
                 selected = group == selection.selectedGroup,
-                automationId = "PickerGroupItem",
-                rowIndex = index,
+                automation = PickerItemAutomation("PickerGroupItem", index),
                 focusRequester = if (index == 0) initialFocus else null,
             ) {
                 callbacks.onGroupSelected(group)
@@ -233,9 +244,11 @@ private fun SeferPickerColumn(
     modifier: Modifier,
 ) {
     PickerColumn(
-        automationId = "PerekPickerSeferList",
-        upAutomationId = "PerekPickerSeferUp",
-        downAutomationId = "PerekPickerSeferDown",
+        automation = PickerColumnAutomation(
+            listId = "PerekPickerSeferList",
+            upId = "PerekPickerSeferUp",
+            downId = "PerekPickerSeferDown",
+        ),
         itemCount = sefarim.size,
         modifier = modifier,
     ) {
@@ -244,8 +257,7 @@ private fun SeferPickerColumn(
             PickerItem(
                 label = perakim.first().seferName,
                 selected = key == selection.selectedSeferKey,
-                automationId = "PickerSeferItem",
-                rowIndex = index,
+                automation = PickerItemAutomation("PickerSeferItem", index),
             ) {
                 callbacks.onSeferSelected(key, perakim)
             }
@@ -260,9 +272,11 @@ private fun PerekPickerColumn(
     modifier: Modifier,
 ) {
     PickerColumn(
-        automationId = "PerekPickerPerekList",
-        upAutomationId = "PerekPickerPerekUp",
-        downAutomationId = "PerekPickerPerekDown",
+        automation = PickerColumnAutomation(
+            listId = "PerekPickerPerekList",
+            upId = "PerekPickerPerekUp",
+            downId = "PerekPickerPerekDown",
+        ),
         itemCount = selection.visiblePerakim.size,
         modifier = modifier,
     ) {
@@ -270,8 +284,7 @@ private fun PerekPickerColumn(
             PickerItem(
                 label = perekPickerLabel(perek),
                 selected = perek.perekId == selection.selectedPerekId,
-                automationId = "PickerPerekItem",
-                rowIndex = index,
+                automation = PickerItemAutomation("PickerPerekItem", index),
             ) {
                 callbacks.onPerekSelected(perek.perekId)
             }

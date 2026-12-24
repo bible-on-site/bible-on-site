@@ -108,6 +108,8 @@ internal fun IndexPickerDialog(
             visiblePerakim = perakim
         },
         onPerekSelected = { selectedPerekId = it },
+        onDismiss = onDismiss,
+        onPerekChosen = onPerekChosen,
     )
     val containerSize = LocalWindowInfo.current.containerSize
     val widthDp = with(LocalDensity.current) { containerSize.width.toDp().value }
@@ -115,9 +117,9 @@ internal fun IndexPickerDialog(
     val useBottomSheet = ShellMotion.useBottomSheet(widthDp)
     val fullHeight = ShellMotion.useFullHeightPicker(heightDp)
     if (useBottomSheet) {
-        IndexPickerBottomSheet(selection, sefarim, callbacks, fullHeight, onDismiss, onPerekChosen)
+        IndexPickerBottomSheet(selection, sefarim, callbacks, fullHeight)
     } else {
-        IndexPickerCenteredDialog(selection, sefarim, callbacks, fullHeight, onDismiss, onPerekChosen)
+        IndexPickerCenteredDialog(selection, sefarim, callbacks, fullHeight)
     }
 }
 
@@ -128,11 +130,9 @@ private fun IndexPickerBottomSheet(
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
     fullHeight: Boolean,
-    onDismiss: () -> Unit,
-    onPerekChosen: (Int) -> Unit,
 ) {
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = callbacks.onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -153,8 +153,6 @@ private fun IndexPickerBottomSheet(
                 sefarim = sefarim,
                 callbacks = callbacks,
                 compactHeight = fullHeight,
-                onDismiss = onDismiss,
-                onPerekChosen = onPerekChosen,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -167,11 +165,9 @@ private fun IndexPickerCenteredDialog(
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
     fullHeight: Boolean,
-    onDismiss: () -> Unit,
-    onPerekChosen: (Int) -> Unit,
 ) {
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = callbacks.onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
@@ -189,8 +185,6 @@ private fun IndexPickerCenteredDialog(
                 sefarim = sefarim,
                 callbacks = callbacks,
                 compactHeight = fullHeight,
-                onDismiss = onDismiss,
-                onPerekChosen = onPerekChosen,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -211,8 +205,6 @@ private fun IndexPickerBody(
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
     compactHeight: Boolean,
-    onDismiss: () -> Unit,
-    onPerekChosen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val initialFocus = remember { FocusRequester() }
@@ -245,7 +237,7 @@ private fun IndexPickerBody(
             initialFocus = initialFocus,
             modifier = Modifier.weight(1f),
         )
-        IndexPickerActions(selection.selectedPerekId, compactHeight, onDismiss, onPerekChosen)
+        IndexPickerActions(selection.selectedPerekId, compactHeight, callbacks.onDismiss, callbacks.onPerekChosen)
     }
 }
 
