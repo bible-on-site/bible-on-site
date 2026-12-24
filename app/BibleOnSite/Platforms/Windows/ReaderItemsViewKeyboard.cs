@@ -117,7 +117,7 @@ internal sealed class ReaderItemsViewKeyboard
 
 	private void OnKeyDown(object sender, KeyRoutedEventArgs e)
 	{
-		if (ItemAtCurrentIndex() is not { } item)
+		if (!HasItemContainerFocus() || ItemAtCurrentIndex() is not { } item)
 		{
 			return;
 		}
@@ -142,6 +142,12 @@ internal sealed class ReaderItemsViewKeyboard
 		{
 			e.Handled = Invoke(_secondaryActivated, item);
 		}
+	}
+
+	private bool HasItemContainerFocus()
+	{
+		return _itemsView?.XamlRoot is { } xamlRoot &&
+			FocusManager.GetFocusedElement(xamlRoot) is Microsoft.UI.Xaml.Controls.ItemContainer;
 	}
 
 	private bool Invoke(EventHandler<MauiTappedEventArgs> handler, object? item)
