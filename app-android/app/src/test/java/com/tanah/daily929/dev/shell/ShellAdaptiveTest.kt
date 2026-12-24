@@ -48,6 +48,32 @@ class ShellAdaptiveTest {
         assertEquals(4, ShellAdaptive.homeGridColumns(adaptiveTestWindow(width = 900f)))
     }
 
+    /** An opaque center hinge keeps the home grid to two side columns instead of cutting a center tile. */
+    @Test
+    fun `home grid avoids center tiles across opaque vertical hinges`() {
+        val hinge = adaptiveTestHinge(
+            leftDp = 340f,
+            rightDp = 360f,
+            orientation = ShellHingeOrientation.VERTICAL,
+            occluding = true,
+        )
+
+        assertEquals(2, ShellAdaptive.homeGridColumns(adaptiveTestWindow(width = 700f, hinge = hinge)))
+    }
+
+    /** A non-occluding hinge does not reduce the medium home grid. */
+    @Test
+    fun `home grid keeps three columns across a non occluding vertical hinge`() {
+        val hinge = adaptiveTestHinge(
+            leftDp = 340f,
+            rightDp = 360f,
+            orientation = ShellHingeOrientation.VERTICAL,
+            occluding = false,
+        )
+
+        assertEquals(3, ShellAdaptive.homeGridColumns(adaptiveTestWindow(width = 700f, hinge = hinge)))
+    }
+
     /** Wide unfolded and tablet windows use an equal RTL spread with a comfortable gutter. */
     @Test
     fun `wide reader windows use a two pane spread`() {

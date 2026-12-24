@@ -121,11 +121,19 @@ internal object ShellAdaptive {
         ShellWindowWidthClass.EXPANDED -> EXPANDED_HOME_MAX_WIDTH_DP
     }
 
-    /** The compact two-column contract grows into three or four columns only with useful width. */
-    fun homeGridColumns(window: ShellWindowMetrics): Int = when (window.widthClass) {
-        ShellWindowWidthClass.COMPACT -> COMPACT_GRID_COLUMNS
-        ShellWindowWidthClass.MEDIUM -> MEDIUM_GRID_COLUMNS
-        ShellWindowWidthClass.EXPANDED -> EXPANDED_GRID_COLUMNS
+    /** The compact two-column contract grows into three or four columns only with useful unobstructed width. */
+    fun homeGridColumns(window: ShellWindowMetrics): Int {
+        val opaqueVerticalHinge = window.hinge?.let {
+            it.separating && it.occluding && it.orientation == ShellHingeOrientation.VERTICAL
+        } == true
+        if (opaqueVerticalHinge) {
+            return COMPACT_GRID_COLUMNS
+        }
+        return when (window.widthClass) {
+            ShellWindowWidthClass.COMPACT -> COMPACT_GRID_COLUMNS
+            ShellWindowWidthClass.MEDIUM -> MEDIUM_GRID_COLUMNS
+            ShellWindowWidthClass.EXPANDED -> EXPANDED_GRID_COLUMNS
+        }
     }
 
     /** Converts full-window metrics into the coordinate space inside safe-drawing insets. */

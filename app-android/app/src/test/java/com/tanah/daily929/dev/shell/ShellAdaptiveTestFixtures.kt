@@ -18,6 +18,7 @@ internal fun adaptiveTestHinge(
     bottomDp: Float = 0f,
     orientation: ShellHingeOrientation,
     separating: Boolean = true,
+    occluding: Boolean = true,
 ): ShellHingeMetrics = ShellHingeMetrics(
     leftDp = leftDp,
     topDp = topDp,
@@ -25,5 +26,5 @@ internal fun adaptiveTestHinge(
     bottomDp = bottomDp,
     orientation = orientation,
     separating = separating,
-    occluding = true,
+    occluding = occluding,
 )
