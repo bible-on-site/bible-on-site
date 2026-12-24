@@ -8,7 +8,14 @@
 }
 
 .input {
-  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .toggleDiv {
@@ -84,8 +91,14 @@
   opacity: 0.7;
 }
 
-/* Hide toggler on mobile phones - sefer view is only available on tablets and larger */
-@media (max-width: 767px) {
+.input:focus-visible + .toggleDiv {
+  outline: 2px solid var(--link-accent, #1552ac);
+  outline-offset: 3px;
+}
+
+/* Keep the control availability exactly aligned with the tablet boundary:
+   below 768px the reader uses the flat one-pane fallback. */
+@media not all and (min-width: 768px) {
   .label {
     display: none;
   }

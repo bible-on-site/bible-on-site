@@ -262,6 +262,14 @@ html[data-a11y-contrast="high"] ::selection {
 	transform: translate(-50%, -50%);
 }
 
+/* On side-by-side foldables, center the brand in the RTL-leading segment
+   instead of across the hinge. Unsupported browsers keep the centered logo. */
+@media (horizontal-viewport-segments: 2) {
+	.top-nav-logo {
+		left: calc((100vw + env(viewport-segment-left 1 0)) / 2);
+	}
+}
+
 /* The shared page-shell wrapper every route family's outermost layout
    renders (components/PageShell.tsx) — one full-width overflow container,
    replacing the per-feature *-layout copies (issue #1270). */

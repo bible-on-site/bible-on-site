@@ -24,6 +24,13 @@ jest.mock(
 import ReadModeToggler from "@/app/929/[number]/components/ReadModeToggler";
 
 describe("ReadModeToggler", () => {
+	it("exposes a Hebrew accessible name to keyboard and assistive-tech users", () => {
+		render(<ReadModeToggler toggled={false} />);
+		expect(
+			screen.getByRole("checkbox", { name: "תצוגת ספר" }),
+		).toBeTruthy();
+	});
+
 	it("toggles internal state without onToggle prop", () => {
 		render(<ReadModeToggler toggled={false} />);
 		const checkbox = screen.getByRole("checkbox") as HTMLInputElement;

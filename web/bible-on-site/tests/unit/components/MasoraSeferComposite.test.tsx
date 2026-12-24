@@ -9,6 +9,7 @@ jest.mock("@/app/929/[number]/components/sefer-composite.module.css", () => ({
 	hidden: "hidden",
 	loadingContainer: "loadingContainer",
 	loadingSpinner: "loadingSpinner",
+	narrowFallback: "narrowFallback",
 }));
 
 jest.mock("@/hooks/useIsWideEnough", () => ({

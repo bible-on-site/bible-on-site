@@ -22,12 +22,26 @@
 .content {
   position: relative;
   width: 90vw;
-  height: 90vh;
+  height: 90dvh;
   max-width: 90vw;
-  max-height: 90vh;
+  max-height: 90dvh;
   overflow: auto;
   border-radius: var(--radius-lg);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+/* Foldables keep the modal inside the RTL-leading segment instead of
+   splitting the bookshelf across the hinge. Unsupported browsers keep the
+   centered modal. */
+@media (horizontal-viewport-segments: 2) {
+  .modal {
+    padding-inline-end: env(viewport-segment-left 1 0);
+  }
+
+  .content {
+    width: calc(100vw - env(viewport-segment-left 1 0) - 32px);
+    max-width: calc(100vw - env(viewport-segment-left 1 0) - 32px);
+  }
 }
 
 .closeButton {
@@ -35,8 +49,8 @@
   top: 12px;
   left: 12px;
   z-index: 10;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: 50%;

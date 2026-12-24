@@ -10,11 +10,13 @@ jest.mock("@/app/929/[number]/components/sefer-composite.module.css", () => ({
 	hidden: "hidden",
 	loadingContainer: "loadingContainer",
 	loadingSpinner: "loadingSpinner",
+	narrowFallback: "narrowFallback",
 }));
 
+const mockUseIsWideEnough = jest.fn(() => true as boolean | undefined);
 jest.mock("@/hooks/useIsWideEnough", () => ({
 	TABLET_MIN_WIDTH: 768,
-	useIsWideEnough: () => true,
+	useIsWideEnough: () => mockUseIsWideEnough(),
 }));
 
 const mockGet = jest.fn().mockReturnValue(null);
@@ -56,6 +58,7 @@ jest.mock("next/dynamic", () => {
 			initialBookPage?: string | null;
 			haftara?: boolean;
 			initialContent?: { scope: string; kind: string; slug: string } | null;
+			isVisible?: boolean;
 		}) {
 			const [mount] = useState(() => ++mockSeferMountCount);
 			return (
@@ -65,6 +68,7 @@ jest.mock("next/dynamic", () => {
 					data-mount={mount}
 					data-haftara={String(props.haftara)}
 					data-initial-content={JSON.stringify(props.initialContent ?? null)}
+					data-visible={String(props.isVisible)}
 				/>
 			);
 		};
@@ -100,6 +104,7 @@ describe("ParashaSeferComposite (wide screen)", () => {
 		mockPathname = "/פרשה/חיי-שרה";
 		mockReplace.mockClear();
 		mockSeferMountCount = 0;
+		mockUseIsWideEnough.mockReturnValue(true);
 		localStorage.clear();
 		delete document.documentElement.dataset.bookView;
 		window.history.replaceState(null, "", "/פרשה/חיי-שרה");
@@ -230,6 +235,34 @@ describe("ParashaSeferComposite (wide screen)", () => {
 		} finally {
 			jest.useRealTimers();
 		}
+	});
+
+	it("keeps the mounted book through a temporary narrow layout", async () => {
+		const { rerender } = render(<ParashaSeferComposite {...props} />);
+		await act(async () => {
+			fireEvent.click(screen.getByRole("checkbox"));
+		});
+		const book = await screen.findByTestId("sefer");
+		const mount = book.getAttribute("data-mount");
+		expect(book).toHaveAttribute("data-visible", "true");
+
+		mockUseIsWideEnough.mockReturnValue(false);
+		rerender(<ParashaSeferComposite {...props} />);
+		const narrowBook = screen.getByTestId("sefer");
+		expect(narrowBook.getAttribute("data-mount")).toBe(mount);
+		expect(narrowBook).toHaveAttribute("data-visible", "false");
+		expect(narrowBook.parentElement).toHaveAttribute("data-narrow-fallback");
+		expect(narrowBook.parentElement).toHaveAttribute("hidden");
+		expect(document.documentElement).not.toHaveAttribute("data-book-view");
+
+		mockUseIsWideEnough.mockReturnValue(true);
+		rerender(<ParashaSeferComposite {...props} />);
+		expect(screen.getByTestId("sefer").getAttribute("data-mount")).toBe(mount);
+		expect(screen.getByTestId("sefer")).toHaveAttribute("data-visible", "true");
+		expect(screen.getByTestId("sefer").parentElement).not.toHaveAttribute(
+			"data-narrow-fallback",
+		);
+		expect(document.documentElement).toHaveAttribute("data-book-view");
 	});
 
 	it("reopens an already mounted book after closing it", async () => {

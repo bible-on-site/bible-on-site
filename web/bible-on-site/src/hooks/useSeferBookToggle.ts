@@ -86,6 +86,25 @@ export function useSeferBookToggleState() {
 	};
 }
 
+/**
+ * Tracks whether an already mounted reader must survive a temporary narrow
+ * layout. Phones and split windows still render the flat one-pane view, but
+ * hiding the mounted book instead of unmounting it preserves its spread,
+ * companion panel, scroll positions and audio state for the return trip.
+ */
+export function useSeferNarrowFallback(
+	isWideEnough: boolean | undefined,
+	everToggled: boolean,
+) {
+	const [preserveMountedBook, setPreserveMountedBook] = useState(false);
+	useEffect(() => {
+		if (isWideEnough === true && everToggled) {
+			setPreserveMountedBook(true);
+		}
+	}, [isWideEnough, everToggled]);
+	return isWideEnough === false && everToggled && preserveMountedBook;
+}
+
 /** Apply the initial `?book` URL state once unless the user already toggled. */
 export function useSeferBookInitialUrlSync(
 	toggled: boolean,
