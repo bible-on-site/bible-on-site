@@ -65,6 +65,9 @@ class PerekPageContentView(
         /** The error panel retry action. */
         fun onRetry()
 
+        /** The bottom viewport occlusion in pixels imposed by floating chrome. */
+        fun bottomChromeObstructionPx(): Int
+
         /**
          * Scroll/anchor signal: first visible pasuk + content-end visibility.
          * [userDriven] is true only for scroll-driven measurement; render-time
@@ -131,6 +134,9 @@ class PerekPageContentView(
         this.perekId = perekId
         pesukim = emptyList()
         rowsColumn.removeAllViews()
+        // A recycled page must never show or measure the previous perek's flow
+        // while its own payload is still loading.
+        removeTikkunView()
         scrollView.scrollTo(0, 0)
     }
 
@@ -284,6 +290,7 @@ class PerekPageContentView(
     ) {
         loadingOverlay.visibility = View.GONE
         errorPanel.visibility = View.GONE
+        pesukim = emptyList()
         rowsColumn.visibility = View.GONE
         val flow = tikkunView ?: TikkunFlowView(context).also { created ->
             tikkunView = created
@@ -296,6 +303,9 @@ class PerekPageContentView(
         }
         flow.id = R.id.TikkunText
         flow.visibility = View.VISIBLE
+        // The flow replaces the row list, so it must carry the same trailing
+        // clearance that keeps final scripture above the floating bottom bar.
+        flow.setPadding(flow.paddingLeft, flow.paddingTop, flow.paddingRight, dp(FOOTER_CLEARANCE_DP))
         flow.setOnClickListener { callbacks?.onTikkunTap() }
         flow.onReadingLayout = { scrollProbe.publishScrollAnchor(userDriven = false) }
         flow.render(words, marksHidden, fontFactor)
@@ -382,12 +392,14 @@ class PerekPageContentView(
     inner class ScrollAnchorProbe {
         /** Publishes the first-visible pasuk anchor plus the completion visibility. */
         fun publishScrollAnchor(userDriven: Boolean) {
-            if (pesukim.isEmpty()) {
-                return
-            }
+            // A fresh tikkun page has no row payload at all; the visible flow is
+            // the authoritative reading surface and must be measured first.
             val flow = tikkunView?.takeIf { it.visibility == View.VISIBLE }
             if (flow != null) {
                 publishTikkunAnchor(flow, userDriven)
+                return
+            }
+            if (pesukim.isEmpty()) {
                 return
             }
             val scrollY = scrollView.scrollY
@@ -404,9 +416,11 @@ class PerekPageContentView(
         private fun publishTikkunAnchor(flow: TikkunFlowView, userDriven: Boolean) {
             val flowTop = flow.top + column.top
             val viewportTop = scrollView.scrollY - flowTop
-            val viewportBottom = viewportTop + scrollView.height
+            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+            val unobstructedHeight = (scrollView.height - obstruction).coerceAtLeast(0)
+            val viewportBottom = viewportTop + unobstructedHeight
             val anchor = flow.anchorPasukAt(viewportTop.toFloat()) ?: return
-            val endVisible = scrollView.height > 0 && flow.readingEndPx() <= viewportBottom
+            val endVisible = unobstructedHeight > 0 && flow.readingEndPx() <= viewportBottom
             callbacks?.onScrollAnchor(perekId, anchor, endVisible, userDriven)
         }
 

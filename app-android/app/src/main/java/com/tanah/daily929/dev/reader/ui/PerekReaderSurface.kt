@@ -216,6 +216,15 @@ class PerekReaderSurface(
             controller.loads.startLoad(displayedPerekId)
         }
 
+        override fun bottomChromeObstructionPx(): Int {
+            val bottomChromeVisible = !fullscreen && bottomBar.visibility == View.VISIBLE
+            return if (bottomChromeVisible) {
+                dp(BOTTOM_BAR_HEIGHT_DP + PROGRESS_TRACK_HEIGHT_DP)
+            } else {
+                0
+            }
+        }
+
         override fun onScrollAnchor(
             perekId: Int,
             anchorPasukNum: Int,
@@ -271,9 +280,12 @@ class PerekReaderSurface(
         progressTrack.post {
             val width = (progressTrack.width * fraction).toInt().coerceAtLeast(0)
             val fillParams = progressFill.layoutParams
-            fillParams.width = width
-            progressFill.layoutParams = fillParams
-            progressFill.requestLayout()
+            // Reassigning layout params invalidates the whole reader; progress
+            // republishes from global layout, so an unchanged width must be a no-op.
+            if (fillParams.width != width) {
+                fillParams.width = width
+                progressFill.layoutParams = fillParams
+            }
         }
     }
 
@@ -345,6 +357,11 @@ class PerekReaderSurface(
 
     /** Navigation actions and chrome visibility — the surface's motion layer. */
     inner class ReaderNavigation {
+        /** Re-measures the current page after floating chrome changes the unobstructed viewport. */
+        private fun republishCurrentScrollAnchor() {
+            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor(userDriven = false)
+        }
+
         /** Steps by [delta] perakim — the bottom bar arrows. */
         fun stepPerek(delta: Int) {
             val target = (displayedPerekId + delta).coerceIn(1, LAST_PEREK_ID)
@@ -374,6 +391,7 @@ class PerekReaderSurface(
                 bottomBar.visibility = View.GONE
                 progressTrack.visibility = View.GONE
                 menu.hideMenu()
+                republishCurrentScrollAnchor()
             } else {
                 showChrome(true)
             }
@@ -387,6 +405,7 @@ class PerekReaderSurface(
                 bottomBar.visibility = if (visible) View.VISIBLE else View.GONE
                 progressTrack.visibility = if (visible) View.VISIBLE else View.GONE
             }
+            republishCurrentScrollAnchor()
         }
 
         /** Refreshes title and progress after navigation. */
