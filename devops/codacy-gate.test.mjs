@@ -242,4 +242,13 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.match(r.stderr, /no-replaceall/);
 		assert.match(r.stderr, /jsx-type-arg-self-closing\.tsx:1/);
 	});
+
+	it("masks regex literals after greater-than comparisons", () => {
+		const r = runFixture("comparison-greater-than-regex.mjs", [
+			'const matches = value > />"x/.test(input); input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /comparison-greater-than-regex\.mjs:1/);
+	});
 });
