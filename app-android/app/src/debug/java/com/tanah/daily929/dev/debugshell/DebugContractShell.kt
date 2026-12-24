@@ -5,6 +5,7 @@ internal class DebugContractShell(
     private val bundledContentProbe: BundledContentProbe,
     private val storageRoundTripProbe: StorageRoundTripProbe,
     private val legacyMigrationProbe: LegacyMigrationProbe,
+    private val firebaseContinuityProbe: FirebaseContinuityProbe,
     private val diagnosticsProbe: DiagnosticsProbe,
     private val configurationSnapshot: LayeredConfigurationSnapshot,
 ) {
@@ -13,6 +14,7 @@ internal class DebugContractShell(
         DebugShellProbeKind.BUNDLED_SQLITE -> bundledContentProbe.run()
         DebugShellProbeKind.STORAGE_ROUND_TRIP -> storageRoundTripProbe.run()
         DebugShellProbeKind.LEGACY_MIGRATION -> legacyMigrationProbe.run()
+        DebugShellProbeKind.FIREBASE_CONTINUITY -> firebaseContinuityProbe.run()
         DebugShellProbeKind.DIAGNOSTICS_DEGRADATION -> diagnosticsProbe.run()
     }
 

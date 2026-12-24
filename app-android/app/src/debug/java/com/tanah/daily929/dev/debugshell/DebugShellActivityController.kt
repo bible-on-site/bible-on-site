@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.R
 import java.util.concurrent.Executors
 
 internal const val EXTRA_RUN_LEGACY_MIGRATION_PROBE = "com.tanah.daily929.dev.extra.RUN_LEGACY_MIGRATION_PROBE"
+internal const val EXTRA_RUN_FIREBASE_CONTINUITY_PROBE = "com.tanah.daily929.dev.extra.RUN_FIREBASE_CONTINUITY_PROBE"
 
 /**
  * Activity-facing composition root for the debug shell.
@@ -45,8 +46,16 @@ internal class DebugShellActivityController(
     fun onCreate() {
         activity.setContentView(content.create())
         resultLog.append(activity.getString(R.string.debug_shell_ready))
-        if (activity.intent?.getBooleanExtra(EXTRA_RUN_LEGACY_MIGRATION_PROBE, false) == true) {
-            runProbes(listOf(DebugShellProbeKind.LEGACY_MIGRATION))
+        val requested = buildList {
+            if (activity.intent?.getBooleanExtra(EXTRA_RUN_LEGACY_MIGRATION_PROBE, false) == true) {
+                add(DebugShellProbeKind.LEGACY_MIGRATION)
+            }
+            if (activity.intent?.getBooleanExtra(EXTRA_RUN_FIREBASE_CONTINUITY_PROBE, false) == true) {
+                add(DebugShellProbeKind.FIREBASE_CONTINUITY)
+            }
+        }
+        if (requested.isNotEmpty()) {
+            runProbes(requested)
         }
     }
 

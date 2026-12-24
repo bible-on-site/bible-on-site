@@ -234,12 +234,23 @@ Scope:
 The first read-only slice of this phase — the production preference/bookmark
 wire contract, golden real-shape fixtures, and the repeatable debug-only
 upgrade harness — is documented in
-[android-migration-continuity.md](android-migration-continuity.md).
+[android-migration-continuity.md](android-migration-continuity.md). The second
+slice adds the genuine in-place upgrade proof at harness identity: the real
+release-tag MAUI artifact is installed, signs in anonymously against the live
+backend, is replaced in place by the native target, and the probe evidence
+shows the anonymous uid, the installations fid, and every seeded migration
+dimension surviving — including a successful `users/{uid}` read through the
+production security rules with the restored session. The execution record and
+the exact residual operator-gated items are in
+[android-firebase-continuity.md](android-firebase-continuity.md) §7–§8.
 
 Exit gate: an in-place upgrade preserves preferences, bookmarks, bookmark
 names, downloaded content references, sync convergence, and the anonymous uid
 or an explicitly approved equivalent continuity design. This gate is the
-largest technical risk in the rewrite.
+largest technical risk in the rewrite. Harness-identity evidence for the uid,
+fid, preferences, bookmarks, and bookmark names now exists; downloaded-content
+references, sync convergence of the native sync implementation (not yet
+built), and the production-identity transfer remain open within this gate.
 
 ### Phase 3 — offline reader core
 

@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
+import com.tanah.daily929.dev.migration.FirebasePersistenceContract
 import com.tanah.daily929.dev.network.AndroidApiNetworkFactory
 import com.tanah.daily929.dev.network.AndroidPackagedAssetReader
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
@@ -55,6 +56,7 @@ internal object AndroidDebugContractShellFactory {
                 applicationId = BuildConfig.APPLICATION_ID,
                 atomicRename = AndroidAtomicFileRename,
             ),
+            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,
@@ -68,6 +70,34 @@ internal object AndroidDebugContractShellFactory {
         return ApiSigningCredentialProvider(
             packagedAssetReader = {
                 assetReader.readTrimmed(ApiSigningCredentialProvider.PACKAGED_ASSET_NAME)
+            },
+        )
+    }
+
+    private fun firebaseContinuityProbe(context: Context): FirebaseContinuityProbe {
+        val persistenceKey = FirebasePersistenceContract.persistenceKey(
+            FirebasePersistenceContract.DEFAULT_FIREBASE_APP_NAME,
+            FirebasePersistenceContract.PRODUCTION_MOBILESDK_APP_ID,
+        )
+        return FirebaseContinuityProbe(
+            authStoreFile = FirebaseContinuityProbe.authStoreFile(context.dataDir, persistenceKey),
+            installationFile = FirebaseContinuityProbe.installationFile(context.filesDir, persistenceKey),
+            reportFile = FirebaseContinuityProbe.reportFile(context.filesDir),
+            applicationId = BuildConfig.APPLICATION_ID,
+            persistenceKey = persistenceKey,
+            atomicRename = AndroidAtomicFileRename,
+            sdkSnapshotLoader = {
+                val configuration = AndroidFirebaseSdkSnapshotLoader.loadConfiguration(context)
+                if (configuration == null) {
+                    FirebaseSdkSnapshot(
+                        authUserUid = null,
+                        authUserAnonymous = null,
+                        installationsFid = null,
+                        sdkError = "google-services asset unparseable",
+                    )
+                } else {
+                    AndroidFirebaseSdkSnapshotLoader.loadSnapshot(context, configuration)
+                }
             },
         )
     }
