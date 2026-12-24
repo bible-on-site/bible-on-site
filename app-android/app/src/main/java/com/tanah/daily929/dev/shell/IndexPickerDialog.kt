@@ -150,6 +150,7 @@ private fun IndexPickerBottomSheet(
                 selection = selection,
                 sefarim = sefarim,
                 callbacks = callbacks,
+                compactHeight = fullHeight,
                 onDismiss = onDismiss,
                 onPerekChosen = onPerekChosen,
                 modifier = Modifier.fillMaxSize(),
@@ -185,6 +186,7 @@ private fun IndexPickerCenteredDialog(
                 selection = selection,
                 sefarim = sefarim,
                 callbacks = callbacks,
+                compactHeight = fullHeight,
                 onDismiss = onDismiss,
                 onPerekChosen = onPerekChosen,
                 modifier = Modifier.fillMaxWidth(),
@@ -206,6 +208,7 @@ private fun IndexPickerBody(
     selection: IndexPickerSelection,
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
+    compactHeight: Boolean,
     onDismiss: () -> Unit,
     onPerekChosen: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -217,7 +220,7 @@ private fun IndexPickerBody(
     Column(
         modifier = modifier
             .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp)
+            .padding(bottom = if (compactHeight) 4.dp else 12.dp)
             .testTag(ShellAutomation.resourceId("PerekPickerPopup"))
             .semantics { isTraversalGroup = true },
     ) {
@@ -225,14 +228,14 @@ private fun IndexPickerBody(
             text = PICKER_TITLE,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp)
+                .padding(vertical = if (compactHeight) 4.dp else 12.dp)
                 .semantics { heading() },
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
-        IndexPickerHeaderRow()
+        IndexPickerHeaderRow(compactHeight)
         IndexPickerColumns(
             selection = selection,
             sefarim = sefarim,
@@ -240,13 +243,13 @@ private fun IndexPickerBody(
             initialFocus = initialFocus,
             modifier = Modifier.weight(1f),
         )
-        IndexPickerActions(selection.selectedPerekId, onDismiss, onPerekChosen)
+        IndexPickerActions(selection.selectedPerekId, compactHeight, onDismiss, onPerekChosen)
     }
 }
 
 @Composable
-private fun IndexPickerHeaderRow() {
-    Row(modifier = Modifier.padding(bottom = 4.dp)) {
+private fun IndexPickerHeaderRow(compactHeight: Boolean) {
+    Row(modifier = Modifier.padding(bottom = if (compactHeight) 0.dp else 4.dp)) {
         PickerColumnHeader("קטגוריה", Modifier.weight(GROUP_COLUMN_WEIGHT))
         PickerColumnHeader("ספר", Modifier.weight(SEFER_COLUMN_WEIGHT))
         PickerColumnHeader("פרק", Modifier.weight(PEREK_COLUMN_WEIGHT))
@@ -267,11 +270,12 @@ private fun PickerColumnHeader(label: String, modifier: Modifier) {
 @Composable
 private fun IndexPickerActions(
     selectedPerekId: Int?,
+    compactHeight: Boolean,
     onDismiss: () -> Unit,
     onPerekChosen: (Int) -> Unit,
 ) {
     Row(
-        modifier = Modifier.padding(top = 12.dp),
+        modifier = Modifier.padding(top = if (compactHeight) 4.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OutlinedButton(

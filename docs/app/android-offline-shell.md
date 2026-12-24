@@ -106,8 +106,9 @@ Material 3 dialog at medium and expanded widths. Both presentations expose
 the same cascading content, initial keyboard-focus target, collection and
 selected-state semantics, 48dp minimum touch targets, ripples, Hebrew labels,
 and automation ids. In short split-screen windows the picker uses the full
-surface height, and its scroll-boundary indicators overlay the lazy columns
-instead of consuming selectable row space. Material 3 supplies the sheet's
+surface height and compacts its fixed vertical chrome so at least one row
+remains selectable while the accessibility tree keeps every row and boundary
+indicator separate. Material 3 supplies the sheet's
 predictive-back scale and dismissal animation. The root exit confirmation is
 a Material 3 alert dialog with the shared contract's cancel-first/affirmative-last
 logical order and red destructive foreground. Its outside dismissal resolves to the safe stay
