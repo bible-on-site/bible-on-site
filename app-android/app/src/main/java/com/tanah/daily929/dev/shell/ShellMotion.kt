@@ -5,8 +5,14 @@ internal object ShellMotion {
     /** Width below Material's medium window-size breakpoint, where the picker is a sheet. */
     const val COMPACT_WIDTH_LIMIT_DP = 600f
 
+    /** Height below which transient picker surfaces must use nearly all available space. */
+    const val SHORT_WINDOW_HEIGHT_LIMIT_DP = 360f
+
     /** Compact windows use the modal bottom sheet; medium and expanded windows use a dialog. */
     fun useBottomSheet(widthDp: Float): Boolean = widthDp < COMPACT_WIDTH_LIMIT_DP
+
+    /** Short split-screen windows cannot afford the picker's normal breathing room. */
+    fun useFullHeightPicker(heightDp: Float): Boolean = heightDp < SHORT_WINDOW_HEIGHT_LIMIT_DP
 
     /** The current surface's predictive-back scale, clamped at the gesture boundaries. */
     fun predictiveScale(progress: Float): Float =

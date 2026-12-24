@@ -1,7 +1,5 @@
 package com.tanah.daily929.dev.shell
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,48 +7,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.CollectionInfo
-import androidx.compose.ui.semantics.CollectionItemInfo
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.collectionInfo
-import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -127,14 +109,15 @@ internal fun IndexPickerDialog(
         },
         onPerekSelected = { selectedPerekId = it },
     )
-    val widthDp = with(LocalDensity.current) {
-        LocalWindowInfo.current.containerSize.width.toDp().value
-    }
+    val containerSize = LocalWindowInfo.current.containerSize
+    val widthDp = with(LocalDensity.current) { containerSize.width.toDp().value }
+    val heightDp = with(LocalDensity.current) { containerSize.height.toDp().value }
     val useBottomSheet = ShellMotion.useBottomSheet(widthDp)
+    val fullHeight = ShellMotion.useFullHeightPicker(heightDp)
     if (useBottomSheet) {
-        IndexPickerBottomSheet(selection, sefarim, callbacks, onDismiss, onPerekChosen)
+        IndexPickerBottomSheet(selection, sefarim, callbacks, fullHeight, onDismiss, onPerekChosen)
     } else {
-        IndexPickerCenteredDialog(selection, sefarim, callbacks, onDismiss, onPerekChosen)
+        IndexPickerCenteredDialog(selection, sefarim, callbacks, fullHeight, onDismiss, onPerekChosen)
     }
 }
 
@@ -144,6 +127,7 @@ private fun IndexPickerBottomSheet(
     selection: IndexPickerSelection,
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
+    fullHeight: Boolean,
     onDismiss: () -> Unit,
     onPerekChosen: (Int) -> Unit,
 ) {
@@ -159,7 +143,7 @@ private fun IndexPickerBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(SHEET_HEIGHT_RATIO)
+                .fillMaxHeight(if (fullHeight) FULL_HEIGHT_RATIO else SHEET_HEIGHT_RATIO)
                 .indexPickerRootSemantics(),
         ) {
             IndexPickerBody(
@@ -179,6 +163,7 @@ private fun IndexPickerCenteredDialog(
     selection: IndexPickerSelection,
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
+    fullHeight: Boolean,
     onDismiss: () -> Unit,
     onPerekChosen: (Int) -> Unit,
 ) {
@@ -190,7 +175,7 @@ private fun IndexPickerCenteredDialog(
             modifier = Modifier
                 .fillMaxWidth(DIALOG_WIDTH_RATIO)
                 .widthIn(max = DIALOG_MAX_WIDTH.dp)
-                .fillMaxHeight(DIALOG_HEIGHT_RATIO)
+                .fillMaxHeight(if (fullHeight) FULL_HEIGHT_RATIO else DIALOG_HEIGHT_RATIO)
                 .indexPickerRootSemantics(),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
@@ -322,4 +307,5 @@ private fun sefarimFor(catalog: PerekCatalog, group: SeferGroup): List<List<Cata
 private const val DIALOG_WIDTH_RATIO = 0.92f
 private const val DIALOG_HEIGHT_RATIO = 0.75f
 private const val SHEET_HEIGHT_RATIO = 0.86f
+private const val FULL_HEIGHT_RATIO = 1f
 private const val DIALOG_MAX_WIDTH = 560

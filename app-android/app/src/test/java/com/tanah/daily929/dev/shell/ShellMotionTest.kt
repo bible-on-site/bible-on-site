@@ -16,6 +16,14 @@ class ShellMotionTest {
         assertFalse(ShellMotion.useBottomSheet(840f))
     }
 
+    /** Short split-screen windows use the full surface height so rows remain selectable. */
+    @Test
+    fun `short windows use full height picker surfaces`() {
+        assertTrue(ShellMotion.useFullHeightPicker(359f))
+        assertFalse(ShellMotion.useFullHeightPicker(360f))
+        assertFalse(ShellMotion.useFullHeightPicker(720f))
+    }
+
     /** Predictive progress clamps out-of-range platform events at the visual endpoints. */
     @Test
     fun `predictive scale and translation clamp gesture progress`() {
