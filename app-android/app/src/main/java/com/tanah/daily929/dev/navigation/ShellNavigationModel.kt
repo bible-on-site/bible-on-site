@@ -62,6 +62,9 @@ class ShellNavigationModel {
         entries[index] = route
     }
 
+    /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
+    fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
+
     /** Whether any perek-division reader instance currently exists in the stack. */
     fun hasReaderInStack(): Boolean = entries.any { it is ShellRoute.PerekReader }
 

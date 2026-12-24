@@ -46,8 +46,8 @@ internal class DeepLinkRouter(
         // target. Delivery travels the queued path like every link retarget.
         state.gate.runQueuedNavigation {
             val entries = state.navigationModel.stackSnapshot()
-            val index = entries.indexOfFirst { it is ShellRoute.PerekReader }
-            val reader = entries.filterIsInstance<ShellRoute.PerekReader>().firstOrNull()
+            val index = state.navigationModel.topmostReaderIndex()
+            val reader = entries.getOrNull(index) as? ShellRoute.PerekReader
             if (reader != null && index >= 0) {
                 state.navigationModel.replaceAt(
                     index,

@@ -83,4 +83,16 @@ class ShellNavigationModelTest {
         model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 7))
         assertEquals(7, model.deepestReader()?.perekId)
     }
+
+    /** Links retarget the reader nearest the visible top when multiple readers are live. */
+    @Test
+    fun `topmostReaderIndex finds the reader nearest the visible top`() {
+        val model = ShellNavigationModel()
+        assertEquals(-1, model.topmostReaderIndex())
+        model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 3))
+        model.push(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TERMS))
+        model.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 7))
+        assertEquals(3, model.topmostReaderIndex())
+    }
+
 }
