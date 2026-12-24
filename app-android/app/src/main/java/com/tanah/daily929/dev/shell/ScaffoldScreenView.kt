@@ -28,6 +28,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 internal fun ScaffoldScreen(
     route: ShellRoute,
     resolutionSummary: List<Pair<String, String>>,
+    capsuleVisible: Boolean,
 ) {
     val automationModifier = if (route is ShellRoute.PerekReader) {
         Modifier.testTag(ShellAutomation.resourceId("PerekReaderSurface"))
@@ -40,7 +41,8 @@ internal fun ScaffoldScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(horizontal = 24.dp)
+            .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE.dp else 24.dp, bottom = 24.dp)
             .then(automationModifier),
     ) {
         Text(
@@ -82,3 +84,4 @@ private val DESTINATION_TITLES = mapOf(
 )
 
 private const val READER_SCAFFOLD_TITLE = "שלד קורא הפרק"
+private const val CAPSULE_CLEARANCE = 64

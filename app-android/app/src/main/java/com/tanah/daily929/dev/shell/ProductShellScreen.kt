@@ -124,12 +124,13 @@ private fun ShellCapsuleOverlay(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         if (visible) {
+            // In the forced-RTL shell, start is the physical right edge.
             CapsuleTopBar(
                 backEnabled = backEnabled,
                 onBack = onBack,
                 onHome = onHome,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .padding(8.dp),
             )
         }
@@ -190,6 +191,7 @@ private fun ShellNavigationContent(
             else -> ScaffoldScreen(
                 route = route,
                 resolutionSummary = state.scaffoldResolutionSummary,
+                capsuleVisible = capsuleVisible,
             )
         }
     }
