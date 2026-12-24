@@ -62,7 +62,7 @@ struct IndexPickerView: View {
                     }
                 }
                 .buttonStyle(PickerPrimaryButtonStyle())
-                .disabled(pickerModel.selectedPerekID == nil)
+                .disabled(pickerModel?.selectedPerekID == nil)
                 .accessibilityIdentifier("PerekPickerConfirm")
             }
             .padding(12)
