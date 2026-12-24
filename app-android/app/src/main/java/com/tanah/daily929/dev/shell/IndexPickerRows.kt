@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -183,7 +184,10 @@ internal fun IndexPickerColumns(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.testTag(ShellAutomation.resourceId("PerekPickerCard"))) {
-        val indicatorHeight = pickerScrollIndicatorHeightDp(maxHeight.value)
+        // Whole-pixel rounding down: two fractional indicators rounding up could clip a 48dp row.
+        val indicatorHeight = with(LocalDensity.current) {
+            pickerScrollIndicatorHeightDp(maxHeight.value).dp.toPx().toInt().toDp().value
+        }
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
