@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -137,6 +139,7 @@ private fun IndexPickerBottomSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
+        dragHandle = if (fullHeight) null else ({ BottomSheetDefaults.DragHandle() }),
         // Nested list flings otherwise reach the sheet as accidental dismiss gestures.
         sheetGesturesEnabled = false,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -168,13 +171,15 @@ private fun IndexPickerCenteredDialog(
 ) {
     Dialog(
         onDismissRequest = callbacks.onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val containerSize = LocalWindowInfo.current.containerSize
+        val widthDp = with(LocalDensity.current) { containerSize.width.toDp().value }
+        val heightDp = with(LocalDensity.current) { containerSize.height.toDp().value }
         Surface(
             modifier = Modifier
-                .fillMaxWidth(DIALOG_WIDTH_RATIO)
-                .widthIn(max = DIALOG_MAX_WIDTH.dp)
-                .fillMaxHeight(if (fullHeight) FULL_HEIGHT_RATIO else DIALOG_HEIGHT_RATIO)
+                .width(ShellMotion.pickerDialogWidthDp(widthDp).dp)
+                .height(ShellMotion.pickerDialogHeightDp(heightDp).dp)
                 .indexPickerRootSemantics(),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
@@ -214,7 +219,7 @@ private fun IndexPickerBody(
     Column(
         modifier = modifier
             .padding(horizontal = 12.dp)
-            .padding(bottom = if (compactHeight) 4.dp else 12.dp)
+            .padding(bottom = if (compactHeight) 0.dp else 12.dp)
             .testTag(ShellAutomation.resourceId("PerekPickerPopup"))
             .semantics { isTraversalGroup = true },
     ) {
@@ -222,7 +227,7 @@ private fun IndexPickerBody(
             text = PICKER_TITLE,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = if (compactHeight) 4.dp else 12.dp)
+                .padding(vertical = if (compactHeight) 2.dp else 12.dp)
                 .semantics { heading() },
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
@@ -269,7 +274,7 @@ private fun IndexPickerActions(
     onPerekChosen: (Int) -> Unit,
 ) {
     Row(
-        modifier = Modifier.padding(top = if (compactHeight) 4.dp else 12.dp),
+        modifier = Modifier.padding(top = if (compactHeight) 0.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OutlinedButton(
@@ -302,8 +307,5 @@ private fun sefarimFor(catalog: PerekCatalog, group: SeferGroup): List<List<Cata
         .values
         .map { parts -> parts.sortedBy { it.perekId } }
 
-private const val DIALOG_WIDTH_RATIO = 0.92f
-private const val DIALOG_HEIGHT_RATIO = 0.75f
 private const val SHEET_HEIGHT_RATIO = 0.86f
 private const val FULL_HEIGHT_RATIO = 1f
-private const val DIALOG_MAX_WIDTH = 560

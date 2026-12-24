@@ -24,11 +24,26 @@ class ShellMotionTest {
         assertFalse(ShellMotion.useFullHeightPicker(720f))
     }
 
+    /** Centered picker dialogs use the window ratio until Material's maximum dialog width. */
+    @Test
+    fun `picker dialog width is capped for expanded windows`() {
+        assertEquals(368f, ShellMotion.pickerDialogWidthDp(400f), 0.0001f)
+        assertEquals(552f, ShellMotion.pickerDialogWidthDp(600f), 0.0001f)
+        assertEquals(560f, ShellMotion.pickerDialogWidthDp(914.3f), 0.0001f)
+    }
+
+    /** Centered picker dialogs use most of tall windows and all of short windows. */
+    @Test
+    fun `picker dialog height expands only in short windows`() {
+        assertEquals(308.25f, ShellMotion.pickerDialogHeightDp(411f), 0.0001f)
+        assertEquals(359f, ShellMotion.pickerDialogHeightDp(359f), 0.0001f)
+    }
+
     /** Boundary arrows keep automation nodes present without consuming a very short column. */
     @Test
     fun `picker boundary arrows shrink only in very short columns`() {
-        assertEquals(6f, ShellMotion.pickerArrowHeightDp(44f), 0.0001f)
-        assertEquals(6f, ShellMotion.pickerArrowHeightDp(95f), 0.0001f)
+        assertEquals(4f, ShellMotion.pickerArrowHeightDp(44f), 0.0001f)
+        assertEquals(4f, ShellMotion.pickerArrowHeightDp(95f), 0.0001f)
         assertEquals(22f, ShellMotion.pickerArrowHeightDp(96f), 0.0001f)
     }
 
