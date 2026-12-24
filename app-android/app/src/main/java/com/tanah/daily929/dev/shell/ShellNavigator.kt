@@ -21,6 +21,7 @@ internal class ShellNavigator(
     private val rootFrame: FrameLayout,
     private val capsule: CapsuleTopBar,
     private val handler: Handler,
+    private val background: java.util.concurrent.ExecutorService,
 ) {
     /** Binder for the featured card — wired by the controller after construction. */
     var featuredBinder: FeaturedCardBinder? = null
@@ -59,6 +60,7 @@ internal class ShellNavigator(
         }
         when (val route = state.navigationModel.currentRoute()) {
             is ShellRoute.Home -> renderHome()
+            is ShellRoute.PerekReader -> renderReader(route)
             else -> renderScaffold(route)
         }
         // Android hides the capsule by default — system Back already exists —
@@ -75,13 +77,15 @@ internal class ShellNavigator(
         handler.post { state.gate.completeTransition() }
     }
 
-    private fun performPush(route: ShellRoute) {
+    /** The shared push body — every push renders synchronously then settles the gate. */
+    private val performPush: (ShellRoute) -> Unit = { route ->
         state.navigationModel.push(route)
         renderCurrentRoute()
         settleGate()
     }
 
     private fun renderHome() {
+        state.readerSurface = null
         val binder = featuredBinder
         val screen = HomeScreenView(
             activity,
@@ -104,7 +108,23 @@ internal class ShellNavigator(
         binder?.bind()
     }
 
+    /** The real perek reader — construction and launch resolution live in the installer. */
+    private fun renderReader(route: ShellRoute.PerekReader) {
+        val installer = ReaderSurfaceInstaller(activity, state, handler, background)
+        installer.onOpenPicker = { openIndexPicker() }
+        val surface = installer.createSurface(route)
+        if (surface == null) {
+            renderScaffold(route)
+            return
+        }
+        state.readerSurface = surface
+        rootFrame.removeAllViews()
+        rootFrame.addView(surface)
+        rootFrame.addView(capsule.view)
+    }
+
     private fun renderScaffold(route: ShellRoute) {
+        state.readerSurface = null
         rootFrame.removeAllViews()
         rootFrame.addView(ScaffoldScreenView.create(activity, route, resolutionSummary(route, state)))
         rootFrame.addView(capsule.view)

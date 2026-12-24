@@ -57,6 +57,22 @@ class ReaderLaunchResolutionTest {
         assertEquals(ReaderLaunchResolution.Source.DEEP_LINK, resolution.source)
     }
 
+    /** A running-link route target keeps its pasuk anchor after surface reconstruction. */
+    @Test
+    fun `a running-link route target keeps its pasuk anchor`() {
+        val resolution = ReaderLaunchResolution.resolve(
+            ReaderLaunchResolution.Input(
+                routedLinkTarget = AppLink.Target(perekId = 154, pasukNumber = 3),
+                perekToLoadMode = 0,
+                lastLearntPerek = null,
+                todaysPerekId = 30,
+            ),
+        )
+        assertEquals(154, resolution.perekId)
+        assertEquals(3, resolution.pasukNumber)
+        assertEquals(ReaderLaunchResolution.Source.DEEP_LINK, resolution.source)
+    }
+
     /** Last-learnt mode resolves the stored perek when valid. */
     @Test
     fun `last-learnt mode resolves the stored perek when valid`() {

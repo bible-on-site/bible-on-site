@@ -45,4 +45,7 @@ internal class ShellState {
 
     /** The live index-picker transient while it shows. */
     var indexPicker: IndexPickerDialog? = null
+
+    /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
+    var readerSurface: com.tanah.daily929.dev.reader.ui.PerekReaderSurface? = null
 }

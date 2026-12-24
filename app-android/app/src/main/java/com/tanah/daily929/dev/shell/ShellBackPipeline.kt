@@ -23,6 +23,11 @@ internal class ShellBackPipeline(
 
     /** Every Back input — system or capsule — funnels through this one decision point. */
     fun handleBackPress() {
+        // The reader's foreground surfaces arbitrate first — fullscreen exit,
+        // menu overlay, and selection mode all consume Back ahead of shell navigation.
+        if (state.readerSurface?.backConsumed() == true) {
+            return
+        }
         val decision = BackNavigationPolicy.resolve(
             BackNavigationPolicy.BackState(
                 transientSurfacePresent = state.indexPicker?.isShowing == true,
