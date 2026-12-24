@@ -45,9 +45,9 @@ internal object DivineNameForms {
     val FORMS: Map<String, NameForm> = buildForms()
 
     private fun buildForms(): Map<String, NameForm> {
-        val forms = HashMap<String, NameForm>(2300)
+        val forms = HashMap<String, NameForm>(FORM_TABLE_INITIAL_CAPACITY)
         for (prefix in cliticPrefixes(forEl = false)) {
-            forms.putIfAbsent(prefix + "יהוה", NameForm(DivineNameKind.YHWH, prefix.length, 4))
+            forms.putIfAbsent(prefix + "יהוה", NameForm(DivineNameKind.YHWH, prefix.length, YHWH_STEM_LETTERS))
         }
         for (prefix in cliticPrefixes(forEl = false)) {
             for (stem in ELOHIM_STEM_SUFFIXES.keys.sortedByDescending { it.length }) {
@@ -60,14 +60,18 @@ internal object DivineNameForms {
             }
         }
         for (prefix in cliticPrefixes(forEl = true)) {
-            forms.putIfAbsent(prefix + "אל", NameForm(DivineNameKind.EL, prefix.length, 2))
+            forms.putIfAbsent(prefix + "אל", NameForm(DivineNameKind.EL, prefix.length, EL_STEM_LETTERS))
         }
         for (prefix in cliticPrefixes(forEl = false)) {
-            forms.putIfAbsent(prefix + "שדי", NameForm(DivineNameKind.SHADDAI, prefix.length, 3))
+            forms.putIfAbsent(prefix + "שדי", NameForm(DivineNameKind.SHADDAI, prefix.length, SHADDAI_STEM_LETTERS))
         }
         return forms
     }
 
+    private const val FORM_TABLE_INITIAL_CAPACITY = 2300
+    private const val YHWH_STEM_LETTERS = 4
+    private const val EL_STEM_LETTERS = 2
+    private const val SHADDAI_STEM_LETTERS = 3
     private const val CLITICS = "ובכלמהש"
     private const val EL_CLITICS = "ובכלמה"
 

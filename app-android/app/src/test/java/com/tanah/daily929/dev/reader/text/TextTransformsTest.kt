@@ -24,6 +24,12 @@ class TextTransformsTest {
         return file.inputStream().use { TaamimVariantsTable.load(it) }
     }
 
+    private fun meshulavInputs(): PasukDisplayInputs = PasukDisplayInputs(
+        DivineNameMaskingOptions.DISABLED,
+        null,
+        TaamimMode.MESHULAV,
+    )
+
     /** Tachton/Elyon display values resolve at canonical coordinates; Meshulav keeps canonical. */
     @Test
     fun `variant lookup resolves by canonical coordinate`() {
@@ -65,7 +71,7 @@ class TextTransformsTest {
                 PasukSegment(PasukSegment.Type.QRI, "הַיְצֵ֣א", -1),
             ),
         )
-        val spans = PasukDisplaySpans.build(pasuk, PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV))
+        val spans = PasukDisplaySpans.build(pasuk, meshulavInputs())
         val text = spans.joinToString("") { it.text }
         assertEquals(nfc("הוצא (קְרִי: הַיְצֵ֣א)"), nfc(text))
         // The bracket open/close carry qri color and the fixed furniture size.
@@ -89,7 +95,7 @@ class TextTransformsTest {
                 PasukSegment(PasukSegment.Type.QRI, "וַיְהִי־בֹקֶר", null),
             ),
         )
-        val spans = PasukDisplaySpans.build(pasuk, PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV))
+        val spans = PasukDisplaySpans.build(pasuk, meshulavInputs())
         val marker = spans.first { it.text == " {פ} " }
         assertEquals(PasukSpanColor.MASORA_MARK, marker.color)
         assertTrue(marker.bold)
@@ -107,7 +113,7 @@ class TextTransformsTest {
                 PasukSegment(PasukSegment.Type.QRI, "הַחַיָּה", null),
             ),
         )
-        val spans = PasukDisplaySpans.build(pasuk, PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV))
+        val spans = PasukDisplaySpans.build(pasuk, meshulavInputs())
         val text = spans.joinToString("") { it.text }
         assertEquals(nfc("כָּל־הַחַיָּה"), nfc(text))
     }

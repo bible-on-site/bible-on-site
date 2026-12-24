@@ -2,12 +2,15 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
+import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
 import com.tanah.daily929.dev.calendar.Gematria
@@ -184,16 +187,32 @@ object PasukTextRenderer {
         view.textDirection = View.TEXT_DIRECTION_RTL
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
         view.textSize = fontSizeSp
-        view.lineHeight = android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_SP,
+        val lineHeightPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
             fontSizeSp * LINE_HEIGHT_SCALE,
             view.resources.displayMetrics,
         ).toInt()
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            view.justificationMode = android.text.Layout.JUSTIFICATION_MODE_INTER_WORD
+        applyLineHeight(view, lineHeightPx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Compile-time inlining keeps the API-29 constant holder off the API 26-28 runtime path.
+            view.justificationMode = LineBreaker.JUSTIFICATION_MODE_INTER_WORD
         }
         // ToEm(spacing, fontSize) = spacing / fontSize — dips per sp, the reference conversion.
         view.letterSpacing = if (fontSizeSp > 0) (letterSpacingDip / fontSizeSp).toFloat() else 0f
+    }
+
+    /**
+     * Applies an exact pixel line height on every supported API. API 28 exposes the
+     * exact-height setter; earlier levels receive the same spacing-extra arithmetic
+     * that setter performs internally.
+     */
+    private fun applyLineHeight(view: TextView, lineHeightPx: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            view.lineHeight = lineHeightPx
+        } else {
+            val fontHeightPx = view.paint.getFontMetricsInt(null)
+            view.setLineSpacing((lineHeightPx - fontHeightPx).toFloat(), 1f)
+        }
     }
 
     /** The reference line-height multiplier of the pasuk rows. */

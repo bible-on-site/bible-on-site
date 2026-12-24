@@ -86,109 +86,143 @@ object PasukDisplaySpans {
         recitingSegment: Int? = null,
         selected: Boolean = false,
     ): List<PasukDisplaySpan> {
-        val spans = mutableListOf<PasukDisplaySpan>()
-        val plain = StringBuilder()
-
-        fun flushPlain() {
-            if (plain.isEmpty()) {
-                return
-            }
-            spans.add(PasukDisplaySpan(plain.toString()))
-            plain.clear()
+        val accumulator = SpanAccumulator(inputs, recitingSegment, selected)
+        for (index in pasuk.segments.indices) {
+            accumulator.appendSegment(pasuk, index)
         }
+        return accumulator.finish()
+    }
 
-        val segments = pasuk.segments
-        for (i in segments.indices) {
-            val segment = segments[i]
-            val isLast = i == segments.size - 1
-            val displayValue = displayValueOf(pasuk, segment, i, inputs.taamim, inputs.taamimMode)
+    private class SpanAccumulator(
+        private val inputs: PasukDisplayInputs,
+        private val recitingSegment: Int?,
+        private val selected: Boolean,
+    ) {
+        private val spans = mutableListOf<PasukDisplaySpan>()
+        private val plain = StringBuilder()
 
+        fun appendSegment(pasuk: Pasuk, listIndex: Int) {
+            val segment = pasuk.segments[listIndex]
+            val displayValue = PasukDisplaySpans.displayValueOf(
+                pasuk,
+                segment,
+                listIndex,
+                inputs.taamim,
+                inputs.taamimMode,
+            )
             when (segment.type) {
-                PasukSegment.Type.KTIV -> {
-                    // Ktiv: always show the written text — masked for display only.
-                    if (segment.value.isNotEmpty()) {
-                        plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
-                    }
-                }
-                PasukSegment.Type.QRI -> {
-                    if (segment.isQriDifferentThanKtiv) {
-                        // Qri differs from ktiv: "(קְרִי: value)" with bracket furniture.
-                        flushPlain()
-                        spans.add(
-                            PasukDisplaySpan(
-                                text = QRI_OPEN,
-                                color = PasukSpanColor.QRI,
-                                fixedSizeSp = QRI_FURNITURE_SIZE_SP,
-                            ),
-                        )
-                        val variantReciting = recitingSegment == i + 1
-                        spans.add(
-                            PasukDisplaySpan(
-                                text = DivineNameMasking.maskText(displayValue, inputs.masking),
-                                color = if (variantReciting) PasukSpanColor.RECITING else PasukSpanColor.QRI,
-                                background = if (variantReciting) recitingBackground(selected) else null,
-                                bold = variantReciting && selected,
-                            ),
-                        )
-                        spans.add(
-                            PasukDisplaySpan(
-                                text = QRI_CLOSE,
-                                color = PasukSpanColor.QRI,
-                                fixedSizeSp = QRI_FURNITURE_SIZE_SP,
-                            ),
-                        )
-                    } else if (segment.value.isNotEmpty()) {
-                        if (recitingSegment == i + 1) {
-                            flushPlain()
-                            spans.add(
-                                PasukDisplaySpan(
-                                    text = DivineNameMasking.maskText(displayValue, inputs.masking),
-                                    color = PasukSpanColor.RECITING,
-                                    background = recitingBackground(selected),
-                                    bold = selected,
-                                ),
-                            )
-                        } else {
-                            plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
-                        }
-                    }
-                }
-                PasukSegment.Type.PTUHA -> {
-                    flushPlain()
-                    spans.add(
-                        PasukDisplaySpan(
-                            text = " {פ} ",
-                            color = PasukSpanColor.MASORA_MARK,
-                            bold = true,
-                        ),
-                    )
-                }
-                PasukSegment.Type.STUMA -> {
-                    flushPlain()
-                    spans.add(
-                        PasukDisplaySpan(
-                            text = " {ס} ",
-                            color = PasukSpanColor.MASORA_MARK,
-                            bold = true,
-                        ),
-                    )
-                }
+                PasukSegment.Type.KTIV -> appendKtiv(segment, displayValue)
+                PasukSegment.Type.QRI -> appendQri(segment, displayValue, listIndex)
+                PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ")
+                PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ")
             }
-
-            // Space after the segment unless it is last, a parsha marker
-            // (which carries its own spaces), maqaf-terminated, or empty.
-            if (!isLast &&
-                segment.type != PasukSegment.Type.PTUHA &&
-                segment.type != PasukSegment.Type.STUMA &&
-                !displayValue.endsWith('\u05BE') &&
-                segment.value.isNotEmpty()
-            ) {
+            val isLast = listIndex == pasuk.segments.size - 1
+            if (requiresJoinSpace(segment, displayValue, isLast)) {
                 plain.append(' ')
             }
         }
 
-        flushPlain()
-        return spans
+        fun finish(): List<PasukDisplaySpan> {
+            flushPlain()
+            return spans
+        }
+
+        private fun appendKtiv(segment: PasukSegment, displayValue: String) {
+            // Ktiv: always show the written text — masked for display only.
+            if (segment.value.isNotEmpty()) {
+                plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
+            }
+        }
+
+        private fun appendQri(segment: PasukSegment, displayValue: String, listIndex: Int) {
+            if (segment.isQriDifferentThanKtiv) {
+                appendDivergentQri(displayValue, listIndex)
+            } else {
+                appendOrdinaryQri(segment, displayValue, listIndex)
+            }
+        }
+
+        private fun appendDivergentQri(displayValue: String, listIndex: Int) {
+            // Qri differs from ktiv: "(קְרִי: value)" with bracket furniture.
+            flushPlain()
+            spans.add(
+                PasukDisplaySpan(
+                    text = PasukDisplaySpans.QRI_OPEN,
+                    color = PasukSpanColor.QRI,
+                    fixedSizeSp = PasukDisplaySpans.QRI_FURNITURE_SIZE_SP,
+                ),
+            )
+            val variantReciting = recitingSegment == listIndex + 1
+            spans.add(
+                PasukDisplaySpan(
+                    text = DivineNameMasking.maskText(displayValue, inputs.masking),
+                    color = if (variantReciting) PasukSpanColor.RECITING else PasukSpanColor.QRI,
+                    background = if (variantReciting) {
+                        PasukDisplaySpans.recitingBackground(selected)
+                    } else {
+                        null
+                    },
+                    bold = variantReciting && selected,
+                ),
+            )
+            spans.add(
+                PasukDisplaySpan(
+                    text = PasukDisplaySpans.QRI_CLOSE,
+                    color = PasukSpanColor.QRI,
+                    fixedSizeSp = PasukDisplaySpans.QRI_FURNITURE_SIZE_SP,
+                ),
+            )
+        }
+
+        private fun appendOrdinaryQri(segment: PasukSegment, displayValue: String, listIndex: Int) {
+            if (segment.value.isEmpty()) {
+                return
+            }
+            if (recitingSegment == listIndex + 1) {
+                flushPlain()
+                spans.add(
+                    PasukDisplaySpan(
+                        text = DivineNameMasking.maskText(displayValue, inputs.masking),
+                        color = PasukSpanColor.RECITING,
+                        background = PasukDisplaySpans.recitingBackground(selected),
+                        bold = selected,
+                    ),
+                )
+            } else {
+                plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
+            }
+        }
+
+        private fun appendParshaMarker(text: String) {
+            flushPlain()
+            spans.add(
+                PasukDisplaySpan(
+                    text = text,
+                    color = PasukSpanColor.MASORA_MARK,
+                    bold = true,
+                ),
+            )
+        }
+
+        private fun requiresJoinSpace(
+            segment: PasukSegment,
+            displayValue: String,
+            isLast: Boolean,
+        ): Boolean = when {
+            isLast -> false
+            carriesOwnSpacing(segment.type) -> false
+            else -> segment.value.isNotEmpty() && !displayValue.endsWith(DivineNameForms.MAQAF)
+        }
+
+        private fun carriesOwnSpacing(type: PasukSegment.Type): Boolean =
+            type == PasukSegment.Type.PTUHA || type == PasukSegment.Type.STUMA
+
+        private fun flushPlain() {
+            if (plain.isNotEmpty()) {
+                spans.add(PasukDisplaySpan(plain.toString()))
+                plain.clear()
+            }
+        }
     }
 
     /**

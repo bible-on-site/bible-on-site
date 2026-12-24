@@ -41,8 +41,14 @@ internal class SelectionChromeController(
             gravity = Gravity.CENTER
             setOnClickListener { surface.controller.clearSelection() }
         }
-        bar.addView(back, LinearLayout.LayoutParams(surface.dp(56f), surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP)))
-        surface.selectionCountLabel.textSize = 16f
+        bar.addView(
+            back,
+            LinearLayout.LayoutParams(
+                surface.dp(PerekReaderSurface.CHROME_ACTION_WIDTH_DP),
+                surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP),
+            ),
+        )
+        surface.selectionCountLabel.textSize = SELECTION_COUNT_TEXT_SIZE_SP
         surface.selectionCountLabel.setTextColor(Color.WHITE)
         surface.selectionCountLabel.gravity = Gravity.CENTER_VERTICAL
         surface.selectionCountLabel.id = R.id.SelectionCountLabel
@@ -72,10 +78,15 @@ internal class SelectionChromeController(
         val button = TextView(context)
         button.id = viewId
         button.text = label
-        button.textSize = 15f
+        button.textSize = SELECTION_ACTION_TEXT_SIZE_SP
         button.setTextColor(Color.WHITE)
         button.gravity = Gravity.CENTER
-        button.setPadding(surface.dp(12f), 0, surface.dp(12f), 0)
+        button.setPadding(
+            surface.dp(SELECTION_ACTION_HORIZONTAL_PADDING_DP),
+            0,
+            surface.dp(SELECTION_ACTION_HORIZONTAL_PADDING_DP),
+            0,
+        )
         button.setOnClickListener { action() }
         button.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -144,5 +155,14 @@ internal class SelectionChromeController(
     private companion object {
         /** The clipboard label of copied scripture. */
         private const val CLIP_LABEL = "תנך"
+
+        /** Selection-count text size. */
+        private const val SELECTION_COUNT_TEXT_SIZE_SP = 16f
+
+        /** Selection action text size. */
+        private const val SELECTION_ACTION_TEXT_SIZE_SP = 15f
+
+        /** Horizontal padding around one selection action. */
+        private const val SELECTION_ACTION_HORIZONTAL_PADDING_DP = 12f
     }
 }

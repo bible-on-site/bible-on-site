@@ -71,7 +71,7 @@ class PerekLoadPipeline(
     private fun preloadAdjacent(perekId: Int) {
         for (adjacent in listOf(perekId - 1, perekId + 1)) {
             val state = loadStates[adjacent]
-            if (adjacent in 1..929 && state !is PerekReaderController.LoadState.Loaded &&
+            if (adjacent in 1..LAST_PEREK_ID && state !is PerekReaderController.LoadState.Loaded &&
                 state !is PerekReaderController.LoadState.Loading
             ) {
                 loadStates[adjacent] = PerekReaderController.LoadState.Loading
@@ -126,8 +126,8 @@ class PerekLoadPipeline(
             return ""
         }
         val todayNumeric = todayHebrewDateNumeric()
-        val nearest = rows.filter { it > 0 }.minByOrNull { kotlin.math.abs(it - todayNumeric) } ?: return ""
-        return HebrewDateFormatting.formatDateNumber(nearest)
+        val nearest = rows.filter { it > 0 }.minByOrNull { kotlin.math.abs(it - todayNumeric) }
+        return nearest?.let(HebrewDateFormatting::formatDateNumber).orEmpty()
     }
 
     /** Today's tzeit-aware learning date as YYYYMMDD — the Jerusalem-clock edge. */
@@ -137,7 +137,7 @@ class PerekLoadPipeline(
         val date = LearningDateResolver.learningHebrewDate(nowUtc) { utcMillis ->
             timezone.getOffset(utcMillis).toLong()
         }
-        return date.year * 10000 + date.month * 100 + date.day
+        return date.toDateNumber()
     }
 
     /** Opens the bundled database once — the reader holds its connection for its lifetime. */

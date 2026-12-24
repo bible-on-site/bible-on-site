@@ -93,7 +93,9 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
 // The Al Heperek scripture face — the shared brand asset the website and MAUI
 // use, bundled so scripture renders in the correct face fully offline.
 val scriptureFontAssetsDirectory = layout.buildDirectory.dir("generated/scripture-font-assets")
-val scriptureFontSource = rootProject.layout.projectDirectory.file("../web/shared/branding/fonts/AlHeperekUI-Regular.ttf")
+val scriptureFontSource = rootProject.layout.projectDirectory.file(
+    "../web/shared/branding/fonts/AlHeperekUI-Regular.ttf",
+)
 val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
     doFirst {
         check(scriptureFontSource.asFile.isFile) {

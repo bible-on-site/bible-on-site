@@ -108,7 +108,9 @@ class AppPreferences(
 
     /** Extra letter spacing for reading text in device-independent units — default 0.65, max 2. */
     var readingLetterSpacing: Double
-        get() = normalizeReadingLetterSpacing(store.getDouble(KEY_READING_LETTER_SPACING, READING_LETTER_SPACING_DEFAULT))
+        get() = normalizeReadingLetterSpacing(
+            store.getDouble(KEY_READING_LETTER_SPACING, READING_LETTER_SPACING_DEFAULT),
+        )
         set(value) {
             store.putDouble(KEY_READING_LETTER_SPACING, normalizeReadingLetterSpacing(value))
             notifyChanged()

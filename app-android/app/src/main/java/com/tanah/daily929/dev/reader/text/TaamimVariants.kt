@@ -37,11 +37,14 @@ class TaamimVariantsTable private constructor(
      * any segment the mapping does not cover.
      */
     fun displayValue(perekId: Int, pasuk: Int, segmentIndex: Int, canonical: String, mode: TaamimMode): String {
-        if (mode == TaamimMode.MESHULAV) {
-            return canonical
+        val segment = segments["$perekId:$pasuk:$segmentIndex"]
+        return if (mode == TaamimMode.MESHULAV) {
+            canonical
+        } else {
+            segment?.let {
+                if (mode == TaamimMode.TACHTON) it.tachton else it.elyon
+            } ?: canonical
         }
-        val segment = segments["$perekId:$pasuk:$segmentIndex"] ?: return canonical
-        return if (mode == TaamimMode.TACHTON) segment.tachton else segment.elyon
     }
 
     @Serializable
@@ -114,11 +117,12 @@ object TaamimPassages {
     }
 
     private fun overlaps(range: CanonicalRange, perekId: Int, passageStart: Int, passageEnd: Int): Boolean {
-        fun ord(perek: Int, pasuk: Int) = perek * 1000 + pasuk
+        fun ord(perek: Int, pasuk: Int) = perek * PEREK_COORDINATE_STRIDE + pasuk
         return ord(range.startPerekId, range.startPasuk) <= ord(perekId, passageEnd) &&
             ord(range.endPerekId, range.endPasuk) >= ord(perekId, passageStart)
     }
 
+    private const val PEREK_COORDINATE_STRIDE = 1000
     private const val PEREK_SHEMOT = 70
     private const val SHEMOT_START = 2
     private const val SHEMOT_END = 14

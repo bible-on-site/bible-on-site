@@ -8,6 +8,9 @@ import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import java.util.concurrent.ExecutorService
 
+/** Highest valid perek id — the complete 929-perek inventory. */
+internal const val LAST_PEREK_ID = 929
+
 /**
  * The perek reader's runtime coordinator — a thin coordination layer over
  * three single-responsibility collaborators: [PerekLoadPipeline] owns the
@@ -120,7 +123,7 @@ class PerekReaderController(
      * and clears the selection exactly like the reference swipe behavior.
      */
     fun navigateTo(perekId: Int) {
-        if (perekId !in 1..929) {
+        if (perekId !in 1..LAST_PEREK_ID) {
             return
         }
         val changed = currentPerekId != perekId

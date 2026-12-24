@@ -10,23 +10,26 @@ package com.tanah.daily929.dev.calendar
  */
 object HebrewDateFormatting {
 
+    private val fixedMonthNames = mapOf(
+        HebrewCalendar.TISHREI to "תשרי",
+        HebrewCalendar.CHESHVAN to "חשוון",
+        HebrewCalendar.KISLEV to "כסלו",
+        HebrewCalendar.TEVET to "טבת",
+        HebrewCalendar.SHEVAT to "שבט",
+        HebrewCalendar.NISAN to "ניסן",
+        HebrewCalendar.IYAR to "אייר",
+        HebrewCalendar.SIVAN to "סיון",
+        HebrewCalendar.TAMMUZ to "תמוז",
+        HebrewCalendar.AV to "אב",
+        HebrewCalendar.ELUL to "אלול",
+    )
+
     /** The month display name of a uniform month number, leap-aware exactly like the reference table. */
     fun monthName(month: Int, leapYear: Boolean): String = when (month) {
-        HebrewCalendar.TISHREI -> "תשרי"
-        HebrewCalendar.CHESHVAN -> "חשוון"
-        HebrewCalendar.KISLEV -> "כסלו"
-        HebrewCalendar.TEVET -> "טבת"
-        HebrewCalendar.SHEVAT -> "שבט"
-        6 -> if (leapYear) "אדר ב" else "אדר"
-        7 -> "ניסן"
-        8 -> "אייר"
-        9 -> "סיון"
-        10 -> "תמוז"
-        11 -> "אב"
-        12 -> "אלול"
-        13 -> if (leapYear) "אדר א" else ""
-        14 -> if (leapYear) "אדר ב" else ""
-        else -> ""
+        HebrewCalendar.ADAR -> if (leapYear) "אדר ב" else "אדר"
+        HebrewCalendar.ADAR_ONE -> if (leapYear) "אדר א" else ""
+        HebrewCalendar.ADAR_TWO -> if (leapYear) "אדר ב" else ""
+        else -> fixedMonthNames[month].orEmpty()
     }
 
     /** Formats `year/month/day` as `כח שבט תשפו`; empty month input degrades to the numeric form. */
@@ -42,14 +45,16 @@ object HebrewDateFormatting {
 
     /** Formats a YYYYMMDD-encoded date number exactly as `tanah_perek_date.hebdate` stores it. */
     fun formatDateNumber(dateNumber: Int): String {
-        val year = dateNumber / 10000
-        val month = (dateNumber / 100) % 100
-        val day = dateNumber % 100
-        if (year <= 0 || month !in 1..14 || day !in 1..31) {
+        val date = HebrewCalendar.HebrewDate.fromDateNumber(dateNumber)
+        val validMonth = date.month in HebrewCalendar.TISHREI..HebrewCalendar.ADAR_TWO
+        val validDay = date.day in 1..MAX_ENCODED_DAY_OF_MONTH
+        if (date.year <= 0 || !validMonth || !validDay) {
             return dateNumber.toString()
         }
-        return format(year, month, day)
+        return format(date.year, date.month, date.day)
     }
 
     private fun numericForm(year: Int, month: Int, day: Int): String = "%04d%02d%02d".format(year, month, day)
+
+    private const val MAX_ENCODED_DAY_OF_MONTH = 31
 }

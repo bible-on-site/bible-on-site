@@ -39,14 +39,15 @@ object ReadingProgressEngine {
         if (units.isEmpty() || totalWords == null || totalWords <= 0) {
             return 0.0
         }
-        if (contentEndVisible) {
-            return 1.0
+        return if (contentEndVisible) {
+            1.0
+        } else {
+            val idx = anchorUnitIndex.coerceIn(0, units.size - 1)
+            val unit = units[idx]
+            val wordsBefore = unit.cumulativeWords - unit.wordCount
+            val passed = wordsBefore + insideUnitFraction.coerceIn(0.0, 1.0) * unit.wordCount
+            (passed / totalWords.toDouble()).coerceIn(0.0, 1.0)
         }
-        val idx = anchorUnitIndex.coerceIn(0, units.size - 1)
-        val unit = units[idx]
-        val wordsBefore = unit.cumulativeWords - unit.wordCount
-        val passed = wordsBefore + insideUnitFraction.coerceIn(0.0, 1.0) * unit.wordCount
-        return (passed / totalWords.toDouble()).coerceIn(0.0, 1.0)
     }
 
     /** Index of the pasuk-numbered unit, or -1 — pasuk units key "N". */

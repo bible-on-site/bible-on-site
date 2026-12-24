@@ -53,10 +53,19 @@ class ReaderDisplayState(
     /** The masking options snapshot — per-name strings map to typed options. */
     fun maskingOptions(): DivineNameMaskingOptions = DivineNameMaskingOptions(
         enabled = preferences.divineNameMaskingEnabled,
-        elohim = NameReplacement(maskOption(AppPreferences.KEY_MASK_ELOHIM, HYPHEN), preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_ELOHIM_CUSTOM)),
-        yhwh = NameReplacement(maskOption(AppPreferences.KEY_MASK_YHWH, HEH), preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_YHWH_CUSTOM)),
+        elohim = NameReplacement(
+            maskOption(AppPreferences.KEY_MASK_ELOHIM, HYPHEN),
+            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_ELOHIM_CUSTOM),
+        ),
+        yhwh = NameReplacement(
+            maskOption(AppPreferences.KEY_MASK_YHWH, HEH),
+            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_YHWH_CUSTOM),
+        ),
         el = NameReplacement(maskOption(AppPreferences.KEY_MASK_EL, HYPHEN)),
-        shaddai = NameReplacement(maskOption(AppPreferences.KEY_MASK_SHADDAI, ASIS), preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM)),
+        shaddai = NameReplacement(
+            maskOption(AppPreferences.KEY_MASK_SHADDAI, ASIS),
+            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
+        ),
     )
 
     private fun maskOption(key: String, defaultValue: String): DivineNameMaskOption =

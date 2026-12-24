@@ -128,74 +128,70 @@ class PerekCarousel(
                     scroller.forceFinished(true)
                     settler.commit()
                     dragging = true
-                    return true
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
-                if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
+                if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy) * HORIZONTAL_DRAG_DOMINANCE) {
                     dragging = true
                     lastRawX = event.rawX
-                    return true
                 }
             }
         }
         return dragging
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downRawX = event.rawX
-                downRawY = event.rawY
-                lastRawX = event.rawX
-                velocityTracker = VelocityTracker.obtain()
-                velocityTracker?.addMovement(event)
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(event)
-                if (!dragging) {
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
-                        dragging = true
-                        lastRawX = event.rawX
-                    }
-                }
-                if (dragging) {
-                    // Hebrew flow: finger moving left (negative dx) advances — positive offset.
-                    val delta = lastRawX - event.rawX
-                    lastRawX = event.rawX
-                    offsetX += delta
-                    clampEdges()
-                    layoutPages()
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
-                    dragging = false
-                    velocityTracker?.computeCurrentVelocity(1000)
-                    val velocity = velocityTracker?.xVelocity ?: 0f
-                    settler.settle(velocity)
-                }
-                velocityTracker?.recycle()
-                velocityTracker = null
-                return true
-            }
+    override fun onTouchEvent(event: MotionEvent): Boolean = when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            downRawX = event.rawX
+            downRawY = event.rawY
+            lastRawX = event.rawX
+            velocityTracker = VelocityTracker.obtain()
+            velocityTracker?.addMovement(event)
+            true
         }
-        return super.onTouchEvent(event)
+        MotionEvent.ACTION_MOVE -> {
+            velocityTracker?.addMovement(event)
+            if (!dragging) {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (abs(dx) > touchSlop && abs(dx) > abs(dy) * HORIZONTAL_DRAG_DOMINANCE) {
+                    dragging = true
+                    lastRawX = event.rawX
+                }
+            }
+            if (dragging) {
+                // Hebrew flow: finger moving left (negative dx) advances — positive offset.
+                val delta = lastRawX - event.rawX
+                lastRawX = event.rawX
+                offsetX += delta
+                clampEdges()
+                layoutPages()
+            }
+            true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            if (dragging) {
+                dragging = false
+                velocityTracker?.computeCurrentVelocity(VELOCITY_UNITS_PER_SECOND)
+                val velocity = velocityTracker?.xVelocity ?: 0f
+                settler.settle(velocity)
+            }
+            velocityTracker?.recycle()
+            velocityTracker = null
+            true
+        }
+        else -> super.onTouchEvent(event)
     }
 
     /** Edge resistance — the corpus ends never drag past their boundary. */
     private fun clampEdges() {
         if (position <= 1 && offsetX < 0) {
-            offsetX /= 3f
+            offsetX /= EDGE_DRAG_RESISTANCE_DIVISOR
         }
-        if (position >= 929 && offsetX > 0) {
-            offsetX /= 3f
+        if (position >= LAST_PEREK_ID && offsetX > 0) {
+            offsetX /= EDGE_DRAG_RESISTANCE_DIVISOR
         }
     }
 
@@ -209,7 +205,7 @@ class PerekCarousel(
         fun rebuildPages() {
             removeAllViews()
             for (perekId in listOf(position - 1, position, position + 1)) {
-                if (perekId in 1..929) {
+                if (perekId in 1..LAST_PEREK_ID) {
                     val page = adapter?.bindPage(perekId, null) ?: continue
                     page.tag = perekId
                     addView(page)
@@ -226,7 +222,7 @@ class PerekCarousel(
                 (child.tag as? Int)?.let { existing[it] = child }
             }
             removeAllViews()
-            val wanted = listOf(position - 1, position, position + 1).filter { it in 1..929 }
+            val wanted = listOf(position - 1, position, position + 1).filter { it in 1..LAST_PEREK_ID }
             // First pass: positions still realized keep their view untouched —
             // the visible page never loses its scroll position mid-swipe-chain.
             val kept = mutableMapOf<Int, View>()
@@ -285,19 +281,22 @@ class PerekCarousel(
             if (width == 0) {
                 return
             }
-            // Hebrew flow velocity sign: finger flinging left (negative velocity) advances.
-            val advancingVelocity = -velocityX
-            val target: Int = when {
-                advancingVelocity > minimumFlingVelocity && offsetX > 0 && position < 929 -> 1
-                advancingVelocity < -minimumFlingVelocity && offsetX < 0 && position > 1 -> -1
-                offsetX > width / 4 && position < 929 -> 1
-                offsetX < -width / 4 && position > 1 -> -1
-                else -> 0
-            }
-            when (target) {
+            when (targetForRelease(width, velocityX)) {
                 1 -> animateTo(position + 1, width - offsetX)
                 -1 -> animateTo(position - 1, -width - offsetX)
                 else -> animateTo(position, -offsetX)
+            }
+        }
+
+        private fun targetForRelease(width: Int, velocityX: Float): Int {
+            // Hebrew flow velocity sign: finger flinging left (negative velocity) advances.
+            val advancingVelocity = -velocityX
+            return when {
+                advancingVelocity > minimumFlingVelocity && offsetX > 0 && position < LAST_PEREK_ID -> 1
+                advancingVelocity < -minimumFlingVelocity && offsetX < 0 && position > 1 -> -1
+                offsetX > width / SETTLE_DISTANCE_WIDTH_DIVISOR && position < LAST_PEREK_ID -> 1
+                offsetX < -width / SETTLE_DISTANCE_WIDTH_DIVISOR && position > 1 -> -1
+                else -> 0
             }
         }
 
@@ -342,5 +341,17 @@ class PerekCarousel(
     companion object {
         /** Settle animation duration — quick enough that a second swipe never feels blocked. */
         private const val SETTLE_DURATION_MS = 220
+
+        /** Horizontal dominance ratio distinguishing a perek swipe from vertical scripture scrolling. */
+        private const val HORIZONTAL_DRAG_DOMINANCE = 1.5f
+
+        /** Velocity-tracker units converting the fling to pixels per second. */
+        private const val VELOCITY_UNITS_PER_SECOND = 1000
+
+        /** Resistive divisor applied to drag attempts beyond the corpus edges. */
+        private const val EDGE_DRAG_RESISTANCE_DIVISOR = 3f
+
+        /** Page-width divisor of the release distance that commits a perek change. */
+        private const val SETTLE_DISTANCE_WIDTH_DIVISOR = 4
     }
 }

@@ -102,7 +102,7 @@ class PerekReaderSurface(
             }
         }
         addView(carousel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(progressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(3f)).apply {
+        addView(progressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(PROGRESS_TRACK_HEIGHT_DP)).apply {
             gravity = Gravity.BOTTOM
             bottomMargin = dp(BOTTOM_BAR_HEIGHT_DP)
         })
@@ -133,21 +133,21 @@ class PerekReaderSurface(
     /** True when a foreground reader surface consumes the Back press first. */
     fun backConsumed(): Boolean {
         // Foreground-first order: fullscreen exit, then the menu overlay, then selection.
-        when {
+        return when {
             fullscreen -> {
                 navigation.setFullscreen(false)
-                return true
+                true
             }
             menuOverlayFrame.visibility == View.VISIBLE -> {
                 menu.hideMenu()
-                return true
+                true
             }
             controller.selectionActive -> {
                 controller.clearSelection()
-                return true
+                true
             }
+            else -> false
         }
-        return false
     }
 
     /** Releases controller resources when the surface detaches. */
@@ -262,7 +262,7 @@ class PerekReaderSurface(
         topChrome.setBackgroundColor(CHROME_BACKGROUND)
         topChrome.gravity = Gravity.CENTER_VERTICAL
         titleButton.id = R.id.PerekPickerButton
-        titleButton.textSize = 18f
+        titleButton.textSize = TITLE_TEXT_SIZE_SP
         titleButton.setTextColor(Color.WHITE)
         titleButton.typeface = Typeface.DEFAULT_BOLD
         titleButton.gravity = Gravity.CENTER
@@ -272,14 +272,14 @@ class PerekReaderSurface(
         }
         menuButton.id = R.id.ReaderMenuButton
         menuButton.text = "⋮"
-        menuButton.textSize = 24f
+        menuButton.textSize = MENU_BUTTON_TEXT_SIZE_SP
         menuButton.setTextColor(Color.WHITE)
         menuButton.gravity = Gravity.CENTER
         menuButton.setOnClickListener {
             if (chromeVisible) menu.showMenu() else navigation.showChrome(true)
         }
         topChrome.addView(titleButton, LinearLayout.LayoutParams(0, dp(TOP_CHROME_HEIGHT_DP), 1f))
-        topChrome.addView(menuButton, LinearLayout.LayoutParams(dp(56f), dp(TOP_CHROME_HEIGHT_DP)))
+        topChrome.addView(menuButton, LinearLayout.LayoutParams(dp(CHROME_ACTION_WIDTH_DP), dp(TOP_CHROME_HEIGHT_DP)))
 
         // Bottom bar: prev / today / next + fullscreen — Hebrew flow puts next at the start edge.
         bottomBar.id = R.id.ReaderBottomBarSurface
@@ -292,7 +292,7 @@ class PerekReaderSurface(
         bottomBar.addView(barButton("⛶", R.id.FullScreenButton) { navigation.setFullscreen(!fullscreen) })
 
         // Progress hairline — the track sits on the bottom bar's top edge.
-        progressTrack.setBackgroundColor(0x33000000)
+        progressTrack.setBackgroundColor(PROGRESS_TRACK_BACKGROUND)
         progressFill.setBackgroundColor(PROGRESS_INK)
         progressTrack.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
@@ -304,7 +304,7 @@ class PerekReaderSurface(
         val button = TextView(context)
         button.id = viewId
         button.text = label
-        button.textSize = 20f
+        button.textSize = BOTTOM_BAR_BUTTON_TEXT_SIZE_SP
         button.setTextColor(Color.WHITE)
         button.gravity = Gravity.CENTER
         button.setOnClickListener { action() }
@@ -318,7 +318,7 @@ class PerekReaderSurface(
     inner class ReaderNavigation {
         /** Steps by [delta] perakim — the bottom bar arrows. */
         fun stepPerek(delta: Int) {
-            val target = (displayedPerekId + delta).coerceIn(1, 929)
+            val target = (displayedPerekId + delta).coerceIn(1, LAST_PEREK_ID)
             navigateTarget(target)
         }
 
@@ -432,6 +432,24 @@ class PerekReaderSurface(
 
         /** The selection bar's distinct ink. */
         internal const val SELECTION_BACKGROUND = 0xF21A3B69.toInt()
+
+        /** Width of the square chrome action buttons. */
+        internal const val CHROME_ACTION_WIDTH_DP = 56f
+
+        /** Height of the word-progress hairline. */
+        private const val PROGRESS_TRACK_HEIGHT_DP = 3f
+
+        /** Title text size in the floating toolbar. */
+        private const val TITLE_TEXT_SIZE_SP = 18f
+
+        /** Overflow-menu glyph size in the floating toolbar. */
+        private const val MENU_BUTTON_TEXT_SIZE_SP = 24f
+
+        /** Bottom-bar action text size. */
+        private const val BOTTOM_BAR_BUTTON_TEXT_SIZE_SP = 20f
+
+        /** The resting track ink beneath the progress hairline. */
+        private const val PROGRESS_TRACK_BACKGROUND = 0x33000000
 
         /** Progress hairline ink. */
         private const val PROGRESS_INK = 0xFF6EA8FF.toInt()

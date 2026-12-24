@@ -141,7 +141,7 @@ class PerekPageContentView(
             label,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER
-                topMargin = dp(72f)
+                topMargin = dp(LOADING_LABEL_TOP_MARGIN_DP)
             },
         )
     }
@@ -161,7 +161,7 @@ class PerekPageContentView(
             label,
             LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(120f)
+                topMargin = dp(ERROR_PANEL_TOP_MARGIN_DP)
             },
         )
         val retry = TextView(context).apply {
@@ -175,7 +175,7 @@ class PerekPageContentView(
             retry,
             LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(16f)
+                topMargin = dp(ERROR_RETRY_TOP_MARGIN_DP)
             },
         )
     }
@@ -243,7 +243,7 @@ class PerekPageContentView(
         // The blank footer keeps the final reading row clear of the floating
         // bottom bar; it never counts as read or unread text.
         val footer = View(context)
-        rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(96f)))
+        rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
         scrollProbe.publishScrollAnchor()
     }
 
@@ -272,7 +272,11 @@ class PerekPageContentView(
         val flow = tikkunView ?: TikkunFlowView(context).also { created ->
             tikkunView = created
             val insertAt = column.indexOfChild(rowsColumn)
-            column.addView(created, insertAt, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            column.addView(
+                created,
+                insertAt,
+                LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+            )
         }
         flow.id = R.id.TikkunText
         flow.visibility = View.VISIBLE
@@ -366,16 +370,12 @@ class PerekPageContentView(
                 return
             }
             val scrollY = scrollView.scrollY
-            var anchor = pesukim.first().pasukNum
-            for (i in 0 until rowsColumn.childCount) {
-                val row = rowsColumn.getChildAt(i)
-                val pasukNum = row.tag as? Int ?: continue
-                val rowTop = row.top + rowsColumn.top + column.top
-                if (rowTop + row.height > scrollY) {
-                    anchor = pasukNum
-                    break
+            val anchorRow = (0 until rowsColumn.childCount).asSequence()
+                .map(rowsColumn::getChildAt)
+                .firstOrNull { row ->
+                    row.tag is Int && row.top + rowsColumn.top + column.top + row.height > scrollY
                 }
-            }
+            val anchor = (anchorRow?.tag as? Int) ?: pesukim.first().pasukNum
             callbacks?.onScrollAnchor(anchor, contentEndVisible())
         }
 
@@ -408,7 +408,7 @@ class PerekPageContentView(
             if (row.tag as? Int == pasukNum) {
                 row.post {
                     val rowTop = row.top + rowsColumn.top + column.top
-                    scrollView.smoothScrollTo(0, (rowTop - dp(48f)).coerceAtLeast(0))
+                    scrollView.smoothScrollTo(0, (rowTop - dp(LANDING_TOP_INSET_DP)).coerceAtLeast(0))
                     row.setBackgroundColor(LANDING_HIGHLIGHT_COLOR)
                     row.postDelayed({
                         if (row.tag as? Int == pasukNum) {
@@ -433,5 +433,20 @@ class PerekPageContentView(
 
         /** How long the landing flash stays before clearing. */
         private const val LANDING_HIGHLIGHT_MS = 2400L
+
+        /** Distance from the centered spinner to its loading label. */
+        private const val LOADING_LABEL_TOP_MARGIN_DP = 72f
+
+        /** Top inset of the retryable error panel. */
+        private const val ERROR_PANEL_TOP_MARGIN_DP = 120f
+
+        /** Spacing between the error message and retry action. */
+        private const val ERROR_RETRY_TOP_MARGIN_DP = 16f
+
+        /** Blank clearance keeping the final reading row above the floating bottom bar. */
+        private const val FOOTER_CLEARANCE_DP = 96f
+
+        /** Preferred inset below the viewport top for a deep-linked pasuk landing. */
+        private const val LANDING_TOP_INSET_DP = 48f
     }
 }

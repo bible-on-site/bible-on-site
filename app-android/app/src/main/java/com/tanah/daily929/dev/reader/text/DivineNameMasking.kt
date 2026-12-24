@@ -49,66 +49,67 @@ object DivineNameMasking {
      */
     private fun extractLetters(body: String): String? {
         val letters = StringBuilder(DivineNameForms.MAX_FORM_LETTERS + 1)
-        for (ch in body) {
+        var index = 0
+        var valid = true
+        while (valid && index < body.length) {
+            val ch = body[index]
             when {
                 DivineNameForms.isHebrewLetter(ch) -> {
                     if (letters.length == DivineNameForms.MAX_FORM_LETTERS) {
-                        return null
-                    }
-                    letters.append(ch)
-                }
-                DivineNameForms.isMark(ch) -> {
-                    if (letters.isEmpty()) {
-                        return null
+                        valid = false
+                    } else {
+                        letters.append(ch)
                     }
                 }
-                else -> return null
+                else -> {
+                    if (!DivineNameForms.isMark(ch) || letters.isEmpty()) {
+                        valid = false
+                    }
+                }
             }
+            index++
         }
-        return if (letters.isEmpty()) null else letters.toString()
+        return if (valid && letters.isNotEmpty()) letters.toString() else null
     }
 
     /** The combining marks attached to the letter at [letterIndex] in [body]. */
     internal fun marksAt(body: String, letterIndex: Int): String {
-        var letter = -1
-        for (i in body.indices) {
-            if (!DivineNameForms.isHebrewLetter(body[i])) {
-                continue
-            }
-            letter++
-            if (letter != letterIndex) {
-                continue
-            }
-            var j = i + 1
-            while (j < body.length && DivineNameForms.isMark(body[j])) {
-                j++
-            }
-            return body.substring(i + 1, j)
+        val letterPosition = body.indices.asSequence()
+            .filter { DivineNameForms.isHebrewLetter(body[it]) }
+            .elementAtOrNull(letterIndex) ?: return ""
+        var end = letterPosition + 1
+        while (end < body.length && DivineNameForms.isMark(body[end])) {
+            end++
         }
-        return ""
+        return body.substring(letterPosition + 1, end)
     }
 
     private fun matchesEl(body: String, stemStart: Int): Boolean {
         val aleph = marksAt(body, stemStart)
-        if (aleph.contains(DivineNameForms.TZEIRE)) {
-            return true
-        }
         // Unpointed אל is treated as the name; any other vowel point is a different word.
-        return aleph.none(DivineNameForms::isNiqqud)
+        return aleph.contains(DivineNameForms.TZEIRE) || aleph.none(DivineNameForms::isNiqqud)
     }
 
     private fun matchesShaddai(body: String, stemStart: Int): Boolean {
         val shin = marksAt(body, stemStart)
         val dalet = marksAt(body, stemStart + 1)
         val yod = marksAt(body, stemStart + 2)
-        if (shin.contains(DivineNameForms.SIN_DOT)) {
-            return false
-        }
-        if (dalet.contains(DivineNameForms.DAGESH)) {
-            return true
-        }
         // Unpointed שדי is masked; a pointed שדי whose ד lacks dagesh is not.
-        return !(shin + dalet + yod).any(DivineNameForms::isNiqqud)
+        return !shin.contains(DivineNameForms.SIN_DOT) &&
+            (dalet.contains(DivineNameForms.DAGESH) || !(shin + dalet + yod).any(DivineNameForms::isNiqqud))
+    }
+
+    private fun matchName(body: String): MatchedNameForm? =
+        extractLetters(body)?.let { letters ->
+            DivineNameForms.FORMS[letters]
+                ?.takeIf { form -> passesMarkGate(body, form) }
+                ?.let { form -> MatchedNameForm(letters, form) }
+        }
+
+    private fun passesMarkGate(body: String, form: DivineNameForms.NameForm): Boolean = when (form.kind) {
+        DivineNameForms.DivineNameKind.EL -> matchesEl(body, form.prefixLength)
+        DivineNameForms.DivineNameKind.SHADDAI -> matchesShaddai(body, form.prefixLength)
+        else -> true
     }
 
     /**
@@ -128,55 +129,67 @@ object DivineNameMasking {
         } else {
             rawBody
         }
-        val letters = extractLetters(body) ?: return null
-        val form = DivineNameForms.FORMS[letters] ?: return null
-        val gated = when (form.kind) {
-            DivineNameForms.DivineNameKind.EL -> matchesEl(body, form.prefixLength)
-            DivineNameForms.DivineNameKind.SHADDAI -> matchesShaddai(body, form.prefixLength)
-            else -> true
-        }
-        if (!gated) {
-            return null
-        }
-        val stemLetters = letters.substring(form.prefixLength, form.prefixLength + form.stemLength)
-        val stem = maskStem(form.kind, stemLetters, options) ?: return null
-        return buildString {
-            append(letters.substring(0, form.prefixLength))
-            append(stem)
-            append(letters.substring(form.prefixLength + form.stemLength))
-            append(tail)
+        return matchName(body)?.let { match ->
+            val form = match.form
+            val stemLetters = match.letters.substring(form.prefixLength, form.prefixLength + form.stemLength)
+            StemMasking.mask(form.kind, stemLetters, options)?.let { stem ->
+                buildString {
+                    append(match.letters.substring(0, form.prefixLength))
+                    append(stem)
+                    append(match.letters.substring(form.prefixLength + form.stemLength))
+                    append(tail)
+                }
+            }
         }
     }
 
-    /** אלוהים→אלוקים convention: first ה→ק; a stem-final ה is restored after it. */
-    private fun elokimStem(stem: String): String {
-        val heh = stem.indexOf('\u05D4')
-        val replaced = stem.substring(0, heh) + '\u05E7' + stem.substring(heh + 1)
-        return if (heh == stem.length - 1) "${replaced}ה" else replaced
-    }
+    private data class MatchedNameForm(
+        val letters: String,
+        val form: DivineNameForms.NameForm,
+    )
 
-    private fun maskStem(
-        kind: DivineNameForms.DivineNameKind,
-        stem: String,
-        options: DivineNameMaskingOptions,
-    ): String? = when (kind) {
-        DivineNameForms.DivineNameKind.YHWH -> when (options.yhwh.option) {
+    private object StemMasking {
+        fun mask(
+            kind: DivineNameForms.DivineNameKind,
+            stem: String,
+            options: DivineNameMaskingOptions,
+        ): String? = when (kind) {
+            DivineNameForms.DivineNameKind.YHWH -> maskYhwh(options.yhwh)
+            DivineNameForms.DivineNameKind.ELOHIM -> maskElohim(stem, options.elohim)
+            DivineNameForms.DivineNameKind.EL -> maskEl(options.el)
+            DivineNameForms.DivineNameKind.SHADDAI -> maskShaddai(options.shaddai)
+        }
+
+        private fun maskYhwh(replacement: NameReplacement): String? = when (replacement.option) {
             DivineNameMaskOption.HEH -> "ה'"
             DivineNameMaskOption.DALET -> "ד'"
-            else -> options.yhwh.custom.trim().takeIf { it.isNotEmpty() }
+            else -> customReplacement(replacement)
         }
-        DivineNameForms.DivineNameKind.ELOHIM -> when (options.elohim.option) {
+
+        private fun maskElohim(stem: String, replacement: NameReplacement): String? = when (replacement.option) {
             DivineNameMaskOption.AS_IS -> null
             DivineNameMaskOption.ELOKIM -> elokimStem(stem)
             DivineNameMaskOption.HYPHEN -> "${stem[0]}-${stem.substring(1)}"
-            else -> options.elohim.custom.trim().takeIf { it.isNotEmpty() }
+            else -> customReplacement(replacement)
         }
-        DivineNameForms.DivineNameKind.EL ->
-            if (options.el.option == DivineNameMaskOption.HYPHEN) "א-ל" else null
-        DivineNameForms.DivineNameKind.SHADDAI -> when (options.shaddai.option) {
+
+        private fun maskEl(replacement: NameReplacement): String? =
+            if (replacement.option == DivineNameMaskOption.HYPHEN) "א-ל" else null
+
+        private fun maskShaddai(replacement: NameReplacement): String? = when (replacement.option) {
             DivineNameMaskOption.AS_IS -> null
             DivineNameMaskOption.HYPHEN -> "שד-י"
-            else -> options.shaddai.custom.trim().takeIf { it.isNotEmpty() }
+            else -> customReplacement(replacement)
+        }
+
+        private fun customReplacement(replacement: NameReplacement): String? =
+            replacement.custom.trim().takeIf { it.isNotEmpty() }
+
+        /** אלוהים→אלוקים convention: first ה→ק; a stem-final ה is restored after it. */
+        private fun elokimStem(stem: String): String {
+            val heh = stem.indexOf('\u05D4')
+            val replaced = stem.substring(0, heh) + '\u05E7' + stem.substring(heh + 1)
+            return if (heh == stem.length - 1) "${replaced}ה" else replaced
         }
     }
 

@@ -32,6 +32,28 @@ internal class ReaderMenuController(
     fun showMenu() {
         val overlay = surface.menuOverlayFrame
         overlay.removeAllViews()
+        val wrap = LinearLayout(context)
+        wrap.addView(
+            buildMenuPanel(),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        overlay.addView(
+            wrap,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP)
+            },
+        )
+        overlay.visibility = View.VISIBLE
+    }
+
+    private fun buildMenuPanel(): LinearLayout {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
@@ -81,16 +103,7 @@ internal class ReaderMenuController(
                 hideMenu()
             },
         )
-        val wrap = LinearLayout(context)
-        wrap.addView(panel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        overlay.addView(
-            wrap,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.END
-                topMargin = surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP)
-            },
-        )
-        overlay.visibility = View.VISIBLE
+        return panel
     }
 
     /** Dismisses the overlay — Back and scrim taps land here. */
@@ -117,9 +130,14 @@ internal class ReaderMenuController(
     private fun menuRow(label: String): TextView {
         val row = TextView(context)
         row.text = label
-        row.textSize = 17f
+        row.textSize = MENU_ROW_TEXT_SIZE_SP
         row.setTextColor(PasukTextRenderer.BODY_LIGHT)
-        row.setPadding(0, surface.dp(10f), 0, surface.dp(10f))
+        row.setPadding(
+            0,
+            surface.dp(MENU_ROW_VERTICAL_PADDING_DP),
+            0,
+            surface.dp(MENU_ROW_VERTICAL_PADDING_DP),
+        )
         row.textDirection = View.TEXT_DIRECTION_RTL
         return row
     }
@@ -142,5 +160,11 @@ internal class ReaderMenuController(
     private companion object {
         /** The scrim dim behind the open menu panel. */
         private const val OVERLAY_DIM = 0x88000000.toInt()
+
+        /** Menu row text size. */
+        private const val MENU_ROW_TEXT_SIZE_SP = 17f
+
+        /** Vertical padding of one menu row. */
+        private const val MENU_ROW_VERTICAL_PADDING_DP = 10f
     }
 }

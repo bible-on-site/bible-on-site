@@ -61,10 +61,16 @@ object ShareCopyComposition {
                     .joinToString("") { it.text }
                 "${Gematria.toLetters(pasuk.pasukNum)}. $display"
             }
-        return if (lines.isEmpty()) "" else "$source\n\n${lines.joinToString("\n")}"
+        return if (lines.isEmpty()) {
+            ""
+        } else {
+            source + LINE_BREAK + LINE_BREAK + lines.joinToString(LINE_BREAK.toString())
+        }
     }
 
     /** Appends exactly one URL copy on its own line without altering copy-text behavior. */
     fun appendToSharedText(text: String, url: String): String =
-        if (url.isEmpty()) text else "$text\n$url"
+        if (url.isEmpty()) text else text + LINE_BREAK + url
+
+    private const val LINE_BREAK = '\n'
 }

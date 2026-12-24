@@ -33,60 +33,68 @@ internal object AndroidDebugContractShellFactory {
             versionCode = BuildConfig.VERSION_CODE,
         )
         return DebugContractShell(
-            probes = DebugShellProbes(
-                signedApiProbe = SignedApiProbe(
-                starterRevisionProbe = StarterRevisionProbe {
-                    serviceFactory.create().getStarterRevision()
-                },
-                credentialProvider = signingCredentialProvider(applicationContext),
-            ),
-            contentProbes = DebugContentProbes(
-                bundledContentProbe = BundledContentProbe(
-                databaseFactory = DebugContentDatabaseFactory { contract ->
-                    AndroidContentDatabaseFactory.create(
-                        context = applicationContext,
-                        contract = contract,
-                        // Debug reinstalls may replace a same-version catalog asset;
-                        // null keeps the installer's hash comparison authoritative.
-                        sourceVersion = null,
-                    )
-                },
-            ),
-            storageRoundTripProbe = StorageRoundTripProbe(
-                preferenceStorage = SharedPreferencesDebugShellPreferenceStorage(applicationContext),
-                namesFileStorage = AppFileDebugShellTextFileStorage(applicationContext.filesDir),
-            ),
-            legacyMigrationProbe = LegacyMigrationProbe(
-                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(applicationContext.dataDir),
-                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(applicationContext.filesDir),
-                reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
-                applicationId = BuildConfig.APPLICATION_ID,
-                atomicRename = AndroidAtomicFileRename,
-            ),
-            contentReferencesProbe = ContentReferencesProbe(
-                filesDirectory = applicationContext.filesDir,
-                cacheDirectory = applicationContext.cacheDir,
-                reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
-                applicationId = BuildConfig.APPLICATION_ID,
-                atomicRename = AndroidAtomicFileRename,
-                // The probe measures foreign content it must never destroy: the default
-                // corruption handler deletes a corrupt database even on a read-only
-                // connection, so measurement opens carry an explicit no-op handler and
-                // corruption degrades to unreadable metadata instead.
-                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(
-                    errorHandler = DatabaseErrorHandler { },
-                ),
-            ),
-            ),
-            firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
-            diagnosticsProbe = DiagnosticsProbe(),
-            ),
+            probes = createProbes(applicationContext, serviceFactory, continuitySeamBudgetMs),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,
                 metadata = metadata,
             ),
         )
     }
+
+    private fun createProbes(
+        applicationContext: Context,
+        serviceFactory: ReaderGraphQLServiceFactory,
+        continuitySeamBudgetMs: Long,
+    ): DebugShellProbes = DebugShellProbes(
+        signedApiProbe = SignedApiProbe(
+            starterRevisionProbe = StarterRevisionProbe {
+                serviceFactory.create().getStarterRevision()
+            },
+            credentialProvider = signingCredentialProvider(applicationContext),
+        ),
+        contentProbes = createContentProbes(applicationContext),
+        firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
+        diagnosticsProbe = DiagnosticsProbe(),
+    )
+
+    private fun createContentProbes(applicationContext: Context): DebugContentProbes = DebugContentProbes(
+        bundledContentProbe = BundledContentProbe(
+            databaseFactory = DebugContentDatabaseFactory { contract ->
+                AndroidContentDatabaseFactory.create(
+                    context = applicationContext,
+                    contract = contract,
+                    // Debug reinstalls may replace a same-version catalog asset;
+                    // null keeps the installer's hash comparison authoritative.
+                    sourceVersion = null,
+                )
+            },
+        ),
+        storageRoundTripProbe = StorageRoundTripProbe(
+            preferenceStorage = SharedPreferencesDebugShellPreferenceStorage(applicationContext),
+            namesFileStorage = AppFileDebugShellTextFileStorage(applicationContext.filesDir),
+        ),
+        legacyMigrationProbe = LegacyMigrationProbe(
+            legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(applicationContext.dataDir),
+            bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(applicationContext.filesDir),
+            reportFile = LegacyMigrationProbe.reportFile(applicationContext.filesDir),
+            applicationId = BuildConfig.APPLICATION_ID,
+            atomicRename = AndroidAtomicFileRename,
+        ),
+        contentReferencesProbe = ContentReferencesProbe(
+            filesDirectory = applicationContext.filesDir,
+            cacheDirectory = applicationContext.cacheDir,
+            reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
+            applicationId = BuildConfig.APPLICATION_ID,
+            atomicRename = AndroidAtomicFileRename,
+            // The probe measures foreign content it must never destroy: the default
+            // corruption handler deletes a corrupt database even on a read-only
+            // connection, so measurement opens carry an explicit no-op handler and
+            // corruption degrades to unreadable metadata instead.
+            sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(
+                errorHandler = DatabaseErrorHandler { },
+            ),
+        ),
+    )
 
     private fun signingCredentialProvider(context: Context): ApiSigningCredentialProvider {
         val assetReader = AndroidPackagedAssetReader(context)
