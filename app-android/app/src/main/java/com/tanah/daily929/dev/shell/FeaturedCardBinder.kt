@@ -8,7 +8,9 @@ import com.tanah.daily929.dev.catalog.HomePerekResolution
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.catalog.PerekSchedule
 import com.tanah.daily929.dev.navigation.ShellRoute
-import com.tanah.daily929.dev.shell.home.FeaturedCardView
+import com.tanah.daily929.dev.shell.home.FeaturedCardCopy
+import com.tanah.daily929.dev.shell.home.FeaturedCardResolvedModel
+import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 
@@ -44,16 +46,15 @@ internal class FeaturedCardBinder(
     }
 
     private fun bindResolution(resolution: HomePerekResolution?) {
-        val screen = state.homeScreen ?: return
         val catalog = state.catalog
         val perek = resolution?.perek
         val isLastLearnt = resolution?.isLastLearnt == true
         if (perek == null || catalog == null) {
             boundFeaturedPerekId = null
-            screen.showFeaturedError()
+            state.featuredCard = FeaturedCardUiState.Error
         } else {
             boundFeaturedPerekId = perek.perekId
-            screen.showFeaturedResolved(buildResolvedModel(catalog, perek, isLastLearnt))
+            state.featuredCard = FeaturedCardUiState.Resolved(buildResolvedModel(catalog, perek, isLastLearnt))
             scheduleLearningDateRefresh()
         }
     }
@@ -62,16 +63,16 @@ internal class FeaturedCardBinder(
         catalog: PerekCatalog,
         perek: CatalogPerek,
         isLastLearnt: Boolean,
-    ): FeaturedCardView.ResolvedModel {
+    ): FeaturedCardResolvedModel {
         val todayMode = !isLastLearnt
-        val copy = FeaturedCardView.Copy(
+        val copy = FeaturedCardCopy(
             heading = if (todayMode) ShellCopy.FEATURED_HEADING_TODAY else ShellCopy.FEATURED_HEADING_LAST_LEARNT,
             caption = if (todayMode) ShellCopy.FEATURED_CAPTION_TODAY else null,
             actionCopy = if (todayMode) ShellCopy.FEATURED_ACTION_TODAY else ShellCopy.FEATURED_ACTION_LAST_LEARNT,
             articleLabel = if (todayMode) ShellCopy.FEATURED_ARTICLES_TODAY else ShellCopy.FEATURED_ARTICLES_PLAIN,
             todayMode = todayMode,
         )
-        return FeaturedCardView.ResolvedModel(
+        return FeaturedCardResolvedModel(
             copy = copy,
             source = catalog.perekSource(perek.perekId).orEmpty(),
             title = perek.header,
@@ -96,7 +97,7 @@ internal class FeaturedCardBinder(
     /** The retry edge: re-run the catalog adoption read and rebind — never a dead card. */
     @Suppress("TooGenericExceptionCaught")
     fun retry() {
-        state.homeScreen?.showFeaturedLoading()
+        state.featuredCard = FeaturedCardUiState.Loading
         background.execute {
             val payload = try {
                 ShellStartupBinder.catalogRead(context).blockingRead()

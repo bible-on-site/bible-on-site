@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.preferences
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Android SharedPreferences implementation of the key/value edge, bound to
@@ -35,17 +36,17 @@ class AndroidPreferenceKeyValueStore(
 
     /** Stores an integer value. */
     override fun putInt(key: String, value: Int) {
-        preferences.edit().putInt(key, value).apply()
+        preferences.edit { putInt(key, value) }
     }
 
     /** Stores a boolean value. */
     override fun putBoolean(key: String, value: Boolean) {
-        preferences.edit().putBoolean(key, value).apply()
+        preferences.edit { putBoolean(key, value) }
     }
 
     /** Removes [key] entirely — the absent state is meaningful for several keys. */
     override fun remove(key: String) {
-        preferences.edit().remove(key).apply()
+        preferences.edit { remove(key) }
     }
 
     private companion object {

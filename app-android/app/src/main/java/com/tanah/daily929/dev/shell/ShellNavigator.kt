@@ -1,25 +1,17 @@
 package com.tanah.daily929.dev.shell
 
 import android.os.Handler
-import android.view.View
-import android.widget.FrameLayout
-import android.app.Activity
 import com.tanah.daily929.dev.navigation.ShellRoute
-import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.shell.home.HomeScreenView
 
 /**
- * The shell's navigation renderer — drives the navigation model through the
- * gate, swaps the content surface for the current route, and keeps the
- * capsule chrome derived from live state. Every navigation input funnels
- * through [pushUser], [pushQueued], [navigateHome], or [pop]; there are no
- * parallel navigation paths.
+ * The shell's navigation coordinator — drives the navigation model through
+ * the gate and records render snapshots for Compose. Every navigation input
+ * funnels through [pushUser], [pushQueued], [navigateHome], or [pop]; there
+ * are no parallel navigation paths. Rendering itself is declarative: the
+ * composable shell observes [ShellState].
  */
 internal class ShellNavigator(
-    private val activity: Activity,
     private val state: ShellState,
-    private val rootFrame: FrameLayout,
-    private val capsule: CapsuleTopBar,
     private val handler: Handler,
 ) {
     /** Binder for the featured card — wired by the controller after construction. */
@@ -52,22 +44,43 @@ internal class ShellNavigator(
         }
     }
 
-    /** The synchronous render — swaps the surface and re-derives capsule state. */
+    /** Opens the cascading index picker when the offline catalog is available. */
+    fun openIndexPicker() {
+        if (state.catalog != null) {
+            state.indexPickerVisible = true
+        }
+    }
+
+    /** Closes the cascading index picker without navigating. */
+    fun closeIndexPicker() {
+        state.indexPickerVisible = false
+    }
+
+    /** Confirms a perek selection from the cascading picker and pushes its reader. */
+    fun chooseIndexPerek(perekId: Int) {
+        state.indexPickerVisible = false
+        pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId))
+    }
+
+    /**
+     * Captures the current route's render snapshot. Resolution evidence is
+     * computed here, not during recomposition, so the pending-link channel is
+     * consumed exactly once for each rendered reader surface.
+     */
     fun renderCurrentRoute() {
         if (!state.startupComplete) {
             return
         }
-        when (val route = state.navigationModel.currentRoute()) {
-            is ShellRoute.Home -> renderHome()
-            else -> renderScaffold(route)
+        val route = state.navigationModel.currentRoute()
+        state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
+            emptyList()
+        } else {
+            resolutionSummary(route, state)
         }
-        // Android hides the capsule by default — system Back already exists —
-        // and the tri-state's explicit-show value is the only visible state.
-        capsule.update(
-            navigationHistoryPresent = state.navigationModel.canPop(),
-            transientSurfacePresent = state.indexPicker?.isShowing == true,
-            visible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW,
-        )
+        state.navigationVersion++
+        if (route is ShellRoute.Home) {
+            featuredBinder?.bind()
+        }
     }
 
     /** Releases the gate on the next frame — the synchronous renderer's settle point. */
@@ -79,45 +92,6 @@ internal class ShellNavigator(
         state.navigationModel.push(route)
         renderCurrentRoute()
         settleGate()
-    }
-
-    private fun renderHome() {
-        val binder = featuredBinder
-        val screen = HomeScreenView(
-            activity,
-            object : HomeScreenView.Callbacks {
-                override fun onPreferences() = pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
-                override fun onSearch() = pushUser(ShellRoute.HomeSearch)
-                override fun onFeaturedOpen() = binder?.openFeatured() ?: Unit
-                override fun onFeaturedRetry() = binder?.retry() ?: Unit
-                override fun onTile(destination: ShellRoute.ScaffoldDestination) =
-                    pushUser(ShellRoute.Scaffold(destination))
-
-                override fun onIndexPicker() = openIndexPicker()
-            },
-        )
-        state.homeScreen = screen
-        screen.renderTiles(state.preferences?.masoraMenuEnabled ?: false)
-        rootFrame.removeAllViews()
-        rootFrame.addView(screen.view)
-        rootFrame.addView(capsule.view)
-        binder?.bind()
-    }
-
-    private fun renderScaffold(route: ShellRoute) {
-        rootFrame.removeAllViews()
-        rootFrame.addView(ScaffoldScreenView.create(activity, route, resolutionSummary(route, state)))
-        rootFrame.addView(capsule.view)
-    }
-
-    private fun openIndexPicker() {
-        val catalog = state.catalog ?: return
-        val picker = IndexPickerDialog(activity, catalog) { perekId ->
-            state.indexPicker = null
-            pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId))
-        }
-        state.indexPicker = picker
-        picker.show()
     }
 }
 

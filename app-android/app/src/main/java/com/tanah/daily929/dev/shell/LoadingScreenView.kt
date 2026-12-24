@@ -1,61 +1,54 @@
 package com.tanah.daily929.dev.shell
 
-import android.content.Context
-import android.graphics.Typeface
-import android.view.Gravity
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
-
-private const val TITLE_SIZE_SP = 30f
-private const val SUBTITLE_SIZE_SP = 17f
-private const val PROGRESS_SIZE_SP = 15f
-private const val PROGRESS_TOP_MARGIN_DP = 48f
-private const val SUBTITLE_TOP_MARGIN_DP = 6f
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 /**
- * The cold-start loading surface — the brand-primary full-bleed screen the
- * reference shows while local startup reads finish. It is deliberately
- * static: it never gates on the network, so it is never a spinner that can
- * hang — startup always swaps away from it.
+ * The cold-start loading surface as a Material 3 full-bleed screen. It stays
+ * deliberately static: startup never gates on the network, so this is never
+ * a spinner that can hang. Its background extends edge to edge while the copy
+ * respects safe-drawing insets.
  */
-internal object LoadingScreenView {
-
-    /** Builds the loading surface rooted at a vertical centered layout. */
-    fun create(context: Context): View {
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(ShellColors.PRIMARY)
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            textDirection = View.TEXT_DIRECTION_RTL
+@Composable
+internal fun LoadingScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.primary)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = ShellCopy.LOADING_TITLE,
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.headlineLarge,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = ShellCopy.LOADING_SUBTITLE,
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(modifier = Modifier.height(48.dp))
+            Text(
+                text = ShellCopy.LOADING_PROGRESS,
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
-        root.addView(label(context, ShellCopy.LOADING_TITLE, TITLE_SIZE_SP, bold = true))
-        root.addView(
-            label(context, ShellCopy.LOADING_SUBTITLE, SUBTITLE_SIZE_SP),
-            margins(context, SUBTITLE_TOP_MARGIN_DP),
-        )
-        root.addView(
-            label(context, ShellCopy.LOADING_PROGRESS, PROGRESS_SIZE_SP),
-            margins(context, PROGRESS_TOP_MARGIN_DP),
-        )
-        return root
     }
-
-    private fun margins(context: Context, topMarginDp: Float): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = ShellDimensions.dp(context, topMarginDp) }
-
-    private fun label(context: Context, text: String, sizeSp: Float, bold: Boolean = false): TextView =
-        TextView(context).apply {
-            this.text = text
-            setTextColor(ShellColors.ON_PRIMARY)
-            textSize = sizeSp
-            if (bold) {
-                setTypeface(typeface, Typeface.BOLD)
-            }
-            textDirection = View.TEXT_DIRECTION_RTL
-        }
 }

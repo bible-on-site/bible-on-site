@@ -4,9 +4,10 @@
   XAML AutomationId to the Android resource-id `com.tanah.daily929:id/<Name>`
   so Appium locators bind through `By.Id` while content-description stays free
   for semantic accessibility. Declaring the same names here keeps the
-  executable e2e contract identical across the rewrite: a view carrying
-  `R.id.HomeIndex` serializes in the UiAutomator tree exactly like its MAUI
-  predecessor. These names are migration-critical — never rename them.
+  executable e2e contract identical across the rewrite: Compose surfaces carry
+  the fully qualified production resource id through `testTagsAsResourceId`,
+  while this file remains the canonical bare-name inventory. These names are
+  migration-critical — never rename them.
 -->
 <resources>
     <!-- Top capsule chrome -->
