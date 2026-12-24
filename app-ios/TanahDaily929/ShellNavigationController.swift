@@ -22,6 +22,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         let navigationController = UINavigationController(rootViewController: rootController)
         navigationController.setNavigationBarHidden(false, animated: false)
         navigationController.delegate = context.coordinator
+        navigationController.interactivePopGestureRecognizer?.delegate = context.coordinator
         navigationController.view.backgroundColor = .systemBackground
         navigationController.view.semanticContentAttribute = .forceRightToLeft
         navigationController.navigationBar.semanticContentAttribute = .forceRightToLeft
@@ -93,7 +94,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         return back
     }
 
-    final class Coordinator: NSObject, UINavigationControllerDelegate {
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
         private let model: ShellViewModel
         private weak var navigationController: UINavigationController?
         private var routes: [ShellRoute] = []
@@ -112,6 +113,13 @@ struct ShellNavigationController: UIViewControllerRepresentable {
 
         @objc func performNativeBack() {
             navigationController?.popViewController(animated: true)
+        }
+
+        // UIKit disables the edge-swipe pop gesture when a custom item replaces the
+        // stock back button; delegating it here restores the system gesture, limited
+        // to presentations that can actually pop.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
         }
 
         func synchronize(navigationController: UINavigationController) {
