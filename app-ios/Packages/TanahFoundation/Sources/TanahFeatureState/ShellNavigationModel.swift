@@ -66,6 +66,27 @@ public enum ShellRoute: Codable, Equatable, Sendable {
             return nil
         }
     }
+
+    /// Native navigation-bar title for the route, in the app's Hebrew copy.
+    public var navigationTitle: String {
+        switch self {
+        case .preferences: return "העדפות"
+        case .search: return "חיפוש"
+        case .index: return "ניווט בתנ\"ך"
+        case .calendar: return "לוח שנה"
+        case .parashaList: return "פרשה על הפרק"
+        case .masora: return "מסורה על הפרק"
+        case .moadim: return "מועדים על הפרק"
+        case .tanahpedia: return "תנכפדיה"
+        case .authors: return "הרבנים הכותבים"
+        case .dailyBulletin: return "עלון יומי"
+        case .contact: return "יצירת קשר"
+        case .donations: return "תרומות"
+        case .terms: return "תנאי שימוש ופרטיות"
+        case .calendarReader, .parashaReader, .masoraReader, .moedReader:
+            return "תנ\"ך על הפרק"
+        }
+    }
 }
 
 public enum ShellNavigationCommand: Equatable, Sendable {
