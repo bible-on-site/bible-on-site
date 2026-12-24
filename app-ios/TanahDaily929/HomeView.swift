@@ -291,6 +291,8 @@ struct FeaturedPerekCardContent: View {
         HStack(spacing: 16) {
             Text(actionTitle)
                 .font(.headline)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "arrow.left")
                 .font(.headline)
                 .accessibilityHidden(true)
