@@ -268,6 +268,71 @@ final class OfflineSnapshotServiceTests: XCTestCase {
 }
 
 final class StarterDailyArticleOverrideTests: XCTestCase {
+    func testStarterCacheRoundTripPreservesCrossPerekOverrideSelection() async throws {
+        var counts = Array(repeating: 0, count: 929)
+        counts[344] = 1
+        let cacheData = try encodedStarterCache(
+            revision: "qa-seed",
+            articleCounts: counts,
+            articles: [
+                StarterArticleFixture(id: 5_001, perekID: 535, priority: 1),
+                StarterArticleFixture(id: 5_002, perekID: 345, priority: 1)
+            ],
+            overrides: [ArticleHebrewDateOverrideFixture(month: 4, day: 14, articleID: 5_001)]
+        )
+        let service = StarterSnapshotService(
+            cacheStore: MemoryJSONSnapshotStore(data: cacheData),
+            revisionProbe: { nil },
+            snapshotFetch: { throw OfflineShellTestError("offline") }
+        )
+
+        await xctAssertTrueAsync(await service.loadCached())
+        let state = await service.currentState()
+        let snapshot = try XCTUnwrap(state.snapshot)
+        XCTAssertEqual(snapshot.articleHebrewDateOverrides.map(\.articleId), [5_001])
+        XCTAssertEqual(snapshot.articles.map(\.id), [5_001, 5_002])
+
+        let schedule = makeSchedule(entries: [
+            makeScheduleEntry(perekID: 345, cycle: 1, dateNumber: 5_787_0414)
+        ])
+        XCTAssertEqual(
+            StarterArticleCounting.articles(
+                snapshot: snapshot,
+                perekID: 345,
+                activeHebrewDateNumber: 5_787_0414,
+                schedule: schedule
+            ).map(\.id),
+            [5_001]
+        )
+    }
+
+    func testDailyArticleOverrideDoesNotCarryIntoReviewDate() throws {
+        let snapshot = try makeStarterResponseData(
+            revision: "r1",
+            articles: [
+                StarterArticleFixture(id: 5_001, perekID: 535, priority: 1),
+                StarterArticleFixture(id: 5_002, perekID: 345, priority: 1)
+            ],
+            overrides: [ArticleHebrewDateOverrideFixture(month: 4, day: 14, articleID: 5_001)]
+        ).starter
+        let schedule = makeSchedule(entries: [
+            makeScheduleEntry(perekID: 345, cycle: 1, dateNumber: 5_787_0414)
+        ])
+        let reviewDay = try schedule.resolveDay(5_787_0415)
+        XCTAssertEqual(reviewDay.status, .review)
+        XCTAssertEqual(reviewDay.perekID, 345)
+
+        XCTAssertEqual(
+            StarterArticleCounting.articles(
+                snapshot: snapshot,
+                perekID: 345,
+                activeHebrewDateNumber: 5_787_0415,
+                schedule: schedule
+            ).map(\.id),
+            [5_002]
+        )
+    }
+
     func testDailyArticleOverrideReturnsAssignedArticleAcrossPerekBoundary() throws {
         let snapshot = try makeStarterResponseData(
             revision: "r1",

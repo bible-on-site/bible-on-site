@@ -6,6 +6,19 @@ import XCTest
 
 @testable import TanahFlipBook
 
+private final class FlipBookRenderRecorder {
+    private(set) var entries: [String] = []
+
+    func text(version: Int, pageID: Int, pane: FlipBookPane) -> Text {
+        entries.append("\(version)-\(pageID)-\(pane.rawValue)")
+        return Text("render \(version)")
+    }
+
+    func removeAll() {
+        entries.removeAll()
+    }
+}
+
 final class FlipBookTests: XCTestCase {
     func testHebrewConfigurationUsesRightSpineForSinglePageAndCenteredSpread() {
         let single = FlipBookConfiguration.hebrew(usesSpread: false)
@@ -147,6 +160,33 @@ final class FlipBookTests: XCTestCase {
         XCTAssertEqual(acrossCompanion, FlipBookLeafLocation(pageIndex: 4, pane: .primary))
         XCTAssertEqual(acrossPrimary, FlipBookLeafLocation(pageIndex: 5, pane: .companion))
         XCTAssertEqual(backAcrossCompanion, FlipBookLeafLocation(pageIndex: 3, pane: .primary))
+    }
+
+    @MainActor
+    func testDataUpdateRefreshesBothRealizedSpreadPanes() {
+        let recorder = FlipBookRenderRecorder()
+        let selection = Binding.constant(1)
+        let pages = [FlipBookPageDescriptor(id: 1)]
+        let configuration = FlipBookConfiguration.hebrew(usesSpread: true)
+        let makeReader = { (version: Int) -> FlipBookReader<Int, Text> in
+            FlipBookReader(
+                pages: pages,
+                selection: selection,
+                configuration: configuration,
+                content: { pageID, pane in
+                    recorder.text(version: version, pageID: pageID, pane: pane)
+                }
+            )
+        }
+        let coordinator = FlipBookReaderCoordinator<Int, Text>()
+        let container = FlipBookContainerViewController()
+
+        coordinator.configure(container: container, parent: makeReader(0))
+        recorder.removeAll()
+        coordinator.configure(container: container, parent: makeReader(1))
+
+        XCTAssertTrue(recorder.entries.contains("1-1-companion"))
+        XCTAssertTrue(recorder.entries.contains("1-1-primary"))
     }
 
     func testRestorationStateAcceptsOnlyCurrentSchemaAndExistingPages() {

@@ -267,6 +267,7 @@ func makeStarterResponseData(
 func encodedStarterCache(
     revision: String?,
     articleCounts: [Int]? = nil,
+    articles: [StarterArticleFixture] = [],
     overrides: [ArticleHebrewDateOverrideFixture] = [],
     includeIllustrations: Bool = true
 ) throws -> Data {
@@ -274,6 +275,7 @@ func encodedStarterCache(
         makeStarterResponseData(
             revision: revision,
             articleCounts: articleCounts,
+            articles: articles,
             overrides: overrides,
             includeIllustrations: includeIllustrations
         )

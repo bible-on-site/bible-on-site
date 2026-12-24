@@ -5,6 +5,7 @@ public final class FlipBookReaderCoordinator<ID: Hashable, Content: View>:
     NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate
 {
     private var pages: [FlipBookPageDescriptor<ID>] = []
+    private let realizedControllers = NSHashTable<FlipBookHostingController>.weakObjects()
     private var indexByID: [AnyHashable: Int] = [:]
     private var content: ((ID, FlipBookPane) -> Content)?
     private var selection: Binding<ID>?
@@ -349,11 +350,13 @@ extension FlipBookReaderCoordinator {
     }
 
     fileprivate func hostingController(page: FlipBookPageDescriptor<ID>, pane: FlipBookPane?) -> UIViewController {
-        FlipBookHostingController(
+        let controller = FlipBookHostingController(
             pageID: AnyHashable(page.id),
             pane: pane,
             rootView: renderedView(page: page, pane: pane)
         )
+        realizedControllers.add(controller)
+        return controller
     }
 
     fileprivate func renderedView(page: FlipBookPageDescriptor<ID>, pane: FlipBookPane?) -> AnyView {
@@ -373,10 +376,9 @@ extension FlipBookReaderCoordinator {
     }
 
     fileprivate func refreshVisibleControllers() {
-        for controller in pageController?.viewControllers ?? [] {
-            guard let hosted = controller as? FlipBookHostingController,
-                let index = index(of: hosted)
-            else {
+        // UIKit can omit the companion leaf from a centered spread's viewControllers.
+        for hosted in realizedControllers.allObjects {
+            guard let index = index(of: hosted) else {
                 continue
             }
             hosted.rootView = renderedView(page: pages[index], pane: hosted.pane)
