@@ -84,9 +84,11 @@ public final class FlipBookReaderCoordinator<ID: Hashable, Content: View>:
         previousViewControllers: [UIViewController],
         transitionCompleted completed: Bool
     ) {
+        if completed {
+            synchronizeVisiblePosition(in: pageViewController.viewControllers ?? [])
+        }
         finishPendingTurn(completed: completed, visibleViewControllers: pageViewController.viewControllers ?? [])
     }
-
 }
 
 extension FlipBookReaderCoordinator {
@@ -225,25 +227,20 @@ extension FlipBookReaderCoordinator {
         switch resolution {
         case .completed(let pendingEvent):
             var event = pendingEvent
-            let displayedIndex = displayedLogicalIndex(
+            let displayedIndex = synchronizeVisiblePosition(
                 in: visibleViewControllers,
                 fallback: pendingEvent.targetIndex
             )
             if displayedIndex != pendingEvent.targetIndex {
-                event = makeEvent(
+                event = FlipBookTurnEvent(
+                    sourceIndex: pendingEvent.sourceIndex,
                     targetIndex: displayedIndex,
+                    pageID: pages.indices.contains(displayedIndex)
+                        ? AnyHashable(pages[displayedIndex].id) : AnyHashable(-1),
                     animated: pendingEvent.animated,
                     interactive: pendingEvent.interactive
                 )
             }
-            currentIndex = event.targetIndex
-            if pages.indices.contains(event.targetIndex),
-                let selectedID = selection?.wrappedValue,
-                selectedID != pages[event.targetIndex].id
-            {
-                selection?.wrappedValue = pages[event.targetIndex].id
-            }
-            publishRestorationStateIfNeeded()
             onTurnCompleted?(event)
         case .cancelled(let event):
             publishRestorationStateIfNeeded()
@@ -295,7 +292,11 @@ extension FlipBookReaderCoordinator {
             }
             return hostingController(page: pages[neighbor.pageIndex], pane: neighbor.pane)
         }
-        let delta = FlipBookNavigationPolicy.dataSourceLogicalDelta(edge: edge)
+        let delta = FlipBookNavigationPolicy.uiKitDataSourceLogicalDelta(
+            edge: edge,
+            transitionStyle: configuration.transitionStyle,
+            layoutDirection: configuration.layoutDirection
+        )
         let targetIndex = index + delta
         guard pages.indices.contains(targetIndex) else {
             return nil
@@ -303,22 +304,26 @@ extension FlipBookReaderCoordinator {
         return hostingController(page: pages[targetIndex], pane: hosted.pane)
     }
 
-    fileprivate func displayedLogicalIndex(
+    @discardableResult
+    fileprivate func synchronizeVisiblePosition(
         in viewControllers: [UIViewController],
-        fallback: Int
+        fallback: Int? = nil
     ) -> Int {
-        if usesSpreadLeaves {
-            for controller in viewControllers {
-                if let hosted = controller as? FlipBookHostingController,
-                    hosted.pane == .primary,
-                    let index = index(of: hosted)
-                {
-                    return index
-                }
-            }
-            return fallback
+        let displayedIndex =
+            FlipBookVisiblePosition.logicalIndex(
+                in: viewControllers,
+                usesSpreadLeaves: usesSpreadLeaves,
+                indexByID: indexByID
+            ) ?? fallback ?? currentIndex
+        currentIndex = displayedIndex
+        if pages.indices.contains(displayedIndex),
+            let selectedID = selection?.wrappedValue,
+            selectedID != pages[displayedIndex].id
+        {
+            selection?.wrappedValue = pages[displayedIndex].id
         }
-        return viewControllers.compactMap { index(of: $0) }.first ?? fallback
+        publishRestorationStateIfNeeded()
+        return displayedIndex
     }
 
     fileprivate func index(of viewController: UIViewController) -> Int? {
