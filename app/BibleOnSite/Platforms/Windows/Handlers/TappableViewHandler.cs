@@ -2,13 +2,14 @@ using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using AccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 using Microsoft.UI.Xaml.Controls;
 using AutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
 using InputKeyboardSource = Microsoft.UI.Input.InputKeyboardSource;
 using KeyRoutedEventArgs = Microsoft.UI.Xaml.Input.KeyRoutedEventArgs;
 using PointerEventHandler = Microsoft.UI.Xaml.Input.PointerEventHandler;
-using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace BibleOnSite.Handlers;
@@ -64,6 +65,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		platformView.Loaded += OnPlatformEvent;
 		platformView.GotFocus += OnPlatformEvent;
 		platformView.PointerEntered += OnPlatformEvent;
+		VirtualView.BindingContextChanged += OnVirtualViewBindingContextChanged;
 		MapContent(this, VirtualView);
 		MapPresentation(this, VirtualView);
 	}
@@ -86,6 +88,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		platformView.Loaded -= OnPlatformEvent;
 		platformView.GotFocus -= OnPlatformEvent;
 		platformView.PointerEntered -= OnPlatformEvent;
+		VirtualView.BindingContextChanged -= OnVirtualViewBindingContextChanged;
 		platformView.Content = null;
 		base.DisconnectHandler(platformView);
 	}
@@ -247,6 +250,14 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnPlatformEvent(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => MapPresentation(this, VirtualView);
 
+	private void OnVirtualViewBindingContextChanged(object? sender, EventArgs e)
+	{
+		// CollectionView recycles the same row control for a new item. Recompose
+		// after the binding pass so the native Button and the ItemsView automation
+		// name do not keep the previous row's text.
+		PlatformView?.DispatcherQueue.TryEnqueue(() => MapPresentation(this, VirtualView));
+	}
+
 	private static void MapContent(TappableViewHandler handler, TappableView view)
 	{
 		if (handler.PlatformView is { } button && handler.MauiContext is { } context)
@@ -274,12 +285,13 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			if (parent is Microsoft.UI.Xaml.Controls.ItemContainer container)
 			{
 				// Collection rows receive focus on their WinUI ItemContainer rather
-				// than this inner Button, so the container needs the same row text.
+				// than this inner Button, so expose the same row action there.
 				if (!string.IsNullOrWhiteSpace(name))
 				{
 					AutomationProperties.SetName(container, name);
 				}
 				AutomationProperties.SetHelpText(container, hint);
+				AutomationProperties.SetAccessibilityView(container, AccessibilityView.Control);
 				break;
 			}
 		}
