@@ -15,6 +15,32 @@ test("the repository Renovate configuration passes the structural validation", (
 	assert.deepEqual(validateRenovateConfig(REPO_ROOT), []);
 });
 
+test("Firebase transport-support floors hold only major updates", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const rule = config.packageRules.find(
+		(candidate) =>
+			candidate.matchManagers?.includes("gradle") &&
+			candidate.matchUpdateTypes?.includes("major") &&
+			candidate.matchPackageNames?.includes("com.google.protobuf:protobuf-javalite"),
+	);
+
+	assert.ok(rule, "renovate.json must hold protobuf/okio major updates");
+	assert.deepEqual(rule.matchManagers, ["gradle"]);
+	assert.deepEqual(rule.matchUpdateTypes, ["major"]);
+	assert.deepEqual(rule.matchPackageNames, [
+		"com.google.protobuf:protobuf-javalite",
+		"com.squareup.okio:okio",
+	]);
+	assert.equal(rule.enabled, false);
+	assert.match(rule.description, /continuity/);
+	assert.match(rule.description, /guava/i);
+	assert.equal(
+		rule.matchPackageNames.includes("com.google.guava:guava"),
+		false,
+		"guava is also a build-tool security floor and stays outside the continuity major hold",
+	);
+});
+
 test("Docker Hub digest updates keep the scoped upstream stability-check workaround", () => {
 	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
 	const rule = config.packageRules.find(
