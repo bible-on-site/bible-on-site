@@ -1,0 +1,103 @@
+package com.tanah.daily929.dev.navigation
+
+/**
+ * The shell's route inventory for the offline shell slice. The home-navigation
+ * model is the only navigation model — the legacy flyout is a compile-time
+ * rollback the reimplementation deliberately does not carry.
+ *
+ * Reader routes host the perek reader division; in this slice the reader
+ * surface is a scaffold that exercises the restoration/deep-link channel,
+ * with rendering arriving in the reader slice.
+ */
+sealed interface ShellRoute {
+    /** Stable route identity used in restoration snapshots — never rename persisted values. */
+    val routeName: String
+
+    /** The home screen — the root of the shipping navigation model. */
+    data object Home : ShellRoute {
+        override val routeName: String = "home"
+    }
+
+    /**
+     * A perek reader instance. [kind] distinguishes the registered route
+     * shapes because back returns to the viewed context: the featured card
+     * and calendar/day landings push `calendarReader`, search-result landings
+     * push `searchReader`.
+     */
+    data class PerekReader(
+        /** Which registered reader route shape this instance carries. */
+        val kind: Kind,
+        /** Explicit target perek when navigation carries one, null for preference resolution. */
+        val perekId: Int? = null,
+        /** Pasuk scroll anchor carried by a deep link or search landing. */
+        val pasukNumber: Int? = null,
+        /** Article target carried by a deep link. */
+        val articleId: Int? = null,
+    ) : ShellRoute {
+        override val routeName: String = kind.routeName
+
+        /** The registered reader route shapes of the perek division. */
+        enum class Kind(
+            /** Registered route name in the reference route table. */
+            val routeName: String,
+        ) {
+            /** `calendarReader` — pushed above calendar/home so Back returns to the viewed context. */
+            CALENDAR("calendarReader"),
+
+            /** `searchReader` — the search-result landing reader. */
+            SEARCH("searchReader"),
+        }
+    }
+
+    /** The unified search host pushed by the home global-search field. */
+    data object HomeSearch : ShellRoute {
+        override val routeName: String = "homeSearch"
+    }
+
+    /** Scaffold tile destinations — content arrives with their feature slices. */
+    enum class ScaffoldDestination(
+        /** Stable route identity used in restoration snapshots. */
+        val routeName: String,
+    ) {
+        /** לוח לימוד יומי — the learning calendar. */
+        LEARNING_CALENDAR("learningCalendar"),
+
+        /** פרשה על הפרק — the parasha list. */
+        PARASHA_LIST("parashaList"),
+
+        /** מסורה על הפרק — the masora reader, visible only with the preference on. */
+        MASORA("masora"),
+
+        /** מועדים על הפרק — the moadim list. */
+        MOADIM_LIST("moadimList"),
+
+        /** תנכפדיה — the Tanahpedia surface. */
+        TANAHPEDIA("tanahpedia"),
+
+        /** הרבנים הכותבים — the authors surface. */
+        AUTHORS("authors"),
+
+        /** עלון יומי — the daily bulletin. */
+        BULLETIN("bulletin"),
+
+        /** יצירת קשר — the contact page. */
+        CONTACT("contact"),
+
+        /** תרומות — the donations page. */
+        DONATIONS("donations"),
+
+        /** תנאי שימוש ופרטיות — the terms page. */
+        TERMS("terms"),
+
+        /** העדפות — the preferences overview. */
+        PREFERENCES("preferences"),
+    }
+
+    /** A scaffold destination instance. */
+    data class Scaffold(
+        /** Which scaffold destination this instance carries. */
+        val destination: ScaffoldDestination,
+    ) : ShellRoute {
+        override val routeName: String = destination.routeName
+    }
+}

@@ -1,4 +1,6 @@
 package com.tanah.daily929.dev
 
-/** Minimal launchable scaffold for the production-shaped validation lane. */
-class MainActivity : MinimalScaffoldActivity()
+import com.tanah.daily929.dev.shell.ProductShellActivity
+
+/** The production-shaped validation lane launches the native product shell. */
+class MainActivity : ProductShellActivity()
