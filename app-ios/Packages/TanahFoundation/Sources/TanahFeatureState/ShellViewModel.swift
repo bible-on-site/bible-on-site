@@ -79,6 +79,10 @@ public final class ShellViewModel: ObservableObject {
         runNavigationCommand(.push(route))
     }
 
+    public func activateRoot(route: ShellRoute) {
+        runNavigationCommand(.replaceWithRoot(route))
+    }
+
     public func activate(tile: HomeTile) {
         switch tile.action {
         case .openIndex:

@@ -231,13 +231,13 @@ struct ShellSidebarView: View {
         Binding(
             get: { currentItem },
             set: { item in
-                guard let item, item != currentItem else {
+                guard let item else {
                     return
                 }
                 if item == .home {
                     viewModel.goHome()
                 } else if let route = item.route {
-                    viewModel.activate(route: route)
+                    viewModel.activateRoot(route: route)
                 }
             }
         )
