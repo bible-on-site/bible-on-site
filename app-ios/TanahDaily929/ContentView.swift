@@ -1,4 +1,5 @@
 import SwiftUI
+import TanahFeatureState
 
 struct ContentView: View {
     @StateObject private var viewModel = ShellViewModel.production()

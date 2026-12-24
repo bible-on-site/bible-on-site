@@ -32,6 +32,43 @@ final class HebrewCalendarScheduleTests: XCTestCase {
         XCTAssertEqual(adarII.number, 5_784_1402)
     }
 
+    func testCommonYearLegacyMonthMappingRoundTripsDatabaseNumbering() throws {
+        XCTAssertFalse(HebrewDateCalendar.isLeapYear(5_786))
+        XCTAssertEqual(HebrewDateCalendar.calendarMonth(year: 5_786, legacyMonth: 6), 7)
+        XCTAssertEqual(HebrewDateCalendar.calendarMonth(year: 5_786, legacyMonth: 7), 8)
+        XCTAssertEqual(HebrewDateCalendar.calendarMonth(year: 5_786, legacyMonth: 12), 13)
+        XCTAssertEqual(HebrewDateCalendar.legacyMonth(year: 5_786, calendarMonth: 7), 6)
+        XCTAssertEqual(HebrewDateCalendar.legacyMonth(year: 5_786, calendarMonth: 8), 7)
+        XCTAssertEqual(HebrewDateCalendar.legacyMonth(year: 5_786, calendarMonth: 13), 12)
+
+        for legacyMonth in [6, 7, 12] {
+            let parts = HebrewDateParts(year: 5_786, legacyMonth: legacyMonth, day: 1)
+            let gregorian = try HebrewDateCalendar.gregorianDate(for: parts)
+            XCTAssertEqual(HebrewDateCalendar.parts(from: gregorian), parts)
+        }
+    }
+
+    func testCommonYearClockAndAdarScheduleRowsUseDatabaseNumbering() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        let jerusalem = try XCTUnwrap(TimeZone(identifier: "Asia/Jerusalem"))
+        calendar.timeZone = jerusalem
+        let march22Noon = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2_026, month: 3, day: 22, hour: 12))
+        )
+        XCTAssertEqual(
+            HebrewDateCalendar.parts(from: march22Noon, timeZone: jerusalem),
+            HebrewDateParts(year: 5_786, legacyMonth: 7, day: 4)
+        )
+
+        let adarFirst = try XCTUnwrap(
+            PerekScheduleEntry(perekID: 140, cycle: 1, dateText: "57860601")
+        )
+        let adarSecond = try XCTUnwrap(
+            PerekScheduleEntry(perekID: 141, cycle: 1, dateText: "57860602")
+        )
+        XCTAssertEqual(adarSecond.gregorianDayIndex - adarFirst.gregorianDayIndex, 1)
+    }
+
     func testGregorianConversionWeekdayAndInvalidDatesMatchContract() throws {
         let roshHashanah5784 = try HebrewDateCalendar.gregorianDate(for: 5_784_0101)
         var utcGregorian = Calendar(identifier: .gregorian)

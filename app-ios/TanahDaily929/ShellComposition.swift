@@ -2,20 +2,6 @@ import Foundation
 import TanahFeatureState
 import TanahPlatform
 
-struct ShellServices {
-    let startupCoordinator: StartupCoordinator
-    let navigationCoordinator: ShellNavigationCoordinator
-    let homeModel: HomeModel
-    let starterService: StarterSnapshotService
-    let moadimService: MoadimCatalogService
-    let catalogService: PerekCatalogService
-    let restorationController: RouteRestorationController
-    let recoveryCoordinator: ConnectivityRecoveryCoordinator
-    let connectivityMonitor: NetworkConnectivityMonitor
-    let hebrewClock: JerusalemHebrewClock
-    let preferences: ShellPreferences
-}
-
 enum ShellCompositionError: Error {
     case invalidAPIEndpoint(String)
 }
@@ -287,5 +273,11 @@ enum ShellComposition {
         } catch {
             preconditionFailure("Bundled content database contract must be valid")
         }
+    }
+}
+
+extension ShellViewModel {
+    static func production() -> ShellViewModel {
+        ShellViewModel(services: ShellComposition.makeServices())
     }
 }

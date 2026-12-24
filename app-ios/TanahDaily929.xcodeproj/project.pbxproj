@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		362E233B429DF5A07C266227 /* ShellComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */; };
-		6BC1E03DB82723B5A4E237CC /* ShellViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767DDE324DDC48764E293655 /* ShellViewModel.swift */; };
 		EB085C968037748FD9C404AB /* ShellNavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */; };
 		2F8831E7B86BDDA1561C760A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF3E604705FB831F4F57996 /* HomeView.swift */; };
 		0E3FF402137A36BE7D9455B8 /* HomeTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9802665D95C3D520E978E232 /* HomeTiles.swift */; };
@@ -44,6 +43,7 @@
 		51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */; };
 		9C8E73337C398348D159A320 /* ShellNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */; };
 		9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */; };
+		7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,7 +58,6 @@
 
 /* Begin PBXFileReference section */
 		C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposition.swift; sourceTree = "<group>"; };
-		767DDE324DDC48764E293655 /* ShellViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellViewModel.swift; sourceTree = "<group>"; };
 		B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigationController.swift; sourceTree = "<group>"; };
 		5EF3E604705FB831F4F57996 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		9802665D95C3D520E978E232 /* HomeTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTiles.swift; sourceTree = "<group>"; };
@@ -92,6 +91,7 @@
 		D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteRestorationTests.swift; sourceTree = "<group>"; };
 		AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigationTests.swift; sourceTree = "<group>"; };
 		E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupConnectivityTests.swift; sourceTree = "<group>"; };
+		8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellViewModelScenePhaseTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -132,7 +132,6 @@
 				F8745B084F0DAC4B069FFE74 /* TanahDaily929App.swift */,
 				E52DAC47647B71644E108C4A /* ContentView.swift */,
 				C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */,
-				767DDE324DDC48764E293655 /* ShellViewModel.swift */,
 				B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */,
 				5EF3E604705FB831F4F57996 /* HomeView.swift */,
 				9802665D95C3D520E978E232 /* HomeTiles.swift */,
@@ -167,6 +166,7 @@
 				D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */,
 				AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */,
 				E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */,
+				8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -303,7 +303,6 @@
 				92A18992901069B932907E96 /* TanahDaily929App.swift in Sources */,
 				4F28B58CF004CA3B6F7243E0 /* ContentView.swift in Sources */,
 				362E233B429DF5A07C266227 /* ShellComposition.swift in Sources */,
-				6BC1E03DB82723B5A4E237CC /* ShellViewModel.swift in Sources */,
 				EB085C968037748FD9C404AB /* ShellNavigationController.swift in Sources */,
 				2F8831E7B86BDDA1561C760A /* HomeView.swift in Sources */,
 				0E3FF402137A36BE7D9455B8 /* HomeTiles.swift in Sources */,
@@ -337,6 +336,7 @@
 				51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */,
 				9C8E73337C398348D159A320 /* ShellNavigationTests.swift in Sources */,
 				9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */,
+				7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

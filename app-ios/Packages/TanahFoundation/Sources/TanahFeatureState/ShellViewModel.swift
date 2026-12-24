@@ -1,17 +1,57 @@
 import Combine
 import Foundation
-import TanahFeatureState
+import TanahPlatform
+
+public struct ShellServices: Sendable {
+    public let startupCoordinator: StartupCoordinator
+    public let navigationCoordinator: ShellNavigationCoordinator
+    public let homeModel: HomeModel
+    public let starterService: StarterSnapshotService
+    public let moadimService: MoadimCatalogService
+    public let catalogService: PerekCatalogService
+    public let restorationController: RouteRestorationController
+    public let recoveryCoordinator: ConnectivityRecoveryCoordinator
+    public let connectivityMonitor: NetworkConnectivityMonitor
+    public let hebrewClock: JerusalemHebrewClock
+    public let preferences: ShellPreferences
+
+    public init(
+        startupCoordinator: StartupCoordinator,
+        navigationCoordinator: ShellNavigationCoordinator,
+        homeModel: HomeModel,
+        starterService: StarterSnapshotService,
+        moadimService: MoadimCatalogService,
+        catalogService: PerekCatalogService,
+        restorationController: RouteRestorationController,
+        recoveryCoordinator: ConnectivityRecoveryCoordinator,
+        connectivityMonitor: NetworkConnectivityMonitor,
+        hebrewClock: JerusalemHebrewClock,
+        preferences: ShellPreferences
+    ) {
+        self.startupCoordinator = startupCoordinator
+        self.navigationCoordinator = navigationCoordinator
+        self.homeModel = homeModel
+        self.starterService = starterService
+        self.moadimService = moadimService
+        self.catalogService = catalogService
+        self.restorationController = restorationController
+        self.recoveryCoordinator = recoveryCoordinator
+        self.connectivityMonitor = connectivityMonitor
+        self.hebrewClock = hebrewClock
+        self.preferences = preferences
+    }
+}
 
 @MainActor
-final class ShellViewModel: ObservableObject {
-    @Published private(set) var startupComplete = false
-    @Published private(set) var navigationPath: [ShellRoute] = []
-    @Published private(set) var navigationInFlight = false
-    @Published private(set) var homeState: HomeFeaturedState = .idle
-    @Published private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
-    @Published var indexPickerPresented = false
+public final class ShellViewModel: ObservableObject {
+    @Published public private(set) var startupComplete = false
+    @Published public private(set) var navigationPath: [ShellRoute] = []
+    @Published public private(set) var navigationInFlight = false
+    @Published public private(set) var homeState: HomeFeaturedState = .idle
+    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
+    @Published public var indexPickerPresented = false
 
-    let services: ShellServices
+    public let services: ShellServices
     private var startupTask: Task<Void, Never>?
     private var connectivityTask: Task<Void, Never>?
     private var homeObservationTask: Task<Void, Never>?
@@ -19,15 +59,11 @@ final class ShellViewModel: ObservableObject {
     private var settleTask: Task<Void, Never>?
     private var externalLinkArrivedBeforeStartup = false
 
-    init(services: ShellServices) {
+    public init(services: ShellServices) {
         self.services = services
     }
 
-    static func production() -> ShellViewModel {
-        ShellViewModel(services: ShellComposition.makeServices())
-    }
-
-    func start() {
+    public func start() {
         guard startupTask == nil else {
             return
         }
@@ -39,11 +75,11 @@ final class ShellViewModel: ObservableObject {
         }
     }
 
-    func activate(route: ShellRoute) {
+    public func activate(route: ShellRoute) {
         runNavigationCommand(.push(route))
     }
 
-    func activate(tile: HomeTile) {
+    public func activate(tile: HomeTile) {
         switch tile.action {
         case .openIndex:
             indexPickerPresented = true
@@ -52,40 +88,40 @@ final class ShellViewModel: ObservableObject {
         }
     }
 
-    func openFeaturedPerek() {
+    public func openFeaturedPerek() {
         guard case .resolved(let presentation) = homeState else {
             return
         }
         activate(route: .calendarReader(AppLinkTarget(perekID: presentation.perekID)))
     }
 
-    func selectIndexedPerek(_ perekID: Int) {
+    public func selectIndexedPerek(_ perekID: Int) {
         indexPickerPresented = false
         activate(route: .calendarReader(AppLinkTarget(perekID: perekID)))
     }
 
-    func retryFeaturedPerek() {
+    public func retryFeaturedPerek() {
         Task {
             _ = await services.homeModel.loadFeatured()
         }
     }
 
-    func refreshHome() {
+    public func refreshHome() {
         preferencesSnapshot = services.preferences.load()
         Task {
             _ = await services.homeModel.loadFeatured()
         }
     }
 
-    func goBack() {
+    public func goBack() {
         runNavigationCommand(.pop)
     }
 
-    func goHome() {
+    public func goHome() {
         runNavigationCommand(.popToRoot)
     }
 
-    func handleOpenURL(_ url: URL) {
+    public func handleOpenURL(_ url: URL) {
         guard let target = DeepLinkParser.parseAppLink(url) else {
             return
         }
@@ -103,13 +139,17 @@ final class ShellViewModel: ObservableObject {
         }
     }
 
-    func scenePhaseDidChange(isActive: Bool) {
-        guard !isActive else {
+    public func scenePhaseDidChange(isActive: Bool) {
+        guard isActive else {
+            Task {
+                await persistNavigation()
+            }
             return
         }
-        Task {
-            await persistNavigation()
+        guard startupComplete else {
+            return
         }
+        refreshHome()
     }
 
     private func runStartup() async {
@@ -163,7 +203,7 @@ final class ShellViewModel: ObservableObject {
     }
 
     /// UIKit's didShow event is the real Navigated edge for the iOS 15 shell.
-    func navigationPresentationDidSettle() {
+    public func navigationPresentationDidSettle() {
         settleTask?.cancel()
         settleTask = Task {
             let state = await services.navigationCoordinator.state()
@@ -176,7 +216,7 @@ final class ShellViewModel: ObservableObject {
 
     /// Synchronizes a right-edge/system Back pop after UIKit has already
     /// presented it; no second animated model transition is armed.
-    func systemBackAlreadyPresented() {
+    public func systemBackAlreadyPresented() {
         Task {
             await services.navigationCoordinator.systemPopAlreadyPresented()
             await synchronizeNavigation()
@@ -224,7 +264,7 @@ final class ShellViewModel: ObservableObject {
         let homeModel = services.homeModel
         homeObservationTask = Task {
             for await state in homeModel.states() {
-                await homeStateDidChange(state)
+                homeStateDidChange(state)
             }
         }
     }

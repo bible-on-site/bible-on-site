@@ -38,7 +38,14 @@ public enum HebrewDateCalendar {
 
     public static func calendarMonth(year: Int, legacyMonth: Int) -> Int {
         guard isLeapYear(year) else {
-            return legacyMonth
+            switch legacyMonth {
+            case 1...5:
+                return legacyMonth
+            case 6...12:
+                return legacyMonth + 1
+            default:
+                return legacyMonth
+            }
         }
         switch legacyMonth {
         case 1...5:
@@ -58,7 +65,14 @@ public enum HebrewDateCalendar {
 
     public static func legacyMonth(year: Int, calendarMonth: Int) -> Int {
         guard isLeapYear(year) else {
-            return calendarMonth
+            switch calendarMonth {
+            case 1...5:
+                return calendarMonth
+            case 7...13:
+                return calendarMonth - 1
+            default:
+                return calendarMonth
+            }
         }
         switch calendarMonth {
         case 1...5:
