@@ -33,6 +33,11 @@ internal static class NativeRowButton
 		button.Resources["ButtonBackground"] = transparent;
 		button.Resources["ButtonBackgroundDisabled"] = transparent;
 		button.Resources["ButtonBorderBrush"] = transparent;
+		// A Button consumes the tap gestures that produce its Click. Leaving them
+		// unhandled lets an invoking ItemsView item container activate the same row
+		// a second time after the gesture bubbles out of the button.
+		button.Tapped += static (_, e) => e.Handled = true;
+		button.DoubleTapped += static (_, e) => e.Handled = true;
 		return button;
 	}
 

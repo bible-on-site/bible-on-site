@@ -9,8 +9,8 @@ using FlaUI.Core.WindowsAPI;
 namespace BibleOnSite.Tests.E2E.Pages;
 
 /// <summary>
-/// #2766 pasuk-row desktop input coverage: a scripture row is a real UIA
-/// button, reachable by keyboard, invocable with Enter, selectable with
+/// #2766 pasuk-row desktop input coverage: a scripture row is an activatable
+/// UIA list row, reachable by keyboard, invocable with Enter, selectable with
 /// Shift+F10/right-click/mouse-hold and copyable with Ctrl+C without stealing copy from
 /// editable text. Keyboard input uses Windows' brokered injection channel.
 /// </summary>
@@ -25,8 +25,8 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         fixture.ActivateWindow();
 
         var row = await FocusPasukRowWithKeyboardAsync();
-        row.ControlType.Should().Be(ControlType.Button,
-            "pasuk rows must expose a native activatable role to keyboard users and assistive technology");
+        (new[] { ControlType.ListItem, ControlType.Button }).Should().Contain(row.ControlType,
+            "pasuk rows must expose a native activatable list-row or button role to keyboard users and assistive technology");
         row.Patterns.Invoke.IsSupported.Should().BeTrue(
             "pasuk rows must expose UIA Invoke rather than a gesture-only container");
         row.Properties.IsKeyboardFocusable.ValueOrDefault.Should().BeTrue();
@@ -120,7 +120,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             {
                 for (AutomationElement? node = focused; node is not null; node = node.Parent)
                 {
-                    if (node.AutomationId == "FocusedPasukOverlay")
+                    if (node.Properties.AutomationId.ValueOrDefault == "FocusedPasukOverlay")
                     {
                         return true;
                     }
@@ -142,7 +142,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             {
                 for (AutomationElement? node = focused; node is not null; node = node.Parent)
                 {
-                    if (node.ControlType == ControlType.Button &&
+                    if ((node.ControlType == ControlType.Button || node.ControlType == ControlType.ListItem) &&
                         node.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText")) is not null)
                     {
                         return node;
@@ -220,7 +220,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             return "<none>";
         }
 
-        return $"{focused.ControlType}#{focused.AutomationId} '{focused.Name}'";
+        return $"{focused.ControlType}#{focused.Properties.AutomationId.ValueOrDefault} '{focused.Name}'";
     }
 
     private void CaptureScreenshot(string name)

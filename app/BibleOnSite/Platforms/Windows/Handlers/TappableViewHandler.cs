@@ -2,6 +2,8 @@ using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using AccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 using Microsoft.UI.Xaml.Controls;
 using AutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using CoreVirtualKeyStates = Windows.UI.Core.CoreVirtualKeyStates;
@@ -23,10 +25,11 @@ namespace BibleOnSite.Handlers;
 /// </summary>
 public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI.Xaml.Controls.Button>
 {
-	private const double MouseHoldSlopDips = 12;
-	private readonly PressGestureTracker _mouseHoldPress = new();
-	private Microsoft.UI.Xaml.DispatcherTimer? _mouseHoldTimer;
-	private EventHandler<object>? _mouseHoldTimerTickHandler;
+	private const double HoldSlopDips = 12;
+	private readonly PressGestureTracker _holdPress = new();
+	private Microsoft.UI.Xaml.DispatcherTimer? _holdTimer;
+	private EventHandler<object>? _holdTimerTickHandler;
+	private bool _penBarrelPress;
 	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
 
@@ -64,6 +67,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		platformView.Loaded += OnPlatformEvent;
 		platformView.GotFocus += OnPlatformEvent;
 		platformView.PointerEntered += OnPlatformEvent;
+		VirtualView.BindingContextChanged += OnVirtualViewBindingContextChanged;
 		MapContent(this, VirtualView);
 		MapPresentation(this, VirtualView);
 	}
@@ -77,7 +81,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			platformView.RemoveHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, _pointerPressedHandler);
 			_pointerPressedHandler = null;
 		}
-		StopMouseHoldTimer();
+		StopHoldTimer();
 		platformView.PointerMoved -= OnButtonPointerMoved;
 		platformView.PointerReleased -= OnButtonPointerEnded;
 		platformView.PointerCanceled -= OnButtonPointerEnded;
@@ -86,6 +90,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		platformView.Loaded -= OnPlatformEvent;
 		platformView.GotFocus -= OnPlatformEvent;
 		platformView.PointerEntered -= OnPlatformEvent;
+		VirtualView.BindingContextChanged -= OnVirtualViewBindingContextChanged;
 		platformView.Content = null;
 		base.DisconnectHandler(platformView);
 	}
@@ -101,7 +106,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			_pendingPointerPressCount--;
 		}
-		if (_mouseHoldPress.ConsumeLongPress())
+		if (_holdPress.ConsumeLongPress())
 		{
 			return;
 		}
@@ -113,9 +118,9 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		// Only primary mouse presses can become Button.Click. Right/middle
-		// mouse presses neither capture nor click, so counting them would make
-		// the next keyboard or UIA activation inherit a stale pointer press.
+		// Only primary presses can become Button.Click. Right/middle mouse and
+		// pen-barrel presses neither capture nor click, so counting them would
+		// make the next keyboard or UIA activation inherit a stale pointer press.
 		if (sender is not Microsoft.UI.Xaml.UIElement element)
 		{
 			return;
@@ -123,6 +128,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 		var point = e.GetCurrentPoint(element);
 		var properties = point.Properties;
+		_penBarrelPress = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Pen &&
+			properties.IsBarrelButtonPressed;
 		if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || properties.IsBarrelButtonPressed ||
 			(e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !properties.IsLeftButtonPressed))
 		{
@@ -130,88 +137,83 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		_pendingPointerPressCount++;
-		// WinUI turns touch/pen press-and-hold into RightTapped, but mouse
-		// devices generally do not produce that gesture.
-		if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
-			VirtualView.HasSecondaryActivation)
+		// WinUI's touch/pen press-and-hold gesture is not reliable through the
+		// input-injection path used by desktop automation, so every device uses
+		// the same movement-cancelling hold timer. Native touch/pen RightTapped
+		// is swallowed below; pen barrel input keeps native right-tap semantics.
+		if (VirtualView.HasSecondaryActivation)
 		{
-			_mouseHoldPress.Begin(point.Position.X, point.Position.Y, MouseHoldSlopDips);
-			StartMouseHoldTimer();
+			_holdPress.Begin(point.Position.X, point.Position.Y, HoldSlopDips);
+			StartHoldTimer();
 		}
 	}
 
 	private void OnButtonPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		if (!_mouseHoldPress.IsPressed ||
-			e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+		if (!_holdPress.IsPressed ||
 			sender is not Microsoft.UI.Xaml.UIElement element)
 		{
 			return;
 		}
 
 		var point = e.GetCurrentPoint(element).Position;
-		_mouseHoldPress.Move(point.X, point.Y, isScrolling: false);
-		if (!_mouseHoldPress.IsPressed)
+		_holdPress.Move(point.X, point.Y, isScrolling: false);
+		if (!_holdPress.IsPressed)
 		{
-			StopMouseHoldTimer();
+			StopHoldTimer();
 		}
 	}
 
 	private void OnButtonPointerEnded(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
-		{
-			return;
-		}
-
-		_mouseHoldPress.End();
-		StopMouseHoldTimer();
+		_holdPress.End();
+		StopHoldTimer();
 	}
 
-	private void StartMouseHoldTimer()
+	private void StartHoldTimer()
 	{
-		StopMouseHoldTimer();
+		StopHoldTimer();
 		var timer = new Microsoft.UI.Xaml.DispatcherTimer
 		{
 			Interval = TimeSpan.FromMilliseconds(ReaderGestureTiming.LongPressDurationMs)
 		};
-		_mouseHoldTimerTickHandler = (_, _) => OnMouseHoldTimerTick(timer);
-		timer.Tick += _mouseHoldTimerTickHandler;
-		_mouseHoldTimer = timer;
+		_holdTimerTickHandler = (_, _) => OnHoldTimerTick(timer);
+		timer.Tick += _holdTimerTickHandler;
+		_holdTimer = timer;
 		timer.Start();
 	}
 
-	private void StopMouseHoldTimer()
+	private void StopHoldTimer()
 	{
-		if (_mouseHoldTimer is not { } timer)
+		if (_holdTimer is not { } timer)
 		{
 			return;
 		}
 
 		timer.Stop();
-		if (_mouseHoldTimerTickHandler is not null)
+		if (_holdTimerTickHandler is not null)
 		{
-			timer.Tick -= _mouseHoldTimerTickHandler;
-			_mouseHoldTimerTickHandler = null;
+			timer.Tick -= _holdTimerTickHandler;
+			_holdTimerTickHandler = null;
 		}
-		_mouseHoldTimer = null;
+		_holdTimer = null;
 	}
 
-	private void OnMouseHoldTimerTick(Microsoft.UI.Xaml.DispatcherTimer timer)
+	private void OnHoldTimerTick(Microsoft.UI.Xaml.DispatcherTimer timer)
 	{
-		if (!ReferenceEquals(timer, _mouseHoldTimer))
+		if (!ReferenceEquals(timer, _holdTimer))
 		{
 			return;
 		}
 
-		StopMouseHoldTimer();
+		StopHoldTimer();
 		if (!VirtualView.HasSecondaryActivation)
 		{
 			return;
 		}
 
-		_mouseHoldPress.DispatchLongPress(
-			_mouseHoldPress.PressId,
+		_holdPress.DispatchLongPress(
+			_holdPress.PressId,
 			action => action(),
 			() => VirtualView.SendSecondaryActivated(),
 			() => false);
@@ -219,8 +221,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnButtonPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		StopMouseHoldTimer();
-		_mouseHoldPress.Cancel();
+		StopHoldTimer();
+		_holdPress.Cancel();
 		// A release that becomes Click is processed before this queued cleanup,
 		// a canceled capture leaves no stale press behind for a later keyboard
 		// or UIA activation to inherit.
@@ -229,13 +231,23 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			button.DispatcherQueue.TryEnqueue(() =>
 			{
 				_pendingPointerPressCount = 0;
-				_mouseHoldPress.ConsumeLongPress();
+				_holdPress.ConsumeLongPress();
 			});
 		}
 	}
 
-	private void OnButtonRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e) =>
+	private void OnButtonRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+	{
+		if (!_penBarrelPress && e.PointerDeviceType is Microsoft.UI.Input.PointerDeviceType.Touch or Microsoft.UI.Input.PointerDeviceType.Pen)
+		{
+			// The explicit hold timer already owns touch/pen press-and-hold.
+			// Swallow WinUI's duplicate conversion of that same gesture.
+			e.Handled = true;
+			return;
+		}
+
 		e.Handled = VirtualView.SendSecondaryActivated();
+	}
 
 	private void OnButtonKeyDown(object sender, KeyRoutedEventArgs e)
 	{
@@ -257,6 +269,29 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnPlatformEvent(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => MapPresentation(this, VirtualView);
 
+	private void OnVirtualViewBindingContextChanged(object? sender, EventArgs e)
+	{
+		// CollectionView recycles the same row control for a new item. Recompose
+		// after the binding pass so the native Button and the ItemsView automation
+		// name do not keep the previous row's text. The typed handler properties
+		// throw after teardown, so use the nullable interface view while checking
+		// whether this queued refresh still belongs to the connected row.
+		var handler = (Microsoft.Maui.IElementHandler)this;
+		if (handler.PlatformView is not Microsoft.UI.Xaml.Controls.Button button ||
+			handler.VirtualView is not TappableView view)
+		{
+			return;
+		}
+
+		button.DispatcherQueue.TryEnqueue(() =>
+		{
+			if (ReferenceEquals(handler.PlatformView, button) && ReferenceEquals(handler.VirtualView, view))
+			{
+				MapPresentation(this, view);
+			}
+		});
+	}
+
 	private static void MapContent(TappableViewHandler handler, TappableView view)
 	{
 		if (handler.PlatformView is { } button && handler.MauiContext is { } context)
@@ -273,10 +308,27 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		var description = SemanticProperties.GetDescription(view) as string;
-		AutomationProperties.SetName(button, !string.IsNullOrWhiteSpace(description)
+		var name = !string.IsNullOrWhiteSpace(description)
 			? description
-			: AccessibleContentText.ComposeName(view));
-		AutomationProperties.SetHelpText(button, SemanticProperties.GetHint(view) as string ?? string.Empty);
+			: AccessibleContentText.ComposeName(view);
+		var hint = SemanticProperties.GetHint(view) as string ?? string.Empty;
+		AutomationProperties.SetName(button, name);
+		AutomationProperties.SetHelpText(button, hint);
+		for (var parent = VisualTreeHelper.GetParent(button); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is Microsoft.UI.Xaml.Controls.ItemContainer container)
+			{
+				// Collection rows receive focus on their WinUI ItemContainer rather
+				// than this inner Button, so expose the same row action there.
+				if (!string.IsNullOrWhiteSpace(name))
+				{
+					AutomationProperties.SetName(container, name);
+				}
+				AutomationProperties.SetHelpText(container, hint);
+				AutomationProperties.SetAccessibilityView(container, AccessibilityView.Control);
+				break;
+			}
+		}
 		ToolTipService.SetToolTip(button, ToolTipProperties.GetText(view));
 	}
 }

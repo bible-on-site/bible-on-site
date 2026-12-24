@@ -449,8 +449,22 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         _platformChrome.ScheduleHistoryRefresh();
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is ParashaDisplayItem { Pasuk: not null } row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated,
+                false);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     protected override void OnDisappearing()
     {

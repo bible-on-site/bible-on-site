@@ -650,6 +650,18 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     private void OnReaderListLoaded(object? sender, EventArgs e)
     {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is PasukDisplayItem row ? row.PasukNum : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated,
+                true);
+        }
+#endif
         // Android is still walking its child array during Loaded. Reparenting
         // the chapter header here synchronously corrupts that attachment pass.
         if (sender is CollectionView list && Config.HomeUxPreview.Enabled)
