@@ -7,27 +7,61 @@ struct IndexPickerView: View {
     @State private var loadFailed = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text("בחירת פרק")
-                .font(.headline)
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(HomeColors.blue)
-            if let pickerModel {
-                pickerContent(pickerModel)
-            } else if loadFailed {
-                failureContent
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        sheetNavigation
+            .accessibilityIdentifier("PerekPickerPopup")
+            .task {
+                await loadCatalog()
+            }
+    }
+
+    @ViewBuilder
+    private var sheetNavigation: some View {
+        if #available(iOS 16.0, *) {
+            NavigationStack {
+                navigationContent
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        } else {
+            NavigationView {
+                navigationContent
             }
         }
-        .background(HomeColors.background)
-        .accessibilityIdentifier("PerekPickerPopup")
-        .task {
-            await loadCatalog()
+    }
+
+    private var navigationContent: some View {
+        content
+            .navigationTitle("בחירת פרק")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("בטל") {
+                        viewModel.indexPickerPresented = false
+                    }
+                    .accessibilityIdentifier("PerekPickerCancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("בחר") {
+                        if let selected = pickerModel?.selectedPerekID {
+                            viewModel.selectIndexedPerek(selected)
+                        }
+                    }
+                    .disabled(pickerModel?.selectedPerekID == nil)
+                    .accessibilityIdentifier("PerekPickerConfirm")
+                }
+            }
+            .background(HomeColors.background)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let pickerModel {
+            pickerContent(pickerModel)
+        } else if loadFailed {
+            failureContent
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -50,22 +84,6 @@ struct IndexPickerView: View {
                     .frame(width: 76)
             }
             .frame(maxHeight: .infinity)
-            HStack(spacing: 12) {
-                Button("בטל") {
-                    viewModel.indexPickerPresented = false
-                }
-                .buttonStyle(PickerSecondaryButtonStyle())
-                .accessibilityIdentifier("PerekPickerCancel")
-                Button("בחר") {
-                    if let selected = pickerModel?.selectedPerekID {
-                        viewModel.selectIndexedPerek(selected)
-                    }
-                }
-                .buttonStyle(PickerPrimaryButtonStyle())
-                .disabled(pickerModel?.selectedPerekID == nil)
-                .accessibilityIdentifier("PerekPickerConfirm")
-            }
-            .padding(12)
         }
         .padding(8)
     }
@@ -194,31 +212,6 @@ struct SelectableRowButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 45)
             .background(selected ? HomeColors.blue : Color.clear)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.65 : 1)
-    }
-}
-
-struct PickerPrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .foregroundStyle(Color.white)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(HomeColors.blue.opacity(configuration.isPressed ? 0.75 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-struct PickerSecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .foregroundStyle(HomeColors.blue)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(HomeColors.border, lineWidth: 1)
-            )
             .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }

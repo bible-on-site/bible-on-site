@@ -3,6 +3,12 @@ import TanahFeatureState
 import XCTest
 
 final class ShellNavigationTests: XCTestCase {
+    func testNavigationTitlesUseNativeHebrewCopy() {
+        XCTAssertEqual(ShellRoute.terms.navigationTitle, "תנאי שימוש ופרטיות")
+        XCTAssertEqual(ShellRoute.search.navigationTitle, "חיפוש")
+        XCTAssertEqual(ShellRoute.calendarReader(AppLinkTarget(perekID: 1)).navigationTitle, "תנ\"ך על הפרק")
+    }
+
     func testUserInputBeforeStartupIsAbsorbed() async {
         let coordinator = ShellNavigationCoordinator()
         let admission = await coordinator.performUser(.push(.search))

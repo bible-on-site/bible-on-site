@@ -3,11 +3,10 @@ import TanahFeatureState
 
 struct HomeView: View {
     @ObservedObject var viewModel: ShellViewModel
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            searchEntry
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     hero
@@ -38,93 +37,38 @@ struct HomeView: View {
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 10) {
-            Group {
-                if dynamicTypeSize.usesAccessibilityLayout {
-                    VStack(alignment: .leading, spacing: 12) {
-                        brand
-                        preferencesButton
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    HStack(spacing: 12) {
-                        brand
-                        Spacer()
-                        preferencesButton
-                    }
-                }
+    private var searchEntry: some View {
+        Button {
+            viewModel.activate(route: .search)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.title3)
+                    .foregroundStyle(HomeColors.blue)
+                    .accessibilityHidden(true)
+                Text("חיפוש בתנ\"ך ובאפליקציה")
+                    .font(.body)
+                    .foregroundStyle(HomeColors.primaryText)
+                Spacer()
             }
-
-            Button {
-                viewModel.activate(route: .search)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.title3)
-                        .foregroundStyle(HomeColors.blue)
-                        .accessibilityHidden(true)
-                    Text("חיפוש בתנ\"ך ובאפליקציה")
-                        .font(.body)
-                        .foregroundStyle(HomeColors.primaryText)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(HomeColors.searchSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(HomeColors.border, lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("חיפוש בתנ\"ך ובפריטי הניווט באפליקציה")
-            .accessibilityIdentifier("HomeGlobalSearch")
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(HomeColors.searchSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(HomeColors.border, lineWidth: 1)
+            )
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("חיפוש בתנ\"ך ובפריטי הניווט באפליקציה")
+        .accessibilityIdentifier("HomeGlobalSearch")
         .padding(.horizontal, 22)
         .padding(.top, 8)
         .padding(.bottom, 12)
         .frame(maxWidth: 680)
         .frame(maxWidth: .infinity)
         .background(HomeColors.background)
-    }
-
-    private var brand: some View {
-        HStack(spacing: 9) {
-            Image(systemName: "book")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 32, height: 32)
-                .background(HomeColors.blue)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .rotationEffect(.degrees(-8))
-                .accessibilityHidden(true)
-            Text("על הפרק")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(HomeColors.primaryText)
-        }
-    }
-
-    private var preferencesButton: some View {
-        Button {
-            viewModel.activate(route: .preferences)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "gearshape")
-                    .font(.title3)
-                Text("העדפות")
-                    .font(.headline)
-            }
-            .foregroundStyle(HomeColors.blue)
-            .padding(.horizontal, 14)
-            .frame(minWidth: 118, minHeight: 56)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(HomeColors.border, lineWidth: 1)
-            )
-        }
-        .accessibilityIdentifier("HomePreferences")
     }
 
     private var hero: some View {

@@ -4,7 +4,8 @@ import UIKit
 
 /// iOS 15 navigation composition edge. UIKit supplies real push/pop completion
 /// and right-edge interactive Back while the feature-state coordinator remains
-/// the canonical navigation model.
+/// the canonical navigation model. The chrome itself is the platform navigation
+/// bar rather than app-drawn header or capsule controls.
 struct ShellNavigationController: UIViewControllerRepresentable {
     let model: ShellViewModel
     let rootContent: AnyView
@@ -16,12 +17,26 @@ struct ShellNavigationController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UINavigationController {
         let rootController = UIHostingController(rootView: rootContent)
         rootController.view.backgroundColor = .clear
+        Self.configureRootNavigationItem(rootController, coordinator: context.coordinator)
+
         let navigationController = UINavigationController(rootViewController: rootController)
-        navigationController.setNavigationBarHidden(true, animated: false)
+        navigationController.setNavigationBarHidden(false, animated: false)
         navigationController.delegate = context.coordinator
         navigationController.view.backgroundColor = .systemBackground
         navigationController.view.semanticContentAttribute = .forceRightToLeft
         navigationController.navigationBar.semanticContentAttribute = .forceRightToLeft
+        navigationController.navigationBar.prefersLargeTitles = true
+        navigationController.navigationBar.tintColor = UIColor(
+            red: 40 / 255,
+            green: 102 / 255,
+            blue: 231 / 255,
+            alpha: 1
+        )
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithDefaultBackground()
+        navigationController.navigationBar.standardAppearance = appearance
+        navigationController.navigationBar.compactAppearance = appearance
+        navigationController.navigationBar.scrollEdgeAppearance = appearance
         return navigationController
     }
 
@@ -29,15 +44,78 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         context.coordinator.synchronize(navigationController: navigationController)
     }
 
+    private static func configureRootNavigationItem(_ controller: UIViewController, coordinator: Coordinator) {
+        controller.navigationItem.title = "על הפרק"
+        controller.navigationItem.largeTitleDisplayMode = .always
+
+        let preferences = UIBarButtonItem(
+            image: UIImage(systemName: "gearshape"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.openPreferences)
+        )
+        preferences.accessibilityLabel = "העדפות"
+        preferences.accessibilityIdentifier = "HomePreferences"
+        controller.navigationItem.rightBarButtonItem = preferences
+    }
+
+    private static func configureDestinationNavigationItem(
+        _ controller: UIViewController,
+        route: ShellRoute,
+        coordinator: Coordinator
+    ) {
+        controller.navigationItem.title = route.navigationTitle
+        controller.navigationItem.largeTitleDisplayMode = .never
+        controller.navigationItem.hidesBackButton = true
+        controller.navigationItem.leftItemsSupplementBackButton = false
+        controller.navigationItem.leftBarButtonItem = makeBackBarButtonItem(coordinator: coordinator)
+
+        let home = UIBarButtonItem(
+            image: UIImage(systemName: "house"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.goHome)
+        )
+        home.accessibilityLabel = "מסך הבית"
+        home.accessibilityIdentifier = "TopBarHomeButton"
+        controller.navigationItem.rightBarButtonItem = home
+    }
+
+    private static func makeBackBarButtonItem(coordinator: Coordinator) -> UIBarButtonItem {
+        let back = UIBarButtonItem(
+            image: UIImage(systemName: "chevron.backward"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.performNativeBack)
+        )
+        back.accessibilityLabel = "חזרה"
+        back.accessibilityIdentifier = "TopBarBackButton"
+        return back
+    }
+
     final class Coordinator: NSObject, UINavigationControllerDelegate {
         private let model: ShellViewModel
+        private weak var navigationController: UINavigationController?
         private var routes: [ShellRoute] = []
 
         init(model: ShellViewModel) {
             self.model = model
         }
 
+        @objc func openPreferences() {
+            model.activate(route: .preferences)
+        }
+
+        @objc func goHome() {
+            model.goHome()
+        }
+
+        @objc func performNativeBack() {
+            navigationController?.popViewController(animated: true)
+        }
+
         func synchronize(navigationController: UINavigationController) {
+            self.navigationController = navigationController
             let desiredRoutes = model.navigationPath
             guard desiredRoutes != routes else {
                 return
@@ -58,6 +136,12 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             didShow viewController: UIViewController,
             animated: Bool
         ) {
+            if viewController !== navigationController.viewControllers.first {
+                // Reassert after presentation so the stock button cannot duplicate
+                // the automation-identified replacement.
+                viewController.navigationItem.hidesBackButton = true
+                viewController.navigationItem.leftItemsSupplementBackButton = false
+            }
             model.navigationPresentationDidSettle()
             let actualRouteCount = max(0, navigationController.viewControllers.count - 1)
             guard actualRouteCount < routes.count else {
@@ -76,6 +160,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
                 rootView: AnyView(ShellDestinationView(route: route, viewModel: model))
             )
             controller.view.backgroundColor = .systemBackground
+            ShellNavigationController.configureDestinationNavigationItem(controller, route: route, coordinator: self)
             return controller
         }
 
