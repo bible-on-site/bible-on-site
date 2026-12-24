@@ -27,18 +27,18 @@ struct HomeTileButton: View {
     private var smallContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image(systemName: iconName)
-                .font(.system(size: 26))
+                .font(.title2)
                 .foregroundStyle(iconColor)
                 .accessibilityHidden(true)
             Spacer(minLength: 8)
             Text(tile.title)
-                .font(.system(size: tile.title.count > 14 ? 19 : 22, weight: .bold))
+                .font(tile.title.count > 14 ? Font.title3.weight(.bold) : Font.title2.weight(.bold))
                 .foregroundStyle(titleColor)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !tile.subtitle.isEmpty {
                 Text(tile.subtitle)
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(titleColor.opacity(0.72))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,20 +69,20 @@ struct HomeTileButton: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 Text(heroEyebrow)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(Color.white)
                 Text(tile.title)
-                    .font(.system(size: 32, weight: .bold))
+                    .font(.title.weight(.bold))
                     .foregroundStyle(Color.white)
                 Text(tile.subtitle)
-                    .font(.system(size: 15))
+                    .font(.subheadline)
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 18) {
                     Text(heroActionTitle)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.headline)
                     Image(systemName: "arrow.left")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.headline)
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(tile.automationID == "HomeMoadim" ? HomeColors.navy : Color.white)
@@ -116,14 +116,14 @@ struct HomeTileButton: View {
         case "HomeIndex": return "books.vertical"
         case "HomeCalendar": return "calendar"
         case "HomeParasha": return "book"
-        case "HomeTanahpedia": return "globe"
+        case "HomeTanahpedia": return "text.book.closed"
         case "HomeMasora": return "book.closed"
         case "HomeMoadim": return "calendar.badge.clock"
         case "HomeAuthors": return "person.2"
         case "HomeBulletin": return "doc.plaintext"
         case "HomeContact": return "envelope"
         case "HomeDonations": return "heart"
-        case "HomeTerms": return "hammer"
+        case "HomeTerms": return "doc.text"
         default: return "square"
         }
     }
@@ -160,6 +160,7 @@ struct HomeTileButton: View {
 struct HomeTileGrid: View {
     let tiles: [HomeTile]
     let activate: (HomeTile) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 12) {
@@ -184,13 +185,24 @@ struct HomeTileGrid: View {
 
     @ViewBuilder
     private func smallRow(_ firstID: String, _ secondID: String) -> some View {
-        HStack(spacing: 12) {
-            if let first = tile(firstID) {
-                HomeTileButton(tile: first, action: { activate(first) })
+        if dynamicTypeSize.usesAccessibilityLayout {
+            VStack(spacing: 12) {
+                rowButtons(firstID, secondID)
             }
-            if let second = tile(secondID) {
-                HomeTileButton(tile: second, action: { activate(second) })
+        } else {
+            HStack(spacing: 12) {
+                rowButtons(firstID, secondID)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func rowButtons(_ firstID: String, _ secondID: String) -> some View {
+        if let first = tile(firstID) {
+            HomeTileButton(tile: first, action: { activate(first) })
+        }
+        if let second = tile(secondID) {
+            HomeTileButton(tile: second, action: { activate(second) })
         }
     }
 
@@ -235,5 +247,16 @@ enum HomeColors {
             uiColor: UIColor { traits in
                 traits.userInterfaceStyle == .dark ? dark : light
             })
+    }
+}
+
+extension DynamicTypeSize {
+    var usesAccessibilityLayout: Bool {
+        switch self {
+        case .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5:
+            return true
+        default:
+            return false
+        }
     }
 }
