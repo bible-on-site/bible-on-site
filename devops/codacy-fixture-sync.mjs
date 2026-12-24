@@ -14,78 +14,60 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+
+// pre-commit's node hook environments expose additional_dependencies through
+// NODE_PATH. Node ESM imports intentionally ignore NODE_PATH, while
+// createRequire keeps the pinned isolated dependency resolvable there.
+const { parse: parseYaml } = createRequire(import.meta.url)("yaml");
 
 const CODACY_CONFIG = ".codacy.yml";
 const CORRUPT_JSON_RE = /(?:^|\/)[^/]*\.corrupt\.json$/;
 
-function indentOf(line) {
-	return line.match(/^ */)?.[0].length ?? 0;
+function isYamlMapping(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseYamlScalar(text) {
-	const trimmed = text.trim();
-	const doubleQuoted = trimmed.match(/^"((?:\\.|[^"\\])*)"/);
-	if (doubleQuoted) {
-		try {
-			return JSON.parse(`"${doubleQuoted[1]}"`);
-		} catch {
-			return doubleQuoted[1];
-		}
+function readOptionalMapping(value, path) {
+	if (value === null || value === undefined) return {};
+	if (!isYamlMapping(value)) throw new Error(`${path} must be a YAML mapping`);
+	return value;
+}
+
+function readExclusions(engineConfig, path) {
+	const excludePaths = engineConfig.exclude_paths;
+	if (excludePaths === null || excludePaths === undefined) return [];
+	if (!Array.isArray(excludePaths)) throw new Error(`${path}.exclude_paths must be a YAML sequence`);
+	if (excludePaths.some((entry) => typeof entry !== "string")) {
+		throw new Error(`${path}.exclude_paths entries must be strings`);
 	}
-	const singleQuoted = trimmed.match(/^'((?:''|[^'])*)'/);
-	if (singleQuoted) return singleQuoted[1].replace(/''/g, "'");
-	return trimmed.replace(/\s+#.*$/, "").trim();
-}
-
-function parseInlineList(text) {
-	const start = text.indexOf("[");
-	const end = text.lastIndexOf("]");
-	if (start === -1 || end <= start) return [];
-	return text
-		.slice(start + 1, end)
-		.split(",")
-		.map((part) => parseYamlScalar(part))
-		.filter(Boolean);
+	return excludePaths;
 }
 
 /** Extract exact/legacy Jackson engine exclude lists from .codacy.yml. */
 export function extractJacksonExclusions(yaml) {
-	const result = { jacksonlinter: [], jackson: [] };
-	let engine = null;
-	let collecting = false;
-
-	for (const rawLine of yaml.split(/\r?\n/)) {
-		if (!rawLine.trim() || rawLine.trimStart().startsWith("#")) continue;
-		const indent = indentOf(rawLine);
-		const text = rawLine.trim();
-
-		if (indent === 2) {
-			collecting = false;
-			const match = text.match(/^([A-Za-z0-9_-]+)\s*:/);
-			engine = match?.[1] ?? null;
-			continue;
-		}
-		if (engine !== "jacksonlinter" && engine !== "jackson") continue;
-
-		if (indent === 4) {
-			collecting = false;
-			const match = text.match(/^exclude_paths\s*:\s*(.*)$/);
-			if (match) {
-				const rest = match[1].trim();
-				if (rest.startsWith("[")) result[engine].push(...parseInlineList(rest));
-				else collecting = true;
-			}
-			continue;
-		}
-
-		if (collecting && indent >= 6 && text.startsWith("-")) {
-			const value = parseYamlScalar(text.slice(1));
-			if (value) result[engine].push(value);
-		}
+	let document;
+	try {
+		document = parseYaml(yaml);
+	} catch (error) {
+		const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+		throw new Error(`${CODACY_CONFIG} is not valid YAML: ${message}`, { cause: error });
 	}
-	return result;
+	if (document === null || document === undefined) return { jacksonlinter: [], jackson: [] };
+	if (!isYamlMapping(document)) throw new Error(`${CODACY_CONFIG} must contain a YAML mapping`);
+	const engines = readOptionalMapping(document.engines, "engines");
+	return {
+		jacksonlinter: readExclusions(
+			readOptionalMapping(engines.jacksonlinter, "engines.jacksonlinter"),
+			"engines.jacksonlinter",
+		),
+		jackson: readExclusions(
+			readOptionalMapping(engines.jackson, "engines.jackson"),
+			"engines.jackson",
+		),
+	};
 }
 
 function globSegmentMatches(pattern, text) {
@@ -217,10 +199,17 @@ function main() {
 		// A missing Codacy config means no engine coverage exists; validation below
 		// still enforces that any corrupt fixture is reported.
 	}
-	const findings = validateCorruptFixtureSync({
-		yaml,
-		files: collectCorruptJsonFiles(),
-	});
+	let findings;
+	try {
+		findings = validateCorruptFixtureSync({
+			yaml,
+			files: collectCorruptJsonFiles(),
+		});
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(`codacy-fixture-sync: ${message}`);
+		process.exit(1);
+	}
 	if (findings.length > 0) {
 		for (const finding of findings) console.error(`codacy-fixture-sync: ${finding}`);
 		process.exit(1);

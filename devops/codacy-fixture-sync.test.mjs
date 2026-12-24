@@ -35,7 +35,15 @@ function configWithEngine(engine, fixture) {
 
 describe("codacy-fixture-sync yaml extraction", () => {
 	it("extracts jacksonlinter and legacy jackson block-list entries", () => {
-		const yaml = `${configWithEngine("jacksonlinter", "one.corrupt.json")}${configWithEngine("jackson", "two.corrupt.json")}`;
+		const yaml = [
+			"engines:",
+			"  jacksonlinter:",
+			"    exclude_paths:",
+			'      - "one.corrupt.json"',
+			"  jackson:",
+			"    exclude_paths:",
+			'      - "two.corrupt.json"',
+		].join("\n");
 		assert.deepEqual(extractJacksonExclusions(yaml), {
 			jacksonlinter: ["one.corrupt.json"],
 			jackson: ["two.corrupt.json"],
@@ -62,6 +70,54 @@ describe("codacy-fixture-sync yaml extraction", () => {
 			"one.corrupt.json",
 			"two.corrupt.json",
 		]);
+	});
+
+	it("parses same-indentation and deeper block sequences identically", () => {
+		const deeper = [
+			"engines:",
+			"  jacksonlinter:",
+			"    exclude_paths:",
+			'      - "one.corrupt.json"',
+			'      - "two.corrupt.json"',
+		].join("\n");
+		const sameIndentation = [
+			"engines:",
+			"  jacksonlinter:",
+			"    exclude_paths:",
+			'    - "one.corrupt.json"',
+			'    - "two.corrupt.json"',
+		].join("\n");
+		assert.deepEqual(extractJacksonExclusions(sameIndentation), extractJacksonExclusions(deeper));
+	});
+
+	it("parses quoted engine keys and multiline flow sequences", () => {
+		const yaml = [
+			"engines:",
+			'  "jacksonlinter":',
+			"    exclude_paths: [",
+			'      "one.corrupt.json",',
+			"      'two.corrupt.json',",
+			"    ]",
+		].join("\n");
+		assert.deepEqual(extractJacksonExclusions(yaml).jacksonlinter, [
+			"one.corrupt.json",
+			"two.corrupt.json",
+		]);
+	});
+
+	it("fails loudly for malformed YAML", () => {
+		assert.throws(() => extractJacksonExclusions("engines: [\n"), /not valid YAML/);
+	});
+
+	it("fails loudly for structurally invalid exclusion lists", () => {
+		assert.throws(
+			() => extractJacksonExclusions("engines:\n  jacksonlinter:\n    exclude_paths: scalar\n"),
+			/exclude_paths must be a YAML sequence/,
+		);
+		assert.throws(
+			() => extractJacksonExclusions("engines:\n  jacksonlinter:\n    exclude_paths:\n      - 1\n"),
+			/entries must be strings/,
+		);
 	});
 });
 

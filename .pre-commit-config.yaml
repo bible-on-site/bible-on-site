@@ -150,14 +150,19 @@ repos:
         priority: 10
       # #4288 parity: a deliberately corrupt JSON fixture can never pass
       # Jackson Linter. Keep the exact fixture list and engine-scoped
-      # jacksonlinter exclusions synchronized in both directions.
+      # jacksonlinter exclusions synchronized in both directions. This is
+      # always_run because upstream pre-commit and prek omit deleted paths
+      # from filename matching; deleting a fixture must not leave a stale
+      # exclusion behind. Limit it to the pre-commit stage so the inexpensive
+      # repository-state check does not run again in no-file post-commit hooks.
       - id: codacy-corrupt-fixture-sync
         name: Codacy corrupt fixture exclusions
         entry: node devops/codacy-fixture-sync.mjs
         language: node
-        additional_dependencies: ["@types/node@26.6.12"]
-        files: ^(\.codacy\.yml|.*\.corrupt\.json|devops/codacy-fixture-sync\.mjs)$
+        additional_dependencies: ["@types/node@26.6.12", "yaml@2.9.1"]
+        always_run: true
         pass_filenames: false
+        stages: [pre-commit]
         priority: 10
       # Module checks migrated from .husky/pre-commit. precommit-run.mjs
       # re-derives the changed-file set relative to MERGE_HEAD during merges,
