@@ -237,7 +237,6 @@ public partial class PerekPage
         _focusedWordSpans.Clear();
         FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
-        FocusedPasukOverlay.PerushimSource = null;
         PerekCarousel.InputTransparent = false;
         AutomationProperties.SetExcludedWithChildren(PerekCarousel, false);
         if (stopPlayback && _audioDecoder != null)
