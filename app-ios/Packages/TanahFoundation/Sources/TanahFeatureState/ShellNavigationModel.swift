@@ -91,6 +91,7 @@ public enum ShellRoute: Codable, Equatable, Sendable {
 
 public enum ShellNavigationCommand: Equatable, Sendable {
     case push(ShellRoute)
+    case replaceWithRoot(ShellRoute)
     case pop
     case popToRoot
     case openAppLink(AppLinkTarget)
@@ -261,6 +262,12 @@ public actor ShellNavigationCoordinator {
         case .push(let route):
             stack.append(route)
             return true
+        case .replaceWithRoot(let route):
+            guard stack != [route] else {
+                return false
+            }
+            stack = [route]
+            return true
         case .pop:
             guard !stack.isEmpty else {
                 return false
@@ -274,29 +281,33 @@ public actor ShellNavigationCoordinator {
             stack.removeAll()
             return true
         case .openAppLink(let target):
-            // A /929 link belongs to the Perek reading division alone. Other
-            // division readers (parasha/masora/moed) are foreign readers and
-            // must not be retargeted merely because they happen to be in the
-            // stack.
-            if let readerIndex = stack.lastIndex(where: {
-                if case .calendarReader = $0 {
-                    return true
-                }
-                return false
-            }),
-                let existingTarget = stack[readerIndex].readerTarget
-            {
-                guard existingTarget != target else {
-                    pendingAppLink = nil
-                    return false
-                }
-                stack[readerIndex] = .calendarReader(target)
-            } else {
-                stack.append(.calendarReader(target))
-            }
-            pendingAppLink = nil
-            return true
+            return applyOpenAppLink(target)
         }
+    }
+
+    private func applyOpenAppLink(_ target: AppLinkTarget) -> Bool {
+        // A /929 link belongs to the Perek reading division alone. Other
+        // division readers (parasha/masora/moed) are foreign readers and
+        // must not be retargeted merely because they happen to be in the
+        // stack.
+        if let readerIndex = stack.lastIndex(where: {
+            if case .calendarReader = $0 {
+                return true
+            }
+            return false
+        }),
+            let existingTarget = stack[readerIndex].readerTarget
+        {
+            guard existingTarget != target else {
+                pendingAppLink = nil
+                return false
+            }
+            stack[readerIndex] = .calendarReader(target)
+        } else {
+            stack.append(.calendarReader(target))
+        }
+        pendingAppLink = nil
+        return true
     }
 
     private func beginTransition() -> Int {

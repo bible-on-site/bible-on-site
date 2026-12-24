@@ -94,6 +94,41 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(state.stack, [])
     }
 
+    func testReplaceWithRootSwitchesSectionsWithoutGrowingTheStack() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let search = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: search.generation))
+        let reader = await coordinator.performUser(.push(.calendarReader(AppLinkTarget(perekID: 1))))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: reader.generation))
+
+        let calendar = await coordinator.performUser(.replaceWithRoot(.calendar))
+        XCTAssertEqual(calendar.action, .performed)
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: calendar.generation))
+        var state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.calendar])
+
+        let tanahpedia = await coordinator.performUser(.replaceWithRoot(.tanahpedia))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: tanahpedia.generation))
+        state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.tanahpedia])
+    }
+
+    func testReplaceWithCurrentRootIsACompletedNoOp() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let search = await coordinator.performUser(.replaceWithRoot(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: search.generation))
+
+        let duplicate = await coordinator.performUser(.replaceWithRoot(.search))
+        XCTAssertEqual(duplicate.action, .completedWithoutTransition)
+        let state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.search])
+        XCTAssertFalse(state.navigationInFlight)
+    }
+
     func testAppLinkPushesCalendarReaderAndRetargetsThatReaderInPlace() async {
         let coordinator = ShellNavigationCoordinator()
         let rootGeneration = await coordinator.completeStartup()
