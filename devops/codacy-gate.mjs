@@ -107,6 +107,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 	const regexPrefixKeywords = new Set([
 		"await",
 		"case",
+		"default",
 		"delete",
 		"do",
 		"else",
@@ -121,56 +122,101 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 		"void",
 		"yield",
 	]);
-	const identifierStartRe = /[\p{ID_Start}$_]/u;
-	const identifierPartRe = /[\p{ID_Continue}$_\u200c\u200d]/u;
-	const digitRe = /\d/;
+	const controlKeywords = new Set(["catch", "for", "if", "switch", "while", "with"]);
+	// Token-boundary scanning only needs a heuristic: non-ASCII characters are
+	// treated as identifier text so Unicode identifiers scan without embedding
+	// Unicode tables.
+	const isDigit = (char) => char >= "0" && char <= "9";
+	const isAsciiLetter = (char) => (char >= "a" && char <= "z") || (char >= "A" && char <= "Z");
+	const isIdentifierStart = (char) =>
+		char === "$" || char === "_" || isAsciiLetter(char) || char >= "\u0080";
+	const isIdentifierPart = (char) => isIdentifierStart(char) || isDigit(char);
+	const isWhitespace = (char) => char !== "" && char.trim() === "";
 	const operandToken = { type: "operand" };
 	const opensRegex = (token) => !token || token.type !== "operand";
 
-	// Masks a /.../flags literal starting at i; returns the index past any flags.
-	const scanRegex = (i) => {
-		blank(i++);
+	// Masks a valid /.../flags literal starting at start; returns the index past
+	// any flags, or -1 when the slash is not a complete regex literal. Regex
+	// literals cannot cross a line terminator, so failing that validation avoids
+	// masking the rest of a file after JSX or another non-regex slash.
+	const scanRegex = (start) => {
+		let i = start + 1;
 		let inClass = false;
 		while (i < src.length) {
+			if (src[i] === "\n" || src[i] === "\r") return -1;
 			if (src[i] === "\\") {
-				blank(i++);
-				if (i < src.length) blank(i++);
+				if (i + 1 >= src.length || src[i + 1] === "\n" || src[i + 1] === "\r") return -1;
+				i += 2;
 				continue;
 			}
 			if (src[i] === "[") inClass = true;
 			else if (src[i] === "]") inClass = false;
 			else if (src[i] === "/" && !inClass) {
-				blank(i++);
-				while (i < src.length && identifierPartRe.test(src[i])) blank(i++);
+				i++;
+				while (i < src.length && isIdentifierPart(src[i])) i++;
+				for (let j = start; j < i; j++) blank(j);
 				return i;
 			}
-			blank(i++);
+			i++;
 		}
-		return i;
+		return -1;
 	};
 
-	const scanPlainToken = (i, previousToken) => {
-		if (/\s/.test(src[i])) return { next: i + 1, token: previousToken };
-		if (identifierStartRe.test(src[i])) {
+	// JSX closing tags are not regex literals; recognize their tag-name shape so
+	// a </div> or </> in TSX/JSX does not start a regex scan.
+	const isJsxClosingTag = (slash) => {
+		if (src[slash - 1] !== "<") return false;
+		let i = slash + 1;
+		if (src[i] === ">") return true;
+		if (!isIdentifierStart(src[i] ?? "")) return false;
+		i++;
+		while (
+			i < src.length &&
+			(isIdentifierPart(src[i]) || src[i] === "." || src[i] === "-" || src[i] === ":")
+		) {
+			i++;
+		}
+		while (i < src.length && isWhitespace(src[i])) i++;
+		return src[i] === ">";
+	};
+
+	const scanPlainToken = (i, previousToken, controlParens) => {
+		if (isWhitespace(src[i])) return { next: i + 1, token: previousToken };
+		if (isIdentifierStart(src[i])) {
 			let end = i + 1;
-			while (end < src.length && identifierPartRe.test(src[end])) end++;
+			while (end < src.length && isIdentifierPart(src[end])) end++;
 			const value = src.slice(i, end);
 			const dotted = previousToken?.type === "operator" && previousToken.value === ".";
-			return {
-				next: end,
-				token: {
-					type: regexPrefixKeywords.has(value) && !dotted ? "keyword" : "operand",
-					value,
-				},
-			};
+			const type = dotted
+				? "operand"
+				: controlKeywords.has(value)
+					? "control"
+					: regexPrefixKeywords.has(value)
+						? "keyword"
+						: "operand";
+			return { next: end, token: { type, value } };
 		}
-		if (digitRe.test(src[i]) || (src[i] === "." && digitRe.test(src[i + 1] ?? ""))) {
+		if (isDigit(src[i]) || (src[i] === "." && isDigit(src[i + 1] ?? ""))) {
 			let end = i + 1;
-			while (end < src.length && /[\w$.]/.test(src[end])) end++;
+			while (end < src.length && (isIdentifierPart(src[end]) || src[end] === ".")) end++;
 			return { next: end, token: operandToken };
 		}
+		if (src[i] === "(") {
+			controlParens.push(previousToken?.type === "control");
+			return { next: i + 1, token: { type: "operator", value: src[i] } };
+		}
+		if (src[i] === ")") {
+			const closesControlHead = controlParens.pop() === true;
+			return {
+				next: i + 1,
+				token: closesControlHead ? { type: "keyword", value: "control-close" } : operandToken,
+			};
+		}
+		if (src[i] === "!" && previousToken?.type === "operand" && src[i + 1] !== "=") {
+			return { next: i + 1, token: operandToken };
+		}
 		const pair = src.slice(i, i + 2);
-		if (pair === "++" || pair === "--" || src[i] === ")" || src[i] === "]" || src[i] === "}") {
+		if (pair === "++" || pair === "--" || src[i] === "]" || src[i] === "}") {
 			return { next: i + (pair === "++" || pair === "--" ? 2 : 1), token: operandToken };
 		}
 		return { next: i + 1, token: { type: "operator", value: src[i] } };
@@ -192,6 +238,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 				i += 2; // ${ stays unmasked — it is executable code
 				let depth = 1;
 				let expressionToken = null;
+				const expressionControlParens = [];
 				while (i < src.length && depth > 0) {
 					const two = src.slice(i, i + 2);
 					if (lineComment && two === lineComment) {
@@ -216,10 +263,13 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 						expressionToken = operandToken;
 						continue;
 					}
-					if (regexLiterals && src[i] === "/" && opensRegex(expressionToken)) {
-						i = scanRegex(i);
-						expressionToken = operandToken;
-						continue;
+					if (regexLiterals && src[i] === "/" && opensRegex(expressionToken) && !isJsxClosingTag(i)) {
+						const regexEnd = scanRegex(i);
+						if (regexEnd !== -1) {
+							i = regexEnd;
+							expressionToken = operandToken;
+							continue;
+						}
 					}
 					if (src[i] === "{") {
 						depth++;
@@ -237,7 +287,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 						i++;
 						continue;
 					}
-					const scanned = scanPlainToken(i, expressionToken);
+					const scanned = scanPlainToken(i, expressionToken, expressionControlParens);
 					expressionToken = scanned.token;
 					i = scanned.next;
 				}
@@ -250,6 +300,7 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 
 	let i = 0;
 	let token = null;
+	const controlParens = [];
 	while (i < src.length) {
 		const two = src.slice(i, i + 2);
 		if (lineComment && two === lineComment) {
@@ -269,12 +320,15 @@ function maskNonCode(src, { lineComment, blockComment, strings, regexLiterals = 
 			token = operandToken;
 			continue;
 		}
-		if (regexLiterals && src[i] === "/" && opensRegex(token)) {
-			i = scanRegex(i);
-			token = operandToken;
-			continue;
+		if (regexLiterals && src[i] === "/" && opensRegex(token) && !isJsxClosingTag(i)) {
+			const regexEnd = scanRegex(i);
+			if (regexEnd !== -1) {
+				i = regexEnd;
+				token = operandToken;
+				continue;
+			}
 		}
-		const scanned = scanPlainToken(i, token);
+		const scanned = scanPlainToken(i, token, controlParens);
 		token = scanned.token;
 		i = scanned.next;
 	}

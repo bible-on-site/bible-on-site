@@ -148,4 +148,49 @@ describe("codacy-gate JavaScript regex literal masking", () => {
 		assert.equal(realCall.status, 1);
 		assert.match(realCall.stderr, /no-replaceall/);
 	});
+
+	it("does not let JSX closing tags mask later code", () => {
+		const r = runFixture("jsx-closing-tag.tsx", [
+			"const element = (",
+			"\t<div>",
+			"\t\ttext",
+			"\t</div>",
+			");",
+			'input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /jsx-closing-tag\.tsx:6/);
+	});
+
+	it("masks regex literals after control-flow conditions without hiding later code", () => {
+		const r = runFixture("control-regex.mjs", [
+			"if (ready) /a+.replaceAll(x)+/.test(value);",
+			'input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.equal((r.stderr.match(/no-replaceall/g) ?? []).length, 1, r.stderr);
+		assert.doesNotMatch(r.stderr, /control-regex\.mjs:1/);
+		assert.match(r.stderr, /control-regex\.mjs:2/);
+	});
+
+	it("masks regex literals after export default without hiding later code", () => {
+		const r = runFixture("export-default-regex.mjs", [
+			"export default /a+.replaceAll(x)+/;",
+			'input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.equal((r.stderr.match(/no-replaceall/g) ?? []).length, 1, r.stderr);
+		assert.doesNotMatch(r.stderr, /export-default-regex\.mjs:1/);
+		assert.match(r.stderr, /export-default-regex\.mjs:2/);
+	});
+
+	it("does not mistake TypeScript non-null assertion division for a regex", () => {
+		const r = runFixture("nonnull-division.ts", [
+			'const result = count! / input.replaceAll("a", "b");',
+		]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /no-replaceall/);
+		assert.match(r.stderr, /nonnull-division\.ts:1/);
+	});
 });
