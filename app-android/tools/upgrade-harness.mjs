@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 const toolsDirectory = path.dirname(fileURLToPath(import.meta.url));
 const androidRoot = path.resolve(toolsDirectory, "..");
@@ -57,6 +59,59 @@ const continuitySeamBudgetExtra = "com.tanah.daily929.dev.extra.FIREBASE_CONTINU
 // probe's own worst case can never die to host-side impatience.
 const continuityReportMarginMs = 3_000;
 const continuityReportWaitMs = continuitySeamBudgetMs + continuityReportMarginMs;
+
+// Downloaded-content continuity constants. The reference mechanism for MAUI's
+// downloaded packs is content-addressed file existence inside the app sandbox —
+// never delivery bookkeeping — so the continuity proof seeds the exact bytes a
+// production install would carry and asserts bit-identity plus contract
+// resolution after the in-place upgrade.
+const contentProbeExtra = "com.tanah.daily929.dev.extra.RUN_CONTENT_REFERENCES_PROBE";
+const contentReportRemotePath = "files/debug-contract-shell/content-references-probe-report.json";
+const recitationRemoteDirectory = "files/extensions/recitation";
+const notesDatabaseRemotePath = "files/sefaria-dump-5784-sivan-4.perushim_notes.sqlite";
+const notesIndexRemotePath = "files/sefaria-dump-5784-sivan-4.hebrew_search.sqlite";
+const notesRemovedMarkerRemotePath = `${notesDatabaseRemotePath}.removed`;
+// Payload provenance: every seeded byte is release-published content of the
+// donor's own release tag, pinned by the SHA-256 the release's asset-packs.json
+// manifest carries. The hashes are immutable release content — a mismatch means
+// the cache or the release itself was tampered with, never a harness update.
+const payloadReleaseBaseUrl = "https://github.com/bible-on-site/bible-on-site/releases/download/app-v5.1.95";
+const payloadCacheDirectory = path.join(androidRoot, "build", "content-payload-cache");
+const notesDatabasePayload = Object.freeze({
+	fileName: "sefaria-dump-5784-sivan-4.perushim_notes.sqlite",
+	sha256: "a5740b1320981d50288f0ad62a24d89f9d1f9a6a7c67810a1414a5de61c9defb",
+	bytes: 111_149_056,
+});
+const notesIndexPayload = Object.freeze({
+	fileName: "sefaria-dump-5784-sivan-4.hebrew_search.sqlite",
+	sha256: "3c19dbf24181ec0a59b29c09523277442f3561d748a37b76931e7d6086022874",
+	bytes: 93_368_320,
+});
+// Three small sefer packs approximate the common partial-install state without
+// gigabytes of fixture traffic: the recitation contract treats every sefer
+// independently, so coverage of the extraction/seeding path is complete.
+const recitationZipPayloads = Object.freeze({
+	"recitation-16.zip": Object.freeze({
+		sha256: "6752fc8d0c144c22841051fd1097e0ee5c519e631d3b256bec9bfbaabe08915d",
+		bytes: 691_579,
+	}),
+	"recitation-22.zip": Object.freeze({
+		sha256: "40dd0256be1cac2465b8ab45333fe7de93c311e2b9f3439fa7823ed33352b500",
+		bytes: 1_385_446,
+	}),
+	"recitation-25.zip": Object.freeze({
+		sha256: "3dcc4681fa48b8cc5c98a78e22a7043c22b34620d736d804e057d7b967173ace",
+		bytes: 158_672,
+	}),
+});
+// Metadata contract pins of the real notes payload, read off the release bytes
+// with sqlite3: the generation timestamp the search index fingerprints against
+// (the index carries exactly `v4:{timestamp}:n2` — MAUI FingerprintAsync renders
+// the v4 scheme with SearchText.NormalizationVersion 2), and the perush-catalog
+// snapshot size the pack was generated with.
+const expectedNotesBuildTimestamp = 1_797_816_147;
+const expectedNotesSearchFingerprint = `v4:${expectedNotesBuildTimestamp}:n2`;
+const expectedPerushCatalogEntries = 111;
 
 const expectedBookmarkNames = Object.freeze({
 	2: "מדורת & \"quoted\" <tag>",
@@ -114,6 +169,8 @@ const upgradeTierScenarios = Object.freeze([
 	"upgrade-continuity",
 	"upgrade-never-signed-in",
 	"upgrade-encrypted-store",
+	"upgrade-content-references",
+	"upgrade-content-removed-marker",
 ]);
 
 function usage() {
@@ -340,6 +397,223 @@ async function readRemoteFile(serial, packageName, remotePath) {
 
 async function removeRemoteFiles(serial, packageName, remotePaths) {
 	await adbOnDevice(serial, ["shell", `run-as ${packageName} rm -f ${remotePaths.join(" ")}`]);
+}
+
+function sha256Hex(bytes) {
+	return createHash("sha256").update(bytes).digest("hex");
+}
+
+let stagingCounter = 0;
+
+/**
+ * Writes a binary payload into the app sandbox through adb push staging plus a
+ * run-as copy, then verifies the landed bytes with the device-side sha256sum
+ * applet. Piping binary through `adb shell` stdin is not an option: the host
+ * adb binary on Windows opens stdin in text mode and truncates at the first
+ * 0x1A byte — observed empirically as a 481-byte stub of a 691 KB payload. The
+ * push path is binary-safe, an order of magnitude faster, and the digest check
+ * certifies the landed bytes end to end.
+ */
+async function writeRemotePayloadFile(serial, packageName, remotePath, localFilePath, expectedSha256) {
+	const stagedRemotePath = `/data/local/tmp/harness-stage-${process.pid}-${stagingCounter++}`;
+	await adbOnDevice(serial, ["push", localFilePath, stagedRemotePath]);
+	const directory = path.posix.dirname(remotePath);
+	const copyCommand =
+		`run-as ${packageName} sh -c 'mkdir -p ${directory} && cat ${stagedRemotePath} > ${remotePath}'`;
+	await adbOnDevice(serial, ["shell", copyCommand]);
+	// Staging cleanup runs as shell: /data/local/tmp is shell-owned, so the
+	// app identity can read the staged bytes but never delete them.
+	await adbOnDevice(serial, ["shell", "rm", "-f", stagedRemotePath]);
+	const verification = await adbOnDevice(serial, ["shell", `run-as ${packageName} sha256sum ${remotePath}`]);
+	const deviceHash = verification.stdout.toString("utf8").trim().split(/\s+/)[0];
+	if (deviceHash !== expectedSha256) {
+		throw new Error(
+			`Landed payload bytes differ for ${remotePath}: device sha256 ${deviceHash}, expected ${expectedSha256}`,
+		);
+	}
+}
+
+/**
+ * Downloads one release payload into the host-side cache and verifies it
+ * against the immutable release-manifest pin on every run — a cache hit is
+ * re-verified rather than trusted, so a corrupted cache self-heals exactly
+ * once and never seeds wrong bytes silently.
+ */
+async function ensurePayloadCached(payload) {
+	await mkdir(payloadCacheDirectory, { recursive: true });
+	const cachedPath = path.join(payloadCacheDirectory, payload.fileName);
+	let bytes = null;
+	try {
+		bytes = await readFile(cachedPath);
+	} catch {
+		// A missing cache entry simply downloads below.
+	}
+	if (bytes === null || bytes.length !== payload.bytes || sha256Hex(bytes) !== payload.sha256) {
+		console.log(`downloading release payload ${payload.fileName} (${(payload.bytes / 1_048_576).toFixed(1)} MiB)`);
+		const response = await fetch(`${payloadReleaseBaseUrl}/${payload.fileName}`);
+		if (!response.ok) {
+			throw new Error(`Release payload download failed for ${payload.fileName}: HTTP ${response.status}`);
+		}
+		bytes = Buffer.from(await response.arrayBuffer());
+		await writeFile(cachedPath, bytes);
+	}
+	if (bytes.length !== payload.bytes || sha256Hex(bytes) !== payload.sha256) {
+		throw new Error(
+			`Release payload ${payload.fileName} does not match the asset-packs.json pin ` +
+				`(sha256 ${sha256Hex(bytes)}, ${bytes.length} bytes; expected ${payload.sha256}, ${payload.bytes} bytes) — ` +
+				"the seeded bytes must be exactly what the donor's release published",
+		);
+	}
+	return cachedPath;
+}
+
+/**
+ * Minimal zip central-directory reader for the recitation pack extraction
+ * replication. Handles stored and deflated entries; zip64 is unnecessary for
+ * sub-512-MB packs. Correctness does not rest on this parser alone: downstream
+ * every entry's bytes must hash to the digest its content-addressed name
+ * encodes, so a mis-parse fails loudly instead of seeding wrong bytes.
+ */
+function extractZipEntries(zipBytes) {
+	const endSignature = 0x06054b50;
+	let endOffset = -1;
+	const scanStart = Math.max(0, zipBytes.length - 22 - 65_535);
+	for (let index = zipBytes.length - 22; index >= scanStart; index -= 1) {
+		if (zipBytes.readUInt32LE(index) === endSignature) {
+			endOffset = index;
+			break;
+		}
+	}
+	if (endOffset < 0) {
+		throw new Error("zip end of central directory not found — not a zip archive");
+	}
+	const entryCount = zipBytes.readUInt16LE(endOffset + 10);
+	let centralOffset = zipBytes.readUInt32LE(endOffset + 16);
+	const entries = new Map();
+	for (let index = 0; index < entryCount; index += 1) {
+		if (zipBytes.readUInt32LE(centralOffset) !== 0x02014b50) {
+			throw new Error(`zip central directory entry ${index} is malformed`);
+		}
+		const method = zipBytes.readUInt16LE(centralOffset + 10);
+		const compressedSize = zipBytes.readUInt32LE(centralOffset + 20);
+		const uncompressedSize = zipBytes.readUInt32LE(centralOffset + 24);
+		const nameLength = zipBytes.readUInt16LE(centralOffset + 28);
+		const extraLength = zipBytes.readUInt16LE(centralOffset + 30);
+		const commentLength = zipBytes.readUInt16LE(centralOffset + 32);
+		const localHeaderOffset = zipBytes.readUInt32LE(centralOffset + 42);
+		const name = zipBytes.toString("utf8", centralOffset + 46, centralOffset + 46 + nameLength);
+		if (zipBytes.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+			throw new Error(`zip local header for ${name} is malformed`);
+		}
+		const localNameLength = zipBytes.readUInt16LE(localHeaderOffset + 26);
+		const localExtraLength = zipBytes.readUInt16LE(localHeaderOffset + 28);
+		const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
+		const compressed = zipBytes.subarray(dataStart, dataStart + compressedSize);
+		let data;
+		if (method === 0) {
+			data = Buffer.from(compressed);
+		} else if (method === 8) {
+			data = zlib.inflateRawSync(compressed);
+		} else {
+			throw new Error(`zip entry ${name} uses unsupported compression method ${method}`);
+		}
+		if (data.length !== uncompressedSize) {
+			throw new Error(`zip entry ${name} inflated to ${data.length}, expected ${uncompressedSize}`);
+		}
+		entries.set(name, data);
+		centralOffset += 46 + nameLength + extraLength + commentLength;
+	}
+	return entries;
+}
+
+/**
+ * Replicates the MAUI recitation extraction contract host-side: the zip bytes
+ * are pin-verified release payloads, every entry must carry the
+ * content-addressed playback shape, and the extracted bytes must hash to the
+ * digest the entry name encodes — the per-file verification the app itself
+ * performs before the atomic rename into the extension directory. Returns the
+ * seeded entries for the post-upgrade bit-identity assertions.
+ */
+async function seedRecitationPacks(serial, zipFileNames) {
+	const seeded = [];
+	for (const zipFileName of zipFileNames) {
+		const payload = Object.freeze({ fileName: zipFileName, ...recitationZipPayloads[zipFileName] });
+		const zipPath = await ensurePayloadCached(payload);
+		const entries = extractZipEntries(await readFile(zipPath));
+		for (const [entryName, data] of entries) {
+			const nameMatch = entryName.match(/^([0-9a-f]{64})\.(ogg|mp3)$/);
+			if (!nameMatch) {
+				throw new Error(`zip entry ${entryName} is not a content-addressed playback file`);
+			}
+			const digest = sha256Hex(data);
+			if (digest !== nameMatch[1]) {
+				throw new Error(
+					`zip entry ${entryName} hashes to ${digest} — the extraction replication ` +
+						"or the payload itself is broken; refusing to seed unverifiable content",
+				);
+			}
+			// Entries land through the binary-safe push path: compressed audio
+			// carries 0x1A bytes early in the stream, which is exactly what the
+			// text-mode stdin pipe truncates at.
+			const scratchPath = path.join(payloadCacheDirectory, `.entry-${entryName}`);
+			await writeFile(scratchPath, data);
+			try {
+				await writeRemotePayloadFile(
+					serial,
+					upgradePackage,
+					`${recitationRemoteDirectory}/${entryName}`,
+					scratchPath,
+					digest,
+				);
+			} finally {
+				await rm(scratchPath, { force: true });
+			}
+			seeded.push(Object.freeze({ fileName: entryName, sha256: digest, sizeBytes: data.length }));
+		}
+	}
+	return seeded;
+}
+
+/** Seeds the notes pack payload pair at the exact MAUI contract paths. */
+async function seedNotesPack(serial) {
+	const databasePath = await ensurePayloadCached(notesDatabasePayload);
+	await writeRemotePayloadFile(serial, upgradePackage, notesDatabaseRemotePath, databasePath, notesDatabasePayload.sha256);
+	const indexPath = await ensurePayloadCached(notesIndexPayload);
+	await writeRemotePayloadFile(serial, upgradePackage, notesIndexRemotePath, indexPath, notesIndexPayload.sha256);
+}
+
+async function readContentReport(serial) {
+	await waitForRemoteFile(serial, upgradePackage, contentReportRemotePath);
+	const reportBytes = await readRemoteFile(serial, upgradePackage, contentReportRemotePath);
+	return JSON.parse(reportBytes.toString("utf8"));
+}
+
+function validateContentReportBasics(report) {
+	assert.equal(report.schemaVersion, 1, "content references report schema version");
+	assert.equal(report.probe, "content-references", "content references report probe name");
+	assert.equal(report.applicationId, upgradePackage, "content references report application id");
+	assert.equal(report.status, "success", `content references probe status: ${report.error ?? "no error detail"}`);
+}
+
+/** Per-file bit-identity: the post-upgrade content hash must be the seeded byte hash. */
+function assertSeededRecitationEntries(report, seeded) {
+	assert.equal(
+		report.recitation.entries.length,
+		seeded.length,
+		"every seeded playback file and nothing else is present post-upgrade",
+	);
+	for (const seed of seeded) {
+		const entry = report.recitation.entries.find((candidate) => candidate.fileName === seed.fileName);
+		assert.ok(entry, `seeded playback file ${seed.fileName} survives the upgrade`);
+		assert.equal(entry.sha256, seed.sha256, `${seed.fileName} bytes are bit-identical across the upgrade`);
+		assert.equal(entry.sizeBytes, seed.sizeBytes, `${seed.fileName} size survives`);
+		assert.equal(entry.classification, "verified-playback", `${seed.fileName} resolves through the contract`);
+		assert.equal(entry.oggVariant, true, `${seed.fileName} is the ogg playback variant`);
+	}
+	assert.equal(report.recitation.hashMismatchCount, 0, "no payload bytes fail verification");
+	assert.equal(report.recitation.fragmentCount, 0, "no extraction fragments appear");
+	assert.equal(report.recitation.unrecognizedCount, 0, "no foreign entries appear");
+	assert.equal(report.verdicts.recitationReferencesResolve, true, "recitation references resolve post-upgrade");
 }
 
 async function resolveLaunchComponent(serial, packageName) {
@@ -743,6 +1017,119 @@ async function runUpgradeEncryptedStoreScenario(serial) {
 	console.log("PASS upgrade-encrypted-store: encrypted-era classification holds on device");
 }
 
+/**
+ * The downloaded-content headline row: the donor carries the exact payload
+ * bytes a production install would — the release-published notes database and
+ * prebuilt search index at the MAUI contract paths, plus three sefarim of
+ * recitation audio extracted per the app's own hash-verified contract — and
+ * the upgraded target's probe must prove every payload survived bit-identical
+ * and still resolves through the reference contract. The donor is never
+ * launched: the content reference mechanism is file existence, so app
+ * execution cannot alter what continuity means for these paths, and skipping
+ * the launch avoids creating an anonymous Firebase user the row does not need.
+ */
+async function runUpgradeContentReferencesScenario(serial, donorApk) {
+	console.log("Running upgrade-content-references");
+	await access(donorApk);
+	await uninstallUpgradePackage(serial);
+	await installApkInPlace(serial, donorApk);
+	await assertDonorVersion(serial);
+	const seeded = await seedRecitationPacks(serial, Object.keys(recitationZipPayloads));
+	console.log(`seeded ${seeded.length} recitation playback files from ${Object.keys(recitationZipPayloads).length} sefer packs`);
+	await seedNotesPack(serial);
+	console.log("seeded the notes pack database and prebuilt search index");
+	// The in-place upgrade itself: never an uninstall, never a pm clear.
+	await installApkInPlace(serial, apkPath);
+	await launchUpgradeTarget(serial, [contentProbeExtra]);
+	const report = await readContentReport(serial);
+	validateContentReportBasics(report);
+	assertSeededRecitationEntries(report, seeded);
+	// Notes payload bit-identity: the post-upgrade content hash is exactly the
+	// release pin, so the bytes the probe measured are the bytes the donor's
+	// release published — survival and provenance in one comparison.
+	assert.equal(report.notes.database.present, true, "notes database survives the upgrade");
+	assert.equal(
+		report.notes.database.sha256,
+		notesDatabasePayload.sha256,
+		"notes database bytes are bit-identical to the release payload across the upgrade",
+	);
+	assert.equal(report.notes.database.sizeBytes, notesDatabasePayload.bytes, "notes database size survives");
+	assert.equal(report.notes.metadata?.readable, true, "notes database opens read-only post-upgrade");
+	assert.equal(report.notes.metadata?.schemaVersion, "2", "notes schema version is the v2 contract");
+	assert.equal(report.notes.metadata?.schemaVersionCompatible, true, "notes schema is reuse-compatible");
+	assert.equal(
+		report.notes.metadata?.buildTimestamp,
+		expectedNotesBuildTimestamp,
+		"notes generation timestamp matches the release payload",
+	);
+	assert.equal(
+		report.notes.metadata?.perushCatalogEntries,
+		expectedPerushCatalogEntries,
+		"notes perush-catalog snapshot matches the release payload",
+	);
+	assert.equal(report.notes.metadata?.supportsReuse, true, "notes metadata supports reimplementation reuse");
+	assert.equal(report.notes.removedMarkerPresent, false, "no removal tombstone in the installed state");
+	assert.equal(report.notes.rejectedMarker.present, false, "no rejected generation in the installed state");
+	assert.equal(report.notes.searchIndex.staged.present, true, "staged search index survives the upgrade");
+	assert.equal(
+		report.notes.searchIndex.staged.sha256,
+		notesIndexPayload.sha256,
+		"search index bytes are bit-identical to the release payload across the upgrade",
+	);
+	assert.equal(
+		report.notes.searchIndex.fingerprint,
+		expectedNotesSearchFingerprint,
+		"search index fingerprint is the exact v4 pairing of the notes generation",
+	);
+	assert.equal(
+		report.notes.searchIndex.matchesNotesGeneration,
+		true,
+		"search index pairs with the notes generation post-upgrade — adoption stays viable",
+	);
+	assert.equal(report.verdicts.notesDatabaseReusable, true, "notes database reusable verdict");
+	assert.equal(report.verdicts.searchIndexPairsWithNotes, true, "search index pairing verdict");
+	console.log(
+		`PASS upgrade-content-references: ${seeded.length} playback files, notes database ` +
+			`(${(notesDatabasePayload.bytes / 1_048_576).toFixed(0)} MiB), and search index ` +
+			`(${(notesIndexPayload.bytes / 1_048_576).toFixed(0)} MiB) survived bit-identical; ` +
+			"references resolve through the contract",
+	);
+}
+
+/**
+ * Removal-intent continuity row: the user removed the notes pack, so the
+ * sandbox carries the tombstone and no database. The tombstone must survive
+ * the upgrade — losing it would silently resurrect a hundred-MB pack the user
+ * deliberately deleted, the exact regression the removal contract exists against.
+ */
+async function runUpgradeContentRemovedMarkerScenario(serial, donorApk) {
+	console.log("Running upgrade-content-removed-marker");
+	await access(donorApk);
+	await uninstallUpgradePackage(serial);
+	await installApkInPlace(serial, donorApk);
+	await assertDonorVersion(serial);
+	const seeded = await seedRecitationPacks(serial, ["recitation-25.zip"]);
+	// The MAUI removal writer stamps the tombstone with an ISO instant before
+	// deleting the database; only the file's survival is continuity-relevant.
+	const tombstoneBytes = Buffer.from("2026-01-14T09:30:00.0000000+00:00", "utf8");
+	await writeRemoteFile(serial, upgradePackage, notesRemovedMarkerRemotePath, tombstoneBytes);
+	await installApkInPlace(serial, apkPath);
+	await launchUpgradeTarget(serial, [contentProbeExtra]);
+	const report = await readContentReport(serial);
+	validateContentReportBasics(report);
+	assertSeededRecitationEntries(report, seeded);
+	assert.equal(report.notes.removedMarkerPresent, true, "removal tombstone survives the upgrade");
+	assert.equal(report.notes.database.present, false, "removed notes database stays absent");
+	assert.equal(report.notes.metadata, null, "no metadata without the database");
+	assert.equal(report.notes.rejectedMarker.present, false, "no rejected generation marker");
+	assert.equal(report.verdicts.notesDatabaseReusable, false, "removed notes are not reusable");
+	assert.equal(report.verdicts.recitationReferencesResolve, true, "kept recitation references still resolve");
+	console.log(
+		"PASS upgrade-content-removed-marker: removal tombstone survived; " +
+			"the deliberately deleted pack cannot silently resurrect",
+	);
+}
+
 async function runUpgradeTierScenario(serial, scenarioName, donorApk) {
 	if (scenarioName === "upgrade-continuity") {
 		await runUpgradeContinuityScenario(serial, donorApk);
@@ -750,6 +1137,10 @@ async function runUpgradeTierScenario(serial, scenarioName, donorApk) {
 		await runUpgradeNeverSignedInScenario(serial, donorApk);
 	} else if (scenarioName === "upgrade-encrypted-store") {
 		await runUpgradeEncryptedStoreScenario(serial);
+	} else if (scenarioName === "upgrade-content-references") {
+		await runUpgradeContentReferencesScenario(serial, donorApk);
+	} else if (scenarioName === "upgrade-content-removed-marker") {
+		await runUpgradeContentRemovedMarkerScenario(serial, donorApk);
 	} else {
 		throw new Error(`Unknown upgrade-tier scenario: ${scenarioName}`);
 	}

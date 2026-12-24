@@ -227,6 +227,22 @@ Upgrade-tier scenario rows (`--donor-apk` pointing at the donor artifact):
 | `upgrade-continuity` | the headline row: the real donor signs in anonymously against the live Firebase backend; golden preferences/bookmarks are seeded with forensic-grade writers at the production paths; the target replaces the donor with `adb install -r` — never an uninstall — and the probe reports the same uid restored by `FirebaseAuth.currentUser`, the same fid in `PersistedInstallation`, a successful server-sourced `users/{uid}` read through the production security rules (cache can never satisfy the assertion), and the full migration state intact |
 | `upgrade-never-signed-in` | negative row: a never-launched donor upgrades to a target that reports clean absence — no fabricated identity |
 | `upgrade-encrypted-store` | encrypted-era negative row: an `ENCRYPTED:`-prefixed auth value staged at the exact contract path classifies as `encrypted` on device without plaintext migration access |
+| `upgrade-content-references` | downloaded-content headline row: the donor sandbox carries release-pin-verified payloads at the exact MAUI contract paths — the notes database (106 MiB), the staged prebuilt search index (89 MiB), and recitation playback files extracted host-side from three sefer packs per the app's hash-verified extraction contract — and the content probe in the upgraded target reports every payload bit-identical to the `asset-packs.json` release pins with all references resolving (metadata schema v2, generation timestamp, perush-catalog snapshot, `v4:{timestamp}:n2` search-index fingerprint pairing) |
+| `upgrade-content-removed-marker` | removal-intent row: the donor carries the notes-pack `.removed` tombstone and no database plus one kept sefer of recitation; post-upgrade the tombstone survives and the database stays absent — a deliberately deleted hundred-MB pack cannot silently resurrect — while kept recitation references still resolve |
+
+The content rows seed through a binary-safe path: payloads ride `adb push` to
+`/data/local/tmp` staging, copy into the donor sandbox through `run-as`, and
+verify on device with `sha256sum` — piping binary through `adb shell` stdin
+truncates at the first `0x1A` byte under the Windows host adb binary. Payload
+provenance, the extraction replication rationale (Android PAD has no HTTPS
+fallback, so a sideloaded donor can never download), and the full forensic
+storage map are in
+[android-content-continuity.md](android-content-continuity.md). The content
+probe rides the same debug-only shell as the migration probe through
+`com.tanah.daily929.dev.extra.RUN_CONTENT_REFERENCES_PROBE` and writes
+`files/debug-contract-shell/content-references-probe-report.json`; seeded
+payloads cache host-side under `app-android/build/content-payload-cache/` and
+every cached file re-verifies against its release pin before use.
 
 Typical invocation:
 

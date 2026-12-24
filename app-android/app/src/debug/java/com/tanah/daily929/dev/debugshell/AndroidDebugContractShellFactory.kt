@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.composition.ReaderGraphQLServiceFactory
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.AndroidSqliteDatabase
 import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.migration.FirebasePersistenceContract
 import com.tanah.daily929.dev.network.AndroidApiNetworkFactory
@@ -60,6 +61,14 @@ internal object AndroidDebugContractShellFactory {
                 atomicRename = AndroidAtomicFileRename,
             ),
             firebaseContinuityProbe = firebaseContinuityProbe(applicationContext, continuitySeamBudgetMs),
+            contentReferencesProbe = ContentReferencesProbe(
+                filesDirectory = applicationContext.filesDir,
+                cacheDirectory = applicationContext.cacheDir,
+                reportFile = ContentReferencesProbe.reportFile(applicationContext.filesDir),
+                applicationId = BuildConfig.APPLICATION_ID,
+                atomicRename = AndroidAtomicFileRename,
+                sqliteDatabaseFactory = AndroidSqliteDatabase.Factory(),
+            ),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = configuration,

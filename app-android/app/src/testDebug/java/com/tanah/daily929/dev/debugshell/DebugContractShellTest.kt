@@ -2,6 +2,8 @@ package com.tanah.daily929.dev.debugshell
 
 import com.tanah.daily929.dev.config.LayeredAppConfiguration
 import com.tanah.daily929.dev.content.JavaAtomicFileRename
+import com.tanah.daily929.dev.content.SqliteAccessException
+import com.tanah.daily929.dev.content.SqliteDatabaseFactory
 import com.tanah.daily929.dev.content.withTemporaryDirectory
 import com.tanah.daily929.dev.migration.MigrationFixtureResources
 import com.tanah.daily929.dev.network.ApiSigningCredentialProvider
@@ -98,6 +100,7 @@ class DebugContractShellTest {
                     )
                 },
             ),
+            contentReferencesProbe = contentReferencesProbe(directory, migrationFilesDirectory),
             diagnosticsProbe = DiagnosticsProbe(),
             configurationSnapshot = LayeredConfigurationSnapshot(
                 configuration = testLayeredConfiguration(),
@@ -105,6 +108,18 @@ class DebugContractShellTest {
             ),
         )
     }
+
+    private fun contentReferencesProbe(directory: File, migrationFilesDirectory: File): ContentReferencesProbe =
+        ContentReferencesProbe(
+            filesDirectory = migrationFilesDirectory,
+            cacheDirectory = File(directory, "migration-cache"),
+            reportFile = ContentReferencesProbe.reportFile(migrationFilesDirectory),
+            applicationId = testDebugShellApplicationMetadata().applicationId,
+            atomicRename = JavaAtomicFileRename,
+            sqliteDatabaseFactory = SqliteDatabaseFactory { file ->
+                throw SqliteAccessException("no sqlite content in the shell fixture", Exception(file.name))
+            },
+        )
 
     private fun writeFixture(file: File, fixture: String) {
         file.parentFile?.mkdirs()

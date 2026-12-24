@@ -23,6 +23,7 @@ class LocalNetworkPermissionPlannerTest {
                 DebugShellProbeKind.STORAGE_ROUND_TRIP,
                 DebugShellProbeKind.LEGACY_MIGRATION,
                 DebugShellProbeKind.FIREBASE_CONTINUITY,
+                DebugShellProbeKind.CONTENT_REFERENCES,
                 DebugShellProbeKind.DIAGNOSTICS_DEGRADATION,
             ),
             plan.immediateProbeKinds,
