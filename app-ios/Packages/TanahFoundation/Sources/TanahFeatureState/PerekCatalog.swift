@@ -1,5 +1,19 @@
 import Foundation
 
+public struct PerekPasuk: Equatable, Identifiable, Sendable {
+    public let number: Int
+    public let text: String
+
+    public var id: Int {
+        number
+    }
+
+    public init(number: Int, text: String) {
+        self.number = number
+        self.text = text
+    }
+}
+
 public struct PerekCatalogEntry: Equatable, Sendable {
     public let perekID: Int
     public let seferID: Int

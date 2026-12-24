@@ -228,6 +228,22 @@ public final class ShellViewModel: ObservableObject {
         }
     }
 
+    /// A completed in-reader page turn is already visible, so it only updates
+    /// the canonical route target and persisted snapshot. Publishing
+    /// `navigationPath` here would recreate the reader UI underneath its own
+    /// turn; shell transitions still synchronize through the normal commands.
+    public func readerDidTurn(toPerek perekID: Int) {
+        Task {
+            let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
+                AppLinkTarget(perekID: perekID)
+            )
+            guard changed else {
+                return
+            }
+            await persistNavigation()
+        }
+    }
+
     private func completeSettledGeneration(_ generation: Int) async {
         let settled = await services.navigationCoordinator.navigationDidSettle(
             expectedGeneration: generation

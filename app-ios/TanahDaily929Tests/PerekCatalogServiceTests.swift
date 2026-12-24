@@ -42,6 +42,15 @@ final class PerekCatalogServiceTests: XCTestCase {
 
         let pasukCount = try await service.pasukCount(perekID: 1)
         XCTAssertEqual(pasukCount, 2)
+
+        let pesukim = try await service.pesukim(perekID: 1)
+        XCTAssertEqual(
+            pesukim,
+            [
+                PerekPasuk(number: 1, text: "בְּרֵאשִׁית בָּרָא"),
+                PerekPasuk(number: 2, text: "וְהָאָרֶץ")
+            ]
+        )
     }
 
     func testCatalogAndPasukReadsReuseOneAdoptedDatabaseOpening() async throws {
@@ -121,7 +130,12 @@ final class PerekCatalogServiceTests: XCTestCase {
             "INSERT INTO tanah_perek VALUES (5, 1, 'שמואל ב')",
             "INSERT INTO tanah_pasuk_segment VALUES (11, 1, 1, 'qri')",
             "INSERT INTO tanah_pasuk_segment VALUES (12, 1, 1, 'ktiv')",
-            "INSERT INTO tanah_pasuk_segment VALUES (13, 1, 2, 'qri')"
+            "INSERT INTO tanah_pasuk_segment VALUES (13, 1, 2, 'qri')",
+            "INSERT INTO tanah_pasuk_segment VALUES (14, 1, 1, 'qri')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (11, 'בְּרֵאשִׁית')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (12, 'כתיב')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (13, 'וְהָאָרֶץ')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (14, 'בָּרָא')"
         ])
         if includeScheduleRows {
             statements.append(contentsOf: [
