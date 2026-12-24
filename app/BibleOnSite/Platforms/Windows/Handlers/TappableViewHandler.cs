@@ -118,7 +118,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnButtonPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		// A release that becomes Click is processed before this queued cleanup;
+		// A release that becomes Click is processed before this queued cleanup,
 		// a canceled capture leaves no stale press behind for a later keyboard
 		// or UIA activation to inherit.
 		if (sender is Microsoft.UI.Xaml.Controls.Button button)
