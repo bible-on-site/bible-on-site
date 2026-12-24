@@ -222,3 +222,52 @@ ON DUPLICATE KEY UPDATE
     words_per_minute = VALUES(words_per_minute),
     calc_version = VALUES(calc_version),
     source_hash = VALUES(source_hash);
+
+-- API e2e progress-contract fixture (#2607) for עלי הכהן: 181 counted words /
+-- 50 seconds plus every ordered readable block. Like the entry metric above,
+-- these values were produced by the real shared counter (calc_version 2) over
+-- the seeded body. The compact entry keeps the GraphQL contract test exact
+-- while still exercising multi-block ordering; the legacy entry id is random,
+-- so both writes key off the stable unique_name.
+INSERT INTO tanahpedia_entry_metric (
+        entry_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash
+    )
+SELECT
+    id, 181, 50, 220, 2, '47979a60455371c4a7ba83a0c018ae765deb2454bad75a397b3742b41ba14e5a'
+FROM tanahpedia_entry
+WHERE unique_name = 'עלי-הכהן'
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    estimated_seconds = VALUES(estimated_seconds),
+    words_per_minute = VALUES(words_per_minute),
+    calc_version = VALUES(calc_version),
+    source_hash = VALUES(source_hash);
+
+INSERT INTO tanahpedia_entry_metric_block (
+        entry_id, block_idx, word_count, cumulative_words, calc_version
+    )
+SELECT
+    e.id, b.block_idx, b.word_count, b.cumulative_words, b.calc_version
+FROM tanahpedia_entry e
+CROSS JOIN (
+    SELECT 0 AS block_idx, 5 AS word_count, 5 AS cumulative_words, 2 AS calc_version
+    UNION ALL SELECT 1, 4, 9, 2
+    UNION ALL SELECT 2, 32, 41, 2
+    UNION ALL SELECT 3, 5, 46, 2
+    UNION ALL SELECT 4, 40, 86, 2
+    UNION ALL SELECT 5, 5, 91, 2
+    UNION ALL SELECT 6, 24, 115, 2
+    UNION ALL SELECT 7, 5, 120, 2
+    UNION ALL SELECT 8, 30, 150, 2
+    UNION ALL SELECT 9, 1, 151, 2
+    UNION ALL SELECT 10, 5, 156, 2
+    UNION ALL SELECT 11, 5, 161, 2
+    UNION ALL SELECT 12, 9, 170, 2
+    UNION ALL SELECT 13, 5, 175, 2
+    UNION ALL SELECT 14, 6, 181, 2
+) b
+WHERE e.unique_name = 'עלי-הכהן'
+ON DUPLICATE KEY UPDATE
+    word_count = VALUES(word_count),
+    cumulative_words = VALUES(cumulative_words),
+    calc_version = VALUES(calc_version);

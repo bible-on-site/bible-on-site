@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import { parseDbUrl } from "../../src/lib/db-config";
-import { formatReadingTimeLabel } from "../../src/lib/reading-metrics/format";
+import {
+	formatReadingTimeLabel,
+	isoDurationSeconds,
+} from "../../src/lib/reading-metrics/format";
 import { expect, test } from "../util/playwright/test-fixture";
 
 /**
@@ -22,13 +25,13 @@ import { expect, test } from "../util/playwright/test-fixture";
  * "2 דקות"; article 2 — 288 / 79s → "2 דקות"; משה רבנו — 1084 / 296s →
  * "5 דקות".
  *
- * The perush badge is the one exception to hardcoded expectations:
+ * The perush decoration is the one exception to hardcoded expectations:
  * note/perush metrics are pipeline-derived, and environments with the real
  * perushim corpus recompute them from the full corpus notes — the import
  * drops and recreates those tables, so the fixture rows survive only where
  * the corpus is absent. The test therefore reads the stored row for the
- * perush it opens and asserts the badge matches whatever that row holds,
- * which is the honest cross-environment contract for a persisted estimate.
+ * perush it opens and asserts the badge and JSON-LD match whatever that row
+ * holds, which is the honest cross-environment contract for persisted metrics.
  */
 
 const BADGE = "זמן קריאה משוער";
@@ -178,7 +181,9 @@ test.describe("Reading metrics (#2607)", () => {
 	});
 
 	test.describe("perush reading view", () => {
-		test("shows the stored perush-on-perek estimate", async ({ page }) => {
+		test("shows the stored perush-on-perek estimate and emits JSON-LD metrics", async ({
+			page,
+		}) => {
 			// The expected label comes from the stored row itself: corpus-bearing
 			// environments hold pipeline-computed values for רש"י on בראשית א,
 			// fixture-only environments hold the fixture row — either way the
@@ -187,10 +192,14 @@ test.describe("Reading metrics (#2607)", () => {
 			const db = await mysql.createConnection(
 				parseDbUrl(process.env.DB_URL ?? ""),
 			);
-			let expectedLabel: string | null;
+			let expectedMetric: {
+				wordCount: number;
+				estimatedSeconds: number;
+				label: string | null;
+			} | null = null;
 			try {
 				const [rows] = await db.execute<RowDataPacket[]>(
-					"SELECT pm.estimated_seconds AS estimatedSeconds " +
+					"SELECT pm.word_count AS wordCount, pm.estimated_seconds AS estimatedSeconds " +
 						"FROM tanah_perush_metric pm " +
 						"JOIN perush p ON p.id = pm.perush_id " +
 						"WHERE p.name = ? AND pm.perek_id = 1",
@@ -200,23 +209,36 @@ test.describe("Reading metrics (#2607)", () => {
 					rows.length,
 					"a stored perush metric row must exist for the opened view",
 				).toBeGreaterThan(0);
-				expectedLabel = formatReadingTimeLabel(
-					Number(rows[0].estimatedSeconds),
-				);
+				const row = rows[0];
+				if (!row) {
+					throw new Error("the asserted perush metric row is missing");
+				}
+				const estimatedSeconds = Number(row.estimatedSeconds);
+				expectedMetric = {
+					wordCount: Number(row.wordCount),
+					estimatedSeconds,
+					label: formatReadingTimeLabel(estimatedSeconds),
+				};
 			} finally {
 				await db.end();
 			}
+			if (expectedMetric === null) {
+				throw new Error("the asserted perush metric row is missing");
+			}
 			expect(
-				expectedLabel,
+				expectedMetric.label,
 				"the stored perush metric must carry a positive estimate",
 			).not.toBeNull();
+			if (expectedMetric.label === null) {
+				throw new Error("the asserted perush metric label is missing");
+			}
 
 			await page.goto(`/929/1/${encodeURIComponent(perushName)}`);
 
 			const perushView = page.locator("#perush-view");
 			await expect(perushView).toBeVisible({ timeout: 10_000 });
 			await expect(perushView.locator("header")).toContainText(
-				expectedLabel as string,
+				expectedMetric.label,
 			);
 
 			// Note-level units key onto the rendered notes.
@@ -225,6 +247,16 @@ test.describe("Reading metrics (#2607)", () => {
 			});
 			await expect(progress).toBeVisible();
 			await expect(progress).toHaveAttribute("data-positioning", "keyed");
+
+			// The perush JSON-LD carries the same stored row as the visible badge —
+			// never a client-recounted or fixture-hardcoded value.
+			const nodes = await jsonldNodes(page);
+			const article = nodes.find((node) => node["@type"] === "Article");
+			expect(article).toBeDefined();
+			expect(article?.wordCount).toBe(expectedMetric.wordCount);
+			expect(article?.timeRequired).toBe(
+				isoDurationSeconds(expectedMetric.estimatedSeconds),
+			);
 		});
 	});
 
