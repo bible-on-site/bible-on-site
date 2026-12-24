@@ -1,0 +1,36 @@
+import { expect, test } from "../../util/playwright/test-fixture";
+
+test("keeps search, the reader and its chapter picker usable at keyboard height", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await page.goto("/search?type=perek");
+	await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+		"content",
+		/(?:^|,\s*)interactive-widget=resizes-content(?:,|$)/,
+	);
+	const input = page.getByRole("searchbox", { name: "מונח חיפוש" });
+	await input.click();
+	// Desktop Chromium cannot open a native touch keyboard.
+	await page.setViewportSize({ width: 1024, height: 460 });
+	await expect(input).toBeFocused();
+	await expect(input).toBeInViewport();
+	await input.fill("בראשית");
+	const submit = page.getByRole("button", { name: "חיפוש", exact: true });
+	await expect(submit).toBeInViewport();
+	await submit.click();
+	await page.locator('a[data-result-link][href="/929/1"]').click();
+
+	const reader = page.locator("main.seo-content");
+	await expect(reader).toBeInViewport();
+	await expect(reader).toHaveCSS("height", "388px");
+	const breadcrumb = reader.getByRole("navigation", { name: "Breadcrumb" });
+	const picker = breadcrumb.getByRole("button", { name: /לבחירת פרק אחר/ });
+	await expect(picker).toBeInViewport();
+	await picker.click();
+	await expect(picker).toHaveAttribute("aria-expanded", "true");
+	const secondPerek = breadcrumb.locator('a[href="/929/2"]');
+	await expect(secondPerek).toBeInViewport();
+	await secondPerek.click();
+	await expect(page).toHaveURL(/\/929\/2$/);
+});
