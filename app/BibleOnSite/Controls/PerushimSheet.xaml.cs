@@ -23,6 +23,8 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     private bool _panInProgress;
     private double _panelHeight;
     private double _expandedHeight;
+    private double _hostWidth;
+    private double _dockedWidth;
     private double _panStartHeight;
     private double _lastPanY;
     private readonly PanVelocityTracker _panVelocity = new();
@@ -58,40 +60,54 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     /// <param name="maxExpandedHeight">
     /// Space for drag-up expansion below the reader toolbar.
     /// </param>
-    public async Task ToggleAsync(double hostHeight, double maxExpandedHeight)
+    public async Task ToggleAsync(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth)
     {
         SetOpen(!IsOpen);
         _isExpanded = false;
         _panInProgress = false;
         this.AbortAnimation(SheetHeightAnimation);
 
+        ConfigureFrame(hostWidth, dockedWidth);
         UpdateHeights(hostHeight, maxExpandedHeight);
         if (Config.HomeUxPreview.Enabled)
         {
             ZIndex = 120; // Cover the dock (100), while menus (160) and the navigation picker (200) remain above this sheet.
-            Margin = Thickness.Zero;
         }
 
         if (IsOpen)
         {
             HeightRequest = _panelHeight;
-            TranslationY = _panelHeight;
             IsVisible = true;
+            if (IsDocked)
+            {
+                TranslationY = 0;
+                return;
+            }
 
+            TranslationY = _panelHeight;
             await this.TranslateToAsync(0, 0, 250, Easing.CubicOut);
         }
         else
         {
             SearchBar.Unfocus();
+            if (IsDocked)
+            {
+                TranslationY = 0;
+                IsVisible = false;
+                return;
+            }
+
             await this.TranslateToAsync(0, _panelHeight, 250, Easing.CubicIn);
             IsVisible = false;
         }
     }
 
     /// <summary>Updates the cap after a reader resize, preserving the sheet's expansion.</summary>
-    public void Resize(double hostHeight, double maxExpandedHeight)
+    public void Resize(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth)
     {
-        if (!IsOpen || !UpdateHeights(hostHeight, maxExpandedHeight)) { return; }
+        if (!IsOpen) { return; }
+        ConfigureFrame(hostWidth, dockedWidth);
+        if (!UpdateHeights(hostHeight, maxExpandedHeight)) { return; }
         this.AbortAnimation(SheetHeightAnimation);
         if (_panInProgress)
         {
@@ -103,9 +119,38 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         HeightRequest = _isExpanded ? _expandedHeight : _panelHeight;
     }
 
+    private bool IsDocked => _dockedWidth > 0;
+
+    private void ConfigureFrame(double hostWidth, double dockedWidth)
+    {
+        _hostWidth = Math.Max(0, hostWidth);
+        _dockedWidth = Math.Max(0, dockedWidth);
+        if (IsDocked)
+        {
+            // The one-sided inset already leaves exactly the companion width.
+            // Capping as well would subtract the margin a second time on WinUI.
+            MaximumWidthRequest = double.PositiveInfinity;
+            Margin = new Thickness(Math.Max(0, _hostWidth - _dockedWidth), 0, 0, 0);
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle();
+            VerticalOptions = LayoutOptions.Fill;
+            return;
+        }
+
+#if WINDOWS
+        MaximumWidthRequest = DesktopLayout.ReaderSheetMaxWidth;
+#else
+        MaximumWidthRequest = double.PositiveInfinity;
+#endif
+        Margin = Thickness.Zero;
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(16, 16, 0, 0) };
+        VerticalOptions = LayoutOptions.End;
+    }
+
     private bool UpdateHeights(double hostHeight, double maxExpandedHeight)
     {
-        var panelHeight = Math.Min(maxExpandedHeight, hostHeight * 0.33 + 90);
+        var panelHeight = IsDocked
+            ? maxExpandedHeight
+            : Math.Min(maxExpandedHeight, hostHeight * 0.33 + 90);
         const double layoutTolerance = 0.01;
         if (Math.Abs(panelHeight - _panelHeight) < layoutTolerance
             && Math.Abs(maxExpandedHeight - _expandedHeight) < layoutTolerance)
