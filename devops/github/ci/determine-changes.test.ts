@@ -2750,7 +2750,8 @@ describe("merge-group workflow contract", () => {
 		const checksum = scaffold.indexOf("shasum -a 256 -c -");
 		const extract = scaffold.indexOf("unzip -q -o");
 		const lint = scaffold.indexOf("- name: Lint Swift source");
-		const build = scaffold.indexOf("- name: Build and test the Swift scaffold");
+		const build = scaffold.indexOf("- name: Build the Swift scaffold for testing");
+		const testRun = scaffold.indexOf("- name: Test the Swift scaffold");
 		assert.ok(
 			formatting >= 0 &&
 				install >= 0 &&
@@ -2758,8 +2759,12 @@ describe("merge-group workflow contract", () => {
 				extract > checksum &&
 				lint > formatting &&
 				lint > extract &&
-				build > lint,
+				build > lint &&
+				testRun > build,
 		);
+		for (const fragment of ["xcodebuild build-for-testing", "xcodebuild test-without-building"]) {
+			assert.ok(scaffold.includes(fragment), fragment);
+		}
 	});
 
 	test("queue perushim and native audio producers have matching required gates", () => {
