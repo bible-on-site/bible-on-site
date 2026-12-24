@@ -83,11 +83,12 @@ internal fun ProductShellScreen(
                 LoadingScreen()
             } else {
                 val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
                     navigationHistoryPresent = state.navigationModel.canPop(),
                     transientSurfacePresent = state.indexPickerVisible,
                 )
-                ShellNavigationContent(state, navigator, capsuleVisible)
+                ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion)
                 ShellCapsuleOverlay(
                     visible = capsuleVisible,
                     backEnabled = capsuleBackEnabled,
@@ -142,6 +143,7 @@ private fun ShellNavigationContent(
     state: ShellState,
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
+    navigationVersion: Int,
 ) {
     val context = LocalContext.current
     val animationsEnabled = remember {
@@ -153,7 +155,7 @@ private fun ShellNavigationContent(
     }
     val frame = ShellNavigationFrame(
         route = state.navigationModel.currentRoute(),
-        version = state.navigationVersion,
+        version = navigationVersion,
         depth = state.navigationModel.stackSnapshot().size,
     )
     AnimatedContent(
