@@ -1944,72 +1944,83 @@ describe("collect-appium --exec-tree CLI", () => {
 });
 
 describe("plan CLI", () => {
+	const writeAndroidManifest = (dir: string) => {
+		const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+		const rules = loadRules(join(repoRoot, "app/mobile-e2e/e2e-impact.json"));
+		const discovered = applicableTests(
+			discoverSuiteTests(
+				repoRoot,
+				rules.tests.root,
+				rules.tests.glob,
+				rules.tests.category ?? "",
+			),
+			"android",
+		).map((test) => test.id);
+		assert(discovered.length > 0);
+		const verboseReason = `covered-file:${"app/BibleOnSite/Pages/PerekPage.xaml/".repeat(4_000)}`;
+		const manifest: SelectionManifest = {
+			schemaVersion: SCHEMA_VERSION,
+			suite: rules.suite,
+			platform: "android",
+			mode: "subset",
+			selectAll: false,
+			snapshotSha: SNAPSHOT,
+			testedSha: TESTED,
+			fingerprint: "f".repeat(64),
+			forced: false,
+			fallbacks: [],
+			changedFiles: [{
+				path: "app/BibleOnSite/Pages/PerekPage.xaml",
+				status: "modified",
+				resolution: "tests",
+				reason: "covered",
+				tests: discovered,
+			}],
+			selected: discovered.map((id, index) => ({
+				id,
+				reasons: index < 2 ? [verboseReason] : [],
+			})),
+			unselected: [],
+			newTests: [],
+			staleTreeTests: [],
+			unchangedStructural: [],
+			nonApplicableTestChanges: [],
+			dynamicTestFiles: [],
+			filter: { vstest: null, playwright: null },
+		};
+		const manifestPath = join(dir, "selection-manifest.json");
+		writeFileSync(manifestPath, JSON.stringify(manifest));
+	};
+
+	const runPlan = (dir: string, extraArgs: string[] = []) => {
+		const manifestPath = join(dir, "selection-manifest.json");
+		const planPath = join(dir, "android-shard-plan.json");
+		const shards = join(dir, "shards");
+		const impact = fileURLToPath(new URL("./e2e-impact.ts", import.meta.url));
+		const result = spawnSync(process.execPath, [
+			impact,
+			"plan",
+			"--suite", "app/mobile-e2e",
+			"--platform", "android",
+			"--manifest", manifestPath,
+			"--tested-sha", TESTED,
+			"--mode", "shadow",
+			"--max-shards", "2",
+			"--target-minutes", "8",
+			"--out", planPath,
+			"--shard-dir", shards,
+			...extraArgs,
+		], { encoding: "utf8" });
+		return { result, planPath, shards };
+	};
+
 	test("writes compact shard assignments from oversized selection evidence", () => {
 		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-"));
 		try {
-			const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-			const rules = loadRules(join(repoRoot, "app/mobile-e2e/e2e-impact.json"));
-			const discovered = applicableTests(
-				discoverSuiteTests(
-					repoRoot,
-					rules.tests.root,
-					rules.tests.glob,
-					rules.tests.category ?? "",
-				),
-				"android",
-			).map((test) => test.id);
-			assert(discovered.length > 0);
-			const verboseReason = `covered-file:${"app/BibleOnSite/Pages/PerekPage.xaml/".repeat(4_000)}`;
-			const manifest: SelectionManifest = {
-				schemaVersion: SCHEMA_VERSION,
-				suite: rules.suite,
-				platform: "android",
-				mode: "subset",
-				selectAll: false,
-				snapshotSha: SNAPSHOT,
-				testedSha: TESTED,
-				fingerprint: "f".repeat(64),
-				forced: false,
-				fallbacks: [],
-				changedFiles: [{
-					path: "app/BibleOnSite/Pages/PerekPage.xaml",
-					status: "modified",
-					resolution: "tests",
-					reason: "covered",
-					tests: discovered,
-				}],
-				selected: discovered.map((id, index) => ({
-					id,
-					reasons: index < 2 ? [verboseReason] : [],
-				})),
-				unselected: [],
-				newTests: [],
-				staleTreeTests: [],
-				unchangedStructural: [],
-				nonApplicableTestChanges: [],
-				dynamicTestFiles: [],
-				filter: { vstest: null, playwright: null },
-			};
-			const manifestPath = join(dir, "selection-manifest.json");
-			const planPath = join(dir, "android-shard-plan.json");
-			const shards = join(dir, "shards");
-			writeFileSync(manifestPath, JSON.stringify(manifest));
-			assert(Buffer.from(readFileSync(manifestPath)).toString("base64").length > 128 * 1024);
+			writeAndroidManifest(dir);
+			assert(Buffer.from(readFileSync(join(dir, "selection-manifest.json"))).toString("base64").length > 128 * 1024);
 
-			const impact = fileURLToPath(new URL("./e2e-impact.ts", import.meta.url));
-			const result = spawnSync(process.execPath, [
-				impact,
-				"plan",
-				"--suite", "app/mobile-e2e",
-				"--platform", "android",
-				"--manifest", manifestPath,
-				"--tested-sha", TESTED,
-				"--mode", "shadow",
-				"--max-shards", "2",
-				"--target-minutes", "8",
-				"--out", planPath,
-				"--shard-dir", shards,
-			], { encoding: "utf8" });
+			const { result, planPath, shards } = runPlan(dir);
 			assert.equal(result.status, 0, result.stderr);
 
 			const plan = JSON.parse(readFileSync(planPath, "utf8"));
@@ -2022,6 +2033,45 @@ describe("plan CLI", () => {
 					entry.reasons.length === 1 && entry.reasons[0] === `shard:${shardNumber}`));
 				assert(Buffer.from(readFileSync(shardPath)).toString("base64").length < 128 * 1024);
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("parses fleet cost inputs into fingerprinted plan evidence", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-fleet-"));
+		try {
+			writeAndroidManifest(dir);
+			const { result, planPath } = runPlan(dir, [
+				"--fleet-width", "1",
+				"--acquisition-minutes", "10",
+				"--acquisition-failure-rate", "0.5",
+				"--acquisition-failure-minutes", "15",
+				"--runtime-inflation", "1.2",
+			]);
+			assert.equal(result.status, 0, result.stderr);
+			const plan = JSON.parse(readFileSync(planPath, "utf8"));
+			assert.equal(plan.config.fleet.width, 1);
+			assert.equal(plan.config.fleet.acquisitionMs, 10 * 60_000);
+			assert.equal(plan.config.fleet.acquisitionFailureRate, 0.5);
+			assert.equal(plan.config.fleet.acquisitionFailureMs, 15 * 60_000);
+			assert.equal(plan.config.fleet.runtimeInflation, 1.2);
+			assert.equal(plan.config.fleet.pilotOverheadMs, 0);
+			assert.equal(plan.fleetDecision.width, 1);
+			assert.equal(plan.fleetDecision.expectedAcquisitionMs, 25 * 60_000);
+			assert(plan.fleetDecision.candidates.length > 0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("rejects fleet cost flags without an explicit fleet width", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-fleet-invalid-"));
+		try {
+			writeAndroidManifest(dir);
+			const { result } = runPlan(dir, ["--acquisition-minutes", "10"]);
+			assert.notEqual(result.status, 0);
+			assert.match(result.stderr, /require --fleet-width/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

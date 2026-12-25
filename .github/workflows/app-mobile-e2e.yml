@@ -351,12 +351,24 @@ jobs:
           if [ -f "$RUNNER_TEMP/ios-baseline/coverage-tree.json" ]; then
             HISTORY_ARGS=(--history "$RUNNER_TEMP/ios-baseline/coverage-tree.json")
           fi
+          # #4271: width is an explicit control-plane input because namespace
+          # runner #3422 is retired and xcode27-fleet serializes at width 1.
+          # The acquisition constants are the lower bound of the measured
+          # incident window: ~10min per successful empty-fleet acquisition,
+          # ~15min per runnerless attempt, and ~50% attempt failure. Runtime
+          # inflation uses the repeated 1.08x-1.2x test-step/estimate samples;
+          # all values are fingerprinted into the emitted shard plan.
           node devops/github/ci/e2e-impact/e2e-impact.ts plan \
             --suite app/mobile-e2e \
             --platform ios \
             --manifest "$RUNNER_TEMP/ios-plan/selection-manifest.json" \
             --tested-sha "${{ github.sha }}" \
             --mode "${{ inputs.e2e_selection_mode }}" \
+            --fleet-width 1 \
+            --acquisition-minutes 10 \
+            --acquisition-failure-rate 0.5 \
+            --acquisition-failure-minutes 15 \
+            --runtime-inflation 1.2 \
             --out "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" \
             --shard-dir "$RUNNER_TEMP/ios-plan/shards" "${HISTORY_ARGS[@]}"
       - name: Emit iOS matrix

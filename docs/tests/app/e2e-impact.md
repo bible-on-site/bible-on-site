@@ -147,10 +147,26 @@ matrix expands:
   120 s). An absent or unreadable history leaves every case unmeasured —
   scheduling stays deterministic and cold-start history accrues from the
   run's own measurements.
-- **Shard count** — `ceil(total estimated case ms / target)` clamped to
+- **Shard count** — without fleet inputs,
+  `ceil(total estimated case ms / target)` clamped to
   `[1, min(--max-shards = 4, case count)]`. A shard holding less than a
   minute of work folds into its least-loaded peer: the job bring-up
-  (`DEFAULT_SETUP_MS` plus measured `overhead`) would dwarf it.
+  (`DEFAULT_SETUP_MS` plus measured `overhead`) would dwarf it. When
+  `--fleet-width` is supplied, the planner instead scores every resulting
+  shard count with explicit fleet economics (#4271): mean runner occupancy
+  (cases plus repeated setup), risk-adjusted validation wall clock after
+  scheduling on the effective width, runnerless-acquisition retry exposure,
+  capacity risk past `target`, and supervisor-deadline risk under
+  `--runtime-inflation`. Successful acquisition latency can overlap across a
+  wide fleet; failure exposure stays per acquisition point because any
+  runnerless leg fails the validation. A candidate whose conservative pilot
+  demand misses the supervisor deadline is used only when every candidate
+  misses it. The inputs live in `config.fleet`; every candidate's score,
+  deadline slack and re-execution blast radius lives in `fleetDecision`,
+  and both are covered by the plan fingerprint. Timing history currently
+  stores rolling means and latest observations rather than a variance
+  distribution, so runtime inflation is an explicit conservative measured
+  input.
 - **Assignment** — longest-processing-time-first onto the least-loaded
   shard; equal estimates break on sorted case id, equal loads on lower shard
   index. Identical (run set, history, config) yields a byte-identical plan —
@@ -188,7 +204,11 @@ shard artifact, then:
    downloads that artifact: each matrix entry carries its encoded shard
    assignment. Detailed file-to-test reasons stay in the full selection
    manifest; shard assignments carry only case ids and shard provenance so the
-   size-constrained matrix control plane stays compact.
+   size-constrained matrix control plane stays compact. The iOS planner passes
+   `--fleet-width 1` while the retired namespace profile leaves the serialized
+   `xcode27-fleet` at effective width one, together with the measured incident
+   acquisition latency/failure and runtime-inflation inputs; Android keeps the
+   uncosted capacity rule.
 2. **baseline-download** — fetches the newest
    `app-mobile-e2e-coverage.master.<platform>` artifact through the REST API
    (`actions: read`). Absent baselines are reported, not fatal — the iOS
