@@ -64,6 +64,24 @@ final class BundledContentDatabaseTests: XCTestCase {
         XCTAssertTrue(result.unavailability?.detail.contains("tanah_perek") == true)
     }
 
+    func testBundledContentDatabaseRejectsPreSlugReadingUnitSchema() async throws {
+        let contract = BundledContentDatabaseContracts.tanahView
+        let fixture = try AdoptionFixture(fileName: contract.fileName)
+        let legacyStatements = BundledSQLiteTestData.tanahSchemaStatements.map { statement in
+            guard statement.hasPrefix("CREATE TABLE tanah_reading_unit ") else {
+                return statement
+            }
+            return "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id INTEGER, sefer_id INTEGER, "
+                + "unit_order INTEGER, heading TEXT, closing_break TEXT)"
+        }
+        try await fixture.writeSQLitePackage(statements: legacyStatements)
+
+        let result = try await openContentDatabase(contract: contract, fixture: fixture)
+
+        XCTAssertEqual(result.unavailability?.reason, .schemaMismatch)
+        XCTAssertTrue(result.unavailability?.detail.contains("slug") == true)
+    }
+
     func testBundledContentDatabaseRejectsMalformedCatalogBuildTimestamp() async throws {
         let contract = BundledContentDatabaseContracts.perushimCatalog
         let fixture = try AdoptionFixture(fileName: contract.fileName)

@@ -39,6 +39,13 @@
 		AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000011 /* ReaderFlipBookView.swift */; };
 		AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */; };
 		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
+		AA4327000000000000000001 /* ParashaListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000002 /* ParashaListView.swift */; };
+		AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */; };
+		AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */; };
+		AA4327000000000000000007 /* ReadingUnitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000008 /* ReadingUnitTests.swift */; };
+		AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000A /* ReaderTurnControls.swift */; };
+		AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */; };
+		AA432700000000000000000D /* ShellPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000E /* ShellPreferencesTests.swift */; };
 		060C7C6ECC84916E0451EEB0 /* OfflineShellTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */; };
 		C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */; };
 		031BC3334975025BA5AD173B /* HebrewCalendarScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */; };
@@ -84,6 +91,13 @@
 		AABBCC000000000000000011 /* ReaderFlipBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFlipBookPageView.swift; sourceTree = "<group>"; };
 		AABBCC000000000000000013 /* FlipBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipBookTests.swift; sourceTree = "<group>"; };
+		AA4327000000000000000002 /* ParashaListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParashaListView.swift; sourceTree = "<group>"; };
+		AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitFlipBookPageView.swift; sourceTree = "<group>"; };
+		AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCompanionArticleCard.swift; sourceTree = "<group>"; };
+		AA4327000000000000000008 /* ReadingUnitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitTests.swift; sourceTree = "<group>"; };
+		AA432700000000000000000A /* ReaderTurnControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTurnControls.swift; sourceTree = "<group>"; };
+		AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitCatalogServiceTests.swift; sourceTree = "<group>"; };
+		AA432700000000000000000E /* ShellPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreferencesTests.swift; sourceTree = "<group>"; };
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite"; sourceTree = "<group>"; };
@@ -169,6 +183,10 @@
 				6DFC284EC4AF86A17F1005FF /* ShellDestinationView.swift */,
 				AABBCC000000000000000011 /* ReaderFlipBookView.swift */,
 				AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */,
+				AA4327000000000000000002 /* ParashaListView.swift */,
+				AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */,
+				AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */,
+				AA432700000000000000000A /* ReaderTurnControls.swift */,
 				FE437029F0B582206D142E83 /* Assets.xcassets */,
 			);
 			path = TanahDaily929;
@@ -201,6 +219,9 @@
 				E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */,
 				8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */,
 				AABBCC000000000000000013 /* FlipBookTests.swift */,
+				AA4327000000000000000008 /* ReadingUnitTests.swift */,
+				AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */,
+				AA432700000000000000000E /* ShellPreferencesTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -384,6 +405,10 @@
 				C3AAE2E9FF71266B1B639645 /* ShellDestinationView.swift in Sources */,
 				AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */,
 				AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */,
+				AA4327000000000000000001 /* ParashaListView.swift in Sources */,
+				AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */,
+				AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */,
+				AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -415,6 +440,9 @@
 				9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */,
 				7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */,
 				AABBCC000000000000000012 /* FlipBookTests.swift in Sources */,
+				AA4327000000000000000007 /* ReadingUnitTests.swift in Sources */,
+				AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */,
+				AA432700000000000000000D /* ShellPreferencesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

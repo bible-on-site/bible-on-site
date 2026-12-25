@@ -21,10 +21,10 @@ public enum ShellRoute: Codable, Equatable, Sendable {
     case contact
     case donations
     case terms
-    case calendarReader(AppLinkTarget)
-    case parashaReader(AppLinkTarget)
-    case masoraReader(AppLinkTarget)
-    case moedReader(AppLinkTarget)
+    case calendarReader(ReaderTarget)
+    case parashaReader(ReaderTarget)
+    case masoraReader(ReaderTarget)
+    case moedReader(ReaderTarget)
 
     public var isReader: Bool {
         switch self {
@@ -57,11 +57,26 @@ public enum ShellRoute: Codable, Equatable, Sendable {
         }
     }
 
-    public var readerTarget: AppLinkTarget? {
+    public var readerTarget: ReaderTarget? {
         switch self {
         case .calendarReader(let target), .parashaReader(let target),
             .masoraReader(let target), .moedReader(let target):
             return target
+        default:
+            return nil
+        }
+    }
+
+    public var readerKind: ReaderKind? {
+        switch self {
+        case .calendarReader:
+            return .calendar
+        case .parashaReader:
+            return .parasha
+        case .masoraReader:
+            return .masora
+        case .moedReader:
+            return .moed
         default:
             return nil
         }
@@ -134,261 +149,5 @@ public struct ShellNavigationState: Equatable, Sendable {
         self.navigationInFlight = navigationInFlight
         self.currentGeneration = currentGeneration
         self.pendingAppLink = pendingAppLink
-    }
-}
-
-/// Home-root navigation state machine. User input is absorbed during a real
-/// transition, dependent app-link navigation queues instead of disappearing,
-/// and no-op navigation never arms the settle gate.
-public actor ShellNavigationCoordinator {
-    private var startupComplete = false
-    private var stack: [ShellRoute] = []
-    private var navigationInFlight = false
-    private var currentGeneration = 0
-    private var dependentQueue: [ShellNavigationCommand] = []
-    private var pendingAppLink: AppLinkTarget?
-    private var platformPoppedRoute: ShellRoute?
-    private var platformPopOwnsTransition = false
-
-    public init() {}
-
-    public func state() -> ShellNavigationState {
-        ShellNavigationState(
-            startupComplete: startupComplete,
-            stack: stack,
-            navigationInFlight: navigationInFlight,
-            currentGeneration: navigationInFlight ? currentGeneration : nil,
-            pendingAppLink: pendingAppLink
-        )
-    }
-
-    /// Restoration replaces the initial pre-startup presentation. It is not a
-    /// user transition and therefore does not arm the settle gate.
-    public func restore(stack restoredStack: [ShellRoute], pendingAppLink restoredLink: AppLinkTarget?) {
-        guard !startupComplete else {
-            return
-        }
-        stack = restoredStack
-        pendingAppLink = restoredLink
-    }
-
-    /// Startup root replacement is itself a transition. A pre-startup deep
-    /// link is placed behind that root replacement in the dependent queue.
-    @discardableResult
-    public func completeStartup() -> Int {
-        guard !startupComplete else {
-            return currentGeneration
-        }
-        startupComplete = true
-        if let pendingAppLink {
-            dependentQueue.insert(.openAppLink(pendingAppLink), at: 0)
-        }
-        return beginTransition()
-    }
-
-    public func receiveAppLink(_ target: AppLinkTarget) async -> ShellNavigationAdmission {
-        guard startupComplete else {
-            pendingAppLink = target
-            return ShellNavigationAdmission(action: .deferredUntilStartup, generation: nil)
-        }
-        return performDependent(.openAppLink(target))
-    }
-
-    public func performUser(_ command: ShellNavigationCommand) -> ShellNavigationAdmission {
-        guard startupComplete else {
-            return ShellNavigationAdmission(action: .absorbed, generation: nil)
-        }
-        guard !navigationInFlight else {
-            return ShellNavigationAdmission(action: .absorbed, generation: currentGeneration)
-        }
-        return perform(command)
-    }
-
-    public func performDependent(_ command: ShellNavigationCommand) -> ShellNavigationAdmission {
-        guard startupComplete else {
-            if case .openAppLink(let target) = command {
-                pendingAppLink = target
-                return ShellNavigationAdmission(action: .deferredUntilStartup, generation: nil)
-            }
-            return ShellNavigationAdmission(action: .queued, generation: nil)
-        }
-        guard !navigationInFlight else {
-            dependentQueue.append(command)
-            return ShellNavigationAdmission(action: .queued, generation: currentGeneration)
-        }
-        return perform(command)
-    }
-
-    /// Marks a platform-driven Back transition as soon as UIKit starts it.
-    /// The route is supplied by the presentation layer because it is the
-    /// visible controller being popped; storing it here prevents a concurrent
-    /// canonical push from being mistaken for the popped route later.
-    @discardableResult
-    public func systemPopDidBegin(poppedRoute: ShellRoute) -> Int? {
-        guard startupComplete,
-            platformPoppedRoute == nil,
-            !stack.isEmpty
-        else {
-            return nil
-        }
-        platformPoppedRoute = poppedRoute
-        platformPopOwnsTransition = !navigationInFlight
-        guard platformPopOwnsTransition else {
-            return nil
-        }
-        return beginTransition()
-    }
-
-    /// Reconciles a completed platform Back pop. UIKit has already removed
-    /// the controller, so this removes exactly the route captured when the
-    /// platform transition began and then releases the settle gate for any
-    /// dependent navigation queued during the gesture.
-    @discardableResult
-    public func systemPopAlreadyPresented() -> Bool {
-        guard startupComplete, let poppedRoute = platformPoppedRoute else {
-            return false
-        }
-        platformPoppedRoute = nil
-        let ownsTransition = platformPopOwnsTransition
-        platformPopOwnsTransition = false
-        if let poppedIndex = stack.lastIndex(of: poppedRoute) {
-            stack.remove(at: poppedIndex)
-        }
-        guard ownsTransition else {
-            return false
-        }
-        return navigationDidSettle()
-    }
-
-    /// Releases the settle gate after an interactive platform Back transition
-    /// is cancelled without changing the visible stack.
-    @discardableResult
-    public func systemPopCancelled() -> Bool {
-        guard startupComplete, platformPoppedRoute != nil else {
-            return false
-        }
-        platformPoppedRoute = nil
-        let ownsTransition = platformPopOwnsTransition
-        platformPopOwnsTransition = false
-        guard ownsTransition else {
-            return false
-        }
-        return navigationDidSettle()
-    }
-
-    /// In-reader unit navigation retargets the visible reader without arming
-    /// a shell transition. Shell pushes, pops and deep links still use the
-    /// transition-admission commands above.
-    @discardableResult
-    public func updateCurrentReaderTarget(_ target: AppLinkTarget) -> Bool {
-        guard startupComplete,
-            !navigationInFlight,
-            let readerIndex = stack.lastIndex(where: \.isReader),
-            stack[readerIndex].readerTarget != target
-        else {
-            return false
-        }
-        switch stack[readerIndex] {
-        case .calendarReader:
-            stack[readerIndex] = .calendarReader(target)
-        case .parashaReader:
-            stack[readerIndex] = .parashaReader(target)
-        case .masoraReader:
-            stack[readerIndex] = .masoraReader(target)
-        case .moedReader:
-            stack[readerIndex] = .moedReader(target)
-        default:
-            return false
-        }
-        return true
-    }
-
-    /// Releases a bounded Navigating→Navigated settle window. A generation
-    /// token prevents a stale watchdog for one transition from releasing a
-    /// later transition. Queued dependent navigation starts immediately in the
-    /// same actor turn when the just-settled transition frees the shell.
-    @discardableResult
-    public func navigationDidSettle(expectedGeneration: Int? = nil) -> Bool {
-        guard navigationInFlight else {
-            return false
-        }
-        if let expectedGeneration, expectedGeneration != currentGeneration {
-            return false
-        }
-        navigationInFlight = false
-        while !dependentQueue.isEmpty {
-            let command = dependentQueue.removeFirst()
-            let admission = perform(command)
-            if admission.action != .completedWithoutTransition {
-                break
-            }
-        }
-        return true
-    }
-
-    private func perform(_ command: ShellNavigationCommand) -> ShellNavigationAdmission {
-        guard apply(command) else {
-            return ShellNavigationAdmission(action: .completedWithoutTransition, generation: nil)
-        }
-        return ShellNavigationAdmission(action: .performed, generation: beginTransition())
-    }
-
-    private func apply(_ command: ShellNavigationCommand) -> Bool {
-        switch command {
-        case .push(let route):
-            stack.append(route)
-            return true
-        case .replaceWithRoot(let route):
-            guard stack != [route] else {
-                return false
-            }
-            stack = [route]
-            return true
-        case .pop:
-            guard !stack.isEmpty else {
-                return false
-            }
-            stack.removeLast()
-            return true
-        case .popToRoot:
-            guard !stack.isEmpty else {
-                return false
-            }
-            stack.removeAll()
-            return true
-        case .openAppLink(let target):
-            return applyOpenAppLink(target)
-        }
-    }
-
-    private func applyOpenAppLink(_ target: AppLinkTarget) -> Bool {
-        // A /929 link belongs to the Perek reading division alone. Other
-        // division readers (parasha/masora/moed) are foreign readers and
-        // must not be retargeted merely because they happen to be in the
-        // stack.
-        if let readerIndex = stack.lastIndex(where: {
-            if case .calendarReader = $0 {
-                return true
-            }
-            return false
-        }),
-            let existingTarget = stack[readerIndex].readerTarget
-        {
-            guard existingTarget != target else {
-                pendingAppLink = nil
-                return false
-            }
-            stack[readerIndex] = .calendarReader(target)
-        } else {
-            stack.append(.calendarReader(target))
-        }
-        pendingAppLink = nil
-        return true
-    }
-
-    private func beginTransition() -> Int {
-        currentGeneration += 1
-        navigationInFlight = true
-        return currentGeneration
     }
 }

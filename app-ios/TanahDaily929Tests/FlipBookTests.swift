@@ -249,37 +249,4 @@ final class FlipBookTests: XCTestCase {
         XCTAssertEqual(ReaderScrollAnchorPolicy.currentPasuk(frames: frames), 1)
         XCTAssertNil(ReaderScrollAnchorPolicy.currentPasuk(frames: [:]))
     }
-
-    func testInReaderTurnUpdatesCanonicalTargetWithoutArmingShellTransition() async {
-        let coordinator = ShellNavigationCoordinator()
-        let rootGeneration = await coordinator.completeStartup()
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
-        let firstTarget = AppLinkTarget(perekID: 1)
-        let push = await coordinator.performUser(.push(.calendarReader(firstTarget)))
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
-
-        let secondTarget = AppLinkTarget(perekID: 2)
-        let changed = await coordinator.updateCurrentReaderTarget(secondTarget)
-
-        XCTAssertTrue(changed)
-        let state = await coordinator.state()
-        XCTAssertEqual(state.stack, [.calendarReader(secondTarget)])
-        XCTAssertFalse(state.navigationInFlight)
-        XCTAssertNil(state.currentGeneration)
-    }
-
-    func testInReaderTurnDoesNotMutateDuringShellTransition() async {
-        let coordinator = ShellNavigationCoordinator()
-        let rootGeneration = await coordinator.completeStartup()
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
-        let firstTarget = AppLinkTarget(perekID: 1)
-        let push = await coordinator.performUser(.push(.calendarReader(firstTarget)))
-
-        let changed = await coordinator.updateCurrentReaderTarget(AppLinkTarget(perekID: 2))
-
-        XCTAssertFalse(changed)
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
-        let state = await coordinator.state()
-        XCTAssertEqual(state.stack, [.calendarReader(firstTarget)])
-    }
 }

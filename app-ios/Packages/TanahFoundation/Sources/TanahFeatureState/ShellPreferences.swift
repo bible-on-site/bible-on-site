@@ -12,15 +12,18 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
     public let perekToLoad: PerekToLoadPreference
     public let lastLearntPerek: Int?
     public let masoraMenuEnabled: Bool
+    public let haftaraCustom: String
 
     public init(
         perekToLoad: PerekToLoadPreference = .todays,
         lastLearntPerek: Int? = nil,
-        masoraMenuEnabled: Bool = false
+        masoraMenuEnabled: Bool = false,
+        haftaraCustom: String = ReadingHaftaraSelection.allCustoms
     ) {
         self.perekToLoad = perekToLoad
         self.lastLearntPerek = lastLearntPerek
         self.masoraMenuEnabled = masoraMenuEnabled
+        self.haftaraCustom = haftaraCustom
     }
 }
 
@@ -28,6 +31,7 @@ public struct ShellPreferences: Sendable {
     public static let perekToLoadKey = "perekToLoad"
     public static let lastLearntPerekKey = "lastLearntPerek"
     public static let masoraMenuEnabledKey = "masoraMenuEnabled"
+    public static let haftaraCustomKey = "haftaraCustom"
 
     private let store: any KeyValuePreferenceStoring
 
@@ -43,7 +47,10 @@ public struct ShellPreferences: Sendable {
         return ShellPreferenceSnapshot(
             perekToLoad: mode,
             lastLearntPerek: lastLearnt,
-            masoraMenuEnabled: store.boolIfPresent(forKey: Self.masoraMenuEnabledKey) ?? false
+            masoraMenuEnabled: store.boolIfPresent(forKey: Self.masoraMenuEnabledKey) ?? false,
+            haftaraCustom: ReadingHaftaraSelection.normalizedCustom(
+                store.stringIfPresent(forKey: Self.haftaraCustomKey)
+            )
         )
     }
 }

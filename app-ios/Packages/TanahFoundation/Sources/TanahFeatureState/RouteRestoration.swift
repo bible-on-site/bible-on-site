@@ -36,7 +36,7 @@ public enum RouteRestorationPolicy {
             return false
         }
         if let pending = state.pendingAppLink {
-            return isValid(target: pending)
+            return isValid(appLinkTarget: pending)
         }
         return true
     }
@@ -45,20 +45,53 @@ public enum RouteRestorationPolicy {
         guard let target = route.readerTarget else {
             return true
         }
-        return isValid(target: target)
+        guard let readerKind = route.readerKind else {
+            return false
+        }
+        return isValid(target: target, readerKind: readerKind)
     }
 
-    private static func isValid(target: AppLinkTarget) -> Bool {
+    private static func isValid(appLinkTarget target: AppLinkTarget) -> Bool {
         guard (1...929).contains(target.perekID) else {
             return false
         }
-        if let articleID = target.articleID, articleID < 1 {
+        return areValidReaderAnchors(articleID: target.articleID, pasukNumber: target.pasukNumber)
+    }
+
+    private static func isValid(target: ReaderTarget, readerKind: ReaderKind) -> Bool {
+        let maximumUnitID: Int?
+        switch readerKind {
+        case .calendar:
+            maximumUnitID = 929
+        case .parasha:
+            maximumUnitID = 54
+        case .masora:
+            maximumUnitID = 3_197
+        case .moed:
+            // Moed unit IDs are API-catalogue IDs rather than perek IDs.
+            maximumUnitID = nil
+        }
+        guard target.unitID > 0,
+            maximumUnitID.map({ target.unitID <= $0 }) ?? true,
+            areValidReaderAnchors(articleID: target.articleID, pasukNumber: target.pasukNumber)
+        else {
             return false
         }
-        if let pasuk = target.pasukNumber, pasuk < 1 {
+        // Division routes currently have no division-aware deep-link grammar,
+        // so persisted article/pasuk anchors are meaningful only in /929's
+        // calendar reader. Rejecting them keeps a corrupt snapshot from
+        // silently changing division-reader semantics later.
+        return readerKind == .calendar || (target.articleID == nil && target.pasukNumber == nil)
+    }
+
+    private static func areValidReaderAnchors(articleID: Int?, pasukNumber: Int?) -> Bool {
+        if let articleID, articleID < 1 {
             return false
         }
-        return target.articleID == nil || target.pasukNumber == nil
+        if let pasukNumber, pasukNumber < 1 {
+            return false
+        }
+        return articleID == nil || pasukNumber == nil
     }
 }
 
