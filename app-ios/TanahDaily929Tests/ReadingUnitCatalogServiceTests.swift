@@ -118,7 +118,7 @@ final class ReadingUnitCatalogServiceTests: XCTestCase {
             "INSERT INTO tanah_sefer VALUES (1, 'בראשית', 'Genesis', 1, 2)",
             "INSERT INTO tanah_reading_unit VALUES ('parasha', 1, 'בראשית', 1, 1, 'בראשית', NULL)",
             "INSERT INTO tanah_reading_unit VALUES ('parasha', 2, 'נח', 1, 2, 'נח', NULL)",
-            "INSERT INTO tanah_reading_unit VALUES ('masora', 1, 'מסורה-א', 1, 1, 'מסורה א', 'ptuha')",
+            "INSERT INTO tanah_reading_unit VALUES ('masora', 1, '1', 1, 1, 'מסורה א', 'ptuha')",
             "INSERT INTO tanah_reading_unit_range VALUES "
                 + "('parasha', 1, 0, NULL, NULL, NULL, 1, 1, NULL, 2, 8, NULL)",
             "INSERT INTO tanah_reading_unit_range VALUES "
