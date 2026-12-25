@@ -31,6 +31,63 @@ test.describe("ArticlesService", () => {
 			});
 		});
 
+		test("returns persisted reading metrics and ordered progress units", async ({
+			request,
+		}) => {
+			const response: APIResponse = await request.post(ROOT_URL, {
+				headers: {
+					"Content-Type": "application/json",
+				},
+				data: {
+					operationName: null,
+					variables: {},
+					query: `{
+						articleById(id: 1) {
+							id
+							readingMetric {
+								wordCount
+								estimatedSeconds
+								wordsPerMinute
+								calcVersion
+								sourceHash
+							}
+							progressUnits {
+								key
+								wordCount
+								cumulativeWords
+							}
+						}
+					}`,
+				},
+			});
+			const responseBody = await response.json();
+			expect(responseBody.errors).toBeUndefined();
+			expect(responseBody.data.articleById.readingMetric).toEqual({
+				wordCount: 257,
+				estimatedSeconds: 71,
+				wordsPerMinute: 220,
+				calcVersion: 2,
+				sourceHash:
+					"592b86cae657052ea916b542d013cdbdc6c539cd457bbffa5b3f504cb644d731",
+			});
+			expect(responseBody.data.articleById.progressUnits).toEqual([
+				{ key: "0", wordCount: 1, cumulativeWords: 1 },
+				{ key: "1", wordCount: 29, cumulativeWords: 30 },
+				{ key: "2", wordCount: 3, cumulativeWords: 33 },
+				{ key: "3", wordCount: 56, cumulativeWords: 89 },
+				{ key: "4", wordCount: 2, cumulativeWords: 91 },
+				{ key: "5", wordCount: 30, cumulativeWords: 121 },
+				{ key: "6", wordCount: 2, cumulativeWords: 123 },
+				{ key: "7", wordCount: 36, cumulativeWords: 159 },
+				{ key: "8", wordCount: 4, cumulativeWords: 163 },
+				{ key: "9", wordCount: 28, cumulativeWords: 191 },
+				{ key: "10", wordCount: 2, cumulativeWords: 193 },
+				{ key: "11", wordCount: 19, cumulativeWords: 212 },
+				{ key: "12", wordCount: 1, cumulativeWords: 213 },
+				{ key: "13", wordCount: 44, cumulativeWords: 257 },
+			]);
+		});
+
 		test("returns error for non-existent article", async ({ request }) => {
 			const response: APIResponse = await request.post(ROOT_URL, {
 				headers: {

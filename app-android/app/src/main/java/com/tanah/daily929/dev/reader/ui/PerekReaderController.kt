@@ -78,6 +78,9 @@ class PerekReaderController(
     /** The view-layer listener, wired once by the surface. */
     var listener: Listener? = null
 
+    /** Shell-side callback for user-driven perek changes, wired after the initial open. */
+    var onUserPerekNavigation: ((Int) -> Unit)? = null
+
     /** The loading pipeline — load states, retries, and adjacent preload. */
     val loads = PerekLoadPipeline(context, handler, background) { perekId, state ->
         listener?.onLoadState(perekId, state)
@@ -131,6 +134,7 @@ class PerekReaderController(
         if (changed) {
             clearSelection()
             preferences.lastLearntPerek = perekId
+            onUserPerekNavigation?.invoke(perekId)
         }
         loads.startLoad(perekId)
     }

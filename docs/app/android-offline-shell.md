@@ -72,24 +72,47 @@ Out of scope, arriving with their own slices:
   network delay navigation;
 - search implementation, learning-calendar content, and all tile destination
   content;
-- UI polish: artwork, animations, exact brand iconography, dark theme.
+- UI polish: artwork, animations, exact brand iconography, and feature-surface visual design.
 
 ## Design decisions
 
-**Classic Android views, no Compose, no androidx.** The scaffold project
-carries no UI toolkit dependency; the shell continues with programmatic view
-construction. This keeps the dependency boundary exactly where the continuity
-work put it and avoids adding a heavyweight toolkit for surfaces whose
-behavioral contracts are the deliverable. The one adaptation this forces is
-Back handling: rather than androidx's compat dispatcher, the shell uses the
-platform's own dual mechanism — the `OnBackInvokedDispatcher` callback on
+**Compose Material 3 shell surfaces.** Loading, home, scaffold, capsule,
+index-picker, and exit-confirmation surfaces are Jetpack Compose Material 3
+composables. Android 12+ uses the system dynamic light/dark palette; older
+API levels fall back to explicit brand light/dark schemes, with a Material 3
+typography and shape scale shared across the shell. The activity uses
+`enableEdgeToEdge` while each full-bleed surface applies safe-drawing insets
+to its content, keeping backgrounds edge to edge without putting copy or
+controls under system bars. Rendering is declarative state observation; the
+navigation gate, startup pipeline, and deep-link channel remain behavioral
+collaborators rather than being replaced by a navigation framework.
+
+Back handling deliberately keeps the platform dual mechanism instead of a
+Compose navigation back handler: the `OnBackInvokedDispatcher` callback on
 API 33+ (where targeting 36+ means gesture Back never reaches the legacy
 path) and the `KEYCODE_BACK` key-event channel on older levels, the exact
-channel the platform's legacy callback itself was invoked from. Both channels
-funnel into the single consumption pipeline, so every press — system,
-gesture, or capsule — honors the exit-confirmation contract, and the
-predictive-back gesture can never bypass it. If a later slice adopts
-androidx for other reasons, migrating the registration is mechanical.
+channel the platform's legacy callback itself was invoked from. On API 34+
+the callback is the animation-aware platform interface: gesture progress
+feeds a bounded Compose scale/edge-drift rendering effect, while completion
+and cancellation clear that progress. Both channels funnel into the single
+consumption pipeline, so every press — system, gesture, or capsule — honors
+the exit-confirmation contract, and the predictive-back gesture can never
+bypass it. Route pushes and pops use short RTL-aware Material parallax
+transitions and honor the system animator-off setting.
+
+**Adaptive transient surfaces.** The cascading 929 picker is a Material 3
+modal bottom sheet below the medium window-width breakpoint and a centered
+Material 3 dialog at medium and expanded widths. Both presentations expose
+the same cascading content, initial keyboard-focus target, collection and
+selected-state semantics, 48dp minimum touch targets, ripples, Hebrew labels,
+and automation ids. In short split-screen windows the picker uses the full
+surface height and compacts its fixed vertical chrome so at least one row
+remains selectable while the accessibility tree keeps every row and boundary
+indicator separate. Material 3 supplies the sheet's
+predictive-back scale and dismissal animation. The root exit confirmation is
+a Material 3 alert dialog with the shared contract's cancel-first/affirmative-last
+logical order and red destructive foreground. Its outside dismissal resolves to the safe stay
+outcome.
 
 **Threading without coroutines.** Startup overlap uses two explicit lanes over
 a bounded executor with main-thread completion posting. The pipeline's
@@ -115,12 +138,13 @@ URI parsing rejects.
 The executable mobile-e2e contract locates elements on Android through
 `By.Id("com.tanah.daily929:id/<AutomationId>")` — MAUI maps XAML
 `AutomationId` to the Android **resource-id**, deliberately preserving
-`content-desc` for screen-reader text. The native shell reproduces this
-exactly: every contractual id is declared in `res/values/ids.xml` and assigned
-to its view's `View.id`, so the UiAutomator tree serializes the identical
-`resource-id` attribute. Semantic Hebrew accessibility labels ride
-`contentDescription` independently — automation ids never consume the
-accessibility channel.
+`content-desc` for screen-reader text. The Compose shell reproduces this
+through `testTagsAsResourceId`: the root semantics opt-in exposes test tags
+verbatim as UiAutomator resource names, and the shell tags each element with
+its fully qualified production resource id. Semantic Hebrew accessibility
+labels ride Compose content descriptions independently — automation ids never
+consume the accessibility channel. The canonical bare-name inventory remains
+declared in `res/values/ids.xml`.
 
 Inventoried ids implemented in this slice:
 
@@ -130,22 +154,17 @@ Inventoried ids implemented in this slice:
 | Home structure | `HomeScrollView`, `HomePreferences`, `HomeGlobalSearch` |
 | Featured card | `HomeDailyPerek`, `HomeDailySource`, `HomeVerseCount`, `HomeArticleCount` |
 | Tiles | `HomeIndex`, `HomeCalendar`, `HomeParasha`, `HomeTanahpedia`, `HomeMasora`, `HomeMoadim`, `HomeAuthors`, `HomeBulletin`, `HomeContact`, `HomeDonations`, `HomeTerms` |
-| Index picker | `HomeIndexPicker`, `PerekPickerPopup`, `PerekPickerCard`, `PerekPickerGroupList`, `PerekPickerSeferList`, `PerekPickerPerekList` |
+| Index picker | `HomeIndexPicker`, `PerekPickerPopup`, `PerekPickerCard`, `PerekPickerGroupList`, `PerekPickerSeferList`, `PerekPickerPerekList`, `PickerGroupItem`, `PickerSeferItem`, `PickerPerekItem`, `PerekPickerGroupUp`, `PerekPickerGroupDown`, `PerekPickerSeferUp`, `PerekPickerSeferDown`, `PerekPickerPerekUp`, `PerekPickerPerekDown`, `PerekPickerCancel`, `PerekPickerConfirm` |
+| Exit confirmation | `ExitConfirmationCard`, `ExitConfirmationTitle`, `ExitConfirmationMessage`, `ExitConfirmationStay`, `ExitConfirmationExit` |
 | Reader scaffold | `PerekReaderSurface` |
 
-Two inventory caveats shape the e2e lane:
-
-1. Resource-ids serialize with the installing application's package name —
-   the validation lanes therefore produce
-   `com.tanah.daily929.dev.internal:id/...` style attributes, and only the
-   production identity matches the existing locator prefix exactly. The
-   locators' production prefix assumption is correct for the shipped app and
-   the upgrade harness.
-2. MAUI's list-item-level ids (for example `PickerGroupItem` on picker rows)
-   are data-bound per-item artifacts of the CollectionView virtualization
-   layer. The native picker's rows are plain generated views; row-level e2e
-   that needs them should locate by text within the column lists. This is an
-   intentional adaptation, documented here rather than silently dropped.
+Compose exposes the tag verbatim rather than adding the installing
+application's package prefix. The shell therefore uses the fully qualified
+production resource id as the tag in every validation lane, so locators see
+exactly `com.tanah.daily929:id/<AutomationId>` before the production identity
+ships. Item rows intentionally share the same repeated id as the MAUI
+CollectionView rows did; row-level e2e disambiguates by visible text exactly
+like the reference suite.
 
 ## Verification
 

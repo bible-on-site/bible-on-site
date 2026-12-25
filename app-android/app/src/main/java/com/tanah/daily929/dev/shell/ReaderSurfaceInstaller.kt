@@ -82,6 +82,9 @@ internal class ReaderSurfaceInstaller(
                 )
             }
         }
+        controller.onUserPerekNavigation = { perekId ->
+            state.navigationModel.updateCurrentReaderPosition(perekId)
+        }
         return surface
     }
 

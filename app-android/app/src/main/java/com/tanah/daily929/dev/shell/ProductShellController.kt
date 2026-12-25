@@ -1,19 +1,17 @@
 package com.tanah.daily929.dev.shell
 
+import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.widget.FrameLayout
-import android.app.Activity
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
+import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
 import java.util.concurrent.ExecutorService
@@ -23,30 +21,36 @@ import java.util.concurrent.Executors
  * The product shell's composition root — wires the startup pipeline, the
  * navigator, the deep-link router, and the Back pipeline around the shared
  * [ShellState]. All behavioral decisions live in the pure collaborators; this
- * class only binds platform edges (views, threads, intents, lifecycle).
+ * class only binds platform edges (threads, intents, lifecycle). Rendering is
+ * declarative Compose state rather than imperative view hierarchy mutation.
  */
 internal class ProductShellController(
     private val activity: Activity,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
-    private val state = ShellState()
-    private val rootFrame = FrameLayout(activity)
-    private lateinit var navigator: ShellNavigator
-    private lateinit var backPipeline: ShellBackPipeline
+
+    /** Shared observable shell state rendered by the Compose root. */
+    val state = ShellState()
+
+    /** The shell's single navigation coordinator. */
+    lateinit var navigator: ShellNavigator
+        private set
+
+    /** The shell's single Back-consumption pipeline. */
+    lateinit var backPipeline: ShellBackPipeline
+        private set
+
     private lateinit var linkRouter: DeepLinkRouter
     private var coldStartLinkPending = false
     private var destroyed = false
 
-    /** Builds the shell view hierarchy, restores state, and starts cold-start orchestration. */
-    fun onCreate(savedInstanceState: Bundle?): View {
-        state.perushimEnvironment = AndroidPerushimEnvironment(activity)
-        val capsule = CapsuleTopBar(
-            activity,
-            onBack = { backPipeline.handleBackPress() },
-            onHome = { navigator.navigateHome() },
-        )
-        navigator = ShellNavigator(activity, state, rootFrame, capsule, handler, background)
+    /** Restores state, wires collaborators, and starts cold-start orchestration. */
+    fun onCreate(savedInstanceState: Bundle?) {
+        val perushimEnvironment = AndroidPerushimEnvironment(activity)
+        state.perushimEnvironment = perushimEnvironment
+        state.perushimPackInteraction = PerushimPackInteraction(perushimEnvironment, handler, background)
+        navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
                 ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
@@ -55,28 +59,23 @@ internal class ProductShellController(
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
         restoreInstanceState(savedInstanceState)
-        rootFrame.setOnApplyWindowInsetsListener { view, insets ->
-            // Android 15+ enforces edge-to-edge for this target. The custom shell
-            // has no framework app bar to absorb the system insets, so the root
-            // content must yield them explicitly; otherwise the status bar owns
-            // the entire floating reader toolbar and the ⋮ menu cannot be tapped.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        if (savedInstanceState == null) {
+            AppLink.parse(activity.intent?.dataString)?.let { target ->
+                state.linkChannel.store(target)
+                coldStartLinkPending = true
             }
-            insets
         }
-        rootFrame.setBackgroundColor(android.graphics.Color.WHITE)
-        rootFrame.removeAllViews()
-        rootFrame.addView(LoadingScreenView.create(activity))
-        capsule.update(navigationHistoryPresent = false, transientSurfacePresent = false, visible = false)
-        consumeColdStartLink(savedInstanceState)
         startStartupPipeline()
-        return rootFrame
     }
 
     /** The activity's platform Back callback funnels into the shell pipeline. */
     fun handleBackPress() = backPipeline.handleBackPress()
+
+    /** Records or clears live platform predictive-back progress for the rendered shell surface. */
+    fun setPredictiveBackProgress(progress: Float, edgeDirection: Float) {
+        state.predictiveBackProgress = progress
+        state.predictiveBackEdgeDirection = edgeDirection
+    }
 
     /** Home re-resolves its dated card whenever the activity returns to the foreground. */
     fun onResume() {
@@ -124,15 +123,6 @@ internal class ProductShellController(
         background.shutdown()
     }
 
-    private fun consumeColdStartLink(savedInstanceState: Bundle?) {
-        if (savedInstanceState != null) {
-            return
-        }
-        val target = AppLink.parse(activity.intent?.dataString) ?: return
-        state.linkChannel.store(target)
-        coldStartLinkPending = true
-    }
-
     private fun startStartupPipeline() {
         val store = AndroidPreferenceKeyValueStore(activity)
         val lane = StartupPipeline.Lane { work -> background.execute(work) }
@@ -161,10 +151,14 @@ internal class ProductShellController(
             ?: AppPreferences(AndroidPreferenceKeyValueStore(activity))
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
-        // The masora tile reflows live on preference changes — the grid re-renders in place.
+        // Preference changes are live shell input: the masora grid reflows and
+        // the featured card re-reads the mode-dependent resolution copy.
         state.preferences?.addChangeListener {
             handler.post {
-                state.preferences?.let { prefs -> state.homeScreen?.renderTiles(prefs.masoraMenuEnabled) }
+                state.preferenceVersion++
+                if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+                    navigator.featuredBinder?.bind()
+                }
             }
         }
         // Startup always completes — even fully degraded — and swaps away from loading.

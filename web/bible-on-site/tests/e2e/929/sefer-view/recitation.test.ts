@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "../../../util/playwright/test-fixture";
+import { setViewportHinge } from "../../../util/playwright/viewport-hinge";
 
 /** Exercise the real OGG Opus decoder without an external audio download. */
 const opusRecording = readFileSync(
@@ -17,6 +18,51 @@ const opusRecording = readFileSync(
 const recording = readFileSync(
 	resolve(process.cwd(), "../../data/recitation/fixtures/silence-120s.mp3"),
 );
+
+async function seedRecording(
+	page: Page,
+	perekId: number,
+	format: "mp3" | "ogg-opus" = "mp3",
+) {
+	const api = `/api/recitation/${perekId}`;
+	const response = await page.request.get(api);
+	expect(response.ok()).toBe(true);
+	const manifest = await response.json();
+	const audio = format === "ogg-opus" ? opusRecording : recording;
+	const audioHash = createHash("sha256").update(audio).digest("hex");
+	const mp3Path = `/recordings/${perekId}_record.mp3`;
+	const opusPath = `/recordings/opus-24k/${audioHash}.ogg`;
+	const origin = new URL(response.url()).origin;
+	await page.route(`**${api}`, (route) =>
+		route.fulfill({
+			response,
+			json: {
+				...manifest,
+				audioUrl: origin + mp3Path,
+				audioSha256: audioHash,
+				playback:
+					format === "ogg-opus"
+						? {
+								format,
+								bitrate: 24000,
+								audioSha256: audioHash,
+								audioUrl: origin + opusPath,
+							}
+						: undefined,
+			},
+		}),
+	);
+	await page.route(
+		origin + (format === "ogg-opus" ? opusPath : mp3Path),
+		(route) =>
+			route.fulfill({
+				body: audio,
+				contentType: format === "ogg-opus" ? "audio/ogg" : "audio/mpeg",
+				headers: { "content-length": String(audio.length) },
+			}),
+	);
+	return manifest;
+}
 
 async function chapterReader(page: Page, perekId: number, chapter: string) {
 	await page.goto(`/929/${perekId}?book`);
@@ -70,27 +116,8 @@ test.describe("Recitation in the book reader", () => {
 			test.setTimeout(90_000);
 			// Prepare the real canonical manifest before measuring the interaction;
 			// a cold development route compilation can outlast the UI assertion.
-			const response = await page.request.get(`/api/recitation/${perekId}`);
-			expect(response.ok()).toBe(true);
-			const manifest = await response.json();
+			const manifest = await seedRecording(page, perekId);
 			expect(manifest.durationMs).toBeLessThanOrEqual(120000);
-			await page.route(`**/api/recitation/${perekId}`, async (route) => {
-				await route.fulfill({
-					response,
-					json: {
-						...manifest,
-						playback: undefined,
-						audioSha256: createHash("sha256").update(recording).digest("hex"),
-					},
-				});
-			});
-			await page.route(`**/recordings/${perekId}_record.mp3`, (route) =>
-				route.fulfill({
-					body: recording,
-					contentType: "audio/mpeg",
-					headers: { "content-length": String(recording.length) },
-				}),
-			);
 			const { toggle, reader, text } = await chapterReader(
 				page,
 				perekId,
@@ -134,40 +161,7 @@ test.describe("Recitation in the book reader", () => {
 		}) => {
 			// Worst case the completion wait is half the 120s fixture plus margin.
 			test.setTimeout(120_000);
-			const response = await page.request.get("/api/recitation/829");
-			expect(response.ok()).toBe(true);
-			const manifest = await response.json();
-			const audio = format === "ogg-opus" ? opusRecording : recording;
-			const audioHash = createHash("sha256").update(audio).digest("hex");
-			await page.route("**/api/recitation/829", (route) =>
-				route.fulfill({
-					response,
-					json: {
-						...manifest,
-						playback:
-							format === "ogg-opus"
-								? {
-										format,
-										bitrate: 24000,
-										audioSha256: audioHash,
-										audioUrl: `https://bible-on-site-assets.s3.il-central-1.amazonaws.com/recordings/opus-24k/${audioHash}.ogg`,
-									}
-								: undefined,
-						audioSha256: audioHash,
-					},
-				}),
-			);
-			await page.route(
-				format === "ogg-opus"
-					? `**/recordings/opus-24k/${audioHash}.ogg`
-					: "**/recordings/829_record.mp3",
-				(route) =>
-					route.fulfill({
-						body: audio,
-						contentType: format === "ogg-opus" ? "audio/ogg" : "audio/mpeg",
-						headers: { "content-length": String(audio.length) },
-					}),
-			);
+			const manifest = await seedRecording(page, 829, format);
 			// 2× playback: the 120s fixture stretches resume→end playback far past
 			// the manifest's aligned tail; doubling speed halves the completion wait.
 			await page.addInitScript(() =>
@@ -299,6 +293,109 @@ test.describe("Recitation in the book reader", () => {
 		expect(requests).toEqual([]);
 	});
 });
+
+declare global {
+	interface Window {
+		recitationPlayback?: { starts: number; position: () => number };
+	}
+}
+
+for (const { transition, start, resized } of [
+	{
+		transition: "split-window resize",
+		start: { width: 1024, height: 800 },
+		resized: { width: 600, height: 800 },
+	},
+	{
+		transition: "landscape to portrait tablet rotation",
+		start: { width: 1024, height: 768 },
+		resized: { width: 768, height: 1024 },
+	},
+	{
+		transition: "folding and unfolding",
+		start: { width: 1000, height: 800 },
+		resized: null,
+	},
+]) {
+	test(`keeps chapter audio playing through ${transition}`, async ({
+		page,
+	}) => {
+		await page.setViewportSize(start);
+		await page.addInitScript(() => {
+			const start = AudioBufferSourceNode.prototype.start;
+			AudioBufferSourceNode.prototype.start = function (...args) {
+				start.apply(this, args);
+				const context = this.context;
+				const begins = Math.max(args[0] ?? 0, context.currentTime);
+				const playback = {
+					starts: (window.recitationPlayback?.starts ?? 0) + 1,
+					position: () => context.currentTime - begins,
+				};
+				this.addEventListener("ended", () => {
+					playback.position = () => -1;
+				});
+				window.recitationPlayback = playback;
+			};
+		});
+		await seedRecording(page, 829);
+		const { toggle, reader } = await chapterReader(page, 829, "י");
+		await toggle.click();
+		await reader.getByRole("button", { name: "השמעת כל הפרק" }).click();
+		const pause = reader.getByRole("button", { name: "השהיית ההקראה" });
+		await expect(pause).toBeVisible();
+
+		const position = () =>
+			page.evaluate(() => {
+				const playback = window.recitationPlayback;
+				return playback?.starts === 1 ? playback.position() : -1;
+			});
+		const expectPlaybackAdvances = async () => {
+			const before = await position();
+			expect(before).toBeGreaterThanOrEqual(0);
+			await expect.poll(position).toBeGreaterThan(before + 0.1);
+			await expect(reader.locator("[data-chapter-play]")).toHaveAttribute(
+				"aria-label",
+				"השהיית ההקראה",
+			);
+		};
+		await expectPlaybackAdvances();
+
+		if (resized) {
+			await page.setViewportSize(resized);
+			if (resized.width === 600) {
+				const overlay = page.locator('[data-narrow-fallback="true"]');
+				await expect(overlay).toHaveCount(1);
+				await expect(overlay).toBeHidden();
+				await expect(overlay.locator(".he-book")).toHaveCount(1);
+				await expect(page.locator("main.seo-content")).toBeVisible();
+			} else {
+				await expect
+					.poll(() =>
+						page.evaluate(() => matchMedia("(orientation: portrait)").matches),
+					)
+					.toBe(true);
+				await pause.click({ trial: true });
+			}
+			await expectPlaybackAdvances();
+			await page.setViewportSize(start);
+		} else {
+			const client = await page.context().newCDPSession(page);
+			await setViewportHinge(page, client, start, {
+				offset: 480,
+				maskLength: 40,
+			});
+			await expectPlaybackAdvances();
+			await setViewportHinge(page, client, start);
+		}
+
+		await expect(pause).toBeVisible();
+		await expectPlaybackAdvances();
+		await pause.click();
+		await expect(
+			reader.getByRole("button", { name: "המשך ההקראה" }),
+		).toBeVisible();
+	});
+}
 
 test("chapter settings shortcut focuses narration and schedules exact verses with chosen speed and pauses", async ({
 	page,

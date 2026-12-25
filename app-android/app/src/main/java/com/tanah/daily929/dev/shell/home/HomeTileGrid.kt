@@ -1,133 +1,151 @@
 package com.tanah.daily929.dev.shell.home
 
-import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.navigation.ShellRoute
-import com.tanah.daily929.dev.shell.ShellColors
-import com.tanah.daily929.dev.shell.ShellDimensions
-
-private const val TILE_HEADING_SIZE_SP = 15f
-private const val TILE_SUBTITLE_SIZE_SP = 12f
-private const val TILE_CORNER_DP = 14f
-private const val TILE_PADDING_DP = 14f
-private const val TILE_GAP_DP = 10f
-private const val TILE_MIN_HEIGHT_DP = 84f
+import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The two-column destination-tile grid with the contractual masora reflow:
- * when the masora preference is off the masora tile is absent entirely and
- * the Tanahpedia tile spans both columns of its row; enabling the preference
- * reflows the grid live. Taps route the tile's destination — or open the 929
- * index for the picker tile.
+ * The Material 3 destination grid with the contractual masora reflow: hidden
+ * masora removes its tile and Tanahpedia spans the row. Compact windows keep
+ * the reference two-column layout exactly; medium and expanded windows reuse
+ * the same tiles in wider adaptive rows without changing their automation ids.
  */
-internal class HomeTileGrid(
-    private val context: Context,
-    private val onTile: (ShellRoute.ScaffoldDestination) -> Unit,
-    private val onIndexPicker: () -> Unit,
+@Composable
+internal fun HomeTileGrid(
+    masoraVisible: Boolean,
+    columns: Int,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
 ) {
-    /** The grid container — rebuilt in place when the masora visibility flips. */
-    val view: LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
+    val tiles = HomeTiles.all.filter { masoraVisible || !it.isMasora }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (columns <= COMPACT_COLUMNS) {
+            CompactTileRows(tiles, masoraVisible, onTile, onIndexPicker)
+        } else {
+            AdaptiveTileRows(tiles, masoraVisible, columns, onTile, onIndexPicker)
+        }
     }
+}
 
-    /** Rebuilds the grid for the current masora visibility. */
-    fun render(masoraVisible: Boolean) {
-        view.removeAllViews()
-        val tiles = HomeTiles.all.filter { masoraVisible || !it.isMasora }
-        var index = 0
-        while (index < tiles.size) {
-            val tile = tiles[index]
-            if (spansFullRow(tile, masoraVisible)) {
-                view.addView(tileView(tile), rowLayoutParams())
+@Composable
+private fun CompactTileRows(
+    tiles: List<HomeTiles.Tile>,
+    masoraVisible: Boolean,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
+) {
+    var index = 0
+    while (index < tiles.size) {
+        val tile = tiles[index]
+        if (spansFullRow(tile, masoraVisible)) {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        } else if (index + 1 < tiles.size && !spansFullRow(tiles[index + 1], masoraVisible)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeTile(tile, Modifier.weight(1f), onTile, onIndexPicker)
+                HomeTile(tiles[index + 1], Modifier.weight(1f), onTile, onIndexPicker)
+            }
+            index += COMPACT_COLUMNS
+        } else {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveTileRows(
+    tiles: List<HomeTiles.Tile>,
+    masoraVisible: Boolean,
+    columns: Int,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
+) {
+    var index = 0
+    while (index < tiles.size) {
+        val tile = tiles[index]
+        if (spansFullRow(tile, masoraVisible)) {
+            HomeTile(tile, Modifier.fillMaxWidth(), onTile, onIndexPicker)
+            index++
+        } else {
+            val rowTiles = mutableListOf<HomeTiles.Tile>()
+            while (
+                index < tiles.size &&
+                rowTiles.size < columns &&
+                !spansFullRow(tiles[index], masoraVisible)
+            ) {
+                rowTiles.add(tiles[index])
                 index++
-            } else if (index + 1 < tiles.size && !spansFullRow(tiles[index + 1], masoraVisible)) {
-                view.addView(pairRow(tile, tiles[index + 1]))
-                index += 2
-            } else {
-                view.addView(tileView(tile), rowLayoutParams())
-                index++
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (rowTile in rowTiles) {
+                    HomeTile(rowTile, Modifier.weight(1f), onTile, onIndexPicker)
+                }
+                repeat(columns - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
+}
 
-    /**
-     * The reflow rule exactly as specified: Tanahpedia spans the row only when
-     * the masora tile is hidden — with masora visible the pair shares the row.
-     */
-    private fun spansFullRow(tile: HomeTiles.Tile, masoraVisible: Boolean): Boolean =
-        tile.destination == ShellRoute.ScaffoldDestination.TANAHPEDIA && !masoraVisible
+/** The specified Tanahpedia reflow rule. */
+private fun spansFullRow(tile: HomeTiles.Tile, masoraVisible: Boolean): Boolean =
+    tile.destination == ShellRoute.ScaffoldDestination.TANAHPEDIA && !masoraVisible
 
-    private fun pairRow(first: HomeTiles.Tile, second: HomeTiles.Tile): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val gap = ShellDimensions.dp(context, TILE_GAP_DP)
-        row.addView(tileView(first), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = gap / 2
-        })
-        row.addView(tileView(second), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = gap / 2
-        })
-        row.layoutParams = rowLayoutParams()
-        return row
-    }
-
-    private fun tileView(tile: HomeTiles.Tile): View {
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = ShellDimensions.dp(context, TILE_PADDING_DP)
-            setPadding(pad, pad, pad, pad)
-            minimumHeight = ShellDimensions.dp(context, TILE_MIN_HEIGHT_DP)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = ShellDimensions.dpFloat(context, TILE_CORNER_DP)
-                setColor(ShellColors.SECONDARY_SURFACE)
-            }
-        }
-        column.addView(
-            TextView(context).apply {
-                text = tile.heading
-                textSize = TILE_HEADING_SIZE_SP
-                setTextColor(ShellColors.TERTIARY_INK)
-                setTypeface(typeface, Typeface.BOLD)
-                textDirection = View.TEXT_DIRECTION_RTL
-            },
-        )
-        if (tile.subtitle.isNotEmpty()) {
-            column.addView(
-                TextView(context).apply {
-                    text = tile.subtitle
-                    textSize = TILE_SUBTITLE_SIZE_SP
-                    setTextColor(ShellColors.MUTED_INK)
-                    textDirection = View.TEXT_DIRECTION_RTL
-                },
-            )
-        }
-        column.apply {
-            id = tile.automationId
-            contentDescription = tile.heading
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
+@Composable
+private fun HomeTile(
+    tile: HomeTiles.Tile,
+    modifier: Modifier,
+    onTile: (ShellRoute.ScaffoldDestination) -> Unit,
+    onIndexPicker: () -> Unit,
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 84.dp)
+            .automationResourceId(tile.automationId, tile.heading)
+            .clickable(role = Role.Button) {
                 val destination = tile.destination
                 if (destination == null) {
                     onIndexPicker()
                 } else {
                     onTile(destination)
                 }
+            },
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = tile.heading,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (tile.subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = tile.subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
-        return column
-    }
-
-    private fun rowLayoutParams(): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = ShellDimensions.dp(context, TILE_GAP_DP) }
     }
 }
+
+private const val COMPACT_COLUMNS = 2

@@ -39,6 +39,65 @@ test.describe("PerakimService", () => {
 			expect(responseBody.data.perekByPerekId.tseit).toBeDefined();
 		});
 
+		test("returns persisted reading metrics and ordered pasuk progress units", async ({
+			request,
+		}) => {
+			const response: APIResponse = await request.post(ROOT_URL, {
+				headers: {
+					"Content-Type": "application/json",
+				},
+				data: {
+					operationName: null,
+					variables: {},
+					query: `{
+						perekByPerekId(perekId: 1) {
+							perekId
+							readingMetric {
+								wordCount
+								estimatedSeconds
+								wordsPerMinute
+								calcVersion
+								sourceHash
+							}
+							progressUnits {
+								key
+								wordCount
+								cumulativeWords
+							}
+						}
+					}`,
+				},
+			});
+			const responseBody = await response.json();
+			expect(responseBody.errors).toBeUndefined();
+			expect(responseBody.data.perekByPerekId.readingMetric).toEqual({
+				wordCount: 361,
+				estimatedSeconds: 99,
+				wordsPerMinute: 220,
+				calcVersion: 2,
+				sourceHash:
+					"bf5fe7a3b03aebc31e47831e792e1085f06360b8faeb37676b91b2b9e669bc38",
+			});
+
+			const units: {
+				key: string;
+				wordCount: number;
+				cumulativeWords: number;
+			}[] = responseBody.data.perekByPerekId.progressUnits;
+			expect(units.map((unit) => unit.key)).toEqual(
+				Array.from({ length: 31 }, (_, index) => String(index + 1)),
+			);
+			expect(units.map((unit) => unit.wordCount)).toEqual([
+				7, 12, 5, 10, 11, 11, 15, 8, 11, 11, 17, 15, 4, 16, 7, 15, 7, 11, 4,
+				13, 19, 12, 4, 12, 14, 16, 12, 19, 19, 14, 10,
+			]);
+			expect(units.map((unit) => unit.cumulativeWords)).toEqual([
+				7, 19, 24, 34, 45, 56, 71, 79, 90, 101, 118, 133, 137, 153, 160, 175,
+				182, 193, 197, 210, 229, 241, 245, 257, 271, 287, 299, 318, 337, 351,
+				361,
+			]);
+		});
+
 		test("returns a perek with additional (שמואל א)", async ({ request }) => {
 			const response: APIResponse = await request.post(ROOT_URL, {
 				headers: {

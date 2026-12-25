@@ -1,26 +1,22 @@
 package com.tanah.daily929.dev.shell
 
-import android.os.Handler
-import android.widget.FrameLayout
 import android.app.Activity
+import android.os.Handler
 import com.tanah.daily929.dev.navigation.ShellRoute
-import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.shell.home.HomeScreenView
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import java.util.concurrent.ExecutorService
 
 /**
- * The shell's navigation renderer — drives the navigation model through the
- * gate, swaps the content surface for the current route, and keeps the
- * capsule chrome derived from live state. Every navigation input funnels
- * through [pushUser], [pushQueued], [navigateHome], or [pop]; there are no
- * parallel navigation paths.
+ * The shell's navigation coordinator — drives the navigation model through
+ * the gate and records render snapshots for Compose. Every navigation input
+ * funnels through [pushUser], [pushQueued], [navigateHome], or [pop]; there
+ * are no parallel navigation paths. Rendering itself is declarative: the
+ * composable shell observes [ShellState].
  */
 internal class ShellNavigator(
-    private val activity: Activity,
     private val state: ShellState,
-    private val rootFrame: FrameLayout,
-    private val capsule: CapsuleTopBar,
     private val handler: Handler,
-    private val background: java.util.concurrent.ExecutorService,
+    private val background: ExecutorService,
 ) {
     /** Binder for the featured card — wired by the controller after construction. */
     var featuredBinder: FeaturedCardBinder? = null
@@ -33,6 +29,19 @@ internal class ShellNavigator(
     /** Dependent/programmatic push — queued behind any in-flight transition. */
     fun pushQueued(route: ShellRoute) {
         state.gate.runQueuedNavigation { performPush(route) }
+    }
+
+    /** Rail destination navigation — alternating top-level destinations replace rather than accumulate. */
+    fun pushRailDestination(route: ShellRoute) {
+        if (state.navigationModel.currentRoute() == route) {
+            return
+        }
+        state.gate.runUserNavigation {
+            if (state.navigationModel.navigateRailDestination(route)) {
+                renderCurrentRoute()
+            }
+            settleGate()
+        }
     }
 
     /** The capsule home action — absolute root navigation, no-op never arms the gate. */
@@ -52,63 +61,24 @@ internal class ShellNavigator(
         }
     }
 
-    /** The synchronous render — swaps the surface and re-derives capsule state. */
-    fun renderCurrentRoute() {
-        if (!state.startupComplete) {
-            return
+    /** Opens the cascading index picker when the offline catalog is available. */
+    fun openIndexPicker() {
+        if (state.catalog != null) {
+            state.indexPickerVisible = true
         }
-        when (val route = state.navigationModel.currentRoute()) {
-            is ShellRoute.Home -> renderHome()
-            is ShellRoute.PerekReader -> renderReader(route)
-            else -> renderScaffold(route)
-        }
-        // Android hides the capsule by default — system Back already exists —
-        // and the tri-state's explicit-show value is the only visible state.
-        capsule.update(
-            navigationHistoryPresent = state.navigationModel.canPop(),
-            transientSurfacePresent = state.indexPicker?.isShowing == true,
-            visible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW,
-        )
     }
 
-    /** Releases the gate on the next frame — the synchronous renderer's settle point. */
-    fun settleGate() {
-        handler.post { state.gate.completeTransition() }
+    /** Closes the cascading index picker without navigating. */
+    fun closeIndexPicker() {
+        state.indexPickerVisible = false
     }
 
-    /** The shared push body — every push renders synchronously then settles the gate. */
-    private val performPush: (ShellRoute) -> Unit = { route ->
-        state.navigationModel.push(route)
-        renderCurrentRoute()
-        settleGate()
-    }
+    /** Whether startup supplied the dependencies the real reader surface requires. */
+    val readerSurfaceAvailable: Boolean
+        get() = state.catalog != null && state.preferences != null
 
-    private fun renderHome() {
-        state.readerSurface = null
-        val binder = featuredBinder
-        val screen = HomeScreenView(
-            activity,
-            object : HomeScreenView.Callbacks {
-                override fun onPreferences() = pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
-                override fun onSearch() = pushUser(ShellRoute.HomeSearch)
-                override fun onFeaturedOpen() = binder?.openFeatured() ?: Unit
-                override fun onFeaturedRetry() = binder?.retry() ?: Unit
-                override fun onTile(destination: ShellRoute.ScaffoldDestination) =
-                    pushUser(ShellRoute.Scaffold(destination))
-
-                override fun onIndexPicker() = openIndexPicker()
-            },
-        )
-        state.homeScreen = screen
-        screen.renderTiles(state.preferences?.masoraMenuEnabled ?: false)
-        rootFrame.removeAllViews()
-        rootFrame.addView(screen.view)
-        rootFrame.addView(capsule.view)
-        binder?.bind()
-    }
-
-    /** The real perek reader — construction and launch resolution live in the installer. */
-    private fun renderReader(route: ShellRoute.PerekReader) {
+    /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
+    fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
         val installer = ReaderSurfaceInstaller(activity, state, handler, background)
         installer.onOpenPicker = { openIndexPicker() }
         installer.onOpenPerushimDownloadPreferences = {
@@ -132,40 +102,44 @@ internal class ShellNavigator(
             }
         }
         val surface = installer.createSurface(route)
-        if (surface == null) {
-            renderScaffold(route)
+        state.readerSurface = surface
+        return surface
+    }
+
+    /**
+     * Captures the current route's render snapshot. Resolution evidence is
+     * computed here, not during recomposition, so the pending-link channel is
+     * consumed exactly once for each rendered reader surface.
+     */
+    fun renderCurrentRoute() {
+        if (!state.startupComplete) {
             return
         }
-        state.readerSurface = surface
-        rootFrame.removeAllViews()
-        rootFrame.addView(surface)
-        rootFrame.addView(capsule.view)
-    }
-
-    private fun renderScaffold(route: ShellRoute) {
-        state.readerSurface = null
-        rootFrame.removeAllViews()
-        val preferencesRoute = route is ShellRoute.Scaffold &&
-            route.destination == ShellRoute.ScaffoldDestination.PREFERENCES
-        val preferencesScreen = if (preferencesRoute) {
-            createPreferencesScreen(activity, state, handler, background)
+        val route = state.navigationModel.currentRoute()
+        if (route !is ShellRoute.PerekReader) {
+            state.readerSurface = null
+        }
+        state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
+            emptyList()
         } else {
-            null
+            resolutionSummary(route, state, consumePending = !readerSurfaceAvailable)
         }
-        val content = preferencesScreen
-            ?: ScaffoldScreenView.create(activity, route, resolutionSummary(route, state))
-        rootFrame.addView(content)
-        rootFrame.addView(capsule.view)
+        state.navigationVersion++
+        if (route is ShellRoute.Home) {
+            featuredBinder?.bind()
+        }
     }
 
-    private fun openIndexPicker() {
-        val catalog = state.catalog ?: return
-        val picker = IndexPickerDialog(activity, catalog) { perekId ->
-            state.indexPicker = null
-            pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId))
-        }
-        state.indexPicker = picker
-        picker.show()
+    /** Releases the gate on the next frame — the synchronous renderer's settle point. */
+    fun settleGate() {
+        handler.post { state.gate.completeTransition() }
+    }
+
+    /** The shared push body — every push renders synchronously then settles the gate. */
+    private val performPush: (ShellRoute) -> Unit = { route ->
+        state.navigationModel.push(route)
+        renderCurrentRoute()
+        settleGate()
     }
 }
 
@@ -175,7 +149,11 @@ internal class ShellNavigator(
  * deep-link target is consumed exactly once, during the first render, and the
  * scaffold surfaces the consumption as channel evidence.
  */
-private fun resolutionSummary(route: ShellRoute, state: ShellState): List<Pair<String, String>> {
+private fun resolutionSummary(
+    route: ShellRoute,
+    state: ShellState,
+    consumePending: Boolean,
+): List<Pair<String, String>> {
     if (route !is ShellRoute.PerekReader) {
         return listOf("route" to route.routeName)
     }
@@ -183,8 +161,10 @@ private fun resolutionSummary(route: ShellRoute, state: ShellState): List<Pair<S
     route.perekId?.let { summary.add("perekId" to it.toString()) }
     route.pasukNumber?.let { summary.add("pasuk" to it.toString()) }
     route.articleId?.let { summary.add("articleId" to it.toString()) }
-    state.linkChannel.consume()?.let { pending ->
-        summary.add("consumedPendingPerek" to pending.perekId.toString())
+    if (consumePending) {
+        state.linkChannel.consume()?.let { pending ->
+            summary.add("consumedPendingPerek" to pending.perekId.toString())
+        }
     }
     val catalog = state.catalog
     if (catalog != null) {
