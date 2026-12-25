@@ -1045,6 +1045,34 @@ public class ReaderChromeTests
     }
 
     [Fact]
+    public void WideSpread_WithoutProgressOrGridLayout_LeavesOptionalShapesUntouched()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Articles.ItemsLayout = LinearItemsLayout.Vertical;
+            rig.ContentArea.Arrange(new Rect(0, 0, 1600, 700));
+            var chrome = rig.CreateChrome(includeProgressIndicator: false);
+
+            rig.BottomBar.RaiseArticles();
+
+            var plan = DesktopSpreadPlan.ForWidth(1600);
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
+            rig.BottomBar.Margin.Left.Should().BeLessThan(0,
+                "a reader without the optional progress surface still shifts the dock beneath scripture");
+            rig.Articles.ItemsLayout.Should().BeSameAs(LinearItemsLayout.Vertical,
+                "a non-grid articles layout has no column count for the spread to narrow");
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
     public void WideSpread_NarrowingCollapsesToSinglePaneAndWideningRestoresIt()
     {
         var previous = ReaderChrome.TestWideCompanionSpread;
