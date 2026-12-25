@@ -156,10 +156,20 @@ test("flags new, changed and removed criteria and stops counting stale claims", 
 					evidence: [PR],
 					criteria: ["demo#AC-1"],
 				},
+				{
+					platforms: ["android"],
+					status: "implemented",
+					criteria: ["demo#AC-7"],
+				},
+			],
+			exclusions: [
+				{ platforms: ["ios"], criteria: ["demo#AC-7"], reason: "gone" },
 			],
 		}),
 		lock,
 	);
+	assert.equal(model.totals.android.applicable, 4);
+	assert.equal(model.totals.ios.excluded, 0);
 	assert.deepEqual(model.changes, { new: 1, changed: 1 });
 	assert.deepEqual(model.removed, ["demo#AC-7"]);
 	assert.equal(model.totals.android.verified, 0);

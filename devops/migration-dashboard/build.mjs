@@ -145,7 +145,10 @@ function assess(state, change) {
 }
 
 export function buildModel(specs, data, lock) {
-	const known = new Set(Object.keys(lockFor(specs)));
+	const current = new Set(Object.keys(lockFor(specs)));
+	const removed = Object.keys(lock).filter((key) => !current.has(key));
+	// Entries for removed criteria stay valid until the removal is accepted.
+	const known = new Set([...current, ...removed]);
 	for (const entry of data.progress) {
 		checkStatus(entry.status, "progress");
 		checkEvidence(entry.evidence ?? [], "progress");
@@ -209,7 +212,6 @@ export function buildModel(specs, data, lock) {
 		return { title: gate.title, platforms };
 	});
 
-	const removed = Object.keys(lock).filter((key) => !known.has(key));
 	return { specs: rows, totals, changes, removed, gates };
 }
 

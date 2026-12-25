@@ -34,6 +34,9 @@ the affected criteria, record the current wording:
 node devops/migration-dashboard/build.mjs --accept
 ```
 
+Removed criteria are listed on the page; delete their `progress.json` entries
+when accepting.
+
 ## Local preview
 
 ```sh
