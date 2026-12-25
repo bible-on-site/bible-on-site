@@ -8,6 +8,11 @@ This performance contract is web-specific evidence for the shared decision in
 [adaptive-reading.md](../app/spec/adaptive-reading.md): native apps port the
 behavioral outcomes, not the browser TypeScript/DOM engine.
 
+The alpha.111 branch, measurements and registry validation below are historical
+diagnostic evidence from that investigation. They are not the current consumer
+pin or a claim that alpha.111 is the present release constraint; the current
+pin and npm evidence live in the adaptive-reading evidence table.
+
 The candidate reader consumes the normally published alpha.111 packages and
 reuses stable paper-pane rendering while the crease moves. Unchanged bookmark-label children
 are reused as well. A matched diagnostic reduces painting work by 11-15% at 6x

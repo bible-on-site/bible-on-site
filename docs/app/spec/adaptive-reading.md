@@ -23,8 +23,8 @@ commit hash is the evidence source even if the open branch later advances.
 | --- | --- | --- |
 | Merged website behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4309 and #4333 | Current web reference behavior |
 | Merged Android rewrite-shell behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4312 and the perushim reader slice #4335 | Current Android rewrite-shell reference behavior |
-| Proposed iOS behavior | #4290 head `95dbadab0c7f93c712f2aa41ae55b22750c014e0` | Prototype evidence only; not merged and not a shipping baseline |
-| Proposed Windows behavior | #4311 head `c8ad54968c8c5fbea0cfa5345f06f217d80a9e8f` | Prototype evidence only; not merged and not a shipping baseline |
+| Proposed iOS behavior | #4290 head `3bd72942538fbc6da200d3e49314c52ed0026363` | Prototype evidence only; not merged and not a shipping baseline |
+| Proposed Windows behavior | #4311 head `6d1af378bbd1bda56a63bc6e521b99632fbf338b` | Prototype evidence only; not merged and not a shipping baseline |
 | Browser library | `doradsoft/html-flip-book` master `a95f046fe889a6864f24d4356d55fb900d7c1baf`; npm latest `0.0.0-alpha.132`; bible-on-site consumer pin `0.0.0-alpha.130` | Current upstream capability and release constraint |
 
 Terms:
@@ -133,8 +133,8 @@ reader reload or loss of the current unit.
 | --- | --- | --- | --- |
 | Website | `TABLET_MIN_WIDTH` is 768 CSS px and is tracked through a live `matchMedia` listener in [`useIsWideEnough.ts`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/web/bible-on-site/src/hooks/useIsWideEnough.ts#L4-L25). Browser zoom naturally reduces CSS-pixel width. Foldable segment CSS keeps flat content and controls clear of a vertical hinge. | Merged | A live width query is the right web input. The 768 value is product calibration, not a cross-platform constant. |
 | Android | `ShellAdaptive.readerLayout` uses a spread at 720 dp or more without a separating hinge, with a 24 dp gutter. A separating vertical hinge uses its two physical sides when each is at least 240 dp; a horizontal hinge uses upper/lower panes when each is at least 160 dp high. A non-separating hinge does not force a spread. The shell separately shows its navigation rail only outside compact width, with enough height and no separating hinge. See [`ShellAdaptive.kt`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ShellAdaptive.kt#L111-L246). | Merged | Hinge geometry outranks the flat width threshold. The same outcome rule applies even though Android uses dp. Navigation visibility is an explicit adaptive input, but the merged reader input is still the full container after safe insets rather than the post-rail remainder; #4264 must correct that before claiming §2.1 conformance. |
-| iOS | The #4290 reader uses spread for regular horizontal size class unless Dynamic Type uses accessibility layout. Its home multi-column policy separately requires at least 800 pt. See [`ReaderFlipBookView.swift`](https://github.com/bible-on-site/bible-on-site/blob/95dbadab0c7f93c712f2aa41ae55b22750c014e0/app-ios/TanahDaily929/ReaderFlipBookView.swift#L22-L35) and `HomeLayoutPolicy.swift` at the same head. | PR branch only | Size class plus an accessibility-text cutoff is acceptable on iOS, but the implementation still must account for actual usable width in multitasking. |
-| Windows | `DesktopSpreadPlan` uses 1076 dip: at least 700 for scripture, 360-560 for companion at a 0.38 preferred ratio, and a 16 dip gap. The pinned navigation pane decision separately reserves at least 700 dip for reading. See [`DesktopLayout.cs`](https://github.com/bible-on-site/bible-on-site/blob/c8ad54968c8c5fbea0cfa5345f06f217d80a9e8f/app/BibleOnSite/Helpers/DesktopLayout.cs#L38-L67) and [`DesktopSpreadPlan.cs`](https://github.com/bible-on-site/bible-on-site/blob/c8ad54968c8c5fbea0cfa5345f06f217d80a9e8f/app/BibleOnSite/Helpers/DesktopSpreadPlan.cs#L16-L39). | PR branch only | Windows demonstrates the desired explicit formula. Full DPI/text-scaling validation remains open in #4266. |
+| iOS | The #4290 reader uses spread for regular horizontal size class unless Dynamic Type uses accessibility layout. Its home multi-column policy separately requires at least 800 pt. See [`ReaderFlipBookView.swift`](https://github.com/bible-on-site/bible-on-site/blob/3bd72942538fbc6da200d3e49314c52ed0026363/app-ios/TanahDaily929/ReaderFlipBookView.swift#L22-L35) and `HomeLayoutPolicy.swift` at the same head. | PR branch only | Size class plus an accessibility-text cutoff is acceptable on iOS, but the implementation still must account for actual usable width in multitasking. |
+| Windows | `DesktopSpreadPlan` uses 1076 dip: at least 700 for scripture, 360-560 for companion at a 0.38 preferred ratio, and a 16 dip gap. The pinned navigation pane decision separately reserves at least 700 dip for reading. See [`DesktopLayout.cs`](https://github.com/bible-on-site/bible-on-site/blob/6d1af378bbd1bda56a63bc6e521b99632fbf338b/app/BibleOnSite/Helpers/DesktopLayout.cs#L38-L67) and [`DesktopSpreadPlan.cs`](https://github.com/bible-on-site/bible-on-site/blob/6d1af378bbd1bda56a63bc6e521b99632fbf338b/app/BibleOnSite/Helpers/DesktopSpreadPlan.cs#L16-L39). | PR branch only | Windows demonstrates the desired explicit formula. Full DPI/text-scaling validation remains open in #4266. |
 
 The website viewport uses `interactive-widget=resizes-content` in
 [`layout.tsx`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/web/bible-on-site/src/app/layout.tsx#L40-L48),
@@ -226,7 +226,11 @@ and session-checked perushim in
 [`ProductShellController.kt`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ProductShellController.kt#L98-L115).
 [Restoration consumes that payload](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ProductShellController.kt#L173-L196).
 It does not yet capture the scripture anchor pasuk, pesukim selection or
-playback, and the wide adaptive companion pane remains a placeholder in
+playback. The merged-wide-companion evidence is deliberately narrower than the
+merged compact evidence: #4335 added real compact sheet, inline and
+focused-pasuk perushim interaction, but it did not implement docked wide
+companion content. On the cited master, the wide adaptive companion pane still
+renders only the placeholder `COMPANION_EMPTY_COPY` in
 [`ScaffoldScreenView.kt`](https://github.com/bible-on-site/bible-on-site/blob/5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ScaffoldScreenView.kt#L281-L310).
 That evidence validates companion interaction ownership; it is not proof that
 Android already satisfies the matrix below.
@@ -408,6 +412,22 @@ into required assertions instead of treating any prototype as complete.
 | iOS/iPadOS | Use the reusable Swift `TanahFlipBook` wrapper around UIKit `UIPageViewController`. Keep it in the iOS package tree until a second consumer exists. | #4290 provides prototype evidence for the preferred architecture: `.pageCurl`, RTL, spine `.maximum` single page and `.midpoint` spread, double-sided spread, programmatic turns, completion/cancellation tracking, reduced-motion `.scroll`, keyboard/pointer controls and restoration state. Exact-head simulator validation remains a lane gap. |
 | Android | Extend the merged native pager and shell adapters. Do not port the TypeScript engine. | `PerekCarousel` already implements continuous drag, Hebrew sliding direction, velocity/quarter-width settle, edge resistance, horizontal dominance, mid-flight re-drag, a commit notification and at most three realized pages. It lacks an explicit cancellation/turn-outcome API plus some input/reduced-motion surfaces, but those are smaller native additions than a browser-engine port. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
+
+The npm release evidence was captured on 2026-12-25 UTC. Both registry
+documents report `0.0.0-alpha.132` as `latest`: the
+[React package registry document](https://registry.npmjs.org/html-flip-book-react)
+records alpha.132 at 2026-12-24T12:15:12.740Z and alpha.131 at
+2026-12-24T10:46:47.880Z, while the
+[vanilla package registry document](https://registry.npmjs.org/html-flip-book-vanilla)
+records alpha.132 at 2026-12-24T12:15:07.590Z and alpha.131 at
+2026-12-24T10:48:04.498Z. The upstream
+[`v0.0.0-alpha.130...v0.0.0-alpha.132` compare](https://github.com/doradsoft/html-flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.132)
+contains four commits and touches only `.github/workflows/ci.yml`,
+`package.json`, `base/package.json`, `react/package.json`,
+`react/example/package.json` and `bun.lock`; it contains no runtime source
+file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` is the
+post-release alpha.133 preparation commit, which is why it is ahead of the
+published alpha.132 artifacts without itself being a newer npm runtime.
 
 The Android choice is not a claim that the existing pager is complete. Its
 native gesture core already solves the hardest platform-specific conflicts,
