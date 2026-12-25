@@ -32,8 +32,12 @@ struct ReaderFlipBookView: View {
         _selectedUnitID = State(initialValue: target.unitID)
     }
 
-    private var usesSpread: Bool {
-        horizontalSizeClass == .regular && !dynamicTypeSize.usesAccessibilityLayout
+    private func usesSpread(availableWidth: Double) -> Bool {
+        ReaderSpreadPolicy.usesSpread(
+            widthClass: horizontalSizeClass == .regular ? .regular : .compact,
+            usesAccessibilityLayout: dynamicTypeSize.usesAccessibilityLayout,
+            availableWidth: availableWidth
+        )
     }
 
     private var divisionID: ReadingDivisionID? {
@@ -51,7 +55,7 @@ struct ReaderFlipBookView: View {
         }
     }
 
-    private var flipBookConfiguration: FlipBookConfiguration {
+    private func flipBookConfiguration(usesSpread: Bool) -> FlipBookConfiguration {
         var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
         if accessibilityReduceMotion {
             configuration.transitionStyle = .scroll
@@ -60,36 +64,18 @@ struct ReaderFlipBookView: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            let spread = usesSpread(availableWidth: geometry.size.width)
+            readerContent(usesSpread: spread)
+        }
+    }
+
+    private func readerContent(usesSpread: Bool) -> some View {
         VStack(spacing: 0) {
             if pages.isEmpty {
                 readerStatusView
             } else {
-                FlipBookReader(
-                    pages: pages,
-                    selection: $selectedUnitID,
-                    configuration: flipBookConfiguration,
-                    turnController: turnController,
-                    restorationState: FlipBookRestorationState(
-                        pageIndex: restorationPageIndex,
-                        usesSpread: usesSpread
-                    ),
-                    accessibilityIdentifier: "ReaderFlipBook",
-                    onTurnCompleted: { _ in
-                        cancelledTurnVisible = false
-                    },
-                    onTurnCancelled: { _ in
-                        cancelledTurnVisible = true
-                    },
-                    onRestorationStateChange: { state in
-                        viewModel.readerDidTurn(toUnit: unitID(atPageIndex: state.pageIndex))
-                    },
-                    onStateRestored: { _ in
-                        cancelledTurnVisible = false
-                    },
-                    content: { unitID, pane in
-                        readerPage(unitID: unitID, pane: pane)
-                    }
-                )
+                flipBookReader(usesSpread: usesSpread)
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -106,7 +92,7 @@ struct ReaderFlipBookView: View {
                     firstUnitID: pages.first?.id,
                     lastUnitID: pages.last?.id,
                     turnController: turnController,
-                    companionAction: compactCompanionAction
+                    companionAction: compactCompanionAction(usesSpread: usesSpread)
                 )
             }
         }
@@ -126,12 +112,41 @@ struct ReaderFlipBookView: View {
         }
     }
 
-    private var showsCompactCompanionAccess: Bool {
+    private func flipBookReader(usesSpread: Bool) -> some View {
+        FlipBookReader(
+            pages: pages,
+            selection: $selectedUnitID,
+            configuration: flipBookConfiguration(usesSpread: usesSpread),
+            turnController: turnController,
+            restorationState: FlipBookRestorationState(
+                pageIndex: restorationPageIndex,
+                usesSpread: usesSpread
+            ),
+            accessibilityIdentifier: "ReaderFlipBook",
+            onTurnCompleted: { _ in
+                cancelledTurnVisible = false
+            },
+            onTurnCancelled: { _ in
+                cancelledTurnVisible = true
+            },
+            onRestorationStateChange: { state in
+                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: state.pageIndex))
+            },
+            onStateRestored: { _ in
+                cancelledTurnVisible = false
+            },
+            content: { unitID, pane in
+                readerPage(unitID: unitID, pane: pane, usesSpread: usesSpread)
+            }
+        )
+    }
+
+    private func showsCompactCompanionAccess(usesSpread: Bool) -> Bool {
         !usesSpread && pages.contains { $0.id == selectedUnitID && $0.hasCompanion }
     }
 
-    private var compactCompanionAction: (() -> Void)? {
-        guard showsCompactCompanionAccess else {
+    private func compactCompanionAction(usesSpread: Bool) -> (() -> Void)? {
+        guard showsCompactCompanionAccess(usesSpread: usesSpread) else {
             return nil
         }
         return {
@@ -141,7 +156,7 @@ struct ReaderFlipBookView: View {
 
     private var compactCompanionSheet: some View {
         NavigationView {
-            readerPage(unitID: selectedUnitID, pane: .companion)
+            readerPage(unitID: selectedUnitID, pane: .companion, usesSpread: false)
                 .navigationTitle("לימוד נלווה")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -158,7 +173,7 @@ struct ReaderFlipBookView: View {
     }
 
     @ViewBuilder
-    private func readerPage(unitID: Int, pane: FlipBookPane) -> some View {
+    private func readerPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
         switch readerKind {
         case .calendar:
             ReaderFlipBookPageView(

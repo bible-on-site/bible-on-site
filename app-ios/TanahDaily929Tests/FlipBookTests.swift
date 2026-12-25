@@ -249,4 +249,38 @@ final class FlipBookTests: XCTestCase {
         XCTAssertEqual(ReaderScrollAnchorPolicy.currentPasuk(frames: frames), 1)
         XCTAssertNil(ReaderScrollAnchorPolicy.currentPasuk(frames: [:]))
     }
+
+    func testReaderSpreadRequiresTheShellMinimumWidthEvenOnRegularWidthClass() {
+        XCTAssertFalse(
+            ReaderSpreadPolicy.usesSpread(
+                widthClass: .regular,
+                usesAccessibilityLayout: false,
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth - 1
+            )
+        )
+        XCTAssertTrue(
+            ReaderSpreadPolicy.usesSpread(
+                widthClass: .regular,
+                usesAccessibilityLayout: false,
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+            )
+        )
+    }
+
+    func testReaderSpreadStaysSinglePageForCompactWidthOrAccessibilityText() {
+        XCTAssertFalse(
+            ReaderSpreadPolicy.usesSpread(
+                widthClass: .compact,
+                usesAccessibilityLayout: false,
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+            )
+        )
+        XCTAssertFalse(
+            ReaderSpreadPolicy.usesSpread(
+                widthClass: .regular,
+                usesAccessibilityLayout: true,
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+            )
+        )
+    }
 }
