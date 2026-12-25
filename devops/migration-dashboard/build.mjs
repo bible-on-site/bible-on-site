@@ -1,0 +1,409 @@
+#!/usr/bin/env node
+// Builds the static migration dashboard from docs/app/spec and docs/app/migration.
+// Usage: node build.mjs [--out <dir>] | --accept
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const PLATFORMS = [
+	{ id: "android", label: "Android / Kotlin", issue: 4169 },
+	{ id: "ios", label: "iOS / Swift", issue: 4170 },
+];
+export const STATUSES = ["unassessed", "in-progress", "implemented", "verified"];
+
+const REPO_URL = "https://github.com/bible-on-site/bible-on-site";
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SPEC_DIR = "docs/app/spec";
+const DATA_DIR = "docs/app/migration";
+
+export function parseSpec(markdown, file) {
+	const lines = markdown.split("\n").map((line) => line.trimEnd());
+	const heading = lines.find((line) => line.startsWith("# "));
+	const criteria = [];
+	let inSection = false;
+	let current = null;
+	for (const line of lines) {
+		if (line.startsWith("## ")) {
+			inSection = line === "## Acceptance criteria";
+			current = null;
+		} else if (!inSection) {
+			continue;
+		} else if (line.startsWith("- ")) {
+			const colon = line.indexOf(":");
+			const id = line.slice(2, colon);
+			const number = Number(id.slice(3));
+			if (colon < 0 || !id.startsWith("AC-") || !Number.isInteger(number)) {
+				throw new Error(`${file}: malformed acceptance criterion "${line}"`);
+			}
+			if (criteria.some((criterion) => criterion.id === id)) {
+				throw new Error(`${file}: duplicate ${id}`);
+			}
+			current = { id, text: line.slice(colon + 1).trim() };
+			criteria.push(current);
+		} else if (current && line.startsWith("  ")) {
+			current.text += ` ${line.trim()}`;
+		} else {
+			current = null;
+		}
+	}
+	const slug = file.slice(0, -".md".length);
+	return { slug, title: heading ? heading.slice(2) : slug, criteria };
+}
+
+export function textHash(text) {
+	const normalized = text.split(" ").filter(Boolean).join(" ");
+	return createHash("sha256").update(normalized).digest("hex").slice(0, 12);
+}
+
+export function lockFor(specs) {
+	return Object.fromEntries(
+		specs.flatMap((spec) =>
+			spec.criteria.map((criterion) => [
+				`${spec.slug}#${criterion.id}`,
+				textHash(criterion.text),
+			]),
+		),
+	);
+}
+
+function checkEvidence(evidence, where) {
+	for (const url of evidence) {
+		if (!url.startsWith("https://")) {
+			throw new Error(`${where}: evidence must be an https URL, got "${url}"`);
+		}
+	}
+}
+
+function checkStatus(status, where) {
+	if (!STATUSES.includes(status)) {
+		throw new Error(`${where}: unknown status "${status}"`);
+	}
+}
+
+function checkPlatform(platform, where) {
+	if (!PLATFORMS.some(({ id }) => id === platform)) {
+		throw new Error(`${where}: unknown platform "${platform}"`);
+	}
+}
+
+// Maps "spec#AC-n|platform" to the data entry, rejecting typos and overlaps.
+function indexEntries(entries, known, name) {
+	const index = new Map();
+	for (const entry of entries) {
+		for (const platform of entry.platforms) {
+			checkPlatform(platform, name);
+			for (const key of entry.criteria) {
+				if (!known.has(key)) {
+					throw new Error(`${name}: unknown criterion "${key}"`);
+				}
+				if (index.has(`${key}|${platform}`)) {
+					throw new Error(`${name}: ${key} listed twice for ${platform}`);
+				}
+				index.set(`${key}|${platform}`, entry);
+			}
+		}
+	}
+	return index;
+}
+
+function emptyTotals() {
+	return {
+		applicable: 0,
+		excluded: 0,
+		verified: 0,
+		implemented: 0,
+		"in-progress": 0,
+		unassessed: 0,
+		missingEvidence: 0,
+		needsReview: 0,
+	};
+}
+
+function assess(state, change) {
+	const { exclusion, entry } = state;
+	if (exclusion) {
+		return { excluded: exclusion.reason };
+	}
+	const status = entry?.status ?? "unassessed";
+	const evidence = entry?.evidence ?? [];
+	const missingEvidence =
+		(status === "implemented" || status === "verified") && evidence.length === 0;
+	// A "verified" claim only counts with evidence against the current wording.
+	const counted =
+		status === "verified" && (missingEvidence || change) ? "implemented" : status;
+	return {
+		status,
+		counted,
+		evidence,
+		missingEvidence,
+		needsReview: status === "verified" && Boolean(change),
+		note: entry?.note,
+		blocker: entry?.blocker,
+	};
+}
+
+export function buildModel(specs, data, lock) {
+	const known = new Set(Object.keys(lockFor(specs)));
+	for (const entry of data.progress) {
+		checkStatus(entry.status, "progress");
+		checkEvidence(entry.evidence ?? [], "progress");
+	}
+	const progress = indexEntries(data.progress, known, "progress");
+	const exclusions = indexEntries(data.exclusions, known, "exclusions");
+	const totals = Object.fromEntries(
+		PLATFORMS.map(({ id }) => [id, emptyTotals()]),
+	);
+	const changes = { new: 0, changed: 0 };
+
+	const rows = specs.map((spec) => {
+		const specTotals = Object.fromEntries(
+			PLATFORMS.map(({ id }) => [id, emptyTotals()]),
+		);
+		const criteria = spec.criteria.map((criterion) => {
+			const key = `${spec.slug}#${criterion.id}`;
+			let change = null;
+			if (!(key in lock)) {
+				change = "new";
+			} else if (lock[key] !== textHash(criterion.text)) {
+				change = "changed";
+			}
+			if (change) {
+				changes[change] += 1;
+			}
+			const platforms = {};
+			for (const { id } of PLATFORMS) {
+				const result = assess(
+					{
+						exclusion: exclusions.get(`${key}|${id}`),
+						entry: progress.get(`${key}|${id}`),
+					},
+					change,
+				);
+				platforms[id] = result;
+				for (const sum of [specTotals[id], totals[id]]) {
+					if (result.excluded) {
+						sum.excluded += 1;
+						continue;
+					}
+					sum.applicable += 1;
+					sum[result.counted] += 1;
+					sum.missingEvidence += result.missingEvidence ? 1 : 0;
+					sum.needsReview += result.needsReview ? 1 : 0;
+				}
+			}
+			return { ...criterion, change, platforms };
+		});
+		return { ...spec, criteria, totals: specTotals };
+	});
+
+	const gates = data.gates.map((gate) => {
+		const platforms = {};
+		for (const { id } of PLATFORMS) {
+			const state = gate[id] ?? { status: "unassessed" };
+			checkStatus(state.status, gate.title);
+			checkEvidence(state.evidence ?? [], gate.title);
+			platforms[id] = assess({ entry: state }, null);
+		}
+		return { title: gate.title, platforms };
+	});
+
+	const removed = Object.keys(lock).filter((key) => !known.has(key));
+	return { specs: rows, totals, changes, removed, gates };
+}
+
+const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+
+function escapeHtml(value) {
+	return Array.from(String(value), (char) => HTML_ESCAPES[char] ?? char).join(
+		"",
+	);
+}
+
+function link(url, label) {
+	return `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+}
+
+function evidenceLabel(url) {
+	const parts = url.split("/");
+	const kind = parts.at(-2);
+	if (kind === "pull") return `PR #${parts.at(-1)}`;
+	if (kind === "issues") return `issue #${parts.at(-1)}`;
+	if (kind === "runs") return `run ${parts.at(-1)}`;
+	return "evidence";
+}
+
+function percent(totals) {
+	return totals.applicable
+		? Math.floor((totals.verified * 100) / totals.applicable)
+		: 0;
+}
+
+function score(totals) {
+	if (!totals.applicable) return '<span class="muted">n/a</span>';
+	return `<strong>${totals.verified}/${totals.applicable}</strong> <span class="muted">${percent(totals)}%</span><progress max="${totals.applicable}" value="${totals.verified}" aria-label="verified"></progress>`;
+}
+
+function platformState(platform, result) {
+	const parts = [`<b>${escapeHtml(platform.label)}</b>`];
+	if (result.excluded) {
+		parts.push(
+			`<span class="badge">excluded</span> ${escapeHtml(result.excluded)}`,
+		);
+	} else {
+		parts.push(`<span class="badge ${result.status}">${result.status}</span>`);
+		if (result.needsReview) {
+			parts.push('<span class="badge warn">needs re-verification</span>');
+		}
+		if (result.missingEvidence) {
+			parts.push('<span class="badge warn">missing evidence</span>');
+		} else if (result.evidence.length === 0) {
+			parts.push('<span class="muted">no evidence yet</span>');
+		}
+		parts.push(
+			...result.evidence.map((url) => link(url, evidenceLabel(url))),
+		);
+		if (result.blocker) {
+			parts.push(`<em>Blocker: ${escapeHtml(result.blocker)}</em>`);
+		}
+		if (result.note) {
+			parts.push(escapeHtml(result.note));
+		}
+	}
+	return `<div class="state">${parts.join(" ")}</div>`;
+}
+
+function specRows(spec, commit) {
+	const source = `${REPO_URL}/blob/${commit}/${SPEC_DIR}/${spec.slug}.md`;
+	const flagged = spec.criteria.filter((criterion) => criterion.change).length;
+	const cells = PLATFORMS.map(
+		({ id }) => `<td>${score(spec.totals[id])}</td>`,
+	).join("");
+	const items = spec.criteria
+		.map((criterion) => {
+			const badge = criterion.change
+				? ` <span class="badge warn">${criterion.change}</span>`
+				: "";
+			const states = PLATFORMS.map((platform) =>
+				platformState(platform, criterion.platforms[platform.id]),
+			).join("");
+			return `<li><p><b>${escapeHtml(spec.slug)} ${escapeHtml(criterion.id)}</b>${badge} ${escapeHtml(criterion.text)}</p>${states}</li>`;
+		})
+		.join("");
+	const flag = flagged
+		? ` <span class="badge warn">${flagged} new/changed</span>`
+		: "";
+	return `<tbody id="${escapeHtml(spec.slug)}"><tr><th scope="row">${link(source, spec.title)}${flag}</th>${cells}</tr><tr><td colspan="${PLATFORMS.length + 1}"><details><summary>${spec.criteria.length} acceptance criteria</summary><ul>${items}</ul></details></td></tr></tbody>`;
+}
+
+const STYLE = `
+:root{color-scheme:light dark;--line:#8884;--muted:#777}
+body{font:16px/1.45 system-ui,sans-serif;max-width:64rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}
+h1{font-size:1.5rem;line-height:1.2}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem}
+.card{border:1px solid var(--line);border-radius:.5rem;padding:0 1rem 1rem}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{text-align:start;vertical-align:top;padding:.5rem .35rem}
+thead th:first-child{width:44%}
+tbody{border-top:1px solid var(--line)}
+progress{display:block;width:100%;max-width:12rem}
+summary{cursor:pointer;color:var(--muted)}
+ul{padding-inline-start:1rem}
+li{margin-bottom:1rem}
+.state{margin:.25rem 0;padding-inline-start:.5rem;border-inline-start:3px solid var(--line)}
+.muted{color:var(--muted)}
+.badge{display:inline-block;border:1px solid currentColor;border-radius:1rem;padding:0 .5rem;font-size:.8rem}
+.verified{color:#1a7f37}.implemented{color:#0969da}.in-progress{color:#9a6700}.warn{color:#cf222e}
+`;
+
+export function renderHtml(model, meta) {
+	const cards = PLATFORMS.map((platform) => {
+		const totals = model.totals[platform.id];
+		return `<section class="card"><h2>${link(`${REPO_URL}/issues/${platform.issue}`, platform.label)}</h2><p>${score(totals)}</p><p>Verified of applicable criteria.</p><p>${totals.implemented} implemented · ${totals["in-progress"]} in progress · ${totals.unassessed} unassessed</p><p>${totals.excluded} excluded · ${totals.missingEvidence} missing evidence · ${totals.needsReview} need re-verification</p></section>`;
+	}).join("");
+	const head = PLATFORMS.map(
+		({ label }) => `<th scope="col">${escapeHtml(label)}</th>`,
+	).join("");
+	const gates = model.gates
+		.map(
+			(gate) =>
+				`<li><p><b>${escapeHtml(gate.title)}</b></p>${PLATFORMS.map((platform) => platformState(platform, gate.platforms[platform.id])).join("")}</li>`,
+		)
+		.join("");
+	const removed = model.removed.length
+		? `<p class="warn">Removed since last review: ${model.removed.map(escapeHtml).join(", ")}</p>`
+		: "";
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bible On Site - native app migration</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<header>
+<h1>Native app migration dashboard</h1>
+<p>How far along is each native app, and what is still missing? Only verified acceptance criteria count toward completion.</p>
+<p class="muted">Source commit ${link(`${REPO_URL}/commit/${meta.commit}`, meta.commit.slice(0, 9))} · last updated <time datetime="${escapeHtml(meta.updated)}">${escapeHtml(meta.updated)}</time> · ${link(`${REPO_URL}/blob/${meta.commit}/${DATA_DIR}/README.md`, "how to update")}</p>
+</header>
+<main>
+<div class="cards">${cards}</div>
+<h2>Release and store cutover readiness</h2>
+<p>Tracked separately from feature coverage. Trimming MAUI to Windows only (${link(`${REPO_URL}/issues/4171`, "#4171")}) waits for both cutovers to be verified.</p>
+<ul>${gates}</ul>
+<h2>Specs</h2>
+<p>${model.changes.new} new and ${model.changes.changed} changed criteria since the last review.</p>
+${removed}
+<table><thead><tr><th scope="col">Spec</th>${head}</tr></thead>${model.specs.map((spec) => specRows(spec, meta.commit)).join("")}</table>
+</main>
+</body>
+</html>
+`;
+}
+
+export function loadSpecs(root) {
+	const dir = join(root, SPEC_DIR);
+	return readdirSync(dir)
+		.filter((file) => file.endsWith(".md") && file !== "README.md")
+		.sort()
+		.map((file) => parseSpec(readFileSync(join(dir, file), "utf8"), file));
+}
+
+function readJson(path) {
+	return JSON.parse(readFileSync(path, "utf8"));
+}
+
+export function main(args, root = ROOT) {
+	const specs = loadSpecs(root);
+	const lockPath = join(root, DATA_DIR, "criteria.lock.json");
+	if (args.includes("--accept")) {
+		writeFileSync(lockPath, `${JSON.stringify(lockFor(specs), null, "\t")}\n`);
+		return lockPath;
+	}
+	const model = buildModel(
+		specs,
+		readJson(join(root, DATA_DIR, "progress.json")),
+		readJson(lockPath),
+	);
+	const [commit, updated] = execFileSync(
+		"git",
+		["log", "-1", "--format=%H%n%cI"],
+		{ cwd: root, encoding: "utf8" },
+	)
+		.trim()
+		.split("\n");
+	const flag = args.indexOf("--out");
+	const out =
+		flag < 0
+			? join(root, "devops/migration-dashboard/dist", "index.html")
+			: join(args[flag + 1], "index.html");
+	mkdirSync(dirname(out), { recursive: true });
+	writeFileSync(out, renderHtml(model, { commit, updated }));
+	return out;
+}
+
+if (import.meta.main) {
+	console.log(main(process.argv.slice(2)));
+}
