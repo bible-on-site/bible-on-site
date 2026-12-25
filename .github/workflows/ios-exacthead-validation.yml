@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_HEAD: 18df4780663413fa78c2829b2d74e8861895681f
-  PRODUCT_HEAD_SHORT: 18df478066
+  PRODUCT_HEAD: 718b7cb3df915f9f7453a624b08e5a268e781369
+  PRODUCT_HEAD_SHORT: 718b7cb3df
 
 jobs:
   exact_head_validation:
