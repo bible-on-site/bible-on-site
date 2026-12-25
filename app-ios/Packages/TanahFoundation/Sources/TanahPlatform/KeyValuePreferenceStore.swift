@@ -6,6 +6,7 @@ import Foundation
 public protocol KeyValuePreferenceStoring: Sendable {
     func integerIfPresent(forKey key: String) -> Int?
     func boolIfPresent(forKey key: String) -> Bool?
+    func stringIfPresent(forKey key: String) -> String?
     func setInteger(_ value: Int?, forKey key: String)
     func setBool(_ value: Bool?, forKey key: String)
 }
@@ -35,6 +36,10 @@ public final class UserDefaultsPreferenceStore: KeyValuePreferenceStoring, @unch
             return nil
         }
         return value.boolValue
+    }
+
+    public func stringIfPresent(forKey key: String) -> String? {
+        defaults.object(forKey: key) as? String
     }
 
     public func setInteger(_ value: Int?, forKey key: String) {

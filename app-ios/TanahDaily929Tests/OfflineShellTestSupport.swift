@@ -74,6 +74,7 @@ func xctUnwrapAsync<T>(
 struct StaticPreferenceStore: KeyValuePreferenceStoring {
     var integers: [String: Int] = [:]
     var booleans: [String: Bool] = [:]
+    var strings: [String: String] = [:]
 
     func integerIfPresent(forKey key: String) -> Int? {
         integers[key]
@@ -81,6 +82,10 @@ struct StaticPreferenceStore: KeyValuePreferenceStoring {
 
     func boolIfPresent(forKey key: String) -> Bool? {
         booleans[key]
+    }
+
+    func stringIfPresent(forKey key: String) -> String? {
+        strings[key]
     }
 
     func setInteger(_ value: Int?, forKey key: String) {}
@@ -223,6 +228,13 @@ func makeScheduleEntry(perekID: Int, cycle: Int, dateNumber: Int) -> PerekSchedu
 
 func makeSchedule(entries: [PerekScheduleEntry]) -> PerekSchedule {
     PerekSchedule(entries: entries)
+}
+
+func makeRange(startPerek: Int, startPasuk: Int, endPerek: Int, endPasuk: Int) -> ScriptureRange {
+    ScriptureRange(
+        start: ScriptureCoordinate(perekID: startPerek, pasuk: startPasuk),
+        end: ScriptureCoordinate(perekID: endPerek, pasuk: endPasuk)
+    )
 }
 
 func makePerekCatalog(entries: [PerekCatalogEntry]? = nil) -> PerekCatalog {

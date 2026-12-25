@@ -2,29 +2,53 @@ import SwiftUI
 import TanahFeatureState
 import TanahFlipBook
 
+private enum ReadingDivisionLoadState {
+    case idle
+    case loading
+    case loaded
+    case unavailable
+    case failed
+}
+
 struct ReaderFlipBookView: View {
-    let target: AppLinkTarget
+    let target: ReaderTarget
+    let readerKind: ReaderKind
     @ObservedObject var viewModel: ShellViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-    @State private var selectedPerekID: Int
+    @State private var selectedUnitID: Int
     @State private var catalog: PerekCatalog?
+    @State private var divisionCatalog: ReadingDivisionCatalog?
+    @State private var divisionLoadState: ReadingDivisionLoadState = .idle
     @State private var turnController = FlipBookTurnController()
     @State private var cancelledTurnVisible = false
+    @State private var companionPresented = false
 
-    init(target: AppLinkTarget, viewModel: ShellViewModel) {
+    init(target: ReaderTarget, readerKind: ReaderKind, viewModel: ShellViewModel) {
         self.target = target
+        self.readerKind = readerKind
         self.viewModel = viewModel
-        _selectedPerekID = State(initialValue: target.perekID)
+        _selectedUnitID = State(initialValue: target.unitID)
     }
 
     private var usesSpread: Bool {
         horizontalSizeClass == .regular && !dynamicTypeSize.usesAccessibilityLayout
     }
 
+    private var divisionID: ReadingDivisionID? {
+        readerKind == .parasha ? .parasha : nil
+    }
+
     private var pages: [FlipBookPageDescriptor<Int>] {
-        (1...929).map { FlipBookPageDescriptor(id: $0, hasCompanion: true) }
+        switch readerKind {
+        case .calendar:
+            return (1...929).map { FlipBookPageDescriptor(id: $0, hasCompanion: true) }
+        case .parasha:
+            return (divisionCatalog?.units ?? []).map { FlipBookPageDescriptor(id: $0.unitID, hasCompanion: true) }
+        case .masora, .moed:
+            return []
+        }
     }
 
     private var flipBookConfiguration: FlipBookConfiguration {
@@ -37,135 +61,219 @@ struct ReaderFlipBookView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FlipBookReader(
-                pages: pages,
-                selection: $selectedPerekID,
-                configuration: flipBookConfiguration,
-                turnController: turnController,
-                restorationState: FlipBookRestorationState(
-                    pageIndex: target.perekID - 1,
-                    usesSpread: usesSpread
-                ),
-                accessibilityIdentifier: "ReaderFlipBook",
-                onTurnCompleted: { _ in
-                    cancelledTurnVisible = false
-                },
-                onTurnCancelled: { _ in
-                    cancelledTurnVisible = true
-                },
-                onRestorationStateChange: { state in
-                    viewModel.readerDidTurn(toPerek: state.pageIndex + 1)
-                },
-                onStateRestored: { _ in
-                    cancelledTurnVisible = false
-                },
-                content: { perekID, pane in
-                    ReaderFlipBookPageView(
-                        perekID: perekID,
-                        pane: pane,
-                        catalog: catalog,
-                        showsSpineEdge: usesSpread && !accessibilityReduceMotion,
-                        initialPasukNumber: initialPasukNumber(for: perekID),
-                        onVisiblePasukChange: { pasukNumber in
-                            viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: perekID)
-                        },
-                        viewModel: viewModel
-                    )
+            if pages.isEmpty {
+                readerStatusView
+            } else {
+                FlipBookReader(
+                    pages: pages,
+                    selection: $selectedUnitID,
+                    configuration: flipBookConfiguration,
+                    turnController: turnController,
+                    restorationState: FlipBookRestorationState(
+                        pageIndex: restorationPageIndex,
+                        usesSpread: usesSpread
+                    ),
+                    accessibilityIdentifier: "ReaderFlipBook",
+                    onTurnCompleted: { _ in
+                        cancelledTurnVisible = false
+                    },
+                    onTurnCancelled: { _ in
+                        cancelledTurnVisible = true
+                    },
+                    onRestorationStateChange: { state in
+                        viewModel.readerDidTurn(toUnit: unitID(atPageIndex: state.pageIndex))
+                    },
+                    onStateRestored: { _ in
+                        cancelledTurnVisible = false
+                    },
+                    content: { unitID, pane in
+                        readerPage(unitID: unitID, pane: pane)
+                    }
+                )
+
+                if cancelledTurnVisible {
+                    Text("ההיפוך בוטל")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(HomeColors.blue)
+                        .padding(.vertical, 4)
+                        .accessibilityIdentifier("FlipBookTurnCancelled")
                 }
-            )
 
-            if cancelledTurnVisible {
-                Text("ההיפוך בוטל")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(HomeColors.blue)
-                    .padding(.vertical, 4)
-                    .accessibilityIdentifier("FlipBookTurnCancelled")
+                Divider()
+                ReaderTurnControls(
+                    readerKind: readerKind,
+                    selectedUnitID: selectedUnitID,
+                    firstUnitID: pages.first?.id,
+                    lastUnitID: pages.last?.id,
+                    turnController: turnController,
+                    companionAction: compactCompanionAction
+                )
             }
-
-            Divider()
-            turnControls
         }
         .background(HomeColors.background.ignoresSafeArea())
         .environment(\.layoutDirection, .rightToLeft)
-        .task {
-            await loadCatalog()
+        .sheet(isPresented: $companionPresented) {
+            compactCompanionSheet
         }
-        .onChange(of: target.perekID) { perekID in
-            guard perekID != selectedPerekID else {
+        .task {
+            await loadContent()
+        }
+        .onChange(of: target.unitID) { unitID in
+            guard unitID != selectedUnitID else {
                 return
             }
-            selectedPerekID = perekID
+            selectedUnitID = unitID
         }
     }
 
-    private var turnControls: some View {
-        HStack(spacing: 14) {
-            turnButton(
-                title: "הפרק הקודם",
-                automationID: "ReaderPreviousPerek",
-                keyboardShortcut: .rightArrow,
-                enabled: selectedPerekID > 1
-            ) {
-                turnController.turnBackward()
+    private var showsCompactCompanionAccess: Bool {
+        !usesSpread && pages.contains { $0.id == selectedUnitID && $0.hasCompanion }
+    }
+
+    private var compactCompanionAction: (() -> Void)? {
+        guard showsCompactCompanionAccess else {
+            return nil
+        }
+        return {
+            companionPresented = true
+        }
+    }
+
+    private var compactCompanionSheet: some View {
+        NavigationView {
+            readerPage(unitID: selectedUnitID, pane: .companion)
+                .navigationTitle("לימוד נלווה")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("סגירה") {
+                            companionPresented = false
+                        }
+                        .accessibilityIdentifier("ReaderCompanionClose")
+                    }
+                }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityIdentifier("ReaderCompanionSheet")
+    }
+
+    @ViewBuilder
+    private func readerPage(unitID: Int, pane: FlipBookPane) -> some View {
+        switch readerKind {
+        case .calendar:
+            ReaderFlipBookPageView(
+                perekID: unitID,
+                pane: pane,
+                catalog: catalog,
+                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+                initialPasukNumber: initialAnchor(for: unitID),
+                onVisiblePasukChange: { pasukNumber in
+                    viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
+                },
+                viewModel: viewModel
+            )
+        case .parasha:
+            ReadingUnitFlipBookPageView(
+                unit: divisionCatalog?.unit(unitID),
+                pane: pane,
+                catalog: catalog,
+                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+                initialAnchor: initialAnchor(for: unitID),
+                onVisibleAnchorChange: { anchor in
+                    viewModel.updateReaderVisibleAnchor(anchor, forUnit: unitID, readerKind: readerKind)
+                },
+                viewModel: viewModel
+            )
+        case .masora, .moed:
+            Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")
+                .foregroundStyle(HomeColors.primaryText)
+        }
+    }
+
+    private var restorationPageIndex: Int {
+        pages.firstIndex { $0.id == target.unitID } ?? 0
+    }
+
+    private func unitID(atPageIndex pageIndex: Int) -> Int {
+        guard !pages.isEmpty else {
+            return target.unitID
+        }
+        let boundedIndex = min(max(pageIndex, 0), pages.count - 1)
+        return pages[boundedIndex].id
+    }
+
+    private func initialAnchor(for unitID: Int) -> Int? {
+        viewModel.readerVisibleAnchor(forUnit: unitID, readerKind: readerKind)
+            ?? (unitID == target.unitID ? target.pasukNumber : nil)
+    }
+
+    private func loadContent() async {
+        if catalog == nil {
+            do {
+                catalog = try await viewModel.services.catalogService.loadCatalog(
+                    todayDateNumber: viewModel.services.hebrewClock.todayDateNumber()
+                )
+            } catch {
+                catalog = nil
             }
-            turnButton(
-                title: "הפרק הבא",
-                automationID: "ReaderNextPerek",
-                keyboardShortcut: .leftArrow,
-                enabled: selectedPerekID < 929
-            ) {
-                turnController.turnForward()
-            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(HomeColors.background)
-    }
-
-    private func turnButton(
-        title: String,
-        automationID: String,
-        keyboardShortcut: KeyEquivalent,
-        enabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        let systemImage = keyboardShortcut == .rightArrow ? "chevron.right" : "chevron.left"
-        return Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? HomeColors.blue : HomeColors.primaryText.opacity(0.42))
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 44)
-                .background(HomeColors.blue.opacity(enabled ? 0.14 : 0.07), in: Capsule())
-        }
-        .buttonStyle(ReaderTurnButtonStyle())
-        .hoverEffect(.highlight)
-        .keyboardShortcut(keyboardShortcut, modifiers: [])
-        .disabled(!enabled)
-        .accessibilityIdentifier(automationID)
-    }
-
-    private func initialPasukNumber(for perekID: Int) -> Int? {
-        viewModel.readerVisiblePasukByPerek[perekID] ?? (perekID == target.perekID ? target.pasukNumber : nil)
-    }
-
-    private func loadCatalog() async {
-        guard catalog == nil else {
+        guard let divisionID, divisionCatalog == nil else {
             return
         }
         do {
-            catalog = try await viewModel.services.catalogService.loadCatalog(
-                todayDateNumber: viewModel.services.hebrewClock.todayDateNumber()
+            let loadedCatalog = try await viewModel.services.catalogService.readingDivisionCatalog(
+                divisionID: divisionID
             )
+            divisionCatalog = loadedCatalog
+            divisionLoadState = loadedCatalog.units.isEmpty ? .unavailable : .loaded
+        } catch let error as PerekCatalogServiceError {
+            switch error {
+            case .contentUnavailable, .catalogMissing:
+                divisionLoadState = .unavailable
+            }
         } catch {
-            catalog = nil
+            divisionLoadState = .failed
         }
     }
 }
 
-private struct ReaderTurnButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.62 : 1)
+extension ReaderFlipBookView {
+    @ViewBuilder
+    fileprivate var readerStatusView: some View {
+        VStack(spacing: 12) {
+            if readerKind == .parasha {
+                switch divisionLoadState {
+                case .idle, .loading:
+                    ProgressView("טוען את חלוקת הפרשות...")
+                        .accessibilityIdentifier("ParashaDivisionLoading")
+                case .failed:
+                    Text("טעינת חלוקת הפרשות נכשלה")
+                        .font(.headline)
+                        .foregroundStyle(HomeColors.primaryText)
+                    Button("נסה שוב") {
+                        divisionLoadState = .loading
+                        Task {
+                            await loadContent()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("ParashaDivisionRetry")
+                case .loaded, .unavailable:
+                    Text("חלוקת הפרשות אינה זמינה בחבילת התוכן המקומית")
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(HomeColors.primaryText)
+                        .accessibilityIdentifier("ParashaDivisionUnavailable")
+                }
+            } else {
+                Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(HomeColors.primaryText)
+                    .accessibilityIdentifier("ReadingDivisionUnsupported")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(32)
     }
 }

@@ -7,8 +7,10 @@ struct ShellDestinationView: View {
 
     var body: some View {
         Group {
-            if let target = route.readerTarget {
-                ReaderFlipBookView(target: target, viewModel: viewModel)
+            if let target = route.readerTarget, let readerKind = route.readerKind {
+                ReaderFlipBookView(target: target, readerKind: readerKind, viewModel: viewModel)
+            } else if route == .parashaList {
+                ParashaListView(viewModel: viewModel)
             } else {
                 scaffold
             }

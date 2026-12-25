@@ -222,7 +222,8 @@ enum ShellComposition {
                     return ShellPreferenceSnapshot(
                         perekToLoad: .lastLearnt,
                         lastLearntPerek: uiTestHomePerekID,
-                        masoraMenuEnabled: preferences.masoraMenuEnabled
+                        masoraMenuEnabled: preferences.masoraMenuEnabled,
+                        haftaraCustom: preferences.haftaraCustom
                     )
                 },
                 pasukCountProvider: { perekID in

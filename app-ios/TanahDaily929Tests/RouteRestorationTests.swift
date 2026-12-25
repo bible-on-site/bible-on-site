@@ -8,7 +8,7 @@ final class RouteRestorationTests: XCTestCase {
             schema: RouteRestorationPolicy.schema,
             stack: [
                 .calendar,
-                .calendarReader(AppLinkTarget(perekID: 154, pasukNumber: 3)),
+                .calendarReader(.calendar(perekID: 154, pasukNumber: 3)),
                 .terms
             ],
             pendingAppLink: AppLinkTarget(perekID: 1)
@@ -17,7 +17,7 @@ final class RouteRestorationTests: XCTestCase {
     }
 
     func testPolicyRejectsInvalidSchemaDepthTargetsAndReaderFanout() {
-        let validTarget = AppLinkTarget(perekID: 1)
+        let validTarget = ReaderTarget.calendar(perekID: 1)
         XCTAssertFalse(
             RouteRestorationPolicy.isValid(
                 RestorableNavigationState(schema: 99, stack: [], pendingAppLink: nil)
@@ -36,7 +36,7 @@ final class RouteRestorationTests: XCTestCase {
             RouteRestorationPolicy.isValid(
                 RestorableNavigationState(
                     schema: 1,
-                    stack: [.calendarReader(AppLinkTarget(perekID: 930))],
+                    stack: [.calendarReader(.calendar(perekID: 930))],
                     pendingAppLink: nil
                 )
             )
@@ -45,7 +45,7 @@ final class RouteRestorationTests: XCTestCase {
             RouteRestorationPolicy.isValid(
                 RestorableNavigationState(
                     schema: 1,
-                    stack: [.calendarReader(AppLinkTarget(perekID: 1, articleID: 2, pasukNumber: 3))],
+                    stack: [.calendarReader(.calendar(perekID: 1, articleID: 2, pasukNumber: 3))],
                     pendingAppLink: nil
                 )
             )
@@ -67,10 +67,11 @@ final class RouteRestorationTests: XCTestCase {
     func testSaveAndRestoreRoundTripTheExactRouteState() async {
         let store = MemoryRouteSnapshotStore()
         let controller = RouteRestorationController(store: store)
-        let target = AppLinkTarget(perekID: 154, pasukNumber: 3)
+        let readerTarget = ReaderTarget.calendar(perekID: 154, pasukNumber: 3)
+        let pendingTarget = AppLinkTarget(perekID: 154, pasukNumber: 3)
         let state = makeShellState(
-            stack: [.calendar, .calendarReader(target)],
-            pendingAppLink: target
+            stack: [.calendar, .calendarReader(readerTarget)],
+            pendingAppLink: pendingTarget
         )
 
         await controller.save(state: state)
@@ -80,8 +81,8 @@ final class RouteRestorationTests: XCTestCase {
             restored,
             RestorableNavigationState(
                 schema: RouteRestorationPolicy.schema,
-                stack: [.calendar, .calendarReader(target)],
-                pendingAppLink: target
+                stack: [.calendar, .calendarReader(readerTarget)],
+                pendingAppLink: pendingTarget
             )
         )
         await xctAssertEqualAsync(await store.writeCount, 1)
@@ -115,7 +116,7 @@ final class RouteRestorationTests: XCTestCase {
     func testSemanticallyInvalidSnapshotIsDiscarded() async throws {
         let invalid = RestorableNavigationState(
             schema: RouteRestorationPolicy.schema,
-            stack: [.calendarReader(AppLinkTarget(perekID: 0))],
+            stack: [.calendarReader(.calendar(perekID: 0))],
             pendingAppLink: nil
         )
         let data = try JSONEncoder().encode(invalid)
@@ -125,6 +126,68 @@ final class RouteRestorationTests: XCTestCase {
         let restored = await controller.restore()
         XCTAssertNil(restored)
         await xctAssertEqualAsync(await store.removeCount, 1)
+    }
+
+    func testPolicyValidatesDivisionUnitBoundsAndRejectsDivisionAnchors() {
+        XCTAssertTrue(
+            RouteRestorationPolicy.isValid(
+                RestorableNavigationState(
+                    schema: RouteRestorationPolicy.schema,
+                    stack: [.parashaReader(ReaderTarget(unitID: 54))],
+                    pendingAppLink: nil
+                )
+            )
+        )
+        XCTAssertTrue(
+            RouteRestorationPolicy.isValid(
+                RestorableNavigationState(
+                    schema: RouteRestorationPolicy.schema,
+                    stack: [.masoraReader(ReaderTarget(unitID: 3_197))],
+                    pendingAppLink: nil
+                )
+            )
+        )
+        XCTAssertFalse(
+            RouteRestorationPolicy.isValid(
+                RestorableNavigationState(
+                    schema: RouteRestorationPolicy.schema,
+                    stack: [.parashaReader(ReaderTarget(unitID: 55))],
+                    pendingAppLink: nil
+                )
+            )
+        )
+        XCTAssertFalse(
+            RouteRestorationPolicy.isValid(
+                RestorableNavigationState(
+                    schema: RouteRestorationPolicy.schema,
+                    stack: [.parashaReader(ReaderTarget(unitID: 1, pasukNumber: 2))],
+                    pendingAppLink: nil
+                )
+            )
+        )
+        XCTAssertTrue(
+            RouteRestorationPolicy.isValid(
+                RestorableNavigationState(
+                    schema: RouteRestorationPolicy.schema,
+                    stack: [.moedReader(ReaderTarget(unitID: 5_000))],
+                    pendingAppLink: nil
+                )
+            )
+        )
+    }
+
+    func testLegacyPerekTargetPayloadDecodesAsAUnitTarget() throws {
+        let payload = Data(
+            #"{"schema":1,"stack":[{"calendarReader":{"_0":{"perekID":154,"pasukNumber":3}}}]}"#.utf8
+        )
+
+        let state = try JSONDecoder().decode(RestorableNavigationState.self, from: payload)
+
+        XCTAssertEqual(
+            state.stack,
+            [.calendarReader(.calendar(perekID: 154, pasukNumber: 3))]
+        )
+        XCTAssertTrue(RouteRestorationPolicy.isValid(state))
     }
 
     func testFileSnapshotStoreRoundTripsAndRemovesThroughTheFileBoundary() async throws {

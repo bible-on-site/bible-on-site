@@ -2,7 +2,7 @@ import SwiftUI
 import TanahFeatureState
 import TanahFlipBook
 
-private struct ReaderPasukFramePreferenceKey: PreferenceKey {
+struct ReaderPasukFramePreferenceKey: PreferenceKey {
     static var defaultValue: [Int: CGRect] {
         [:]
     }
@@ -199,39 +199,12 @@ struct ReaderFlipBookPageView: View {
                 }
             } else {
                 ForEach(companionArticles.prefix(4), id: \.id) { article in
-                    companionArticle(article)
+                    ReaderCompanionArticleCard(article: article, authors: starterSnapshot?.authors ?? [])
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityIdentifier("ReaderCompanionContent")
-    }
-
-    private func companionArticle(_ article: GetStarterOperation.StarterArticle) -> some View {
-        VStack(alignment: .trailing, spacing: 5) {
-            Text(article.name)
-                .font(.headline)
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(HomeColors.primaryText)
-            if let author = starterSnapshot?.authors.first(where: { $0.id == article.authorId }) {
-                Text(author.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(HomeColors.blue)
-            }
-            if let abstract = article.abstract, !abstract.isEmpty {
-                Text(abstract)
-                    .font(.subheadline)
-                    .lineSpacing(5)
-                    .multilineTextAlignment(.trailing)
-                    .foregroundStyle(HomeColors.primaryText.opacity(0.72))
-                    .lineLimit(4)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(12)
-        .background(HomeColors.background)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityIdentifier("ReaderCompanionArticle")
     }
 
     private func loadPesukimIfNeeded() async {

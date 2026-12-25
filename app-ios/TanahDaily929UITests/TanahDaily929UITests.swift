@@ -130,6 +130,7 @@ final class TanahDaily929UITests: XCTestCase {
             primary: primary,
             companion: companion
         )
+        verifyCompactCompanionAccess(app: app)
         captureScreenshot(name: "after-reader-flip-book-adaptive-spread")
 
         verifyInteractiveCancellation(app: app, flipBook: flipBook)
@@ -175,6 +176,23 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
+    private func verifyCompactCompanionAccess(app: XCUIApplication) {
+        guard UIDevice.current.userInterfaceIdiom != .pad else {
+            return
+        }
+        let openButton = app.buttons["ReaderCompanionOpen"]
+        XCTAssertTrue(openButton.waitForExistence(timeout: 5))
+        openButton.tap()
+
+        let companion = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPane").firstMatch
+        XCTAssertTrue(companion.waitForExistence(timeout: 8))
+        captureScreenshot(name: "after-reader-compact-companion-sheet")
+
+        app.buttons["ReaderCompanionClose"].tap()
+        XCTAssertTrue(app.buttons["ReaderNextPerek"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func verifyInteractiveCancellation(app: XCUIApplication, flipBook: XCUIElement) {
         dragTurn(on: flipBook, fromX: 0.98, toX: 0.86, velocity: 20, hold: 0.2)
         let cancelled = app.descendants(matching: .any).matching(identifier: "FlipBookTurnCancelled").firstMatch
@@ -198,6 +216,28 @@ final class TanahDaily929UITests: XCTestCase {
         let restoredSource = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
         XCTAssertTrue(restoredSource.waitForExistence(timeout: 15))
         XCTAssertEqual(restoredSource.label, turnedSource)
+        verifyParashaReaderEntry(app: app)
+    }
+
+    @MainActor
+    private func verifyParashaReaderEntry(app: XCUIApplication) {
+        let homeButton = app.buttons["TopBarHomeButton"]
+        XCTAssertTrue(homeButton.waitForExistence(timeout: 5))
+        homeButton.tap()
+
+        let parashaTile = app.buttons["HomeParasha"]
+        XCTAssertTrue(parashaTile.waitForExistence(timeout: 8))
+        parashaTile.tap()
+
+        let firstUnit = app.buttons.matching(identifier: "ParashaListUnit").firstMatch
+        XCTAssertTrue(firstUnit.waitForExistence(timeout: 15))
+        captureScreenshot(name: "after-parasha-list")
+        firstUnit.tap()
+
+        let firstPasuk = app.descendants(matching: .any).matching(identifier: "ReadingUnitFirstPasuk").firstMatch
+        XCTAssertTrue(firstPasuk.waitForExistence(timeout: 15))
+        XCTAssertFalse(firstPasuk.label.isEmpty)
+        captureScreenshot(name: "after-parasha-reader-first-unit")
     }
 
     private func dragTurn(

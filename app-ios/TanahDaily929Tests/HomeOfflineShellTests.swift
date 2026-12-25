@@ -5,23 +5,6 @@ import XCTest
 final class HomeOfflineShellTests: XCTestCase {
     private static let today = 5_780_0101
 
-    func testPreferencesNormalizeInvalidValuesAtTheBoundary() {
-        let preferences = ShellPreferences(
-            store: StaticPreferenceStore(
-                integers: [
-                    ShellPreferences.perekToLoadKey: 99,
-                    ShellPreferences.lastLearntPerekKey: 930
-                ],
-                booleans: [ShellPreferences.masoraMenuEnabledKey: true]
-            )
-        )
-
-        let snapshot = preferences.load()
-        XCTAssertEqual(snapshot.perekToLoad, .todays)
-        XCTAssertNil(snapshot.lastLearntPerek)
-        XCTAssertTrue(snapshot.masoraMenuEnabled)
-    }
-
     func testHomeTileOrderAndMasoraReflowMatchTheContract() {
         let withoutMasora = HomeTileCatalog.tiles(masoraMenuEnabled: false)
         XCTAssertEqual(

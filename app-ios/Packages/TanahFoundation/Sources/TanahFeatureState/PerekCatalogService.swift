@@ -56,7 +56,7 @@ public actor PerekCatalogService {
             "SELECT COUNT(DISTINCT pasuk_id) AS pasuk_count FROM tanah_pasuk_segment WHERE perek_id = ?",
             parameters: [.integer(Int64(perekID))]
         )
-        return rows.first.flatMap { integerValue($0["pasuk_count"]) } ?? 0
+        return rows.first.flatMap { sqliteIntegerValue($0["pasuk_count"]) } ?? 0
     }
 
     /// Reads the canonical qri words for display, falling back to ktiv only
@@ -86,8 +86,8 @@ public actor PerekCatalogService {
         )
         var wordsByPasuk: [Int: [String]] = [:]
         for row in rows {
-            guard let pasuk = integerValue(row["pasuk_id"]),
-                let word = stringValue(row["word"])
+            guard let pasuk = sqliteIntegerValue(row["pasuk_id"]),
+                let word = sqliteStringValue(row["word"])
             else {
                 continue
             }
@@ -107,7 +107,7 @@ public actor PerekCatalogService {
         }
     }
 
-    private func requiredDatabase() async throws -> SQLiteDatabase {
+    func requiredDatabase() async throws -> SQLiteDatabase {
         if let database {
             return database
         }
@@ -130,9 +130,9 @@ public actor PerekCatalogService {
             rows = []
         }
         let entries = rows.compactMap { row -> PerekScheduleEntry? in
-            guard let perekID = integerValue(row["perek_id"]),
-                let cycle = integerValue(row["cycle"]),
-                let date = stringValue(row["date"])
+            guard let perekID = sqliteIntegerValue(row["perek_id"]),
+                let cycle = sqliteIntegerValue(row["cycle"]),
+                let date = sqliteStringValue(row["date"])
             else {
                 return nil
             }
@@ -143,7 +143,7 @@ public actor PerekCatalogService {
 
     private func latestStoredCycle(database: SQLiteDatabase) async throws -> Int {
         let rows = try await database.query("SELECT MAX(cycle) AS latest_cycle FROM tanah_perek_date")
-        let latest = rows.first.flatMap { integerValue($0["latest_cycle"]) }
+        let latest = rows.first.flatMap { sqliteIntegerValue($0["latest_cycle"]) }
         return latest.map { max(1, $0) } ?? 1
     }
 
@@ -175,30 +175,30 @@ public actor PerekCatalogService {
     }
 
     private func catalogEntry(from row: SQLiteRow) -> PerekCatalogEntry? {
-        guard let perekID = integerValue(row["perek_id"]),
-            let perekNumber = integerValue(row["perek_in_context"]),
-            let seferID = integerValue(row["sefer_id"])
+        guard let perekID = sqliteIntegerValue(row["perek_id"]),
+            let perekNumber = sqliteIntegerValue(row["perek_in_context"]),
+            let seferID = sqliteIntegerValue(row["sefer_id"])
         else {
             return nil
         }
-        let additionalLetter = stringValue(row["additional_letter"])
+        let additionalLetter = sqliteStringValue(row["additional_letter"])
         let seferTanahUsName =
-            stringValue(row["additional_tanach_us_name"])
-            ?? firstTanahUsName(stringValue(row["sefer_tanach_us_name"]))
+            sqliteStringValue(row["additional_tanach_us_name"])
+            ?? firstTanahUsName(sqliteStringValue(row["sefer_tanach_us_name"]))
             ?? ""
-        let hebrewDateText = stringValue(row["hebdate"])
+        let hebrewDateText = sqliteStringValue(row["hebdate"])
         return PerekCatalogEntry(
             perekID: perekID,
             seferID: seferID,
-            seferName: stringValue(row["sefer_name"]) ?? "",
+            seferName: sqliteStringValue(row["sefer_name"]) ?? "",
             seferTanahUsName: seferTanahUsName,
             perekNumber: perekNumber,
             additional: PerekAdditionalLetterParser.parse(additionalLetter),
-            header: stringValue(row["header"]) ?? "",
-            date: formatDate(stringValue(row["date"])),
+            header: sqliteStringValue(row["header"]) ?? "",
+            date: formatDate(sqliteStringValue(row["date"])),
             hebrewDate: formatHebrewDate(hebrewDateText),
             hebrewDateNumeric: hebrewDateText.flatMap(Int.init) ?? 0,
-            tseit: stringValue(row["tseit"]) ?? ""
+            tseit: sqliteStringValue(row["tseit"]) ?? ""
         )
     }
 
@@ -224,31 +224,5 @@ public actor PerekCatalogService {
             return value
         }
         return (try? JSONDecoder().decode([String: String].self, from: data))?.values.sorted().first ?? value
-    }
-}
-
-private func integerValue(_ value: SQLiteValue?) -> Int? {
-    switch value {
-    case .integer(let value):
-        return Int(value)
-    case .double(let value):
-        return Int(value)
-    case .text(let value):
-        return Int(value)
-    default:
-        return nil
-    }
-}
-
-private func stringValue(_ value: SQLiteValue?) -> String? {
-    switch value {
-    case .text(let value):
-        return value
-    case .integer(let value):
-        return String(value)
-    case .double(let value):
-        return String(value)
-    default:
-        return nil
     }
 }
