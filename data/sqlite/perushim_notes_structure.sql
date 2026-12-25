@@ -49,8 +49,8 @@ CREATE TABLE note_blob (
 --
 -- Shared reading-metrics contract (issue #2607): per-note word counts +
 -- perush×perek estimates, computed at pack generation by
--- data/reading-metrics (the Rust port of web/shared/reading-metrics) so the
--- offline pack mirrors the MySQL rows — source_hash parity included.
+-- web/shared/reading-metrics-rs (the Rust port of web/shared/reading-metrics)
+-- so the offline pack mirrors the MySQL rows — source_hash parity included.
 -- cumulative_words scopes within (perush_id, perek_id), ordered by
 -- (pasuk, note_idx); tanah_perush_metric.source_hash is the sha256 over the
 -- member note hashes joined by newlines.

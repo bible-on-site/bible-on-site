@@ -92,6 +92,12 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
 const ADMIN_API_SHARED_CONTRACTS = ["web/shared/article-relationships"];
+// The Rust reading-metrics crate is compiled into the API and the data
+// pipelines. It is an API release input, while admin does not consume it.
+const API_SHARED_CONTRACTS = [
+	...ADMIN_API_SHARED_CONTRACTS,
+	"web/shared/reading-metrics-rs",
+];
 
 const UBUNTU_MIRROR_CI_PATHS = [
 	"devops/github/ci/ubuntu-apt-mirrors.mjs",
@@ -158,7 +164,7 @@ export const MODULES = {
 	},
 	api: {
 		directory: "web/api",
-		extraModulePaths: ADMIN_API_SHARED_CONTRACTS,
+		extraModulePaths: API_SHARED_CONTRACTS,
 		ciPaths: [
 			...NATIVE_IMAGE_CI_PATHS,
 			"devops/github/ci/pending-api-release.mjs",
@@ -308,6 +314,9 @@ export const MODULES = {
 		// Schema-only changes use a separate manual-deployment routing gate.
 		ciPaths: [
 			...SHARED_CI_PATHS,
+			// Outside data/ but compiled into the pipelines; contract-only edits
+			// run data validation without implying a generic data deployment.
+			"web/shared/reading-metrics-rs",
 			"devops/deploy/data-deploy",
 			"docs/aws/cloudformation/daily-bulletin-ses.yaml",
 			"docs/aws/cloudformation/daily-bulletin-telegram.yaml",
@@ -354,7 +363,7 @@ export const MODULES = {
 		// routing test, which keeps mysql.rs on the data-only path).
 		extraModulePaths: [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
-			"data/reading-metrics",
+			"web/shared/reading-metrics-rs",
 			"data/sefaria/pipelines/tanah-view/src/main.rs",
 			"data/sefaria/pipelines/tanah-view/src/commands/sqlite.rs",
 			"data/sefaria/pipelines/tanah-view/src/models.rs",
@@ -541,8 +550,8 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	if (
 		changedFiles.some((file) =>
 			// extraModulePaths entries match like `directory` — exact path or
-			// path prefix — so the `data/reading-metrics` directory entry covers
-			// every nested contract source, not just a path equal to it.
+			// path prefix — so the `web/shared/reading-metrics-rs` directory entry
+			// covers every nested contract source, not just a path equal to it.
 			MODULES.perushim_pipeline.extraModulePaths.some((path) =>
 				isAt(file, path),
 			),

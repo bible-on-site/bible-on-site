@@ -4493,7 +4493,7 @@ jobs:
       module_name: api
       module_directory: ${{ needs.setup_env.outputs.api_directory }}
       # Keep in sync with api extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["web/shared/article-relationships"]'
+      extra_module_paths: '["web/shared/article-relationships", "web/shared/reading-metrics-rs"]'
       module_version: ${{ needs.package_api.outputs.module_version }}
       artifacts_json: '[{"name": "${{ needs.package_api.outputs.docker_artifact_name }}", "path": "web/api/.release", "glob": "*-arm64.tar.gz", "label": "Linux ARM64", "cd_key": "released_arm64_artifact_name"}]'
       cd_event_type: deploy-aws

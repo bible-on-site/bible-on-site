@@ -1,11 +1,13 @@
 //! Shared reading-metrics counting contract (#2607) — the Rust port of
-//! `web/shared/reading-metrics`, used by the packaged-sqlite pipelines and
-//! perushim MySQL imports so both writers emit the exact same metric rows.
-//! `count_text_words`,
-//! `html_to_readable_segments`/`html_to_plain_text` and `pasuk_counted_text`
-//! are byte-for-byte ports of the TypeScript implementations; the counting
-//! policy is versioned (`READING_METRICS_CALC_VERSION`) and must only change
-//! together with the TS original.
+//! `web/shared/reading-metrics`, used by GraphQL revision writes, the
+//! packaged-sqlite pipelines and perushim MySQL imports so every Rust writer
+//! emits the exact same metric rows.
+//! `count_text_words`, `html_to_readable_segments`/`html_to_plain_text`
+//! and `pasuk_counted_text` port the TypeScript implementations. Rust strings
+//! cannot carry lone UTF-16 surrogates, so numeric surrogate entities use the
+//! same U+FFFD scalar TypeScript produces when its string is UTF-8 encoded or
+//! hashed. The counting policy is versioned (`READING_METRICS_CALC_VERSION`)
+//! and must only change together with the TS original.
 
 use sha2::{Digest, Sha256};
 use unicode_categories::UnicodeCategories;
@@ -242,7 +244,12 @@ pub fn decode_entities(text: &str) -> String {
             {
                 Some(cp) => match char::from_u32(cp) {
                     Some(ch) => out.push(ch),
-                    None => out.push_str(entity),
+                    // UTF-16 surrogates are valid arguments to JS
+                    // String.fromCodePoint and become U+FFFD when the
+                    // resulting string is hashed/encoded as UTF-8. Emit the
+                    // replacement directly so counting and source hashes stay
+                    // byte-compatible with the TypeScript contract.
+                    None => out.push('\u{fffd}'),
                 },
                 None => out.push_str(entity),
             }
@@ -257,24 +264,38 @@ pub fn decode_entities(text: &str) -> String {
     out
 }
 
+/// Finds an ASCII needle case-insensitively in the original UTF-8 text.
+/// Matching a lowercased copy would report positions in the wrong string:
+/// Unicode lowercase mappings can change byte length (for example U+0130),
+/// which can corrupt or panic the script/style scanner.
+fn find_ascii_case_insensitive(text: &str, needle: &str, from: usize) -> Option<usize> {
+    let haystack = text.as_bytes();
+    let needle = needle.as_bytes();
+    if from > haystack.len() || needle.len() > haystack.len().saturating_sub(from) {
+        return None;
+    }
+    haystack[from..]
+        .windows(needle.len())
+        .position(|window| window.eq_ignore_ascii_case(needle))
+        .map(|offset| from + offset)
+}
+
 /// Locate the earliest `<script>`/`<style>` open tag. Returns
 /// `(start, after_end)` — the index just past the matching close tag, or just
 /// past the open tag when the close is missing.
 fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
-    let lower = text.to_lowercase();
     let mut best: Option<(usize, usize)> = None;
     for name in ["script", "style"] {
         let open = format!("<{name}");
         let mut search = 0usize;
-        while let Some(offset) = lower[search..].find(&open) {
-            let pos = search + offset;
+        while let Some(pos) = find_ascii_case_insensitive(text, &open, search) {
             if best.is_some_and(|(best_pos, _)| pos >= best_pos) {
                 break;
             }
             let at = pos + open.len();
             // The tag name must end at a non-identifier char or EOF, so
             // `<scriptx` never aliases a real script block.
-            let next = lower.as_bytes().get(at).map(|b| *b as char);
+            let next = text.as_bytes().get(at).copied();
             match next {
                 // Tag open dangling at EOF — treat everything past it as the
                 // block (no close tag to find).
@@ -282,11 +303,10 @@ fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
                     best = Some((pos, at.min(text.len())));
                     break;
                 }
-                Some(c) if !is_tag_name_char(c) => {
+                Some(c) if !is_tag_name_char(c as char) => {
                     let close = format!("</{name}");
-                    let after = lower[at..]
-                        .find(&close)
-                        .map(|o| at + o + close.len() + 1)
+                    let after = find_ascii_case_insensitive(text, &close, at)
+                        .map(|close_pos| close_pos + close.len() + 1)
                         .unwrap_or(at);
                     best = Some((pos, after.min(text.len())));
                     break;
@@ -418,6 +438,29 @@ pub fn html_to_plain_text(html: &str) -> String {
     html_to_readable_segments(html).join(" ")
 }
 
+/// Counted result for one HTML document, including only positive-count blocks.
+///
+/// This is the Rust counterpart of `countHtmlBlocks` in
+/// `web/shared/reading-metrics/index.ts`; `word_count` is the sum of `blocks`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HtmlBlockCounts {
+    pub word_count: i64,
+    pub blocks: Vec<i64>,
+}
+
+/// Count positive-count readable blocks in HTML in document order.
+pub fn count_html_blocks(html: &str) -> HtmlBlockCounts {
+    let blocks = html_to_readable_segments(html)
+        .iter()
+        .map(|segment| count_text_words(segment))
+        .filter(|count| *count > 0)
+        .collect::<Vec<_>>();
+    HtmlBlockCounts {
+        word_count: blocks.iter().sum(),
+        blocks,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Canonical-scripture counting (port of web/shared/reading-metrics/perek.ts)
 // ---------------------------------------------------------------------------
@@ -534,6 +577,7 @@ mod tests {
     #[test]
     fn html_to_plain_text_removes_script_and_style_bodies() {
         assert_eq!(html_to_plain_text("x<script>alert(1)</script>y"), "xy");
+        assert_eq!(html_to_plain_text("x<SCRIPT>alert(1)</SCRIPT>y"), "xy");
         assert_eq!(html_to_plain_text("a<style>x{}</style>b"), "ab");
         assert_eq!(html_to_plain_text("a<scriptx>y</scriptx>b"), "ayb");
     }
@@ -576,6 +620,46 @@ mod tests {
         assert_eq!(
             html_to_readable_segments("<p>a <b>bold</b> c</p>"),
             vec!["a bold c"]
+        );
+    }
+
+    #[test]
+    fn count_html_blocks_counts_positive_blocks_in_document_order() {
+        assert_eq!(
+            count_html_blocks("<p>one two</p><p>three</p>"),
+            HtmlBlockCounts {
+                word_count: 3,
+                blocks: vec![2, 1],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<p>one</p><br/><p>two</p>"),
+            HtmlBlockCounts {
+                word_count: 2,
+                blocks: vec![1, 1],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<script>ten words here</script><p>visible words</p>"),
+            HtmlBlockCounts {
+                word_count: 2,
+                blocks: vec![2],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<!-- only a hidden comment -->"),
+            HtmlBlockCounts {
+                word_count: 0,
+                blocks: vec![],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<p>!!!</p><p>שלום עולם</p><p>בית־לחם</p>"),
+            HtmlBlockCounts {
+                word_count: 3,
+                blocks: vec![2, 1],
+            },
+            "punctuation-only blocks are omitted and maqaf stays one word"
         );
     }
 
@@ -666,6 +750,20 @@ mod tests {
     }
 
     #[test]
+    fn strip_scripts_and_styles_keeps_positions_after_expanding_unicode_lowercase() {
+        // U+0130 lowercases to a multi-code-unit sequence. Matching positions
+        // in a lowercased copy would no longer be positions in this string.
+        assert_eq!(
+            strip_scripts_and_styles("İ<script>hidden</script> גלוי"),
+            "İ גלוי"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>İ</p><script>hidden</script><p>גלוי</p>"),
+            "İ גלוי"
+        );
+    }
+
+    #[test]
     fn strip_scripts_and_styles_keeps_the_earliest_block_boundary() {
         // A <style> opening after a <script> must not move the cut backwards.
         assert_eq!(
@@ -681,10 +779,16 @@ mod tests {
     }
 
     #[test]
-    fn decode_entities_keeps_surrogate_code_points_verbatim() {
-        // UTF-16 surrogates parse numerically but are not chars — the entity
-        // passes through undecoded rather than vanishing from the text.
-        assert_eq!(decode_entities("&#xD800;"), "&#xD800;");
-        assert_eq!(decode_entities("&#55296;"), "&#55296;");
+    fn decode_entities_matches_typescript_surrogate_replacement() {
+        // String.fromCodePoint accepts UTF-16 surrogate code points. Rust
+        // strings cannot contain them, and UTF-8 encoding/hashing of the JS
+        // string uses U+FFFD — emit that scalar directly.
+        assert_eq!(decode_entities("&#xD800;"), "\u{fffd}");
+        assert_eq!(decode_entities("&#55296;"), "\u{fffd}");
+        assert_eq!(
+            metric_source_hash(&decode_entities("&#xD800;")),
+            "83d544ccc223c057d2bf80d3f2a32982c32c3c0db8e2674820da5064783fb097"
+        );
+        assert_eq!(count_text_words(&decode_entities("&#xD800;")), 0);
     }
 }

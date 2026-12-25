@@ -1,17 +1,30 @@
 use crate::{
-    common::error_handling::{INTERNAL_SERVER_ERROR, ServiceError},
+    common::{
+        error_handling::{INTERNAL_SERVER_ERROR, ServiceError},
+        website_revalidate::{Revalidation, WebsiteRevalidator},
+    },
     dtos::tanahpedia_entry_revision::SubmitEntryRevisionInput,
     providers::Database,
+    services::reading_metrics_service::is_missing_metrics_schema,
 };
 use entities::tanahpedia::{entry, entry_revision};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, IntoActiveModel, QueryFilter,
+    QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 
 const REVISION_STATUS_PENDING: &str = "PENDING";
 const REVISION_STATUS_APPLIED: &str = "APPLIED";
+
+/// Result of a committed apply: the audit row plus the post-commit public-cache
+/// invalidation outcome. Revalidation is intentionally outside the write
+/// transaction — its failure never makes a committed write look uncommitted.
+#[derive(Clone, Debug)]
+pub struct ApplyRevisionOutcome {
+    pub revision: entry_revision::Model,
+    pub revalidation: Revalidation,
+}
 
 fn db_error(db_err: sea_orm::DbErr) -> ServiceError {
     ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
@@ -22,6 +35,129 @@ fn normalize(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+// The write shape intentionally mirrors web/admin/src/server/reading-metrics.ts.
+// SeaORM entities are not used here because `computed_at` must advance on every
+// overwrite without making the upsert depend on a client-generated timestamp.
+const ENTRY_METRIC_UPSERT_SQL: &str = concat!(
+    "INSERT INTO tanahpedia_entry_metric ",
+    "(entry_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash) ",
+    "VALUES (?, ?, ?, ?, ?, ?) ",
+    "ON DUPLICATE KEY UPDATE ",
+    "word_count = VALUES(word_count), ",
+    "estimated_seconds = VALUES(estimated_seconds), ",
+    "words_per_minute = VALUES(words_per_minute), ",
+    "calc_version = VALUES(calc_version), ",
+    "source_hash = VALUES(source_hash), ",
+    "computed_at = CURRENT_TIMESTAMP"
+);
+const ENTRY_METRIC_BLOCKS_DELETE_SQL: &str =
+    "DELETE FROM tanahpedia_entry_metric_block WHERE entry_id = ?";
+const ENTRY_METRIC_BLOCK_INSERT_SQL: &str = concat!(
+    "INSERT INTO tanahpedia_entry_metric_block ",
+    "(entry_id, block_idx, word_count, cumulative_words, calc_version) ",
+    "VALUES (?, ?, ?, ?, ?)"
+);
+
+fn integer_overflow(err: std::num::TryFromIntError) -> ServiceError {
+    ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(err))
+}
+
+/// Recomputes the HTML body being written and replaces its whole metric plus
+/// ordered progress blocks. The caller must run this inside the entry-write
+/// transaction: a partially replaced metric would be corrupt, so any failure
+/// after the upsert aborts the content write instead of committing it.
+///
+/// A null body is only passed for a brand-new entry, where null is verified
+/// empty rather than unknown legacy content. It therefore writes the canonical
+/// empty metric (zero words and no blocks). Existing-entry metadata-only
+/// revisions do not call this function and do not fabricate metrics for a body
+/// this transaction did not overwrite.
+///
+/// Databases that predate the reading-metrics migration skip the whole write
+/// so revision ingestion can roll out before the schema upgrade. Once the
+/// metric upsert succeeds, missing/corrupt block storage is not downgraded —
+/// a metric without its positional blocks would lie to consumers.
+async fn recompute_entry_metrics(
+    conn: &impl ConnectionTrait,
+    entry_id: &str,
+    content_html: Option<&str>,
+) -> Result<(), ServiceError> {
+    let html = content_html.unwrap_or("");
+    let counted = reading_metrics::count_html_blocks(html);
+    let word_count = u32::try_from(counted.word_count).map_err(integer_overflow)?;
+    let estimated_seconds = u32::try_from(reading_metrics::estimate_reading_seconds(
+        counted.word_count,
+    ))
+    .map_err(integer_overflow)?;
+    let words_per_minute =
+        u16::try_from(reading_metrics::READING_WORDS_PER_MINUTE).map_err(integer_overflow)?;
+    let calc_version =
+        u16::try_from(reading_metrics::READING_METRICS_CALC_VERSION).map_err(integer_overflow)?;
+    let source_hash =
+        reading_metrics::metric_source_hash(&reading_metrics::html_to_plain_text(html));
+
+    let upsert = conn
+        .execute_raw(Statement::from_sql_and_values(
+            DatabaseBackend::MySql,
+            ENTRY_METRIC_UPSERT_SQL,
+            [
+                entry_id.into(),
+                word_count.into(),
+                estimated_seconds.into(),
+                words_per_minute.into(),
+                calc_version.into(),
+                source_hash.into(),
+            ],
+        ))
+        .await;
+    if let Err(err) = upsert {
+        if is_missing_metrics_schema(&err) {
+            tracing::warn!(
+                %entry_id,
+                "Skipping tanahpedia entry metric write because the metrics schema is absent"
+            );
+            return Ok(());
+        }
+        return Err(db_error(err));
+    }
+
+    conn.execute_raw(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        ENTRY_METRIC_BLOCKS_DELETE_SQL,
+        [entry_id.into()],
+    ))
+    .await
+    .map_err(db_error)?;
+
+    let mut cumulative_word_count = 0u32;
+    for (index, count) in counted.blocks.iter().enumerate() {
+        let block_index = u16::try_from(index).map_err(integer_overflow)?;
+        let block_word_count = u16::try_from(*count).map_err(integer_overflow)?;
+        cumulative_word_count = cumulative_word_count
+            .checked_add(u32::from(block_word_count))
+            .ok_or_else(|| {
+                ServiceError::internal_server_error(
+                    INTERNAL_SERVER_ERROR,
+                    Some("tanahpedia entry cumulative word count overflow"),
+                )
+            })?;
+        conn.execute_raw(Statement::from_sql_and_values(
+            DatabaseBackend::MySql,
+            ENTRY_METRIC_BLOCK_INSERT_SQL,
+            [
+                entry_id.into(),
+                block_index.into(),
+                block_word_count.into(),
+                cumulative_word_count.into(),
+                calc_version.into(),
+            ],
+        ))
+        .await
+        .map_err(db_error)?;
+    }
+    Ok(())
 }
 
 /// Finds the APPLIED head revision of an entry — the row that produced the
@@ -197,11 +333,14 @@ pub async fn find_revisions(
 /// row keeps that base — or is stamped with the head it displaced — so the
 /// history graph records what each change was based on.
 ///
-/// Re-applying an already-`APPLIED` revision is rejected.
+/// Re-applying an already-`APPLIED` revision is rejected. After commit the
+/// current entry route — and the old route when the write renamed it — is
+/// invalidated; that delivery outcome is reported without hiding the commit.
 pub async fn apply_revision(
     db: &Database,
+    revalidator: &WebsiteRevalidator,
     revision_id: String,
-) -> Result<entry_revision::Model, ServiceError> {
+) -> Result<ApplyRevisionOutcome, ServiceError> {
     tracing::info_span!("tanahpedia_revisions_service::apply_revision");
 
     // One transaction + row locks: the entry write and the revision status
@@ -226,10 +365,11 @@ pub async fn apply_revision(
 
     let now = chrono::Utc::now().naive_utc();
     let mut head_revision_id: Option<String> = None;
+    let mut previous_unique_name: Option<String> = None;
 
-    let target_entry_id = match revision.entry_id.clone() {
+    let (target_entry_id, applied_unique_name) = match revision.entry_id.clone() {
         Some(entry_id) => {
-            entry::Entity::find_by_id(entry_id.clone())
+            let existing_entry = entry::Entity::find_by_id(entry_id.clone())
                 .lock_exclusive()
                 .one(conn)
                 .await
@@ -242,6 +382,11 @@ pub async fn apply_revision(
                         Option::<String>::None,
                     )
                 })?;
+            previous_unique_name = Some(existing_entry.unique_name.clone());
+            let applied_unique_name = revision
+                .proposed_unique_name
+                .clone()
+                .unwrap_or(existing_entry.unique_name);
 
             let head = latest_applied_revision(conn, &entry_id).await?;
             if let Some(declared_base) = revision.base_revision_id.as_deref()
@@ -268,8 +413,12 @@ pub async fn apply_revision(
             update.exec(conn).await.map_err(|db_err| {
                 ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
             })?;
+            if revision.proposed_content.is_some() {
+                recompute_entry_metrics(conn, &entry_id, revision.proposed_content.as_deref())
+                    .await?;
+            }
 
-            entry_id
+            (entry_id, applied_unique_name)
         }
         None => {
             let unique_name = revision.proposed_unique_name.clone().ok_or_else(|| {
@@ -281,6 +430,7 @@ pub async fn apply_revision(
                 ServiceError::bad_request("applying a new-entry revision requires proposedTitle")
             })?;
 
+            let applied_unique_name = unique_name.clone();
             let new_entry = entry::Model {
                 id: uuid::Uuid::new_v4().to_string(),
                 unique_name,
@@ -296,8 +446,9 @@ pub async fn apply_revision(
                 .map_err(|db_err| {
                     ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
                 })?;
+            recompute_entry_metrics(conn, &new_id, revision.proposed_content.as_deref()).await?;
 
-            new_id
+            (new_id, applied_unique_name)
         }
     };
 
@@ -332,14 +483,46 @@ pub async fn apply_revision(
     applied.base_revision_id = final_base_revision_id;
     applied.updated_at = now;
 
-    tracing::info!(revision_id = %applied.id, "Applied entry revision");
-    Ok(applied)
+    let old_unique_name = previous_unique_name
+        .as_deref()
+        .filter(|previous| *previous != applied_unique_name.as_str());
+    let revalidation = revalidator
+        .invalidate_pedia_entry(&applied_unique_name, old_unique_name)
+        .await;
+
+    tracing::info!(
+        revision_id = %applied.id,
+        revalidation = revalidation.as_str(),
+        "Applied entry revision"
+    );
+    Ok(ApplyRevisionOutcome {
+        revision: applied,
+        revalidation,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::website_revalidate::serve_revalidation_requests;
     use sea_orm::{DatabaseBackend, MockDatabase, MockExecResult};
+
+    fn skipped_revalidator() -> WebsiteRevalidator {
+        WebsiteRevalidator::new(None, None)
+    }
+
+    async fn apply_test_revision(
+        db: &Database,
+        revision_id: &str,
+    ) -> Result<entry_revision::Model, ServiceError> {
+        let outcome = apply_revision(db, &skipped_revalidator(), revision_id.to_string()).await?;
+        assert_eq!(
+            outcome.revalidation,
+            Revalidation::Skipped,
+            "the test revalidator is intentionally unconfigured"
+        );
+        Ok(outcome.revision)
+    }
 
     fn input_with_title(title: &str) -> SubmitEntryRevisionInput {
         SubmitEntryRevisionInput {
@@ -548,9 +731,7 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "missing".to_string())
-            .await
-            .unwrap_err();
+        let err = apply_test_revision(&db, "missing").await.unwrap_err();
         assert!(matches!(err, ServiceError::NotFound(_)));
     }
 
@@ -563,7 +744,7 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::BadRequest(_)));
     }
 
@@ -578,7 +759,7 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::BadRequest(_)));
     }
 
@@ -589,19 +770,16 @@ mod tests {
                 revision_model(None, "PENDING"),
             ]])
             .append_exec_results([
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
+                exec_result(), // entry write
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // one content block
+                exec_result(), // revision status update
             ])
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let applied = apply_revision(&db, "rev-1".to_string())
+        let applied = apply_test_revision(&db, "rev-1")
             .await
             .expect("revision should apply");
 
@@ -621,19 +799,16 @@ mod tests {
             )]])
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
             .append_exec_results([
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
+                exec_result(), // entry write
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // one content block
+                exec_result(), // revision status update
             ])
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let applied = apply_revision(&db, "rev-1".to_string())
+        let applied = apply_test_revision(&db, "rev-1")
             .await
             .expect("revision should apply");
 
@@ -657,19 +832,16 @@ mod tests {
                 head,
             ]])
             .append_exec_results([
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
+                exec_result(), // entry write
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // one content block
+                exec_result(), // revision status update
             ])
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let applied = apply_revision(&db, "rev-1".to_string())
+        let applied = apply_test_revision(&db, "rev-1")
             .await
             .expect("revision should apply");
 
@@ -693,19 +865,16 @@ mod tests {
                 head,
             ]])
             .append_exec_results([
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
-                MockExecResult {
-                    last_insert_id: 0,
-                    rows_affected: 1,
-                },
+                exec_result(), // entry write
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // one content block
+                exec_result(), // revision status update
             ])
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let applied = apply_revision(&db, "rev-1".to_string())
+        let applied = apply_test_revision(&db, "rev-1")
             .await
             .expect("revision should apply");
 
@@ -731,7 +900,7 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::BadRequest(_)));
     }
 
@@ -838,7 +1007,7 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::NotFound(_)));
     }
 
@@ -849,7 +1018,514 @@ mod tests {
             .into_connection();
         let db = Database::from_connection(mock_db);
 
-        let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::InternalServerError(_)));
+    }
+
+    fn exec_result() -> MockExecResult {
+        MockExecResult {
+            last_insert_id: 0,
+            rows_affected: 1,
+        }
+    }
+
+    fn statement_log(conn: sea_orm::DatabaseConnection) -> Vec<String> {
+        conn.into_transaction_log()
+            .iter()
+            .flat_map(|transaction| {
+                transaction
+                    .statements()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn position_containing(statements: &[String], needle: &str) -> usize {
+        statements
+            .iter()
+            .position(|statement| statement.contains(needle))
+            .unwrap_or_else(|| panic!("missing statement containing {needle}: {statements:#?}"))
+    }
+
+    #[tokio::test]
+    async fn apply_revision_recomputes_entry_metrics_and_blocks_in_the_same_transaction() {
+        let mut revision = revision_model(Some("entry-1"), "PENDING");
+        revision.proposed_content = Some("<p>שלום עולם</p><p>בית־לחם</p>".to_string());
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([
+                exec_result(), // entry update
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // first block
+                exec_result(), // second block
+                exec_result(), // revision status update
+            ])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        apply_test_revision(&db, "rev-1")
+            .await
+            .expect("revision should apply");
+
+        let statements = statement_log(conn);
+        let entry_update = position_containing(&statements, "UPDATE `tanahpedia_entry`");
+        let metric_upsert = position_containing(&statements, "INSERT INTO tanahpedia_entry_metric");
+        let block_delete =
+            position_containing(&statements, "DELETE FROM tanahpedia_entry_metric_block");
+        let revision_update =
+            position_containing(&statements, "UPDATE `tanahpedia_entry_revision`");
+        let commit = position_containing(&statements, "COMMIT");
+        assert!(entry_update < metric_upsert, "{statements:#?}");
+        assert!(metric_upsert < block_delete, "{statements:#?}");
+        assert!(block_delete < revision_update, "{statements:#?}");
+        assert!(revision_update < commit, "{statements:#?}");
+
+        assert!(
+            statements[metric_upsert].contains(
+                "(entry_id, word_count, estimated_seconds, words_per_minute, calc_version, source_hash)"
+            ),
+            "metric upsert must use the deployed aggregate columns: {}",
+            statements[metric_upsert]
+        );
+        assert!(
+            statements[metric_upsert].contains(
+                "('entry-1', 3, 1, 220, 2, '2a910090f2fc95fe16547df4497982a53e28f1ce7c44ded9f952f241fb7e54c4')"
+            ),
+            "metric upsert must carry the counted body values: {}",
+            statements[metric_upsert]
+        );
+        let block_inserts = statements
+            .iter()
+            .filter(|statement| statement.contains("INSERT INTO tanahpedia_entry_metric_block"))
+            .collect::<Vec<_>>();
+        assert_eq!(block_inserts.len(), 2, "{statements:#?}");
+        assert!(
+            block_inserts[0]
+                .contains("(entry_id, block_idx, word_count, cumulative_words, calc_version)"),
+            "block insert must use the deployed positional columns: {}",
+            block_inserts[0]
+        );
+        assert!(
+            block_inserts[0].contains("('entry-1', 0, 2, 2, 2)"),
+            "first block: {}",
+            block_inserts[0]
+        );
+        assert!(
+            block_inserts[1].contains("('entry-1', 1, 1, 3, 2)"),
+            "second block: {}",
+            block_inserts[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_new_entry_writes_a_verified_empty_metric() {
+        let mut revision = revision_model(None, "PENDING");
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_exec_results([
+                exec_result(), // entry insert
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // revision status update
+            ])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        apply_test_revision(&db, "rev-1")
+            .await
+            .expect("new-entry revision should apply");
+
+        let statements = statement_log(conn);
+        let metric_upsert = position_containing(&statements, "INSERT INTO tanahpedia_entry_metric");
+        assert!(
+            statements[metric_upsert].contains(
+                "0, 0, 220, 2, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'"
+            ),
+            "a null body on a brand-new entry is verified empty, not unknown: {}",
+            statements[metric_upsert]
+        );
+        assert_eq!(
+            statements
+                .iter()
+                .filter(|statement| statement.contains("INSERT INTO tanahpedia_entry_metric_block"))
+                .count(),
+            0,
+            "an empty body has no progress blocks: {statements:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_title_only_does_not_fabricate_content_metrics() {
+        let mut revision = revision_model(Some("entry-1"), "PENDING");
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result(), exec_result()])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        apply_test_revision(&db, "rev-1")
+            .await
+            .expect("title-only revision should apply");
+
+        let statements = statement_log(conn);
+        assert!(
+            !statements
+                .iter()
+                .any(|statement| statement.contains("tanahpedia_entry_metric")),
+            "a metadata-only apply must not write a metric for untouched content: {statements:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_degrades_when_the_metrics_schema_is_not_deployed() {
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision_model(Some("entry-1"), "PENDING"),
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result()])
+            .append_exec_errors([sea_orm::DbErr::Custom(
+                "Query Error: Table 'tanah.tanahpedia_entry_metric' doesn't exist (1146)"
+                    .to_string(),
+            )])
+            .append_exec_results([exec_result()])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        apply_test_revision(&db, "rev-1")
+            .await
+            .expect("pre-upgrade databases keep accepting content writes");
+
+        let statements = statement_log(conn);
+        assert!(
+            statements.iter().any(|statement| statement == "COMMIT"),
+            "the content write and revision status must still commit: {statements:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_rolls_back_a_genuine_metric_upsert_error() {
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision_model(Some("entry-1"), "PENDING"),
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result()])
+            .append_exec_errors([sea_orm::DbErr::Custom(
+                "Query Error: connection lost while writing metric 1146".to_string(),
+            )])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
+        assert!(matches!(err, ServiceError::InternalServerError(_)));
+
+        let statements = statement_log(conn);
+        assert!(
+            !statements.iter().any(|statement| statement == "COMMIT"),
+            "a numeric-looking genuine failure must not degrade into a skipped metric: {statements:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_rolls_back_when_the_block_schema_is_half_missing() {
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision_model(Some("entry-1"), "PENDING"),
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result(), exec_result()])
+            .append_exec_errors([sea_orm::DbErr::Custom(
+                "Query Error: Table 'tanah.tanahpedia_entry_metric_block' doesn't exist (1146)"
+                    .to_string(),
+            )])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
+        assert!(matches!(err, ServiceError::InternalServerError(_)));
+
+        let statements = statement_log(conn);
+        assert!(
+            !statements.iter().any(|statement| statement == "COMMIT"),
+            "a metric without its positional blocks is corrupt and must not commit: {statements:#?}"
+        );
+    }
+
+    /// Real-driver schema regression: MockDatabase verifies statement order and
+    /// parameters, but only MySQL can prove the raw upsert/block SQL matches the
+    /// deployed unsigned column names and types.
+    #[tokio::test]
+    #[ignore = "requires isolated MySQL and ARTICLE_SEARCH_LOCK_TEST_DB_URL; API coverage CI runs it"]
+    async fn mysql_apply_revision_writes_entry_metrics() {
+        use entities::tanahpedia::{entry_metric, entry_metric_block};
+        use sea_orm::SqlxMySqlConnector;
+        use sea_orm::sqlx;
+        use sea_orm::sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
+
+        let url = std::env::var("ARTICLE_SEARCH_LOCK_TEST_DB_URL").expect("isolated fixture URL");
+        let options: MySqlConnectOptions = url.parse().expect("valid fixture URL");
+        assert_eq!(options.get_database(), Some("article_search_lock_test"));
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("isolated MySQL fixture");
+
+        for statement in [
+            "DROP TABLE IF EXISTS tanahpedia_entry_metric_block",
+            "DROP TABLE IF EXISTS tanahpedia_entry_metric",
+            "DROP TABLE IF EXISTS tanahpedia_entry_revision",
+            "DROP TABLE IF EXISTS tanahpedia_entry",
+            "CREATE TABLE tanahpedia_entry (
+                id char(36) NOT NULL,
+                unique_name varchar(255) NOT NULL,
+                normalized_name varchar(255) GENERATED ALWAYS AS (REPLACE(unique_name, '-', ' ')) VIRTUAL,
+                title varchar(255) NOT NULL,
+                content mediumtext,
+                created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uk_entry_unique_name (unique_name),
+                KEY idx_entry_normalized_name (normalized_name)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci",
+            "CREATE TABLE tanahpedia_entry_revision (
+                id char(36) NOT NULL,
+                entry_id char(36) DEFAULT NULL,
+                proposed_unique_name varchar(255) DEFAULT NULL,
+                proposed_title varchar(255) DEFAULT NULL,
+                proposed_content mediumtext,
+                source varchar(255) NOT NULL,
+                notes text,
+                status varchar(20) NOT NULL DEFAULT 'PENDING',
+                base_revision_id char(36) DEFAULT NULL,
+                created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_entry_revision_entry (entry_id),
+                KEY idx_entry_revision_status (status),
+                CONSTRAINT fk_entry_revision_entry FOREIGN KEY (entry_id)
+                    REFERENCES tanahpedia_entry (id) ON DELETE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci",
+            "CREATE TABLE tanahpedia_entry_metric (
+                entry_id char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                word_count mediumint unsigned DEFAULT NULL,
+                estimated_seconds mediumint unsigned DEFAULT NULL,
+                words_per_minute smallint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                source_hash char(64) NOT NULL,
+                computed_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (entry_id),
+                CONSTRAINT fk_entry_metric_entry FOREIGN KEY (entry_id)
+                    REFERENCES tanahpedia_entry (id) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4",
+            "CREATE TABLE tanahpedia_entry_metric_block (
+                entry_id char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+                block_idx smallint unsigned NOT NULL,
+                word_count smallint unsigned NOT NULL,
+                cumulative_words mediumint unsigned NOT NULL,
+                calc_version smallint unsigned NOT NULL,
+                PRIMARY KEY (entry_id, block_idx),
+                CONSTRAINT fk_entry_metric_block FOREIGN KEY (entry_id)
+                    REFERENCES tanahpedia_entry (id) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4",
+            "INSERT INTO tanahpedia_entry (
+                id, unique_name, title, content, created_at, updated_at
+            ) VALUES (
+                'mysql-entry', 'avraham', 'אברהם', '<p>old</p>', NOW(), NOW()
+            )",
+            "INSERT INTO tanahpedia_entry_revision (
+                id, entry_id, proposed_unique_name, proposed_title, proposed_content,
+                source, notes, status, base_revision_id, created_at, updated_at
+            ) VALUES (
+                'mysql-revision', 'mysql-entry', 'avraham', 'אברהם',
+                '<p>שלום עולם</p><p>בית־לחם</p>', 'mysql-test', NULL,
+                'PENDING', NULL, NOW(), NOW()
+            )",
+        ] {
+            sqlx::query(statement)
+                .execute(&pool)
+                .await
+                .expect("revision metric fixture statement");
+        }
+
+        let db = Database::from_connection(SqlxMySqlConnector::from_sqlx_mysql_pool(pool.clone()));
+        let outcome = apply_revision(&db, &skipped_revalidator(), "mysql-revision".to_string())
+            .await
+            .expect("real MySQL revision apply");
+        assert_eq!(outcome.revalidation, Revalidation::Skipped);
+        assert_eq!(outcome.revision.status, REVISION_STATUS_APPLIED);
+
+        let metric = entry_metric::Entity::find_by_id("mysql-entry".to_string())
+            .one(db.get_connection())
+            .await
+            .expect("metric read")
+            .expect("metric row");
+        assert_eq!(metric.word_count, Some(3));
+        assert_eq!(metric.estimated_seconds, Some(1));
+        assert_eq!(metric.words_per_minute, 220);
+        assert_eq!(metric.calc_version, 2);
+        assert_eq!(
+            metric.source_hash,
+            "2a910090f2fc95fe16547df4497982a53e28f1ce7c44ded9f952f241fb7e54c4"
+        );
+
+        let blocks = entry_metric_block::Entity::find()
+            .order_by_asc(entry_metric_block::Column::BlockIdx)
+            .all(db.get_connection())
+            .await
+            .expect("block read");
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].block_idx, 0);
+        assert_eq!(blocks[0].word_count, 2);
+        assert_eq!(blocks[0].cumulative_words, 2);
+        assert_eq!(blocks[1].block_idx, 1);
+        assert_eq!(blocks[1].word_count, 1);
+        assert_eq!(blocks[1].cumulative_words, 3);
+
+        for statement in [
+            "DROP TABLE IF EXISTS tanahpedia_entry_metric_block",
+            "DROP TABLE IF EXISTS tanahpedia_entry_metric",
+            "DROP TABLE IF EXISTS tanahpedia_entry_revision",
+            "DROP TABLE IF EXISTS tanahpedia_entry",
+        ] {
+            sqlx::query(statement)
+                .execute(&pool)
+                .await
+                .expect("revision metric fixture cleanup");
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_revision_revalidates_new_and_old_routes_after_a_rename() {
+        let mut revision = revision_model(Some("entry-1"), "PENDING");
+        revision.proposed_unique_name = Some("avraham-ben-terah".to_string());
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result(), exec_result()])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+        let (base, rx) = serve_revalidation_requests(&["200 OK"]);
+        let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
+
+        let outcome = apply_revision(&db, &revalidator, "rev-1".to_string())
+            .await
+            .expect("renaming revision should apply");
+
+        assert_eq!(outcome.revalidation, Revalidation::Applied);
+        let request = rx.recv().unwrap();
+        assert!(
+            request.contains(r#""uniqueName":"avraham-ben-terah""#),
+            "{request}"
+        );
+        assert!(
+            request.contains(r#""oldUniqueName":"avraham""#),
+            "{request}"
+        );
+        assert!(
+            statement_log(conn)
+                .iter()
+                .any(|statement| statement == "COMMIT"),
+            "the write must commit before the post-commit invalidation is attempted"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_omits_old_unique_name_when_the_route_did_not_change() {
+        let mut revision = revision_model(Some("entry-1"), "PENDING");
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result(), exec_result()])
+            .into_connection();
+        let db = Database::from_connection(conn);
+        let (base, rx) = serve_revalidation_requests(&["200 OK"]);
+        let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
+
+        let outcome = apply_revision(&db, &revalidator, "rev-1".to_string())
+            .await
+            .expect("non-renaming revision should apply");
+
+        assert_eq!(outcome.revalidation, Revalidation::Applied);
+        let request = rx.recv().unwrap();
+        assert!(request.contains(r#""uniqueName":"avraham""#), "{request}");
+        assert!(!request.contains("oldUniqueName"), "{request}");
+    }
+
+    #[tokio::test]
+    async fn apply_revision_reports_failed_revalidation_without_hiding_the_commit() {
+        let mut revision = revision_model(Some("entry-1"), "PENDING");
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![]])
+            .append_exec_results([exec_result(), exec_result()])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+        let (base, rx) = serve_revalidation_requests(&["503 Service Unavailable"]);
+        let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
+
+        let outcome = apply_revision(&db, &revalidator, "rev-1".to_string())
+            .await
+            .expect("revalidation delivery is post-commit and must not roll back the write");
+
+        assert_eq!(outcome.revision.status, REVISION_STATUS_APPLIED);
+        assert_eq!(outcome.revalidation, Revalidation::Failed);
+        assert!(
+            rx.recv().unwrap().contains(r#""uniqueName":"avraham""#),
+            "the failed invalidation attempt still carries the committed entry"
+        );
+        assert!(
+            statement_log(conn)
+                .iter()
+                .any(|statement| statement == "COMMIT"),
+            "the revision write commits even when website revalidation fails"
+        );
     }
 }

@@ -205,10 +205,22 @@ args = [
   "test(=services::reading_metrics_service::tests::mysql_unsigned_metric_columns_decode)",
 ]
 
+# Prove the raw revision-apply metric write against real unsigned MySQL columns;
+# MockDatabase cannot catch production schema/name mismatches.
+[tasks.coverage-mysql-revision-metrics]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-reading-metrics"]
+command = "cargo"
+args = [
+  "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
+  "--output-path", ".coverage/unit/lcov.info",
+  "--run-ignored", "only", "--no-tests", "fail", "-E",
+  "test(=services::tanahpedia_revisions_service::tests::mysql_apply_revision_writes_entry_metrics)",
+]
+
 # CI provides a separate empty MySQL database. Preserve the unit profiles and
 # fail if the ignored real-session regression is missing or renamed.
 [tasks.coverage-cold-start-wait]
-dependencies = ["coverage-unit-dir-create", "coverage-mysql-reading-metrics"]
+dependencies = ["coverage-unit-dir-create", "coverage-mysql-revision-metrics"]
 command = "cargo"
 args = [
   "llvm-cov", "nextest", "--locked", "--no-clean", "--lcov",
@@ -278,11 +290,16 @@ command = "cargo"
 args = ["release", "patch", "--no-publish", "--execute"]
 
 [tasks.package]
+# The Dockerfile's build context is web/, not web/api/: it compiles shared
+# contracts from web/shared into the image.
+cwd = ".."
 command = "docker"
 args = [
   "build",
   "-t",
   "${CARGO_MAKE_CRATE_NAME}:${CARGO_MAKE_CRATE_VERSION}",
+  "-f",
+  "api/Dockerfile",
   ".",
 ]
 

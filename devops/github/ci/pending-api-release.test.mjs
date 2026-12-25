@@ -497,6 +497,21 @@ test("unreleased shared registry changes select an API release (#3710)", () => {
 	}
 });
 
+test("unreleased shared Rust reading-metrics changes select an API release", () => {
+	// The crate is a path dependency compiled into the API binary even though
+	// it lives outside web/api for sharing with the data pipelines.
+	const beforeFiles = files("0.1.93");
+	const afterFiles = files("0.1.94");
+	const source = "web/shared/reading-metrics-rs/src/lib.rs";
+	beforeFiles.set(source, "pub fn before() {}\n");
+	afterFiles.set(source, "pub fn after() {}\n");
+	const result = pendingApiRelease(
+		fixture({ before: beforeFiles, after: afterFiles }),
+	);
+	assert.equal(result.pending, true);
+	assert.deepEqual(result.changedFiles, [source]);
+});
+
 test("Git executable mode changes remain production differences", () => {
 	const result = pendingApiRelease(
 		fixture({ afterModes: { "web/api/Dockerfile": "100755" } }),

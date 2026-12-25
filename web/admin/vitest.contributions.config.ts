@@ -24,7 +24,14 @@ export default defineConfig({
 		fileParallelism: false,
 		coverage: {
 			provider: "v8",
-			include: ["src/**/*.{ts,tsx}"],
+			include: [
+				"src/**/*.{ts,tsx}",
+				// Match the unit coverage universe for the shared TypeScript
+				// counting contract owned by the admin flag.
+				"../shared/reading-metrics/**/*.ts",
+			],
+			// The shared contract lives outside the admin project root.
+			allowExternal: true,
 			exclude: [
 				"src/routeTree.gen.ts",
 				"src/test/**",

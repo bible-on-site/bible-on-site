@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, RuntimeErr};
 
 use crate::{
     common::error_handling::{INTERNAL_SERVER_ERROR, ServiceError},
@@ -20,13 +20,24 @@ use entities::{
 };
 
 /// TRUE when the error means the metrics schema is absent — missing table or
-/// column — as opposed to a genuine failure. Matches on the rendered message
-/// so mock-backed tests and different sea-orm/sqlx plumbing behave the same.
-fn is_missing_metrics_schema(err: &DbErr) -> bool {
+/// column — as opposed to a genuine failure. Real driver errors use sqlx's
+/// structured MySQL error number; the message fallback exists for mock-backed
+/// tests and non-driver plumbing. Bare numeric-looking user values must never
+/// classify a constraint or write failure as a missing schema.
+/// Metric readers degrade to unknown; metric writers skip the whole metric
+/// write only for this pre-upgrade shape.
+pub(crate) fn is_missing_metrics_schema(err: &DbErr) -> bool {
+    if let DbErr::Exec(RuntimeErr::SqlxError(sqlx_error))
+    | DbErr::Query(RuntimeErr::SqlxError(sqlx_error)) = err
+        && let sea_orm::sqlx::Error::Database(database_error) = sqlx_error.as_ref()
+        && let Some(mysql_error) =
+            database_error.try_downcast_ref::<sea_orm::sqlx::mysql::MySqlDatabaseError>()
+    {
+        return matches!(mysql_error.number(), 1054 | 1146);
+    }
+
     let message = err.to_string();
-    message.contains("1146")
-        || message.contains("1054")
-        || message.contains("doesn't exist")
+    message.contains("doesn't exist")
         || message.contains("Unknown table")
         || message.contains("Unknown column")
 }
@@ -153,6 +164,22 @@ mod tests {
 
     fn mock_db() -> MockDatabase {
         MockDatabase::new(DatabaseBackend::MySql)
+    }
+
+    #[test]
+    fn missing_schema_classifier_does_not_match_bare_numeric_user_values() {
+        assert!(is_missing_metrics_schema(&DbErr::Custom(
+            "Query Error: Table 'tanah.tanah_article_metric' doesn't exist".to_string(),
+        )));
+        assert!(is_missing_metrics_schema(&DbErr::Custom(
+            "Query Error: Unknown column 'word_count' in 'field list'".to_string(),
+        )));
+        assert!(!is_missing_metrics_schema(&DbErr::Custom(
+            "Query Error: Duplicate entry '1146' for key 'PRIMARY'".to_string(),
+        )));
+        assert!(!is_missing_metrics_schema(&DbErr::Custom(
+            "Query Error: Error 1054 while writing constrained value".to_string(),
+        )));
     }
 
     fn article_metric(article_id: i32, word_count: Option<u32>) -> tanah_article_metric::Model {
@@ -570,6 +597,31 @@ mod tests {
             .await
             .expect("entry block unsigned decoding");
         assert_eq!(entry_blocks[0].calc_version, 65_535);
+
+        // The pre-upgrade degradation is structural, not a message substring:
+        // prove the real MySQL 1146 wire error classifies through the sqlx
+        // error chain on both the metric and block readers.
+        sqlx::query("DROP TEMPORARY TABLE tanah_article_metric")
+            .execute(&pool)
+            .await
+            .expect("drop temporary metric fixture");
+        assert!(
+            metrics_by_article_ids(&db, &[3355])
+                .await
+                .expect("missing article metric table degrades")
+                .is_empty()
+        );
+
+        sqlx::query("DROP TEMPORARY TABLE tanah_article_metric_block")
+            .execute(&pool)
+            .await
+            .expect("drop temporary block fixture");
+        assert!(
+            block_units_by_article_id(&db, 3355)
+                .await
+                .expect("missing article block table degrades")
+                .is_empty()
+        );
 
         pool.close().await;
     }

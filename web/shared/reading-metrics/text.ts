@@ -113,27 +113,53 @@ function decodeNumeric(entity: string, digits: string, radix: 10 | 16): string {
 }
 
 /**
+ * Finds a lowercase ASCII needle case-insensitively in the original string.
+ * Matching a lowercased copy would report positions in the wrong string:
+ * Unicode lowercase mappings can change UTF-16 length (for example U+0130),
+ * so those positions no longer slice the original text correctly.
+ */
+function indexOfAsciiCaseInsensitive(
+	text: string,
+	needle: string,
+	fromIndex: number,
+): number {
+	const lastStart = text.length - needle.length;
+	for (let start = fromIndex; start <= lastStart; start += 1) {
+		let matched = true;
+		for (let offset = 0; offset < needle.length; offset += 1) {
+			const code = text.charCodeAt(start + offset);
+			const asciiLower = code >= 65 && code <= 90 ? code + 32 : code;
+			if (asciiLower !== needle.charCodeAt(offset)) {
+				matched = false;
+				break;
+			}
+		}
+		if (matched) return start;
+	}
+	return -1;
+}
+
+/**
  * Locate the earliest `<script>`/`<style>` open tag. Returns
  * `[start, afterEnd]` — the index just past the matching close tag, or just
  * past the open tag when the close is missing.
  */
 function findScriptOrStyle(text: string): [number, number] | null {
-	const lower = text.toLowerCase();
 	let best: [number, number] | null = null;
 	for (const name of ["script", "style"]) {
 		const open = `<${name}`;
 		let search = 0;
 		for (;;) {
-			const pos = lower.indexOf(open, search);
+			const pos = indexOfAsciiCaseInsensitive(text, open, search);
 			if (pos === -1) break;
 			if (best && pos >= best[0]) break;
 			const at = pos + open.length;
 			// The tag name must end at a non-identifier char or EOF, so
 			// `<scriptx` never aliases a real script block.
-			const next = lower[at];
+			const next = text[at];
 			if (next === undefined || !isTagNameChar(next)) {
 				const close = `</${name}`;
-				const closeAt = lower.indexOf(close, at);
+				const closeAt = indexOfAsciiCaseInsensitive(text, close, at);
 				const after = closeAt === -1 ? at : closeAt + close.length + 1;
 				best = [pos, Math.min(after, text.length)];
 				break;
