@@ -280,6 +280,31 @@ fn find_ascii_case_insensitive(text: &str, needle: &str, from: usize) -> Option<
         .map(|offset| from + offset)
 }
 
+/// Locate the index just past the `>` of a valid `</{name}...>` closing tag
+/// starting at or after `from`. A closing-tag prefix followed by a non-delimiter
+/// (such as `</scriptx` or `</scriptש`) is skipped so multibyte characters can
+/// never be split and lookalikes inside script/style text do not terminate the
+/// block early.
+fn find_closing_tag_end(text: &str, close_prefix: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut search = from;
+    while let Some(close_pos) = find_ascii_case_insensitive(text, close_prefix, search) {
+        let after_name = close_pos + close_prefix.len();
+        match bytes.get(after_name).copied() {
+            Some(b'>') => return Some(after_name + 1),
+            Some(b) if b.is_ascii_whitespace() || b == b'/' => {
+                let rel_gt = bytes[after_name..].iter().position(|&byte| byte == b'>')?;
+                return Some(after_name + rel_gt + 1);
+            }
+            None => return None,
+            Some(_) => {
+                search = after_name;
+            }
+        }
+    }
+    None
+}
+
 /// Locate the earliest `<script>`/`<style>` open tag. Returns
 /// `(start, after_end)` — the index just past the matching close tag, or just
 /// past the open tag when the close is missing.
@@ -305,9 +330,7 @@ fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
                 }
                 Some(c) if !is_tag_name_char(c as char) => {
                     let close = format!("</{name}");
-                    let after = find_ascii_case_insensitive(text, &close, at)
-                        .map(|close_pos| close_pos + close.len() + 1)
-                        .unwrap_or(at);
+                    let after = find_closing_tag_end(text, &close, at).unwrap_or(at);
                     best = Some((pos, after.min(text.len())));
                     break;
                 }
@@ -776,6 +799,48 @@ mod tests {
     fn strip_scripts_and_styles_dangling_open_swallows_the_tail() {
         // "<script" at EOF has no close to find — the tail is the block.
         assert_eq!(strip_scripts_and_styles("keep me<script"), "keep me");
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_skips_closing_lookalikes_including_multibyte_chars() {
+        // A closing-tag prefix followed by a multibyte Hebrew char must not
+        // split a UTF-8 boundary or end the script block early.
+        assert_eq!(
+            strip_scripts_and_styles(r#"<script>const s = "</scriptש";</script><p>גלוי</p>"#),
+            "<p>גלוי</p>"
+        );
+        assert_eq!(
+            html_to_plain_text(r#"<script>const s = "</scriptש";</script><p>גלוי</p>"#),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(r#"<style>/* </stylex> */</style>גלוי"#),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(r#"keep<script>const s = "</scriptש";"#),
+            r#"keep>const s = "</scriptש";"#
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_consumes_closing_tag_with_trailing_whitespace() {
+        assert_eq!(
+            strip_scripts_and_styles("<script>hidden</script  \n>גלוי"),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles("<style>hidden</style\t/>גלוי"),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles("keep<script>x</script  "),
+            "keep>x</script  "
+        );
+        assert_eq!(
+            strip_scripts_and_styles("keep<script>x</script"),
+            "keep>x</script"
+        );
     }
 
     #[test]
