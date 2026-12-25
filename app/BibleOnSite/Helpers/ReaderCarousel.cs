@@ -122,6 +122,8 @@ public sealed class ReaderCarousel
         // to the touch hint on Windows. Exactly one reader page fills a
         // Windows viewport; the hint belongs only to touch carousels.
         _ui.Carousel.PeekAreaInsets = new Thickness(0);
+        // Only ReaderPointerNavigation should step units for a Windows drag.
+        _ui.Carousel.IsSwipeEnabled = false;
         // Reader navigation already requests explicit instant jumps. Keep
         // MAUI's property-change synchronization instant as well: its animated
         // far jump first guesses an offset before the virtualized target exists,

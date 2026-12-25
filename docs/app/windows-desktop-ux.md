@@ -16,6 +16,7 @@ increments.
 | `PgUp` / `PgDn` | Previous/next reading unit on all four readers (Perek, Parasha, Masora, Moed — `IWindowsUnitNavSurface`). Only fires while no transient surface owns input and the corpus has a previous/next unit. |
 | `Left` / `Right` | RTL-aware unit navigation on the same readers and gates: `Left` advances to the next unit and `Right` returns to the previous unit, matching Hebrew reading flow and the reader fan/calendar directional icons. These remain WinUI keyboard accelerators rather than preview-key hooks, so a focused text input keeps caret movement and a focused scrollable/item control keeps its native key handling; only unclaimed arrows step the unit. |
 | Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates; a unit whose content fits entirely already sits at both edges. Wheel input over fixed reader chrome outside every pane (a unit heading, the column gutters) neither scrolls nor navigates. Horizontal wheel input and modified wheel chords are not repurposed. |
+| Touch or pen swipe | On the reading surface, a deliberate physical swipe to the right advances and a swipe to the left returns to the previous unit, matching the RTL touch carousel. Perek, Parasha, Masora and Moed use the same transient-surface and corpus-edge gates as keyboard navigation. Vertical gestures scroll; mouse drags do not page. |
 | `F11` | Toggles the reader fullscreen presentation on Perek, Parasha and Masora (`IWindowsFullscreenSurface`); `Esc`/Back still exit it first. Ignored while the flyout is open or on non-reader pages. |
 | `Tab` / `Enter` / `Space` | Flyout rows are native WinUI buttons on Windows — focusable, activatable, with hover/pressed/focus visuals and automation names. |
 | Unit picker popups | Opening a picker moves keyboard focus to the selected row in its first cascading list. `Tab` and `Shift+Tab` cycle within the modal surface, and dismissal restores focus to the control that opened it. |
@@ -127,6 +128,19 @@ collapses articles back to the single-pane articles/text swap and perushim
 back to the partial-height bottom sheet; widening restores the active spread
 without reloading the unit, article or perushim selection, reading position
 or recitation state. Other platforms keep the existing swap and sheet.
+
+The docked selector has square corners, no drag grip, and a native WinUI
+close button with a Hebrew tooltip and accessible name. Narrator can identify
+the selector title as a level-two heading. The header wraps and sizes to its
+contents rather than imposing a fixed height. In Windows contrast themes the
+pane uses system window and window-text colors for its surface and border;
+the close button retains WinUI theme and keyboard-focus visuals. The narrow
+bottom sheet keeps its rounded top edge and drag-to-dismiss affordance.
+
+On Windows, check the header and keyboard traversal with Narrator and text
+scaling up to 200%, and check the divider, border, and focus cues with a
+contrast theme enabled. Repeat after snapping and after moving between
+monitors with different display scaling; the layout breakpoint is in dip.
 
 `PointerOver` in the shared Button/ImageButton styles now dims to 0.85 —
 touch platforms never enter that state.

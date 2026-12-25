@@ -28,6 +28,9 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     private double _panStartHeight;
     private double _lastPanY;
     private readonly PanVelocityTracker _panVelocity = new();
+#if WINDOWS
+    private readonly PerushimPaneContrast _paneContrast;
+#endif
 
     private bool _isTogglingPerush;
 
@@ -45,6 +48,9 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     {
         DebugLog.Write("[Startup] PerushimSheet InitializeComponent");
         InitializeComponent();
+#if WINDOWS
+        _paneContrast = new PerushimPaneContrast(this, () => IsDocked);
+#endif
         DebugLog.Write("[Startup] PerushimSheet constructed");
         if (Config.HomeUxPreview.Enabled)
         {
@@ -119,19 +125,31 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         HeightRequest = _isExpanded ? _expandedHeight : _panelHeight;
     }
 
-    private bool IsDocked => _dockedWidth > 0;
+    private bool IsDocked => PerushimSheetChrome.IsDocked(_dockedWidth);
 
     private void ConfigureFrame(double hostWidth, double dockedWidth)
     {
+        var wasDocked = IsDocked;
         _hostWidth = Math.Max(0, hostWidth);
         _dockedWidth = Math.Max(0, dockedWidth);
+        PerushimDragGrip.IsVisible = !IsDocked;
+        PerushimCloseButton.IsVisible = IsDocked;
+#if WINDOWS
+        _paneContrast.Update();
+#endif
         if (IsDocked)
         {
+            if (!wasDocked)
+            {
+                _panInProgress = false;
+                this.CancelAnimations();
+            }
+            TranslationY = 0;
             // The one-sided inset already leaves exactly the companion width.
             // Capping as well would subtract the margin a second time on WinUI.
             MaximumWidthRequest = double.PositiveInfinity;
             Margin = new Thickness(Math.Max(0, _hostWidth - _dockedWidth), 0, 0, 0);
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle();
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.Rectangle();
             VerticalOptions = LayoutOptions.Fill;
             return;
         }
@@ -142,7 +160,10 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         MaximumWidthRequest = double.PositiveInfinity;
 #endif
         Margin = Thickness.Zero;
-        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(16, 16, 0, 0) };
+        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+        {
+            CornerRadius = new CornerRadius(PerushimSheetChrome.SheetTopCornerRadius, PerushimSheetChrome.SheetTopCornerRadius, 0, 0),
+        };
         VerticalOptions = LayoutOptions.End;
     }
 
@@ -170,12 +191,16 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
             return;
         }
         SetOpen(false);
+        SearchBar.Unfocus();
         _isExpanded = false;
         _panInProgress = false;
         this.AbortAnimation(SheetHeightAnimation);
         IsVisible = false;
         TranslationY = 0;
     }
+
+    // Hide the invoking control after WinUI's UIA Invoke callback has returned.
+    private void OnCloseClicked(object? sender, EventArgs e) => Dispatcher.Dispatch(CloseImmediate);
 
     private void SetOpen(bool value)
     {
@@ -275,7 +300,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     /// </summary>
     private async void OnPanelPan(object? sender, PanUpdatedEventArgs e)
     {
-        if (!IsOpen)
+        if (!IsOpen || IsDocked || (e.StatusType != GestureStatus.Started && !_panInProgress))
         {
             return;
         }
@@ -350,6 +375,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
                         {
                             SearchBar.Unfocus();
                             await this.TranslateToAsync(0, _panelHeight, 200, Easing.CubicIn);
+                            if (IsDocked) { return; }
                             IsVisible = false;
                             _isExpanded = false;
                             SetOpen(false);

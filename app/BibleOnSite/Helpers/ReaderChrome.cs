@@ -234,8 +234,9 @@ public sealed class ReaderChrome
             // input never pages the unit underneath them (#2766). Carousel
             // readers keep both pasuk rows and the continuous Tikkun layout in
             // this subtree; Moed uses its explicit preview reading surface.
-            ReaderWheelNavigation.Attach(
-                _ui.PreviewReadingSurface ?? _ui.ReaderContent, tryNavigateUnit);
+            var readingSurface = _ui.PreviewReadingSurface ?? _ui.ReaderContent;
+            ReaderWheelNavigation.Attach(readingSurface, tryNavigateUnit);
+            ReaderPointerNavigation.Attach(readingSurface, tryNavigateUnit);
         }
 #endif
         if (Config.HomeUxPreview.Enabled)
