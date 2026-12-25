@@ -210,7 +210,7 @@ struct ReadingUnitFlipBookPageView: View {
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))
             } else {
-                ForEach(companionArticles.prefix(4), id: \.id) { article in
+                ForEach(companionArticles, id: \.id) { article in
                     ReaderCompanionArticleCard(
                         article: article,
                         authors: viewModel.starterSnapshot?.authors ?? []
