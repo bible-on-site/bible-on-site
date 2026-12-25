@@ -147,6 +147,8 @@ public actor ShellNavigationCoordinator {
     private var currentGeneration = 0
     private var dependentQueue: [ShellNavigationCommand] = []
     private var pendingAppLink: AppLinkTarget?
+    private var platformPoppedRoute: ShellRoute?
+    private var platformPopOwnsTransition = false
 
     public init() {}
 
@@ -217,14 +219,61 @@ public actor ShellNavigationCoordinator {
         return perform(command)
     }
 
-    /// A platform back gesture has already removed its view controller when
-    /// UIKit reports it. This mutates the model without arming a second
-    /// presentation transition for work the platform has already performed.
-    public func systemPopAlreadyPresented() {
-        guard startupComplete, !stack.isEmpty else {
-            return
+    /// Marks a platform-driven Back transition as soon as UIKit starts it.
+    /// The route is supplied by the presentation layer because it is the
+    /// visible controller being popped; storing it here prevents a concurrent
+    /// canonical push from being mistaken for the popped route later.
+    @discardableResult
+    public func systemPopDidBegin(poppedRoute: ShellRoute) -> Int? {
+        guard startupComplete,
+            platformPoppedRoute == nil,
+            !stack.isEmpty
+        else {
+            return nil
         }
-        stack.removeLast()
+        platformPoppedRoute = poppedRoute
+        platformPopOwnsTransition = !navigationInFlight
+        guard platformPopOwnsTransition else {
+            return nil
+        }
+        return beginTransition()
+    }
+
+    /// Reconciles a completed platform Back pop. UIKit has already removed
+    /// the controller, so this removes exactly the route captured when the
+    /// platform transition began and then releases the settle gate for any
+    /// dependent navigation queued during the gesture.
+    @discardableResult
+    public func systemPopAlreadyPresented() -> Bool {
+        guard startupComplete, let poppedRoute = platformPoppedRoute else {
+            return false
+        }
+        platformPoppedRoute = nil
+        let ownsTransition = platformPopOwnsTransition
+        platformPopOwnsTransition = false
+        if let poppedIndex = stack.lastIndex(of: poppedRoute) {
+            stack.remove(at: poppedIndex)
+        }
+        guard ownsTransition else {
+            return false
+        }
+        return navigationDidSettle()
+    }
+
+    /// Releases the settle gate after an interactive platform Back transition
+    /// is cancelled without changing the visible stack.
+    @discardableResult
+    public func systemPopCancelled() -> Bool {
+        guard startupComplete, platformPoppedRoute != nil else {
+            return false
+        }
+        platformPoppedRoute = nil
+        let ownsTransition = platformPopOwnsTransition
+        platformPopOwnsTransition = false
+        guard ownsTransition else {
+            return false
+        }
+        return navigationDidSettle()
     }
 
     /// In-reader unit navigation retargets the visible reader without arming

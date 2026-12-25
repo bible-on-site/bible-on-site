@@ -180,19 +180,6 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(state.stack, [.calendarReader(target)])
     }
 
-    func testSystemBackMutationDoesNotArmASecondTransition() async {
-        let coordinator = ShellNavigationCoordinator()
-        let rootGeneration = await coordinator.completeStartup()
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
-        let push = await coordinator.performUser(.push(.search))
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
-
-        await coordinator.systemPopAlreadyPresented()
-        let state = await coordinator.state()
-        XCTAssertEqual(state.stack, [])
-        XCTAssertFalse(state.navigationInFlight)
-    }
-
     func testRestorationBeforeStartupIsReplacedWithoutTransition() async {
         let coordinator = ShellNavigationCoordinator()
         let target = AppLinkTarget(perekID: 8)
@@ -209,5 +196,115 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertTrue(state.navigationInFlight)
         XCTAssertEqual(state.currentGeneration, rootGeneration)
         XCTAssertEqual(state.pendingAppLink, target)
+    }
+}
+
+final class ShellSystemBackNavigationTests: XCTestCase {
+    func testSystemBackBlocksInterleavingAndThenRunsQueuedNavigation() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let push = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
+
+        let platformGeneration = await coordinator.systemPopDidBegin(poppedRoute: .search)
+        XCTAssertNotNil(platformGeneration)
+        var state = await coordinator.state()
+        XCTAssertTrue(state.navigationInFlight)
+
+        let interleavedUserInput = await coordinator.performUser(.push(.terms))
+        XCTAssertEqual(interleavedUserInput.action, .absorbed)
+        let dependentNavigation = await coordinator.performDependent(.push(.authors))
+        XCTAssertEqual(dependentNavigation.action, .queued)
+
+        let presented = await coordinator.systemPopAlreadyPresented()
+        XCTAssertTrue(presented)
+        state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.authors])
+        XCTAssertTrue(state.navigationInFlight)
+
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle())
+        state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.authors])
+        XCTAssertFalse(state.navigationInFlight)
+    }
+
+    func testCancelledSystemBackPreservesTheCapturedRoute() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let push = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
+
+        let platformGeneration = await coordinator.systemPopDidBegin(poppedRoute: .search)
+        XCTAssertNotNil(platformGeneration)
+        let cancelled = await coordinator.systemPopCancelled()
+        XCTAssertTrue(cancelled)
+
+        let state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.search])
+        XCTAssertFalse(state.navigationInFlight)
+    }
+
+    func testCancelledSystemBackDrainsQueuedDependentNavigation() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let push = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
+
+        let platformGeneration = await coordinator.systemPopDidBegin(poppedRoute: .search)
+        XCTAssertNotNil(platformGeneration)
+        let dependentNavigation = await coordinator.performDependent(.push(.authors))
+        XCTAssertEqual(dependentNavigation.action, .queued)
+
+        let cancelled = await coordinator.systemPopCancelled()
+        XCTAssertTrue(cancelled)
+        var state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.search, .authors])
+        XCTAssertTrue(state.navigationInFlight)
+
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle())
+        state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.search, .authors])
+        XCTAssertFalse(state.navigationInFlight)
+    }
+
+    func testConcurrentSystemBackRemovesOnlyTheCapturedRoute() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let push = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
+
+        let termsPush = await coordinator.performUser(.push(.terms))
+        XCTAssertEqual(termsPush.action, .performed)
+        let platformGeneration = await coordinator.systemPopDidBegin(poppedRoute: .search)
+        XCTAssertNil(platformGeneration)
+
+        let presented = await coordinator.systemPopAlreadyPresented()
+        XCTAssertFalse(presented)
+        var state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.terms])
+        XCTAssertTrue(state.navigationInFlight)
+
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: termsPush.generation))
+        state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.terms])
+        XCTAssertFalse(state.navigationInFlight)
+    }
+
+    func testUntrackedSystemBackCompletionIsIgnored() async {
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let push = await coordinator.performUser(.push(.search))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
+
+        let presented = await coordinator.systemPopAlreadyPresented()
+        XCTAssertFalse(presented)
+        let state = await coordinator.state()
+        XCTAssertEqual(state.stack, [.search])
+        XCTAssertFalse(state.navigationInFlight)
     }
 }

@@ -59,6 +59,7 @@ public final class ShellViewModel: ObservableObject {
     private var homeObservationTask: Task<Void, Never>?
     private var starterObservationTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
+    private var systemBackBeginTask: Task<Void, Never>?
     private var externalLinkArrivedBeforeStartup = false
 
     public init(services: ShellServices) {
@@ -179,6 +180,10 @@ public final class ShellViewModel: ObservableObject {
     }
 
     private func runNavigationCommand(_ command: ShellNavigationCommand) {
+        guard !navigationInFlight else {
+            return
+        }
+        navigationInFlight = true
         Task {
             let admission = await services.navigationCoordinator.performUser(command)
             await synchronizeNavigation()
@@ -227,16 +232,6 @@ public final class ShellViewModel: ObservableObject {
                 return
             }
             await completeSettledGeneration(generation)
-        }
-    }
-
-    /// Synchronizes a right-edge/system Back pop after UIKit has already
-    /// presented it; no second animated model transition is armed.
-    public func systemBackAlreadyPresented() {
-        Task {
-            await services.navigationCoordinator.systemPopAlreadyPresented()
-            await synchronizeNavigation()
-            await persistNavigation()
         }
     }
 
@@ -316,6 +311,64 @@ public final class ShellViewModel: ObservableObject {
                 starterSnapshot = state.snapshot
                 _ = await homeModel.loadFeatured()
             }
+        }
+    }
+}
+
+extension ShellViewModel {
+    /// Marks UIKit's platform-driven Back transition as active before user or
+    /// dependent navigation can interleave with its completion reconciliation.
+    public func systemBackDidBegin(poppedRoute: ShellRoute) {
+        navigationInFlight = true
+        let beginTask = Task {
+            _ = await services.navigationCoordinator.systemPopDidBegin(
+                poppedRoute: poppedRoute
+            )
+            await synchronizeNavigation()
+        }
+        systemBackBeginTask = beginTask
+    }
+
+    /// Synchronizes a right-edge/system Back pop after UIKit has already
+    /// presented it; no second animated model transition is armed.
+    public func systemBackAlreadyPresented() {
+        let beginTask = systemBackBeginTask
+        Task {
+            if let beginTask {
+                await beginTask.value
+            }
+            systemBackBeginTask = nil
+            let settled = await services.navigationCoordinator.systemPopAlreadyPresented()
+            await synchronizeNavigation()
+            await persistNavigation()
+            if settled {
+                await scheduleFallbackForCurrentTransition()
+            }
+        }
+    }
+
+    /// Releases the platform Back settle gate when the interactive transition
+    /// is cancelled and the original destination remains visible.
+    public func systemBackCancelled() {
+        let beginTask = systemBackBeginTask
+        Task {
+            if let beginTask {
+                await beginTask.value
+            }
+            systemBackBeginTask = nil
+            let settled = await services.navigationCoordinator.systemPopCancelled()
+            await synchronizeNavigation()
+            await persistNavigation()
+            if settled {
+                await scheduleFallbackForCurrentTransition()
+            }
+        }
+    }
+
+    private func scheduleFallbackForCurrentTransition() async {
+        let state = await services.navigationCoordinator.state()
+        if state.navigationInFlight, let generation = state.currentGeneration {
+            scheduleSettle(generation: generation)
         }
     }
 }
