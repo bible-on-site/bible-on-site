@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_HEAD: 8f37f35f633441a720f11f98d5c31bf38d706652
-  PRODUCT_HEAD_SHORT: 8f37f35f63
+  PRODUCT_HEAD: 141cd98162c90a657857ef9558cb5699a1165468
+  PRODUCT_HEAD_SHORT: 141cd98162
 
 jobs:
   exact_head_validation:
