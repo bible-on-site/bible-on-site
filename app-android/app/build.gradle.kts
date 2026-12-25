@@ -16,6 +16,7 @@ val internalBuildType = "internal"
 val productionBuildType = "production"
 val implicitReleaseBuildType = "release"
 val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildType)
+val verificationTaskGroup = "verification"
 val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
 
@@ -121,7 +122,7 @@ val perushimPayloadSource = rootProject.layout.projectDirectory.file(
     "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
         "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gz",
 )
-val perushimPayloadAssetName = perushimPayloadSource.asFile.name.removeSuffix(".gz") + ".gzip"
+val perushimPayloadPackagedAssetName = "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gzip"
 val perushimPayloadAssetsDirectory = layout.buildDirectory.dir("generated/perushim-payload-assets")
 // Sync, not Copy: the whole generated directory feeds the variant assets, so a
 // renamed payload generation must sweep the previous file instead of shipping
@@ -134,7 +135,7 @@ val copyPerushimPayloadAsset = tasks.register<Sync>("copyPerushimPayloadAsset") 
     }
     from(perushimPayloadSource.asFile.parent) {
         include(perushimPayloadSource.asFile.name)
-        rename(perushimPayloadSource.asFile.name, perushimPayloadAssetName)
+        rename(perushimPayloadSource.asFile.name, perushimPayloadPackagedAssetName)
     }
     into(perushimPayloadAssetsDirectory)
 }
@@ -164,6 +165,10 @@ android {
         versionCode = upgradeHarnessVersionCodeOverride
             ?: versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
         versionName = "$versionMajor.$versionMinor.$versionPatch"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Device tests exercise the native product shell. The debug lane is a
+        // deliberately different contract shell, so AGP's single test lane is internal.
+        testBuildType = internalBuildType
     }
 
     buildTypes {
@@ -203,6 +208,12 @@ android {
         buildConfig = true
         compose = true
     }
+
+    androidResources {
+        // The generated lane asset uses `.gzip` because AGP's asset merge rewrites a
+        // literal `.gz` suffix. Keep those already-compressed bytes stored as-is.
+        noCompress.add("gzip")
+    }
 }
 
 androidComponents {
@@ -239,8 +250,59 @@ androidComponents {
     }
 }
 
+val internalAndroidTestApplicationId = "com.tanah.daily929.dev.internal"
+val clearInternalAndroidTestData = tasks.register("clearInternalAndroidTestData") {
+    group = verificationTaskGroup
+    description = "Clears prior internal-lane user data on every selected connected device " +
+        "before the ordered UiAutomator suite."
+    doLast {
+        fun runAdb(arguments: List<String>): Pair<Int, String> {
+            val process = ProcessBuilder(listOf("adb") + arguments)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().readText()
+            return process.waitFor() to output
+        }
+
+        val (devicesExit, devicesOutput) = runAdb(listOf("devices"))
+        check(devicesExit == 0) {
+            "adb devices failed while preparing internal Android tests:\n$devicesOutput"
+        }
+        val onlineSerials = devicesOutput.lineSequence()
+            .map { it.trim() }
+            .filter { it.endsWith("\tdevice") || it.endsWith(" device") }
+            .map { it.substringBefore('\t').substringBefore(' ') }
+            .filter { it.isNotBlank() && it != "List" }
+            .toList()
+        val adbSelectedSerials = System.getenv("ANDROID_SERIAL").orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val serials = adbSelectedSerials.ifEmpty { onlineSerials }
+        check(serials.isNotEmpty()) {
+            "connectedInternalAndroidTest requires at least one online Android device"
+        }
+        for (serial in serials) {
+            val probe = runAdb(listOf("-s", serial, "shell", "pm", "path", internalAndroidTestApplicationId))
+            check(probe.first == 0 || probe.second.isBlank()) {
+                "Could not probe the internal app on $serial:\n${probe.second}"
+            }
+            if (probe.second.startsWith("package:")) {
+                val clear = runAdb(listOf("-s", serial, "shell", "pm", "clear", internalAndroidTestApplicationId))
+                check(clear.first == 0) {
+                    "Could not clear internal app data on $serial:\n${clear.second}"
+                }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name == "connectedInternalAndroidTest" }.configureEach {
+    dependsOn(clearInternalAndroidTestData)
+}
+
 val validateBuildLaneMatrix = tasks.register("validateBuildLaneMatrix") {
-    group = "verification"
+    group = verificationTaskGroup
     description = "Verifies the explicit build-lane variant and host-test task matrix."
     doLast {
         for (taskName in expectedBuildLaneTasks) {
@@ -330,6 +392,8 @@ detekt {
         "src/test/kotlin",
         "src/testDebug/java",
         "src/testDebug/kotlin",
+        "src/androidTest/java",
+        "src/androidTest/kotlin",
         "build.gradle.kts",
         rootProject.layout.projectDirectory.file("build.gradle.kts"),
         rootProject.layout.projectDirectory.file("settings.gradle.kts"),
@@ -337,7 +401,7 @@ detekt {
 }
 
 val kotlinStaticAnalysis = tasks.register("kotlinStaticAnalysis") {
-    group = "verification"
+    group = verificationTaskGroup
     description = "Runs detekt static analysis over production, host-test, and Gradle Kotlin sources."
     // Type-resolved detekt cannot yet run Kotlin compiler plugins such as
     // kotlinx.serialization during analysis (detekt issue 7531), so the plain
@@ -397,4 +461,7 @@ dependencies {
     debugImplementation(libs.firebase.installations)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
 }

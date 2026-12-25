@@ -86,13 +86,15 @@ class ShellNavigationModel {
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
 
     /**
-     * Updates the visible reader entry after user-driven carousel/chrome navigation.
-     * Link and search anchors are launch inputs, so moving to another perek consumes
-     * them instead of letting a recreated surface land on the stale anchor.
+     * Re-points the visible reader at a live target while keeping its
+     * pasuk/article anchor durable for process-death reconstruction. The target
+     * may come from an in-content link or from the user's current pasuk anchor.
+     * Null anchors deliberately consume a stale link/search landing after
+     * user-driven carousel or chrome navigation.
      */
-    fun updateCurrentReaderPosition(perekId: Int): Boolean {
+    fun updateCurrentReaderTarget(perekId: Int, pasukNumber: Int?, articleId: Int?): Boolean {
         val current = currentRoute() as? ShellRoute.PerekReader
-        val updated = current?.copy(perekId = perekId, pasukNumber = null, articleId = null)
+        val updated = current?.copy(perekId = perekId, pasukNumber = pasukNumber, articleId = articleId)
         val changed = updated != null && updated != current
         if (changed) {
             entries[entries.lastIndex] = updated

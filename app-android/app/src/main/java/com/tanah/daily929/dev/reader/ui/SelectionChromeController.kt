@@ -30,12 +30,15 @@ internal class SelectionChromeController(
     fun build() {
         val bar = surface.selectionBarFrame
         bar.id = R.id.SelectionBar
+        ProductionAutomation.apply(bar, "SelectionBar")
         bar.orientation = LinearLayout.HORIZONTAL
-        bar.setBackgroundColor(PerekReaderSurface.SELECTION_BACKGROUND)
+        bar.setBackgroundColor(ReaderTheme.selectionBackground(ReaderTheme.isDark(context)))
         bar.gravity = Gravity.CENTER_VERTICAL
         val back = TextView(context).apply {
             id = R.id.SelectionBackButton
+            ProductionAutomation.apply(this, "SelectionBackButton")
             text = "←"
+            contentDescription = "ניקוי הבחירה"
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -52,6 +55,7 @@ internal class SelectionChromeController(
         surface.selectionCountLabel.setTextColor(Color.WHITE)
         surface.selectionCountLabel.gravity = Gravity.CENTER_VERTICAL
         surface.selectionCountLabel.id = R.id.SelectionCountLabel
+        ProductionAutomation.apply(surface.selectionCountLabel, "SelectionCountLabel")
         bar.addView(
             surface.selectionCountLabel,
             LinearLayout.LayoutParams(0, surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP), 1f),
@@ -72,12 +76,15 @@ internal class SelectionChromeController(
                 surface.topChrome.visibility = View.VISIBLE
             }
         }
+        ReaderProgressPlacement.update(surface)
     }
 
     private fun selectionAction(label: String, viewId: Int, action: () -> Unit): TextView {
         val button = TextView(context)
         button.id = viewId
+        ProductionAutomation.apply(button, context.resources.getResourceEntryName(viewId))
         button.text = label
+        button.contentDescription = label
         button.textSize = SELECTION_ACTION_TEXT_SIZE_SP
         button.setTextColor(Color.WHITE)
         button.gravity = Gravity.CENTER

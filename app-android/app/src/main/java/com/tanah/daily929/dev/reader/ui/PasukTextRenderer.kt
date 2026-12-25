@@ -78,7 +78,7 @@ object PasukTextRenderer {
     const val PRIMARY_LIGHT = 0xFF1552AC.toInt()
 
     /** AccentOnDark — marker color dark. */
-    const val ACCENT_ON_DARK = 0xFF6EA8FF.toInt()
+    const val ACCENT_ON_DARK = 0xFFAACBFF.toInt()
 
     /** Body ink — primary reading text light/dark. */
     const val BODY_LIGHT = 0xFF1A1A1A.toInt()
@@ -182,12 +182,17 @@ object PasukTextRenderer {
      * inter-word justification), the line height, and letter spacing in em
      * units converted exactly like the reference `TextSpacing.ToEm`.
      */
-    fun applyScriptureTypography(view: TextView, fontSizeSp: Float, letterSpacingDip: Double) {
+    fun applyScriptureTypography(
+        view: TextView,
+        fontSizeSp: Float,
+        letterSpacingDip: Double,
+        bodyInk: Int = BODY_LIGHT,
+    ) {
         view.typeface = scriptureFont(view.context)
         view.textDirection = View.TEXT_DIRECTION_RTL
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
         view.textSize = fontSizeSp
-        view.setTextColor(BODY_LIGHT)
+        view.setTextColor(bodyInk)
         val lineHeightPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
             fontSizeSp * LINE_HEIGHT_SCALE,

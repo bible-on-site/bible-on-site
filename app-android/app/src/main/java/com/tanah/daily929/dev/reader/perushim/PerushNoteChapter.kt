@@ -62,7 +62,20 @@ class PerushNoteChapter(
                 lazy(LazyThreadSafetyMode.SYNCHRONIZED) { decodePasuk(chunks, pasukNum) },
             ).also { pasukCache[pasukNum] = it }
         }
-        return slice.notes.value[perushId].orEmpty()
+        val notes = try {
+            slice.notes.value
+        } catch (failure: InvalidPerushNoteBlobException) {
+            // Kotlin Lazy retries a faulted initializer. Evicting the pasuk
+            // slice also prevents one failed inflation from occupying the
+            // bounded LRU forever while other rows scroll in.
+            synchronized(cacheLock) {
+                if (pasukCache[pasukNum] === slice) {
+                    pasukCache.remove(pasukNum)
+                }
+            }
+            throw failure
+        }
+        return notes[perushId].orEmpty()
     }
 
     /**

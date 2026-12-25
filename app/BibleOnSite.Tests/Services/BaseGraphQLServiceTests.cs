@@ -8,6 +8,19 @@ namespace BibleOnSite.Tests.Services;
 
 public class BaseGraphQLServiceTests
 {
+    private sealed class DefaultService : BaseGraphQLService
+    {
+        public GraphQLHttpClient GetClient() => Client;
+    }
+
+    [Fact]
+    public void HostTestsCannotCreateTheDefaultNetworkClient()
+    {
+        var service = new DefaultService();
+        FluentActions.Invoking(() => service.GetClient())
+            .Should().Throw<InvalidOperationException>().WithMessage("*inject a GraphQL client*");
+    }
+
     private sealed class QueryService(GraphQLHttpClient client) : BaseGraphQLService(client)
     {
         public List<CancellationTokenSource> TimeoutSources { get; } = [];

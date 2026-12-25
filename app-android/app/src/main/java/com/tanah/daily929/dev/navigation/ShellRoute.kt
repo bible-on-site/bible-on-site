@@ -29,7 +29,7 @@ sealed interface ShellRoute {
         val kind: Kind,
         /** Explicit target perek when navigation carries one, null for preference resolution. */
         val perekId: Int? = null,
-        /** Pasuk scroll anchor carried by a deep link or search landing. */
+        /** Pasuk scroll anchor carried by a deep link, search landing, or live reading position. */
         val pasukNumber: Int? = null,
         /** Article target carried by a deep link. */
         val articleId: Int? = null,

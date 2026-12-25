@@ -70,6 +70,26 @@ class ExitConfirmationControllerTest {
         assertEquals("the next press raises the prompt again", 2, prompts)
     }
 
+    /** A lifecycle-restored prompt keeps single-Back ownership and affirmative exit behavior. */
+    @Test
+    fun `a restored prompt swallows repeats and resolves exit`() {
+        var exitCount = 0
+        var prompts = 0
+        val controller = ExitConfirmationController(
+            showPrompt = { prompts++ },
+            exit = { exitCount++ },
+        )
+
+        controller.restorePrompt()
+        controller.request()
+        assertEquals("restoration never raises a duplicate visual prompt", 0, prompts)
+        assertTrue(controller.isPromptShowing)
+
+        controller.resolve(true)
+        assertEquals(1, exitCount)
+        assertTrue(controller.isPromptShowing.not())
+    }
+
     /** The dialog copy is the exact reference strings. */
     @Test
     fun `the dialog copy is the exact reference strings`() {

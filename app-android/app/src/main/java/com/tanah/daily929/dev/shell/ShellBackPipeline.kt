@@ -15,12 +15,8 @@ internal class ShellBackPipeline(
     private val state: ShellState,
     private val navigator: ShellNavigator,
 ) {
-    private var exitPromptCompletion: ((Boolean) -> Unit)? = null
     private val exitController = ExitConfirmationController(
-        showPrompt = { completion ->
-            exitPromptCompletion = completion
-            state.exitPromptVisible = true
-        },
+        showPrompt = { state.exitPromptVisible = true },
         exit = { activity.finish() },
     )
 
@@ -47,11 +43,16 @@ internal class ShellBackPipeline(
         }
     }
 
-    /** Resolves the Compose exit confirmation through the state machine's injected completion. */
+    /** Re-arms the exit state machine after lifecycle restoration made the prompt visible. */
+    fun restoreExitPromptIfVisible() {
+        if (state.exitPromptVisible) {
+            exitController.restorePrompt()
+        }
+    }
+
+    /** Resolves the Compose exit confirmation through the one exit state machine. */
     fun resolveExitPrompt(accepted: Boolean) {
-        val completion = exitPromptCompletion
-        exitPromptCompletion = null
         state.exitPromptVisible = false
-        completion?.invoke(accepted)
+        exitController.resolve(accepted)
     }
 }

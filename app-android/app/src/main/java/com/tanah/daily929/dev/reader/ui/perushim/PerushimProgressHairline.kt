@@ -6,9 +6,11 @@ import android.widget.FrameLayout
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.perushim.PerushProgressUnits
 import com.tanah.daily929.dev.reader.perushim.PerushimReaderController
+import com.tanah.daily929.dev.reader.ui.HairlineProgressBar
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.dp
 
 /**
@@ -21,25 +23,32 @@ internal class PerushimProgressHairline(
     private val surface: PerekReaderSurface,
     private val feature: PerushimReaderController,
 ) {
-    /** The zero-width RTL-start fill attached beneath the scripture hairline. */
-    val view = View(surface.context)
+    /** The full-width accessible hairline painting its traversed fraction. */
+    val view = HairlineProgressBar(surface.context)
 
+    private var pasukNums = emptyList<Int>()
     private var anchorPasukNum = 1
     private var contentEndVisible = false
 
     init {
         view.id = R.id.PerushReadingProgressBar
+        ProductionAutomation.apply(view, "PerushReadingProgressBar")
         view.contentDescription = "התקדמות קריאת הפירושים המוצגים"
-        view.setBackgroundColor(COMMENTARY_PROGRESS_INK)
+        view.setFillColor(COMMENTARY_PROGRESS_INK)
         view.visibility = View.GONE
         surface.progressTrack.addView(
             view,
-            FrameLayout.LayoutParams(0, surface.dp(PERUSH_PROGRESS_HEIGHT_DP), Gravity.BOTTOM or Gravity.START),
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                surface.dp(PERUSH_PROGRESS_HEIGHT_DP),
+                Gravity.BOTTOM,
+            ),
         )
     }
 
     /** Navigation resets the axis inputs before the next chapter measurement. */
     fun reset() {
+        pasukNums = emptyList()
         anchorPasukNum = 1
         contentEndVisible = false
     }
@@ -49,7 +58,15 @@ internal class PerushimProgressHairline(
         if (payload.perekId != surface.displayedPerekId) {
             return
         }
-        feature.rebuildProgress(payload.pesukim.map { it.pasukNum })
+        pasukNums = payload.pesukim.map { it.pasukNum }
+        rebuildProgress()
+    }
+
+    /** Rebuilds the validated axis after checkbox selection changes without re-rendering scripture. */
+    fun rebuildProgress() {
+        if (pasukNums.isNotEmpty()) {
+            feature.rebuildProgress(pasukNums)
+        }
         update()
     }
 
@@ -62,7 +79,7 @@ internal class PerushimProgressHairline(
 
     /** Recomputes the measured fraction and republishes the fill width. */
     fun update() {
-        val projection = feature.snapshot().progressProjection
+        val projection = feature.currentSnapshot.progressProjection
         if (!projection.visible || surface.controller.modes.tikkunKorimEnabled) {
             view.visibility = View.GONE
             return
@@ -76,14 +93,7 @@ internal class PerushimProgressHairline(
             contentEndVisible = contentEndVisible,
         )
         view.visibility = View.VISIBLE
-        surface.progressTrack.post {
-            val width = (surface.progressTrack.width * fraction).toInt().coerceAtLeast(0)
-            val params = view.layoutParams
-            if (params.width != width) {
-                params.width = width
-                view.layoutParams = params
-            }
-        }
+        view.setProgressFraction(fraction.toFloat())
     }
 
     private companion object {

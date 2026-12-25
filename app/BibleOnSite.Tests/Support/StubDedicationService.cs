@@ -12,11 +12,8 @@ public sealed class StubDedicationService : IDedicationService
 {
     public static readonly StubDedicationService Instance = new();
 
-    public List<DedicationContext> Contexts { get; } = [];
-
     public Task<List<Dedication>> GetDedicationsAsync(DedicationContext context, CancellationToken cancellationToken)
     {
-        Contexts.Add(context);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(new List<Dedication>());
     }

@@ -13,6 +13,7 @@ import android.view.View
 private class CommentaryLinkSpan(
     private val url: String,
     private val onLink: (String) -> Unit,
+    private val dark: Boolean,
 ) : ClickableSpan() {
     /** Handles one link activation. */
     override fun onClick(widget: View) {
@@ -22,11 +23,12 @@ private class CommentaryLinkSpan(
     /** Keeps the reference link ink without platform-inverted colors. */
     override fun updateDrawState(ds: TextPaint) {
         super.updateDrawState(ds)
-        ds.color = LINK_INK
+        ds.color = if (dark) LINK_INK_DARK else LINK_INK_LIGHT
     }
 
     private companion object {
-        private const val LINK_INK = 0xFF1552AC.toInt()
+        private const val LINK_INK_LIGHT = 0xFF1552AC.toInt()
+        private const val LINK_INK_DARK = 0xFFAACBFF.toInt()
     }
 }
 
@@ -37,7 +39,7 @@ object CommentaryHtmlRenderer {
      * spans so activation goes through classification instead of the platform's
      * implicit browser dispatch.
      */
-    fun render(html: String, onLink: (String) -> Unit): CharSequence {
+    fun render(html: String, onLink: (String) -> Unit, dark: Boolean = false): CharSequence {
         val spanned = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY)
         if (spanned !is Spannable) {
             return spanned
@@ -47,16 +49,22 @@ object CommentaryHtmlRenderer {
             val end = spanned.getSpanEnd(span)
             val flags = spanned.getSpanFlags(span)
             spanned.removeSpan(span)
-            spanned.setSpan(CommentaryLinkSpan(span.url, onLink), start, end, flags)
+            spanned.setSpan(CommentaryLinkSpan(span.url, onLink, dark), start, end, flags)
         }
         return spanned
     }
 
-    /** Default foreground ink of ordinary commentary text. */
+    /** Foreground ink of ordinary commentary text. */
     const val COMMENTARY_TEXT_LIGHT: Int = 0xFF295D9D.toInt()
+
+    /** Dark foreground ink of ordinary commentary text. */
+    const val COMMENTARY_TEXT_DARK: Int = 0xFFBED6FF.toInt()
 
     /** Primary ink of commentary names. */
     const val PERUSH_NAME_LIGHT: Int = 0xFF1552AC.toInt()
+
+    /** Accent ink of commentary names in dark mode. */
+    const val PERUSH_NAME_DARK: Int = 0xFFAACBFF.toInt()
 
     /** Transparent color constant shared by perushim rows. */
     const val TRANSPARENT: Int = Color.TRANSPARENT

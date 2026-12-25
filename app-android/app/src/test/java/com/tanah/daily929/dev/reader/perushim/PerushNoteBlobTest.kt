@@ -36,12 +36,11 @@ class PerushNoteBlobTest {
     /** Chapter construction exposes lightweight availability and decodes note-index order lazily. */
     @Test
     fun `chapter indexes availability and aggregates notes in note index order`() {
-        val first = "ראשון"
         val blob = PerushNoteBlobCodec.encode(
             listOf(
                 PerushNoteRecord(100, 1, 1, "שני"),
-                PerushNoteRecord(20, 1, 0, first),
-                PerushNoteRecord(100, 1, 0, first),
+                PerushNoteRecord(20, 1, 0, FIRST_NOTE),
+                PerushNoteRecord(100, 1, 0, FIRST_NOTE),
                 PerushNoteRecord(100, 2, 0, "ב"),
             ),
         )
@@ -49,7 +48,48 @@ class PerushNoteBlobTest {
         assertEquals(listOf(20, 100), chapter.perushIds)
         assertTrue(chapter.hasNotes(1, 20))
         assertFalse(chapter.hasNotes(2, 20))
-        assertEquals(listOf(first, "שני"), chapter.notesFor(1, 100))
+        assertEquals(listOf("ראשון", "שני"), chapter.notesFor(1, 100))
+    }
+
+    /** Per-pasuk chunks are self-contained and reproduce exactly their own records. */
+    @Test
+    fun `split pasuk chunks decode independently and exactly`() {
+        val records = listOf(
+            PerushNoteRecord(100, 1, 0, "א"),
+            PerushNoteRecord(20, 1, 1, "ב"),
+            PerushNoteRecord(100, 2, 0, "ג"),
+        )
+        val chunks = PerushNoteBlobCodec.splitByPasuk(PerushNoteBlobCodec.encode(records))
+        assertEquals(setOf(1, 2), chunks.keys)
+        assertEquals(records.take(2), PerushNoteBlobCodec.decode(requireNotNull(chunks[1])))
+        assertEquals(records.drop(2), PerushNoteBlobCodec.decode(requireNotNull(chunks[2])))
+    }
+
+    /** Decoded pasuk text is LRU-bounded while whole-blob splitting happens once per chapter. */
+    @Test
+    fun `chapter decodes pasuk chunks once and evicts least recently used text`() {
+        val records = (1..30).map { pasuk -> PerushNoteRecord(100, pasuk, 0, "פירוש $pasuk") }
+        val chapter = PerushNoteChapter(PerushNoteBlobCodec.encode(records))
+
+        assertEquals(listOf("פירוש 1"), chapter.notesFor(1, 100))
+        assertEquals(1, chapter.decodeScans)
+        assertEquals(2, chapter.fullScans)
+        chapter.notesFor(1, 100)
+        assertEquals(1, chapter.decodeScans)
+
+        for (pasuk in 2..25) {
+            chapter.notesFor(pasuk, 100)
+        }
+        assertEquals(25, chapter.decodeScans)
+        assertEquals(2, chapter.fullScans)
+
+        // The 24-pasuk cache held 2..25 before pasuk 1 returned; inserting 1
+        // evicts 2, so both boundary rows prove LRU behavior through new chunk inflations.
+        chapter.notesFor(1, 100)
+        assertEquals(26, chapter.decodeScans)
+        chapter.notesFor(2, 100)
+        assertEquals(27, chapter.decodeScans)
+        assertEquals(2, chapter.fullScans)
     }
 
     /** Display rows follow catalog order and the focused query ignores checked-state filtering. */
@@ -68,25 +108,7 @@ class PerushNoteBlobTest {
         assertEquals("רשי", chapter.displaysForPasuk(1, perushim, null)[1].contentLoader?.invoke()?.single())
     }
 
-    /** Whole-blob scans are bounded and each pasuk chunk inflates independently. */
-    @Test
-    fun `chapter bounds whole blob scans and pasuk chunk inflation`() {
-        val blob = PerushNoteBlobCodec.encode(
-            listOf(
-                PerushNoteRecord(100, 1, 0, "א"),
-                PerushNoteRecord(100, 2, 0, "ב"),
-                PerushNoteRecord(100, 3, 0, "ג"),
-            ),
-        )
-        val chapter = PerushNoteChapter(blob)
-        assertEquals(1, chapter.fullScans)
-        assertEquals(0, chapter.decodeScans)
-        assertEquals(listOf("א"), chapter.notesFor(1, 100))
-        assertEquals(2, chapter.fullScans)
-        assertEquals(1, chapter.decodeScans)
-        assertEquals(listOf("א"), chapter.notesFor(1, 100))
-        assertEquals(1, chapter.decodeScans)
-        assertEquals(listOf("ב"), chapter.notesFor(2, 100))
-        assertEquals(2, chapter.decodeScans)
+    private companion object {
+        private const val FIRST_NOTE = "ראשון"
     }
 }

@@ -6,8 +6,8 @@ import com.tanah.daily929.dev.links.AppLink
  * The reader's initial-perek resolution chain — first match wins, exactly the
  * reference order. This is the channel half of reader state restoration: the
  * resolution consumes navigation parameters, search landings, pending deep
- * links, and finally the reading-position preference, while the reader
- * surface itself arrives in the reader slice.
+ * links, durable reader-route targets, and finally the reading-position
+ * preference, while the reader surface itself arrives in the reader slice.
  */
 object ReaderLaunchResolution {
 
@@ -34,6 +34,9 @@ object ReaderLaunchResolution {
         /** A cold-start deep link consumed from the pending-target channel. */
         DEEP_LINK,
 
+        /** The durable target already carried by the visible reader route. */
+        ROUTE_TARGET,
+
         /** The reading-position preference: today's perek or last learnt. */
         PREFERENCE,
     }
@@ -48,8 +51,8 @@ object ReaderLaunchResolution {
         val searchLandingPasuk: Int? = null,
         /** The consumed pending deep-link target, when one was stored. */
         val pendingLinkTarget: AppLink.Target? = null,
-        /** A deep-link target already carried by a pushed or retargeted reader route. */
-        val routedLinkTarget: AppLink.Target? = null,
+        /** The durable reader target already carried by a pushed, retargeted, or live-updated reader route. */
+        val routedReaderTarget: AppLink.Target? = null,
         /** The `perekToLoad` preference: 0=today's, 1=last learnt. */
         val perekToLoadMode: Int,
         /** The stored last-learnt perek, null when absent. */
@@ -67,6 +70,7 @@ object ReaderLaunchResolution {
         navigationResolution(input)
             ?: searchLandingResolution(input)
             ?: deepLinkResolution(input)
+            ?: routedTargetResolution(input)
             ?: preferenceResolution(input)
 
     private fun navigationResolution(input: Input): Resolution? = input.navigationPerekId?.let {
@@ -78,8 +82,13 @@ object ReaderLaunchResolution {
     }
 
     private fun deepLinkResolution(input: Input): Resolution? {
-        val target = input.pendingLinkTarget ?: input.routedLinkTarget ?: return null
+        val target = input.pendingLinkTarget ?: return null
         return Resolution(target.perekId, target.pasukNumber, target.articleId, Source.DEEP_LINK)
+    }
+
+    private fun routedTargetResolution(input: Input): Resolution? {
+        val target = input.routedReaderTarget ?: return null
+        return Resolution(target.perekId, target.pasukNumber, target.articleId, Source.ROUTE_TARGET)
     }
 
     private fun preferenceResolution(input: Input): Resolution {

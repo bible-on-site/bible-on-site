@@ -75,7 +75,7 @@ internal class ShellNavigator(
 
     /** Whether startup supplied the dependencies the real reader surface requires. */
     val readerSurfaceAvailable: Boolean
-        get() = state.catalog != null && state.preferences != null
+        get() = state.catalog != null && state.preferences != null && state.perushimEnvironment != null
 
     /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
     fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
@@ -88,8 +88,13 @@ internal class ShellNavigator(
         installer.onOpenPerekLink = { target ->
             val liveReader = state.readerSurface
             if (liveReader != null) {
+                state.navigationModel.updateCurrentReaderTarget(
+                    perekId = target.perekId,
+                    pasukNumber = target.pasukNumber,
+                    articleId = target.articleId,
+                )
                 liveReader.pendingPasukLanding = target.pasukNumber
-                liveReader.openAt(target.perekId)
+                liveReader.openAt(target.perekId, userInitiated = false)
             } else {
                 pushUser(
                     ShellRoute.PerekReader(
@@ -101,6 +106,7 @@ internal class ShellNavigator(
                 )
             }
         }
+        state.readerSurface?.release()
         val surface = installer.createSurface(route)
         state.readerSurface = surface
         return surface
@@ -117,6 +123,7 @@ internal class ShellNavigator(
         }
         val route = state.navigationModel.currentRoute()
         if (route !is ShellRoute.PerekReader) {
+            state.readerSurface?.release()
             state.readerSurface = null
         }
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {

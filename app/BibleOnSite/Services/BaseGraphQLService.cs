@@ -30,6 +30,11 @@ public abstract class BaseGraphQLService
     /// </summary>
     private static GraphQLHttpClient CreateClient()
     {
+#if BIBLEONSITE_UNIT_TESTS
+        // The host tests link the app sources and run in Release, where the default
+        // endpoint is production. Only explicitly injected clients may send requests.
+        throw new InvalidOperationException("Tests must inject a GraphQL client.");
+#else
         var options = new GraphQLHttpClientOptions
         {
             EndPoint = new Uri(AppConfig.Instance.GetApiUrl())
@@ -37,6 +42,7 @@ public abstract class BaseGraphQLService
         var httpClient = new HttpClient(
             new ApiSigningHandler(_ => AppConfig.Instance.GetApiSigningCredentialAsync()));
         return new GraphQLHttpClient(options, SharedSerializer, httpClient);
+#endif
     }
 
     /// <summary>
