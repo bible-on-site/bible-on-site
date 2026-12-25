@@ -64,6 +64,9 @@ internal data class ShellWindowMetrics(
 
     /** The active hinge, when the device exposes one in this window. */
     val hinge: ShellHingeMetrics? = null,
+
+    /** Platform text magnification relative to the reference one-to-one scale. */
+    val fontScale: Float = 1f,
 )
 
 /** Reader pane arrangements selected from window size and fold posture. */
@@ -108,11 +111,33 @@ internal object ShellAdaptive {
         else -> ShellWindowWidthClass.EXPANDED
     }
 
+    /** Width of the shell's persistent adaptive navigation rail. */
+    const val NAVIGATION_RAIL_WIDTH_DP = 80f
+
     /** Medium and expanded windows use a rail when no separating hinge owns the window geometry. */
     fun navigationRailVisible(window: ShellWindowMetrics): Boolean =
         window.widthClass != ShellWindowWidthClass.COMPACT &&
             window.heightDp >= MIN_RAIL_HEIGHT_DP &&
             window.hinge?.separating != true
+
+    /**
+     * Converts full-window metrics into the content coordinate space beside the
+     * persistent rail. The shell is pinned RTL and the rail is the first row
+     * child, so it occupies the physical right edge: the content origin does
+     * not move, but its usable width excludes the rail lane.
+     */
+    fun windowInsideNavigationRail(window: ShellWindowMetrics, railVisible: Boolean): ShellWindowMetrics =
+        if (railVisible) {
+            windowInsideInsets(
+                window = window,
+                leftDp = 0f,
+                topDp = 0f,
+                rightDp = NAVIGATION_RAIL_WIDTH_DP,
+                bottomDp = 0f,
+            )
+        } else {
+            window
+        }
 
     /** Home content stays readable instead of stretching edge to edge on large windows. */
     fun homeContentMaxWidthDp(window: ShellWindowMetrics): Float = when (window.widthClass) {
@@ -143,16 +168,20 @@ internal object ShellAdaptive {
         topDp: Float,
         rightDp: Float,
         bottomDp: Float,
-    ): ShellWindowMetrics = window.copy(
-        widthDp = (window.widthDp - leftDp - rightDp).coerceAtLeast(0f),
-        heightDp = (window.heightDp - topDp - bottomDp).coerceAtLeast(0f),
-        hinge = window.hinge?.copy(
-            leftDp = window.hinge.leftDp - leftDp,
-            topDp = window.hinge.topDp - topDp,
-            rightDp = window.hinge.rightDp - leftDp,
-            bottomDp = window.hinge.bottomDp - topDp,
-        ),
-    )
+    ): ShellWindowMetrics {
+        val contentWidthDp = (window.widthDp - leftDp - rightDp).coerceAtLeast(0f)
+        return window.copy(
+            widthDp = contentWidthDp,
+            heightDp = (window.heightDp - topDp - bottomDp).coerceAtLeast(0f),
+            widthClass = widthClass(contentWidthDp),
+            hinge = window.hinge?.copy(
+                leftDp = window.hinge.leftDp - leftDp,
+                topDp = window.hinge.topDp - topDp,
+                rightDp = window.hinge.rightDp - leftDp,
+                bottomDp = window.hinge.bottomDp - topDp,
+            ),
+        )
+    }
 
     /** Scaffold prose and resolution content caps at the reader's readable column width. */
     fun scaffoldContentMaxWidthDp(window: ShellWindowMetrics): Float = when (window.widthClass) {
@@ -178,7 +207,7 @@ internal object ShellAdaptive {
         }
         return when {
             hingeLayout != null -> hingeLayout
-            window.widthDp >= TWO_PANE_READER_WIDTH_DP -> ReaderAdaptiveLayout(
+            window.widthDp >= TWO_PANE_READER_WIDTH_DP * window.fontScale -> ReaderAdaptiveLayout(
                 arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
                 primaryWeight = 1f,
                 secondaryWeight = 1f,
@@ -201,7 +230,8 @@ internal object ShellAdaptive {
         val hingeRight = hinge.rightDp.coerceIn(hingeLeft, window.widthDp)
         val scriptureWidth = window.widthDp - hingeRight
         val companionWidth = hingeLeft
-        if (scriptureWidth < MIN_READER_PANE_WIDTH_DP || companionWidth < MIN_READER_PANE_WIDTH_DP) {
+        val minimumPaneWidth = MIN_READER_PANE_WIDTH_DP * window.fontScale
+        if (scriptureWidth < minimumPaneWidth || companionWidth < minimumPaneWidth) {
             return null
         }
         return ReaderAdaptiveLayout(
@@ -220,7 +250,8 @@ internal object ShellAdaptive {
         val hingeBottom = hinge.bottomDp.coerceIn(hingeTop, window.heightDp)
         val scriptureHeight = hingeTop
         val companionHeight = window.heightDp - hingeBottom
-        if (scriptureHeight < MIN_READER_PANE_HEIGHT_DP || companionHeight < MIN_READER_PANE_HEIGHT_DP) {
+        val minimumPaneHeight = MIN_READER_PANE_HEIGHT_DP * window.fontScale
+        if (scriptureHeight < minimumPaneHeight || companionHeight < minimumPaneHeight) {
             return null
         }
         return ReaderAdaptiveLayout(

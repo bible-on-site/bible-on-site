@@ -31,6 +31,7 @@ class PerekLoadPipeline(
     private val appContext = context.applicationContext
     private var database: SqliteDatabase? = null
     private var databaseFailed = false
+    private var closed = false
     private val stateMachine = PerekLoadStateMachine()
 
     /** The current load state of a perek. */
@@ -151,9 +152,10 @@ class PerekLoadPipeline(
     }
 
     /** Opens the bundled database once — the reader holds its connection for its lifetime. */
+    @Synchronized
     private fun openDatabase(): SqliteDatabase {
         database?.let { return it }
-        check(!databaseFailed) { DB_UNAVAILABLE }
+        check(!closed && !databaseFailed) { DB_UNAVAILABLE }
         val bundled = AndroidContentDatabaseFactory.create(
             appContext,
             BundledContentDatabaseContracts.TANAH_VIEW,
@@ -171,8 +173,10 @@ class PerekLoadPipeline(
         }
     }
 
-    /** Releases the database connection. */
+    /** Releases the database connection and prevents retired background work from reopening it. */
+    @Synchronized
     fun close() {
+        closed = true
         database?.close()
         database = null
     }

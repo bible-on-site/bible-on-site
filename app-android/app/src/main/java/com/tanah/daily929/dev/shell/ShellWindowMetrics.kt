@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -30,6 +31,7 @@ import androidx.window.layout.WindowInfoTracker
 @Composable
 internal fun rememberShellWindowMetrics(): ShellWindowMetrics {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val activity = remember(context) { context.findActivity() }
     val materialWidthClass = activity?.let { calculateWindowSizeClass(it).widthSizeClass }
@@ -52,6 +54,7 @@ internal fun rememberShellWindowMetrics(): ShellWindowMetrics {
         heightDp = heightDp,
         widthClass = materialWidthClass?.toShellWidthClass() ?: ShellAdaptive.widthClass(widthDp),
         hinge = foldingFeature?.toShellHingeMetrics(density),
+        fontScale = configuration.fontScale,
     )
 }
 

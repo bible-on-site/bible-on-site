@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
 import android.os.Handler
+import android.view.View
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -39,6 +40,9 @@ internal class FocusedPasukPresenter(
             return
         }
         val perekSource = surface.controller.perekSource(surface.displayedPerekId)
+        // INVISIBLE keeps carousel layout/scroll state while removing the hidden
+        // scripture subtree from the accessibility focus of the modal surface.
+        surface.carousel.visibility = View.INVISIBLE
         overlay.show(
             focusedPasuk = pasuk,
             pasukSource = "$perekSource ${Gematria.toLetters(pasuk.pasukNum)}",
@@ -52,12 +56,14 @@ internal class FocusedPasukPresenter(
             return false
         }
         overlay.hide()
+        surface.carousel.visibility = View.VISIBLE
         return true
     }
 
     /** Navigation hides the surface; sheet state beneath it remains untouched. */
     fun hide() {
         overlay.hide()
+        surface.carousel.visibility = View.VISIBLE
     }
 
     /** Re-renders the visible focused pasuk after masking/taamim/font input changes. */

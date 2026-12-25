@@ -26,11 +26,22 @@ class ExitConfirmationController(
             return
         }
         isPromptShowing = true
-        showPrompt { accepted ->
-            isPromptShowing = false
-            if (accepted) {
-                exit()
-            }
+        showPrompt { accepted -> resolve(accepted) }
+    }
+
+    /** Re-arms the state machine when lifecycle restoration already recreated the visible prompt. */
+    fun restorePrompt() {
+        isPromptShowing = true
+    }
+
+    /** Resolves the visible prompt once, regardless of whether it was requested or restored. */
+    fun resolve(accepted: Boolean) {
+        if (!isPromptShowing) {
+            return
+        }
+        isPromptShowing = false
+        if (accepted) {
+            exit()
         }
     }
 

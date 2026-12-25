@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.reader.ui
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -25,6 +24,7 @@ internal class ReaderMenuController(
     /** Builds the overlay's static scaffold — panel mount happens per-open. */
     fun build() {
         surface.menuOverlayFrame.id = R.id.ReaderMenuOverlay
+        ProductionAutomation.apply(surface.menuOverlayFrame, "ReaderMenuOverlay")
         surface.menuOverlayFrame.setBackgroundColor(OVERLAY_DIM)
         surface.menuOverlayFrame.setOnClickListener { hideMenu() }
     }
@@ -57,7 +57,7 @@ internal class ReaderMenuController(
     private fun buildMenuPanel(): LinearLayout {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(ReaderTheme.surfaceBackground(ReaderTheme.isDark(context)))
             val pad = surface.dp(20f)
             setPadding(pad, surface.dp(12f), pad, surface.dp(12f))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -117,6 +117,7 @@ internal class ReaderMenuController(
     private fun menuToggle(label: String, viewId: Int, checked: Boolean, action: () -> Unit): TextView {
         val row = menuRow((if (checked) "☑ " else "☐ ") + label)
         row.id = viewId
+        ProductionAutomation.apply(row, context.resources.getResourceEntryName(viewId))
         row.setOnClickListener {
             action()
             hideMenu()
@@ -134,7 +135,8 @@ internal class ReaderMenuController(
         val row = TextView(context)
         row.text = label
         row.textSize = MENU_ROW_TEXT_SIZE_SP
-        row.setTextColor(PasukTextRenderer.BODY_LIGHT)
+        row.setTextColor(ReaderTheme.bodyInk(ReaderTheme.isDark(context)))
+        row.contentDescription = label
         row.setPadding(
             0,
             surface.dp(MENU_ROW_VERTICAL_PADDING_DP),

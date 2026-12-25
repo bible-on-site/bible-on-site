@@ -70,7 +70,7 @@ internal class ReaderSurfaceInstaller(
             surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
             surface.pendingFocusedPasuk = interaction.focusedPasukNum
         }
-        surface.openAt(resolution.perekId)
+        surface.openAt(resolution.perekId, userInitiated = false)
         if (interaction != null) {
             surface.post {
                 surface.perushimChrome.restoreSheet(
@@ -83,7 +83,18 @@ internal class ReaderSurfaceInstaller(
             }
         }
         controller.onUserPerekNavigation = { perekId ->
-            state.navigationModel.updateCurrentReaderPosition(perekId)
+            state.navigationModel.updateCurrentReaderTarget(
+                perekId = perekId,
+                pasukNumber = null,
+                articleId = null,
+            )
+        }
+        surface.onUserPasukAnchor = { perekId, pasukNum ->
+            state.navigationModel.updateCurrentReaderTarget(
+                perekId = perekId,
+                pasukNumber = pasukNum,
+                articleId = null,
+            )
         }
         return surface
     }
@@ -91,13 +102,13 @@ internal class ReaderSurfaceInstaller(
     /** The launch-chain input assembly — pending links consume exactly once, here. */
     private fun resolveReaderLaunch(route: ShellRoute.PerekReader): ReaderLaunchResolution.Resolution {
         val prefs = state.preferences
-        val routedLink = routedLinkTarget(route)
+        val routedTarget = routedReaderTarget(route)
         val input = ReaderLaunchResolution.Input(
-            navigationPerekId = if (routedLink == null) route.perekId else null,
+            navigationPerekId = if (routedTarget == null) route.perekId else null,
             searchLandingPerekId = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.perekId else null,
             searchLandingPasuk = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.pasukNumber else null,
             pendingLinkTarget = state.linkChannel.consume(),
-            routedLinkTarget = routedLink,
+            routedReaderTarget = routedTarget,
             perekToLoadMode = prefs?.perekToLoad ?: 0,
             lastLearntPerek = prefs?.lastLearntPerek,
             todaysPerekId = resolveTodaysPerekId(),
@@ -106,12 +117,12 @@ internal class ReaderSurfaceInstaller(
     }
 
     /**
-     * Reconstructs the link target carried by a calendar-reader link route.
+     * Reconstructs the durable target carried by a calendar-reader route.
      * Plain calendar navigation carries no pasuk/article payload and stays in
-     * the navigation-parameter tier; a payload means deep-link delivery created
-     * or retargeted the route and its anchor must survive surface construction.
+     * the navigation-parameter tier; a payload comes from link delivery or the
+     * user's live reading anchor and must survive surface construction.
      */
-    private fun routedLinkTarget(route: ShellRoute.PerekReader): AppLink.Target? {
+    private fun routedReaderTarget(route: ShellRoute.PerekReader): AppLink.Target? {
         val linkPayloadPresent = route.pasukNumber != null || route.articleId != null
         val perekId = route.perekId
         return if (route.kind == ShellRoute.PerekReader.Kind.CALENDAR && linkPayloadPresent && perekId != null) {

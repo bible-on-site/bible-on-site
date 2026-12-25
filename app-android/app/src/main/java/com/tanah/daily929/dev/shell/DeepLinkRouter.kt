@@ -57,7 +57,16 @@ internal class DeepLinkRouter(
                         articleId = target.articleId,
                     ),
                 )
-                navigator.renderCurrentRoute()
+                // The live reader owns this retarget without a navigation transition.
+                // Rendering the route copy would increment the AnimatedContent key,
+                // recreate the reader surface, and destroy session commentary state;
+                // direct delivery is also the only path that can move the visible
+                // creation-edge AndroidView. The model copy still preserves the anchor
+                // for process-death or back-stack reconstruction.
+                state.readerSurface?.let { surface ->
+                    surface.pendingPasukLanding = target.pasukNumber
+                    surface.openAt(target.perekId, userInitiated = false)
+                }
             }
             navigator.settleGate()
         }

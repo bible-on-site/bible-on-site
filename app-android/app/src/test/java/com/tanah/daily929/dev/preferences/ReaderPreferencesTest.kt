@@ -8,7 +8,7 @@ import org.junit.Test
 /** Host pins of the reader preference surface — normative keys and clamped values. */
 class ReaderPreferencesTest {
 
-    private fun preferences(): AppPreferences = AppPreferences(InMemoryStore())
+    private fun preferences(): AppPreferences = AppPreferences(InMemoryPreferenceStore())
 
     /** Shared option literals. */
     private companion object {
@@ -62,7 +62,7 @@ class ReaderPreferencesTest {
     @Test
     /** Custom replacements cap at the reference length. */
     fun `mask custom strings cap at forty letters`() {
-        val store = InMemoryStore()
+        val store = InMemoryPreferenceStore()
         store.putString(AppPreferences.KEY_MASK_ELOHIM_CUSTOM, "x".repeat(60))
         val prefs = AppPreferences(store)
         // Custom strings read through the typed accessor are length-capped exactly like the reference.
@@ -83,44 +83,9 @@ class ReaderPreferencesTest {
     @Test
     /** Corrupt durable state degrades to empty bookmarks. */
     fun `corrupt bookmark json resets to empty`() {
-        val store = InMemoryStore()
+        val store = InMemoryPreferenceStore()
         store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "not-json")
         val prefs = AppPreferences(store)
         assertTrue(prefs.bookmarkedPerakim.isEmpty())
-    }
-
-    /** The minimal in-memory store for preference tests. */
-    private class InMemoryStore : PreferenceKeyValueStore {
-        private val ints = mutableMapOf<String, Int>()
-        private val bools = mutableMapOf<String, Boolean>()
-        private val strings = mutableMapOf<String, String>()
-        private val doubles = mutableMapOf<String, Double>()
-
-        override fun getInt(key: String, defaultValue: Int): Int = ints[key] ?: defaultValue
-        override fun getBoolean(key: String, defaultValue: Boolean): Boolean = bools[key] ?: defaultValue
-        override fun putInt(key: String, value: Int) {
-            ints[key] = value
-        }
-
-        override fun putBoolean(key: String, value: Boolean) {
-            bools[key] = value
-        }
-
-        override fun getString(key: String, defaultValue: String): String = strings[key] ?: defaultValue
-        override fun putString(key: String, value: String) {
-            strings[key] = value
-        }
-
-        override fun getDouble(key: String, defaultValue: Double): Double = doubles[key] ?: defaultValue
-        override fun putDouble(key: String, value: Double) {
-            doubles[key] = value
-        }
-
-        override fun remove(key: String) {
-            ints.remove(key)
-            bools.remove(key)
-            strings.remove(key)
-            doubles.remove(key)
-        }
     }
 }

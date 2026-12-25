@@ -93,12 +93,14 @@ class PerushimPayloadInstaller(
         source.open().use { rawStream ->
             val pushback = PushbackInputStream(rawStream, GZIP_MAGIC_BYTES)
             val input = if (isGzip(pushback)) GZIPInputStream(pushback) else pushback
-            FileOutputStream(staged).use { output ->
-                val copyOutcome = copyPayload(input, output, isCancelled)
-                if (copyOutcome != null) {
-                    return copyOutcome
+            input.use { payloadInput ->
+                FileOutputStream(staged).use { output ->
+                    val copyOutcome = copyPayload(payloadInput, output, isCancelled)
+                    if (copyOutcome != null) {
+                        return copyOutcome
+                    }
+                    output.fd.sync()
                 }
-                output.fd.sync()
             }
         }
         return PerushimPayloadInstallOutcome.INSTALLED

@@ -133,7 +133,7 @@ private fun ShellCapsuleOverlay(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = if (railVisible) ADAPTIVE_RAIL_WIDTH.dp else 0.dp),
+            .padding(start = if (railVisible) ShellAdaptive.NAVIGATION_RAIL_WIDTH_DP.dp else 0.dp),
     ) {
         if (visible) {
             // In the forced-RTL shell, start is the physical right edge.
@@ -162,15 +162,17 @@ private fun ShellNavigationContent(
         version = navigationVersion,
         depth = state.navigationModel.stackSnapshot().size,
     )
+    val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
+    val contentWindowMetrics = ShellAdaptive.windowInsideNavigationRail(windowMetrics, railVisible)
     Row(modifier = Modifier.fillMaxSize()) {
-        ShellAdaptiveRail(frame.route, navigator, windowMetrics)
+        ShellAdaptiveRail(frame.route, navigator, railVisible)
         Box(modifier = Modifier.weight(1f)) {
             ShellAnimatedNavigationContent(
                 frame = frame,
                 state = state,
                 navigator = navigator,
                 capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
+                windowMetrics = contentWindowMetrics,
             )
         }
     }
@@ -180,9 +182,9 @@ private fun ShellNavigationContent(
 private fun ShellAdaptiveRail(
     currentRoute: ShellRoute,
     navigator: ShellNavigator,
-    windowMetrics: ShellWindowMetrics,
+    railVisible: Boolean,
 ) {
-    if (!ShellAdaptive.navigationRailVisible(windowMetrics)) {
+    if (!railVisible) {
         return
     }
     AdaptiveNavigationRail(
@@ -279,10 +281,13 @@ private fun ScaffoldDestinationContent(
     } else {
         ScaffoldScreen(
             route = route,
-            resolutionSummary = state.scaffoldResolutionSummary,
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
-            navigator = navigator,
+            inputs = ScaffoldScreenInputs(
+                state = state,
+                resolutionSummary = state.scaffoldResolutionSummary,
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                navigator = navigator,
+            ),
         )
     }
 }
@@ -379,6 +384,5 @@ private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
 
 private const val PREDICTIVE_BACK_TRANSLATION = 48
 private const val NAVIGATION_PARALLAX_DIVISOR = 4
-private const val ADAPTIVE_RAIL_WIDTH = 80
 private const val EXIT_DIALOG_MAX_WIDTH = 400
 private const val MIN_TOUCH_TARGET = 48

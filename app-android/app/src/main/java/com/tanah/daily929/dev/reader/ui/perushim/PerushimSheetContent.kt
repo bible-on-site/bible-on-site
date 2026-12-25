@@ -1,312 +1,289 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
-import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.Gravity
-import android.view.View
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import com.tanah.daily929.dev.R
-import com.tanah.daily929.dev.reader.perushim.PerushimReaderSnapshot
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushimSelectionPolicy
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetInput
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetLogic
-import com.tanah.daily929.dev.reader.ui.dp
-import com.tanah.daily929.dev.reader.ui.dpFloat
+import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The sheet's content region: drag handle, heading, search field, selection
- * status, perush rows, and the empty/download state. Owns the query and list
- * scroll position so the window layer can hide beneath the focused-pasuk
- * overlay and restore interaction state without losing either.
+ * Material 3 perushim selector content shared by the compact bottom sheet and
+ * the docked companion pane. State and behavior remain in the surface
+ * controller so both presentations operate on the same live reader selection.
  */
-internal class PerushimSheetContent(
-    context: Context,
-    private val onTogglePerush: (Int) -> Unit,
-    onDownload: () -> Unit,
-    onExport: () -> Unit,
+@Composable
+internal fun PerushimSheetContent(
+    controller: PerushimSurfaceController,
+    presentation: PerushimSheetPresentation,
+    modifier: Modifier = Modifier,
 ) {
-    /** The assembled content column the sheet window attaches. */
-    val view: LinearLayout = LinearLayout(context)
-
-    private val rowFactory = PerushimSheetRowFactory(context)
-    private val headerBlock = LinearLayout(context)
-    private val dragHandleBar = View(context)
-    private val headingView = TextView(context)
-    private val searchView = EditText(context)
-    private val limitMessageView = TextView(context)
-    private val selectionStatusView = TextView(context)
-    private val listScroll = ScrollView(context)
-    private val rowsColumn = LinearLayout(context)
-    private val emptyScroll = ScrollView(context)
-    private val emptyColumn = LinearLayout(context)
-    private val emptyMessageView = TextView(context)
-    private val downloadButton: TextView
-    private val exportButton: TextView
-    private var query = ""
-    private var updatingSearchText = false
-    private var lastSnapshot = PerushimReaderSnapshot()
-    private var lastLimit = 1
-
-    init {
-        downloadButton = actionButton(
-            context,
-            "הורדת חבילת פירושים",
-            primary = true,
-            R.id.GoToPerushimSettingsButton,
+    val snapshot = controller.sheetSnapshot
+    val filtered = PerushimSheetLogic.filter(snapshot.perushim, controller.sheetQuery)
+    Column(
+        modifier = modifier.automationResourceId("PerushimContentViewport"),
+    ) {
+        Text(
+            text = "פירושים",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 8.dp)
+                .automationResourceId("PerushimHeading")
+                .semantics { heading() },
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+        PerushimSelectionHeader(controller)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
         ) {
-            onDownload()
+            if (filtered.isEmpty()) {
+                PerushimEmptyContent(controller, filtered.size)
+            } else {
+                PerushimRows(controller, filtered)
+            }
         }
-        exportButton = actionButton(
-            context,
-            "ייצוא לוגים לתמיכה",
-            primary = false,
-            R.id.ExportPerushimLogsButton,
-        ) {
-            onExport()
+        if (presentation == PerushimSheetPresentation.COMPACT_BOTTOM_SHEET) {
+            Spacer(modifier = Modifier.height(BOTTOM_CHROME_CLEARANCE_DP.dp))
         }
-        view.orientation = LinearLayout.VERTICAL
-        buildHeader(context)
-        view.addView(headerBlock)
-        rowsColumn.orientation = LinearLayout.VERTICAL
-        listScroll.addView(rowsColumn)
-        listScroll.isVerticalScrollBarEnabled = false
-        view.addView(listScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        buildEmptyState(context)
-        view.addView(emptyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        attachSearchListener()
     }
+}
 
-    /** Re-renders rows, header status, and empty/download regions from current state only. */
-    fun render(snapshot: PerushimReaderSnapshot, limit: Int) {
-        lastSnapshot = snapshot
-        lastLimit = limit
-        val filtered = PerushimSheetLogic.filter(snapshot.perushim, query)
-        renderHeader(snapshot, limit)
-        rowsColumn.removeAllViews()
+@Composable
+private fun PerushimSelectionHeader(controller: PerushimSurfaceController) {
+    val snapshot = controller.sheetSnapshot
+    if (snapshot.perushim.isEmpty()) {
+        return
+    }
+    OutlinedTextField(
+        value = controller.sheetQuery,
+        onValueChange = controller.selector::updateQuery,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .automationResourceId("PerushNameSearch"),
+        placeholder = { Text("חיפוש פירוש") },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge,
+    )
+    Text(
+        text = PerushimSelectionPolicy.limitMessage(controller.sheetSelectionLimit),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .automationResourceId("InlineCommentaryLimitMessage"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center,
+    )
+    val atLimit = controller.sheetSnapshot.checkedPerushim.size >= controller.sheetSelectionLimit
+    Text(
+        text = PerushimSelectionPolicy.selectionStatus(
+            controller.sheetSnapshot.checkedPerushim.size,
+            controller.sheetSelectionLimit,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .automationResourceId("PerushimSelectionStatus"),
+        color = if (atLimit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelLarge,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun PerushimRows(
+    controller: PerushimSurfaceController,
+    filtered: List<Perush>,
+) {
+    LaunchedEffect(controller.pendingSheetScrollRestore) {
+        val restoreY = controller.pendingSheetScrollRestore
+        if (restoreY >= 0) {
+            // Restoration can win the race against the asynchronous chapter
+            // publication. Waiting for the rows' first frame keeps the target
+            // from being clamped against an empty or unmeasured list.
+            withFrameNanos { }
+            controller.sheetScrollState.scrollTo(restoreY)
+            controller.selector.consumeScrollRestore()
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(controller.sheetScrollState)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
         for (perush in filtered) {
-            rowsColumn.addView(
-                rowFactory.create(
-                    perush = perush,
-                    checked = perush.id in snapshot.checkedPerushim,
-                    enabled = PerushimSelectionPolicy.rowEnabled(snapshot.checkedPerushim, perush.id, limit),
-                    onToggle = { id -> onTogglePerush(id) },
-                ),
+            PerushRow(
+                controller = controller,
+                perush = perush,
             )
         }
-        if (filtered.isNotEmpty()) {
-            rowsColumn.addView(
-                View(view.context),
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, view.dp(FOOTER_CLEARANCE_DP)),
+    }
+}
+
+@Composable
+private fun PerushRow(
+    controller: PerushimSurfaceController,
+    perush: Perush,
+) {
+    val checked = perush.id in controller.sheetSnapshot.checkedPerushim
+    val enabled = PerushimSelectionPolicy.rowEnabled(
+        controller.sheetSnapshot.checkedPerushim,
+        perush.id,
+        controller.sheetSelectionLimit,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
+            .alpha(if (enabled) ENABLED_ALPHA else DISABLED_ALPHA)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = { controller.selector.togglePerush(perush.id) },
             )
-        }
-        val emptyMessage = PerushimSheetLogic.emptyMessage(
-            PerushimSheetInput(snapshot.catalogAvailable, snapshot.notesAvailability, snapshot.perushim, query),
-            filtered.size,
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            modifier = Modifier.automationResourceId("PerushCheckBox"),
         )
-        listScroll.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
-        emptyScroll.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-        emptyMessageView.text = emptyMessage.orEmpty()
-        val showDownload = snapshot.showDownloadState
-        downloadButton.visibility = if (showDownload) View.VISIBLE else View.GONE
-        exportButton.visibility = if (showDownload) View.VISIBLE else View.GONE
-    }
-
-    /** Current query for interaction restoration. */
-    fun captureQuery(): String = query
-
-    /** Restores the search text without losing the user's cursor while typing. */
-    fun restoreQuery(restored: String) {
-        query = restored
-        updatingSearchText = true
-        searchView.setText(restored)
-        searchView.setSelection(restored.length)
-        updatingSearchText = false
-        render(lastSnapshot, lastLimit)
-    }
-
-    /** Current list scroll position for interaction restoration. */
-    fun captureListScrollY(): Int = listScroll.scrollY
-
-    /** Restores the list scroll position after rows rebuild. */
-    fun restoreListScrollY(scrollY: Int) {
-        listScroll.post { listScroll.scrollTo(0, scrollY) }
-    }
-
-    /** Drops the keyboard before the window animates away. */
-    fun hideKeyboard() {
-        searchView.clearFocus()
-        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.hideSoftInputFromWindow(searchView.windowToken, 0)
-    }
-
-    private fun renderHeader(snapshot: PerushimReaderSnapshot, limit: Int) {
-        val controlsVisible = snapshot.perushim.isNotEmpty()
-        searchView.visibility = if (controlsVisible) View.VISIBLE else View.GONE
-        limitMessageView.visibility = if (controlsVisible) View.VISIBLE else View.GONE
-        selectionStatusView.visibility = if (controlsVisible) View.VISIBLE else View.GONE
-        limitMessageView.text = PerushimSelectionPolicy.limitMessage(limit)
-        selectionStatusView.text = PerushimSelectionPolicy.selectionStatus(snapshot.checkedPerushim.size, limit)
-        val atLimit = snapshot.checkedPerushim.size >= limit
-        selectionStatusView.setTextColor(if (atLimit) PRIMARY_INK else SECONDARY_INK)
-    }
-
-    private fun buildHeader(context: Context) {
-        headerBlock.id = R.id.PerushimDragHandle
-        headerBlock.orientation = LinearLayout.VERTICAL
-        headerBlock.setPadding(
-            view.dp(HEADER_HORIZONTAL_PADDING_DP),
-            view.dp(HEADER_TOP_PADDING_DP),
-            view.dp(HEADER_HORIZONTAL_PADDING_DP),
-            0,
-        )
-        dragHandleBar.setBackgroundColor(DRAG_HANDLE_INK)
-        headerBlock.addView(
-            dragHandleBar,
-            LinearLayout.LayoutParams(view.dp(DRAG_HANDLE_WIDTH_DP), view.dp(DRAG_HANDLE_HEIGHT_DP)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = view.dp(DRAG_HANDLE_BOTTOM_MARGIN_DP)
-            },
-        )
-        headingView.id = R.id.PerushimHeading
-        headingView.text = "פירושים"
-        headingView.textSize = HEADING_TEXT_SIZE_SP
-        headingView.typeface = Typeface.DEFAULT_BOLD
-        headingView.setTextColor(PRIMARY_INK)
-        headingView.gravity = Gravity.CENTER
-        headerBlock.addView(headingView)
-        searchView.id = R.id.PerushNameSearch
-        searchView.hint = "חיפוש פירוש"
-        searchView.setSingleLine()
-        searchView.textDirection = View.TEXT_DIRECTION_RTL
-        val searchParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            topMargin = view.dp(SEARCH_TOP_MARGIN_DP)
-        }
-        headerBlock.addView(searchView, searchParams)
-        limitMessageView.id = R.id.InlineCommentaryLimitMessage
-        limitMessageView.textSize = LIMIT_MESSAGE_TEXT_SIZE_SP
-        limitMessageView.gravity = Gravity.CENTER
-        limitMessageView.setTextColor(SECONDARY_INK)
-        headerBlock.addView(limitMessageView)
-        selectionStatusView.id = R.id.PerushimSelectionStatus
-        selectionStatusView.textSize = SELECTION_STATUS_TEXT_SIZE_SP
-        selectionStatusView.typeface = Typeface.DEFAULT_BOLD
-        selectionStatusView.gravity = Gravity.CENTER
-        headerBlock.addView(selectionStatusView)
-        val divider = View(context)
-        divider.setBackgroundColor(DIVIDER_INK)
-        headerBlock.addView(
-            divider,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, view.dp(DIVIDER_HEIGHT_DP)).apply {
-                topMargin = view.dp(DIVIDER_TOP_MARGIN_DP)
-            },
-        )
-    }
-
-    private fun buildEmptyState(context: Context) {
-        emptyScroll.id = R.id.PerushimEmptyState
-        emptyScroll.isVerticalScrollBarEnabled = false
-        emptyColumn.orientation = LinearLayout.VERTICAL
-        emptyColumn.gravity = Gravity.CENTER_HORIZONTAL
-        emptyColumn.setPadding(0, view.dp(EMPTY_TOP_PADDING_DP), 0, view.dp(EMPTY_BOTTOM_PADDING_DP))
-        val icon = TextView(context).apply {
-            id = R.id.PerushimEmptyIcon
-            text = "📚"
-            textSize = EMPTY_ICON_TEXT_SIZE_SP
-            gravity = Gravity.CENTER
-        }
-        emptyColumn.addView(icon)
-        emptyMessageView.textSize = EMPTY_MESSAGE_TEXT_SIZE_SP
-        emptyMessageView.gravity = Gravity.CENTER
-        emptyMessageView.setTextColor(SECONDARY_INK)
-        emptyMessageView.textDirection = View.TEXT_DIRECTION_RTL
-        emptyColumn.addView(emptyMessageView)
-        emptyColumn.addView(downloadButton)
-        emptyColumn.addView(exportButton)
-        emptyScroll.addView(emptyColumn)
-    }
-
-    private fun attachSearchListener() {
-        searchView.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                if (!updatingSearchText) {
-                    query = s?.toString().orEmpty()
-                    render(lastSnapshot, lastLimit)
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = perush.name,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            perush.readingTimeBadge?.let { badge ->
+                Surface(
+                    modifier = Modifier.padding(top = 4.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = badge,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .automationResourceId("PerushReadingTimeBadge"),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
             }
-        })
-    }
-
-    private companion object {
-        private const val HEADER_HORIZONTAL_PADDING_DP = 16f
-        private const val HEADER_TOP_PADDING_DP = 8f
-        private const val DRAG_HANDLE_WIDTH_DP = 40f
-        private const val DRAG_HANDLE_HEIGHT_DP = 4f
-        private const val DRAG_HANDLE_BOTTOM_MARGIN_DP = 8f
-        private const val HEADING_TEXT_SIZE_SP = 18f
-        private const val SEARCH_TOP_MARGIN_DP = 8f
-        private const val LIMIT_MESSAGE_TEXT_SIZE_SP = 12f
-        private const val SELECTION_STATUS_TEXT_SIZE_SP = 13f
-        private const val DIVIDER_HEIGHT_DP = 1f
-        private const val DIVIDER_TOP_MARGIN_DP = 6f
-        private const val EMPTY_TOP_PADDING_DP = 8f
-        private const val EMPTY_BOTTOM_PADDING_DP = 102f
-        private const val EMPTY_ICON_TEXT_SIZE_SP = 32f
-        private const val EMPTY_MESSAGE_TEXT_SIZE_SP = 14f
-        private const val FOOTER_CLEARANCE_DP = 90f
-        private const val PRIMARY_INK = 0xFF1552AC.toInt()
-        private const val SECONDARY_INK = 0xFF666666.toInt()
-        private const val DRAG_HANDLE_INK = 0xFFBDBDBD.toInt()
-        private const val DIVIDER_INK = 0xFFE0E0E0.toInt()
+        }
     }
 }
 
-private const val BUTTON_TEXT_SIZE_SP = 15f
-private const val BUTTON_CORNER_DP = 8f
-private const val BUTTON_STROKE_WIDTH_DP = 1f
-private const val BUTTON_HORIZONTAL_PADDING_DP = 16f
-private const val BUTTON_VERTICAL_PADDING_DP = 10f
-private const val BUTTON_TOP_MARGIN_DP = 8f
-private const val BUTTON_PRIMARY_INK = 0xFF1552AC.toInt()
-
-/** One sheet action button — the reference primary/secondary outline pair. */
-private fun actionButton(context: Context, text: String, primary: Boolean, viewId: Int, action: () -> Unit): TextView {
-    val button = TextView(context)
-    button.id = viewId
-    button.text = text
-    button.textSize = BUTTON_TEXT_SIZE_SP
-    button.gravity = Gravity.CENTER
-    button.typeface = Typeface.DEFAULT_BOLD
-    button.setTextColor(if (primary) Color.WHITE else BUTTON_PRIMARY_INK)
-    button.background = GradientDrawable().apply {
-        setColor(if (primary) BUTTON_PRIMARY_INK else Color.WHITE)
-        cornerRadius = button.dpFloat(BUTTON_CORNER_DP)
-        setStroke(button.dp(BUTTON_STROKE_WIDTH_DP), BUTTON_PRIMARY_INK)
+@Composable
+private fun PerushimEmptyContent(
+    controller: PerushimSurfaceController,
+    filteredCount: Int,
+) {
+    val snapshot = controller.sheetSnapshot
+    val emptyMessage = PerushimSheetLogic.emptyMessage(
+        PerushimSheetInput(
+            catalogAvailable = snapshot.catalogAvailable,
+            notesAvailability = snapshot.notesAvailability,
+            perushim = snapshot.perushim,
+            query = controller.sheetQuery,
+        ),
+        filteredCount,
+    ).orEmpty()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, top = 8.dp, end = 24.dp, bottom = EMPTY_BOTTOM_CLEARANCE_DP.dp)
+            .automationResourceId("PerushimEmptyState"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
+    ) {
+        Text(
+            text = "📚",
+            modifier = Modifier.automationResourceId("PerushimEmptyIcon"),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = emptyMessage,
+            modifier = Modifier.padding(top = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        if (snapshot.showDownloadState) {
+            Button(
+                onClick = controller.selector::requestPerushimDownload,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
+                    .automationResourceId("GoToPerushimSettingsButton"),
+            ) {
+                Text("הורדת חבילת פירושים")
+            }
+            OutlinedButton(
+                onClick = controller.selector::exportDiagnostics,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
+                    .automationResourceId("ExportPerushimLogsButton"),
+            ) {
+                Text("ייצוא לוגים לתמיכה")
+            }
+        }
     }
-    button.setPadding(
-        button.dp(BUTTON_HORIZONTAL_PADDING_DP),
-        button.dp(BUTTON_VERTICAL_PADDING_DP),
-        button.dp(BUTTON_HORIZONTAL_PADDING_DP),
-        button.dp(BUTTON_VERTICAL_PADDING_DP),
-    )
-    button.setOnClickListener { action() }
-    button.layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-    ).apply {
-        topMargin = button.dp(BUTTON_TOP_MARGIN_DP)
-    }
-    return button
 }
+
+private const val MIN_TOUCH_TARGET_DP = 48
+private const val BOTTOM_CHROME_CLEARANCE_DP = 90
+private const val EMPTY_BOTTOM_CLEARANCE_DP = 102
+private const val ENABLED_ALPHA = 1f
+private const val DISABLED_ALPHA = 0.4f

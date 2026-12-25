@@ -101,6 +101,29 @@ class PerushimPureLogicTest {
         assertEquals("אבן עזרא", SearchText.normalize("אבן־עזרא"))
     }
 
+    /** Download affordances require a usable catalog exactly like the reference sheet. */
+    @Test
+    fun `download state requires catalog availability`() {
+        assertFalse(
+            PerushimReaderSnapshot(
+                catalogAvailable = false,
+                notesAvailability = PerushimNotesAvailability.MISSING,
+            ).showDownloadState,
+        )
+        assertTrue(
+            PerushimReaderSnapshot(
+                catalogAvailable = true,
+                notesAvailability = PerushimNotesAvailability.MISSING,
+            ).showDownloadState,
+        )
+        assertFalse(
+            PerushimReaderSnapshot(
+                catalogAvailable = true,
+                notesAvailability = PerushimNotesAvailability.PENDING_MATERIALIZATION,
+            ).showDownloadState,
+        )
+    }
+
     /** Reading-time badges distinguish unknown, verified-empty, sub-minute, one minute, and rounded minutes. */
     @Test
     fun `reading time badge follows the reference formatting policy`() {

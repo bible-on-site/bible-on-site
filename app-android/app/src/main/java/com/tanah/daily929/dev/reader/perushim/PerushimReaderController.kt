@@ -46,7 +46,8 @@ class PerushimReaderController(
     }
 
     /** Latest immutable published snapshot. */
-    fun snapshot(): PerushimReaderSnapshot = snapshot
+    val currentSnapshot: PerushimReaderSnapshot
+        get() = snapshot
 
     /** Starts a generation-stamped load for [perekId], retiring every older result. */
     fun loadForPerek(perekId: Int) {
@@ -64,11 +65,9 @@ class PerushimReaderController(
             try {
                 performLoad(stamp, perekId)
             } catch (ex: InvalidPerushNoteBlobException) {
-                System.err.println("Perushim load failed for perek $perekId: ${ex.message}")
-                publishUnavailable(stamp, perekId, catalogReady = false, PerushimNotesAvailability.MISSING)
+                publishLoadFailure(stamp, perekId, ex)
             } catch (ex: SqliteAccessException) {
-                System.err.println("Perushim load failed for perek $perekId: ${ex.message}")
-                publishUnavailable(stamp, perekId, catalogReady = false, PerushimNotesAvailability.MISSING)
+                publishLoadFailure(stamp, perekId, ex)
             }
         }
     }
@@ -109,6 +108,13 @@ class PerushimReaderController(
         closed = true
         loadGate.invalidate()
         notesService.events.removeOperationCompletedListener(notesOperationListener)
+    }
+
+    private fun publishLoadFailure(stamp: Long, perekId: Int, failure: Exception) {
+        // Deliberate failure boundary: validated commentary corruption or SQLite
+        // access failure degrades commentary without interrupting scripture reading.
+        System.err.println("Perushim load failed for perek $perekId: ${failure.message}")
+        publishUnavailable(stamp, perekId, catalogReady = false, PerushimNotesAvailability.MISSING)
     }
 
     private fun performLoad(stamp: Long, perekId: Int) {

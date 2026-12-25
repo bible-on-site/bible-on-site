@@ -95,9 +95,16 @@ internal class ProductShellController(
         }
     }
 
-    /** Serializes the navigation stack and any still-undelivered link for process death. */
+    /** Serializes navigation, transient shell surfaces, and any still-undelivered link for recreation. */
     fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(STATE_NAV_STACK, ShellStateSnapshot.serialize(state.navigationModel.stackSnapshot()))
+        outState.putString(
+            STATE_NAV_STACK,
+            ShellStateSnapshot.serialize(
+                stack = state.navigationModel.stackSnapshot(),
+                indexPickerVisible = state.indexPickerVisible,
+                exitPromptVisible = state.exitPromptVisible,
+            ),
+        )
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
@@ -109,7 +116,7 @@ internal class ProductShellController(
             outState.putInt(STATE_FOCUSED_PASUK, surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum)
             outState.putString(
                 STATE_CHECKED_PERUSHIM,
-                surface.perushimFeature.snapshot().checkedPerushim.joinToString(","),
+                surface.perushimFeature.currentSnapshot.checkedPerushim.joinToString(","),
             )
         }
     }
@@ -118,6 +125,8 @@ internal class ProductShellController(
     fun onDestroy() {
         destroyed = true
         navigator.featuredBinder?.close()
+        state.readerSurface?.release()
+        state.readerSurface = null
         state.perushimEnvironment?.close()
         state.perushimEnvironment = null
         background.shutdown()
@@ -145,6 +154,11 @@ internal class ProductShellController(
         }
         val payload = (catalogOutcome as? StartupPipeline.ReadOutcome.Ready)?.value
         state.catalog = payload?.catalog
+        if (state.catalog == null) {
+            // A restored picker must never become an invisible Back-consuming surface
+            // when startup degrades to no catalog.
+            state.indexPickerVisible = false
+        }
         state.schedule = payload?.schedule
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
@@ -172,11 +186,14 @@ internal class ProductShellController(
 
     private fun restoreInstanceState(savedInstanceState: Bundle?) {
         val payload = savedInstanceState?.getString(STATE_NAV_STACK)
-        val routes = ShellStateSnapshot.deserialize(payload)
-        if (routes != null) {
-            for (route in routes) {
+        val navigationSnapshot = ShellStateSnapshot.deserialize(payload)
+        if (navigationSnapshot != null) {
+            for (route in navigationSnapshot.routes) {
                 state.navigationModel.push(route)
             }
+            state.indexPickerVisible = navigationSnapshot.indexPickerVisible
+            state.exitPromptVisible = navigationSnapshot.exitPromptVisible
+            backPipeline.restoreExitPromptIfVisible()
         }
         val target = ShellStateSnapshot.deserializePendingTarget(savedInstanceState?.getString(STATE_PENDING_LINK))
         if (target != null) {

@@ -8,11 +8,14 @@ import org.junit.Test
 /** The versioned shell snapshot — validation, bounds, and atomic discard. */
 class ShellStateSnapshotTest {
 
-    /** The bare root serializes to the empty payload and restores nothing. */
+    /** The bare root contributes no route entries and restores hidden transient surfaces. */
     @Test
-    fun `the bare root serializes to the empty payload and restores nothing`() {
+    fun `the bare root restores no routes or transient surfaces`() {
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home))
-        assertEquals(emptyList<ShellRoute>(), ShellStateSnapshot.deserialize(payload))
+        val restored = ShellStateSnapshot.deserialize(payload)
+        assertEquals(emptyList<ShellRoute>(), restored?.routes)
+        assertEquals(false, restored?.indexPickerVisible)
+        assertEquals(false, restored?.exitPromptVisible)
     }
 
     /** A deep stack round-trips with reader parameters intact. */
@@ -31,8 +34,26 @@ class ShellStateSnapshotTest {
                 ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 42, pasukNumber = 7),
                 ShellRoute.HomeSearch,
             ),
-            restored,
+            restored?.routes,
         )
+    }
+
+    /** Picker and exit visibility round-trip as part of the navigation payload. */
+    @Test
+    fun `transient navigation visibility round-trips`() {
+        val pickerPayload = ShellStateSnapshot.serialize(
+            stack = listOf(ShellRoute.Home),
+            indexPickerVisible = true,
+        )
+        assertEquals(true, ShellStateSnapshot.deserialize(pickerPayload)?.indexPickerVisible)
+        assertEquals(false, ShellStateSnapshot.deserialize(pickerPayload)?.exitPromptVisible)
+
+        val exitPayload = ShellStateSnapshot.serialize(
+            stack = listOf(ShellRoute.Home),
+            exitPromptVisible = true,
+        )
+        assertEquals(false, ShellStateSnapshot.deserialize(exitPayload)?.indexPickerVisible)
+        assertEquals(true, ShellStateSnapshot.deserialize(exitPayload)?.exitPromptVisible)
     }
 
     /** A version mismatch discards the snapshot atomically. */
@@ -46,7 +67,9 @@ class ShellStateSnapshotTest {
     /** Corrupt payloads discard rather than partially applying. */
     @Test
     fun `corrupt payloads discard rather than partially applying`() {
-        assertNull(ShellStateSnapshot.deserialize("v1;nonexistent-route"))
+        assertNull(ShellStateSnapshot.deserialize("v2;transient,0,0;nonexistent-route"))
+        assertNull(ShellStateSnapshot.deserialize("v2;transient,x,0"))
+        assertNull(ShellStateSnapshot.deserialize("v2;transient,1,1"))
         assertNull(ShellStateSnapshot.deserialize(null))
         assertNull(ShellStateSnapshot.deserialize("garbage"))
     }
@@ -54,7 +77,7 @@ class ShellStateSnapshotTest {
     /** Out-of-range reader parameters invalidate the whole snapshot. */
     @Test
     fun `out-of-range reader parameters invalidate the whole snapshot`() {
-        val payload = "v1;calendarReader,9999,,"
+        val payload = "v2;transient,0,0;calendarReader,9999,,"
         assertNull("perek ids beyond 929 are semantically invalid", ShellStateSnapshot.deserialize(payload))
     }
 
@@ -62,15 +85,15 @@ class ShellStateSnapshotTest {
     @Test
     fun `over-deep snapshots discard at the depth bound`() {
         val entries = (1..ShellStateSnapshot.MAX_DEPTH + 1).joinToString(";") { "terms" }
-        assertNull(ShellStateSnapshot.deserialize("v1;$entries"))
+        assertNull(ShellStateSnapshot.deserialize("v2;transient,0,0;$entries"))
     }
 
     /** The depth bound itself still restores. */
     @Test
     fun `the depth bound itself still restores`() {
         val entries = (1..ShellStateSnapshot.MAX_DEPTH).joinToString(";") { "terms" }
-        val restored = ShellStateSnapshot.deserialize("v1;$entries")
-        assertEquals(ShellStateSnapshot.MAX_DEPTH, restored?.size)
+        val restored = ShellStateSnapshot.deserialize("v2;transient,0,0;$entries")
+        assertEquals(ShellStateSnapshot.MAX_DEPTH, restored?.routes?.size)
     }
 
     /** An undelivered deep link round-trips separately from the stack. */

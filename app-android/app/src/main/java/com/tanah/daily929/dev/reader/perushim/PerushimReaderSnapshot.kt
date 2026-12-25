@@ -21,8 +21,11 @@ data class PerushimReaderSnapshot(
 ) {
     /** Whether the sheet should present the download affordance for definitively unavailable notes. */
     val showDownloadState: Boolean
-        get() = notesAvailability == PerushimNotesAvailability.MISSING ||
-            notesAvailability == PerushimNotesAvailability.REMOVED_BY_USER
+        get() {
+            val definitivelyUnavailable = notesAvailability == PerushimNotesAvailability.MISSING ||
+                notesAvailability == PerushimNotesAvailability.REMOVED_BY_USER
+            return catalogAvailable && definitivelyUnavailable
+        }
 
     /** Selected perushim in catalog/display order rather than click order. */
     val selectedPerushim: List<Perush>

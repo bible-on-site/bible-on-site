@@ -57,12 +57,12 @@ class ReaderLaunchResolutionTest {
         assertEquals(ReaderLaunchResolution.Source.DEEP_LINK, resolution.source)
     }
 
-    /** A running-link route target keeps its pasuk anchor after surface reconstruction. */
+    /** A durable reader-route target keeps its pasuk anchor after surface reconstruction. */
     @Test
-    fun `a running-link route target keeps its pasuk anchor`() {
+    fun `a durable reader-route target keeps its pasuk anchor`() {
         val resolution = ReaderLaunchResolution.resolve(
             ReaderLaunchResolution.Input(
-                routedLinkTarget = AppLink.Target(perekId = 154, pasukNumber = 3),
+                routedReaderTarget = AppLink.Target(perekId = 154, pasukNumber = 3),
                 perekToLoadMode = 0,
                 lastLearntPerek = null,
                 todaysPerekId = 30,
@@ -70,6 +70,23 @@ class ReaderLaunchResolutionTest {
         )
         assertEquals(154, resolution.perekId)
         assertEquals(3, resolution.pasukNumber)
+        assertEquals(ReaderLaunchResolution.Source.ROUTE_TARGET, resolution.source)
+    }
+
+    /** A still-undelivered deep link outranks the reader route's older durable target. */
+    @Test
+    fun `an undelivered deep link outranks a durable reader-route target`() {
+        val resolution = ReaderLaunchResolution.resolve(
+            ReaderLaunchResolution.Input(
+                pendingLinkTarget = AppLink.Target(perekId = 99, pasukNumber = 4),
+                routedReaderTarget = AppLink.Target(perekId = 154, pasukNumber = 3),
+                perekToLoadMode = 0,
+                lastLearntPerek = null,
+                todaysPerekId = 30,
+            ),
+        )
+        assertEquals(99, resolution.perekId)
+        assertEquals(4, resolution.pasukNumber)
         assertEquals(ReaderLaunchResolution.Source.DEEP_LINK, resolution.source)
     }
 
