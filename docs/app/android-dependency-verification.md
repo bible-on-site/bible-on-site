@@ -85,6 +85,10 @@ verification metadata in the same change. Use JDK 25, as CI does.
    ./gradlew --no-daemon -g <empty-directory> test lintDebug lintInternal lintProduction assembleDebug assembleInternal assembleProduction assembleAndroidTest
    ```
 
+AGP resolves its device-test tooling only when a connected test runs. After an
+AGP update, also run `./gradlew --no-daemon connectedInternalAndroidTest` on an
+emulator, and add any artifact it rejects with the flags from step 2.
+
 Gradle only adds entries. Remove those for the versions you replaced. Do not
 delete the whole file and regenerate it: that trusts every current download
 again and discards the review.
