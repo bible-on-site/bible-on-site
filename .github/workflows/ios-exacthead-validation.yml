@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   exact_head_validation:
-    name: Validate 50cf0d6 on compact iPhone and iPad
+    name: Validate 95dbada on compact iPhone and iPad
     runs-on: xcode-27
     timeout-minutes: 20
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
@@ -29,7 +29,7 @@ jobs:
       - name: Checkout exact product head
         uses: actions/checkout@v7
         with:
-          ref: 50cf0d6ca23adbcaf44a45d2a4b5410020739b58
+          ref: 95dbadab0c7f93c712f2aa41ae55b22750c014e0
 
       - name: Select Xcode 27.2
         run: |
@@ -213,7 +213,7 @@ jobs:
         if: ${{ always() && steps.build_scaffold.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ios-exacthead-validation-50cf0d6
+          name: ios-exacthead-validation-95dbada
           path: |
             app-ios/build/ExportedAttachments-iPhone
             app-ios/build/ExportedAttachments-iPad
