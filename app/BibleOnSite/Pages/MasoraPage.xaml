@@ -171,6 +171,7 @@
                                                                        CopyActivated="OnPasukCopyActivated"
                                                                        SecondaryActivated="OnPasukRightClicked"
                                                                        SemanticProperties.Hint="Enter לפתיחת הפסוק הממוקד, Shift+F10 לבחירה, Ctrl+C להעתקה"
+                                                                       AutomationProperties.IsInAccessibleTree="{OnPlatform iOS=false, MacCatalyst=false, Default=true}"
                                                                        CommandParameter="{Binding .}">
                                                 <controls:ReaderCellBorder Padding="12,8"
                                                         Margin="0,4"

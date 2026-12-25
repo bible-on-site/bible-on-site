@@ -33,6 +33,9 @@ public class PasukRowInputContractTests
         ((string?)row.Attribute("SecondaryActivated")).Should().Be("OnPasukRightClicked",
             "Shift+F10/Menu/right-click must reach the same selection handler as pointer input");
         ((string?)row.Attribute("CommandParameter")).Should().Be(parameter);
+        ((string?)row.Attribute("AutomationProperties.IsInAccessibleTree")).Should().Be(
+            "{OnPlatform iOS=false, MacCatalyst=false, Default=true}",
+            "the anonymous iOS/Mac activatable host would otherwise become a nameless accessibility button that hides PasukText");
         row.Descendants(Controls + "ReaderCellBorder").Should().ContainSingle(
             "the native activatable host must preserve the reader card visuals and input chain");
 
