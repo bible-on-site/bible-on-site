@@ -1,5 +1,14 @@
 import { expect, test } from "../../util/playwright/test-fixture";
 
+test.beforeAll(async ({ request }) => {
+	// Cold Turbopack compilation of /search and the reader route is a
+	// server-start cost, not part of the interaction measured by the local budget.
+	const response = await request.get("/search?type=perek");
+	expect(response.ok()).toBe(true);
+	const readerResponse = await request.get("/929/1");
+	expect(readerResponse.ok()).toBe(true);
+});
+
 test("keeps search, the reader and its chapter picker usable at keyboard height", async ({
 	page,
 }) => {
@@ -33,4 +42,8 @@ test("keeps search, the reader and its chapter picker usable at keyboard height"
 	await expect(secondPerek).toBeInViewport();
 	await secondPerek.click();
 	await expect(page).toHaveURL(/\/929\/2$/);
+
+	// Keyboard dismissal restores the full usable reader height.
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await expect(reader).toHaveCSS("height", "696px");
 });

@@ -1,68 +1,10 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
+import {
+	seedMissingRecitationFixture,
+	seedRecitationFixture,
+} from "../../../util/playwright/recitation-fixture";
 import { test } from "../../../util/playwright/test-fixture";
 import { setViewportHinge } from "../../../util/playwright/viewport-hinge";
-
-/** Exercise the real OGG Opus decoder without an external audio download. */
-const opusRecording = readFileSync(
-	resolve(process.cwd(), "../../data/recitation/fixtures/silence-120s.ogg"),
-);
-/**
- * Exercise the real MP3 decoder without an external audio download. The clip
- * is a full two minutes while manifests describe the real recordings they
- * stand in for, so resume→end playback can be much longer than the aligned
- * tail — tests that wait for chapter completion must account for the gap.
- */
-const recording = readFileSync(
-	resolve(process.cwd(), "../../data/recitation/fixtures/silence-120s.mp3"),
-);
-
-async function seedRecording(
-	page: Page,
-	perekId: number,
-	format: "mp3" | "ogg-opus" = "mp3",
-) {
-	const api = `/api/recitation/${perekId}`;
-	const response = await page.request.get(api);
-	expect(response.ok()).toBe(true);
-	const manifest = await response.json();
-	const audio = format === "ogg-opus" ? opusRecording : recording;
-	const audioHash = createHash("sha256").update(audio).digest("hex");
-	const mp3Path = `/recordings/${perekId}_record.mp3`;
-	const opusPath = `/recordings/opus-24k/${audioHash}.ogg`;
-	const origin = new URL(response.url()).origin;
-	await page.route(`**${api}`, (route) =>
-		route.fulfill({
-			response,
-			json: {
-				...manifest,
-				audioUrl: origin + mp3Path,
-				audioSha256: audioHash,
-				playback:
-					format === "ogg-opus"
-						? {
-								format,
-								bitrate: 24000,
-								audioSha256: audioHash,
-								audioUrl: origin + opusPath,
-							}
-						: undefined,
-			},
-		}),
-	);
-	await page.route(
-		origin + (format === "ogg-opus" ? opusPath : mp3Path),
-		(route) =>
-			route.fulfill({
-				body: audio,
-				contentType: format === "ogg-opus" ? "audio/ogg" : "audio/mpeg",
-				headers: { "content-length": String(audio.length) },
-			}),
-	);
-	return manifest;
-}
 
 async function chapterReader(page: Page, perekId: number, chapter: string) {
 	await page.goto(`/929/${perekId}?book`);
@@ -114,9 +56,7 @@ test.describe("Recitation in the book reader", () => {
 			page,
 		}) => {
 			test.setTimeout(90_000);
-			// Prepare the real canonical manifest before measuring the interaction;
-			// a cold development route compilation can outlast the UI assertion.
-			const manifest = await seedRecording(page, perekId);
+			const manifest = await seedRecitationFixture(page, perekId);
 			expect(manifest.durationMs).toBeLessThanOrEqual(120000);
 			const { toggle, reader, text } = await chapterReader(
 				page,
@@ -161,9 +101,8 @@ test.describe("Recitation in the book reader", () => {
 		}) => {
 			// Worst case the completion wait is half the 120s fixture plus margin.
 			test.setTimeout(120_000);
-			const manifest = await seedRecording(page, 829, format);
-			// 2× playback: the 120s fixture stretches resume→end playback far past
-			// the manifest's aligned tail; doubling speed halves the completion wait.
+			const manifest = await seedRecitationFixture(page, 829, { format });
+			// 2× playback halves the short deterministic tail after the final pasuk.
 			await page.addInitScript(() =>
 				localStorage.setItem(
 					"perekRecitationSettings",
@@ -219,9 +158,11 @@ test.describe("Recitation in the book reader", () => {
 				.toEqual(highlightLabels.map((label) => [label, "rgb(233, 239, 248)"]));
 			await expect(first).not.toHaveAttribute("aria-current", "true");
 			// A pasuk preview bookmarks where continuous playback resumes. Preview
-			// the final pasuk so the continuous tail stays inside the test window —
-			// the fixture recording is a full two minutes.
-			const lastPasuk = manifest.words.at(-1).pasuk;
+			// the final pasuk; deterministic fixture timings place it near the end
+			// of the two-minute silence, so only a short tail remains.
+			const lastWord = manifest.words[manifest.words.length - 1];
+			if (!lastWord) throw new Error("Seeded recitation fixture has no words");
+			const lastPasuk = lastWord.pasuk;
 			const starts = (
 				manifest.words as { pasuk: number; startMs: number | null }[]
 			)
@@ -258,8 +199,8 @@ test.describe("Recitation in the book reader", () => {
 			}
 			await reader.getByRole("button", { name: "המשך ההקראה" }).click();
 			// Continuous playback resumed at the last pasuk's bookmark and plays to
-			// the decoded buffer's end — the 120s fixture, not the manifest's
-			// duration; at 2× speed that tail is halved.
+			// the decoded buffer's end. The fixture puts that pasuk near the end of
+			// the 120s clip; at 2× speed the remaining tail is halved.
 			await expect(
 				reader.getByRole("button", { name: "השמעת כל הפרק" }),
 			).toBeVisible({ timeout: (120_000 - lastPasukStart) / 2 + 15_000 });
@@ -281,7 +222,8 @@ test.describe("Recitation in the book reader", () => {
 			if (/\/api\/recitation\/|\/recordings\//.test(request.url()))
 				requests.push(request.url());
 		});
-		const { toggle } = await chapterReader(page, 142, "כה");
+		await seedMissingRecitationFixture(page, 829);
+		const { toggle } = await chapterReader(page, 829, "י");
 		await expect(toggle).toBeDisabled();
 		await toggle.hover();
 		await expect(toggle).toHaveAttribute("title", "אין הקלטה לפרק זה");
@@ -337,7 +279,7 @@ for (const { transition, start, resized } of [
 				window.recitationPlayback = playback;
 			};
 		});
-		await seedRecording(page, 829);
+		await seedRecitationFixture(page, 829);
 		const { toggle, reader } = await chapterReader(page, 829, "י");
 		await toggle.click();
 		await reader.getByRole("button", { name: "השמעת כל הפרק" }).click();
@@ -424,26 +366,7 @@ test("chapter settings shortcut focuses narration and schedules exact verses wit
 			return source;
 		};
 	});
-	const response = await page.request.get("/api/recitation/829");
-	expect(response.ok()).toBe(true);
-	const manifest = await response.json();
-	await page.route("**/api/recitation/829", (route) =>
-		route.fulfill({
-			response,
-			json: {
-				...manifest,
-				playback: undefined,
-				audioSha256: createHash("sha256").update(recording).digest("hex"),
-			},
-		}),
-	);
-	await page.route("**/recordings/829_record.mp3", (route) =>
-		route.fulfill({
-			body: recording,
-			contentType: "audio/mpeg",
-			headers: { "content-length": String(recording.length) },
-		}),
-	);
+	const manifest = await seedRecitationFixture(page, 829);
 	const { toggle, reader } = await chapterReader(page, 829, "י");
 	await expect(
 		reader.getByRole("button", { name: "הגדרות קריינות" }),
@@ -550,32 +473,7 @@ test("chapter-only recordings honor volume and speed through Web Audio, retainin
 			return gain;
 		};
 	});
-	const response = await page.request.get("/api/recitation/829");
-	expect(response.ok()).toBe(true);
-	const manifest = await response.json();
-	await page.route("**/api/recitation/829", (route) =>
-		route.fulfill({
-			response,
-			json: {
-				...manifest,
-				playback: undefined,
-				alignmentStatus: "pending",
-				words: manifest.words.map((word: Record<string, unknown>) => ({
-					...word,
-					startMs: null,
-					endMs: null,
-				})),
-				audioSha256: createHash("sha256").update(recording).digest("hex"),
-			},
-		}),
-	);
-	await page.route("**/recordings/829_record.mp3", (route) =>
-		route.fulfill({
-			body: recording,
-			contentType: "audio/mpeg",
-			headers: { "content-length": String(recording.length) },
-		}),
-	);
+	await seedRecitationFixture(page, 829, { alignment: "pending" });
 	const { toggle, reader } = await chapterReader(page, 829, "י");
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-pressed", "true");
