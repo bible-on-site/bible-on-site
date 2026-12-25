@@ -33,6 +33,19 @@ final class ReadingUnitPresentationTests: XCTestCase {
         )
     }
 
+    func testCanonicalRangeValidationTreatsAMissingEndSegmentAsThePasukEnd() {
+        func samePasukRange(startSegmentIndex: Int?, endSegmentIndex: Int?) -> ScriptureRange {
+            ScriptureRange(
+                start: ScriptureCoordinate(perekID: 1, pasuk: 1, segmentIndex: startSegmentIndex),
+                end: ScriptureCoordinate(perekID: 1, pasuk: 1, segmentIndex: endSegmentIndex)
+            )
+        }
+
+        XCTAssertTrue(samePasukRange(startSegmentIndex: 1, endSegmentIndex: nil).isValidCanonicalRange)
+        XCTAssertTrue(samePasukRange(startSegmentIndex: nil, endSegmentIndex: 0).isValidCanonicalRange)
+        XCTAssertFalse(samePasukRange(startSegmentIndex: 2, endSegmentIndex: 1).isValidCanonicalRange)
+    }
+
     func testDistinctPerekIDsKeepFirstRangeAppearanceOrder() {
         let ids = ReadingRangeSlicing.distinctPerekIDs(
             for: [
