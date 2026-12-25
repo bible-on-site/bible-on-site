@@ -34,5 +34,11 @@
                 <data android:pathPrefix="/929" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name=".reader.perushim.PerushimDiagnosticsProvider"
+            android:authorities="${applicationId}.perushim-diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

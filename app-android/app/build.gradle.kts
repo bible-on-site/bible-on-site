@@ -108,6 +108,25 @@ val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
     }
     into(scriptureFontAssetsDirectory)
 }
+// The internal/debug validation lanes carry the notes payload compressed. Store
+// PAD delivery remains outside this native slice, but explicit download must
+// still materialize and validate the real SQLite bytes fully offline.
+val perushimPayloadSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
+        "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gz",
+)
+val perushimPayloadAssetsDirectory = layout.buildDirectory.dir("generated/perushim-payload-assets")
+val copyPerushimPayloadAsset = tasks.register<Copy>("copyPerushimPayloadAsset") {
+    doFirst {
+        check(perushimPayloadSource.asFile.isFile) {
+            "Missing shared compressed perushim payload: $perushimPayloadSource"
+        }
+    }
+    from(perushimPayloadSource.asFile.parent) {
+        include(perushimPayloadSource.asFile.name)
+    }
+    into(perushimPayloadAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -198,6 +217,11 @@ androidComponents {
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyScriptureFontAsset) { task ->
             task.destinationDirectory
+        }
+        if (variant.buildType == debugBuildType || variant.buildType == internalBuildType) {
+            variant.sources.assets?.addGeneratedSourceDirectory(copyPerushimPayloadAsset) { task ->
+                task.destinationDirectory
+            }
         }
     }
 }

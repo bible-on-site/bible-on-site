@@ -70,4 +70,29 @@
     <item name="SelectionCopyButton" type="id" />
     <item name="SelectionShareButton" type="id" />
     <item name="SelectionCountLabel" type="id" />
+    <!-- Perushim sheet, inline commentary, focused pasuk, and reading axis -->
+    <item name="PerushimChevronButton" type="id" />
+    <item name="PerushimContentViewport" type="id" />
+    <item name="PerushimDragHandle" type="id" />
+    <item name="PerushimHeading" type="id" />
+    <item name="PerushNameSearch" type="id" />
+    <item name="InlineCommentaryLimitMessage" type="id" />
+    <item name="PerushimSelectionStatus" type="id" />
+    <item name="PerushCheckBox" type="id" />
+    <item name="PerushReadingTimeBadge" type="id" />
+    <item name="PerushimEmptyState" type="id" />
+    <item name="PerushimEmptyIcon" type="id" />
+    <item name="GoToPerushimSettingsButton" type="id" />
+    <item name="ExportPerushimLogsButton" type="id" />
+    <item name="InlinePerushName" type="id" />
+    <item name="FocusedPasukOverlay" type="id" />
+    <item name="FocusedPerushimCollection" type="id" />
+    <item name="FocusedPasukText" type="id" />
+    <item name="FocusedPerushName" type="id" />
+    <item name="PerushReadingProgressBar" type="id" />
+    <!-- Preferences pack lifecycle and commentary cap -->
+    <item name="InlineCommentaryLimitPicker" type="id" />
+    <item name="DownloadPerushimButton" type="id" />
+    <item name="CancelPerushimDownloadButton" type="id" />
+    <item name="RemovePerushimButton" type="id" />
 </resources>

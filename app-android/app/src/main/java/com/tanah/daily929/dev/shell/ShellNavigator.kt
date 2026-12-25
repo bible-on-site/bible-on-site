@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.shell
 
 import android.os.Handler
-import android.view.View
 import android.widget.FrameLayout
 import android.app.Activity
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -112,6 +111,26 @@ internal class ShellNavigator(
     private fun renderReader(route: ShellRoute.PerekReader) {
         val installer = ReaderSurfaceInstaller(activity, state, handler, background)
         installer.onOpenPicker = { openIndexPicker() }
+        installer.onOpenPerushimDownloadPreferences = {
+            state.perushimDownloadRequested = true
+            pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+        }
+        installer.onOpenPerekLink = { target ->
+            val liveReader = state.readerSurface
+            if (liveReader != null) {
+                liveReader.pendingPasukLanding = target.pasukNumber
+                liveReader.openAt(target.perekId)
+            } else {
+                pushUser(
+                    ShellRoute.PerekReader(
+                        ShellRoute.PerekReader.Kind.CALENDAR,
+                        perekId = target.perekId,
+                        pasukNumber = target.pasukNumber,
+                        articleId = target.articleId,
+                    ),
+                )
+            }
+        }
         val surface = installer.createSurface(route)
         if (surface == null) {
             renderScaffold(route)
@@ -126,7 +145,16 @@ internal class ShellNavigator(
     private fun renderScaffold(route: ShellRoute) {
         state.readerSurface = null
         rootFrame.removeAllViews()
-        rootFrame.addView(ScaffoldScreenView.create(activity, route, resolutionSummary(route, state)))
+        val preferencesRoute = route is ShellRoute.Scaffold &&
+            route.destination == ShellRoute.ScaffoldDestination.PREFERENCES
+        val preferencesScreen = if (preferencesRoute) {
+            createPreferencesScreen(activity, state, handler, background)
+        } else {
+            null
+        }
+        val content = preferencesScreen
+            ?: ScaffoldScreenView.create(activity, route, resolutionSummary(route, state))
+        rootFrame.addView(content)
         rootFrame.addView(capsule.view)
     }
 

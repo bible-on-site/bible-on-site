@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.navigation.NavigationGate
 import com.tanah.daily929.dev.navigation.PendingAppLinkChannel
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.shell.home.HomeScreenView
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 
@@ -33,6 +34,15 @@ internal class ShellState {
 
     /** Durable preferences once startup loads them. */
     var preferences: AppPreferences? = null
+
+    /** Shell-scoped perushim services shared by reader appearances and preferences. */
+    var perushimEnvironment: AndroidPerushimEnvironment? = null
+
+    /** One-shot request carried from the reader sheet into the preferences pack row. */
+    var perushimDownloadRequested = false
+
+    /** One-shot reader interaction restoration payload consumed by the next reader construction. */
+    var readerInteractionRestore: ReaderInteractionRestore? = null
 
     /** The offline starter snapshot when a valid cache exists. */
     var starterSnapshot: StarterSnapshotCache.StarterSnapshot? = null

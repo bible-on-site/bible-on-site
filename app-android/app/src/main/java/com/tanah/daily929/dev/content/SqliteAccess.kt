@@ -49,4 +49,7 @@ class SqliteRow(private val values: Map<String, Any?>) {
 
     /** Returns [column] as a long when SQLite produced any numeric value. */
     fun long(column: String): Long? = (values[column] as? Number)?.toLong()
+
+    /** Returns [column] as bytes when SQLite produced a blob value. */
+    fun bytes(column: String): ByteArray? = values[column] as? ByteArray
 }
