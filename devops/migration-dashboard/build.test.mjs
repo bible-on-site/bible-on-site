@@ -202,6 +202,15 @@ test("keeps release gates out of feature coverage", () => {
 	assert.equal(model.totals.android.verified, 0);
 	assert.equal(model.gates[0].platforms.android.status, "verified");
 	assert.equal(model.gates[0].platforms.ios.status, "unassessed");
+
+	const unproven = buildModel(
+		[spec],
+		data({ gates: [{ title: "Cutover", android: { status: "verified" } }] }),
+		lockFor([spec]),
+	);
+	const html = renderHtml(unproven, meta);
+	assert.ok(html.includes("missing evidence"));
+	assert.ok(!html.includes(">verified</span>"));
 });
 
 test("rejects invalid progress data", () => {

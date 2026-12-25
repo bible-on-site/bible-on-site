@@ -254,7 +254,7 @@ function platformState(platform, result) {
 			`<span class="badge">excluded</span> ${escapeHtml(result.excluded)}`,
 		);
 	} else {
-		parts.push(`<span class="badge ${result.status}">${result.status}</span>`);
+		parts.push(`<span class="badge ${result.counted}">${result.counted}</span>`);
 		if (result.needsReview) {
 			parts.push('<span class="badge warn">needs re-verification</span>');
 		}
