@@ -81,6 +81,26 @@ internal class ShellNavigator(
     fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
         val installer = ReaderSurfaceInstaller(activity, state, handler, background)
         installer.onOpenPicker = { openIndexPicker() }
+        installer.onOpenPerushimDownloadPreferences = {
+            state.perushimDownloadRequested = true
+            pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+        }
+        installer.onOpenPerekLink = { target ->
+            val liveReader = state.readerSurface
+            if (liveReader != null) {
+                liveReader.pendingPasukLanding = target.pasukNumber
+                liveReader.openAt(target.perekId)
+            } else {
+                pushUser(
+                    ShellRoute.PerekReader(
+                        ShellRoute.PerekReader.Kind.CALENDAR,
+                        perekId = target.perekId,
+                        pasukNumber = target.pasukNumber,
+                        articleId = target.articleId,
+                    ),
+                )
+            }
+        }
         val surface = installer.createSurface(route)
         state.readerSurface = surface
         return surface

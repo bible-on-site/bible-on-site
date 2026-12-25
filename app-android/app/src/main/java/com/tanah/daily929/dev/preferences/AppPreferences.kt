@@ -106,6 +106,30 @@ class AppPreferences(
     val pasukFontFactor: Double
         get() = fontFactor * pasukFontPercent / 100.0
 
+    /** The perush-specific font percent — normalized into 50–200, default 100. */
+    var perushFontPercent: Double
+        get() = normalizeFontPercent(store.getDouble(KEY_PERUSH_FONT_PERCENT, FONT_PERCENT_DEFAULT))
+        set(value) {
+            store.putDouble(KEY_PERUSH_FONT_PERCENT, normalizeFontPercent(value))
+            notifyChanged()
+        }
+
+    /** Effective perush scaling factor: master × perush percent. */
+    val perushFontFactor: Double
+        get() = fontFactor * perushFontPercent / 100.0
+
+    /** Maximum commentary sources shown across a chapter — normalized to the reference 1–100 cap. */
+    var inlineCommentaryLimit: Int
+        get() = store.getInt(KEY_INLINE_COMMENTARY_LIMIT, INLINE_COMMENTARY_LIMIT_DEFAULT)
+            .coerceIn(INLINE_COMMENTARY_LIMIT_MIN, INLINE_COMMENTARY_LIMIT_MAX)
+        set(value) {
+            store.putInt(
+                KEY_INLINE_COMMENTARY_LIMIT,
+                value.coerceIn(INLINE_COMMENTARY_LIMIT_MIN, INLINE_COMMENTARY_LIMIT_MAX),
+            )
+            notifyChanged()
+        }
+
     /** Extra letter spacing for reading text in device-independent units — default 0.65, max 2. */
     var readingLetterSpacing: Double
         get() = normalizeReadingLetterSpacing(
@@ -218,6 +242,12 @@ class AppPreferences(
         /** Normative key for the pasuk font percent. */
         const val KEY_PASUK_FONT_PERCENT = "pasukFontPercent"
 
+        /** Normative key for the perush font percent. */
+        const val KEY_PERUSH_FONT_PERCENT = "perushFontPercent"
+
+        /** Normative key for the inline commentary cap. */
+        const val KEY_INLINE_COMMENTARY_LIMIT = "inlineCommentaryLimit"
+
         /** Normative key for the reading letter spacing. */
         const val KEY_READING_LETTER_SPACING = "readingLetterSpacing"
 
@@ -280,6 +310,15 @@ class AppPreferences(
 
         /** Default font percent. */
         const val FONT_PERCENT_DEFAULT = 100.0
+
+        /** Inline commentary cap normalization bounds and default. */
+        const val INLINE_COMMENTARY_LIMIT_MIN = 1
+
+        /** Maximum inline commentary cap. */
+        const val INLINE_COMMENTARY_LIMIT_MAX = 100
+
+        /** Default inline commentary cap. */
+        const val INLINE_COMMENTARY_LIMIT_DEFAULT = 5
 
         /** Default reading letter spacing in dips. */
         const val READING_LETTER_SPACING_DEFAULT = 0.65

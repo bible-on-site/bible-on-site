@@ -16,6 +16,9 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
+import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
+import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
+import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimRenderContext
 
 /**
  * The grouped render inputs of the pasuk rows — display transforms, resolved
@@ -140,67 +143,73 @@ class PerekPageContentView(
         scrollView.scrollTo(0, 0)
     }
 
-    /** Renders the loading state. */
-    fun renderLoading() {
-        loadingOverlay.visibility = View.VISIBLE
-        errorPanel.visibility = View.GONE
-        loadingOverlay.removeAllViews()
-        val spinner = ProgressBar(context)
-        loadingOverlay.addView(
-            spinner,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER
-            },
-        )
-        val label = TextView(context).apply {
-            id = R.id.PerekLoadingLabel
-            text = "טוען את הפרק…"
-            textSize = 16f
-            setTextColor(PasukTextRenderer.BODY_LIGHT)
+    /** Loading/error state panels — the load lifecycle visuals of the page. */
+    inner class LoadStateRenderer {
+        /** Renders the loading state. */
+        fun renderLoading() {
+            loadingOverlay.visibility = View.VISIBLE
+            errorPanel.visibility = View.GONE
+            loadingOverlay.removeAllViews()
+            val spinner = ProgressBar(context)
+            loadingOverlay.addView(
+                spinner,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER
+                },
+            )
+            val label = TextView(context).apply {
+                id = R.id.PerekLoadingLabel
+                text = "טוען את הפרק…"
+                textSize = 16f
+                setTextColor(PasukTextRenderer.BODY_LIGHT)
+            }
+            loadingOverlay.addView(
+                label,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER
+                    topMargin = dp(LOADING_LABEL_TOP_MARGIN_DP)
+                },
+            )
         }
-        loadingOverlay.addView(
-            label,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+
+        /** Renders the retryable error panel — never a spinner forever (#2084). */
+        fun renderError(message: String) {
+            loadingOverlay.visibility = View.GONE
+            errorPanel.visibility = View.VISIBLE
+            errorPanel.removeAllViews()
+            val label = TextView(context).apply {
+                text = message
+                textSize = 16f
                 gravity = Gravity.CENTER
-                topMargin = dp(LOADING_LABEL_TOP_MARGIN_DP)
-            },
-        )
+                textDirection = View.TEXT_DIRECTION_RTL
+                setTextColor(PasukTextRenderer.BODY_LIGHT)
+            }
+            errorPanel.addView(
+                label,
+                LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(ERROR_PANEL_TOP_MARGIN_DP)
+                },
+            )
+            val retry = TextView(context).apply {
+                text = "נסה שוב"
+                textSize = 17f
+                setTextColor(PasukTextRenderer.PRIMARY_LIGHT)
+                setPadding(dp(24f), dp(12f), dp(24f), dp(12f))
+                setOnClickListener { callbacks?.onRetry() }
+            }
+            errorPanel.addView(
+                retry,
+                LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = dp(ERROR_RETRY_TOP_MARGIN_DP)
+                },
+            )
+        }
     }
 
-    /** Renders the retryable error panel — never a spinner forever (#2084). */
-    fun renderError(message: String) {
-        loadingOverlay.visibility = View.GONE
-        errorPanel.visibility = View.VISIBLE
-        errorPanel.removeAllViews()
-        val label = TextView(context).apply {
-            text = message
-            textSize = 16f
-            gravity = Gravity.CENTER
-            textDirection = View.TEXT_DIRECTION_RTL
-            setTextColor(PasukTextRenderer.BODY_LIGHT)
-        }
-        errorPanel.addView(
-            label,
-            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(ERROR_PANEL_TOP_MARGIN_DP)
-            },
-        )
-        val retry = TextView(context).apply {
-            text = "נסה שוב"
-            textSize = 17f
-            setTextColor(PasukTextRenderer.PRIMARY_LIGHT)
-            setPadding(dp(24f), dp(12f), dp(24f), dp(12f))
-            setOnClickListener { callbacks?.onRetry() }
-        }
-        errorPanel.addView(
-            retry,
-            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(ERROR_RETRY_TOP_MARGIN_DP)
-            },
-        )
-    }
+    /** The load-state renderer instance. */
+    internal val stateRenderer = LoadStateRenderer()
 
     /** The scrolling header — source line, Hebrew date, reading-time badge. */
     fun renderHeader(source: String, hebrewDate: String, estimatedSeconds: Int?) {
@@ -249,6 +258,7 @@ class PerekPageContentView(
         payloadPesukim: List<Pasuk>,
         shnayim: Boolean,
         params: PasukRowRenderParams,
+        inlinePerushim: InlinePerushimRenderContext? = null,
     ) {
         loadingOverlay.visibility = View.GONE
         errorPanel.visibility = View.GONE
@@ -259,14 +269,48 @@ class PerekPageContentView(
 
         val items = PasukDisplayItems.create(payloadPesukim, shnayim)
         for (item in items) {
+            val cell = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                tag = item.pasuk.pasukNum
+            }
             val row = rowFactory.buildPasukRow(item.pasuk, item.isRepeatedCopy, params)
-            rowsColumn.addView(row)
+            rowFactory.attachPasukGestures(cell, item.pasuk)
+            cell.addView(row)
+            rowsColumn.addView(cell)
+            if (item.isLastCopy) {
+                addInlinePerushim(item.pasuk.pasukNum, inlinePerushim, cell)
+            }
         }
         // The blank footer keeps the final reading row clear of the floating
         // bottom bar; it never counts as read or unread text.
         val footer = View(context)
         rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
         rowsColumn.post { scrollProbe.publishScrollAnchor(userDriven = false) }
+    }
+
+    /** Appends every checked commentary block of one pasuk, once per pasuk on its final copy. */
+    private fun addInlinePerushim(
+        pasukNum: Int,
+        inlinePerushim: InlinePerushimRenderContext?,
+        cell: LinearLayout,
+    ) {
+        val displays = inlinePerushim?.displaysForPasuk?.invoke(pasukNum).orEmpty()
+        if (displays.isEmpty() || inlinePerushim == null) {
+            return
+        }
+        val blockColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16f), dp(2f), dp(16f), dp(4f))
+        }
+        for (display in displays) {
+            val block = InlinePerushimBlockView(context)
+            block.pasukNum = pasukNum
+            block.bind(display, inlinePerushim.bindInputs())
+            blockColumn.addView(block)
+        }
+        cell.addView(blockColumn)
     }
 
     /** Re-renders selection states in place — toggle feedback without a full rebuild. */
@@ -277,10 +321,6 @@ class PerekPageContentView(
             row.setBackgroundColor(if (selection.contains(pasukNum)) SELECTED_ROW_COLOR else Color.TRANSPARENT)
         }
     }
-
-
-    /** The tap/double-tap/long-press chain — taps never conflict with text selection (rows are not selectable). */
-
 
     /** Mounts the תיקון קוראים continuous flow in place of the rows. */
     fun renderTikkun(
@@ -316,15 +356,18 @@ class PerekPageContentView(
         tikkunView?.visibility = View.GONE
     }
 
-    /** The scroll anchor of the list surface — first visible pasuk and content-end visibility. */
-
-
     /**
-     * Completion measured at reading content, not layout padding: the final
-     * reading row's bottom edge inside the viewport — the blank footer never
-     * completes the axis, and a chapter fitting on screen completes at once.
+     * Measures visible shares of the fully published inline commentary blocks
+     * of [anchorPasukNum]. Null means at least one block is still in its fixed
+     * loading slot; the progress axis must remain at the pasuk boundary rather
+     * than fabricate interpolation.
      */
-
+    fun measureInlinePerushim(anchorPasukNum: Int): Map<Int, Double>? = InlinePerushimMeasurement.measure(
+        rowsColumn = rowsColumn,
+        column = column,
+        scrollView = scrollView,
+        anchorPasukNum = anchorPasukNum,
+    )
 
     /** Pasuk row construction — typography application plus the gesture chain. */
     inner class RowFactory {
@@ -356,11 +399,12 @@ class PerekPageContentView(
             if (params.selection.contains(pasuk.pasukNum)) {
                 row.setBackgroundColor(SELECTED_ROW_COLOR)
             }
-            attachRowGestures(row, pasuk)
+            attachPasukGestures(row, pasuk)
             return row
         }
 
-        private fun attachRowGestures(row: TextView, pasuk: Pasuk) {
+        /** Shares the reference whole-cell gesture chain with scripture and commentary ink. */
+        fun attachPasukGestures(row: View, pasuk: Pasuk) {
             val detector = GestureDetector(
                 context,
                 object : GestureDetector.SimpleOnGestureListener() {
@@ -468,8 +512,6 @@ class PerekPageContentView(
             }
         }
     }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 
     /** Page constants. */
     companion object {

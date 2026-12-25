@@ -9,7 +9,9 @@ import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
+import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
 import java.util.concurrent.ExecutorService
@@ -45,6 +47,9 @@ internal class ProductShellController(
 
     /** Restores state, wires collaborators, and starts cold-start orchestration. */
     fun onCreate(savedInstanceState: Bundle?) {
+        val perushimEnvironment = AndroidPerushimEnvironment(activity)
+        state.perushimEnvironment = perushimEnvironment
+        state.perushimPackInteraction = PerushimPackInteraction(perushimEnvironment, handler, background)
         navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
@@ -54,7 +59,12 @@ internal class ProductShellController(
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
         restoreInstanceState(savedInstanceState)
-        consumeColdStartLink(savedInstanceState)
+        if (savedInstanceState == null) {
+            AppLink.parse(activity.intent?.dataString)?.let { target ->
+                state.linkChannel.store(target)
+                coldStartLinkPending = true
+            }
+        }
         startStartupPipeline()
     }
 
@@ -91,22 +101,26 @@ internal class ProductShellController(
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
+        state.readerSurface?.let { surface ->
+            val (sheetOpen, sheetQuery, sheetScrollY) = surface.perushimChrome.sheetInteractionState()
+            outState.putBoolean(STATE_PERUSHIM_SHEET_OPEN, sheetOpen)
+            outState.putString(STATE_PERUSHIM_SHEET_QUERY, sheetQuery)
+            outState.putInt(STATE_PERUSHIM_SHEET_SCROLL, sheetScrollY)
+            outState.putInt(STATE_FOCUSED_PASUK, surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum)
+            outState.putString(
+                STATE_CHECKED_PERUSHIM,
+                surface.perushimFeature.snapshot().checkedPerushim.joinToString(","),
+            )
+        }
     }
 
     /** Releases the background lanes and the featured card's dated refresh. */
     fun onDestroy() {
         destroyed = true
         navigator.featuredBinder?.close()
+        state.perushimEnvironment?.close()
+        state.perushimEnvironment = null
         background.shutdown()
-    }
-
-    private fun consumeColdStartLink(savedInstanceState: Bundle?) {
-        if (savedInstanceState != null) {
-            return
-        }
-        val target = AppLink.parse(activity.intent?.dataString) ?: return
-        state.linkChannel.store(target)
-        coldStartLinkPending = true
     }
 
     private fun startStartupPipeline() {
@@ -169,11 +183,27 @@ internal class ProductShellController(
             state.linkChannel.store(target)
             coldStartLinkPending = true
         }
+        if (savedInstanceState?.containsKey(STATE_PERUSHIM_SHEET_OPEN) == true) {
+            state.readerInteractionRestore = ReaderInteractionRestore(
+                sheetOpen = savedInstanceState.getBoolean(STATE_PERUSHIM_SHEET_OPEN),
+                sheetQuery = savedInstanceState.getString(STATE_PERUSHIM_SHEET_QUERY).orEmpty(),
+                sheetScrollY = savedInstanceState.getInt(STATE_PERUSHIM_SHEET_SCROLL),
+                focusedPasukNum = savedInstanceState.getInt(STATE_FOCUSED_PASUK).takeIf { it > 0 },
+                checkedPerushim = savedInstanceState.getString(STATE_CHECKED_PERUSHIM).orEmpty()
+                    .split(',')
+                    .mapNotNull { it.toIntOrNull() },
+            )
+        }
     }
 
     private companion object {
         private const val STATE_NAV_STACK = "shell.navStack"
         private const val STATE_PENDING_LINK = "shell.pendingLink"
+        private const val STATE_PERUSHIM_SHEET_OPEN = "reader.perushimSheetOpen"
+        private const val STATE_PERUSHIM_SHEET_QUERY = "reader.perushimSheetQuery"
+        private const val STATE_PERUSHIM_SHEET_SCROLL = "reader.perushimSheetScroll"
+        private const val STATE_FOCUSED_PASUK = "reader.focusedPasuk"
+        private const val STATE_CHECKED_PERUSHIM = "reader.checkedPerushim"
         private const val BACKGROUND_THREADS = 2
     }
 }

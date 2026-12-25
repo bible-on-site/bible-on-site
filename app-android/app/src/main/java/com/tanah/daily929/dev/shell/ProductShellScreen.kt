@@ -44,6 +44,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
+import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator
@@ -246,14 +247,43 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
-            else -> ScaffoldScreen(
-                route = route,
-                resolutionSummary = state.scaffoldResolutionSummary,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
-                navigator = navigator,
-            )
+            else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
+    }
+}
+
+/** The non-home content — the real preferences screen when its slice renders, the scaffold otherwise. */
+@Composable
+private fun ScaffoldDestinationContent(
+    route: ShellRoute,
+    state: ShellState,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
+) {
+    val packInteraction = (route as? ShellRoute.Scaffold)
+        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
+        ?.let { state.perushimPackInteraction }
+    if (packInteraction != null) {
+        PreferencesScreen(
+            interaction = packInteraction,
+            preferences = state.preferences,
+            consumeDownloadRequest = {
+                val requested = state.perushimDownloadRequested
+                state.perushimDownloadRequested = false
+                requested
+            },
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+        )
+    } else {
+        ScaffoldScreen(
+            route = route,
+            resolutionSummary = state.scaffoldResolutionSummary,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            navigator = navigator,
+        )
     }
 }
 
