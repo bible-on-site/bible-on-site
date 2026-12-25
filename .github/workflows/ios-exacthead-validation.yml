@@ -21,9 +21,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - device_kind: iphone
-            device_label: compact iPhone
-            result_label: iPhone
+          # The required PR lane already owns compact-iPhone evidence as part
+          # of its full unit+XCUITest pass. Spending a second serialized
+          # xcode-27 slot on that same size class would delay required lanes
+          # without adding merge evidence; this auxiliary lane exists for the
+          # regular-width iPad coverage the required lane does not exercise.
           - device_kind: ipad
             device_label: regular-width iPad
             result_label: iPad
