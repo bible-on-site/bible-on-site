@@ -59,6 +59,7 @@ mutation Apply($id: String!) {
     id
     entryId     # the live entry the change was applied to
     status      # "APPLIED"
+    revalidation # post-commit website invalidation outcome
     updatedAt
   }
 }
@@ -69,12 +70,26 @@ mutation Apply($id: String!) {
 - **New entry** (`entryId` was null): a new entry is created — this requires both
   `proposedUniqueName` and `proposedTitle` (the entry's non-null columns) — and the revision
   is linked back to the new entry.
+- A content-overwriting apply recomputes the entry's reading metric and ordered progress
+  blocks in the same database transaction. A metadata-only apply does not fabricate metrics
+  for content it did not overwrite; a null body on a newly created entry is verified empty
+  and receives the canonical zero-word metric. Databases that predate the reading-metrics
+  migration skip the metric write, while a partially present/corrupt metrics schema aborts
+  the revision write rather than committing an incomplete metric.
 - Re-applying an already-`APPLIED` revision is rejected (`BAD_REQUEST`); a missing revision
   or a deleted target entry returns `NOT_FOUND`.
 - When the revision declares `baseRevisionId`, applying while the entry's APPLIED head has
   moved elsewhere is rejected (`BAD_REQUEST`, stale base) — fetch the current head and
   re-submit the proposal to retry. On a successful apply the revision's stored
   `baseRevisionId` is stamped with the head it displaced.
+- After commit the mutation invalidates the current `/pedia/<uniqueName>` route. When the
+  apply changes `unique_name`, the old route is invalidated too. `revalidation` reports
+  `APPLIED` when the website accepts/enqueues the work, `FAILED` when delivery fails after
+  the database commit, or `SKIPPED` when the API instance has no revalidation endpoint
+  configured. The committed database write succeeds in all three cases; `FAILED` means a
+  freshness/revalidation problem, not an unapplied revision. Apply responses always
+  populate `revalidation`; the schema marks it nullable because the same object type also
+  represents submitted/history revision rows that have no post-commit delivery outcome.
 
 ## Wiki-style history
 
@@ -465,7 +480,7 @@ are also written by the admin editor, so the API and the admin stay consistent.
 | Variable                     | Description                                                        |
 | ---------------------------- | ----------------------------------------------------------------- |
 | `TANAHPEDIA_REVISION_API_KEY`| Bearer token external AI clients must present. Endpoint fails closed when unset. |
-| `WEBSITE_URL`                | Website base URL the alias writes POST `/api/revalidate` to after commit. Revalidation reports `SKIPPED` when unset. |
+| `WEBSITE_URL`                | Website base URL entry/alias writes POST `/api/revalidate` to after commit. Revalidation reports `SKIPPED` when unset. |
 | `REVALIDATE_SECRET`          | Shared `x-revalidate-secret` header the website expects on revalidation calls. |
 
 Set them in the API environment (`.env` / ECS task definition). Never expose them client-side.

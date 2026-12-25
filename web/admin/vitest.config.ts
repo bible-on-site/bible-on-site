@@ -20,7 +20,14 @@ export default defineConfig({
 			// module report's denominator is this canonical universe; without
 			// it, files only the E2E build loads (routes, server-fn stubs) would
 			// fall outside the report entirely (#2707).
-			include: ["src/**/*.{ts,tsx}"],
+			include: [
+				"src/**/*.{ts,tsx}",
+				// The shared TypeScript counting contract is unit-tested through the
+				// admin suite and owned by the admin coverage flag.
+				"../shared/reading-metrics/**/*.ts",
+			],
+			// The shared contract lives outside the admin project root.
+			allowExternal: true,
 			exclude: [
 				"src/routeTree.gen.ts",
 				"src/test/**",
