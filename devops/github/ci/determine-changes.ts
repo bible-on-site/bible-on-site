@@ -222,6 +222,15 @@ export const MODULES = {
 			"devops/github/ci/determine-changes.ts",
 			// The rewrite lane and Codacy share this root SwiftLint contract.
 			".swiftlint.yml",
+			// The lane borrows the mobile-e2e bootstrapper to start its simulator.
+			// Keep the exact runtime inputs here rather than the whole Android-heavy
+			// mobile-e2e tree.
+			"app/mobile-e2e/package.json",
+			"app/mobile-e2e/boot-ios.mjs",
+			"app/mobile-e2e/simulator.mjs",
+			"app/mobile-e2e/ios-boot-observation.mjs",
+			"app/mobile-e2e/native-logs.mjs",
+			"app/mobile-e2e/ios_simulator_wallpaper.py",
 			// The scaffold copies these shared snapshots into the development bundle.
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",

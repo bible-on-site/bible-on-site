@@ -822,6 +822,27 @@ describe("detectChanges", () => {
 		}
 	});
 
+	test("iOS simulator bootstrap inputs validate the native Swift scaffold", () => {
+		const files = [
+			"app/mobile-e2e/package.json",
+			"app/mobile-e2e/boot-ios.mjs",
+			"app/mobile-e2e/simulator.mjs",
+			"app/mobile-e2e/ios-boot-observation.mjs",
+			"app/mobile-e2e/native-logs.mjs",
+			"app/mobile-e2e/ios_simulator_wallpaper.py",
+		];
+		for (const file of files) {
+			assert.deepEqual(detectChanges([file]).app_ios_swift, {
+				module_changed: false,
+				ci_changed: true,
+			}, file);
+		}
+		assert.deepEqual(detectChanges(["app/mobile-e2e/android-install.mjs"]).app_ios_swift, {
+			module_changed: false,
+			ci_changed: false,
+		});
+	});
+
 	test("shared bundled SQLite snapshots validate the native iOS scaffold without releasing it", () => {
 		const files = [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
