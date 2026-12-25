@@ -112,12 +112,21 @@ val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
 // The internal/debug validation lanes carry the notes payload compressed. Store
 // PAD delivery remains outside this native slice, but explicit download must
 // still materialize and validate the real SQLite bytes fully offline.
+// The in-APK asset name must not end in `.gz`: the Android asset packaging tool
+// silently decompresses such assets and strips the extension, which would ship
+// the raw 104 MB database under a name the runtime never looks up. The `.gzip`
+// suffix survives packaging and must stay in sync with
+// PerushimNotesService.NOTES_PAYLOAD_ASSET_NAME.
 val perushimPayloadSource = rootProject.layout.projectDirectory.file(
     "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
         "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gz",
 )
+val perushimPayloadAssetName = perushimPayloadSource.asFile.name.removeSuffix(".gz") + ".gzip"
 val perushimPayloadAssetsDirectory = layout.buildDirectory.dir("generated/perushim-payload-assets")
-val copyPerushimPayloadAsset = tasks.register<Copy>("copyPerushimPayloadAsset") {
+// Sync, not Copy: the whole generated directory feeds the variant assets, so a
+// renamed payload generation must sweep the previous file instead of shipping
+// both generations in the APK.
+val copyPerushimPayloadAsset = tasks.register<Sync>("copyPerushimPayloadAsset") {
     doFirst {
         check(perushimPayloadSource.asFile.isFile) {
             "Missing shared compressed perushim payload: $perushimPayloadSource"
@@ -125,6 +134,7 @@ val copyPerushimPayloadAsset = tasks.register<Copy>("copyPerushimPayloadAsset") 
     }
     from(perushimPayloadSource.asFile.parent) {
         include(perushimPayloadSource.asFile.name)
+        rename(perushimPayloadSource.asFile.name, perushimPayloadAssetName)
     }
     into(perushimPayloadAssetsDirectory)
 }

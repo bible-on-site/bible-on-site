@@ -203,8 +203,14 @@ class PerushimNotesService(
         /** Versioned notes database file name. */
         const val NOTES_DB_NAME = "sefaria-dump-5784-sivan-4.perushim_notes.sqlite"
 
-        /** Compressed offline development payload asset. */
-        const val NOTES_PAYLOAD_ASSET_NAME = "$NOTES_DB_NAME.gz"
+        /**
+         * Compressed offline development payload asset. The name must not end in
+         * `.gz` because the Android asset packaging tool silently decompresses
+         * such assets and strips the extension while building the APK, so the
+         * gzip stream would never reach the device. The `.gzip` suffix survives
+         * packaging; `copyPerushimPayloadAsset` performs the rename.
+         */
+        const val NOTES_PAYLOAD_ASSET_NAME = "$NOTES_DB_NAME.gzip"
 
         /** Tombstone file suffix for deliberate user removal. */
         const val REMOVED_MARKER_NAME = "$NOTES_DB_NAME.removed"
