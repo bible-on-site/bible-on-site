@@ -136,8 +136,8 @@ internal sealed class ReaderItemsViewKeyboard
 
 		if (e.Key is VirtualKey.Enter or VirtualKey.Space)
 		{
-			// Uniformly activatable lists still use the native ItemInvoked path;
-			// activating here as well would enqueue the same row twice.
+			// Uniformly activatable lists still use the native ItemInvoked path.
+			// Activating here as well would enqueue the same row twice.
 			if (!_nativeInvokeEnabled)
 			{
 				e.Handled = Invoke(_keyboardActivated, item);
