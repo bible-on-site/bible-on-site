@@ -7,14 +7,18 @@ import {
 } from "../../../../shared/reading-metrics/index";
 import {
 	type Executor,
+	estimateStoredMetricSeconds,
 	executePerushGroupPlan,
+	metricRowRateDrifted,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
 	pruneOrphanedPerushMetrics,
+	refreshMetricRowRate,
 	revalidateWebsite,
 	revalidationTargets,
 	type StoredPerushNoteMetric,
+	type StoredPerushTotalMetric,
 	sha256,
 } from "../../../scripts/backfill-reading-metrics-lib.mts";
 
@@ -57,6 +61,19 @@ function storedRowsFromPlan(
 			},
 		]),
 	);
+}
+
+function storedTotalFromPlan(
+	plan: ReturnType<typeof planPerushGroupMetrics>,
+	overrides: Partial<StoredPerushTotalMetric> = {},
+): StoredPerushTotalMetric {
+	return {
+		wordCount: plan.total.wordCount,
+		wordsPerMinute: READING_WORDS_PER_MINUTE,
+		calcVersion: READING_METRICS_CALC_VERSION,
+		sourceHash: plan.total.sourceHash,
+		...overrides,
+	};
 }
 
 describe("planPerushGroupMetrics", () => {
@@ -104,10 +121,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
@@ -123,10 +137,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			changedNotes,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([false, true]);
@@ -141,10 +152,7 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			withEarlierNote,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 
 		expect(replay.noteRows[1]).toMatchObject({
@@ -167,10 +175,13 @@ describe("planPerushGroupMetrics", () => {
 				{ ...row, calcVersion: READING_METRICS_CALC_VERSION - 1 },
 			]),
 		);
-		const replay = planPerushGroupMetrics(sampleNotes(), oldVersionNotes, {
-			calcVersion: READING_METRICS_CALC_VERSION - 1,
-			sourceHash: initial.total.sourceHash,
-		});
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			oldVersionNotes,
+			storedTotalFromPlan(initial, {
+				calcVersion: READING_METRICS_CALC_VERSION - 1,
+			}),
+		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([true, true]);
 		expect(replay.total.write).toBe(true);
@@ -181,15 +192,84 @@ describe("planPerushGroupMetrics", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 			true,
 		);
 
 		expect(replay.noteRows.map((row) => row.write)).toEqual([true, true]);
 		expect(replay.total.write).toBe(true);
+	});
+
+	it("repairs a fresh aggregate whose reading rate drifted without rewriting note rows", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
+		expect(replay.total).toEqual({
+			...initial.total,
+			write: true,
+		});
+	});
+
+	it("is idempotent after a rate-drift repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const repaired = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(repaired),
+		);
+
+		expect(replay.noteRows.map((row) => row.write)).toEqual([false, false]);
+		expect(replay.total.write).toBe(false);
+	});
+
+	it("recounts stale content instead of applying a rate-only repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const changedNotes = [
+			note(1, 0, FIRST_HTML),
+			note(2, 0, "<p>שלוש ארבע שונה</p><p>שש</p>"),
+		];
+		const replay = planPerushGroupMetrics(
+			changedNotes,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordCount: null,
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(replay.total.wordCount).toBe(6);
+		expect(replay.total.estimatedSeconds).toBe(2);
+	});
+
+	it("preserves null and zero stored aggregate counts during a rate repair", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		for (const wordCount of [null, 0]) {
+			const replay = planPerushGroupMetrics(
+				sampleNotes(),
+				storedRowsFromPlan(initial),
+				storedTotalFromPlan(initial, {
+					wordCount,
+					wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+				}),
+			);
+
+			expect(replay.total.wordCount).toBe(wordCount);
+			expect(replay.total.estimatedSeconds).toBe(wordCount);
+		}
 	});
 
 	it("rejects mixed, unordered or empty groups instead of writing ambiguous metrics", () => {
@@ -217,6 +297,84 @@ describe("sha256", () => {
 	it("matches the persisted sha256 hex contract", () => {
 		expect(sha256("אבג\nד")).toBe(independentSha256("אבג\nד"));
 	});
+});
+
+describe("reading-rate drift repair", () => {
+	const row = {
+		word_count: 221,
+		words_per_minute: READING_WORDS_PER_MINUTE - 1,
+		calc_version: READING_METRICS_CALC_VERSION,
+		source_hash: "hash",
+	};
+
+	it("detects drift only on rows whose hash and counting policy are fresh", () => {
+		expect(metricRowRateDrifted(row, "hash")).toBe(true);
+		expect(
+			metricRowRateDrifted(
+				{ ...row, words_per_minute: READING_WORDS_PER_MINUTE },
+				"hash",
+			),
+		).toBe(false);
+		expect(metricRowRateDrifted(row, "other-hash")).toBe(false);
+		expect(
+			metricRowRateDrifted(
+				{ ...row, calc_version: READING_METRICS_CALC_VERSION - 1 },
+				"hash",
+			),
+		).toBe(false);
+	});
+
+	it("derives seconds from stored counts, preserving null and zero", () => {
+		expect(estimateStoredMetricSeconds(221)).toBe(61);
+		expect(estimateStoredMetricSeconds(0)).toBe(0);
+		expect(estimateStoredMetricSeconds(null)).toBeNull();
+	});
+
+	it("updates only the aggregate rate fields", async () => {
+		const calls: { sql: string; params?: unknown[] }[] = [];
+		const db: Executor = {
+			execute: (sql, params) => {
+				calls.push({ sql, params });
+				return Promise.resolve([{ affectedRows: 1 }, undefined]);
+			},
+		};
+
+		await refreshMetricRowRate(db, "article", 7, row);
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.sql).toContain("UPDATE tanah_article_metric");
+		expect(calls[0]?.sql).not.toContain("word_count =");
+		expect(calls[0]?.sql).not.toContain("metric_block");
+		expect(calls[0]?.params).toEqual([
+			61,
+			READING_WORDS_PER_MINUTE,
+			7,
+			READING_METRICS_CALC_VERSION,
+			"hash",
+			READING_WORDS_PER_MINUTE - 1,
+		]);
+	});
+
+	it.each([
+		["perek", "tanah_perek_metric", "perek_id"],
+		["entry", "tanahpedia_entry_metric", "entry_id"],
+	] as const)(
+		"uses the fixed %s aggregate table contract",
+		async (kind, table, keyColumn) => {
+			const calls: { sql: string; params?: unknown[] }[] = [];
+			const db: Executor = {
+				execute: (sql, params) => {
+					calls.push({ sql, params });
+					return Promise.resolve([{ affectedRows: 1 }, undefined]);
+				},
+			};
+
+			await refreshMetricRowRate(db, kind, "key", row);
+
+			expect(calls[0]?.sql).toContain(`UPDATE ${table}`);
+			expect(calls[0]?.sql).toContain(`WHERE ${keyColumn} = ?`);
+		},
+	);
 });
 
 describe("executePerushGroupPlan", () => {
@@ -278,10 +436,7 @@ describe("executePerushGroupPlan", () => {
 		const replay = planPerushGroupMetrics(
 			sampleNotes(),
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 		const { calls, db } = recordingExecutor();
 
@@ -289,6 +444,34 @@ describe("executePerushGroupPlan", () => {
 
 		expect(result).toEqual({ notesWritten: 0, totalWritten: false });
 		expect(calls).toHaveLength(0);
+	});
+
+	it("writes only the aggregate when the reading rate alone drifted", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const { calls, db } = recordingExecutor();
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 0, totalWritten: true });
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.sql).toContain("INSERT INTO tanah_perush_metric");
+		expect(calls[0]?.sql).not.toContain("tanah_note_metric");
+		expect(calls[0]?.params).toEqual([
+			10,
+			20,
+			6,
+			2,
+			READING_WORDS_PER_MINUTE,
+			READING_METRICS_CALC_VERSION,
+			initial.total.sourceHash,
+		]);
 	});
 
 	it("writes only the drifted note while still refreshing a drifted aggregate", async () => {
@@ -300,10 +483,7 @@ describe("executePerushGroupPlan", () => {
 		const replay = planPerushGroupMetrics(
 			changedNotes,
 			storedRowsFromPlan(initial),
-			{
-				calcVersion: READING_METRICS_CALC_VERSION,
-				sourceHash: initial.total.sourceHash,
-			},
+			storedTotalFromPlan(initial),
 		);
 		const { calls, db } = recordingExecutor();
 
@@ -359,9 +539,12 @@ describe("pruneOrphanedPerushMetrics", () => {
 describe("revalidationTargets", () => {
 	it("maps changed kinds to the website invalidation contract and ignores unknown kinds", () => {
 		expect(
-			revalidationTargets(new Set(["perek", "perush", "entry", "other"])),
+			revalidationTargets(
+				new Set(["perek", "article", "perush", "entry", "other"]),
+			),
 		).toEqual([
 			{ tag: "reading-metrics" },
+			{ tag: "articles" },
 			{ tag: "perushim" },
 			{ path: "/pedia/[slug]", type: "page" },
 		]);

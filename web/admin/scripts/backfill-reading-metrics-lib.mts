@@ -39,8 +39,65 @@ export interface StoredPerushNoteMetric {
 }
 
 export interface StoredPerushTotalMetric {
+	wordCount: number | null;
+	wordsPerMinute: number;
 	calcVersion: number;
 	sourceHash: string;
+}
+
+export interface StoredAggregateMetricRow {
+	word_count: number | null;
+	words_per_minute: number;
+	calc_version: number;
+	source_hash: string;
+}
+
+export function metricRowRateDrifted(
+	row: StoredAggregateMetricRow,
+	hash: string,
+): boolean {
+	return (
+		row.source_hash === hash &&
+		row.calc_version === READING_METRICS_CALC_VERSION &&
+		row.words_per_minute !== READING_WORDS_PER_MINUTE
+	);
+}
+
+export function estimateStoredMetricSeconds(
+	wordCount: number | null,
+): number | null {
+	return wordCount === null ? null : estimateReadingSeconds(wordCount);
+}
+
+export type RateRefreshMetricKind = "perek" | "article" | "entry";
+
+const RATE_REFRESH_SQL: Record<RateRefreshMetricKind, string> = {
+	perek: `UPDATE tanah_perek_metric
+		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+		WHERE perek_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+	article: `UPDATE tanah_article_metric
+		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+		WHERE article_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+	entry: `UPDATE tanahpedia_entry_metric
+		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+		WHERE entry_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+};
+
+/** Refresh only the rate-derived aggregate fields; positional unit rows stay untouched. */
+export async function refreshMetricRowRate(
+	db: Executor,
+	kind: RateRefreshMetricKind,
+	key: number | string,
+	row: StoredAggregateMetricRow,
+): Promise<void> {
+	await db.execute(RATE_REFRESH_SQL[kind], [
+		estimateStoredMetricSeconds(row.word_count),
+		READING_WORDS_PER_MINUTE,
+		key,
+		row.calc_version,
+		row.source_hash,
+		row.words_per_minute,
+	]);
 }
 
 export interface PlannedPerushNoteMetric {
@@ -55,8 +112,8 @@ export interface PlannedPerushNoteMetric {
 }
 
 export interface PlannedPerushTotalMetric {
-	wordCount: number;
-	estimatedSeconds: number;
+	wordCount: number | null;
+	estimatedSeconds: number | null;
 	wordsPerMinute: number;
 	calcVersion: number;
 	sourceHash: string;
@@ -138,16 +195,23 @@ export function planPerushGroupMetrics(
 	}
 
 	const totalHash = sha256(noteHashes.join("\n"));
-	const totalWrite =
-		force ||
-		storedTotal === undefined ||
-		storedTotal.calcVersion !== READING_METRICS_CALC_VERSION ||
-		storedTotal.sourceHash !== totalHash;
+	const contentFresh =
+		storedTotal !== undefined &&
+		storedTotal.calcVersion === READING_METRICS_CALC_VERSION &&
+		storedTotal.sourceHash === totalHash;
+	const rateDriftOnly =
+		!force &&
+		storedTotal !== undefined &&
+		contentFresh &&
+		storedTotal.wordsPerMinute !== READING_WORDS_PER_MINUTE;
+	const totalWrite = force || !contentFresh || rateDriftOnly;
+	const totalWordCount =
+		rateDriftOnly && storedTotal ? storedTotal.wordCount : cumulativeWords;
 	return {
 		noteRows,
 		total: {
-			wordCount: cumulativeWords,
-			estimatedSeconds: estimateReadingSeconds(cumulativeWords),
+			wordCount: totalWordCount,
+			estimatedSeconds: estimateStoredMetricSeconds(totalWordCount),
 			wordsPerMinute: READING_WORDS_PER_MINUTE,
 			calcVersion: READING_METRICS_CALC_VERSION,
 			sourceHash: totalHash,
