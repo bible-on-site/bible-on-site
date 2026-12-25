@@ -51,7 +51,14 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
     @Published public var indexPickerPresented = false
-    public private(set) var readerVisiblePasukByPerek: [Int: Int] = [:]
+    public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
+
+    /// Compatibility projection for the original calendar-reader contract.
+    /// Division readers use the same in-memory mechanism keyed by their own
+    /// unit IDs, so overlapping numeric IDs never collide across reader kinds.
+    public var readerVisiblePasukByPerek: [Int: Int] {
+        readerVisibleAnchorByReaderKind[.calendar] ?? [:]
+    }
 
     public let services: ShellServices
     private var startupTask: Task<Void, Never>?
@@ -99,12 +106,12 @@ public final class ShellViewModel: ObservableObject {
         guard case .resolved(let presentation) = homeState else {
             return
         }
-        activate(route: .calendarReader(AppLinkTarget(perekID: presentation.perekID)))
+        activate(route: .calendarReader(.calendar(perekID: presentation.perekID)))
     }
 
     public func selectIndexedPerek(_ perekID: Int) {
         indexPickerPresented = false
-        activate(route: .calendarReader(AppLinkTarget(perekID: perekID)))
+        activate(route: .calendarReader(.calendar(perekID: perekID)))
     }
 
     public func retryFeaturedPerek() {
@@ -198,15 +205,23 @@ public final class ShellViewModel: ObservableObject {
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
         if !state.stack.contains(where: \.isReader) {
-            readerVisiblePasukByPerek.removeAll()
+            readerVisibleAnchorByReaderKind.removeAll()
         }
     }
 
     public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
-        guard readerVisiblePasukByPerek[perekID] != pasukNumber else {
+        updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
+    }
+
+    public func updateReaderVisibleAnchor(_ anchor: Int, forUnit unitID: Int, readerKind: ReaderKind) {
+        guard readerVisibleAnchorByReaderKind[readerKind]?[unitID] != anchor else {
             return
         }
-        readerVisiblePasukByPerek[perekID] = pasukNumber
+        readerVisibleAnchorByReaderKind[readerKind, default: [:]][unitID] = anchor
+    }
+
+    public func readerVisibleAnchor(forUnit unitID: Int, readerKind: ReaderKind) -> Int? {
+        readerVisibleAnchorByReaderKind[readerKind]?[unitID]
     }
 
     private func scheduleSettle(generation: Int) {
@@ -238,10 +253,10 @@ public final class ShellViewModel: ObservableObject {
     /// A completed in-reader page turn is already visible, so it retargets
     /// the canonical route without arming a shell transition. The compact
     /// shell applies that target in place instead of recreating the reader.
-    public func readerDidTurn(toPerek perekID: Int) {
+    public func readerDidTurn(toUnit unitID: Int) {
         Task {
             let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
-                AppLinkTarget(perekID: perekID)
+                ReaderTarget(unitID: unitID)
             )
             guard changed else {
                 return

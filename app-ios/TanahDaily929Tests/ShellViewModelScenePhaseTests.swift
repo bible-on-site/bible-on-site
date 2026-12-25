@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class ShellViewModelScenePhaseTests: XCTestCase {
-    private static let firstDay = 5_780_0101
-    private static let secondDay = 5_780_0102
+    nonisolated private static let firstDay = 5_780_0101
+    nonisolated private static let secondDay = 5_780_0102
 
     func testBackgroundToActiveAfterTheLearningDayChangesReloadsFeaturedPerek() async throws {
         let todayBox = MutableDateNumberBox(initial: Self.firstDay)
@@ -68,7 +68,7 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         viewModel.start()
         let startupFinished = await waitForShellCondition { viewModel.startupComplete }
         XCTAssertTrue(startupFinished)
-        viewModel.activate(route: .calendarReader(AppLinkTarget(perekID: 1)))
+        viewModel.activate(route: .calendarReader(.calendar(perekID: 1)))
         let readerPresented = await waitForShellCondition { viewModel.navigationPath.count == 1 }
         XCTAssertTrue(readerPresented)
         viewModel.navigationPresentationDidSettle()
@@ -81,6 +81,30 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         let homePresented = await waitForShellCondition { viewModel.navigationPath.isEmpty }
         XCTAssertTrue(homePresented)
         XCTAssertTrue(viewModel.readerVisiblePasukByPerek.isEmpty)
+    }
+
+    func testReaderVisibleAnchorsAreScopedByReaderKind() {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog)
+        )
+
+        viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
+        viewModel.updateReaderVisibleAnchor(4, forUnit: 1, readerKind: .parasha)
+
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .calendar), 8)
+        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .parasha), 4)
     }
 
     private func makeLearningDayCatalog() -> PerekCatalog {
