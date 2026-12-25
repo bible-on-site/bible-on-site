@@ -2894,6 +2894,24 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+
+      # The dependency-free boot starter owns the same PosterBoard and runtime
+      # selection contract as the mobile iOS lanes. Starting boot before lint
+      # and compilation overlaps first-boot provisioning, while the explicit
+      # readiness step keeps a CoreSimulator stall attributable instead of
+      # hiding it inside xcodebuild's test launcher.
+      - name: Start iPhone simulator boot
+        id: simulator
+        working-directory: .
+        run: bun run --cwd "$GITHUB_WORKSPACE/app/mobile-e2e" ios:boot:start
+
       - name: Validate Swift formatting
         run: |
           swift_format="$(xcrun --find swift-format)"
@@ -2921,22 +2939,11 @@ jobs:
             --strict --no-cache \
             --config "$GITHUB_WORKSPACE/.swiftlint.yml"
 
-      - name: Select an available iPhone simulator
-        id: simulator
-        run: |
-          udid="$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next((d["udid"] for runtime in json.load(sys.stdin)["devices"].values() for d in runtime if d["name"].startswith("iPhone")), ""))')"
-          if [ -z "$udid" ]; then
-            echo "::error::No available iPhone simulator device"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
       # Keep the lane artifact-free: Xcode writes only ignored DerivedData and
-      # the workflow uploads nothing. Build and test run as separate phases so a
-      # deadline death still leaves the completed phase's log behind, attributing
-      # the cost to compilation or execution instead of losing both to a
-      # cancelled combined step.
+      # the workflow uploads nothing. Build, unit execution, and UI execution
+      # run as separate phases so a deadline death still leaves the completed
+      # phase's log behind and attributes the cost instead of losing everything
+      # to one cancelled combined step.
       # Parallel XCTest runners clone the simulator through CoreSimulatorService;
       # on the hosted Xcode 27 fleet that boot handoff can stall after "Testing
       # started" until the lane deadline. This contract suite is small enough
@@ -2954,7 +2961,14 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Test the Swift scaffold
+      - name: Finish iPhone simulator setup
+        working-directory: .
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl listapps "${{ steps.simulator.outputs.udid }}" >/dev/null
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl managerpid >/dev/null
+
+      - name: Test Swift unit contracts
         run: |
           xcodebuild test-without-building \
             -project TanahDaily929.xcodeproj \
@@ -2962,6 +2976,22 @@ jobs:
             -configuration Debug \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929Tests \
+            -parallel-testing-enabled NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test Swift UI automation
+        run: |
+          xcodebuild test-without-building \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929UITests \
             -parallel-testing-enabled NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
