@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using BibleOnSite.Helpers;
+using Windows.Foundation;
 using Windows.UI.ViewManagement;
 
 namespace BibleOnSite;
@@ -18,21 +19,20 @@ internal sealed class PerushimPaneContrast
     {
         _pane = pane;
         _isDocked = isDocked;
+        TypedEventHandler<AccessibilitySettings, object> contrastChanged = (_, _) => pane.Dispatcher.Dispatch(Update);
+        TypedEventHandler<UISettings, object> colorsChanged = (_, _) => pane.Dispatcher.Dispatch(Update);
         pane.Loaded += (_, _) =>
         {
-            _accessibility.HighContrastChanged += OnContrastChanged;
-            _colors.ColorValuesChanged += OnColorsChanged;
+            _accessibility.HighContrastChanged += contrastChanged;
+            _colors.ColorValuesChanged += colorsChanged;
             Update();
         };
         pane.Unloaded += (_, _) =>
         {
-            _accessibility.HighContrastChanged -= OnContrastChanged;
-            _colors.ColorValuesChanged -= OnColorsChanged;
+            _accessibility.HighContrastChanged -= contrastChanged;
+            _colors.ColorValuesChanged -= colorsChanged;
         };
     }
-
-    private void OnContrastChanged(AccessibilitySettings sender, object args) => _pane.Dispatcher.Dispatch(Update);
-    private void OnColorsChanged(UISettings sender, object args) => _pane.Dispatcher.Dispatch(Update);
 
     public void Update()
     {
