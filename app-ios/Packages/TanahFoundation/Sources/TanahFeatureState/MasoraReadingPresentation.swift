@@ -1,0 +1,156 @@
+import Foundation
+
+/// One rendered masora row. `perekID` and `pasukNumber` stay canonical for
+/// future commentary joins, while `position` is the unit-local continuous
+/// ordinal shown instead of chapter pasuk numbering.
+public struct MasoraPasukRow: Equatable, Identifiable, Sendable {
+    public let key: String
+    public let anchor: Int
+    public let perekID: Int
+    public let pasukNumber: Int
+    public let position: Int
+    public let positionMarker: String
+    public let text: String
+    public let clipStartIndex: Int
+    public let clipEndIndex: Int
+
+    public var id: String {
+        key
+    }
+}
+
+/// Segment-accurate masora text assembly. Unlike the first parasha slice,
+/// boundary pesukim are clipped to inclusive canonical segment indexes and
+/// interior perakim remain whole.
+public enum MasoraUnitTextFactory {
+    public static func requiredPerekIDs(for unit: ReadingUnit) -> [Int] {
+        ReadingRangeSlicing.distinctPerekIDs(for: unit.ranges)
+    }
+
+    public static func rows(
+        for unit: ReadingUnit,
+        pesukimByPerek: [Int: [SegmentedPerekPasuk]]
+    ) -> [MasoraPasukRow] {
+        var rows: [MasoraPasukRow] = []
+        var sliceOrdinal = 0
+        var nextPosition = 1
+        for range in unit.ranges {
+            for slice in ReadingRangeSlicing.perekSlices(for: range) {
+                let pesukim = pesukimByPerek[slice.perekID] ?? []
+                var pesukimByNumber: [Int: SegmentedPerekPasuk] = [:]
+                for pasuk in pesukim {
+                    pesukimByNumber[pasuk.number] = pasuk
+                }
+                let lastAvailablePasuk = pesukim.map(\.number).max() ?? 0
+                let firstPasuk = max(slice.startPasuk, 1)
+                let lastPasuk = min(slice.endPasuk, lastAvailablePasuk)
+                if firstPasuk <= lastPasuk {
+                    for pasukNumber in firstPasuk...lastPasuk {
+                        defer {
+                            nextPosition += 1
+                        }
+                        guard let pasuk = pesukimByNumber[pasukNumber],
+                            let row = makeRow(
+                                pasuk: pasuk,
+                                slice: slice,
+                                sliceOrdinal: sliceOrdinal,
+                                position: nextPosition
+                            )
+                        else {
+                            continue
+                        }
+                        rows.append(row)
+                    }
+                }
+                sliceOrdinal += 1
+            }
+        }
+        return rows
+    }
+
+    private static func makeRow(
+        pasuk: SegmentedPerekPasuk,
+        slice: ReadingPerekSlice,
+        sliceOrdinal: Int,
+        position: Int
+    ) -> MasoraPasukRow? {
+        let segmentCount = pasuk.segments.count
+        guard segmentCount > 0 else {
+            return nil
+        }
+        let requestedStart = pasuk.number == slice.startPasuk ? slice.startSegmentIndex : nil
+        let requestedEnd = pasuk.number == slice.endPasuk ? slice.endSegmentIndex : nil
+        if let requestedStart, requestedStart >= segmentCount {
+            return nil
+        }
+        if let requestedEnd, requestedEnd >= segmentCount {
+            return nil
+        }
+        let startIndex = max(requestedStart ?? 0, 0)
+        let endIndex = min(requestedEnd ?? segmentCount - 1, segmentCount - 1)
+        guard startIndex < segmentCount, startIndex <= endIndex else {
+            return nil
+        }
+        let clippedSegments = Array(pasuk.segments[startIndex...endIndex])
+        let text = displayText(for: clippedSegments)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        let startsMidVerse = startIndex > 0
+        let endsMidVerse = endIndex < segmentCount - 1
+        let suffix: String
+        switch (startsMidVerse, endsMidVerse) {
+        case (true, true):
+            suffix = " (קטע)"
+        case (true, false):
+            suffix = " (התחלה)"
+        case (false, true):
+            suffix = " (סיום)"
+        case (false, false):
+            suffix = ""
+        }
+        return MasoraPasukRow(
+            key: "masora-\(sliceOrdinal)-\(pasuk.number)",
+            anchor: position,
+            perekID: slice.perekID,
+            pasukNumber: pasuk.number,
+            position: position,
+            positionMarker: HebrewNumerals.letters(for: position) + suffix,
+            text: text,
+            clipStartIndex: startIndex,
+            clipEndIndex: endIndex
+        )
+    }
+
+    private static func displayText(for segments: [TanahPasukSegment]) -> String {
+        var text = ""
+        var suppressNextSeparator = false
+        for segment in segments {
+            let token: String
+            switch segment.type {
+            case .ktiv:
+                token = segment.value
+            case .qri:
+                token = segment.pairedOffset == nil ? segment.value : "(קְרִי: \(segment.value))"
+            case .ptuha:
+                token = " {פ} "
+            case .stuma:
+                token = " {ס} "
+            }
+            guard !token.isEmpty else {
+                continue
+            }
+            if !text.isEmpty,
+                !suppressNextSeparator,
+                !text.hasSuffix(" "),
+                !token.hasPrefix(" ")
+            {
+                text += " "
+            }
+            text += token
+            suppressNextSeparator =
+                (segment.type == .ktiv || segment.type == .qri) && segment.value.hasSuffix("\u{05BE}")
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+}

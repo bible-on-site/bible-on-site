@@ -101,7 +101,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testReaderFlipBookTurnsSpreadCancellationAndRestoration() throws {
-        let app = launchIsolatedApp(homePerekID: 1)
+        let app = launchIsolatedApp(homePerekID: 1, masoraMenuEnabled: true)
 
         let dailyPerek = app.buttons["HomeDailyPerek"]
         XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
@@ -217,6 +217,7 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(restoredSource.waitForExistence(timeout: 15))
         XCTAssertEqual(restoredSource.label, turnedSource)
         verifyParashaReaderEntry(app: app)
+        verifyMasoraReaderEntry(app: app)
     }
 
     @MainActor
@@ -252,10 +253,13 @@ final class TanahDaily929UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
 
-    private func launchIsolatedApp(homePerekID: Int? = nil) -> XCUIApplication {
+    private func launchIsolatedApp(homePerekID: Int? = nil, masoraMenuEnabled: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        if masoraMenuEnabled {
+            app.launchEnvironment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] = "1"
+        }
         if let homePerekID {
             app.launchEnvironment["TANAH_UI_TEST_HOME_PEREK_ID"] = String(homePerekID)
         }
@@ -268,5 +272,37 @@ final class TanahDaily929UITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension TanahDaily929UITests {
+    @MainActor
+    private func verifyMasoraReaderEntry(app: XCUIApplication) {
+        let homeButton = app.buttons["TopBarHomeButton"]
+        XCTAssertTrue(homeButton.waitForExistence(timeout: 5))
+        homeButton.tap()
+
+        let masoraTile = app.buttons["HomeMasora"]
+        XCTAssertTrue(masoraTile.waitForExistence(timeout: 8))
+        masoraTile.tap()
+
+        let firstUnit = app.buttons.matching(identifier: "MasoraListUnit").firstMatch
+        XCTAssertTrue(firstUnit.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "MasoraSeferPicker").firstMatch.exists)
+        captureScreenshot(name: "after-masora-list")
+        firstUnit.tap()
+
+        let firstPasuk = app.descendants(matching: .any).matching(identifier: "MasoraUnitFirstPasuk").firstMatch
+        XCTAssertTrue(firstPasuk.waitForExistence(timeout: 15))
+        XCTAssertFalse(firstPasuk.label.isEmpty)
+        let closingBreak = app.descendants(matching: .any).matching(identifier: "MasoraClosingBreak").firstMatch
+        XCTAssertTrue(closingBreak.exists)
+        XCTAssertEqual(closingBreak.label, "פרשה פתוחה")
+        captureScreenshot(name: "after-masora-reader-first-unit")
+
+        let heading = app.descendants(matching: .any).matching(identifier: "MasoraUnitHeading").firstMatch
+        let nextButton = app.buttons["ReaderNextUnit"]
+        performProgrammaticTurn(source: heading, nextButton: nextButton)
+        captureScreenshot(name: "after-masora-reader-unit-turn")
     }
 }

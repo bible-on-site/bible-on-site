@@ -230,10 +230,17 @@ func makeSchedule(entries: [PerekScheduleEntry]) -> PerekSchedule {
     PerekSchedule(entries: entries)
 }
 
-func makeRange(startPerek: Int, startPasuk: Int, endPerek: Int, endPasuk: Int) -> ScriptureRange {
+func makeRange(
+    startPerek: Int,
+    startPasuk: Int,
+    endPerek: Int,
+    endPasuk: Int,
+    startSegmentIndex: Int? = nil,
+    endSegmentIndex: Int? = nil
+) -> ScriptureRange {
     ScriptureRange(
-        start: ScriptureCoordinate(perekID: startPerek, pasuk: startPasuk),
-        end: ScriptureCoordinate(perekID: endPerek, pasuk: endPasuk)
+        start: ScriptureCoordinate(perekID: startPerek, pasuk: startPasuk, segmentIndex: startSegmentIndex),
+        end: ScriptureCoordinate(perekID: endPerek, pasuk: endPasuk, segmentIndex: endSegmentIndex)
     )
 }
 

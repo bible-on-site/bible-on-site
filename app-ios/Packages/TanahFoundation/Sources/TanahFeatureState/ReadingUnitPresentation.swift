@@ -4,11 +4,21 @@ public struct ReadingPerekSlice: Equatable, Sendable {
     public let perekID: Int
     public let startPasuk: Int
     public let endPasuk: Int
+    public let startSegmentIndex: Int?
+    public let endSegmentIndex: Int?
 
-    public init(perekID: Int, startPasuk: Int, endPasuk: Int) {
+    public init(
+        perekID: Int,
+        startPasuk: Int,
+        endPasuk: Int,
+        startSegmentIndex: Int? = nil,
+        endSegmentIndex: Int? = nil
+    ) {
         self.perekID = perekID
         self.startPasuk = startPasuk
         self.endPasuk = endPasuk
+        self.startSegmentIndex = startSegmentIndex
+        self.endSegmentIndex = endSegmentIndex
     }
 }
 
@@ -24,7 +34,9 @@ public enum ReadingRangeSlicing {
             ReadingPerekSlice(
                 perekID: perekID,
                 startPasuk: perekID == range.start.perekID ? range.start.pasuk : 1,
-                endPasuk: perekID == range.end.perekID ? range.end.pasuk : Int.max
+                endPasuk: perekID == range.end.perekID ? range.end.pasuk : Int.max,
+                startSegmentIndex: perekID == range.start.perekID ? range.start.segmentIndex : nil,
+                endSegmentIndex: perekID == range.end.perekID ? range.end.segmentIndex : nil
             )
         }
     }
@@ -260,7 +272,7 @@ private struct ReadingUnitSectionSpec {
 
 /// Builds deterministic display rows for a division unit. Parasha ranges end
 /// at pasuk boundaries, so boundary pesukim render whole. Segment indexes stay
-/// in the source model for the future segment-accurate masora slice.
+/// in the source model for the segment-accurate masora reader.
 public enum ReadingUnitTextFactory {
     public static func requiredPerekIDs(for unit: ReadingUnit, haftaraCustom: String? = nil) -> [Int] {
         let auxiliaryReadings = ReadingHaftaraSelection.visibleReadings(
