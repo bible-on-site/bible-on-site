@@ -5,17 +5,41 @@ use crate::{
     },
     dtos::tanahpedia_entry_revision::SubmitEntryRevisionInput,
     providers::Database,
-    services::reading_metrics_service::is_missing_metrics_schema,
+    services::{
+        reading_metrics_service::is_missing_metrics_schema,
+        tanahpedia_aliases_service::{
+            PEDIA_NAME_MAX_LEN, normalize_pedia_name, reserved_category_label_for,
+        },
+    },
 };
 use entities::tanahpedia::{entry, entry_revision};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, QuerySelect, Statement, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult, IntoActiveModel,
+    QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 
 const REVISION_STATUS_PENDING: &str = "PENDING";
 const REVISION_STATUS_APPLIED: &str = "APPLIED";
+
+/// Topological APPLIED-head lookup shared with the admin writer: an APPLIED
+/// row is superseded when another APPLIED row names it as `base_revision_id`.
+/// Timestamp/id ordering is only the deterministic fallback for a corrupt or
+/// branching graph with several unreferenced tips — it must never make a
+/// displaced row win merely because timestamps share a second and UUIDs are
+/// random.
+const APPLIED_HEAD_SQL: &str = concat!(
+    "SELECT id, entry_id, proposed_unique_name, proposed_title, proposed_content, source, notes, ",
+    "status, base_revision_id, created_at, updated_at ",
+    "FROM tanahpedia_entry_revision ",
+    "WHERE entry_id = ? AND status = 'APPLIED' ",
+    "AND NOT EXISTS (",
+    "SELECT 1 FROM tanahpedia_entry_revision c ",
+    "WHERE c.entry_id = ? AND c.status = 'APPLIED' ",
+    "AND c.base_revision_id = tanahpedia_entry_revision.id",
+    ") ",
+    "ORDER BY created_at DESC, id DESC LIMIT 1"
+);
 
 /// Result of a committed apply: the audit row plus the post-commit public-cache
 /// invalidation outcome. Revalidation is intentionally outside the write
@@ -35,6 +59,33 @@ fn normalize(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+/// Validates the normalized stored form of an entry address before any write.
+/// The public router resolves decoded/NFC path segments and category routes
+/// win over entries, so a name failing these checks would be unreachable.
+fn validate_proposed_unique_name(name: &str) -> Result<(), ServiceError> {
+    if name.is_empty() {
+        return Err(ServiceError::bad_request(
+            "proposedUniqueName must not be empty",
+        ));
+    }
+    if name.contains('/') {
+        return Err(ServiceError::bad_request(
+            "proposedUniqueName must not contain '/'",
+        ));
+    }
+    if name.chars().count() > PEDIA_NAME_MAX_LEN {
+        return Err(ServiceError::bad_request(&format!(
+            "proposedUniqueName is too long ({PEDIA_NAME_MAX_LEN} characters maximum)"
+        )));
+    }
+    if let Some(category_label) = reserved_category_label_for(name) {
+        return Err(ServiceError::bad_request(&format!(
+            "proposedUniqueName \"{name}\" is reserved for the category route \"{category_label}\""
+        )));
+    }
+    Ok(())
 }
 
 // The write shape intentionally mirrors web/admin/src/server/reading-metrics.ts.
@@ -163,18 +214,24 @@ async fn recompute_entry_metrics(
 /// Finds the APPLIED head revision of an entry — the row that produced the
 /// entry's current content. `None` when the entry has no revision history yet
 /// (e.g. seeded or legacy content).
+///
+/// The head is topological, matching the admin writer: every APPLIED child
+/// records the head it displaced in `base_revision_id`, so the row no APPLIED
+/// child points at is the current tip. `created_at`/`id` ordering is retained
+/// only as the admin's deterministic fallback when corruption or a branch
+/// leaves several topological tips.
 async fn latest_applied_revision(
     conn: &impl ConnectionTrait,
     entry_id: &str,
 ) -> Result<Option<entry_revision::Model>, ServiceError> {
-    entry_revision::Entity::find()
-        .filter(entry_revision::Column::EntryId.eq(entry_id))
-        .filter(entry_revision::Column::Status.eq(REVISION_STATUS_APPLIED))
-        .order_by_desc(entry_revision::Column::CreatedAt)
-        .order_by_desc(entry_revision::Column::Id)
-        .one(conn)
-        .await
-        .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
+    entry_revision::Model::find_by_statement(Statement::from_sql_and_values(
+        DatabaseBackend::MySql,
+        APPLIED_HEAD_SQL,
+        [entry_id.into(), entry_id.into()],
+    ))
+    .one(conn)
+    .await
+    .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
 }
 
 /// Persists a revision proposed by an external AI client for human triage.
@@ -363,6 +420,15 @@ pub async fn apply_revision(
         ));
     }
 
+    // Normalize once and persist the stored canonical form, matching the
+    // admin writer. The public router URL-decodes and NFC-normalizes its path
+    // segment before lookup; storing the verbatim proposal would otherwise
+    // create an entry no route can resolve (or one shadowed by a category).
+    let normalized_unique_name = revision
+        .proposed_unique_name
+        .as_deref()
+        .map(normalize_pedia_name);
+
     let now = chrono::Utc::now().naive_utc();
     let mut head_revision_id: Option<String> = None;
     let mut previous_unique_name: Option<String> = None;
@@ -383,8 +449,7 @@ pub async fn apply_revision(
                     )
                 })?;
             previous_unique_name = Some(existing_entry.unique_name.clone());
-            let applied_unique_name = revision
-                .proposed_unique_name
+            let applied_unique_name = normalized_unique_name
                 .clone()
                 .unwrap_or(existing_entry.unique_name);
 
@@ -398,9 +463,13 @@ pub async fn apply_revision(
             }
             head_revision_id = head.map(|h| h.id);
 
+            if let Some(unique_name) = normalized_unique_name.as_deref() {
+                validate_proposed_unique_name(unique_name)?;
+            }
+
             let mut update =
                 entry::Entity::update_many().filter(entry::Column::Id.eq(entry_id.clone()));
-            if let Some(unique_name) = revision.proposed_unique_name.clone() {
+            if let Some(unique_name) = normalized_unique_name.clone() {
                 update = update.col_expr(entry::Column::UniqueName, Expr::value(unique_name));
             }
             if let Some(title) = revision.proposed_title.clone() {
@@ -421,7 +490,7 @@ pub async fn apply_revision(
             (entry_id, applied_unique_name)
         }
         None => {
-            let unique_name = revision.proposed_unique_name.clone().ok_or_else(|| {
+            let unique_name = normalized_unique_name.clone().ok_or_else(|| {
                 ServiceError::bad_request(
                     "applying a new-entry revision requires proposedUniqueName",
                 )
@@ -429,6 +498,7 @@ pub async fn apply_revision(
             let title = revision.proposed_title.clone().ok_or_else(|| {
                 ServiceError::bad_request("applying a new-entry revision requires proposedTitle")
             })?;
+            validate_proposed_unique_name(&unique_name)?;
 
             let applied_unique_name = unique_name.clone();
             let new_entry = entry::Model {
@@ -708,6 +778,10 @@ mod tests {
         assert!(matches!(err, ServiceError::InternalServerError(_)));
     }
 
+    fn timestamp(value: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").unwrap()
+    }
+
     fn revision_model(entry_id: Option<&str>, status: &str) -> entry_revision::Model {
         entry_revision::Model {
             id: "rev-1".to_string(),
@@ -789,6 +863,124 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn apply_revision_normalizes_percent_encoded_new_entry_name_before_insert() {
+        let mut revision = revision_model(None, "PENDING");
+        revision.proposed_unique_name = Some("%D7%90%D7%91%D7%A8%D7%94%D7%9D".to_string());
+        revision.proposed_content = None;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .append_exec_results([
+                exec_result(), // entry insert
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // revision status update
+            ])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        apply_test_revision(&db, "rev-1")
+            .await
+            .expect("encoded new-entry name should normalize and apply");
+
+        let statements = statement_log(conn);
+        let insert = statements
+            .iter()
+            .find(|statement| statement.contains("INSERT INTO `tanahpedia_entry`"))
+            .unwrap_or_else(|| panic!("missing entry insert: {statements:#?}"));
+        assert!(
+            insert.contains("'אברהם'"),
+            "the canonical decoded form must be persisted: {insert}"
+        );
+        assert!(
+            !insert.contains("%D7%90"),
+            "the verbatim percent-encoded proposal must not be persisted: {insert}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_rejects_invalid_normalized_new_entry_name_before_insert() {
+        let mut revision = revision_model(None, "PENDING");
+        revision.proposed_unique_name = Some("בעלי-חיים".to_string());
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision,
+            ]])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
+
+        assert!(matches!(err, ServiceError::BadRequest(_)));
+        assert!(
+            err.to_string().contains("reserved for the category route"),
+            "{err}"
+        );
+        let statements = statement_log(conn);
+        assert!(
+            !statements
+                .iter()
+                .any(|statement| statement.contains("INSERT INTO `tanahpedia_entry`")),
+            "a reserved name must be rejected before the entry write: {statements:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_revision_rejects_invalid_normalized_rename_before_write() {
+        let cases = [
+            ("   ".to_string(), "proposedUniqueName must not be empty"),
+            (
+                "bad/name".to_string(),
+                "proposedUniqueName must not contain '/'",
+            ),
+            (
+                "bad%2Fname".to_string(),
+                "proposedUniqueName must not contain '/'",
+            ),
+            (
+                "א".repeat(256),
+                "proposedUniqueName is too long (255 characters maximum)",
+            ),
+            (
+                "%D7%91%D7%A2%D7%9C%D7%99-%D7%97%D7%99%D7%99%D7%9D".to_string(),
+                "reserved for the category route",
+            ),
+        ];
+        for (raw_name, expected_error) in cases {
+            let mut revision = revision_model(Some("entry-1"), "PENDING");
+            revision.proposed_unique_name = Some(raw_name);
+            let conn = MockDatabase::new(DatabaseBackend::MySql)
+                .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([
+                    vec![revision],
+                ])
+                .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                    "entry-1",
+                )]])
+                .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([
+                    vec![],
+                ])
+                .into_connection();
+            let db = Database::from_connection(conn.clone());
+
+            let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
+
+            assert!(matches!(err, ServiceError::BadRequest(_)));
+            assert!(
+                err.to_string().contains(expected_error),
+                "expected {expected_error:?}, got {err}"
+            );
+            let statements = statement_log(conn);
+            assert!(
+                !statements
+                    .iter()
+                    .any(|statement| statement.contains("UPDATE `tanahpedia_entry`")),
+                "an invalid name must be rejected before the entry write: {statements:#?}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn apply_revision_updates_existing_entry() {
         let mock_db = MockDatabase::new(DatabaseBackend::MySql)
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
@@ -848,6 +1040,59 @@ mod tests {
         assert_eq!(applied.base_revision_id.as_deref(), Some("rev-head"));
     }
 
+    /// MockDatabase cannot execute the SQL anti-exists filter, so this test
+    /// pins the lookup's topology/fallback shape while also proving the apply
+    /// path stamps whichever head that lookup returns. The real-driver
+    /// regression below feeds the same inverted timestamp/UUID order to MySQL.
+    #[tokio::test]
+    async fn apply_revision_head_query_is_topological_before_timestamp_uuid_fallback() {
+        let displaced_id = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        let tip_id = "00000000-0000-0000-0000-000000000001";
+        let mut head = revision_model(Some("entry-1"), "APPLIED");
+        head.id = tip_id.to_string();
+        head.base_revision_id = Some(displaced_id.to_string());
+        head.created_at = timestamp("2030-01-01 10:00:00");
+        head.updated_at = head.created_at;
+        let conn = MockDatabase::new(DatabaseBackend::MySql)
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                revision_model(Some("entry-1"), "PENDING"),
+            ]])
+            .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
+                "entry-1",
+            )]])
+            .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
+                head,
+            ]])
+            .append_exec_results([
+                exec_result(), // entry write
+                exec_result(), // metric upsert
+                exec_result(), // block replacement delete
+                exec_result(), // one content block
+                exec_result(), // revision status update
+            ])
+            .into_connection();
+        let db = Database::from_connection(conn.clone());
+
+        let applied = apply_test_revision(&db, "rev-1")
+            .await
+            .expect("revision should apply");
+
+        assert_eq!(applied.base_revision_id.as_deref(), Some(tip_id));
+        let statements = statement_log(conn);
+        let head_query = statements
+            .iter()
+            .find(|statement| statement.contains("NOT EXISTS"))
+            .unwrap_or_else(|| panic!("missing topological head query: {statements:#?}"));
+        assert!(
+            head_query.contains("c.base_revision_id = tanahpedia_entry_revision.id"),
+            "the topology filter must disqualify rows an APPLIED child points at: {head_query}"
+        );
+        assert!(
+            head_query.contains("ORDER BY created_at DESC, id DESC LIMIT 1"),
+            "the deterministic fallback must match the admin writer: {head_query}"
+        );
+    }
+
     #[tokio::test]
     async fn apply_revision_accepts_matching_declared_base() {
         let mut head = revision_model(Some("entry-1"), "APPLIED");
@@ -883,10 +1128,15 @@ mod tests {
 
     #[tokio::test]
     async fn apply_revision_rejects_stale_declared_base() {
+        let displaced_id = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        let tip_id = "00000000-0000-0000-0000-000000000001";
         let mut head = revision_model(Some("entry-1"), "APPLIED");
-        head.id = "rev-head".to_string();
+        head.id = tip_id.to_string();
+        head.base_revision_id = Some(displaced_id.to_string());
+        head.created_at = timestamp("2030-01-01 10:00:00");
+        head.updated_at = head.created_at;
         let mut proposal = revision_model(Some("entry-1"), "PENDING");
-        proposal.base_revision_id = Some("rev-old".to_string());
+        proposal.base_revision_id = Some(displaced_id.to_string());
         let mock_db = MockDatabase::new(DatabaseBackend::MySql)
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
                 proposal,
@@ -902,6 +1152,10 @@ mod tests {
 
         let err = apply_test_revision(&db, "rev-1").await.unwrap_err();
         assert!(matches!(err, ServiceError::BadRequest(_)));
+        assert_eq!(
+            err.to_string(),
+            "revision base is stale: the entry head has moved since the revision was proposed"
+        );
     }
 
     #[tokio::test]
@@ -1366,9 +1620,37 @@ mod tests {
                 id, entry_id, proposed_unique_name, proposed_title, proposed_content,
                 source, notes, status, base_revision_id, created_at, updated_at
             ) VALUES (
+                'ffffffff-ffff-ffff-ffff-ffffffffffff', 'mysql-entry', 'avraham', 'אברהם',
+                '<p>displaced</p>', 'mysql-test', NULL,
+                'APPLIED', NULL, '2030-01-01 10:00:00', '2030-01-01 10:00:00'
+            )",
+            // Same-second commits make the random UUID tie-breaker choose the
+            // displaced row (all-f sorts after all-0 descending). Only the
+            // topological filter can identify the real tip.
+            "INSERT INTO tanahpedia_entry_revision (
+                id, entry_id, proposed_unique_name, proposed_title, proposed_content,
+                source, notes, status, base_revision_id, created_at, updated_at
+            ) VALUES (
+                '00000000-0000-0000-0000-000000000001', 'mysql-entry', 'avraham', 'אברהם',
+                '<p>tip</p>', 'mysql-test', NULL,
+                'APPLIED', 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+                '2030-01-01 10:00:00', '2030-01-01 10:00:00'
+            )",
+            "INSERT INTO tanahpedia_entry_revision (
+                id, entry_id, proposed_unique_name, proposed_title, proposed_content,
+                source, notes, status, base_revision_id, created_at, updated_at
+            ) VALUES (
+                'mysql-stale-revision', 'mysql-entry', 'avraham', 'אברהם',
+                '<p>stale overwrite</p>', 'mysql-test', NULL,
+                'PENDING', 'ffffffff-ffff-ffff-ffff-ffffffffffff', NOW(), NOW()
+            )",
+            "INSERT INTO tanahpedia_entry_revision (
+                id, entry_id, proposed_unique_name, proposed_title, proposed_content,
+                source, notes, status, base_revision_id, created_at, updated_at
+            ) VALUES (
                 'mysql-revision', 'mysql-entry', 'avraham', 'אברהם',
                 '<p>שלום עולם</p><p>בית־לחם</p>', 'mysql-test', NULL,
-                'PENDING', NULL, NOW(), NOW()
+                'PENDING', '00000000-0000-0000-0000-000000000001', NOW(), NOW()
             )",
         ] {
             sqlx::query(statement)
@@ -1378,11 +1660,29 @@ mod tests {
         }
 
         let db = Database::from_connection(SqlxMySqlConnector::from_sqlx_mysql_pool(pool.clone()));
+        let stale_err = apply_revision(
+            &db,
+            &skipped_revalidator(),
+            "mysql-stale-revision".to_string(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(stale_err, ServiceError::BadRequest(_)));
+        assert_eq!(
+            stale_err.to_string(),
+            "revision base is stale: the entry head has moved since the revision was proposed"
+        );
+
         let outcome = apply_revision(&db, &skipped_revalidator(), "mysql-revision".to_string())
             .await
             .expect("real MySQL revision apply");
         assert_eq!(outcome.revalidation, Revalidation::Skipped);
         assert_eq!(outcome.revision.status, REVISION_STATUS_APPLIED);
+        assert_eq!(
+            outcome.revision.base_revision_id.as_deref(),
+            Some("00000000-0000-0000-0000-000000000001"),
+            "the topological tip must be stamped even when timestamp/UUID fallback favors its base"
+        );
 
         let metric = entry_metric::Entity::find_by_id("mysql-entry".to_string())
             .one(db.get_connection())
@@ -1427,7 +1727,7 @@ mod tests {
     #[tokio::test]
     async fn apply_revision_revalidates_new_and_old_routes_after_a_rename() {
         let mut revision = revision_model(Some("entry-1"), "PENDING");
-        revision.proposed_unique_name = Some("avraham-ben-terah".to_string());
+        revision.proposed_unique_name = Some("%D7%90%D7%91%D7%A8%D7%94%D7%9D".to_string());
         revision.proposed_content = None;
         let conn = MockDatabase::new(DatabaseBackend::MySql)
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
@@ -1450,17 +1750,28 @@ mod tests {
         assert_eq!(outcome.revalidation, Revalidation::Applied);
         let request = rx.recv().unwrap();
         assert!(
-            request.contains(r#""uniqueName":"avraham-ben-terah""#),
-            "{request}"
+            request.contains(r#""uniqueName":"אברהם""#),
+            "revalidation must use the decoded canonical name: {request}"
+        );
+        assert!(
+            !request.contains("%D7%90"),
+            "revalidation must not use the verbatim encoded proposal: {request}"
         );
         assert!(
             request.contains(r#""oldUniqueName":"avraham""#),
             "{request}"
         );
+        let statements = statement_log(conn);
+        let entry_update = statements
+            .iter()
+            .find(|statement| statement.contains("UPDATE `tanahpedia_entry`"))
+            .unwrap_or_else(|| panic!("missing entry update: {statements:#?}"));
         assert!(
-            statement_log(conn)
-                .iter()
-                .any(|statement| statement == "COMMIT"),
+            entry_update.contains("'אברהם'"),
+            "the canonical decoded form must be persisted: {entry_update}"
+        );
+        assert!(
+            statements.iter().any(|statement| statement == "COMMIT"),
             "the write must commit before the post-commit invalidation is attempted"
         );
     }
