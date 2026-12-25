@@ -196,6 +196,8 @@ struct ParashaListView: View {
             switch error {
             case .contentUnavailable, .catalogMissing:
                 loadState = .unavailable
+            case .malformedPasukContent:
+                loadState = .failed
             }
         } catch {
             loadState = .failed

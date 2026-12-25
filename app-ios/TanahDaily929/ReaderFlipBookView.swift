@@ -41,16 +41,23 @@ struct ReaderFlipBookView: View {
     }
 
     private var divisionID: ReadingDivisionID? {
-        readerKind == .parasha ? .parasha : nil
+        switch readerKind {
+        case .parasha:
+            return .parasha
+        case .masora:
+            return .masora
+        case .calendar, .moed:
+            return nil
+        }
     }
 
     private var pages: [FlipBookPageDescriptor<Int>] {
         switch readerKind {
         case .calendar:
             return (1...929).map { FlipBookPageDescriptor(id: $0, hasCompanion: true) }
-        case .parasha:
+        case .parasha, .masora:
             return (divisionCatalog?.units ?? []).map { FlipBookPageDescriptor(id: $0.unitID, hasCompanion: true) }
-        case .masora, .moed:
+        case .moed:
             return []
         }
     }
@@ -199,7 +206,18 @@ struct ReaderFlipBookView: View {
                 },
                 viewModel: viewModel
             )
-        case .masora, .moed:
+        case .masora:
+            MasoraUnitFlipBookPageView(
+                unit: divisionCatalog?.unit(unitID),
+                pane: pane,
+                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+                initialAnchor: initialAnchor(for: unitID),
+                onVisibleAnchorChange: { anchor in
+                    viewModel.updateReaderVisibleAnchor(anchor, forUnit: unitID, readerKind: readerKind)
+                },
+                viewModel: viewModel
+            )
+        case .moed:
             Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")
                 .foregroundStyle(HomeColors.primaryText)
         }
@@ -245,6 +263,8 @@ struct ReaderFlipBookView: View {
             switch error {
             case .contentUnavailable, .catalogMissing:
                 divisionLoadState = .unavailable
+            case .malformedPasukContent:
+                divisionLoadState = .failed
             }
         } catch {
             divisionLoadState = .failed
@@ -252,17 +272,51 @@ struct ReaderFlipBookView: View {
     }
 }
 
+private struct ReadingDivisionStatusCopy {
+    let loading: String
+    let failure: String
+    let unavailable: String
+    let retryID: String
+    let unavailableID: String
+    let loadingID: String
+}
+
 extension ReaderFlipBookView {
+    private var divisionStatusCopy: ReadingDivisionStatusCopy? {
+        switch readerKind {
+        case .parasha:
+            return ReadingDivisionStatusCopy(
+                loading: "טוען את חלוקת הפרשות...",
+                failure: "טעינת חלוקת הפרשות נכשלה",
+                unavailable: "חלוקת הפרשות אינה זמינה בחבילת התוכן המקומית",
+                retryID: "ParashaDivisionRetry",
+                unavailableID: "ParashaDivisionUnavailable",
+                loadingID: "ParashaDivisionLoading"
+            )
+        case .masora:
+            return ReadingDivisionStatusCopy(
+                loading: "טוען את חלוקת המסורה...",
+                failure: "טעינת חלוקת המסורה נכשלה",
+                unavailable: "חלוקת המסורה אינה זמינה בחבילת התוכן המקומית",
+                retryID: "MasoraDivisionRetry",
+                unavailableID: "MasoraDivisionUnavailable",
+                loadingID: "MasoraDivisionLoading"
+            )
+        case .calendar, .moed:
+            return nil
+        }
+    }
+
     @ViewBuilder
     fileprivate var readerStatusView: some View {
         VStack(spacing: 12) {
-            if readerKind == .parasha {
+            if let copy = divisionStatusCopy {
                 switch divisionLoadState {
                 case .idle, .loading:
-                    ProgressView("טוען את חלוקת הפרשות...")
-                        .accessibilityIdentifier("ParashaDivisionLoading")
+                    ProgressView(copy.loading)
+                        .accessibilityIdentifier(copy.loadingID)
                 case .failed:
-                    Text("טעינת חלוקת הפרשות נכשלה")
+                    Text(copy.failure)
                         .font(.headline)
                         .foregroundStyle(HomeColors.primaryText)
                     Button("נסה שוב") {
@@ -272,13 +326,13 @@ extension ReaderFlipBookView {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("ParashaDivisionRetry")
+                    .accessibilityIdentifier(copy.retryID)
                 case .loaded, .unavailable:
-                    Text("חלוקת הפרשות אינה זמינה בחבילת התוכן המקומית")
+                    Text(copy.unavailable)
                         .font(.headline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(HomeColors.primaryText)
-                        .accessibilityIdentifier("ParashaDivisionUnavailable")
+                        .accessibilityIdentifier(copy.unavailableID)
                 }
             } else {
                 Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")

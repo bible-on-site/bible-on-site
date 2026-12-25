@@ -4,6 +4,7 @@ import TanahPlatform
 public enum PerekCatalogServiceError: Error, Equatable, Sendable {
     case contentUnavailable(ContentDatabaseUnavailableReason)
     case catalogMissing
+    case malformedPasukContent
 }
 
 /// Local-first catalog boundary. Opening the service database performs the
@@ -69,6 +70,65 @@ public actor PerekCatalogService {
             return qri
         }
         return try await loadPesukim(database: database, perekID: perekID, segmentType: "ktiv")
+    }
+
+    /// Reads the complete canonical segment sequence for segment-accurate
+    /// division rendering. Missing values or unknown segment kinds are corrupt
+    /// content, not a cue to invent replacement text.
+    public func segmentedPesukim(perekID: Int) async throws -> [SegmentedPerekPasuk] {
+        try await segmentedPesukim(perekIDs: [perekID])[perekID] ?? []
+    }
+
+    /// Batch variant keeps large multi-perek masora units on one SQLite scan
+    /// while preserving every requested perek key, including an empty corpus.
+    public func segmentedPesukim(perekIDs requestedPerekIDs: [Int]) async throws -> [Int: [SegmentedPerekPasuk]] {
+        let perekIDs = Array(Set(requestedPerekIDs)).sorted()
+        guard !perekIDs.isEmpty else {
+            return [:]
+        }
+        let database = try await requiredDatabase()
+        let placeholders = perekIDs.map { _ in "?" }.joined(separator: ", ")
+        let rows = try await database.query(
+            "SELECT s.perek_id AS perek_id, s.pasuk_id AS pasuk_id, "
+                + "s.segment_type AS segment_type, v.value AS value, o.qri_ktiv_offset AS qri_ktiv_offset "
+                + "FROM tanah_pasuk_segment s "
+                + "LEFT JOIN tanah_pasuk_segment_value v ON v.id = s.id "
+                + "LEFT JOIN tanah_pasuk_segment_qri_ktiv_offset o ON o.id = s.id "
+                + "WHERE s.perek_id IN (\(placeholders)) "
+                + "ORDER BY s.perek_id, s.pasuk_id, s.id",
+            parameters: perekIDs.map { .integer(Int64($0)) }
+        )
+        var segmentsByPerek: [Int: [Int: [TanahPasukSegment]]] = [:]
+        for row in rows {
+            guard let perekID = sqliteIntegerValue(row["perek_id"]),
+                perekID > 0,
+                let pasuk = sqliteIntegerValue(row["pasuk_id"]),
+                pasuk > 0,
+                let rawType = sqliteStringValue(row["segment_type"]),
+                let type = TanahPasukSegmentType(rawValue: rawType)
+            else {
+                throw PerekCatalogServiceError.malformedPasukContent
+            }
+            let value = sqliteStringValue(row["value"]) ?? ""
+            if type == .qri || type == .ktiv, value.isEmpty {
+                throw PerekCatalogServiceError.malformedPasukContent
+            }
+            segmentsByPerek[perekID, default: [:]][pasuk, default: []].append(
+                TanahPasukSegment(
+                    type: type,
+                    value: type == .qri || type == .ktiv ? value : "",
+                    pairedOffset: sqliteIntegerValue(row["qri_ktiv_offset"])
+                )
+            )
+        }
+        var result: [Int: [SegmentedPerekPasuk]] = [:]
+        for perekID in perekIDs {
+            let segmentsByPasuk = segmentsByPerek[perekID] ?? [:]
+            result[perekID] = segmentsByPasuk.keys.sorted().map { pasuk in
+                SegmentedPerekPasuk(number: pasuk, segments: segmentsByPasuk[pasuk, default: []])
+            }
+        }
+        return result
     }
 
     private func loadPesukim(

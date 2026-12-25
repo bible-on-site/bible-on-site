@@ -80,7 +80,11 @@ extension PerekCatalogService {
         )
         let rangesByUnit = readingRangeRowsByUnit(rangeRows)
         let units = unitRows.compactMap { row in
-            readingUnit(from: row, rangeRows: rangesByUnit[sqliteIntegerValue(row["unit_id"]) ?? -1] ?? [])
+            readingUnit(
+                from: row,
+                rangeRows: rangesByUnit[sqliteIntegerValue(row["unit_id"]) ?? -1] ?? [],
+                divisionID: divisionID
+            )
         }
         return ReadingDivisionCatalog(divisionID: divisionID, units: units)
     }
@@ -130,14 +134,19 @@ extension PerekCatalogService {
         )
     }
 
-    private func readingUnit(from row: SQLiteRow, rangeRows: [ReadingRangeRow]) -> ReadingUnit? {
+    private func readingUnit(
+        from row: SQLiteRow,
+        rangeRows: [ReadingRangeRow],
+        divisionID: ReadingDivisionID
+    ) -> ReadingUnit? {
         guard let unitID = sqliteIntegerValue(row["unit_id"]),
             let slug = sqliteStringValue(row["slug"]),
             let seferID = sqliteIntegerValue(row["sefer_id"]),
             let order = sqliteIntegerValue(row["unit_order"]),
             let heading = sqliteStringValue(row["heading"]),
             !slug.isEmpty,
-            !heading.isEmpty
+            !heading.isEmpty,
+            divisionID != .masora || slug == String(unitID)
         else {
             return nil
         }
