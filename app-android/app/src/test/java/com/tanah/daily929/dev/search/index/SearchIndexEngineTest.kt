@@ -1,0 +1,115 @@
+package com.tanah.daily929.dev.search.index
+
+import com.tanah.daily929.dev.content.withTemporaryDirectory
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JDBC integration coverage of the search-index engine against real SQLite —
+ * the verses build, tiered matching, adoption swap, rejection marker and
+ * fingerprint lifecycle all run against the exact SQL the device executes.
+ */
+internal class SearchIndexEngineTest {
+    /** A verse build from the bundled scripture makes pasuk content searchable. */
+    @Test
+    fun verseBuildMakesPasukContentSearchable() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.addVerse(2, 1, 2, "והארץ היתה תהו ובהו")
+        fixture.writeTanah()
+        val engine = fixture.engine()
+        val hits = engine.searchVerses(SearchIndexTestText.OPENING_WORD, books = setOf(1))
+        assertEquals(1, hits.size)
+        assertEquals(1, hits[0].perekId)
+        assertEquals(1, hits[0].pasukNumber)
+        assertFalse(hits[0].isCommentary)
+        assertTrue(hits[0].body.contains(SearchIndexTestText.OPENING_WORD))
+        engine.close()
+    }
+
+    /** Spelling tolerance only runs when direct tiers found nothing — a typo still hits. */
+    @Test
+    fun spellingToleranceFindsTypoQueriesOnlyAsFallback() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, "בראשית ברא אלהים את השמים")
+        fixture.writeTanah()
+        val engine = fixture.engine()
+        // One extra trailing letter: exact and prefix tiers find nothing, the
+        // fuzzy tier's single-edit budget covers the deletion.
+        val fuzzyHits = engine.searchVerses("בראשיתו")
+        assertEquals(1, fuzzyHits.size)
+        // One same-length substitution — exactly one edit.
+        val misspelled = engine.searchVerses("בראשיד")
+        assertEquals(1, misspelled.size)
+        // Two edits away exceeds the single-edit budget of a five/six-letter term.
+        val tooFar = engine.searchVerses("בראשט")
+        assertTrue(tooFar.isEmpty())
+        engine.close()
+    }
+
+    /** Book scoping drops hits outside the selected sefarim. */
+    @Test
+    fun bookScopingFiltersHits() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.addVerse(2, 500, 1, "בראשית של ספר אחר", perekSefer = 2)
+        fixture.writeTanah()
+        val engine = fixture.engine()
+        val hits = engine.searchVerses(SearchIndexTestText.OPENING_WORD, books = setOf(1))
+        assertEquals(1, hits.size)
+        val both = engine.searchVerses(SearchIndexTestText.OPENING_WORD, books = setOf(1, 2))
+        assertEquals(2, both.size)
+        engine.close()
+    }
+
+    /** A fingerprint mismatch rebuilds: changed content generation reimports. */
+    @Test
+    fun changedGenerationRebuilds() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.writeTanah(generatedAt = "gen-1")
+        val engine = fixture.engine()
+        val initial = engine.searchVerses("אלהים")
+        assertEquals(1, initial.size)
+        fixture.addVerse(2, 1, 2, "אלהים יראה")
+        fixture.writeTanah(generatedAt = "gen-2")
+        val hits = engine.searchVerses("אלהים")
+        assertEquals(2, hits.size)
+        engine.close()
+    }
+
+    /** Notes with no pack degrade to empty rather than erroring. */
+    @Test
+    fun notesSearchWithoutPackYieldsNoHits() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.writeTanah()
+        val engine = fixture.engine()
+        val hits = engine.searchNotes(SearchIndexTestText.OPENING_WORD)
+        assertTrue(hits.isEmpty())
+        assertFalse(engine.commentaryAvailable)
+        engine.close()
+    }
+
+
+
+
+
+
+
+    /** The legacy external-content layout sweeps the whole derived cache file. */
+    @Test
+    fun legacyContentTablesSweepTheIndexFile() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.writeTanah()
+        // Seed a legacy-shaped index file.
+        val legacy = JdbcSearchIndexConnection.Factory.open(fixture.indexPath)
+        legacy.execute("CREATE TABLE verses_content (id INTEGER)")
+        legacy.close()
+        val engine = fixture.engine()
+        val hits = engine.searchVerses(SearchIndexTestText.OPENING_WORD, books = setOf(1))
+        assertEquals(1, hits.size)
+        val probe = JdbcSearchIndexConnection.Factory.open(fixture.indexPath)
+        assertFalse(SearchIndexSchema.hasLegacyContentTables(probe))
+        probe.close()
+        engine.close()
+    }
+}

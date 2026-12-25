@@ -51,6 +51,7 @@ internal class ReaderSurfaceInstaller(
             handler = handler,
             background = background,
             perushimEnvironment = perushimEnvironment,
+            searchEnvironment = state.searchEnvironment,
         )
         val openPicker: () -> Unit = { onOpenPicker() }
         surface.callbacks = object : PerekReaderSurface.Callbacks {

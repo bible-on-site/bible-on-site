@@ -10,6 +10,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
+import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
@@ -50,6 +51,13 @@ internal class ProductShellController(
         val perushimEnvironment = AndroidPerushimEnvironment(activity)
         state.perushimEnvironment = perushimEnvironment
         state.perushimPackInteraction = PerushimPackInteraction(perushimEnvironment, handler, background)
+        val searchEnvironment = AndroidSearchEnvironment(
+            context = activity,
+            perushimEnvironment = perushimEnvironment,
+            preferenceStore = AndroidPreferenceKeyValueStore(activity),
+        )
+        searchEnvironment.loadPersistedSnapshot()
+        state.searchEnvironment = searchEnvironment
         navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
@@ -129,6 +137,8 @@ internal class ProductShellController(
         state.readerSurface = null
         state.perushimEnvironment?.close()
         state.perushimEnvironment = null
+        state.searchEnvironment?.close()
+        state.searchEnvironment = null
         background.shutdown()
     }
 
@@ -165,6 +175,17 @@ internal class ProductShellController(
             ?: AppPreferences(AndroidPreferenceKeyValueStore(activity))
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
+        state.searchEnvironment?.let { environment ->
+            environment.catalog = state.catalog
+            if (environment.starterSnapshot == null) {
+                environment.starterSnapshot = state.starterSnapshot
+            }
+            if (environment.graphQLService == null) {
+                environment.graphQLService = runCatching {
+                    com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
+                }.getOrNull()
+            }
+        }
         // Preference changes are live shell input: the masora grid reflows and
         // the featured card re-reads the mode-dependent resolution copy.
         state.preferences?.addChangeListener {

@@ -43,6 +43,7 @@ class PerekReaderSurface(
     private val handler: Handler,
     private val background: ExecutorService,
     private val perushimEnvironment: AndroidPerushimEnvironment,
+    private val searchEnvironment: com.tanah.daily929.dev.search.AndroidSearchEnvironment? = null,
 ) : FrameLayout(context), PerekReaderController.Listener {
 
     /** Outward actions the shell wires. */
@@ -121,6 +122,9 @@ class PerekReaderSurface(
     internal val perushimButton = ImageButton(context)
     internal val exitFullscreenButton = ReaderExitFullscreenButton(context)
     private val themeController = ThemeController()
+
+    /** The floating chapter-search overlay — created when the composition supplies search services. */
+    internal val searchOverlay: ReaderSearchOverlay? = searchEnvironment?.let { ReaderSearchOverlay(this, it) }
 
     init {
         // The Compose adapter owns the single migration-facing PerekReaderSurface
@@ -263,6 +267,7 @@ class PerekReaderSurface(
         // Foreground-first: exit fullscreen and menu keep their prior ownership;
         // the focused pasuk then closes before the sheet preserved beneath it.
         return when {
+            searchOverlay?.handleBack() == true -> true
             fullscreen -> {
                 navigation.setFullscreen(false)
                 true

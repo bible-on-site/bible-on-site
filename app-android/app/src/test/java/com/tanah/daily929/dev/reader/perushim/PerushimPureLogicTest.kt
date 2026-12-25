@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.reader.perushim
 
+import com.tanah.daily929.dev.search.SearchText
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

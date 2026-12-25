@@ -51,6 +51,18 @@ class ReaderGraphQLService(
         operation = DedicationsOperation(context),
     ).dedications
 
+    /** Runs the remote article-content search — the page, or null when the API served no data payload. */
+    fun searchArticles(phrase: String, limit: Int): SearchArticlesOperation.Page? = execute(
+        action = ACTION_SEARCH_ARTICLES,
+        operation = SearchArticlesOperation(phrase, limit),
+    ).searchArticles
+
+    /** Runs the remote Tanahpedia entry search — ranked entries, empty when the API served none. */
+    fun searchTanahpediaEntries(phrase: String, limit: Int): List<SearchTanahpediaEntriesOperation.Hit> = execute(
+        action = ACTION_SEARCH_TANAHPEDIA,
+        operation = SearchTanahpediaEntriesOperation(phrase, limit),
+    ).searchTanahpediaEntries.orEmpty()
+
     private fun <Variables, ResponseData> execute(
         action: String,
         operation: GraphQLOperation<Variables, ResponseData>,
@@ -104,6 +116,8 @@ class ReaderGraphQLService(
         private const val ACTION_ARTICLES_BY_PEREK_ID = "articles-by-perek-id"
         private const val ACTION_ARTICLE_BY_ID = "article-by-id"
         private const val ACTION_DEDICATIONS = "dedications"
+        private const val ACTION_SEARCH_ARTICLES = "search-articles"
+        private const val ACTION_SEARCH_TANAHPEDIA = "search-tanahpedia-entries"
         private const val DETAIL_TRANSPORT_IO = "transport-io"
         private const val DETAIL_HTTP_STATUS = "http-status"
         private const val DETAIL_GRAPHQL_ERRORS = "graphql-errors"

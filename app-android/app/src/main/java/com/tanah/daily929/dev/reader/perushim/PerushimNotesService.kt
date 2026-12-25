@@ -132,6 +132,13 @@ class PerushimNotesService(
     /** Loads the compressed chapter object without decoding note strings. */
     fun loadChapter(perekId: Int): PerushNoteChapter? = PerushimNotesQueries.loadChapter(store, perekId)
 
+    /**
+     * Loads the raw compressed blobs of several perakim in one batched query —
+     * the slim search-index hit-body resolution path. Perakim absent from the
+     * pack are missing keys, never errors.
+     */
+    fun loadNoteBlobs(perekIds: Set<Int>): Map<Int, ByteArray> = PerushimNotesQueries.loadNoteBlobs(store, perekIds)
+
     /** All stored perush metrics of one perek; older packs degrade to an empty map. */
     fun getPerushMetricsForPerek(perekId: Int): Map<Int, ReadingMetric> =
         PerushimNotesQueries.perushMetrics(store, perekId)

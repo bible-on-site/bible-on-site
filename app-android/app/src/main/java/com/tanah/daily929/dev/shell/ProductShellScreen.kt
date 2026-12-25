@@ -253,12 +253,17 @@ private fun ShellAnimatedNavigationContent(
                 callbacks = homeCallbacks(navigator),
             )
             ShellRoute.HomeSearch -> searchState.SaveableStateProvider(target.depth) {
-                GlobalSearchScreen(state.catalog, capsuleVisible) { hit ->
-                    when (val destination = hit.route) {
-                        null -> navigator.openIndexPicker()
-                        ShellRoute.Home -> navigator.navigateHome()
-                        else -> navigator.pushUser(destination)
-                    }
+                val environment = state.searchEnvironment
+                if (environment != null) {
+                    com.tanah.daily929.dev.search.ui.SearchScreenHost(
+                        environment = environment,
+                        catalog = state.catalog,
+                        navigator = navigator,
+                        onOpenPerushimDownload = {
+                            state.perushimDownloadRequested = true
+                            navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+                        },
+                    )
                 }
             }
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)

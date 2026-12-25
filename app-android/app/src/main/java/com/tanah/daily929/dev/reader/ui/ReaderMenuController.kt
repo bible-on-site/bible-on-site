@@ -63,6 +63,42 @@ internal class ReaderMenuController(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setOnClickListener { /* consume — taps inside the panel never dismiss */ }
         }
+        addModeToggles(panel)
+        if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
+            panel.addView(
+                menuAction(taamimLabel()) {
+                    surface.controller.modes.applyTaamimMode(nextTaamimMode())
+                    hideMenu()
+                },
+            )
+        }
+        panel.addView(
+            menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
+                surface.preferences.toggleBookmark(surface.displayedPerekId)
+                hideMenu()
+            },
+        )
+        surface.searchOverlay?.let { overlay ->
+            panel.addView(
+                menuAction("חיפוש בפרק") {
+                    hideMenu()
+                    overlay.open()
+                },
+            )
+        }
+        panel.addView(
+            menuAction("גלול להתחלה") {
+                (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                    page.post { page.scrollToPasuk(1) }
+                }
+                hideMenu()
+            },
+        )
+        return panel
+    }
+
+    /** The three reading-mode toggles of the panel's top section. */
+    private fun addModeToggles(panel: LinearLayout) {
         panel.addView(
             menuToggle(
                 "שניים מקרא ואחד תרגום",
@@ -84,29 +120,6 @@ internal class ReaderMenuController(
                 surface.preferences.divineNameMaskingEnabled,
             ) { surface.controller.modes.toggleMasking() },
         )
-        if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
-            panel.addView(
-                menuAction(taamimLabel()) {
-                    surface.controller.modes.applyTaamimMode(nextTaamimMode())
-                    hideMenu()
-                },
-            )
-        }
-        panel.addView(
-            menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
-                surface.preferences.toggleBookmark(surface.displayedPerekId)
-                hideMenu()
-            },
-        )
-        panel.addView(
-            menuAction("גלול להתחלה") {
-                (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.post { page.scrollToPasuk(1) }
-                }
-                hideMenu()
-            },
-        )
-        return panel
     }
 
     /** Dismisses the overlay — Back and scrim taps land here. */
