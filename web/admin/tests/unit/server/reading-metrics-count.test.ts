@@ -172,6 +172,36 @@ describe("stripScriptsAndStyles", () => {
 			"İ גלוי",
 		);
 	});
+
+	it("skips closing-tag lookalikes followed by Unicode or identifier chars", () => {
+		expect(
+			stripScriptsAndStyles(
+				'<script>const s = "</scriptש";</script><p>גלוי</p>',
+			),
+		).toBe("<p>גלוי</p>");
+		expect(
+			htmlToPlainText('<script>const s = "</scriptש";</script><p>גלוי</p>'),
+		).toBe("גלוי");
+		expect(
+			stripScriptsAndStyles("<style>/* </stylex> */</style>גלוי"),
+		).toBe("גלוי");
+		expect(
+			stripScriptsAndStyles('keep<script>const s = "</scriptש";'),
+		).toBe('keep>const s = "</scriptש";');
+	});
+
+	it("consumes closing tags with trailing whitespace or slash through '>'", () => {
+		expect(stripScriptsAndStyles("<script>hidden</script  \n>גלוי")).toBe(
+			"גלוי",
+		);
+		expect(stripScriptsAndStyles("<style>hidden</style\t/>גלוי")).toBe("גלוי");
+		expect(stripScriptsAndStyles("keep<script>x</script  ")).toBe(
+			"keep>x</script  ",
+		);
+		expect(stripScriptsAndStyles("keep<script>x</script")).toBe(
+			"keep>x</script",
+		);
+	});
 });
 
 describe("countHtmlBlocks", () => {

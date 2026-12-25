@@ -139,6 +139,43 @@ function indexOfAsciiCaseInsensitive(
 	return -1;
 }
 
+function isAsciiWhitespace(code: number): boolean {
+	return (
+		code === 0x20 ||
+		code === 0x09 ||
+		code === 0x0a ||
+		code === 0x0c ||
+		code === 0x0d
+	);
+}
+
+/**
+ * Locate the index just past the `>` of a valid `</${name}...>` closing tag
+ * starting at or after `from`. A closing-tag prefix followed by a non-delimiter
+ * (such as `</scriptx` or `</scriptש`) is skipped so lookalikes inside
+ * script/style text do not terminate the block early.
+ */
+function findClosingTagEnd(
+	text: string,
+	closePrefix: string,
+	from: number,
+): number {
+	let search = from;
+	for (;;) {
+		const closePos = indexOfAsciiCaseInsensitive(text, closePrefix, search);
+		if (closePos === -1) return -1;
+		const afterName = closePos + closePrefix.length;
+		if (afterName >= text.length) return -1;
+		const nextCode = text.charCodeAt(afterName);
+		if (nextCode === 0x3e /* '>' */) return afterName + 1;
+		if (isAsciiWhitespace(nextCode) || nextCode === 0x2f /* '/' */) {
+			const gtPos = text.indexOf(">", afterName);
+			return gtPos === -1 ? -1 : gtPos + 1;
+		}
+		search = afterName;
+	}
+}
+
 /**
  * Locate the earliest `<script>`/`<style>` open tag. Returns
  * `[start, afterEnd]` — the index just past the matching close tag, or just
@@ -159,8 +196,8 @@ function findScriptOrStyle(text: string): [number, number] | null {
 			const next = text[at];
 			if (next === undefined || !isTagNameChar(next)) {
 				const close = `</${name}`;
-				const closeAt = indexOfAsciiCaseInsensitive(text, close, at);
-				const after = closeAt === -1 ? at : closeAt + close.length + 1;
+				const closeEnd = findClosingTagEnd(text, close, at);
+				const after = closeEnd === -1 ? at : closeEnd;
 				best = [pos, Math.min(after, text.length)];
 				break;
 			}
