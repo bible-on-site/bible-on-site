@@ -1,5 +1,6 @@
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Fixtures;
+using BibleOnSite.Tests.Support;
 using FluentAssertions;
 
 namespace BibleOnSite.Tests.Services;
@@ -10,8 +11,15 @@ namespace BibleOnSite.Tests.Services;
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("ApiServer")]
-public class StarterLoadOnStartupTests(ApiServerFixture api)
+public class StarterLoadOnStartupTests(ApiServerFixture api) : IAsyncLifetime
 {
+    private readonly TestStorage _storage = new();
+
+    public async ValueTask InitializeAsync() =>
+        await _storage.CreateDatabaseAsync(ArticleContentCacheService.DatabaseFileName);
+
+    public ValueTask DisposeAsync() => _storage.DisposeAsync();
+
     /// <summary>
     /// Verifies that LoadWithRetryAsync successfully loads starter data.
     /// This bounded load serves interactive entries that have no local snapshot.
@@ -30,6 +38,7 @@ public class StarterLoadOnStartupTests(ApiServerFixture api)
         service.Authors.Should().NotBeEmpty("Authors should be loaded from API");
         service.Articles.Should().NotBeEmpty("Articles should be loaded from API");
         service.PerekArticlesCounters.Should().HaveCount(929, "All 929 perek counters should be loaded");
+        (await CreateTestableStarterService().LoadCachedAsync()).Should().BeTrue("the API response should be cached");
     }
 
     /// <summary>
@@ -89,5 +98,6 @@ public class StarterLoadOnStartupTests(ApiServerFixture api)
         articles.Should().NotBeNull("GetArticlesByPerekId should return a list");
     }
 
-    private StarterService CreateTestableStarterService() => new(api.Client, Microsoft.Maui.Storage.FileSystem.Current);
+    private StarterService CreateTestableStarterService() => new(api.Client, _storage.FileSystem.Object,
+        PerekScheduleService.Instance, new ArticleContentCacheService(_storage.FileSystem.Object));
 }

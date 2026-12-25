@@ -1,5 +1,6 @@
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Fixtures;
+using BibleOnSite.Tests.Support;
 using FluentAssertions;
 
 namespace BibleOnSite.Tests.Services;
@@ -18,9 +19,12 @@ public class ArticleServiceIntegrationTests(ApiServerFixture api)
         // Arrange
         // Article ID 1 has content in the test database (tanah_test)
         const int articleIdWithContent = 1;
+        await using var storage = new TestStorage();
+        await storage.CreateDatabaseAsync(ArticleContentCacheService.DatabaseFileName);
+        var cache = new ArticleContentCacheService(storage.FileSystem.Object);
 
         // Act
-        var article = await new ArticleService(api.Client).GetArticleByIdAsync(articleIdWithContent);
+        var article = await new ArticleService(api.Client, cache).GetArticleByIdAsync(articleIdWithContent);
 
         // Assert
         article.Should().NotBeNull("Article 1 should exist in test database");
