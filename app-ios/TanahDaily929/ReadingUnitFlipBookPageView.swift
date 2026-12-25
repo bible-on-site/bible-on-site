@@ -163,6 +163,7 @@ struct ReadingUnitFlipBookPageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ReadingUnitTextSection")
     }
 
