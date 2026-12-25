@@ -120,6 +120,11 @@ endSegmentIndex?}`:
   or coordinates are unresolved) — see
   [perek-reader.md](perek-reader.md) §7.
 
+Tablet/foldable spread and native page-turn behavior must apply to these
+division readers as reading units, not only to the perek reader. That shared
+forward-looking contract lives in [adaptive-reading.md](adaptive-reading.md)
+and is outside this pinned inventory.
+
 ## 6. Learning calendar
 
 The 929 schedule arithmetic, calendar page, PDF artifacts, and the
