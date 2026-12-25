@@ -136,6 +136,7 @@ test("the iOS planner receives explicit serialized-fleet acquisition cost inputs
   const iosBlock = workflow.slice(iosPlan, iosMatrix);
   for (const input of [
     "--fleet-width 1",
+    "--setup-minutes 9",
     "--acquisition-minutes 10",
     "--acquisition-failure-rate 0.5",
     "--acquisition-failure-minutes 15",

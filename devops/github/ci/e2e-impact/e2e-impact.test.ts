@@ -2044,6 +2044,7 @@ describe("plan CLI", () => {
 			writeAndroidManifest(dir);
 			const { result, planPath } = runPlan(dir, [
 				"--fleet-width", "1",
+				"--setup-minutes", "9",
 				"--acquisition-minutes", "10",
 				"--acquisition-failure-rate", "0.5",
 				"--acquisition-failure-minutes", "15",
@@ -2051,6 +2052,7 @@ describe("plan CLI", () => {
 			]);
 			assert.equal(result.status, 0, result.stderr);
 			const plan = JSON.parse(readFileSync(planPath, "utf8"));
+			assert.equal(plan.config.setupMs, 9 * 60_000);
 			assert.equal(plan.config.fleet.width, 1);
 			assert.equal(plan.config.fleet.acquisitionMs, 10 * 60_000);
 			assert.equal(plan.config.fleet.acquisitionFailureRate, 0.5);

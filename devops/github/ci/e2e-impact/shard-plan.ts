@@ -60,8 +60,8 @@ export interface PlanConfig {
 	/** Per-shard case-time capacity; excess is risk even when it fits. */
 	targetMs: number;
 	/**
-	 * Estimated cost of one additional shard job (caches, workload, build,
-	 * boot + measured pilot overhead).
+	 * Estimated cost of one additional shard job: out-of-pilot
+	 * bring-up/teardown plus measured pilot overhead.
 	 */
 	setupMs: number;
 	/** Weight for a case with no timing history. */

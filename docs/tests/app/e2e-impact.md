@@ -166,7 +166,8 @@ matrix expands:
   and both are covered by the plan fingerprint. Timing history currently
   stores rolling means and latest observations rather than a variance
   distribution, so runtime inflation is an explicit conservative measured
-  input.
+  input. `--setup-minutes` overrides the default out-of-pilot repeated
+  shard cost; the measured in-pilot overhead mean is added separately.
 - **Assignment** — longest-processing-time-first onto the least-loaded
   shard; equal estimates break on sorted case id, equal loads on lower shard
   index. Identical (run set, history, config) yields a byte-identical plan —

@@ -10,7 +10,7 @@
  *       --manifest <manifest.json> --tested-sha <sha> --out <plan.json>
  *       --shard-dir <dir> --mode <shadow|enforce> [--history <tree.json>]
  *       [--max-shards <n>] [--target-minutes <m>] [--fallback-seconds <s>]
- *       [--fleet-width <n>] [--acquisition-minutes <m>]
+ *       [--setup-minutes <m>] [--fleet-width <n>] [--acquisition-minutes <m>]
  *       [--acquisition-failure-rate <p>] [--acquisition-failure-minutes <m>]
  *       [--runtime-inflation <x>]
  *   node e2e-impact.ts collect-appium --suite <dir> --platform <key>
@@ -500,9 +500,11 @@ async function plan(flags: Map<string, string>): Promise<void> {
 	const config = {
 		maxShards: Math.floor(intFlag(flags, "max-shards", DEFAULT_MAX_SHARDS)),
 		targetMs: intFlag(flags, "target-minutes", DEFAULT_TARGET_MS / 60_000) * 60_000,
-		// Job bring-up (caches, workload, app build, sim boot) plus the measured
-		// in-pilot non-case time — the price of one more shard.
-		setupMs: DEFAULT_SETUP_MS + measuredPilotOverheadMs,
+		// Out-of-pilot shard bring-up/teardown plus the measured in-pilot
+		// non-case time — the price of one more shard.
+		setupMs:
+			nonNegativeFlag(flags, "setup-minutes", DEFAULT_SETUP_MS / 60_000) * 60_000 +
+			measuredPilotOverheadMs,
 		fallbackMs,
 		...(flags.get("fleet-width") === undefined
 			? {}
