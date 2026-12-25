@@ -14,6 +14,16 @@ namespace BibleOnSite.Tests.Services;
 public class StarterServiceIntegrationTests(ApiServerFixture api)
 {
     [Fact]
+    public async Task LocalApiRejectsUnsignedGraphQlRequests()
+    {
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        using var content = new StringContent("""{"query":"{ starterRevision }"}""",
+            System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(api.ApiUrl, content, TestContext.Current.CancellationToken);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task LoadAsync_ShouldLoadAuthorsFromApi()
     {
         // Arrange

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using BibleOnSite.Config;
 using BibleOnSite.Services;
 using GraphQL.Client.Http;
 
@@ -20,19 +22,27 @@ namespace BibleOnSite.Tests.Fixtures;
 public class ApiServerFixture : IAsyncLifetime
 {
     private Process? _apiProcess;
-    private readonly HttpClient _httpClient = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        UseProxy = false
-    });
+    private readonly HttpClient _httpClient;
     private readonly DatabasePopulatorFixture _dbPopulator = new();
 
-    private readonly Uri _apiUrl = new($"http://127.0.0.1:{FindAvailablePort()}");
+    // Never inherit a developer's signing credential or send one outside this fixture.
+    private readonly string _signingKey = $"integration:{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+    public Uri ApiUrl { get; } = new($"http://127.0.0.1:{FindAvailablePort()}");
     public GraphQLHttpClient Client { get; }
 
     public ApiServerFixture()
     {
-        Client = new GraphQLHttpClient(new GraphQLHttpClientOptions { EndPoint = _apiUrl },
+        _httpClient = new HttpClient(new ApiSigningHandler(
+            _ => Task.FromResult(ApiSigningCredential.Parse(_signingKey)),
+            () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            () => Guid.NewGuid().ToString("N"),
+            new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+                AllowAutoRedirect = false,
+                UseProxy = false
+            }));
+        Client = new GraphQLHttpClient(new GraphQLHttpClientOptions { EndPoint = ApiUrl },
             BaseGraphQLService.CreateSerializer(), _httpClient);
     }
 
@@ -78,9 +88,8 @@ public class ApiServerFixture : IAsyncLifetime
     {
         try
         {
-            using var response = await _httpClient.GetAsync(_apiUrl);
-            // GraphQL endpoint may return various status codes but should respond
-            return true;
+            using var response = await _httpClient.GetAsync(new Uri(ApiUrl, "/health/ready"));
+            return response.IsSuccessStatusCode;
         }
         catch
         {
@@ -109,7 +118,10 @@ public class ApiServerFixture : IAsyncLifetime
 
         // Set environment for test mode
         startInfo.Environment["PROFILE"] = "test";
-        startInfo.Environment["PORT"] = _apiUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        startInfo.Environment["HOST"] = ApiUrl.Host;
+        startInfo.Environment["PORT"] = ApiUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        startInfo.Environment["API_REQUIRE_SIGNATURE"] = "enforce";
+        startInfo.Environment["API_SIGNING_KEYS"] = _signingKey;
         if (OperatingSystem.IsWindows())
         {
             // Windows locks the development API's executable while it is running.
