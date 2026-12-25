@@ -77,17 +77,29 @@ function recoveryRun({event="merge_group",number=10,head=sha("a"),attempt=1,conc
 function recoveryJob(id,name="Job",overrides={}) {
  return {id,name,status:"completed",conclusion:"success",labels:["ubuntu-latest"],runner_id:1000+id,
   runner_name:"GitHub Actions "+id,steps:[{name:"step",conclusion:"success"}],run_attempt:1,
+  created_at:"2026-12-22T14:24:24Z",started_at:"2026-12-22T14:24:24Z",completed_at:"2026-12-22T14:24:34Z",
   check_run_url:`https://api.github.com/repos/${POLICY.repository}/check-runs/${id}`,...overrides};
 }
-function acquisitionJob(id,attempt=1,name="App iOS Swift scaffold CI") {
- return recoveryJob(id,name,{conclusion:"cancelled",labels:["xcode-27"],runner_id:0,runner_name:"",steps:[],run_attempt:attempt});
+function acquisitionJob(id,attempt=1,name="App iOS Swift scaffold CI",overrides={}) {
+ return recoveryJob(id,name,{conclusion:"cancelled",labels:["xcode-27"],runner_id:0,runner_name:"",steps:[],run_attempt:attempt,
+  created_at:"2026-12-22T14:25:38Z",started_at:"2026-12-22T14:25:38Z",completed_at:"2026-12-22T14:40:40Z",...overrides});
+}
+function reusableShardAcquisitionJob(id,shard,attempt=1,overrides={}) {
+ return acquisitionJob(id,attempt,
+  `App Mobile E2E / Appium iOS shard ${shard} / iOS prebuilt-run shard ${shard}`,
+  {labels:[],created_at:"2026-12-25T05:46:08Z",started_at:"2026-12-25T05:46:08Z",
+   completed_at:"2026-12-25T06:02:29Z",...overrides});
+}
+function instantCascadeJob(id,name,overrides={}) {
+ return recoveryJob(id,name,{conclusion:"cancelled",runner_id:null,runner_name:null,steps:[],
+  created_at:"2026-12-25T06:02:29Z",started_at:"2026-12-25T06:02:29Z",completed_at:"2026-12-25T06:02:29Z",...overrides});
 }
 function crossModuleJob(id,attempt=1) {
  return recoveryJob(id,"Cross Module CI",{conclusion:"failure",run_attempt:attempt,
   steps:[{name:"Check Prerequisites",conclusion:"failure"}]});
 }
-function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,jobs,pullHead=sha("d"),queueNodes}={}) {
- const trigger=recoveryRun({event,number,head,attempt});
+function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,conclusion="failure",jobs,pullHead=sha("d"),queueNodes}={}) {
+ const trigger=recoveryRun({event,number,head,attempt,conclusion});
  const leaf=acquisitionJob(902,attempt);
  const state={run:trigger,jobs:jobs??[recoveryJob(901,"Setup", {run_attempt:attempt}),leaf,crossModuleJob(903,attempt)],
   annotations:new Map([[leaf.id,[{annotation_level:"failure",message:ACQUISITION_ANNOTATION}]]]),
@@ -690,7 +702,10 @@ test("acquisition-only merge-group failure reruns failed jobs once with durable 
  assert.deepEqual(f.state.reruns, [900]);
  assert.deepEqual(f.state.journal.map(entry => entry.kind), ["recovery-intent", "recovery-observed"]);
  assert.deepEqual(f.state.journal[0].jobIds, [902]);
- assert.deepEqual(f.state.journal[0].annotations, [ACQUISITION_ANNOTATION]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: "App iOS Swift scaffold CI", proof: "annotation",
+   annotation: ACQUISITION_ANNOTATION, waitMs: 902_000},
+ ]);
  assert.equal(f.state.journal[0].attempt, 1);
  assert.equal(f.state.journal[1].observedAttempt, 2);
 });
@@ -720,6 +735,164 @@ test("multiple independent acquisition leaves share one bounded rerun-failed mut
  assert.deepEqual(excessive.state.reruns, []);
 });
 
+test("unannotated reusable xcode acquisition leaves and instantaneous cascades rerun from structural evidence", async () => {
+ const shardTwo = reusableShardAcquisitionJob(902, 2);
+ const shardOne = reusableShardAcquisitionJob(905, 1);
+ const jobs = [
+  recoveryJob(901, "Setup"),
+  shardTwo,
+  shardOne,
+  instantCascadeJob(906, "App Mobile E2E / Merge complete iOS suite"),
+  instantCascadeJob(907, "Cross Module CI"),
+  instantCascadeJob(908, "Bump Versions", {
+   created_at: "2026-12-25T06:02:30Z",
+   started_at: "2026-12-25T06:02:30Z",
+  }),
+  instantCascadeJob(909, "Release Data", {
+   created_at: "2026-12-25T06:02:30Z",
+   started_at: "2026-12-25T06:02:30Z",
+  }),
+ ];
+ const f = recoveryFixture({conclusion: "cancelled", jobs});
+ f.state.annotations.clear();
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.complete, true);
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal[0].jobIds, [902, 905]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: shardTwo.name, proof: "structural-reusable-xcode",
+   annotation: null, waitMs: 981_000},
+  {jobId: 905, name: shardOne.name, proof: "structural-reusable-xcode",
+   annotation: null, waitMs: 981_000},
+ ]);
+});
+
+test("unannotated reusable structural evidence re-enqueues a checks-timed-out ejection", async () => {
+ const f = dequeuedFixture({conclusion: "cancelled", jobs: [
+  reusableShardAcquisitionJob(902, 2),
+  reusableShardAcquisitionJob(905, 1),
+  instantCascadeJob(906, "Cross Module CI"),
+ ]});
+ f.state.annotations.clear();
+ f.state.timeline.timelineItems.nodes[1].reason = "checks_timed_out";
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal[0].jobIds, [902, 905]);
+ assert.deepEqual(f.state.journal[0].evidence.map(entry => entry.proof),
+  ["structural-reusable-xcode", "structural-reusable-xcode"]);
+});
+
+test("unannotated reusable inference requires xcode workload identity and acquisition-length waiting", async () => {
+ for (const [reason, spoil] of [
+  ["real-failure-present", leaf => {
+   leaf.name = "App Mobile E2E / Appium Android shard 1 / Android build-and-run shard 1";
+  }],
+  ["real-failure-present", leaf => {
+   leaf.name = "App Mobile E2E / Appium iOS shard 1 / iOS prebuilt-run shard 2";
+  }],
+  ["real-failure-present", leaf => { leaf.labels = ["ubuntu-latest"]; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.completed_at = "2026-12-25T05:55:00Z"; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.completed_at = "2026-12-25T06:05:00Z"; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.started_at = "not-a-date"; }],
+ ]) {
+  const leaf = reusableShardAcquisitionJob(902, 1);
+  spoil(leaf);
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf, instantCascadeJob(906, "Cross Module CI")]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "skipped");
+  assert.equal(result.actions[0].reason, reason);
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
+test("structural reusable inference includes only the bounded acquisition window", async () => {
+ for (const [completedAt, expected] of [
+  ["2026-12-25T06:01:08Z", "rerun-started"],
+  ["2026-12-25T06:03:08Z", "rerun-started"],
+  ["2026-12-25T06:01:07Z", "skipped"],
+  ["2026-12-25T06:03:09Z", "skipped"],
+ ]) {
+  const leaf = reusableShardAcquisitionJob(902, 1, 1, {completed_at: completedAt});
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, expected);
+  assert.deepEqual(f.state.reruns, expected === "rerun-started" ? [900] : []);
+  if (expected === "skipped") assert.equal(result.actions[0].reason, "leaf-evidence-mismatch");
+ }
+});
+
+test("structural waiting starts when runner acquisition starts, not when a gated job materializes", async () => {
+ const leaf = reusableShardAcquisitionJob(902, 1, 1, {
+  created_at: "2026-12-25T04:00:37Z",
+ });
+ const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+ f.state.annotations.clear();
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.equal(f.state.journal[0].evidence[0].waitMs, 981_000);
+});
+
+test("every trusted non-matrix reusable xcode workload identity can use structural evidence", async () => {
+ for (const name of [
+  "App Mobile E2E / Build shared iOS app / iOS build",
+  "Validate iOS Distribution / Package iOS (IPA)",
+ ]) {
+  const leaf = acquisitionJob(902, 1, name, {labels: []});
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "rerun-started");
+  assert.deepEqual(f.state.reruns, [900]);
+  assert.equal(f.state.journal[0].evidence[0].proof, "structural-reusable-xcode");
+ }
+});
+
+test("the exact acquisition annotation remains strong evidence outside the structural timing window", async () => {
+ const leaf = reusableShardAcquisitionJob(902, 1, 1, {
+  completed_at: "2026-12-25T05:48:08Z",
+ });
+ const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: leaf.name, proof: "annotation",
+   annotation: ACQUISITION_ANNOTATION, waitMs: 120_000},
+ ]);
+});
+
+test("zero-step cascade cancellations require an instantaneous never-started shape and cannot qualify alone", async () => {
+ const onlyCascades = recoveryFixture({conclusion: "cancelled", jobs: [instantCascadeJob(906, "Cross Module CI")]});
+ onlyCascades.state.annotations.clear();
+ assert.equal((await recoverCall(onlyCascades, {dryRun: false})).actions[0].reason, "no-acquisition-leaf");
+ assert.deepEqual(onlyCascades.state.reruns, []);
+
+ for (const spoil of [
+  job => { job.completed_at = "2026-12-25T06:02:32Z"; },
+  job => { job.started_at = "2026-12-25T06:02:28Z"; },
+  job => { job.runner_id = 100042; job.runner_name = "GitHub Actions 100042"; },
+ ]) {
+  const cascade = instantCascadeJob(906, "Cross Module CI");
+  spoil(cascade);
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [reusableShardAcquisitionJob(902, 1), cascade]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "skipped");
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
 test("the acquisition leaf requires the exact zero-step hosted-runner signature", async () => {
  for (const spoil of [
   leaf => { leaf.runner_id = 100042; },
@@ -738,7 +911,7 @@ test("the acquisition leaf requires the exact zero-step hosted-runner signature"
  const missing = recoveryFixture();
  missing.state.annotations.set(902, []);
  const result = await recoverCall(missing, {dryRun: false});
- assert.equal(result.actions[0].reason, "leaf-annotation-mismatch");
+ assert.equal(result.actions[0].reason, "leaf-evidence-mismatch");
  assert.deepEqual(missing.state.reruns, []);
 });
 
@@ -794,7 +967,7 @@ test("superseded merge groups and manual dequeues are never recovered", async ()
  const manual = dequeuedFixture();
  manual.state.timeline.timelineItems.nodes[1].reason = "manual";
  const result = await recoverCall(manual, {dryRun: false});
- assert.equal(result.actions[0].reason, "not-failed-checks-ejection");
+ assert.equal(result.actions[0].reason, "not-automatic-check-ejection");
  assert.deepEqual(manual.state.enqueues, []);
 });
 
@@ -822,14 +995,29 @@ test("a failed-checks ejection is proved in dry run and re-enqueued with durable
  assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
  assert.deepEqual(f.state.reruns, []);
  const identity = {runId: 900, head: sha("a"), attempt: 1, prNumber: 10, prHeadSha: sha("d")};
+ const annotationEvidence = [{jobId: 902, name: "App iOS Swift scaffold CI", proof: "annotation",
+  annotation: ACQUISITION_ANNOTATION, waitMs: 902_000}];
  assert.deepEqual((await readFile(path, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
   {kind: "reenqueue-intent", ...identity, jobIds: [902],
-   annotations: [ACQUISITION_ANNOTATION], proof: "dequeued-merge-group"},
+   evidence: annotationEvidence, proof: "dequeued-merge-group"},
   {kind: "reenqueue-observed", ...identity, observedHead: sha("d"), requestAccepted: true},
  ]);
  await assert.rejects(write({kind: "reenqueue-observed", ...identity, requestAccepted: true}), /JOURNAL_SCHEMA/);
  await assert.rejects(write({kind: "reenqueue-intent", ...identity, prHeadSha: null,
-  jobIds: [902], annotations: [ACQUISITION_ANNOTATION], proof: "dequeued-merge-group"}), /JOURNAL_SCHEMA/);
+  jobIds: [902], evidence: annotationEvidence, proof: "dequeued-merge-group"}), /JOURNAL_SCHEMA/);
+ const structuralEvidence = [{jobId: 902, name: "App Mobile E2E / Appium iOS shard 1 / iOS prebuilt-run shard 1",
+  proof: "structural-reusable-xcode", annotation: null, waitMs: 981_000}];
+ await write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: structuralEvidence, proof: "current-merge-group"});
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], annotation: ACQUISITION_ANNOTATION}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], waitMs: 1_000}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], name: "App Mobile E2E / Appium Android shard 1 / Android build-and-run shard 1"}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
 });
 
 test("a failed-checks ejection can be re-enqueued while its old queue ref still exists", async () => {
@@ -861,7 +1049,7 @@ test("a dequeued run cannot re-enqueue a closed, merged, drafted, changed, or al
  }
 });
 
-test("re-enqueue requires an adjacent add and failed-checks removal bracketing the run creation", async () => {
+test("re-enqueue requires an adjacent add and automatic check removal bracketing the run creation", async () => {
  const commit = {__typename: "PullRequestCommit", commit: {oid: sha("d")}};
  const forcePush = {__typename: "HeadRefForcePushedEvent", afterCommit: {oid: sha("d")}};
  for (const nodes of [
@@ -879,26 +1067,30 @@ test("re-enqueue requires an adjacent add and failed-checks removal bracketing t
   const f = dequeuedFixture();
   f.state.timeline.timelineItems.nodes = nodes;
   const result = await recoverCall(f, {dryRun: false});
-  assert.equal(result.actions[0].reason, "not-failed-checks-ejection");
+  assert.equal(result.actions[0].reason, "not-automatic-check-ejection");
   assert.deepEqual(f.state.enqueues, []);
  }
 });
 
-test("re-enqueue cap counts failed-checks removals since the last head change", async () => {
- const previous = [addedToQueue("2026-12-22T13:48:51Z"),
-  removedFromQueue("failed_checks", "2026-12-22T14:18:15Z")];
- const f = dequeuedFixture();
- f.state.timeline.timelineItems.nodes.unshift(...previous);
- assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "reenqueue-cap");
- assert.deepEqual(f.state.enqueues, []);
+test("re-enqueue cap counts automatic check ejections since the last head change", async () => {
+ for (const reason of ["failed_checks", "checks_timed_out"]) {
+  const previous = [addedToQueue("2026-12-22T13:48:51Z"),
+   removedFromQueue(reason, "2026-12-22T14:18:15Z")];
+  const f = dequeuedFixture();
+  f.state.timeline.timelineItems.nodes.unshift(...previous);
+  assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "reenqueue-cap");
+  assert.deepEqual(f.state.enqueues, []);
 
- for (const boundary of ["PullRequestCommit", "HeadRefForcePushedEvent"]) {
-  const nextHead = dequeuedFixture();
-  nextHead.state.timeline.timelineItems.nodes.unshift(...previous, {__typename: boundary});
-  assert.equal((await recoverCall(nextHead)).actions[0].outcome, "would-reenqueue-pull-request");
+  for (const boundary of ["PullRequestCommit", "HeadRefForcePushedEvent"]) {
+   const nextHead = dequeuedFixture();
+   nextHead.state.timeline.timelineItems.nodes.unshift(...previous, {__typename: boundary});
+   assert.equal((await recoverCall(nextHead)).actions[0].outcome, "would-reenqueue-pull-request");
+  }
  }
- previous[1].reason = "manual";
- assert.equal((await recoverCall(f)).actions[0].outcome, "would-reenqueue-pull-request");
+ const manual = dequeuedFixture();
+ manual.state.timeline.timelineItems.nodes.unshift(addedToQueue("2026-12-22T13:48:51Z"),
+  removedFromQueue("manual", "2026-12-22T14:18:15Z"));
+ assert.equal((await recoverCall(manual)).actions[0].outcome, "would-reenqueue-pull-request");
 });
 
 test("a newer run supersedes re-enqueue only for the same PR", async () => {
