@@ -51,7 +51,9 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
         let window = app.windows.firstMatch
         let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
-        let inward = window.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
+        // UIKit correctly cancels a shallow interactive pop. Drive past its
+        // commit region; 55% of a compact phone is only about 176 points.
+        let inward = window.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
         trailingEdge.press(forDuration: 0.05, thenDragTo: inward)
 
         XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
