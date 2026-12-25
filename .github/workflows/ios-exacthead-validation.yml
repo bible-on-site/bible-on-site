@@ -8,11 +8,25 @@ on:
 permissions:
   contents: read
 
+env:
+  PRODUCT_HEAD: 3bd72942538fbc6da200d3e49314c52ed0026363
+  PRODUCT_HEAD_SHORT: 3bd7294253
+
 jobs:
   exact_head_validation:
-    name: Validate 95dbada on compact iPhone and iPad
+    name: Validate exact head on ${{ matrix.device_label }}
     runs-on: xcode-27
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device_kind: iphone
+            device_label: compact iPhone
+            result_label: iPhone
+          - device_kind: ipad
+            device_label: regular-width iPad
+            result_label: iPad
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
     # fifteen minutes, so any lane that overlaps a shard-length execution dies
     # runnerless with zero steps. Every heavy macOS lane serializes through one
@@ -29,7 +43,7 @@ jobs:
       - name: Checkout exact product head
         uses: actions/checkout@v7
         with:
-          ref: 95dbadab0c7f93c712f2aa41ae55b22750c014e0
+          ref: ${{ env.PRODUCT_HEAD }}
 
       - name: Select Xcode 27.2
         run: |
@@ -49,14 +63,21 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
-      - name: Select compact iPhone and regular-width iPad simulators
-        id: simulators
+      - name: Select the ${{ matrix.device_label }} simulator
+        id: simulator
+        env:
+          DEVICE_KIND: ${{ matrix.device_kind }}
         run: |
           xcrun simctl list devices available --json > "$RUNNER_TEMP/available-simulators.json"
           python3 - "$RUNNER_TEMP/available-simulators.json" <<'PY'
           import json
           import os
           import sys
+
+          device_kind = os.environ.get("DEVICE_KIND")
+          if device_kind not in {"iphone", "ipad"}:
+              print(f"::error::Unsupported exact-validation device kind {device_kind!r}")
+              sys.exit(1)
 
           with open(sys.argv[1], encoding="utf-8") as source:
               payload = json.load(source)
@@ -93,52 +114,42 @@ jobs:
                   return 1
               return 2
 
-          iphone_matches = family_matches("iPhone")
-          ipad_matches = family_matches("iPad")
-          iphone = min(
-              iphone_matches,
-              key=lambda match: iphone_priority(match[1].get("name", "")),
-              default=None,
-          )
-          ipad = ipad_matches[0] if ipad_matches else None
+          family = "iPhone" if device_kind == "iphone" else "iPad"
+          matches = family_matches(family)
+          if device_kind == "iphone":
+              selected = min(
+                  matches,
+                  key=lambda match: iphone_priority(match[1].get("name", "")),
+                  default=None,
+              )
+          else:
+              selected = matches[0] if matches else None
 
-          if iphone is None or ipad is None:
-              missing = []
-              if iphone is None:
-                  missing.append("iPhone")
-              if ipad is None:
-                  missing.append("iPad")
-              print("::error::No available {} simulator device".format(" or ".join(missing)))
+          if selected is None:
+              print(f"::error::No available {family} simulator device")
               print("Available devices reported by simctl:")
               for runtime, device in candidates:
                   print("{}: {} ({})".format(runtime, device.get("name", "<unnamed>"), device.get("udid", "<no udid>")))
               sys.exit(1)
 
-          for label, match in (("compact iPhone", iphone), ("regular-width iPad", ipad)):
-              runtime, device = match
-              print("{}: {} ({}) runtime={} state={}".format(
-                  label,
-                  device.get("name", "<unnamed>"),
-                  device.get("udid", "<no udid>"),
-                  runtime,
-                  device.get("state", "<unknown>"),
-              ))
+          runtime, device = selected
+          print("{}: {} ({}) runtime={} state={}".format(
+              family,
+              device.get("name", "<unnamed>"),
+              device.get("udid", "<no udid>"),
+              runtime,
+              device.get("state", "<unknown>"),
+          ))
 
           output_path = os.environ.get("GITHUB_OUTPUT")
           if not output_path:
               print("::error::GITHUB_OUTPUT is not set")
               sys.exit(1)
           with open(output_path, "a", encoding="utf-8") as output:
-              output.write("iphone_udid={}\n".format(iphone[1]["udid"]))
-              output.write("iphone_name={}\n".format(iphone[1]["name"]))
-              output.write("ipad_udid={}\n".format(ipad[1]["udid"]))
-              output.write("ipad_name={}\n".format(ipad[1]["name"]))
+              output.write("udid={}\n".format(device["udid"]))
+              output.write("device_name={}\n".format(device["name"]))
           PY
 
-      # Build once against the compact phone destination, then reuse that derived
-      # data for both device executions. Parallel XCTest runners clone simulators
-      # through CoreSimulatorService; on the hosted Xcode 27 fleet that handoff
-      # can stall after "Testing started", so both executions stay serial.
       - name: Build the Swift scaffold for testing
         id: build_scaffold
         run: |
@@ -146,78 +157,52 @@ jobs:
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,id=${{ steps.simulators.outputs.iphone_udid }}' \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Test the Swift scaffold on compact iPhone
-        id: test_iphone
+      # The required PR lane owns the complete compact-unit test pass. This
+      # exact-head lane exists for size-class-specific device evidence, so each
+      # leg executes the consolidated XCUITest bundle without duplicating the
+      # layout-independent unit tests on both devices.
+      - name: Test the Swift UI suite on ${{ matrix.device_label }}
+        id: test_device
         run: |
           xcodebuild test-without-building \
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,id=${{ steps.simulators.outputs.iphone_udid }}' \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
             -parallel-testing-enabled NO \
-            -resultBundlePath build/TestResults-iPhone.xcresult \
+            -only-testing:TanahDaily929UITests/TanahDaily929UITests \
+            -resultBundlePath build/TestResults-${{ matrix.result_label }}.xcresult \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Test the Swift scaffold on regular-width iPad
-        id: test_ipad
-        if: ${{ !cancelled() && steps.build_scaffold.outcome == 'success' }}
-        run: |
-          xcodebuild test-without-building \
-            -project TanahDaily929.xcodeproj \
-            -scheme TanahDaily929 \
-            -configuration Debug \
-            -destination 'platform=iOS Simulator,id=${{ steps.simulators.outputs.ipad_udid }}' \
-            -derivedDataPath build/DerivedData \
-            -parallel-testing-enabled NO \
-            -resultBundlePath build/TestResults-iPad.xcresult \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Export and compress iPhone validation results
+      - name: Export and compress ${{ matrix.device_label }} validation results
         if: ${{ always() && steps.build_scaffold.outcome == 'success' }}
         run: |
           ditto -c -k --keepParent \
-            build/TestResults-iPhone.xcresult \
-            build/TestResults-iPhone.xcresult.zip
-          xcrun xcresulttool export attachments --help
-          mkdir -p build/ExportedAttachments-iPhone
+            build/TestResults-${{ matrix.result_label }}.xcresult \
+            build/TestResults-${{ matrix.result_label }}.xcresult.zip
+          mkdir -p build/ExportedAttachments-${{ matrix.result_label }}
           xcrun xcresulttool export attachments \
-            --path build/TestResults-iPhone.xcresult \
-            --output-path build/ExportedAttachments-iPhone
-
-      - name: Export and compress iPad validation results
-        if: ${{ always() && steps.build_scaffold.outcome == 'success' }}
-        run: |
-          ditto -c -k --keepParent \
-            build/TestResults-iPad.xcresult \
-            build/TestResults-iPad.xcresult.zip
-          mkdir -p build/ExportedAttachments-iPad
-          xcrun xcresulttool export attachments \
-            --path build/TestResults-iPad.xcresult \
-            --output-path build/ExportedAttachments-iPad
+            --path build/TestResults-${{ matrix.result_label }}.xcresult \
+            --output-path build/ExportedAttachments-${{ matrix.result_label }}
 
       - name: Upload exact-head validation evidence
         if: ${{ always() && steps.build_scaffold.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ios-exacthead-validation-95dbada
+          name: ios-exacthead-validation-${{ env.PRODUCT_HEAD_SHORT }}-${{ matrix.device_kind }}
           path: |
-            app-ios/build/ExportedAttachments-iPhone
-            app-ios/build/ExportedAttachments-iPad
-            app-ios/build/TestResults-iPhone.xcresult.zip
-            app-ios/build/TestResults-iPad.xcresult.zip
+            app-ios/build/ExportedAttachments-${{ matrix.result_label }}
+            app-ios/build/TestResults-${{ matrix.result_label }}.xcresult.zip
           retention-days: 7
           if-no-files-found: error
