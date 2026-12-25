@@ -34,10 +34,12 @@ internal sealed class ReaderItemsViewKeyboard
 	private EventHandler<MauiTappedEventArgs> _copyActivated = static (_, _) => { };
 	private bool _nativeInvokeEnabled;
 	private WItemsView? _itemsView;
+	private readonly KeyEventHandler _keyDownHandler;
 
 	private ReaderItemsViewKeyboard(CollectionView view)
 	{
 		_view = view;
+		_keyDownHandler = OnKeyDown;
 		_view.HandlerChanged += (_, _) => AttachPlatformView();
 		_view.Loaded += (_, _) => AttachPlatformView();
 	}
@@ -83,14 +85,18 @@ internal sealed class ReaderItemsViewKeyboard
 
 		DetachPlatformView();
 		_itemsView = itemsView;
-		if (_itemsView is null)
+		if (itemsView is null)
 		{
 			return;
 		}
 
-		_itemsView.IsItemInvokedEnabled = _nativeInvokeEnabled;
-		_itemsView.ItemInvoked += OnItemInvoked;
-		_itemsView.KeyDown += OnKeyDown;
+		itemsView.IsItemInvokedEnabled = _nativeInvokeEnabled;
+		itemsView.ItemInvoked += OnItemInvoked;
+		// ItemContainer consumes Enter/Space while processing the bubbling
+		// KeyDown event. PreviewKeyDown tunnels from ItemsView to the focused
+		// container first, so mixed lists can activate actionable pasuk rows
+		// without enabling a dead native invoke action on heading rows.
+		itemsView.PreviewKeyDown += _keyDownHandler;
 	}
 
 	private void DetachPlatformView()
@@ -101,7 +107,7 @@ internal sealed class ReaderItemsViewKeyboard
 		}
 
 		_itemsView.ItemInvoked -= OnItemInvoked;
-		_itemsView.KeyDown -= OnKeyDown;
+		_itemsView.PreviewKeyDown -= _keyDownHandler;
 		_itemsView.IsItemInvokedEnabled = false;
 		_itemsView = null;
 	}
@@ -130,7 +136,12 @@ internal sealed class ReaderItemsViewKeyboard
 
 		if (e.Key is VirtualKey.Enter or VirtualKey.Space)
 		{
-			e.Handled = Invoke(_keyboardActivated, item);
+			// Uniformly activatable lists still use the native ItemInvoked path;
+			// activating here as well would enqueue the same row twice.
+			if (!_nativeInvokeEnabled)
+			{
+				e.Handled = Invoke(_keyboardActivated, item);
+			}
 			return;
 		}
 

@@ -100,6 +100,107 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         (await WaitForHiddenAsync("SelectionCountLabel")).Should().BeTrue("Escape clears mouse-hold selection");
     }
 
+    [Fact]
+    public async Task ParashaPasukRow_EnterAndSpaceOnNativeDisabledItemContainer_OpenFocusedPasuk()
+    {
+        await OpenFirstParashaReaderAsync();
+        fixture.MoveWindowAsideForNativeInput();
+        fixture.ActivateWindow();
+
+        var container = await FocusPasukItemContainerWithKeyboardAsync();
+        container.ControlType.Should().Be(ControlType.ListItem,
+            "the mixed parasha list keeps keyboard focus on its ItemsView item container");
+        CaptureScreenshot("parasha-pasuk-item-container-focus.png");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.RETURN);
+        var focusedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
+        focusedPasuk.Should().NotBeNull(
+            "Enter on the item container must reach the mixed-list keyboard fallback even though native item invocation is disabled for non-actionable heading rows");
+        CaptureScreenshot("parasha-pasuk-enter-focused.png");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("FocusedPasukText")).Should().BeTrue("Escape closes the focused parasha pasuk");
+        var restoredRow = await FocusedPasukRowAsync();
+        restoredRow.Should().NotBeNull("closing the focused parasha pasuk must restore keyboard focus to its row");
+        IsItemsViewContainer(restoredRow!).Should().BeTrue(
+            "the restored mixed-list row focus must remain on the ItemsView item container");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.SPACE);
+        var spaceFocusedPasuk = await fixture.WaitForVisibleAsync("FocusedPasukText", TimeSpan.FromSeconds(5));
+        spaceFocusedPasuk.Should().NotBeNull(
+            "Space on the item container must use the same mixed-list keyboard activation as Enter");
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForHiddenAsync("FocusedPasukText")).Should().BeTrue("Escape closes the Space-activated focused parasha pasuk");
+    }
+
+    private async Task OpenFirstParashaReaderAsync()
+    {
+        await fixture.OpenHomeTileAsync("HomeParasha");
+        var bereshit = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("ParashaName"))
+                .FirstOrDefault(element => !element.IsOffscreen && element.Name == "בראשית"),
+            TimeSpan.FromSeconds(10));
+        bereshit.Should().NotBeNull("the offline parasha catalogue must list בראשית");
+        AppFixture.InvokeContainingRow(bereshit!);
+
+        var source = await fixture.WaitForVisibleAsync("ParashaSource", TimeSpan.FromSeconds(10));
+        source.Should().NotBeNull("opening בראשית must activate the parasha reader");
+        var realizedPasuk = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
+                .FirstOrDefault(element => !element.IsOffscreen && !string.IsNullOrWhiteSpace(element.Name)),
+            TimeSpan.FromSeconds(30));
+        realizedPasuk.Should().NotBeNull("the parasha reader must realize pasuk rows before keyboard focus is measured");
+    }
+
+    private async Task<AutomationElement> FocusPasukItemContainerWithKeyboardAsync()
+    {
+        AutomationElement? container = null;
+        for (var press = 0; press < 16; press++)
+        {
+            fixture.AssertForeground();
+            var focused = SafeFocusedElement();
+            if (IsItemsViewContainer(focused))
+            {
+                container = focused!;
+                break;
+            }
+
+            WindowsInputInjection.PressKey(VirtualKeyShort.TAB);
+            await Task.Delay(180, TestContext.Current.CancellationToken);
+        }
+
+        if (container is null)
+        {
+            throw new Xunit.Sdk.XunitException(
+                $"no ItemsView container received keyboard focus within 16 Tab presses — focused element: {DescribeFocused()}");
+        }
+
+        for (var press = 0; press < 12; press++)
+        {
+            if (HasPasukText(container))
+            {
+                return container;
+            }
+
+            WindowsInputInjection.PressKey(VirtualKeyShort.DOWN);
+            await Task.Delay(180, TestContext.Current.CancellationToken);
+            var focused = SafeFocusedElement();
+            if (!IsItemsViewContainer(focused))
+            {
+                throw new Xunit.Sdk.XunitException(
+                    $"Down-arrow navigation left the ItemsView before a pasuk row — focused element: {DescribeFocused()}");
+            }
+            container = focused!;
+        }
+
+        throw new Xunit.Sdk.XunitException(
+            $"no pasuk ItemsView container received keyboard focus within 12 Down presses — focused element: {DescribeFocused()}");
+    }
+
+    private bool IsItemsViewContainer(AutomationElement? element) =>
+        element?.ControlType == ControlType.ListItem &&
+        element.Properties.ClassName.ValueOrDefault == "Microsoft.UI.Xaml.Controls.ItemContainer";
+
     private async Task InvokePasukRowAndVerifyOverlayAsync(AutomationElement target, string screenshotName, string activationBecause)
     {
         target.Patterns.Invoke.IsSupported.Should().BeTrue("the pasuk row automation peer exposes UIA Invoke");
@@ -188,7 +289,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             {
                 for (AutomationElement? node = focused; node is not null; node = node.Parent)
                 {
-                    if ((node.ControlType == ControlType.Button || node.ControlType == ControlType.ListItem) &&
+                    if ((node.ControlType == ControlType.Button || IsItemsViewContainer(node)) &&
                         node.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText")) is not null)
                     {
                         return node;
