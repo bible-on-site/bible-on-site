@@ -223,8 +223,43 @@ function escapeHtml(value) {
 	);
 }
 
+class Markup {
+	constructor(html) {
+		this.html = html;
+	}
+}
+
+// Everything that is not already Markup is escaped.
+function render(node) {
+	if (node instanceof Markup) return node.html;
+	if (Array.isArray(node)) return node.map(render).join("");
+	return escapeHtml(node ?? "");
+}
+
+function h(tag, attributes, ...children) {
+	const attrs = Object.entries(attributes).map(([name, value]) =>
+		[" ", name, '="', escapeHtml(value), '"'].join(""),
+	);
+	return new Markup(
+		["<", tag, ...attrs, ">", render(children), "</", tag, ">"].join(""),
+	);
+}
+
+// Joins the present parts with single spaces.
+function spaced(parts) {
+	return parts.filter(Boolean).flatMap((part, i) => (i ? [" ", part] : [part]));
+}
+
 function link(url, label) {
-	return `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+	return h("a", { href: url }, label);
+}
+
+function muted(text) {
+	return h("span", { class: "muted" }, text);
+}
+
+function badge(label, kind) {
+	return h("span", { class: kind ? `badge ${kind}` : "badge" }, label);
 }
 
 function evidenceLabel(url) {
@@ -243,60 +278,110 @@ function percent(totals) {
 }
 
 function score(totals) {
-	if (!totals.applicable) return '<span class="muted">n/a</span>';
-	return `<strong>${totals.verified}/${totals.applicable}</strong> <span class="muted">${percent(totals)}%</span><progress max="${totals.applicable}" value="${totals.verified}" aria-label="verified"></progress>`;
+	if (!totals.applicable) return muted("n/a");
+	return spaced([
+		h("strong", {}, `${totals.verified}/${totals.applicable}`),
+		[
+			muted(`${percent(totals)}%`),
+			h("progress", {
+				max: totals.applicable,
+				value: totals.verified,
+				"aria-label": "verified",
+			}),
+		],
+	]);
+}
+
+function stateDetails(result) {
+	if (result.excluded) return [badge("excluded"), result.excluded];
+	return [
+		badge(result.counted, result.counted),
+		result.needsReview && badge("needs re-verification", "warn"),
+		result.missingEvidence && badge("missing evidence", "warn"),
+		!result.missingEvidence &&
+			result.evidence.length === 0 &&
+			muted("no evidence yet"),
+		...result.evidence.map((url) => link(url, evidenceLabel(url))),
+		result.blocker && h("em", {}, "Blocker: ", result.blocker),
+		result.note,
+	];
 }
 
 function platformState(platform, result) {
-	const parts = [`<b>${escapeHtml(platform.label)}</b>`];
-	if (result.excluded) {
-		parts.push(
-			`<span class="badge">excluded</span> ${escapeHtml(result.excluded)}`,
-		);
-	} else {
-		parts.push(`<span class="badge ${result.counted}">${result.counted}</span>`);
-		if (result.needsReview) {
-			parts.push('<span class="badge warn">needs re-verification</span>');
-		}
-		if (result.missingEvidence) {
-			parts.push('<span class="badge warn">missing evidence</span>');
-		} else if (result.evidence.length === 0) {
-			parts.push('<span class="muted">no evidence yet</span>');
-		}
-		parts.push(
-			...result.evidence.map((url) => link(url, evidenceLabel(url))),
-		);
-		if (result.blocker) {
-			parts.push(`<em>Blocker: ${escapeHtml(result.blocker)}</em>`);
-		}
-		if (result.note) {
-			parts.push(escapeHtml(result.note));
-		}
-	}
-	return `<div class="state">${parts.join(" ")}</div>`;
+	return h(
+		"div",
+		{ class: "state" },
+		spaced([h("b", {}, platform.label), ...stateDetails(result)]),
+	);
+}
+
+function platformStates(platforms) {
+	return PLATFORMS.map((platform) =>
+		platformState(platform, platforms[platform.id]),
+	);
+}
+
+function criterionItem(spec, criterion) {
+	const heading = spaced([
+		h("b", {}, `${spec.slug} ${criterion.id}`),
+		criterion.change && badge(criterion.change, "warn"),
+		criterion.text,
+	]);
+	return h("li", {}, h("p", {}, heading), platformStates(criterion.platforms));
 }
 
 function specRows(spec, commit) {
 	const source = `${REPO_URL}/blob/${commit}/${SPEC_DIR}/${spec.slug}.md`;
 	const flagged = spec.criteria.filter((criterion) => criterion.change).length;
-	const cells = PLATFORMS.map(
-		({ id }) => `<td>${score(spec.totals[id])}</td>`,
-	).join("");
-	const items = spec.criteria
-		.map((criterion) => {
-			const badge = criterion.change
-				? ` <span class="badge warn">${criterion.change}</span>`
-				: "";
-			const states = PLATFORMS.map((platform) =>
-				platformState(platform, criterion.platforms[platform.id]),
-			).join("");
-			return `<li><p><b>${escapeHtml(spec.slug)} ${escapeHtml(criterion.id)}</b>${badge} ${escapeHtml(criterion.text)}</p>${states}</li>`;
-		})
-		.join("");
-	const flag = flagged
-		? ` <span class="badge warn">${flagged} new/changed</span>`
-		: "";
-	return `<tbody id="${escapeHtml(spec.slug)}"><tr><th scope="row">${link(source, spec.title)}${flag}</th>${cells}</tr><tr><td colspan="${PLATFORMS.length + 1}"><details><summary>${spec.criteria.length} acceptance criteria</summary><ul>${items}</ul></details></td></tr></tbody>`;
+	const title = spaced([
+		link(source, spec.title),
+		flagged > 0 && badge(`${flagged} new/changed`, "warn"),
+	]);
+	const details = h(
+		"details",
+		{},
+		h("summary", {}, `${spec.criteria.length} acceptance criteria`),
+		h(
+			"ul",
+			{},
+			spec.criteria.map((criterion) => criterionItem(spec, criterion)),
+		),
+	);
+	return h(
+		"tbody",
+		{ id: spec.slug },
+		h(
+			"tr",
+			{},
+			h("th", { scope: "row" }, title),
+			PLATFORMS.map(({ id }) => h("td", {}, score(spec.totals[id]))),
+		),
+		h("tr", {}, h("td", { colspan: PLATFORMS.length + 1 }, details)),
+	);
+}
+
+function platformCard(platform, totals) {
+	return h(
+		"section",
+		{ class: "card" },
+		h(
+			"h2",
+			{},
+			link(`${REPO_URL}/issues/${platform.issue}`, platform.label),
+		),
+		h("p", {}, score(totals)),
+		h("p", {}, "Verified of applicable criteria."),
+		h(
+			"p",
+			{},
+			`${totals.implemented} implemented · ${totals["in-progress"]} in progress · ${totals.unassessed} unassessed`,
+		),
+		h(
+			"p",
+			{},
+			`${totals.excluded} excluded · ${totals.missingEvidence} missing evidence · ${totals.needsReview} need re-verification`,
+		),
+	);
 }
 
 const STYLE = `
@@ -320,49 +405,98 @@ li{margin-bottom:1rem}
 `;
 
 export function renderHtml(model, meta) {
-	const cards = PLATFORMS.map((platform) => {
-		const totals = model.totals[platform.id];
-		return `<section class="card"><h2>${link(`${REPO_URL}/issues/${platform.issue}`, platform.label)}</h2><p>${score(totals)}</p><p>Verified of applicable criteria.</p><p>${totals.implemented} implemented · ${totals["in-progress"]} in progress · ${totals.unassessed} unassessed</p><p>${totals.excluded} excluded · ${totals.missingEvidence} missing evidence · ${totals.needsReview} need re-verification</p></section>`;
-	}).join("");
-	const head = PLATFORMS.map(
-		({ label }) => `<th scope="col">${escapeHtml(label)}</th>`,
-	).join("");
-	const gates = model.gates
-		.map(
-			(gate) =>
-				`<li><p><b>${escapeHtml(gate.title)}</b></p>${PLATFORMS.map((platform) => platformState(platform, gate.platforms[platform.id])).join("")}</li>`,
-		)
-		.join("");
-	const removed = model.removed.length
-		? `<p class="warn">Removed since last review: ${model.removed.map(escapeHtml).join(", ")}</p>`
-		: "";
-	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bible On Site - native app migration</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<header>
-<h1>Native app migration dashboard</h1>
-<p>How far along is each native app, and what is still missing? Only verified acceptance criteria count toward completion.</p>
-<p class="muted">Source commit ${link(`${REPO_URL}/commit/${meta.commit}`, meta.commit.slice(0, 9))} · last updated <time datetime="${escapeHtml(meta.updated)}">${escapeHtml(meta.updated)}</time> · ${link(`${REPO_URL}/blob/${meta.commit}/${DATA_DIR}/README.md`, "how to update")}</p>
-</header>
-<main>
-<div class="cards">${cards}</div>
-<h2>Release and store cutover readiness</h2>
-<p>Tracked separately from feature coverage. Trimming MAUI to Windows only (${link(`${REPO_URL}/issues/4171`, "#4171")}) waits for both cutovers to be verified.</p>
-<ul>${gates}</ul>
-<h2>Specs</h2>
-<p>${model.changes.new} new and ${model.changes.changed} changed criteria since the last review.</p>
-${removed}
-<table><thead><tr><th scope="col">Spec</th>${head}</tr></thead>${model.specs.map((spec) => specRows(spec, meta.commit)).join("")}</table>
-</main>
-</body>
-</html>
-`;
+	const updated = h("time", { datetime: meta.updated }, meta.updated);
+	const header = h(
+		"header",
+		{},
+		h("h1", {}, "Native app migration dashboard"),
+		h(
+			"p",
+			{},
+			"How far along is each native app, and what is still missing? Only verified acceptance criteria count toward completion.",
+		),
+		h(
+			"p",
+			{ class: "muted" },
+			"Source commit ",
+			link(`${REPO_URL}/commit/${meta.commit}`, meta.commit.slice(0, 9)),
+			" · last updated ",
+			updated,
+			" · ",
+			link(
+				`${REPO_URL}/blob/${meta.commit}/${DATA_DIR}/README.md`,
+				"how to update",
+			),
+		),
+	);
+	const gates = model.gates.map((gate) =>
+		h(
+			"li",
+			{},
+			h("p", {}, h("b", {}, gate.title)),
+			platformStates(gate.platforms),
+		),
+	);
+	const columns = ["Spec", ...PLATFORMS.map(({ label }) => label)];
+	const main = h(
+		"main",
+		{},
+		h(
+			"div",
+			{ class: "cards" },
+			PLATFORMS.map((platform) =>
+				platformCard(platform, model.totals[platform.id]),
+			),
+		),
+		h("h2", {}, "Release and store cutover readiness"),
+		h(
+			"p",
+			{},
+			"Tracked separately from feature coverage. Trimming MAUI to Windows only (",
+			link(`${REPO_URL}/issues/4171`, "#4171"),
+			") waits for both cutovers to be verified.",
+		),
+		h("ul", {}, gates),
+		h("h2", {}, "Specs"),
+		h(
+			"p",
+			{},
+			`${model.changes.new} new and ${model.changes.changed} changed criteria since the last review.`,
+		),
+		model.removed.length > 0
+			? h(
+					"p",
+					{ class: "warn" },
+					`Removed since last review: ${model.removed.join(", ")}`,
+				)
+			: null,
+		h(
+			"table",
+			{},
+			h(
+				"thead",
+				{},
+				h(
+					"tr",
+					{},
+					columns.map((column) => h("th", { scope: "col" }, column)),
+				),
+			),
+			model.specs.map((spec) => specRows(spec, meta.commit)),
+		),
+	);
+	const head = h(
+		"head",
+		{},
+		new Markup('<meta charset="utf-8">'),
+		new Markup(
+			'<meta name="viewport" content="width=device-width,initial-scale=1">',
+		),
+		h("title", {}, "Bible On Site - native app migration"),
+		h("style", {}, new Markup(STYLE)),
+	);
+	const page = h("html", { lang: "en" }, head, h("body", {}, header, main));
+	return ["<!doctype html>", page.html, ""].join("\n");
 }
 
 export function loadSpecs(root) {
