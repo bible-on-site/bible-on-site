@@ -11,6 +11,8 @@ struct ShellDestinationView: View {
                 ReaderFlipBookView(target: target, readerKind: readerKind, viewModel: viewModel)
             } else if route == .parashaList {
                 ParashaListView(viewModel: viewModel)
+            } else if route == .masora {
+                MasoraListView(viewModel: viewModel)
             } else {
                 scaffold
             }

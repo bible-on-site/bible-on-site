@@ -46,6 +46,10 @@
 		AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000A /* ReaderTurnControls.swift */; };
 		AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */; };
 		AA432700000000000000000D /* ShellPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000E /* ShellPreferencesTests.swift */; };
+		AA432700000000000000000F /* MasoraListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000010 /* MasoraListView.swift */; };
+		AA4327000000000000000011 /* MasoraUnitFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000012 /* MasoraUnitFlipBookPageView.swift */; };
+		AA4327000000000000000013 /* MasoraReadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000014 /* MasoraReadingTests.swift */; };
+		AA4327000000000000000015 /* MasoraCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000016 /* MasoraCatalogServiceTests.swift */; };
 		060C7C6ECC84916E0451EEB0 /* OfflineShellTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */; };
 		C357AE72354D10A8101648F1 /* DeepLinkModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C8C96DF8FCC5C3085973D0D /* DeepLinkModelTests.swift */; };
 		031BC3334975025BA5AD173B /* HebrewCalendarScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69B15AA61D3474D20C7E4EA7 /* HebrewCalendarScheduleTests.swift */; };
@@ -98,6 +102,10 @@
 		AA432700000000000000000A /* ReaderTurnControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTurnControls.swift; sourceTree = "<group>"; };
 		AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitCatalogServiceTests.swift; sourceTree = "<group>"; };
 		AA432700000000000000000E /* ShellPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellPreferencesTests.swift; sourceTree = "<group>"; };
+		AA4327000000000000000010 /* MasoraListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasoraListView.swift; sourceTree = "<group>"; };
+		AA4327000000000000000012 /* MasoraUnitFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasoraUnitFlipBookPageView.swift; sourceTree = "<group>"; };
+		AA4327000000000000000014 /* MasoraReadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasoraReadingTests.swift; sourceTree = "<group>"; };
+		AA4327000000000000000016 /* MasoraCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasoraCatalogServiceTests.swift; sourceTree = "<group>"; };
 		2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiSignedURLSessionTransportTests.swift; sourceTree = "<group>"; };
 		FE437029F0B582206D142E83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite"; sourceTree = "<group>"; };
@@ -187,6 +195,8 @@
 				AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */,
 				AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */,
 				AA432700000000000000000A /* ReaderTurnControls.swift */,
+				AA4327000000000000000010 /* MasoraListView.swift */,
+				AA4327000000000000000012 /* MasoraUnitFlipBookPageView.swift */,
 				FE437029F0B582206D142E83 /* Assets.xcassets */,
 			);
 			path = TanahDaily929;
@@ -222,6 +232,8 @@
 				AA4327000000000000000008 /* ReadingUnitTests.swift */,
 				AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */,
 				AA432700000000000000000E /* ShellPreferencesTests.swift */,
+				AA4327000000000000000014 /* MasoraReadingTests.swift */,
+				AA4327000000000000000016 /* MasoraCatalogServiceTests.swift */,
 			);
 			path = TanahDaily929Tests;
 			sourceTree = "<group>";
@@ -409,6 +421,8 @@
 				AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */,
 				AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */,
 				AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */,
+				AA432700000000000000000F /* MasoraListView.swift in Sources */,
+				AA4327000000000000000011 /* MasoraUnitFlipBookPageView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -443,6 +457,8 @@
 				AA4327000000000000000007 /* ReadingUnitTests.swift in Sources */,
 				AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */,
 				AA432700000000000000000D /* ShellPreferencesTests.swift in Sources */,
+				AA4327000000000000000013 /* MasoraReadingTests.swift in Sources */,
+				AA4327000000000000000015 /* MasoraCatalogServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

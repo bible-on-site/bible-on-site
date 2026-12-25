@@ -6,6 +6,39 @@ enum ShellCompositionError: Error {
     case invalidAPIEndpoint(String)
 }
 
+/// XCUITest launch arguments enter UserDefaults as strings, so this typed
+/// in-memory override keeps the hidden-menu preference test deterministic.
+private final class UITestMasoraMenuPreferenceStore: KeyValuePreferenceStoring, @unchecked Sendable {
+    private let base: any KeyValuePreferenceStoring
+
+    init(base: any KeyValuePreferenceStoring) {
+        self.base = base
+    }
+
+    func integerIfPresent(forKey key: String) -> Int? {
+        base.integerIfPresent(forKey: key)
+    }
+
+    func boolIfPresent(forKey key: String) -> Bool? {
+        if key == ShellPreferences.masoraMenuEnabledKey {
+            return true
+        }
+        return base.boolIfPresent(forKey: key)
+    }
+
+    func stringIfPresent(forKey key: String) -> String? {
+        base.stringIfPresent(forKey: key)
+    }
+
+    func setInteger(_ value: Int?, forKey key: String) {
+        base.setInteger(value, forKey: key)
+    }
+
+    func setBool(_ value: Bool?, forKey key: String) {
+        base.setBool(value, forKey: key)
+    }
+}
+
 private struct ShellCompositionRuntime {
     let diagnosticLogger: DiagnosticLogger
     let configuration: LayeredAppConfiguration
@@ -104,6 +137,11 @@ enum ShellComposition {
         let uiTestHomePerekID = ProcessInfo.processInfo.environment["TANAH_UI_TEST_HOME_PEREK_ID"]
             .flatMap(Int.init)
             .flatMap { (1...929).contains($0) ? $0 : nil }
+        let userDefaultsStore = UserDefaultsPreferenceStore()
+        let preferenceStore: any KeyValuePreferenceStoring =
+            ProcessInfo.processInfo.environment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] == "1"
+            ? UITestMasoraMenuPreferenceStore(base: userDefaultsStore)
+            : userDefaultsStore
         return ShellCompositionRuntime(
             diagnosticLogger: diagnosticLogger,
             configuration: configuration,
@@ -111,7 +149,7 @@ enum ShellComposition {
             applicationDataDirectory: applicationDataDirectory,
             cachesDirectory: cachesDirectory,
             catalogService: PerekCatalogService(bundledDatabase: tanahDatabase),
-            preferences: ShellPreferences(store: UserDefaultsPreferenceStore()),
+            preferences: ShellPreferences(store: preferenceStore),
             clock: JerusalemHebrewClock(),
             connectivityMonitor: NetworkConnectivityMonitor(),
             usesUITestOfflineMode: ProcessInfo.processInfo.environment["TANAH_UI_TEST_OFFLINE"] == "1",
