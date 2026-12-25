@@ -35,7 +35,8 @@ public struct ScriptureRange: Codable, Equatable, Sendable {
     }
 
     /// Validates corpus bounds, positive pesukim, non-negative segment indexes
-    /// and canonical ordering before range content is trusted by a reader.
+    /// and canonical ordering before range content is trusted by a reader. In
+    /// one pasuk, a missing end segment means the pasuk's final segment.
     public var isValidCanonicalRange: Bool {
         guard Self.isValidCoordinate(start), Self.isValidCoordinate(end) else {
             return false
@@ -46,7 +47,10 @@ public struct ScriptureRange: Codable, Equatable, Sendable {
         if start.pasuk != end.pasuk {
             return start.pasuk < end.pasuk
         }
-        return (start.segmentIndex ?? 0) <= (end.segmentIndex ?? 0)
+        guard let endSegmentIndex = end.segmentIndex else {
+            return true
+        }
+        return (start.segmentIndex ?? 0) <= endSegmentIndex
     }
 
     private static func isValidCoordinate(_ coordinate: ScriptureCoordinate) -> Bool {
