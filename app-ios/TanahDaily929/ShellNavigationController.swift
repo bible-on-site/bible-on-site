@@ -135,15 +135,16 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         // drops UIKit's built-in coexistence with scroll views. Search is a
         // full-screen SwiftUI scroll container, so without this the trailing-edge
         // drag is claimed as vertical scrolling and never reaches the pop
-        // transition. Scope coexistence to scroll surfaces so the reader's
-        // non-scroll page-turn gestures keep their existing negotiation.
+        // transition. Scope coexistence to Search itself: reader scroll surfaces
+        // use the same class but must not invite a shell pop during a page turn.
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
             guard let interactivePop = navigationController?.interactivePopGestureRecognizer,
                 gestureRecognizer == interactivePop,
-                otherGestureRecognizer.view is UIScrollView
+                otherGestureRecognizer.view is UIScrollView,
+                model.navigationPath.last == .search
             else {
                 return false
             }
