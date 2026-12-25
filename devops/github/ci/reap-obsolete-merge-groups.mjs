@@ -36,6 +36,15 @@ export const POLICY = Object.freeze({
   maxRecoveryLeaves: 16,
   maxAutomaticRunAttempt: 3,
   maxReenqueuePerPrHead: 1,
+  // GitHub's hosted-runner acquisition abandonment is observed at roughly
+  // fifteen minutes. Without its exact annotation, infer it only inside this
+  // narrow queueing window; shorter or longer runnerless cancellations remain
+  // blockers because they do not carry the same scheduler signature.
+  minInferredAcquisitionWaitMs: 15 * 60 * 1000,
+  maxInferredAcquisitionWaitMs: 17 * 60 * 1000,
+  // Jobs materialized only when the workflow is torn down can complete one
+  // second before they are created in the API's second-resolution timestamps.
+  maxInstantCascadeSkewMs: 2 * 1000,
 });
 export const ACQUISITION_ANNOTATION = "The job was not acquired by Runner of type hosted even after multiple attempts";
 export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
@@ -293,9 +302,47 @@ function checkRunId(job) {
   requireValue(/^[1-9][0-9]{0,18}$/.test(idText), "CHECK_RUN_URL");
   return Number(idText);
 }
+const reusableXcodeJobNames = new Set([
+  "App Mobile E2E / Build shared iOS app / iOS build",
+  "Validate iOS Distribution / Package iOS (IPA)",
+]);
+function reusableXcodeJobName(name) {
+  if (reusableXcodeJobNames.has(name)) return true;
+  const shard = /^App Mobile E2E \/ Appium iOS shard ([1-9][0-9]{0,2}) \/ iOS prebuilt-run shard ([1-9][0-9]{0,2})$/.exec(name);
+  return shard !== null && shard[1] === shard[2];
+}
+function runnerlessCancellation(job) {
+  return job.conclusion === "cancelled" && job.runner_id === 0 && job.runner_name === "" && job.steps.length === 0;
+}
 function acquisitionLeafShape(job) {
-  return job.conclusion === "cancelled" && job.labels.length === 1 && job.labels[0] === "xcode-27"
-    && job.runner_id === 0 && job.runner_name === "" && job.steps.length === 0;
+  if (!runnerlessCancellation(job)) return false;
+  if (job.labels.length === 1 && job.labels[0] === "xcode-27") return true;
+  // Reusable-workflow jobs can omit their labels and their check annotation
+  // when acquisition dies before a runner exists. For those rows the exact
+  // caller/callee job name is the only proof that the workload asked for
+  // xcode-27, so no other empty-label cancellation can become a leaf.
+  return job.labels.length === 0 && reusableXcodeJobName(job.name);
+}
+function jobWaitMs(job) {
+  if (!isoTimestamp(job.created_at) || !isoTimestamp(job.started_at) || !isoTimestamp(job.completed_at)) return null;
+  const created = Date.parse(job.created_at), started = Date.parse(job.started_at), completed = Date.parse(job.completed_at);
+  if (created > started || started > completed) return null;
+  return completed - started;
+}
+function inferredAcquisitionWaitMs(job) {
+  const waitMs = jobWaitMs(job);
+  return waitMs !== null && waitMs >= POLICY.minInferredAcquisitionWaitMs
+    && waitMs <= POLICY.maxInferredAcquisitionWaitMs ? waitMs : null;
+}
+function instantCascadeShape(job) {
+  if (!(job.conclusion === "cancelled" && job.runner_id === null && job.runner_name === null
+    && job.steps.length === 0 && isoTimestamp(job.created_at) && isoTimestamp(job.started_at)
+    && isoTimestamp(job.completed_at))) return false;
+  const created = Date.parse(job.created_at), started = Date.parse(job.started_at), completed = Date.parse(job.completed_at);
+  // A downstream job that never entered runner acquisition materializes and
+  // is torn down instantaneously. Longer-lived never-started rows remain
+  // blockers: without steps or a runner there is no proof of why they died.
+  return started === created && Math.abs(completed - created) <= POLICY.maxInstantCascadeSkewMs;
 }
 function crossModuleAggregateShape(job) {
   if (!["failure", "cancelled"].includes(job.conclusion)) return false;
@@ -305,10 +352,18 @@ function crossModuleAggregateShape(job) {
 async function acquisitionEvidence(api, job) {
   const annotations = await api.getCheckRunAnnotations(checkRunId(job));
   requireValue(Array.isArray(annotations), "ANNOTATION_INVENTORY");
-  if (annotations.length !== 1) return null;
-  const annotation = annotations[0];
-  if (annotation?.annotation_level !== "failure" || annotation.message !== ACQUISITION_ANNOTATION) return null;
-  return { jobId: job.id, name: job.name, annotation: annotation.message };
+  const waitMs = jobWaitMs(job);
+  if (annotations.length === 1) {
+    const annotation = annotations[0];
+    if (annotation?.annotation_level === "failure" && annotation.message === ACQUISITION_ANNOTATION) {
+      return { jobId: job.id, name: job.name, proof: "annotation", annotation: annotation.message, waitMs };
+    }
+    return null;
+  }
+  if (annotations.length !== 0 || !reusableXcodeJobName(job.name)) return null;
+  const inferredWaitMs = inferredAcquisitionWaitMs(job);
+  if (inferredWaitMs === null) return null;
+  return { jobId: job.id, name: job.name, proof: "structural-reusable-xcode", annotation: null, waitMs: inferredWaitMs };
 }
 async function evaluateRecoveryJobs(api, jobs, attempt) {
   const latest = [];
@@ -321,12 +376,13 @@ async function evaluateRecoveryJobs(api, jobs, attempt) {
     latest.push(job);
   }
   requireValue(latest.length > 0, "LATEST_JOB_ATTEMPT_MISSING");
-  const leafCandidates = [], aggregates = [], blockers = [];
+  const leafCandidates = [], aggregates = [], cascades = [], blockers = [];
   for (const job of latest) {
     if (job.status !== "completed") return { eligible: false, reason: "job-not-complete" };
     if (["success", "skipped", "neutral"].includes(job.conclusion)) continue;
     if (acquisitionLeafShape(job)) leafCandidates.push(job);
     else if (job.name === "Cross Module CI" && crossModuleAggregateShape(job)) aggregates.push(job.id);
+    else if (instantCascadeShape(job)) cascades.push(job.id);
     else blockers.push({ jobId: job.id, name: job.name, conclusion: job.conclusion });
   }
   if (blockers.length > 0) return { eligible: false, reason: "real-failure-present", blockers };
@@ -337,10 +393,10 @@ async function evaluateRecoveryJobs(api, jobs, attempt) {
   const leaves = [];
   for (const job of leafCandidates) {
     const evidence = await acquisitionEvidence(api, job);
-    if (!evidence) return { eligible: false, reason: "leaf-annotation-mismatch", jobId: job.id };
+    if (!evidence) return { eligible: false, reason: "leaf-evidence-mismatch", jobId: job.id };
     leaves.push(evidence);
   }
-  return { eligible: true, leaves, aggregates };
+  return { eligible: true, leaves, aggregates, cascades };
 }
 function normalizePull(response) {
   const headSha = response?.head?.sha ?? null;
@@ -361,20 +417,25 @@ async function proveDequeuedMergeGroup(api, run, pr) {
   }
   const { nodes } = timeline.timelineItems;
   const removed = nodes.at(-1), added = nodes.at(-2);
-  const failedChecks = item => item?.__typename === "RemovedFromMergeQueueEvent" && item.reason === "failed_checks";
-  if (!failedChecks(removed) || added?.__typename !== "AddedToMergeQueueEvent"
+  // A runner-starved merge group is normally ejected as checks_timed_out:
+  // its checks never reported inside the queue's response window. failed_checks
+  // is the adjacent automatic failure ejection. Both are recoverable only after
+  // the job inventory has independently proved the acquisition-only shape.
+  const automaticCheckEjection = item => item?.__typename === "RemovedFromMergeQueueEvent"
+    && ["failed_checks", "checks_timed_out"].includes(item.reason);
+  if (!automaticCheckEjection(removed) || added?.__typename !== "AddedToMergeQueueEvent"
     || !isoTimestamp(removed.createdAt) || !isoTimestamp(added.createdAt)
     || Date.parse(added.createdAt) > Date.parse(run.created_at)
     || Date.parse(removed.createdAt) < Date.parse(run.created_at)) {
-    return { safe: false, reason: "not-failed-checks-ejection" };
+    return { safe: false, reason: "not-automatic-check-ejection" };
   }
-  let failedChecksCount = 0;
+  let automaticEjectionCount = 0;
   for (let index = nodes.length - 1; index >= 0; index--) {
     const item = nodes[index];
     if (["PullRequestCommit", "HeadRefForcePushedEvent"].includes(item?.__typename)) break;
     requireValue(item?.__typename === "AddedToMergeQueueEvent"
       || (item?.__typename === "RemovedFromMergeQueueEvent" && typeof item.reason === "string"), "PR_TIMELINE_ITEM");
-    if (failedChecks(item) && ++failedChecksCount > POLICY.maxReenqueuePerPrHead) {
+    if (automaticCheckEjection(item) && ++automaticEjectionCount > POLICY.maxReenqueuePerPrHead) {
       return { safe: false, reason: "reenqueue-cap" };
     }
   }
@@ -440,7 +501,7 @@ async function reenqueuePullRequest(client, run, proof, evaluation, action, jour
     prNumber: proof.prNumber, prHeadSha: proof.prHeadSha };
   await journal({ kind: "reenqueue-intent", ...identity,
     jobIds: evaluation.leaves.map(leaf => leaf.jobId),
-    annotations: evaluation.leaves.map(leaf => leaf.annotation), proof: proof.kind });
+    evidence: evaluation.leaves, proof: proof.kind });
   let requestError;
   try {
     await client.enqueuePullRequest(proof.prNodeId, proof.prHeadSha);
@@ -523,7 +584,7 @@ export async function recoverAcquisitionCancellations({ payload, api, dryRun = t
     requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
     await journal({ kind: "recovery-intent", runId: run.id, head: run.head_sha,
       attempt: run.run_attempt, jobIds: evaluation.leaves.map(leaf => leaf.jobId),
-      annotations: evaluation.leaves.map(leaf => leaf.annotation), proof: proof.kind });
+      evidence: evaluation.leaves, proof: proof.kind });
     let requestError;
     try {
       const status = await client.rerunFailedJobs(run.id);
@@ -840,6 +901,16 @@ export class GitHubApi {
   }
 }
 
+function journalEvidence(entry, jobId) {
+  const annotated = entry?.proof === "annotation" && entry.annotation === ACQUISITION_ANNOTATION
+    && (entry.waitMs === null || (Number.isSafeInteger(entry.waitMs) && entry.waitMs >= 0));
+  const structural = entry?.proof === "structural-reusable-xcode" && entry.annotation === null
+    && reusableXcodeJobName(entry.name)
+    && Number.isSafeInteger(entry.waitMs) && entry.waitMs >= POLICY.minInferredAcquisitionWaitMs
+    && entry.waitMs <= POLICY.maxInferredAcquisitionWaitMs;
+  return entry?.jobId === jobId && typeof entry.name === "string" && entry.name.length > 0
+    && (annotated || structural);
+}
 export function durableJournal(path) {
   return async value => {
     const allowed = new Set(["cancel-intent", "cancel-observed", "recovery-intent", "recovery-observed",
@@ -847,9 +918,9 @@ export function durableJournal(path) {
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
     if (value.kind === "recovery-intent" || value.kind === "reenqueue-intent") {
       requireValue(positive(value.attempt) && Array.isArray(value.jobIds) && value.jobIds.length > 0
-        && value.jobIds.every(positive) && Array.isArray(value.annotations)
-        && value.annotations.length === value.jobIds.length
-        && value.annotations.every(annotation => annotation === ACQUISITION_ANNOTATION)
+        && value.jobIds.every(positive) && Array.isArray(value.evidence)
+        && value.evidence.length === value.jobIds.length
+        && value.evidence.every((entry, index) => journalEvidence(entry, value.jobIds[index]))
         && typeof value.proof === "string", "JOURNAL_SCHEMA");
     }
     if (value.kind === "recovery-observed") {
