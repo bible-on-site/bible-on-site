@@ -268,32 +268,26 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         {
             var context = new StaSynchronizationContext();
             SynchronizationContext.SetSynchronizationContext(context);
-            try
+            var task = InvokeActionAsync();
+            task.ContinueWith(completed =>
             {
-                var task = action();
-                task.ContinueWith(completed =>
+                if (completed.Exception is { } exception)
                 {
-                    if (completed.Exception is { } exception)
-                    {
-                        completion.TrySetException(exception);
-                    }
-                    else if (completed.IsCanceled)
-                    {
-                        completion.TrySetCanceled();
-                    }
-                    else
-                    {
-                        completion.TrySetResult(completed.Result);
-                    }
-                    context.Complete();
-                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            }
-            catch (Exception exception)
-            {
-                completion.TrySetException(exception);
+                    completion.TrySetException(exception);
+                }
+                else if (completed.IsCanceled)
+                {
+                    completion.TrySetCanceled();
+                }
+                else
+                {
+                    completion.TrySetResult(completed.Result);
+                }
                 context.Complete();
-            }
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             context.Run();
+
+            async Task<T> InvokeActionAsync() => await action();
         });
 
         thread.SetApartmentState(ApartmentState.STA);

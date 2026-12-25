@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
@@ -66,6 +67,18 @@ public class LoadingPageTests
         source.Should().Contain("ReaderContent.Content is Page { IsLoaded: false } startupContent",
             "the first Home content swap must reach Loaded before the dependent reader transition starts");
         source.Should().Contain("QueueNavigationWhenStartupContentLoads(startupContent)");
+    }
+
+    [Fact]
+    public void WindowsStartupContentSwapAlwaysQueuesBehindTheNativeLoadedNotification()
+    {
+        var app = FindAppDirectory();
+        var source = File.ReadAllText(Path.Join(app.FullName, "AppShell.xaml.cs"));
+
+        source.Should().Contain("if (startupPage.IsLoaded)",
+            "a fast local cache can publish IsLoaded before Shell finishes the native root navigation");
+        Regex.Matches(source, Regex.Escape("Dispatcher.Dispatch(SwapStartupContent)")).Count.Should().Be(2,
+            "both the already-loaded and later-loaded paths must yield one dispatcher turn so PendingNavigationTask completes");
     }
 
     [Fact]
