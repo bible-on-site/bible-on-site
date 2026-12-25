@@ -16,6 +16,7 @@ private struct ShellCompositionRuntime {
     let preferences: ShellPreferences
     let clock: JerusalemHebrewClock
     let connectivityMonitor: NetworkConnectivityMonitor
+    let usesUITestOfflineMode: Bool
 }
 
 actor ShellGraphQLClientProvider {
@@ -62,6 +63,7 @@ enum ShellComposition {
         let recoveryCoordinator = makeRecoveryCoordinator(
             starterService: starterService,
             moadimService: moadimService,
+            usesUITestOfflineMode: runtime.usesUITestOfflineMode,
             diagnosticLogger: runtime.diagnosticLogger
         )
         return ShellServices(
@@ -107,7 +109,8 @@ enum ShellComposition {
             catalogService: PerekCatalogService(bundledDatabase: tanahDatabase),
             preferences: ShellPreferences(store: UserDefaultsPreferenceStore()),
             clock: JerusalemHebrewClock(),
-            connectivityMonitor: NetworkConnectivityMonitor()
+            connectivityMonitor: NetworkConnectivityMonitor(),
+            usesUITestOfflineMode: ProcessInfo.processInfo.environment["TANAH_UI_TEST_OFFLINE"] == "1"
         )
     }
 
@@ -178,9 +181,15 @@ enum ShellComposition {
                     await moadimService.loadCached()
                 },
                 refreshStarter: {
+                    guard !runtime.usesUITestOfflineMode else {
+                        return
+                    }
                     _ = await starterService.refresh()
                 },
                 refreshMoadim: {
+                    guard !runtime.usesUITestOfflineMode else {
+                        return
+                    }
                     _ = await moadimService.refresh()
                 },
                 startConnectivityMonitoring: {
@@ -232,14 +241,21 @@ enum ShellComposition {
     private static func makeRecoveryCoordinator(
         starterService: StarterSnapshotService,
         moadimService: MoadimCatalogService,
+        usesUITestOfflineMode: Bool,
         diagnosticLogger: DiagnosticLogger
     ) -> ConnectivityRecoveryCoordinator {
         ConnectivityRecoveryCoordinator(
             dependencies: ConnectivityRecoveryDependencies(
                 starterRefresh: {
+                    guard !usesUITestOfflineMode else {
+                        return
+                    }
                     _ = await starterService.refresh()
                 },
                 moadimRefresh: {
+                    guard !usesUITestOfflineMode else {
+                        return
+                    }
                     _ = await moadimService.refresh()
                 },
                 pushPreferenceReapply: {},

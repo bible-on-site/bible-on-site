@@ -7,21 +7,14 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    func testHomeShellLoadsWithAccessibleActions() throws {
+    func testHomeShellNavigationAndEdgeSwipeRemainAccessible() throws {
         let app = launchIsolatedApp()
 
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["HomePreferences"].exists)
         XCTAssertTrue(app.buttons["HomeDailyPerek"].exists)
         XCTAssertTrue(app.buttons["HomeIndex"].exists)
-        captureScreenshot(name: "after-home-native-navigation")
-    }
 
-    @MainActor
-    func testAdaptiveShellMatchesDeviceWidthClass() throws {
-        let app = launchIsolatedApp()
-
-        XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
         let splitShell = app.descendants(matching: .any).matching(identifier: "AdaptiveSplitShell").firstMatch
         let multiColumnHome = app.descendants(matching: .any).matching(identifier: "HomeMultiColumnLayout").firstMatch
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -32,14 +25,9 @@ final class TanahDaily929UITests: XCTestCase {
             XCTAssertFalse(multiColumnHome.exists)
         }
         captureScreenshot(name: "after-adaptive-home-shell")
-    }
-
-    @MainActor
-    func testNativeNavigationChromeSupportsBackAndHome() throws {
-        let app = launchIsolatedApp()
 
         let termsButton = app.buttons["HomeTerms"]
-        XCTAssertTrue(termsButton.waitForExistence(timeout: 15))
+        XCTAssertTrue(termsButton.waitForExistence(timeout: 5))
         termsButton.tap()
 
         XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
@@ -52,22 +40,15 @@ final class TanahDaily929UITests: XCTestCase {
         homeButton.tap()
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 5))
 
-        app.buttons["HomeGlobalSearch"].tap()
+        let searchButton = app.buttons["HomeGlobalSearch"]
+        searchButton.tap()
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
         XCTAssertTrue(backButton.waitForExistence(timeout: 5))
         backButton.tap()
         XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
-    }
 
-    @MainActor
-    func testTrailingEdgeSwipeReturnsFromDetailToHome() throws {
-        let app = launchIsolatedApp()
-
-        let searchButton = app.buttons["HomeGlobalSearch"]
-        XCTAssertTrue(searchButton.waitForExistence(timeout: 15))
         searchButton.tap()
         XCTAssertTrue(app.navigationBars["חיפוש"].waitForExistence(timeout: 5))
-
         let window = app.windows.firstMatch
         let trailingEdge = window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
         let inward = window.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5))
@@ -78,7 +59,7 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    func testIndexPickerUsesNativeAccessibleSheetChrome() throws {
+    func testIndexPickerChromeAndRowsMeetNativeAccessibilityContract() throws {
         let app = launchIsolatedApp()
 
         let indexButton = app.buttons["HomeIndex"]
@@ -91,18 +72,6 @@ final class TanahDaily929UITests: XCTestCase {
         let popup = app.descendants(matching: .any).matching(identifier: "PerekPickerPopup").firstMatch
         XCTAssertTrue(popup.waitForExistence(timeout: 15))
         captureScreenshot(name: "after-picker-native-sheet")
-
-        app.buttons["PerekPickerCancel"].tap()
-        XCTAssertTrue(app.buttons["HomeIndex"].waitForExistence(timeout: 5))
-    }
-
-    @MainActor
-    func testPickerRowsMeetMinimumTouchTarget() throws {
-        let app = launchIsolatedApp()
-
-        let indexButton = app.buttons["HomeIndex"]
-        XCTAssertTrue(indexButton.waitForExistence(timeout: 15))
-        indexButton.tap()
 
         let seferRows = app.buttons.matching(identifier: "PickerSeferItem")
         XCTAssertTrue(seferRows.firstMatch.waitForExistence(timeout: 15))
@@ -123,10 +92,13 @@ final class TanahDaily929UITests: XCTestCase {
         let selectedPredicate = NSPredicate(format: "selected == true")
         expectation(for: selectedPredicate, evaluatedWith: seferRow)
         waitForExpectations(timeout: 2)
+
+        app.buttons["PerekPickerCancel"].tap()
+        XCTAssertTrue(app.buttons["HomeIndex"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testReaderFlipBookLoadsHebrewContentAndProgrammaticTurns() throws {
+    func testReaderFlipBookTurnsSpreadCancellationAndRestoration() throws {
         let app = launchIsolatedApp()
 
         let dailyPerek = app.buttons["HomeDailyPerek"]
@@ -142,43 +114,54 @@ final class TanahDaily929UITests: XCTestCase {
 
         let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
         XCTAssertTrue(source.exists)
-        let initialSource = source.label
         let nextButton = app.buttons["ReaderNextPerek"]
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
-        nextButton.tap()
-
-        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
-        expectation(for: changedPredicate, evaluatedWith: source)
-        waitForExpectations(timeout: 5)
+        performProgrammaticTurn(source: source, nextButton: nextButton)
         captureScreenshot(name: "after-reader-flip-book-programmatic-turn")
-    }
-
-    @MainActor
-    func testReaderSpreadPairsCompanionOnLeftOnlyInRegularWidth() throws {
-        let app = launchIsolatedApp()
-
-        let dailyPerek = app.buttons["HomeDailyPerek"]
-        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
-        dailyPerek.tap()
 
         let primary = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
         XCTAssertTrue(primary.waitForExistence(timeout: 8))
         let companion = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPane").firstMatch
+        verifyAdaptiveSpread(
+            app: app,
+            flipBook: flipBook,
+            source: source,
+            primary: primary,
+            companion: companion
+        )
+        captureScreenshot(name: "after-reader-flip-book-adaptive-spread")
+
+        verifyInteractiveCancellation(app: app, flipBook: flipBook)
+        verifyRestoration(app: app, source: source, nextButton: nextButton)
+    }
+
+    @MainActor
+    private func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
+        let initialSource = source.label
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
+        nextButton.tap()
+        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
+        expectation(for: changedPredicate, evaluatedWith: source)
+        waitForExpectations(timeout: 5)
+    }
+
+    @MainActor
+    private func verifyAdaptiveSpread(
+        app: XCUIApplication,
+        flipBook: XCUIElement,
+        source: XCUIElement,
+        primary: XCUIElement,
+        companion: XCUIElement
+    ) {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCTAssertTrue(companion.waitForExistence(timeout: 8))
             XCTAssertGreaterThan(primary.frame.minX, companion.frame.minX)
-            let flipBook = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
-            XCTAssertTrue(flipBook.exists)
-
-            let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
-            XCTAssertTrue(source.exists)
             let companionSource = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPerekSource")
                 .firstMatch
             XCTAssertTrue(companionSource.exists)
             XCTAssertEqual(companionSource.label, source.label)
-            let initialSource = source.label
+            let spreadInitialSource = source.label
             dragTurn(on: flipBook, fromX: 0.98, toX: 0.08, velocity: 80, hold: 0)
-            let turnedPredicate = NSPredicate(format: "label != %@", initialSource)
+            let turnedPredicate = NSPredicate(format: "label != %@", spreadInitialSource)
             expectation(for: turnedPredicate, evaluatedWith: source)
             waitForExpectations(timeout: 5)
             XCTAssertTrue(companion.waitForExistence(timeout: 3))
@@ -186,28 +169,22 @@ final class TanahDaily929UITests: XCTestCase {
             XCTAssertEqual(companionSource.label, source.label)
         } else {
             XCTAssertFalse(companion.exists)
-            XCTAssertTrue(
-                app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch.exists)
         }
-        captureScreenshot(name: "after-reader-flip-book-adaptive-spread")
     }
 
     @MainActor
-    func testReaderTurnTargetRestoresAfterRelaunch() throws {
-        let app = launchIsolatedApp()
+    private func verifyInteractiveCancellation(app: XCUIApplication, flipBook: XCUIElement) {
+        dragTurn(on: flipBook, fromX: 0.98, toX: 0.86, velocity: 20, hold: 0.2)
+        let cancelled = app.descendants(matching: .any).matching(identifier: "FlipBookTurnCancelled").firstMatch
+        if !cancelled.waitForExistence(timeout: 0.8) {
+            dragTurn(on: flipBook, fromX: 0.02, toX: 0.14, velocity: 20, hold: 0.2)
+        }
+        XCTAssertTrue(cancelled.waitForExistence(timeout: 3))
+    }
 
-        let dailyPerek = app.buttons["HomeDailyPerek"]
-        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
-        dailyPerek.tap()
-        let source = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 8))
-        let initialSource = source.label
-        let nextButton = app.buttons["ReaderNextPerek"]
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
-        nextButton.tap()
-        let changedPredicate = NSPredicate(format: "label != %@", initialSource)
-        expectation(for: changedPredicate, evaluatedWith: source)
-        waitForExpectations(timeout: 5)
+    @MainActor
+    private func verifyRestoration(app: XCUIApplication, source: XCUIElement, nextButton: XCUIElement) {
+        performProgrammaticTurn(source: source, nextButton: nextButton)
         let turnedSource = source.label
         let turnedFirstPasuk = app.descendants(matching: .any).matching(identifier: "ReaderFirstPasuk").firstMatch
         XCTAssertTrue(turnedFirstPasuk.waitForExistence(timeout: 10))
@@ -219,25 +196,6 @@ final class TanahDaily929UITests: XCTestCase {
         let restoredSource = app.descendants(matching: .any).matching(identifier: "ReaderPerekSource").firstMatch
         XCTAssertTrue(restoredSource.waitForExistence(timeout: 15))
         XCTAssertEqual(restoredSource.label, turnedSource)
-    }
-
-    @MainActor
-    func testInteractiveFlipCancellationReportsCallback() throws {
-        let app = launchIsolatedApp()
-
-        let dailyPerek = app.buttons["HomeDailyPerek"]
-        XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
-        dailyPerek.tap()
-
-        let turnSurface = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
-        XCTAssertTrue(turnSurface.waitForExistence(timeout: 8))
-
-        dragTurn(on: turnSurface, fromX: 0.98, toX: 0.86, velocity: 20, hold: 0.2)
-        let cancelled = app.descendants(matching: .any).matching(identifier: "FlipBookTurnCancelled").firstMatch
-        if !cancelled.waitForExistence(timeout: 0.8) {
-            dragTurn(on: turnSurface, fromX: 0.02, toX: 0.14, velocity: 20, hold: 0.2)
-        }
-        XCTAssertTrue(cancelled.waitForExistence(timeout: 3))
     }
 
     private func dragTurn(
@@ -255,6 +213,7 @@ final class TanahDaily929UITests: XCTestCase {
     private func launchIsolatedApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
         app.launch()
         return app
     }
