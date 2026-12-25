@@ -118,6 +118,7 @@ export interface PlannedPerushTotalMetric {
 	calcVersion: number;
 	sourceHash: string;
 	write: boolean;
+	rateOnly: boolean;
 }
 
 export interface PerushGroupMetricPlan {
@@ -216,6 +217,7 @@ export function planPerushGroupMetrics(
 			calcVersion: READING_METRICS_CALC_VERSION,
 			sourceHash: totalHash,
 			write: totalWrite,
+			rateOnly: rateDriftOnly,
 		},
 	};
 }
@@ -264,6 +266,29 @@ export async function executePerushGroupPlan(
 	const first = plan.noteRows[0];
 	if (!first) {
 		throw new Error("cannot write an empty perush×perek group");
+	}
+	if (plan.total.rateOnly) {
+		// A rate-only repair must not overwrite an import that committed after
+		// the group was read; the hash/version guard turns that race into a no-op.
+		const [result] = await db.execute(
+			`UPDATE tanah_perush_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE perush_id = ? AND perek_id = ? AND calc_version = ? AND source_hash = ?
+					AND words_per_minute <> ?`,
+			[
+				plan.total.estimatedSeconds,
+				plan.total.wordsPerMinute,
+				first.perushId,
+				first.perekId,
+				plan.total.calcVersion,
+				plan.total.sourceHash,
+				plan.total.wordsPerMinute,
+			],
+		);
+		return {
+			notesWritten,
+			totalWritten: (result as ResultSetHeader).affectedRows > 0,
+		};
 	}
 	await db.execute(
 		`INSERT INTO tanah_perush_metric

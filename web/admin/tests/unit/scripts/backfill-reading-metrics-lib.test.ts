@@ -113,6 +113,7 @@ describe("planPerushGroupMetrics", () => {
 			calcVersion: READING_METRICS_CALC_VERSION,
 			sourceHash: expectedTotalHash,
 			write: true,
+			rateOnly: false,
 		});
 	});
 
@@ -214,6 +215,7 @@ describe("planPerushGroupMetrics", () => {
 		expect(replay.total).toEqual({
 			...initial.total,
 			write: true,
+			rateOnly: true,
 		});
 	});
 
@@ -461,17 +463,36 @@ describe("executePerushGroupPlan", () => {
 
 		expect(result).toEqual({ notesWritten: 0, totalWritten: true });
 		expect(calls).toHaveLength(1);
-		expect(calls[0]?.sql).toContain("INSERT INTO tanah_perush_metric");
+		expect(calls[0]?.sql).toContain("UPDATE tanah_perush_metric");
+		expect(calls[0]?.sql).toContain("AND words_per_minute <> ?");
 		expect(calls[0]?.sql).not.toContain("tanah_note_metric");
 		expect(calls[0]?.params).toEqual([
-			10,
-			20,
-			6,
 			2,
 			READING_WORDS_PER_MINUTE,
+			10,
+			20,
 			READING_METRICS_CALC_VERSION,
 			initial.total.sourceHash,
+			READING_WORDS_PER_MINUTE,
 		]);
+	});
+
+	it("treats a concurrently replaced aggregate as already handled", async () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const replay = planPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+		const db: Executor = {
+			execute: () => Promise.resolve([{ affectedRows: 0 }, undefined]),
+		};
+
+		const result = await executePerushGroupPlan(db, replay);
+
+		expect(result).toEqual({ notesWritten: 0, totalWritten: false });
 	});
 
 	it("writes only the drifted note while still refreshing a drifted aggregate", async () => {
