@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
 import android.view.View
@@ -14,6 +13,8 @@ import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
+import com.tanah.daily929.dev.reader.ui.ProductionAutomation
+import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
 import java.util.concurrent.Executor
 
@@ -75,13 +76,15 @@ class FocusedPasukOverlayView(
 
     init {
         id = R.id.FocusedPasukOverlay
+        ProductionAutomation.apply(this, "FocusedPasukOverlay")
         layoutDirection = View.LAYOUT_DIRECTION_RTL
-        setBackgroundColor(Color.WHITE)
+        applyTheme()
         visibility = View.GONE
         isClickable = true
         isFocusable = true
         contentColumn.orientation = LinearLayout.VERTICAL
         contentColumn.id = R.id.FocusedPerushimCollection
+        ProductionAutomation.apply(contentColumn, "FocusedPerushimCollection")
         contentColumn.setPadding(
             dp(CONTENT_HORIZONTAL_PADDING_DP),
             dp(CONTENT_TOP_PADDING_DP),
@@ -137,6 +140,7 @@ class FocusedPasukOverlayView(
         sourceView.textDirection = View.TEXT_DIRECTION_RTL
         contentColumn.addView(sourceView)
         pasukView.id = R.id.FocusedPasukText
+        ProductionAutomation.apply(pasukView, "FocusedPasukText")
         pasukView.textDirection = View.TEXT_DIRECTION_RTL
         pasukView.setTextIsSelectable(true)
         pasukView.setLineSpacing(0f, PASUK_LINE_HEIGHT_MULTIPLIER)
@@ -150,9 +154,17 @@ class FocusedPasukOverlayView(
     private fun renderPasuk() {
         val currentPasuk = pasuk ?: return
         val currentTypography = typography ?: return
+        applyTheme()
         sourceView.text = sourceText
         val fontSizeSp = (PASUK_BASE_SP * currentTypography.pasukFontFactor).toFloat()
-        PasukTextRenderer.applyScriptureTypography(pasukView, fontSizeSp, currentTypography.readingLetterSpacing)
+        val dark = ReaderTheme.isDark(context)
+        val bodyInk = ReaderTheme.bodyInk(dark)
+        PasukTextRenderer.applyScriptureTypography(
+            pasukView,
+            fontSizeSp,
+            currentTypography.readingLetterSpacing,
+            bodyInk,
+        )
         pasukView.text = PasukTextRenderer.render(
             pasuk = currentPasuk,
             inputs = currentTypography.displayInputs,
@@ -161,7 +173,17 @@ class FocusedPasukOverlayView(
                 markerSizeSp = fontSizeSp * MARKER_SIZE_RATIO,
                 showMarker = true,
                 selected = false,
+                dark = dark,
+                bodyInk = bodyInk,
             ),
+        )
+    }
+
+    private fun applyTheme() {
+        val dark = ReaderTheme.isDark(context)
+        setBackgroundColor(ReaderTheme.pageBackground(dark))
+        sourceView.setTextColor(
+            if (dark) CommentaryHtmlRenderer.PERUSH_NAME_DARK else CommentaryHtmlRenderer.PERUSH_NAME_LIGHT,
         )
     }
 

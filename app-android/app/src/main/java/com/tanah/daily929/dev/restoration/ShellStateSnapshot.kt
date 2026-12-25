@@ -3,6 +3,52 @@ package com.tanah.daily929.dev.restoration
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 
+/** Validated shell navigation and transient-surface state restored as one atomic snapshot. */
+data class ShellNavigationSnapshot(
+    val routes: List<ShellRoute>,
+    val indexPickerVisible: Boolean,
+    val exitPromptVisible: Boolean,
+)
+
+/** Codec of the transient-surface control entry embedded in the navigation payload. */
+private object TransientVisibilityCodec {
+    fun serialize(indexPickerVisible: Boolean, exitPromptVisible: Boolean): String = listOf(
+        ENTRY_NAME,
+        bit(indexPickerVisible),
+        bit(exitPromptVisible),
+    ).joinToString(FIELD_SEPARATOR)
+
+    fun deserialize(entry: String?): TransientVisibility? {
+        val fields = entry?.split(FIELD_SEPARATOR)
+            ?.takeIf { it.size == FIELD_COUNT }
+        val indexPickerVisible = fields?.getOrNull(1)?.let { parseBit(it) }
+        val exitPromptVisible = fields?.getOrNull(2)?.let { parseBit(it) }
+        return when {
+            fields == null || fields[0] != ENTRY_NAME -> null
+            indexPickerVisible == null || exitPromptVisible == null -> null
+            indexPickerVisible && exitPromptVisible -> null
+            else -> TransientVisibility(indexPickerVisible, exitPromptVisible)
+        }
+    }
+
+    private fun bit(value: Boolean): String = if (value) "1" else "0"
+
+    private fun parseBit(value: String): Boolean? = when (value) {
+        "0" -> false
+        "1" -> true
+        else -> null
+    }
+
+    data class TransientVisibility(
+        val indexPickerVisible: Boolean,
+        val exitPromptVisible: Boolean,
+    )
+
+    private const val ENTRY_NAME = "transient"
+    private const val FIELD_COUNT = 3
+    private const val FIELD_SEPARATOR = ","
+}
+
 /**
  * Versioned serialization of the shell navigation stack for Android process
  * death and recreation. The contract mirrors the cross-platform restoration
@@ -12,7 +58,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
  */
 object ShellStateSnapshot {
     /** Current snapshot schema version — bump when the shape changes; mismatch discards. */
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     /** Deepest restorable stack — the reference never grows unbounded either. */
     const val MAX_DEPTH = 16
@@ -22,11 +68,15 @@ object ShellStateSnapshot {
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
     /**
-     * Serializes the stack (root first). The home root is implicit and not
-     * written — restoration always rebuilds it, so a snapshot of the bare
-     * root is the empty payload.
+     * Serializes the stack (root first) together with transient shell-surface
+     * visibility. The home root is implicit and not written — restoration
+     * always rebuilds it, so a bare root contributes no route entries.
      */
-    fun serialize(stack: List<ShellRoute>): String {
+    fun serialize(
+        stack: List<ShellRoute>,
+        indexPickerVisible: Boolean = false,
+        exitPromptVisible: Boolean = false,
+    ): String {
         val entries = stack.filter { it !is ShellRoute.Home }.map { route ->
             when (route) {
                 is ShellRoute.Home -> error("home is filtered above")
@@ -40,26 +90,40 @@ object ShellStateSnapshot {
                 }.joinToString(FIELD_SEPARATOR)
             }
         }
-        return VERSION_PREFIX + entries.joinToString(ENTRY_SEPARATOR)
+        val transientEntry = TransientVisibilityCodec.serialize(indexPickerVisible, exitPromptVisible)
+        val routePayload = entries.joinToString(ENTRY_SEPARATOR)
+        return VERSION_PREFIX + transientEntry +
+            if (routePayload.isEmpty()) "" else ENTRY_SEPARATOR + routePayload
     }
 
     /**
-     * Validates and restores a snapshot. Returns null — discarding the whole
-     * snapshot atomically — for a version mismatch, over-deep stacks, unknown
-     * routes, or out-of-range reader parameters.
+     * Validates and restores a snapshot. Returns null — discarding routes and
+     * transient surfaces atomically — for a version mismatch, malformed flags,
+     * mutually impossible visibility, over-deep stacks, unknown routes, or
+     * out-of-range reader parameters.
      */
-    fun deserialize(payload: String?): List<ShellRoute>? {
+    fun deserialize(payload: String?): ShellNavigationSnapshot? {
         val body = payload
             ?.takeIf { it.startsWith(VERSION_PREFIX) }
             ?.removePrefix(VERSION_PREFIX)
         return body?.let { deserializeEntries(it) }
     }
 
-    private fun deserializeEntries(body: String): List<ShellRoute>? = when {
-        body.isEmpty() -> emptyList()
-        else -> {
-            val entries = body.split(ENTRY_SEPARATOR)
-            entries.takeIf { it.size <= MAX_DEPTH }?.let { parseAll(it) }
+    private fun deserializeEntries(body: String): ShellNavigationSnapshot? {
+        val entries = body.split(ENTRY_SEPARATOR)
+        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull())
+        val routeEntries = entries.drop(1)
+        val routes = visibility?.let {
+            if (routeEntries.size <= MAX_DEPTH) parseAll(routeEntries) else null
+        }
+        return if (visibility != null && routes != null) {
+            ShellNavigationSnapshot(
+                routes = routes,
+                indexPickerVisible = visibility.indexPickerVisible,
+                exitPromptVisible = visibility.exitPromptVisible,
+            )
+        } else {
+            null
         }
     }
 

@@ -8,7 +8,6 @@ import android.view.View
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
-import com.tanah.daily929.dev.reader.text.PasukSpanColor
 import kotlin.math.floor
 
 /**
@@ -243,9 +242,9 @@ class TikkunFlowView(
         }
     }
 
-    private fun inkOf(word: TikkunWord): Int = when (word.color) {
-        PasukSpanColor.QRI -> QRI_INK
-        else -> BODY_INK
+    private fun inkOf(word: TikkunWord): Int {
+        val dark = ReaderTheme.isDark(context)
+        return PasukTextRenderer.inkOf(word.color, dark, ReaderTheme.bodyInk(dark))
     }
 
     /** Flow layout constants. */
@@ -258,8 +257,5 @@ class TikkunFlowView(
 
         /** The stuma reference width — nine typical letters. */
         private const val SAMPLE_NINE_LETTERS = "אבגדהוזחט"
-
-        private const val QRI_INK = 0xFF637598.toInt()
-        private const val BODY_INK = 0xFF1A1A1A.toInt()
     }
 }

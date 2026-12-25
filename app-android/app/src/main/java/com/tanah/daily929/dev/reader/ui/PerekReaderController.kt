@@ -124,8 +124,10 @@ class PerekReaderController(
     /**
      * Navigates the reader to [perekId] — stamps the target, starts the load,
      * and clears the selection exactly like the reference swipe behavior.
+     * Programmatic deep-link retargets pass [userInitiated] false so their
+     * route-carried pasuk/article anchor survives surface reconstruction.
      */
-    fun navigateTo(perekId: Int) {
+    fun navigateTo(perekId: Int, userInitiated: Boolean = true) {
         if (perekId !in 1..LAST_PEREK_ID) {
             return
         }
@@ -134,7 +136,9 @@ class PerekReaderController(
         if (changed) {
             clearSelection()
             preferences.lastLearntPerek = perekId
-            onUserPerekNavigation?.invoke(perekId)
+            if (userInitiated) {
+                onUserPerekNavigation?.invoke(perekId)
+            }
         }
         loads.startLoad(perekId)
     }

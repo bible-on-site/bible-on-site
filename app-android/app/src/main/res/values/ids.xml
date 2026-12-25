@@ -6,8 +6,9 @@
   for semantic accessibility. Declaring the same names here keeps the
   executable e2e contract identical across the rewrite: Compose surfaces carry
   the fully qualified production resource id through `testTagsAsResourceId`,
-  while this file remains the canonical bare-name inventory. These names are
-  migration-critical — never rename them.
+  while native reader controls project the same production-spelled names onto
+  their accessibility nodes. This file remains the canonical bare-name
+  inventory. These names are migration-critical — never rename them.
 -->
 <resources>
     <!-- Top capsule chrome -->
@@ -85,6 +86,7 @@
     <item name="ReadingProgressLayer" type="id" />
     <item name="TodayButton" type="id" />
     <item name="FullScreenButton" type="id" />
+    <item name="ExitFullScreenButton" type="id" />
     <item name="TikkunScrollView" type="id" />
     <item name="TikkunText" type="id" />
     <item name="TikkunKorimCheckBox" type="id" />

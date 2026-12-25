@@ -12,6 +12,8 @@ import android.widget.TextView
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.perushim.InvalidPerushNoteBlobException
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
+import com.tanah.daily929.dev.reader.ui.ProductionAutomation
+import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
 
 /**
@@ -43,7 +45,7 @@ class InlinePerushimBlockView(
     var nameAutomationId: Int = R.id.InlinePerushName
         set(value) {
             field = value
-            nameView.id = value
+            applyNameAutomation()
         }
 
     /** Whether final content is visible; loading slots never fabricate progress shares. */
@@ -58,11 +60,10 @@ class InlinePerushimBlockView(
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         contentColumn.orientation = VERTICAL
         contentColumn.visibility = View.GONE
-        nameView.id = R.id.InlinePerushName
-        nameView.setTextColor(CommentaryHtmlRenderer.PERUSH_NAME_LIGHT)
+        applyNameAutomation()
+        applyTheme()
         nameView.typeface = android.graphics.Typeface.DEFAULT_BOLD
         nameView.textDirection = View.TEXT_DIRECTION_RTL
-        contentView.setTextColor(CommentaryHtmlRenderer.COMMENTARY_TEXT_LIGHT)
         contentView.textDirection = View.TEXT_DIRECTION_RTL
         contentView.movementMethod = LinkMovementMethod.getInstance()
         contentView.setLineSpacing(0f, COMMENTARY_LINE_HEIGHT_MULTIPLIER)
@@ -81,11 +82,30 @@ class InlinePerushimBlockView(
         addView(contentColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
+    private fun applyNameAutomation() {
+        nameView.id = nameAutomationId
+        ProductionAutomation.apply(
+            nameView,
+            if (nameAutomationId == R.id.FocusedPerushName) "FocusedPerushName" else "InlinePerushName",
+        )
+    }
+
+    private fun applyTheme() {
+        val dark = ReaderTheme.isDark(context)
+        nameView.setTextColor(
+            if (dark) CommentaryHtmlRenderer.PERUSH_NAME_DARK else CommentaryHtmlRenderer.PERUSH_NAME_LIGHT,
+        )
+        contentView.setTextColor(
+            if (dark) CommentaryHtmlRenderer.COMMENTARY_TEXT_DARK else CommentaryHtmlRenderer.COMMENTARY_TEXT_LIGHT,
+        )
+    }
+
     /** Binds [display] and starts its blocking loader on the inputs' background executor. */
     fun bind(display: PerushNoteDisplay, inputs: InlinePerushimBindInputs) {
         val serial = ++loadSerial
         perushId = display.perushId
         contentReady = false
+        applyTheme()
         nameView.text = display.perushName
         nameView.textSize = (PERUSH_NAME_BASE_SP * inputs.fontFactor).toFloat()
         contentView.textSize = (PERUSH_CONTENT_BASE_SP * inputs.fontFactor).toFloat()
@@ -125,7 +145,9 @@ class InlinePerushimBlockView(
         if (serial != loadSerial) {
             return
         }
-        contentView.text = CommentaryHtmlRenderer.render(contents.joinToString(" "), onLink)
+        val dark = ReaderTheme.isDark(context)
+        applyTheme()
+        contentView.text = CommentaryHtmlRenderer.render(contents.joinToString(" "), onLink, dark)
         loadingSlot.visibility = View.GONE
         contentColumn.visibility = View.VISIBLE
         contentReady = true

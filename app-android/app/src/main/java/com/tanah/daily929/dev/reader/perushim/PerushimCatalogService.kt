@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.reader.perushim
 
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.content.SqliteAccessException
 
 /** Immutable catalog rows plus the generation fingerprint used for notes validation. */
 data class PerushimCatalogSnapshot(
@@ -30,11 +31,7 @@ class PerushimCatalogService(
             return true
         }
         return when (val result = openCatalog()) {
-            is ContentDatabaseOpenResult.Ready -> {
-                database = result.database
-                snapshot = PerushimCatalogSnapshot(readEntries(result.database), result.fingerprint?.toLongOrNull())
-                true
-            }
+            is ContentDatabaseOpenResult.Ready -> openReadyCatalog(result)
             is ContentDatabaseOpenResult.Unavailable -> {
                 unavailableDetail = "${result.reason}: ${result.detail}"
                 false
@@ -66,6 +63,20 @@ class PerushimCatalogService(
     fun close() {
         database?.close()
         database = null
+    }
+
+    private fun openReadyCatalog(result: ContentDatabaseOpenResult.Ready): Boolean {
+        val opened = result.database
+        return try {
+            val entries = readEntries(opened)
+            database = opened
+            snapshot = PerushimCatalogSnapshot(entries, result.fingerprint?.toLongOrNull())
+            true
+        } catch (ex: SqliteAccessException) {
+            opened.close()
+            unavailableDetail = "catalog read failed: ${ex.message}"
+            false
+        }
     }
 
     private fun readEntries(database: com.tanah.daily929.dev.content.SqliteDatabase): List<Perush> = database.query(

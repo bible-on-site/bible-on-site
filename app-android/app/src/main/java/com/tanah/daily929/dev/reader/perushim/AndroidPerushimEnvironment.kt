@@ -41,8 +41,11 @@ class AndroidPerushimEnvironment(
         atomicRename = AndroidAtomicFileRename,
     )
 
-    /** Closes shell-scoped database handles during shell teardown. */
+    /** Cancels payload copying and closes shell-scoped database handles during shell teardown. */
     fun close() {
+        // The environment is terminal at shell teardown. Cancelling first keeps
+        // the main-lane close from waiting for the rest of a large payload copy.
+        notesService.cancelDownload()
         notesService.close()
         catalogService.close()
     }

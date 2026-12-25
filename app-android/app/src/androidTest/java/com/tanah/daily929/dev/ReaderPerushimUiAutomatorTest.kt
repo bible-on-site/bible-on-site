@@ -1,0 +1,389 @@
+package com.tanah.daily929.dev
+
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+
+/**
+ * Device-only migration-contract checks: exact resource-id projection,
+ * gesture chrome, and the real packaged notes payload lifecycle. Host tests
+ * own the pure policy/database edges; these tests intentionally cover only
+ * Android accessibility, activity, and UI behavior that cannot run on the JVM.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class ReaderPerushimUiAutomatorTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val ui = ReaderUiPrimitives(device, AUTOMATION_PACKAGE)
+    private val targetContext = instrumentation.targetContext
+    private val targetPackage = targetContext.packageName
+
+    /**
+     * Starts the product shell lane at a deterministic deep link. The Gradle connected-test lane
+     * clears prior target-app user data before instrumentation; doing so inside the test process
+     * would kill instrumentation itself on modern Android.
+     */
+    @Before
+    fun launchReader() {
+        assumeTrue(
+            "The product-shell UiAutomator contract runs on internal/production lanes",
+            targetPackage.endsWith(".internal") || targetPackage.endsWith(".production"),
+        )
+        val launch = Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.co.il/929/11"))
+            .setPackage(targetPackage)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        targetContext.startActivity(launch)
+        assertTrue("reader surface did not open", ui.waitForResource(ID_READER_SURFACE, STARTUP_TIMEOUT_MS))
+        assertTrue("scripture did not load", ui.waitForResource(ID_PASUK_TEXT, CONTENT_TIMEOUT_MS))
+    }
+
+    /** Exact migrated ids stay production-spelled even in a lane-suffixed validation package. */
+    @Test
+    fun aReaderSelectionAndEmptyPerushimSheetUseExactAutomationContract() {
+        for (automationId in listOf(
+            "PerekSource",
+            "PerekReadingColumn",
+            "PasukimCollection",
+            ID_PASUK_TEXT,
+            "ReaderMenuButton",
+            ID_READER_BOTTOM_BAR,
+            ID_PERUSHIM_CHEVRON,
+            "NextPerekButton",
+            "TodayButton",
+            "PrevPerekButton",
+            ID_FULLSCREEN,
+            "ReadingProgressLayer",
+            "ReadingProgressBar",
+        )) {
+            ui.assertHasResource(automationId)
+        }
+
+        ui.objectForResource(ID_FULLSCREEN).click()
+        assertTrue(
+            "exit fullscreen affordance did not appear",
+            ui.waitForResource(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "reader bottom chrome remained visible in fullscreen",
+            ui.waitUntilGone(ID_READER_BOTTOM_BAR, INTERACTION_TIMEOUT_MS),
+        )
+        ui.objectForResource(ID_EXIT_FULLSCREEN).click()
+        assertTrue(
+            "fullscreen did not exit through the floating affordance",
+            ui.waitUntilGone(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "reader bottom chrome did not return after fullscreen",
+            ui.waitForResource(ID_READER_BOTTOM_BAR, INTERACTION_TIMEOUT_MS),
+        )
+
+        ui.objectForResource(ID_PASUK_TEXT).longClick()
+        assertTrue("selection bar did not open", ui.waitForResource(ID_SELECTION_BAR, INTERACTION_TIMEOUT_MS))
+        for (automationId in listOf(
+            ID_SELECTION_BACK,
+            "SelectionCountLabel",
+            "SelectionCopyButton",
+            "SelectionShareButton",
+        )) {
+            ui.assertHasResource(automationId)
+        }
+        ui.objectForResource(ID_SELECTION_BACK).click()
+        assertTrue("selection bar did not close", ui.waitUntilGone(ID_SELECTION_BAR, INTERACTION_TIMEOUT_MS))
+
+        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+        assertTrue("perushim sheet did not open", ui.waitForResource(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS))
+        assertTrue("empty state is missing", ui.hasResource("PerushimEmptyState"))
+        assertTrue("settings affordance is missing", ui.hasResource(ID_GO_TO_SETTINGS))
+        assertTrue("diagnostics affordance is missing", ui.hasResource("ExportPerushimLogsButton"))
+    }
+
+    /** The sheet affordance reaches preferences, auto-starts the offline payload flow, and settles as installed. */
+    @Test
+    fun bDownloadAffordanceMaterializesTheBundledNotesPack() {
+        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+        assertTrue("perushim sheet did not open", ui.waitForResource(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS))
+        ui.objectForResource(ID_GO_TO_SETTINGS).click()
+
+        assertTrue(
+            "the one-shot download request did not reach preferences",
+            ui.waitForResource(ID_CANCEL_DOWNLOAD, INTERACTION_TIMEOUT_MS) ||
+                ui.waitForResource(ID_REMOVE_PACK, INSTALL_TIMEOUT_MS),
+        )
+        assertTrue(
+            "the bundled notes pack did not finish validation/materialization",
+            ui.waitForResource(ID_REMOVE_PACK, INSTALL_TIMEOUT_MS),
+        )
+        assertTrue(
+            "cancel remained visible after successful install",
+            ui.waitUntilGone(ID_CANCEL_DOWNLOAD, INTERACTION_TIMEOUT_MS),
+        )
+    }
+
+    /** Installed rows, inline commentary, commentary progress, and the focused pasuk keep the exact migration ids. */
+    @Test
+    fun cInstalledPerushimRowsInlineAndFocusedPasukUseExactAutomationContract() {
+        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+        assertTrue(
+            "populated perushim sheet did not open",
+            ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
+        )
+        for (automationId in listOf(
+            "InlineCommentaryLimitMessage",
+            "PerushimSelectionStatus",
+            "PerushCheckBox",
+            "PerushReadingTimeBadge",
+        )) {
+            ui.assertHasResource(automationId)
+        }
+
+        selectFirstPerushFromOpenSheet()
+        assertTrue(
+            "commentary reading progress is missing",
+            ui.waitForResource("PerushReadingProgressBar", INTERACTION_TIMEOUT_MS),
+        )
+
+        val pasukBounds = ui.objectForResource(ID_PASUK_TEXT).visibleBounds
+        doubleTapAt(pasukBounds.centerX(), pasukBounds.centerY())
+        assertTrue(
+            "focused pasuk overlay did not open after a true double tap at $pasukBounds " +
+                "on ${device.displayWidth}x${device.displayHeight}",
+            ui.waitForResource("FocusedPasukOverlay", INTERACTION_TIMEOUT_MS),
+        )
+        for (automationId in listOf(
+            "FocusedPerushimCollection",
+            "FocusedPasukText",
+        )) {
+            ui.assertHasResource(automationId)
+        }
+        assertTrue(
+            "focused pasuk commentary did not render",
+            ui.waitForResource("FocusedPerushName", CONTENT_TIMEOUT_MS),
+        )
+        assertTrue(
+            "the underlying scripture carousel remained accessibility-visible behind the focused overlay",
+            ui.waitUntilGone(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
+        )
+        device.pressBack()
+        assertTrue(
+            "focused pasuk overlay did not close through Back",
+            ui.waitUntilGone("FocusedPasukOverlay", INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "scripture carousel did not return to accessibility after the focused overlay closed",
+            ui.waitForResource(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
+        )
+    }
+
+    /** Same- and cross-perek landings wait for lazy inline heights and preserve the live reader session. */
+    @Test
+    fun dSelectedInlineCommentaryLandsDeepLinkedPesukimAtViewportTop() {
+        if (!ui.hasResource(ID_INLINE_PERUSH_NAME)) {
+            ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+            assertTrue(
+                "populated perushim sheet did not open for the landing retarget",
+                ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
+            )
+            selectFirstPerushFromOpenSheet()
+        }
+
+        val retarget = Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.co.il/929/11#pasuk-20"))
+            .setPackage(targetPackage)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        targetContext.startActivity(retarget)
+
+        val samePerekLanded = waitForTopVisiblePasukPrefix(DEEP_LINKED_PASUK_20_PREFIX, CONTENT_TIMEOUT_MS)
+        assertTrue(
+            "the same-perek deep-linked pasuk did not land at the viewport top after inline commentary settled; " +
+                visiblePasukDescription(),
+            samePerekLanded,
+        )
+        assertTrue(
+            "inline commentary did not survive the same-perek live-reader retarget",
+            ui.waitForResource(ID_INLINE_PERUSH_NAME, INTERACTION_TIMEOUT_MS),
+        )
+
+        val crossPerekRetarget = Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.co.il/929/12#pasuk-10"))
+            .setPackage(targetPackage)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        targetContext.startActivity(crossPerekRetarget)
+
+        val crossPerekLanded = waitForTopVisiblePasukPrefix(DEEP_LINKED_PASUK_10_PREFIX, CONTENT_TIMEOUT_MS)
+        assertTrue(
+            "the cross-perek deep-linked pasuk did not land at the viewport top after inline commentary settled; " +
+                visiblePasukDescription(),
+            crossPerekLanded,
+        )
+        assertTrue(
+            "inline commentary did not survive the cross-perek live-reader retarget",
+            ui.waitForResource(ID_INLINE_PERUSH_NAME, INTERACTION_TIMEOUT_MS),
+        )
+    }
+
+    /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
+    private fun selectFirstPerushFromOpenSheet() {
+        val checkbox = ui.objectForResource("PerushCheckBox")
+        if (!checkbox.isChecked) {
+            checkbox.click()
+        }
+        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+        assertTrue(
+            "perushim sheet did not close after selection",
+            ui.waitUntilGone(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "inline commentary did not render after selection",
+            ui.waitForResource(ID_INLINE_PERUSH_NAME, CONTENT_TIMEOUT_MS),
+        )
+    }
+
+    /** Describes the currently visible pasuk rows for landing-failure evidence. */
+    private fun visiblePasukDescription(): String {
+        val rows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
+            .filter { it.visibleBounds.width() > 0 && it.visibleBounds.height() > 0 }
+            .sortedBy { it.visibleBounds.top }
+        if (rows.isEmpty()) {
+            return "no visible pasuk rows"
+        }
+        return rows.take(VISIBLE_ROW_DIAGNOSTIC_LIMIT).joinToString(
+            prefix = "visible rows top-to-bottom: ",
+            separator = "; ",
+        ) { row ->
+            "${row.visibleBounds.toShortString()}:${row.text?.take(VISIBLE_TEXT_DIAGNOSTIC_CHARS).orEmpty()}"
+        }
+    }
+
+    /** Waits until the row whose marker starts with [prefix] is the topmost visible pasuk row. */
+    private fun waitForTopVisiblePasukPrefix(prefix: String, timeoutMs: Long): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val visibleRows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
+                .filter { it.visibleBounds.width() > 0 && it.visibleBounds.height() > 0 }
+            val target = visibleRows.firstOrNull { it.text?.startsWith(prefix) == true }
+            val topmost = visibleRows.minByOrNull { it.visibleBounds.top }
+            if (target != null && topmost != null && target.visibleBounds.top == topmost.visibleBounds.top) {
+                return true
+            }
+            SystemClock.sleep(VISIBLE_POLL_MS)
+        }
+        return false
+    }
+
+    /**
+     * Injects two tight native taps. UiDevice.click gestures are too far apart for Android's
+     * double-tap window, while back-to-back injected taps are rejected by the platform's
+     * minimum first-up-to-second-down double-tap interval.
+     */
+    private fun doubleTapAt(x: Int, y: Int) {
+        repeat(DOUBLE_TAP_COUNT) { index ->
+            val downTime = SystemClock.uptimeMillis()
+            injectTapEvent(downTime, downTime, MotionEvent.ACTION_DOWN, x, y)
+            injectTapEvent(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y)
+            if (index + 1 < DOUBLE_TAP_COUNT) {
+                SystemClock.sleep(DOUBLE_TAP_UP_TO_DOWN_GAP_MS)
+            }
+        }
+    }
+
+    private fun injectTapEvent(downTime: Long, eventTime: Long, action: Int, x: Int, y: Int) {
+        val pointerProperties = arrayOf(
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            },
+        )
+        val pointerCoords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                this.x = x.toFloat()
+                this.y = y.toFloat()
+                pressure = 1f
+                size = 1f
+            },
+        )
+        val event = MotionEvent.obtain(
+            downTime,
+            eventTime,
+            action,
+            1,
+            pointerProperties,
+            pointerCoords,
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0,
+        )
+        try {
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private companion object {
+        private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
+        private const val ID_READER_SURFACE = "PerekReaderSurface"
+        private const val ID_PASUK_TEXT = "PasukText"
+        private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
+        private const val ID_PERUSHIM_CHEVRON = "PerushimChevronButton"
+        private const val ID_READER_BOTTOM_BAR = "ReaderBottomBarSurface"
+        private const val ID_FULLSCREEN = "FullScreenButton"
+        private const val ID_EXIT_FULLSCREEN = "ExitFullScreenButton"
+        private const val ID_SELECTION_BAR = "SelectionBar"
+        private const val ID_SELECTION_BACK = "SelectionBackButton"
+        private const val ID_SHEET_VIEWPORT = "PerushimContentViewport"
+        private const val ID_GO_TO_SETTINGS = "GoToPerushimSettingsButton"
+        private const val ID_CANCEL_DOWNLOAD = "CancelPerushimDownloadButton"
+        private const val ID_REMOVE_PACK = "RemovePerushimButton"
+        private const val STARTUP_TIMEOUT_MS = 30_000L
+        private const val CONTENT_TIMEOUT_MS = 20_000L
+        private const val INTERACTION_TIMEOUT_MS = 5_000L
+        private const val INSTALL_TIMEOUT_MS = 90_000L
+        private const val DOUBLE_TAP_COUNT = 2
+        private const val DOUBLE_TAP_UP_TO_DOWN_GAP_MS = 60L
+        private const val VISIBLE_POLL_MS = 100L
+        private const val VISIBLE_ROW_DIAGNOSTIC_LIMIT = 8
+        private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
+        private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
+        private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
+    }
+}
+
+/** Small resource-id primitive set kept outside the JUnit fixture so the test class remains focused. */
+private class ReaderUiPrimitives(
+    private val device: UiDevice,
+    private val automationPackage: String,
+) {
+    fun assertHasResource(name: String) {
+        assertTrue("$name is missing", hasResource(name))
+    }
+
+    fun hasResource(name: String): Boolean =
+        device.hasObject(By.res(automationPackage, name))
+
+    fun objectForResource(name: String) =
+        device.findObject(By.res(automationPackage, name))
+
+    fun waitForResource(name: String, timeoutMs: Long): Boolean =
+        device.wait(Until.hasObject(By.res(automationPackage, name)), timeoutMs)
+
+    fun waitUntilGone(name: String, timeoutMs: Long): Boolean =
+        device.wait(Until.gone(By.res(automationPackage, name)), timeoutMs)
+}
