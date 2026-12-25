@@ -219,6 +219,25 @@ jobs:
           bun run test:root-evidence-guard
           bun run verify:root-evidence-guard
 
+  migration_dashboard:
+    timeout-minutes: 5
+    name: Migration dashboard validation
+    runs-on: ubuntu-latest
+    # Always runs: its inputs are docs, so docs-only gating must not skip it.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-js
+        with:
+          module: devops
+          directory: devops
+      - name: Validate dashboard data and build
+        working-directory: devops
+        run: |
+          bun run test:migration-dashboard
+          bun run build:migration-dashboard
+
   setup_env:
     timeout-minutes: 60
     name: Setup Environment Variables
@@ -3652,6 +3671,7 @@ jobs:
       [
         workflow_timeouts,
         root_evidence_guard,
+        migration_dashboard,
         setup_env,
         determine_changes,
         website_performance,
@@ -3713,6 +3733,11 @@ jobs:
 
           if [ "${{ needs.root_evidence_guard.result }}" != "success" ]; then
             echo "Root evidence guard did not pass."
+            exit 1
+          fi
+
+          if [ "${{ needs.migration_dashboard.result }}" != "success" ]; then
+            echo "Migration dashboard validation did not pass."
             exit 1
           fi
 
