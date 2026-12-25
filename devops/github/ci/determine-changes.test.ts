@@ -2722,6 +2722,8 @@ describe("merge-group workflow contract", () => {
 	test("iOS scaffold CI gates formatting and pinned strict lint before build", () => {
 		const scaffold = job("app_ios_swift_ci");
 		for (const fragment of [
+			"- name: Start iPhone simulator boot",
+			"bun run --cwd \"$GITHUB_WORKSPACE/app/mobile-e2e\" ios:boot:start",
 			"- name: Validate Swift formatting",
 			"lint --strict --recursive --parallel",
 			"--configuration .swift-format",
@@ -2731,6 +2733,12 @@ describe("merge-group workflow contract", () => {
 			"- name: Lint Swift source",
 			"--strict --no-cache",
 			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
+			"- name: Finish iPhone simulator setup",
+			"xcrun simctl bootstatus",
+			"- name: Test Swift unit contracts",
+			"-only-testing:TanahDaily929Tests",
+			"- name: Test Swift UI automation",
+			"-only-testing:TanahDaily929UITests",
 			"-parallel-testing-enabled NO",
 		]) {
 			assert.ok(scaffold.includes(fragment), fragment);
@@ -2745,22 +2753,28 @@ describe("merge-group workflow contract", () => {
 			/expected_hash="[a-f0-9]{64}"/,
 			"the archive must carry a pinned SHA-256 without pinning the test to that digest",
 		);
+		const bootStart = scaffold.indexOf("- name: Start iPhone simulator boot");
 		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
 		const install = scaffold.indexOf("- name: Install pinned SwiftLint");
 		const checksum = scaffold.indexOf("shasum -a 256 -c -");
 		const extract = scaffold.indexOf("unzip -q -o");
 		const lint = scaffold.indexOf("- name: Lint Swift source");
 		const build = scaffold.indexOf("- name: Build the Swift scaffold for testing");
-		const testRun = scaffold.indexOf("- name: Test the Swift scaffold");
+		const bootFinish = scaffold.indexOf("- name: Finish iPhone simulator setup");
+		const unitRun = scaffold.indexOf("- name: Test Swift unit contracts");
+		const uiRun = scaffold.indexOf("- name: Test Swift UI automation");
 		assert.ok(
-			formatting >= 0 &&
+			bootStart >= 0 &&
+				formatting > bootStart &&
 				install >= 0 &&
 				checksum > install &&
 				extract > checksum &&
 				lint > formatting &&
 				lint > extract &&
 				build > lint &&
-				testRun > build,
+				bootFinish > build &&
+				unitRun > bootFinish &&
+				uiRun > unitRun,
 		);
 		for (const fragment of ["xcodebuild build-for-testing", "xcodebuild test-without-building"]) {
 			assert.ok(scaffold.includes(fragment), fragment);
