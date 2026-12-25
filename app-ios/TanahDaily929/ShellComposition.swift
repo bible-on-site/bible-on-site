@@ -17,6 +17,7 @@ private struct ShellCompositionRuntime {
     let clock: JerusalemHebrewClock
     let connectivityMonitor: NetworkConnectivityMonitor
     let usesUITestOfflineMode: Bool
+    let uiTestHomePerekID: Int?
 }
 
 actor ShellGraphQLClientProvider {
@@ -100,6 +101,9 @@ enum ShellComposition {
             sourceVersion: packagedContentVersion(),
             diagnosticLogger: diagnosticLogger
         )
+        let uiTestHomePerekID = ProcessInfo.processInfo.environment["TANAH_UI_TEST_HOME_PEREK_ID"]
+            .flatMap(Int.init)
+            .flatMap { (1...929).contains($0) ? $0 : nil }
         return ShellCompositionRuntime(
             diagnosticLogger: diagnosticLogger,
             configuration: configuration,
@@ -110,7 +114,8 @@ enum ShellComposition {
             preferences: ShellPreferences(store: UserDefaultsPreferenceStore()),
             clock: JerusalemHebrewClock(),
             connectivityMonitor: NetworkConnectivityMonitor(),
-            usesUITestOfflineMode: ProcessInfo.processInfo.environment["TANAH_UI_TEST_OFFLINE"] == "1"
+            usesUITestOfflineMode: ProcessInfo.processInfo.environment["TANAH_UI_TEST_OFFLINE"] == "1",
+            uiTestHomePerekID: uiTestHomePerekID
         )
     }
 
@@ -210,7 +215,15 @@ enum ShellComposition {
                     try await runtime.catalogService.loadCatalog(todayDateNumber: runtime.clock.todayDateNumber())
                 },
                 preferencesProvider: {
-                    runtime.preferences.load()
+                    let preferences = runtime.preferences.load()
+                    guard let uiTestHomePerekID = runtime.uiTestHomePerekID else {
+                        return preferences
+                    }
+                    return ShellPreferenceSnapshot(
+                        perekToLoad: .lastLearnt,
+                        lastLearntPerek: uiTestHomePerekID,
+                        masoraMenuEnabled: preferences.masoraMenuEnabled
+                    )
                 },
                 pasukCountProvider: { perekID in
                     try await runtime.catalogService.pasukCount(perekID: perekID)

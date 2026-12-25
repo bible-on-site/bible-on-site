@@ -49,59 +49,16 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         context.coordinator.synchronize(navigationController: navigationController)
     }
 
-    private static func configureRootNavigationItem(_ controller: UIViewController, coordinator: Coordinator) {
-        controller.navigationItem.title = "על הפרק"
-        controller.navigationItem.largeTitleDisplayMode = .always
-
-        let preferences = UIBarButtonItem(
-            image: UIImage(systemName: "gearshape"),
-            style: .plain,
-            target: coordinator,
-            action: #selector(Coordinator.openPreferences)
-        )
-        preferences.accessibilityLabel = "העדפות"
-        preferences.accessibilityIdentifier = "HomePreferences"
-        controller.navigationItem.rightBarButtonItem = preferences
-    }
-
-    private static func configureDestinationNavigationItem(
-        _ controller: UIViewController,
-        route: ShellRoute,
-        coordinator: Coordinator
-    ) {
-        controller.navigationItem.title = route.navigationTitle
-        controller.navigationItem.largeTitleDisplayMode = .never
-        controller.navigationItem.hidesBackButton = true
-        controller.navigationItem.leftItemsSupplementBackButton = false
-        controller.navigationItem.leftBarButtonItem = makeBackBarButtonItem(coordinator: coordinator)
-
-        let home = UIBarButtonItem(
-            image: UIImage(systemName: "house"),
-            style: .plain,
-            target: coordinator,
-            action: #selector(Coordinator.goHome)
-        )
-        home.accessibilityLabel = "מסך הבית"
-        home.accessibilityIdentifier = "TopBarHomeButton"
-        controller.navigationItem.rightBarButtonItem = home
-    }
-
-    private static func makeBackBarButtonItem(coordinator: Coordinator) -> UIBarButtonItem {
-        let back = UIBarButtonItem(
-            image: UIImage(systemName: "chevron.backward"),
-            style: .plain,
-            target: coordinator,
-            action: #selector(Coordinator.performNativeBack)
-        )
-        back.accessibilityLabel = "חזרה"
-        back.accessibilityIdentifier = "TopBarBackButton"
-        return back
-    }
-
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
         private let model: ShellViewModel
         private weak var navigationController: UINavigationController?
         private var routes: [ShellRoute] = []
+        private var appliedControllers: [UIViewController] = []
+        private var isApplyingModelTransition = false
+        private var platformPopInFlight = false
+        private var platformPoppedController: UIViewController?
+        private var platformPoppedRoute: ShellRoute?
+        private var cancelledPlatformPopController: UIViewController?
 
         init(model: ShellViewModel) {
             self.model = model
@@ -116,7 +73,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         }
 
         @objc func performNativeBack() {
-            navigationController?.popViewController(animated: true)
+            model.goBack()
         }
 
         // UIKit disables the edge-swipe pop gesture when a custom item replaces the
@@ -153,6 +110,9 @@ struct ShellNavigationController: UIViewControllerRepresentable {
 
         func synchronize(navigationController: UINavigationController, allowsAnimatedTransitions: Bool = true) {
             self.navigationController = navigationController
+            if appliedControllers.isEmpty {
+                appliedControllers = navigationController.viewControllers
+            }
             let desiredRoutes = model.navigationPath
             guard desiredRoutes != routes else {
                 return
@@ -197,7 +157,46 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             }
             let animated = allowsAnimatedTransitions && isSimplePushOrPop(from: routes, to: desiredRoutes)
             routes = desiredRoutes
+            appliedControllers = controllers
+            isApplyingModelTransition = true
             navigationController.setViewControllers(controllers, animated: animated)
+            isApplyingModelTransition = false
+        }
+
+        func navigationController(
+            _ navigationController: UINavigationController,
+            willShow viewController: UIViewController,
+            animated: Bool
+        ) {
+            guard !isApplyingModelTransition,
+                !platformPopInFlight,
+                let transitionCoordinator = navigationController.transitionCoordinator,
+                transitionCoordinator.initiallyInteractive,
+                let fromController = transitionCoordinator.viewController(forKey: .from),
+                let toController = transitionCoordinator.viewController(forKey: .to),
+                viewController === toController,
+                fromController !== toController,
+                let fromIndex = appliedControllers.firstIndex(where: { $0 === fromController }),
+                let toIndex = appliedControllers.firstIndex(where: { $0 === toController }),
+                toIndex == fromIndex - 1,
+                routes.indices.contains(fromIndex - 1)
+            else {
+                return
+            }
+
+            platformPopInFlight = true
+            platformPoppedController = fromController
+            platformPoppedRoute = routes[fromIndex - 1]
+            model.systemBackDidBegin(poppedRoute: routes[fromIndex - 1])
+            _ = transitionCoordinator.animate(alongsideTransition: nil) { [weak self] context in
+                guard context.isCancelled,
+                    let self,
+                    let navigationController = self.navigationController
+                else {
+                    return
+                }
+                self.finishCancelledPlatformPop(navigationController: navigationController)
+            }
         }
 
         func navigationController(
@@ -211,17 +210,49 @@ struct ShellNavigationController: UIViewControllerRepresentable {
                 viewController.navigationItem.hidesBackButton = true
                 viewController.navigationItem.leftItemsSupplementBackButton = false
             }
-            model.navigationPresentationDidSettle()
-            let actualRouteCount = max(0, navigationController.viewControllers.count - 1)
-            guard actualRouteCount < routes.count else {
+            if let cancelledController = cancelledPlatformPopController {
+                cancelledPlatformPopController = nil
+                appliedControllers = navigationController.viewControllers
+                if viewController === cancelledController {
+                    return
+                }
+            }
+            if platformPopInFlight {
+                let popCompleted =
+                    platformPoppedController.map { poppedController in
+                        !navigationController.viewControllers.contains(where: { $0 === poppedController })
+                    } ?? false
+                let poppedRoute = platformPoppedRoute
+                platformPopInFlight = false
+                platformPoppedController = nil
+                platformPoppedRoute = nil
+                appliedControllers = navigationController.viewControllers
+
+                if popCompleted {
+                    if let poppedRoute, let poppedIndex = routes.lastIndex(of: poppedRoute) {
+                        routes.remove(at: poppedIndex)
+                    }
+                    model.systemBackAlreadyPresented()
+                } else {
+                    model.systemBackCancelled()
+                }
                 return
             }
 
-            let removedCount = routes.count - actualRouteCount
-            routes = Array(routes.prefix(actualRouteCount))
-            for _ in 0..<removedCount {
-                model.systemBackAlreadyPresented()
+            model.navigationPresentationDidSettle()
+            appliedControllers = navigationController.viewControllers
+        }
+
+        private func finishCancelledPlatformPop(navigationController: UINavigationController) {
+            guard platformPopInFlight else {
+                return
             }
+            platformPopInFlight = false
+            cancelledPlatformPopController = platformPoppedController
+            platformPoppedController = nil
+            platformPoppedRoute = nil
+            appliedControllers = navigationController.viewControllers
+            model.systemBackCancelled()
         }
 
         private func makeController(route: ShellRoute) -> UIViewController {
@@ -260,5 +291,56 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             }
             return false
         }
+    }
+}
+
+extension ShellNavigationController {
+    fileprivate static func configureRootNavigationItem(_ controller: UIViewController, coordinator: Coordinator) {
+        controller.navigationItem.title = "על הפרק"
+        controller.navigationItem.largeTitleDisplayMode = .always
+
+        let preferences = UIBarButtonItem(
+            image: UIImage(systemName: "gearshape"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.openPreferences)
+        )
+        preferences.accessibilityLabel = "העדפות"
+        preferences.accessibilityIdentifier = "HomePreferences"
+        controller.navigationItem.rightBarButtonItem = preferences
+    }
+
+    fileprivate static func configureDestinationNavigationItem(
+        _ controller: UIViewController,
+        route: ShellRoute,
+        coordinator: Coordinator
+    ) {
+        controller.navigationItem.title = route.navigationTitle
+        controller.navigationItem.largeTitleDisplayMode = .never
+        controller.navigationItem.hidesBackButton = true
+        controller.navigationItem.leftItemsSupplementBackButton = false
+        controller.navigationItem.leftBarButtonItem = makeBackBarButtonItem(coordinator: coordinator)
+
+        let home = UIBarButtonItem(
+            image: UIImage(systemName: "house"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.goHome)
+        )
+        home.accessibilityLabel = "מסך הבית"
+        home.accessibilityIdentifier = "TopBarHomeButton"
+        controller.navigationItem.rightBarButtonItem = home
+    }
+
+    fileprivate static func makeBackBarButtonItem(coordinator: Coordinator) -> UIBarButtonItem {
+        let back = UIBarButtonItem(
+            image: UIImage(systemName: "chevron.backward"),
+            style: .plain,
+            target: coordinator,
+            action: #selector(Coordinator.performNativeBack)
+        )
+        back.accessibilityLabel = "חזרה"
+        back.accessibilityIdentifier = "TopBarBackButton"
+        return back
     }
 }

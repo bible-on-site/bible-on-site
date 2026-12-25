@@ -99,7 +99,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testReaderFlipBookTurnsSpreadCancellationAndRestoration() throws {
-        let app = launchIsolatedApp()
+        let app = launchIsolatedApp(homePerekID: 1)
 
         let dailyPerek = app.buttons["HomeDailyPerek"]
         XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
@@ -210,10 +210,13 @@ final class TanahDaily929UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
 
-    private func launchIsolatedApp() -> XCUIApplication {
+    private func launchIsolatedApp(homePerekID: Int? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        if let homePerekID {
+            app.launchEnvironment["TANAH_UI_TEST_HOME_PEREK_ID"] = String(homePerekID)
+        }
         app.launch()
         return app
     }
