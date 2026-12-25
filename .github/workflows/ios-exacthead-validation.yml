@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 env:
-  PRODUCT_HEAD: 3bd72942538fbc6da200d3e49314c52ed0026363
-  PRODUCT_HEAD_SHORT: 3bd7294253
+  PRODUCT_HEAD: 18df4780663413fa78c2829b2d74e8861895681f
+  PRODUCT_HEAD_SHORT: 18df478066
 
 jobs:
   exact_head_validation:
@@ -150,7 +150,17 @@ jobs:
           with open(output_path, "a", encoding="utf-8") as output:
               output.write("udid={}\n".format(device["udid"]))
               output.write("device_name={}\n".format(device["name"]))
+              output.write("state={}\n".format(device.get("state", "")))
           PY
+
+      # Keep simulator startup outside xcodebuild: a CoreSimulator stall is
+      # attributed to boot rather than consuming the test step invisibly.
+      - name: Start the ${{ matrix.device_label }} simulator boot
+        run: |
+          case "${{ steps.simulator.outputs.state }}" in
+            Booted|Booting) ;;
+            *) xcrun simctl boot "${{ steps.simulator.outputs.udid }}" ;;
+          esac
 
       - name: Build the Swift scaffold for testing
         id: build_scaffold
@@ -165,6 +175,12 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Finish the ${{ matrix.device_label }} simulator setup
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl listapps "${{ steps.simulator.outputs.udid }}" >/dev/null
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl managerpid >/dev/null
 
       # The required PR lane owns the complete compact-unit test pass. This
       # exact-head lane exists for size-class-specific device evidence, so each
