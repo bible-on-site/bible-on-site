@@ -10,6 +10,16 @@ public class DedicationServiceTests
         new(transport.Client);
 
     [Fact]
+    public async Task DefaultReaderLookupsAreOffline()
+    {
+        var service = DedicationService.Instance;
+        service.Should().BeSameAs(StubDedicationService.Instance);
+        var result = await service.GetDedicationsAsync(
+            new DedicationContext { PerekIds = [1] }, TestContext.Current.CancellationToken);
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GetDedicationsAsync_maps_response()
     {
         var transport = new GraphQLTransport("""

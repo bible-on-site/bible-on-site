@@ -10,7 +10,7 @@ namespace BibleOnSite.Tests.Services;
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("ApiServer")]
-public class StarterLoadOnStartupTests
+public class StarterLoadOnStartupTests(ApiServerFixture api)
 {
     /// <summary>
     /// Verifies that LoadWithRetryAsync successfully loads starter data.
@@ -89,24 +89,5 @@ public class StarterLoadOnStartupTests
         articles.Should().NotBeNull("GetArticlesByPerekId should return a list");
     }
 
-    /// <summary>
-    /// Helper to create a testable StarterService instance (not the singleton).
-    /// Uses reflection to create a new instance for isolated testing.
-    /// </summary>
-    private static StarterService CreateTestableStarterService()
-    {
-        var type = typeof(StarterService);
-        var constructor = type.GetConstructor(
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
-            null,
-            Type.EmptyTypes,
-            null);
-
-        if (constructor == null)
-        {
-            throw new InvalidOperationException("Could not find private constructor for StarterService");
-        }
-
-        return (StarterService)constructor.Invoke(null);
-    }
+    private StarterService CreateTestableStarterService() => new(api.Client, Microsoft.Maui.Storage.FileSystem.Current);
 }

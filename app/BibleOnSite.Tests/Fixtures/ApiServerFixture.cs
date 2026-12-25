@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Net;
 using System.Net.Sockets;
+using BibleOnSite.Services;
+using GraphQL.Client.Http;
 
 namespace BibleOnSite.Tests.Fixtures;
 
@@ -18,12 +20,22 @@ namespace BibleOnSite.Tests.Fixtures;
 public class ApiServerFixture : IAsyncLifetime
 {
     private Process? _apiProcess;
-    private readonly HttpClient _httpClient = new();
+    private readonly HttpClient _httpClient = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false
+    });
     private readonly DatabasePopulatorFixture _dbPopulator = new();
-    private string? _previousApiUrl;
-    private bool _apiUrlOverridden;
 
-    public static string ApiUrl { get; } = $"http://127.0.0.1:{FindAvailablePort()}";
+    private readonly Uri _apiUrl = new($"http://127.0.0.1:{FindAvailablePort()}");
+    public GraphQLHttpClient Client { get; }
+
+    public ApiServerFixture()
+    {
+        Client = new GraphQLHttpClient(new GraphQLHttpClientOptions { EndPoint = _apiUrl },
+            BaseGraphQLService.CreateSerializer(), _httpClient);
+    }
+
     // A new worktree may need its first Rust build before the API can listen.
     public static int StartupTimeoutSeconds => 600;
     private const int HealthCheckIntervalMs = 500;
@@ -34,11 +46,6 @@ public class ApiServerFixture : IAsyncLifetime
         // xUnit does not guarantee ICollectionFixture initialization order, so we
         // must call the database populator directly here.
         await _dbPopulator.InitializeAsync();
-
-        // Set API_URL for tests to use local server (AppConfig.GetApiUrl() reads this)
-        _previousApiUrl = Environment.GetEnvironmentVariable("API_URL");
-        Environment.SetEnvironmentVariable("API_URL", ApiUrl);
-        _apiUrlOverridden = true;
 
         Console.WriteLine("Starting API server with PROFILE=test (uses tanah_test database)...");
         await StartApiServer();
@@ -63,18 +70,15 @@ public class ApiServerFixture : IAsyncLifetime
             _apiProcess.Dispose();
         }
 
+        Client.Dispose();
         _httpClient.Dispose();
-        if (_apiUrlOverridden)
-        {
-            Environment.SetEnvironmentVariable("API_URL", _previousApiUrl);
-        }
     }
 
     private async Task<bool> IsApiRunning()
     {
         try
         {
-            var response = await _httpClient.GetAsync(ApiUrl);
+            using var response = await _httpClient.GetAsync(_apiUrl);
             // GraphQL endpoint may return various status codes but should respond
             return true;
         }
@@ -105,7 +109,7 @@ public class ApiServerFixture : IAsyncLifetime
 
         // Set environment for test mode
         startInfo.Environment["PROFILE"] = "test";
-        startInfo.Environment["PORT"] = new Uri(ApiUrl).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        startInfo.Environment["PORT"] = _apiUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (OperatingSystem.IsWindows())
         {
             // Windows locks the development API's executable while it is running.

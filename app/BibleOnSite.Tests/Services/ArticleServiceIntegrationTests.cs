@@ -10,7 +10,7 @@ namespace BibleOnSite.Tests.Services;
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("ApiServer")]
-public class ArticleServiceIntegrationTests
+public class ArticleServiceIntegrationTests(ApiServerFixture api)
 {
     [Fact]
     public async Task GetArticleByIdAsync_ShouldReturnArticleContent()
@@ -20,7 +20,7 @@ public class ArticleServiceIntegrationTests
         const int articleIdWithContent = 1;
 
         // Act
-        var article = await ArticleService.Instance.GetArticleByIdAsync(articleIdWithContent);
+        var article = await new ArticleService(api.Client).GetArticleByIdAsync(articleIdWithContent);
 
         // Assert
         article.Should().NotBeNull("Article 1 should exist in test database");
