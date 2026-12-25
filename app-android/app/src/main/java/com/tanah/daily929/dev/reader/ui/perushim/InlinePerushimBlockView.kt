@@ -35,6 +35,17 @@ class InlinePerushimBlockView(
     /** Pasuk identity of this block, assigned by the page while it is inserted. */
     var pasukNum: Int = 0
 
+    /**
+     * Automation id carried by the perush-name view. Inline rows keep the
+     * `InlinePerushName` default; the focused-pasuk overlay retags its rows
+     * with `FocusedPerushName` to match the reference automation contract.
+     */
+    var nameAutomationId: Int = R.id.InlinePerushName
+        set(value) {
+            field = value
+            nameView.id = value
+        }
+
     /** Whether final content is visible; loading slots never fabricate progress shares. */
     var contentReady: Boolean = false
         private set

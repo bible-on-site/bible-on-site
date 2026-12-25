@@ -167,6 +167,7 @@ class FocusedPasukOverlayView(
 
     private fun createBlock(display: PerushNoteDisplay): View {
         val block = InlinePerushimBlockView(context)
+        block.nameAutomationId = R.id.FocusedPerushName
         val currentTypography = typography
         if (currentTypography != null) {
             block.bind(
