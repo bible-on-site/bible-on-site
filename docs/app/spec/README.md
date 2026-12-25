@@ -8,7 +8,7 @@ Tracked in [#4168](https://github.com/bible-on-site/bible-on-site/issues/4168).
 
 ## Pinned source commit
 
-Every behavior described here is specified **as of**:
+Every pinned-inventory behavior described here is specified **as of**:
 
 | | |
 | --- | --- |
@@ -21,7 +21,9 @@ All relative links in these specs point at files in this repository and are
 normative **at the pinned commit**. When the tree later moves, check out the
 pinned commit to resolve them. Where a spec quotes exact values (keys, route
 strings, SQL, JSON shapes), the quote is the contract; the linked source is
-the evidence.
+the evidence. Inventory rows marked **Target-state** are forward decision
+records instead: each declares its own evidence base and does not re-pin this
+commit.
 
 ## How to read these specs
 
@@ -78,6 +80,7 @@ spec explicitly narrows it by platform.
 | [platform-and-release.md](platform-and-release.md) | App identities, versions, target frameworks, build flags, packaging, store requirements, update compatibility, build/test entry points | Deep |
 | [startup-and-connectivity.md](startup-and-connectivity.md) | Cold start sequence, local-first startup, offline behavior, connectivity recovery, startup failure handling | Deep |
 | [navigation.md](navigation.md) | Shell, routes, home-UX navigation model, legacy flyout model, Back/Up policy, deep links/app links, navigation serialization, Windows desktop window/input/focus contract | Deep |
+| [adaptive-reading.md](adaptive-reading.md) | Tablet, foldable and resizable-desktop target-state decisions: spread activation, RTL arrangement, state continuity, input conflicts, reduced motion and native page-turn engines | Target-state |
 | [home-screen.md](home-screen.md) | Home page content, featured perek, destination tiles, home search host | Standard |
 | [perek-reader.md](perek-reader.md) | The core reader: carousel, pesukim, reading modes (tikkun / shnayim mikra), selection, gestures, chrome, reading progress, error recovery | Deep |
 | [text-display.md](text-display.md) | Fonts, taamim variants, qri/ktiv, divine-name masking, letter spacing, HTML content rendering, RTL rules, accessibility idioms | Deep |
@@ -100,7 +103,8 @@ spec explicitly narrows it by platform.
 
 Depth legend — **Deep**: behavior specified to reimplementation level.
 **Standard**: behavior specified at feature level with key contracts; some
-fine detail remains in the linked source/tests.
+fine detail remains in the linked source/tests. **Target-state**: a forward
+decision record rather than pinned MAUI inventory.
 
 ## Screen inventory (all pages at the pinned commit)
 

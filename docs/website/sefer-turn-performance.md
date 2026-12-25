@@ -4,6 +4,9 @@
 first turn and immediate consecutive turns independently. It covers במדבר and
 מלכים, moving/pinned/hidden bookmarks, and native drag/toolbar input. Moving
 bookmarks must pass on their first turn as well as after a previous turn.
+This performance contract is web-specific evidence for the shared decision in
+[adaptive-reading.md](../app/spec/adaptive-reading.md): native apps port the
+behavioral outcomes, not the browser TypeScript/DOM engine.
 
 The candidate reader consumes the normally published alpha.111 packages and
 reuses stable paper-pane rendering while the crease moves. Unchanged bookmark-label children

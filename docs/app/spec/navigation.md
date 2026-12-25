@@ -386,7 +386,10 @@ Evidence: [`Platforms/Windows/DesktopWindowChrome.cs`](../../../app/BibleOnSite/
 The Windows app is a desktop reader, not a stretched tablet window. One
 shared per-window chrome layer owns this contract; pages opt in through
 `IWindowsDesktopSurface` and the optional search/fullscreen/unit-navigation
-surfaces.
+surfaces. This section remains pinned inventory. By contrast, companion-spread
+geometry, foldable/resizable state retention and native page-turn
+implementation are forward-looking decisions in
+[adaptive-reading.md](adaptive-reading.md).
 
 ### Window size and placement
 
