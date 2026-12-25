@@ -71,18 +71,6 @@ export function estimateStoredMetricSeconds(
 
 export type RateRefreshMetricKind = "perek" | "article" | "entry";
 
-const RATE_REFRESH_SQL: Record<RateRefreshMetricKind, string> = {
-	perek: `UPDATE tanah_perek_metric
-		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
-		WHERE perek_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
-	article: `UPDATE tanah_article_metric
-		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
-		WHERE article_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
-	entry: `UPDATE tanahpedia_entry_metric
-		SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
-		WHERE entry_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
-};
-
 /** Refresh only the rate-derived aggregate fields; positional unit rows stay untouched. */
 export async function refreshMetricRowRate(
 	db: Executor,
@@ -90,14 +78,38 @@ export async function refreshMetricRowRate(
 	key: number | string,
 	row: StoredAggregateMetricRow,
 ): Promise<void> {
-	await db.execute(RATE_REFRESH_SQL[kind], [
+	const params = [
 		estimateStoredMetricSeconds(row.word_count),
 		READING_WORDS_PER_MINUTE,
 		key,
 		row.calc_version,
 		row.source_hash,
 		row.words_per_minute,
-	]);
+	];
+	if (kind === "perek") {
+		await db.execute(
+			`UPDATE tanah_perek_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE perek_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+			params,
+		);
+		return;
+	}
+	if (kind === "article") {
+		await db.execute(
+			`UPDATE tanah_article_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE article_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+			params,
+		);
+		return;
+	}
+	await db.execute(
+		`UPDATE tanahpedia_entry_metric
+			SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+			WHERE entry_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+		params,
+	);
 }
 
 export interface PlannedPerushNoteMetric {
