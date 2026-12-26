@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.shell.parasha
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -29,40 +28,34 @@ import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * Native `פרשה על הפרק` destination: hosts the 54-unit parasha list grouped by
- * Torah sefer and transitions into the parasha reader with live Aliyah and
- * Haftarah custom selectors. Degrades gracefully when the packaged database
- * carries no parasha reading units.
+ * Native `פרשה על הפרק` destination: hosts either the 54-unit parasha list
+ * (when [selectedUnitId] is null) or the parasha reader for [selectedUnitId].
+ * Route transitions live in the shell back stack so capsule Back, system Back
+ * on all API levels, and returning from `פתח פרק` preserve the active parasha.
  */
 @Composable
 internal fun ParashaScreen(
+    selectedUnitId: Int?,
     perekCatalog: PerekCatalog?,
     preferences: AppPreferences?,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    onSelectParasha: (Int) -> Unit,
+    onBackToList: () -> Unit,
     onOpenPerek: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     val uiState = remember(context, perekCatalog) { ParashaUiState(context, perekCatalog) }
 
-    LaunchedEffect(uiState) {
-        uiState.loadCatalog()
+    LaunchedEffect(uiState) { uiState.loadCatalog() }
+    LaunchedEffect(uiState, selectedUnitId, uiState.catalog) {
+        if (selectedUnitId != null) uiState.openParasha(selectedUnitId) else uiState.closeParasha()
     }
-    DisposableEffect(uiState) {
-        onDispose { uiState.dispose() }
-    }
+    DisposableEffect(uiState) { onDispose { uiState.dispose() } }
 
-    val activeUnit = uiState.selectedUnitId?.let { uiState.catalog?.getParasha(it) }
-    BackHandler(enabled = activeUnit != null) {
-        uiState.closeParasha()
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        val loadedCatalog = uiState.catalog
+    val loadedCatalog = uiState.catalog
+    val activeUnit = selectedUnitId?.let { loadedCatalog?.getParasha(it) }
+    Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         when {
             uiState.catalogLoading -> ParashaLoadingState()
             loadedCatalog == null || !loadedCatalog.isAvailable -> ParashaUnavailableState()
@@ -78,8 +71,8 @@ internal fun ParashaScreen(
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,
                 callbacks = ParashaReaderCallbacks(
-                    onBackToList = uiState::closeParasha,
-                    onSelectParasha = uiState::openParasha,
+                    onBackToList = onBackToList,
+                    onSelectParasha = onSelectParasha,
                     onSelectAliyahCustom = uiState::selectAliyahCustom,
                     onSelectHaftaraCustom = uiState::selectHaftaraCustom,
                     onOpenPerek = onOpenPerek,
@@ -90,7 +83,7 @@ internal fun ParashaScreen(
                 perekCatalog = perekCatalog,
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,
-                onSelectParasha = uiState::openParasha,
+                onSelectParasha = onSelectParasha,
             )
         }
     }

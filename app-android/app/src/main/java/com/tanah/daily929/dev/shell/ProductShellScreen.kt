@@ -280,12 +280,24 @@ private fun ScaffoldDestinationContent(
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
         )
-    } else if (scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST) {
+    } else if (
+        scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST ||
+        route is ShellRoute.ParashaReader
+    ) {
+        val parashaRoute = route as? ShellRoute.ParashaReader
         ParashaScreen(
+            selectedUnitId = parashaRoute?.unitId,
             perekCatalog = state.catalog,
             preferences = state.preferences,
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            onSelectParasha = { unitId ->
+                if (parashaRoute != null) {
+                    navigator.pop()
+                }
+                navigator.pushUser(ShellRoute.ParashaReader(unitId))
+            },
+            onBackToList = { navigator.pop() },
             onOpenPerek = { perekId ->
                 navigator.pushUser(
                     ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),

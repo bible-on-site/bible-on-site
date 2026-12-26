@@ -82,6 +82,7 @@ object ShellStateSnapshot {
                 is ShellRoute.Home -> error("home is filtered above")
                 is ShellRoute.HomeSearch -> route.routeName
                 is ShellRoute.Scaffold -> route.routeName
+                is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
                 is ShellRoute.PerekReader -> buildList {
                     add(route.routeName)
                     add(route.perekId?.toString().orEmpty())
@@ -138,8 +139,15 @@ object ShellStateSnapshot {
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
+            entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") -> parseParashaEntry(entry)
             else -> parseReaderEntry(entry)
         }
+    }
+
+    private fun parseParashaEntry(entry: String): ShellRoute? {
+        val fields = entry.split(FIELD_SEPARATOR)
+        val unitId = fields.takeIf { it.size == 2 }?.get(1)?.toIntOrNull()
+        return unitId?.takeIf { it >= 1 }?.let { ShellRoute.ParashaReader(it) }
     }
 
     private fun parseReaderEntry(entry: String): ShellRoute? {
