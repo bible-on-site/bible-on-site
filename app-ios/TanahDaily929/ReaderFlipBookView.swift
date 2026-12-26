@@ -17,7 +17,7 @@ struct ReaderFlipBookView: View {
     @ObservedObject var viewModel: ShellViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var selectedUnitID: Int
     @State private var catalog: PerekCatalog?
     @State private var divisionCatalog: ReadingDivisionCatalog?
@@ -33,6 +33,8 @@ struct ReaderFlipBookView: View {
         self.viewModel = viewModel
         _selectedUnitID = State(initialValue: target.unitID)
     }
+
+    private var accessibilityReduceMotion: Bool { systemReduceMotion || ReaderMotionUITestOverride.isEnabled }
 
     private func usesSpread(availableWidth: Double) -> Bool {
         ReaderSpreadPolicy.usesSpread(
@@ -66,14 +68,6 @@ struct ReaderFlipBookView: View {
             }
             return units.map { FlipBookPageDescriptor(id: $0.id, hasCompanion: true) }
         }
-    }
-
-    private func flipBookConfiguration(usesSpread: Bool) -> FlipBookConfiguration {
-        var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
-        if accessibilityReduceMotion {
-            configuration.transitionStyle = .scroll
-        }
-        return configuration
     }
 
     var body: some View {
@@ -112,7 +106,8 @@ struct ReaderFlipBookView: View {
                     turnController: turnController,
                     isBookmarked: viewModel.isBookmarked(selectedUnitID),
                     toggleBookmark: { viewModel.toggleBookmark(selectedUnitID) },
-                    companionAction: compactCompanionAction(usesSpread: usesSpread)
+                    companionAction: compactCompanionAction(usesSpread: usesSpread),
+                    reduceMotion: accessibilityReduceMotion
                 )
             }
         }
@@ -134,16 +129,21 @@ struct ReaderFlipBookView: View {
     }
 
     private func flipBookReader(usesSpread: Bool) -> some View {
-        FlipBookReader(
+        var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
+        if accessibilityReduceMotion {
+            configuration.transitionStyle = .scroll
+        }
+        let identifier = configuration.transitionStyle == .scroll ? "ReaderFlipBookScroll" : "ReaderFlipBook"
+        return FlipBookReader(
             pages: pages,
             selection: $selectedUnitID,
-            configuration: flipBookConfiguration(usesSpread: usesSpread),
+            configuration: configuration,
             turnController: turnController,
             restorationState: FlipBookRestorationState(
                 pageIndex: restorationPageIndex,
                 usesSpread: usesSpread
             ),
-            accessibilityIdentifier: "ReaderFlipBook",
+            accessibilityIdentifier: identifier,
             onTurnCompleted: { event in
                 cancelledTurnVisible = false
                 viewModel.readerDidTurn(toUnit: unitID(atPageIndex: event.targetIndex))

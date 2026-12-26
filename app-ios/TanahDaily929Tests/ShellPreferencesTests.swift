@@ -68,4 +68,20 @@ final class ShellPreferencesTests: XCTestCase {
         XCTAssertEqual(loadCustom("temani"), "temani")
         XCTAssertEqual(loadCustom("unexpected"), "all")
     }
+
+    func testAliyahCustomRoundTripsUnderTheExistingKey() throws {
+        let suite = "aliyah-preferences-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ShellPreferences(store: UserDefaultsPreferenceStore(defaults: defaults))
+
+        XCTAssertEqual(preferences.load().aliyahCustom, "all")
+        for custom in ["חב\"ד", "עדות המזרח", "אשכנז", "all"] {
+            preferences.save(ShellPreferenceSnapshot(aliyahCustom: custom))
+            XCTAssertEqual(defaults.string(forKey: "aliyahCustom"), custom)
+            XCTAssertEqual(preferences.load().aliyahCustom, custom)
+        }
+        defaults.set("unsupported", forKey: "aliyahCustom")
+        XCTAssertEqual(preferences.load().aliyahCustom, "all")
+    }
 }

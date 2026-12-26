@@ -132,6 +132,7 @@ public struct ReadingUnit: Codable, Equatable, Sendable {
     public let closingBreak: ReadingClosingBreak?
     public let ranges: [ScriptureRange]
     public let auxiliaryReadings: [AuxiliaryReading]
+    public let aliyahLayers: [AliyahLayer]
 
     public init(
         unitID: Int,
@@ -142,7 +143,8 @@ public struct ReadingUnit: Codable, Equatable, Sendable {
         heading: String,
         closingBreak: ReadingClosingBreak?,
         ranges: [ScriptureRange],
-        auxiliaryReadings: [AuxiliaryReading]
+        auxiliaryReadings: [AuxiliaryReading],
+        aliyahLayers: [AliyahLayer] = []
     ) {
         self.unitID = unitID
         self.slug = slug
@@ -153,6 +155,51 @@ public struct ReadingUnit: Codable, Equatable, Sendable {
         self.closingBreak = closingBreak
         self.ranges = ranges
         self.auxiliaryReadings = auxiliaryReadings
+        self.aliyahLayers = aliyahLayers
+    }
+}
+
+public struct AliyahBoundary: Codable, Equatable, Sendable {
+    public let ordinal: Int
+    public let role: String
+    public let label: String
+    public let start: ScriptureCoordinate
+
+    public init(ordinal: Int, role: String, label: String, start: ScriptureCoordinate) {
+        self.ordinal = ordinal
+        self.role = role
+        self.label = label
+        self.start = start
+    }
+}
+
+public struct AliyahLayer: Codable, Equatable, Sendable {
+    struct Key: Hashable {
+        let readingID: String
+        let schemeID: String
+    }
+
+    public let readingID: String
+    public let schemeID: String
+    public let schemeLabel: String
+    public let joinedReadingLabel: String?
+    public let applicability: String?
+    public let customID: String?
+    public let boundaries: [AliyahBoundary]
+
+    var key: Key { Key(readingID: readingID, schemeID: schemeID) }
+
+    public init(
+        readingID: String, schemeID: String, schemeLabel: String, joinedReadingLabel: String? = nil,
+        applicability: String? = nil, customID: String? = nil, boundaries: [AliyahBoundary]
+    ) {
+        self.readingID = readingID
+        self.schemeID = schemeID
+        self.schemeLabel = schemeLabel
+        self.joinedReadingLabel = joinedReadingLabel
+        self.applicability = applicability
+        self.customID = customID
+        self.boundaries = boundaries
     }
 }
 

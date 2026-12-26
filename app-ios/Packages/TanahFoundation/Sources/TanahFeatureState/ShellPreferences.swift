@@ -24,6 +24,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
     public var recitationAutoScroll: Bool
     public var recitationVolume: Double
     public var recitationVersePauseMs: Int
+    public var dailyPerekReminderEnabled: Bool
 
     public var pasukFontFactor: Double { fontFactor * pasukFontPercent / 100 }
 
@@ -32,7 +33,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         lastLearntPerek: Int? = nil,
         masoraMenuEnabled: Bool = false,
         haftaraCustom: String = ReadingHaftaraSelection.allCustoms,
-        aliyahCustom: String = "all",
+        aliyahCustom: String = ReadingAliyahSelection.allCustoms,
         taamimMode: Int = 0,
         fontFactor: Double = 1,
         pasukFontPercent: Double = 100,
@@ -44,7 +45,8 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         recitationSpeed: Double = 1,
         recitationAutoScroll: Bool = true,
         recitationVolume: Double = 1,
-        recitationVersePauseMs: Int = -1
+        recitationVersePauseMs: Int = -1,
+        dailyPerekReminderEnabled: Bool = false
     ) {
         self.perekToLoad = perekToLoad
         self.lastLearntPerek = lastLearntPerek
@@ -63,6 +65,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         self.recitationAutoScroll = recitationAutoScroll
         self.recitationVolume = recitationVolume
         self.recitationVersePauseMs = recitationVersePauseMs
+        self.dailyPerekReminderEnabled = dailyPerekReminderEnabled
     }
 }
 
@@ -85,6 +88,7 @@ public struct ShellPreferences: Sendable {
     public static let recitationAutoScrollKey = "recitationAutoScroll"
     public static let recitationVolumeKey = "recitationVolume"
     public static let recitationVersePauseMsKey = "recitationVersePauseMs"
+    public static let dailyPerekReminderEnabledKey = "dailyPerekPushEnabled"
 
     private let store: any KeyValuePreferenceStoring
     public var bookmarks: BookmarksStore { BookmarksStore(store: store) }
@@ -104,7 +108,7 @@ public struct ShellPreferences: Sendable {
                 lastLearntPerek: lastLearnt,
                 masoraMenuEnabled: store.boolIfPresent(forKey: Self.masoraMenuEnabledKey) ?? false,
                 haftaraCustom: store.stringIfPresent(forKey: Self.haftaraCustomKey) ?? "all",
-                aliyahCustom: store.stringIfPresent(forKey: Self.aliyahCustomKey) ?? "all",
+                aliyahCustom: store.stringIfPresent(forKey: Self.aliyahCustomKey) ?? ReadingAliyahSelection.allCustoms,
                 taamimMode: store.integerIfPresent(forKey: Self.taamimModeKey) ?? 0,
                 fontFactor: store.doubleIfPresent(forKey: Self.fontFactorKey) ?? 1,
                 pasukFontPercent: store.doubleIfPresent(forKey: Self.pasukFontPercentKey) ?? 100,
@@ -116,7 +120,8 @@ public struct ShellPreferences: Sendable {
                 recitationSpeed: store.doubleIfPresent(forKey: Self.recitationSpeedKey) ?? 1,
                 recitationAutoScroll: store.boolIfPresent(forKey: Self.recitationAutoScrollKey) ?? true,
                 recitationVolume: store.doubleIfPresent(forKey: Self.recitationVolumeKey) ?? 1,
-                recitationVersePauseMs: store.integerIfPresent(forKey: Self.recitationVersePauseMsKey) ?? -1
+                recitationVersePauseMs: store.integerIfPresent(forKey: Self.recitationVersePauseMsKey) ?? -1,
+                dailyPerekReminderEnabled: store.boolIfPresent(forKey: Self.dailyPerekReminderEnabledKey) ?? false
             ))
     }
 
@@ -140,6 +145,7 @@ public struct ShellPreferences: Sendable {
         store.setBool(value.recitationAutoScroll, forKey: Self.recitationAutoScrollKey)
         store.setDouble(value.recitationVolume, forKey: Self.recitationVolumeKey)
         store.setInteger(value.recitationVersePauseMs, forKey: Self.recitationVersePauseMsKey)
+        store.setBool(value.dailyPerekReminderEnabled, forKey: Self.dailyPerekReminderEnabledKey)
         return value
     }
 
@@ -149,7 +155,7 @@ public struct ShellPreferences: Sendable {
         var value = snapshot
         value.lastLearntPerek = value.lastLearntPerek.flatMap { (1...929).contains($0) ? $0 : nil }
         value.haftaraCustom = ReadingHaftaraSelection.normalizedCustom(value.haftaraCustom)
-        if !["all", "חב\"ד", "עדות המזרח", "אשכנז"].contains(value.aliyahCustom) { value.aliyahCustom = "all" }
+        value.aliyahCustom = ReadingAliyahSelection.normalizedCustom(value.aliyahCustom)
         if !(0...2).contains(value.taamimMode) { value.taamimMode = 0 }
         value.fontFactor = clamp(value.fontFactor, to: 0.5...2, fallback: 1)
         value.pasukFontPercent = clamp(value.pasukFontPercent, to: 50...200, fallback: 100)

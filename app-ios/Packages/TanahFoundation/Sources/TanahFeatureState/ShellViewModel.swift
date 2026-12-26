@@ -12,11 +12,13 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
     @Published var bookmarkState: ShellBookmarkState
-    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
+    @Published public internal(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
         didSet { recitation.applyPreferences(preferencesSnapshot) }
     }
     @Published public var indexPickerPresented = false
-    public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
+    @Published public internal(set) var dailyReminderChangeInFlight = false
+    @Published public var dailyReminderAlert: DailyReminderAlert?
+    public internal(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
     public let recitation: ReaderRecitationController
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
@@ -123,6 +125,7 @@ public final class ShellViewModel: ObservableObject {
             return
         }
         refreshHome()
+        reconcileDailyRemindersOnForeground()
     }
 
     private func runStartup() async {
@@ -166,20 +169,6 @@ public final class ShellViewModel: ObservableObject {
         if !state.stack.contains(where: \.isReader) { readerVisibleAnchorByReaderKind.removeAll() }
         guard state.stack.last?.isReader != true else { return }
         if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
-    }
-    public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
-        updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
-    }
-
-    public func updateReaderVisibleAnchor(_ anchor: Int, forUnit unitID: Int, readerKind: ReaderKind) {
-        guard readerVisibleAnchorByReaderKind[readerKind]?[unitID] != anchor else {
-            return
-        }
-        readerVisibleAnchorByReaderKind[readerKind, default: [:]][unitID] = anchor
-    }
-
-    public func readerVisibleAnchor(forUnit unitID: Int, readerKind: ReaderKind) -> Int? {
-        readerVisibleAnchorByReaderKind[readerKind]?[unitID]
     }
 
     private func scheduleSettle(generation: Int) {
@@ -343,16 +332,16 @@ extension ShellViewModel {
             }
         }
     }
+}
 
+extension ShellViewModel {
     private func scheduleFallbackForCurrentTransition() async {
         let state = await services.navigationCoordinator.state()
         if state.navigationInFlight, let generation = state.currentGeneration {
             scheduleSettle(generation: generation)
         }
     }
-}
 
-extension ShellViewModel {
     private func applyLinkedPasukAnchors(in state: ShellNavigationState) {
         let replay = state.pasukLinkReplay == pasukLinkReplay ? nil : state.pasukLinkReplay
         for (index, route) in state.stack.enumerated() {

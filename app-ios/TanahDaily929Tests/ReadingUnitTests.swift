@@ -147,6 +147,11 @@ final class ReadingUnitPresentationTests: XCTestCase {
             haftaraCustom: "ashkenazi"
         )
         XCTAssertEqual(sections.map(\.title), ["קריאת התורה", "הפטרה - אשכנזים"])
+        let fallback = ReadingUnitTextFactory.sections(
+            for: unit, pesukimByPerek: [:], referenceResolver: ReadingReferenceResolver(catalog: nil),
+            haftaraCustom: "temani"
+        )
+        XCTAssertEqual(fallback.map(\.title), ["קריאת התורה", "הפטרה - ספרדים", "הפטרה - אשכנזים"])
     }
 
     func testTextFactoryClipsTorahRowsAndContinuesAnchorsIntoHaftarot() {
@@ -275,5 +280,57 @@ final class ReadingUnitPresentationTests: XCTestCase {
                 )
             ]
         )
+    }
+}
+
+extension ReadingUnitPresentationTests {
+    func testAliyahSelectionUsesCustomSubstitutionsAndFallsBackIndependentlyPerScheme() {
+        let layers = aliyahLayers()
+        XCTAssertEqual(ReadingAliyahSelection.visibleLayers(layers, custom: "all"), layers)
+        XCTAssertEqual(ReadingAliyahSelection.visibleLayers(layers, custom: "invalid"), layers)
+        XCTAssertEqual(ReadingAliyahSelection.visibleLayers(layers, custom: "חב\"ד"), [layers[1], layers[2]])
+        XCTAssertEqual(ReadingAliyahSelection.visibleLayers(layers, custom: "אשכנז"), [layers[0], layers[2]])
+        XCTAssertTrue(ReadingAliyahSelection.visibleLayers([], custom: "חב\"ד").isEmpty)
+    }
+
+    func testAliyahMarkersMergeCoincidentTagsAndDoNotMovePasukAnchors() {
+        let unit = ReadingUnit(
+            unitID: 1, slug: "בראשית", seferID: 1, seferName: "בראשית", order: 1, heading: "בראשית",
+            closingBreak: nil, ranges: [makeRange(startPerek: 1, startPasuk: 1, endPerek: 1, endPasuk: 3)],
+            auxiliaryReadings: [], aliyahLayers: aliyahLayers()
+        )
+        func rows(custom: String) -> [ReadingUnitPasukRow] {
+            ReadingUnitTextFactory.sections(
+                for: unit, pesukimByPerek: [1: (1...3).map { PerekPasuk(number: $0, text: "פסוק") }],
+                referenceResolver: ReadingReferenceResolver(catalog: nil), aliyahCustom: custom
+            ).flatMap(\.blocks).flatMap(\.rows)
+        }
+        let all = rows(custom: "all")
+        let chabad = rows(custom: "חב\"ד")
+        XCTAssertEqual(all.map(\.aliyahMarkers), [["ראשון · שבת + חול"], ["שני · שבת"], ["שני · מנהג חב\"ד · שבת"]])
+        XCTAssertEqual(
+            chabad.map(\.aliyahMarkers),
+            [
+                ["ראשון · מנהג חב\"ד · שבת + חול"], [], ["שני · מנהג חב\"ד · שבת"]
+            ])
+        XCTAssertEqual(all.map(\.anchor), [1, 2, 3])
+        XCTAssertEqual(chabad.map(\.anchor), all.map(\.anchor))
+    }
+
+    private func aliyahLayers() -> [AliyahLayer] {
+        func layer(scheme: String, custom: String? = nil, second: Int? = nil) -> AliyahLayer {
+            var boundaries = [
+                AliyahBoundary(ordinal: 1, role: "regular", label: "ראשון", start: .init(perekID: 1, pasuk: 1))
+            ]
+            if let second {
+                boundaries.append(
+                    AliyahBoundary(ordinal: 2, role: "regular", label: "שני", start: .init(perekID: 1, pasuk: second))
+                )
+            }
+            return AliyahLayer(
+                readingID: "Bereshit", schemeID: scheme, schemeLabel: scheme, customID: custom, boundaries: boundaries
+            )
+        }
+        return [layer(scheme: "שבת", second: 2), layer(scheme: "שבת", custom: "חב\"ד", second: 3), layer(scheme: "חול")]
     }
 }

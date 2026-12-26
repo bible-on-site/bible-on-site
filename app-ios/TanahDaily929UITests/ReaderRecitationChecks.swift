@@ -122,7 +122,7 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func enterRecitationReader(_ app: XCUIApplication) {
+    func enterRecitationReader(_ app: XCUIApplication) {
         let daily = app.buttons["HomeDailyPerek"]
         XCTAssertTrue(daily.waitForExistence(timeout: 15))
         daily.tap()

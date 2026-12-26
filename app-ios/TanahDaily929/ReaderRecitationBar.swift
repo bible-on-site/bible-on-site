@@ -97,6 +97,7 @@ struct ReaderRecitationBar: View {
                 .accessibilityIdentifier("ReaderRecitationSelection")
             }
         }
+        .tint(HomeColors.readerControlTint)
         .padding(.top, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ReaderRecitationBar")

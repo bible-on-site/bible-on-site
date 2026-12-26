@@ -2,6 +2,190 @@ import XCTest
 
 extension TanahDaily929UITests {
     @MainActor
+    func testParashaCustomsPersistAndChangeReaderOutput() {
+        let app = launchIsolatedApp()
+        let aliyah = app.buttons["AliyahMinhagPicker"]
+        let haftara = app.buttons["HaftaraMinhagPicker"]
+        let chabad = "חב\"ד"
+
+        openParasha("ויגש", in: app)
+        let firstMarker = app.staticTexts.matching(identifier: "ReadingUnitAliyahMarker-44-18").firstMatch
+        XCTAssertTrue(firstMarker.waitForExistence(timeout: 8))
+        XCTAssertTrue(firstMarker.label.contains("שבת"))
+        XCTAssertFalse(firstMarker.label.contains(chabad))
+        captureScreenshot(name: "parasha-aliyah-all")
+
+        openCustomPreferences(in: app)
+        XCTAssertEqual(aliyah.value as? String, "כל המנהגים")
+        XCTAssertEqual(haftara.value as? String, "כל המנהגים")
+        selectCustom(chabad, from: aliyah, in: app)
+        selectCustom("ספרדים", from: haftara, in: app)
+        goToCustomsHome(in: app)
+        app.terminate()
+        app.launch()
+
+        openCustomPreferences(in: app)
+        XCTAssertEqual(aliyah.value as? String, chabad)
+        XCTAssertEqual(haftara.value as? String, "ספרדים")
+        captureScreenshot(name: "parasha-customs-persisted")
+
+        goToCustomsHome(in: app)
+        openParasha("ויגש", in: app)
+        XCTAssertTrue(firstMarker.waitForExistence(timeout: 8))
+        XCTAssertTrue(firstMarker.label.contains("מנהג \(chabad)"))
+        captureScreenshot(name: "parasha-aliyah-chabad")
+
+        goToCustomsHome(in: app)
+        openParasha("בראשית", in: app)
+        verifyHaftara("ספרדים", excluding: "אשכנזים", in: app)
+        captureScreenshot(name: "parasha-haftara-sefaradi")
+
+        openCustomPreferences(in: app)
+        selectCustom("אשכנזים", from: haftara, in: app)
+        goToCustomsHome(in: app)
+        openParasha("בראשית", in: app)
+        verifyHaftara("אשכנזים", excluding: "ספרדים", in: app)
+        captureScreenshot(name: "parasha-haftara-ashkenazi")
+    }
+
+    @MainActor
+    func testDailyNotificationPreferencesTogglePersistsAndHandlesDeniedPermission() {
+        let grantedApp = launchReminderApp(permission: "granted")
+        openDailyReminderSection(in: grantedApp)
+        let toggle = grantedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        captureScreenshot(name: "daily-reminders-off")
+
+        tapRTLSwitch(toggle)
+        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        captureScreenshot(name: "daily-reminders-on")
+
+        grantedApp.terminate()
+        grantedApp.launch()
+        openDailyReminderSection(in: grantedApp)
+        let reloadedToggle = grantedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(reloadedToggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(reloadedToggle.value as? String, "1")
+
+        tapRTLSwitch(reloadedToggle)
+        XCTAssertTrue(waitForSwitchValue("0", on: reloadedToggle))
+        grantedApp.terminate()
+
+        let deniedApp = launchReminderApp(permission: "denied")
+        openDailyReminderSection(in: deniedApp)
+        let deniedToggle = deniedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(deniedToggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(deniedToggle.value as? String, "0")
+
+        tapRTLSwitch(deniedToggle)
+        let blockedAlert = deniedApp.alerts["התראות חסומות"]
+        XCTAssertTrue(blockedAlert.waitForExistence(timeout: 5))
+        XCTAssertTrue(blockedAlert.buttons["פתח הגדרות"].exists)
+        XCTAssertTrue(blockedAlert.buttons["ביטול"].exists)
+        captureScreenshot(name: "daily-reminders-denied-alert")
+
+        blockedAlert.buttons["ביטול"].tap()
+        XCTAssertTrue(waitForSwitchValue("0", on: deniedToggle))
+    }
+
+    @MainActor
+    private func launchReminderApp(permission: String) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        app.launchEnvironment["TANAH_UI_TEST_REMINDER_PERMISSION"] = permission
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func openDailyReminderSection(in app: XCUIApplication) {
+        openCustomPreferences(in: app)
+        let form =
+            app.collectionViews["PreferencesForm"].exists
+            ? app.collectionViews["PreferencesForm"]
+            : app.tables["PreferencesForm"]
+        let toggle = app.switches["DailyPerekPushSwitch"]
+        for _ in 0..<8 where !toggle.exists || !toggle.isHittable {
+            form.swipeUp()
+        }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func tapRTLSwitch(_ toggle: XCUIElement) {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
+            .tap()
+    }
+
+    @MainActor
+    private func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    @MainActor
+    private func openCustomPreferences(in app: XCUIApplication) {
+        goToCustomsHome(in: app)
+        app.buttons["HomePreferences"].tap()
+        XCTAssertTrue(app.buttons["AliyahMinhagPicker"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func goToCustomsHome(in app: XCUIApplication) {
+        let home = app.buttons["HomePreferences"]
+        if !home.exists {
+            let homeButton = app.buttons["TopBarHomeButton"]
+            XCTAssertTrue(homeButton.waitForExistence(timeout: 8))
+            homeButton.tap()
+        }
+        XCTAssertTrue(home.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func selectCustom(_ name: String, from picker: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(picker.isHittable)
+        picker.tap()
+        let option = app.buttons[name]
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        XCTAssertEqual(picker.value as? String, name)
+    }
+
+    @MainActor
+    private func openParasha(_ heading: String, in app: XCUIApplication) {
+        let home = app.buttons["HomeParasha"]
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        if !home.isHittable { app.scrollViews["HomeScrollView"].swipeUp() }
+        XCTAssertTrue(home.isHittable)
+        home.tap()
+        let units = app.buttons.matching(identifier: "ParashaListUnit")
+        let unit = units.matching(NSPredicate(format: "label CONTAINS %@", heading)).firstMatch
+        let list = app.scrollViews["ParashaList"]
+        XCTAssertTrue(units.firstMatch.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !unit.isHittable { list.swipeUp() }
+        XCTAssertTrue(
+            unit.isHittable, "Could not reach \(heading). Available rows: \(units.allElementsBoundByIndex.map(\.label))"
+        )
+        unit.tap()
+        XCTAssertTrue(app.staticTexts["ReadingUnitFirstPasuk"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func verifyHaftara(_ custom: String, excluding otherCustom: String, in app: XCUIApplication) {
+        let heading = app.staticTexts["הפטרה - \(custom)"]
+        let scripture = app.scrollViews["ReadingUnitPrimaryPane"]
+        XCTAssertTrue(scripture.waitForExistence(timeout: 8))
+        for _ in 0..<18 where !heading.exists || !heading.isHittable { scripture.swipeUp(velocity: .fast) }
+        XCTAssertTrue(heading.isHittable)
+        XCTAssertFalse(app.staticTexts["הפטרה - \(otherCustom)"].exists)
+    }
+
+    @MainActor
     func verifyScripturePreferences(app: XCUIApplication) {
         let picker = app.buttons["TaamimModePicker"]
         let masking = app.switches["DivineNameMaskingEnabled"]
