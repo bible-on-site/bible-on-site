@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.ViewModels;
 
 namespace BibleOnSite.Pages;
@@ -5,7 +6,7 @@ namespace BibleOnSite.Pages;
 /// <summary>
 /// לוח לימוד יומי — a Hebrew RTL month calendar over the 929 schedule.
 /// </summary>
-public partial class LearningCalendarPage : ContentPage
+public partial class LearningCalendarPage : ContentPage, IWindowsUnitNavSurface
 {
     private readonly LearningCalendarViewModel _viewModel;
     private bool _initialized;
@@ -23,6 +24,9 @@ public partial class LearningCalendarPage : ContentPage
         _viewModel = viewModel;
         BindingContext = viewModel;
     }
+
+    bool IWindowsUnitNavSurface.TryNavigateUnit(int direction) =>
+        LearningCalendarDesktopNav.TryNavigateUnit(direction, _viewModel.NextMonthCommand, _viewModel.PrevMonthCommand);
 
     protected override async void OnAppearing()
     {

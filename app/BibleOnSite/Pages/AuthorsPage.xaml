@@ -41,6 +41,7 @@
                                     FontSize="24"
                                     VerticalOptions="Center"
                                     SemanticProperties.Description="ניקוי החיפוש"
+                                    ToolTipProperties.Text="ניקוי החיפוש"
                                     AutomationId="ClearAuthorsSearchButton"
                                     Clicked="OnClearSearchClicked"/>
                      </controls:SharedTopBar.TrailingContent>
@@ -54,6 +55,11 @@
                       Padding="10"
                       StrokeShape="RoundRectangle 10"
                       BackgroundColor="{AppThemeBinding Light=#FFF3CD, Dark=#4A3A18}">
+                     <Border.MaximumWidthRequest>
+                            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                                   <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                            </OnPlatform>
+                     </Border.MaximumWidthRequest>
                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <Label Grid.Column="0"
                                    Text="לא ניתן לרענן כעת. מוצגת הרשימה האחרונה שנשמרה."
@@ -68,19 +74,19 @@
                      </Grid>
               </Border>
 
-              <!-- Authors Grid with CollectionView for virtualization/lazy loading.
-                   Windows: two giant cards stretched to monitor width read
-                   badly — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="1" AutomationId="AuthorsCollectionView"
+              <!-- Authors Grid with CollectionView for virtualization/lazy loading. -->
+              <CollectionView Grid.Row="1" x:Name="AuthorsCollectionView" AutomationId="AuthorsCollectionView"
                               ItemsSource="{Binding FilteredAuthors}"
                               Margin="8,8,8,0"
-                              ItemsLayout="VerticalGrid, 2"
                               SelectionMode="None">
                      <CollectionView.MaximumWidthRequest>
                             <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
                                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
                             </OnPlatform>
                      </CollectionView.MaximumWidthRequest>
+                     <CollectionView.ItemsLayout>
+                            <GridItemsLayout x:Name="AuthorsGridLayout" Orientation="Vertical" Span="2"/>
+                     </CollectionView.ItemsLayout>
                      <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="models:Author">
                                    <controls:TappableView Activated="OnAuthorTapped"
