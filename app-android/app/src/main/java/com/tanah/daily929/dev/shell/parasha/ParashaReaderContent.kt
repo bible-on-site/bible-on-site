@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ internal fun ParashaReaderContent(
     callbacks: ParashaReaderCallbacks,
 ) {
     val listState = rememberLazyListState()
+    LaunchedEffect(unit.unitId) { listState.scrollToItem(0) }
     val coroutineScope = rememberCoroutineScope()
     val displayInputs = remember(preferences, taamimTable) { parashaDisplayInputs(preferences, taamimTable) }
     val pasukFontSp = readerFontSp(preferences)
