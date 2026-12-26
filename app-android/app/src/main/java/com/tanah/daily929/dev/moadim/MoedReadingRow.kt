@@ -9,12 +9,22 @@ import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PesukimLoader
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
+import com.tanah.daily929.dev.reader.text.TaamimMode
 import java.io.IOException
 
 internal sealed interface MoedReadingRow {
     data class Section(val label: String, val references: String) : MoedReadingRow
     data class Perek(val source: String) : MoedReadingRow
-    data class Verse(val pasuk: Pasuk) : MoedReadingRow
+    data class Verse(val pasuk: Pasuk) : MoedReadingRow {
+        fun displayText(): String {
+            val inputs = PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV)
+            val text = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+            return "${Gematria.toLetters(pasuk.pasukNum)}  $text"
+        }
+    }
 }
 
 internal fun Moed.readingRows(

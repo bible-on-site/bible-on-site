@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -122,7 +121,7 @@ private fun MoedRow(row: MoedReadingRow) {
         is MoedReadingRow.Perek ->
             Heading(row.source, Modifier.automationResourceId("MoedPerekHeader"))
         is MoedReadingRow.Verse -> Text(
-            "${Gematria.toLetters(row.pasuk.pasukNum)}  ${row.pasuk.text}",
+            row.displayText(),
             Modifier.automationResourceId("PasukText"),
             style = MaterialTheme.typography.bodyLarge,
         )

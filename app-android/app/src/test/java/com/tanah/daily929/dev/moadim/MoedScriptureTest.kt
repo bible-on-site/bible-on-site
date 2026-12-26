@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.moadim
 
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.data.PasukSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +66,20 @@ class MoedScriptureTest {
             if (perek == 1) emptyList() else listOf(Pasuk(2, 3, "פסוק", emptyList()))
         }
         assertEquals(listOf(3), rows.filterIsInstance<MoedReadingRow.Verse>().map { it.pasuk.pasukNum })
+    }
+
+    /** The written word stays in the text and the distinct read form is labeled inline. */
+    @Test
+    fun labelsDivergentQriAfterItsKtiv() {
+        val pasuk = Pasuk(
+            1, 1, "כתיב קרי המשך",
+            listOf(
+                PasukSegment(PasukSegment.Type.KTIV, "כתיב", 1),
+                PasukSegment(PasukSegment.Type.QRI, "קרי", -1),
+                PasukSegment(PasukSegment.Type.QRI, "המשך", null),
+            ),
+        )
+        assertEquals("א  כתיב (קְרִי: קרי) המשך", MoedReadingRow.Verse(pasuk).displayText())
     }
 
     private companion object {
