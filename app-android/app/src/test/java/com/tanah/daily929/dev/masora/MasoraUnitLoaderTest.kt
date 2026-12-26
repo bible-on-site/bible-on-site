@@ -35,6 +35,7 @@ class MasoraUnitLoaderTest {
         assertTrue(catalog.unitsForSefer(-1).isEmpty())
     }
 
+    /** Resume uses the containing unit, including perek boundaries, or falls back to the first unit. */
     @Test
     fun resumesAtTheUnitContainingTheFirstPasukOfTheLastLearntPerek() {
         val first = MasoraUnit(1, 1, "בראשית", "ראשונה", null, listOf(MasoraUnitRange(1, 1, null, 2, 5, null)))
