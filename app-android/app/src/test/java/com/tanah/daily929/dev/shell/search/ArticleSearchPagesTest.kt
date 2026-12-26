@@ -42,7 +42,7 @@ internal class ArticleSearchPagesTest {
     @Test
     fun `keeps local hits during a pending request and after a remote failure`() {
         val local = listOf(GlobalSearchHit("ישן", LOCAL_EXCERPT, ShellRoute.ArticleDetail(12, 1)))
-        val pending = ArticleSearchPages.start(active = true)
+        val pending = ArticleSearchPages.start("אור", enabled = true)
         assertEquals(local, mergeArticleSearchHits(local, pending.hits, "אור"))
 
         val offline = pending.complete(checkNotNull(pending.pending), null)
@@ -50,15 +50,26 @@ internal class ArticleSearchPagesTest {
         assertTrue(offline.failed)
         assertTrue(offline.canLoadMore)
 
-        val disabled = ArticleSearchPages.start(active = false)
+        val disabled = ArticleSearchPages.start("אור", enabled = false)
         assertNull(disabled.pending)
         assertFalse(disabled.canLoadMore)
     }
 
     @Test
+    fun `only starts remote search within the API character limit`() {
+        val longestValid = "א".repeat(255) + "😀"
+        assertEquals(0, ArticleSearchPages.start(longestValid, enabled = true).pending?.offset)
+
+        val overLimit = ArticleSearchPages.start(longestValid + "א", enabled = true)
+        assertNull(overLimit.pending)
+        assertNull(overLimit.status)
+        assertFalse(overLimit.canLoadMore)
+    }
+
+    @Test
     fun `ignores old results even when the replacement request uses the same offset`() {
-        val old = ArticleSearchPages.start(active = true)
-        val replacement = ArticleSearchPages.start(active = true)
+        val old = ArticleSearchPages.start("אור", enabled = true)
+        val replacement = ArticleSearchPages.start("חושך", enabled = true)
         val oldRequest = checkNotNull(old.pending)
         val newRequest = checkNotNull(replacement.pending)
         assertEquals(oldRequest.offset, newRequest.offset)
@@ -72,7 +83,7 @@ internal class ArticleSearchPagesTest {
 
     @Test
     fun `advances by requested page size despite duplicate or missing hydrated rows and retries the same page`() {
-        val pending = ArticleSearchPages.start(active = true)
+        val pending = ArticleSearchPages.start("אור", enabled = true)
         val more = pending.complete(checkNotNull(pending.pending), SearchArticlesOperation.Page(11, listOf(hit(12))))
         assertTrue(more.canLoadMore)
         val second = more.loadMore()
@@ -95,7 +106,7 @@ internal class ArticleSearchPagesTest {
 
     @Test
     fun `stops at the client limit and on a successful empty search`() {
-        var pages = ArticleSearchPages.start(active = true)
+        var pages = ArticleSearchPages.start("אור", enabled = true)
         for (offset in 0 until 50 step ArticleSearchPages.PAGE_SIZE) {
             val request = checkNotNull(pages.pending)
             assertEquals(offset, request.offset)
@@ -104,7 +115,7 @@ internal class ArticleSearchPagesTest {
         assertFalse(pages.canLoadMore)
         assertNull(pages.pending)
 
-        val first = ArticleSearchPages.start(active = true)
+        val first = ArticleSearchPages.start("אור", enabled = true)
         val empty = first.complete(checkNotNull(first.pending), SearchArticlesOperation.Page(0, emptyList()))
         assertTrue(empty.hits.isEmpty())
         assertFalse(empty.failed)

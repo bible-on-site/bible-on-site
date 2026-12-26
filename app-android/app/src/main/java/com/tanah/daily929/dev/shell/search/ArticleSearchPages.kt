@@ -57,12 +57,15 @@ internal data class ArticleSearchPages private constructor(
         const val PAGE_SIZE = 10
         private const val MAX_RESULTS = 50
 
-        fun start(active: Boolean) = ArticleSearchPages(
-            hits = emptyList(),
-            pending = if (active) Request(0) else null,
-            nextOffset = 0.takeIf { active },
-            failed = false,
-        )
+        fun start(query: String, enabled: Boolean): ArticleSearchPages {
+            val active = enabled && query.codePointCount(0, query.length) in 1..MAX_QUERY_CODE_POINTS
+            return ArticleSearchPages(
+                hits = emptyList(),
+                pending = if (active) Request(0) else null,
+                nextOffset = 0.takeIf { active },
+                failed = false,
+            )
+        }
     }
 }
 
@@ -74,7 +77,7 @@ internal fun rememberArticleSearch(
 ): Pair<ArticleSearchPages, () -> Unit> {
     val query = phrase.trim()
     var pages by remember(service, query, enabled) {
-        mutableStateOf(ArticleSearchPages.start(query.isNotEmpty() && enabled))
+        mutableStateOf(ArticleSearchPages.start(query, enabled))
     }
     val request = pages.pending
     if (request != null) {
@@ -97,3 +100,4 @@ private fun loadArticlePage(service: ReaderGraphQLService, query: String, offset
     }
 
 private const val ARTICLE_DEBOUNCE_MS = 250L
+private const val MAX_QUERY_CODE_POINTS = 256
