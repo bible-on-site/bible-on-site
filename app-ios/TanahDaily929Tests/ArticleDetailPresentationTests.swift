@@ -14,6 +14,17 @@ final class ArticleDetailPresentationTests: XCTestCase {
         XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(external))
     }
 
+    func testArticleDocumentRendersAbstractAsHTML() throws {
+        let abstract = "<p>Read <em>this</em> &amp; more.</p>"
+        let article = try makeResponse(body: "<p>Body</p>", lead: abstract).articleById
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: nil, article: article)
+        let html = ArticleHTMLDocument.render(detail: detail, fontSize: 17)
+        XCTAssertTrue(html.contains("<div class='lead'>\(abstract)</div>"))
+        XCTAssertTrue(html.contains("<article id=\"article-content\"><p>Body</p></article>"))
+        let empty = ArticleDetailPresentation(articleID: 7, snapshot: nil)
+        XCTAssertFalse(ArticleHTMLDocument.render(detail: empty, fontSize: 17).contains("class='lead'"))
+    }
+
     func testLoadsRequestedArticleBodyAndUsesSnapshotAuthor() async throws {
         let response = try makeResponse(body: "<h2>בראשית</h2>")
         let loader = ArticleDetailLoader { operation in
@@ -64,9 +75,9 @@ final class ArticleDetailPresentationTests: XCTestCase {
         XCTAssertTrue(AuthorArticlesPresentation.articles(in: snapshot, authorID: 3).isEmpty)
     }
 
-    private func makeResponse(body: String) throws -> ArticleByIdOperation.ResponseData {
+    private func makeResponse(body: String, lead: String = "Lead") throws -> ArticleByIdOperation.ResponseData {
         let json = """
-            {"articleById":{"id":7,"perekId":1,"authorId":1,"abstract":"Full lead",
+            {"articleById":{"id":7,"perekId":1,"authorId":1,"abstract":"\(lead)",
             "articleContent":"\(body)","name":"Full title","priority":1,"progressUnits":[]}}
             """
         return try JSONDecoder().decode(ArticleByIdOperation.ResponseData.self, from: Data(json.utf8))

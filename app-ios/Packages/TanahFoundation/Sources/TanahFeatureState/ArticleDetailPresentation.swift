@@ -35,6 +35,41 @@ public enum ArticleHTMLDocument {
         components.fragment = nil
         return components.url == baseURL
     }
+
+    public static func render(detail: ArticleDetailPresentation, fontSize: Double) -> String {
+        let title = Self.escape(detail.title ?? "")
+        let name = Self.escape(detail.author?.name ?? "מאמרי המחבר")
+        let author = detail.authorID == nil ? "" : "<a href='tanah-author:open'>\(name)</a>"
+        let time = detail.readingTime.map { "<p class='badge'>\(Self.escape($0))</p>" } ?? ""
+        let lead = detail.abstract.map { "<div class='lead'>\($0)</div>" } ?? ""
+        return """
+            <!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
+                img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
+                base-uri https://xn--febl3a.co.il; form-action 'none'">
+            <style>
+            :root { color-scheme: light dark; font: \(fontSize)px -apple-system, sans-serif; }
+            body {
+                max-width: 760px; margin: auto; padding: 16px 24px 32px; line-height: 1.65; overflow-wrap: anywhere;
+            }
+            h1 { line-height: 1.25; margin: 0 0 .4em; font-size: 1.65em; }
+            a { color: LinkText; }
+            .badge { font-size: .85em; }
+            .lead { font-size: 1.1em; font-weight: 600; white-space: pre-line; }
+            #article-content { text-align: justify; }
+            img, video, table { max-width: 100%; }
+            mark { background: #ffdc73; color: #241900; }
+            </style></head><body><header><h1>\(title)</h1>\(author)\(time)\(lead)</header>
+            <article id="article-content">\(detail.bodyHTML ?? "")</article></body></html>
+            """
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
 }
 
 public enum ArticleReadingTime {
