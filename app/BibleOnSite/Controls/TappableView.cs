@@ -19,6 +19,9 @@ public class TappableView : ContentView
 	public static readonly BindableProperty CommandParameterProperty =
 		BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(TappableView));
 
+	public static readonly BindableProperty IsSelectedProperty =
+		BindableProperty.Create(nameof(IsSelected), typeof(bool), typeof(TappableView), false);
+
 	public ICommand? Command
 	{
 		get => (ICommand?)GetValue(CommandProperty);
@@ -29,6 +32,12 @@ public class TappableView : ContentView
 	{
 		get => GetValue(CommandParameterProperty);
 		set => SetValue(CommandParameterProperty, value);
+	}
+
+	public bool IsSelected
+	{
+		get => (bool)GetValue(IsSelectedProperty);
+		set => SetValue(IsSelectedProperty, value);
 	}
 
 	/// <summary>
