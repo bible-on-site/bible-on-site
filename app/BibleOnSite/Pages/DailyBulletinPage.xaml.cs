@@ -72,17 +72,7 @@ public partial class DailyBulletinPage : ContentPage, IQueryAttributable
     {
         if (sender is Button { BindingContext: BulletinJoinCard card, AutomationId: null } button)
         {
-#if WINDOWS
-            button.AutomationId = card.Key switch
-            {
-                "telegram" => "TelegramJoinButton",
-                "whatsapp" => "WhatsAppJoinButton",
-                "email" => "EmailJoinButton",
-                _ => card.AutomationId,
-            };
-#else
             button.AutomationId = card.AutomationId;
-#endif
         }
     }
 

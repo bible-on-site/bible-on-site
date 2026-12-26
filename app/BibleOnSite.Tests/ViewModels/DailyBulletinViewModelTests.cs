@@ -198,8 +198,11 @@ public class DailyBulletinViewModelTests
     }
 
     [Fact]
-    public void AutomationIds_AreUniquePerCard()
+    public void AutomationIds_UseStableChannelContract()
     {
-        BulletinJoinCards.All.Select(card => card.AutomationId).Should().OnlyHaveUniqueItems();
+        BulletinJoinCards.All.Select(card => card.AutomationId).Should().Equal(
+            "BulletinJoinTelegram",
+            "BulletinJoinWhatsapp",
+            "BulletinJoinEmail");
     }
 }

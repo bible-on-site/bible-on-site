@@ -58,9 +58,9 @@ public sealed class WindowsDailyBulletinDesktopTests(OfflineReaderFixture fixtur
             (card.Bottom / scale).Should().BeApproximately(telegram.Bottom / scale, 2);
         }
 
-        var telegramJoin = await JoinButtonAsync("TelegramJoinButton");
-        var whatsAppJoin = await JoinButtonAsync("WhatsAppJoinButton");
-        var emailJoin = await JoinButtonAsync("EmailJoinButton");
+        var telegramJoin = await JoinButtonAsync("BulletinJoinTelegram");
+        var whatsAppJoin = await JoinButtonAsync("BulletinJoinWhatsapp");
+        var emailJoin = await JoinButtonAsync("BulletinJoinEmail");
         foreach (var join in new[] { whatsAppJoin, emailJoin })
         {
             (join.BoundingRectangle.Bottom / scale)
@@ -80,11 +80,11 @@ public sealed class WindowsDailyBulletinDesktopTests(OfflineReaderFixture fixtur
 
         fixture.ActivateWindow();
         telegramJoin.Focus();
-        await AssertJoinFocusAsync("TelegramJoinButton");
+        await AssertJoinFocusAsync("BulletinJoinTelegram");
         WindowsInputInjection.PressKey(VirtualKeyShort.TAB);
-        await AssertJoinFocusAsync("WhatsAppJoinButton");
+        await AssertJoinFocusAsync("BulletinJoinWhatsapp");
         WindowsInputInjection.PressKey(VirtualKeyShort.TAB);
-        await AssertJoinFocusAsync("EmailJoinButton");
+        await AssertJoinFocusAsync("BulletinJoinEmail");
         AssertStackCard(await CardBoundsAsync(EmailCard), scale);
     }
 
