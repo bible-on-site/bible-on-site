@@ -202,6 +202,25 @@ describe("stripScriptsAndStyles", () => {
 			"keep>x</script",
 		);
 	});
+
+	it("skips HTML comments so commented script tags do not hide following text", () => {
+		const commented = "<!-- <script>draft</script --><p>Visible words</p>";
+		expect(stripScriptsAndStyles(commented)).toBe(commented);
+		expect(htmlToPlainText(commented)).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<!-- <script>draft</script --><script>hidden</script><p>גלוי</p>",
+			),
+		).toBe("גלוי");
+		expect(
+			htmlToPlainText(
+				"<p>Before</p><!-- <script>draft</script> <p>Hidden</p>",
+			),
+		).toBe("Before");
+		expect(
+			htmlToPlainText("<script><!-- hidden // --></script><p>גלוי</p>"),
+		).toBe("גלוי");
+	});
 });
 
 describe("countHtmlBlocks", () => {
