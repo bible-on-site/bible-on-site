@@ -7,7 +7,7 @@ struct ContactView: View {
             ForEach(StaticInfoContent.contactChannels) { channel in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(channel.title)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .accessibilityAddTraits(.isHeader)
                     ForEach(channel.messages, id: \.self) { message in
                         Text(message)

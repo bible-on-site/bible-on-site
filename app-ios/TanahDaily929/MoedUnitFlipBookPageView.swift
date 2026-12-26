@@ -52,13 +52,13 @@ struct MoedUnitFlipBookPageView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(unit.name)
-                .font(.title2.weight(.bold))
+                .font(AppTypography.font(.title2, weight: .bold))
                 .foregroundStyle(HomeColors.primaryText)
                 .accessibilityIdentifier(pane == .primary ? "MoedUnitHeading" : "MoedCompanionHeading")
             MoedDateLabel(unit: unit)
             if pane == .primary, let summary = unit.summary, !summary.isEmpty {
                 Text(summary)
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))
             }
         }
@@ -92,7 +92,7 @@ struct MoedUnitFlipBookPageView: View {
         let articles = MoedReadingPresentation.articles(for: unit, snapshot: viewModel.starterSnapshot)
         return LazyVStack(alignment: .leading, spacing: 14) {
             Text("לימוד נלווה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
             if articles.isEmpty {
                 Text("אין מאמרים זמינים כרגע למועד זה")

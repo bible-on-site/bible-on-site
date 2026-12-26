@@ -8,6 +8,8 @@ struct ArticleHTMLView: UIViewRepresentable {
     let searchPhrase: String?
     let onContentLink: (URL) -> Void
 
+    static var documentURL: URL { Bundle.main.resourceURL ?? ArticleHTMLDocument.baseURL }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -30,7 +32,7 @@ struct ArticleHTMLView: UIViewRepresentable {
         if html != coordinator.html {
             coordinator.html = html
             coordinator.allowsDocumentLoad = true
-            webView.loadHTMLString(html, baseURL: ArticleHTMLDocument.baseURL)
+            webView.loadHTMLString(html, baseURL: Self.documentURL)
         }
     }
 
@@ -46,7 +48,7 @@ struct ArticleHTMLView: UIViewRepresentable {
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
             if allowsDocumentLoad, action.navigationType == .other,
-                action.request.url == ArticleHTMLDocument.baseURL
+                action.request.url == ArticleHTMLView.documentURL
             {
                 allowsDocumentLoad = false
                 decisionHandler(.allow)
@@ -56,12 +58,14 @@ struct ArticleHTMLView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if ArticleHTMLDocument.isSameDocumentFragment(url) {
+            if ArticleHTMLDocument.isSameDocumentFragment(url, documentURL: ArticleHTMLView.documentURL) {
                 decisionHandler(.allow)
                 return
             }
             decisionHandler(.cancel)
-            onContentLink?(url)
+            if let destination = ArticleHTMLDocument.linkDestination(url, documentURL: ArticleHTMLView.documentURL) {
+                onContentLink?(destination)
+            }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

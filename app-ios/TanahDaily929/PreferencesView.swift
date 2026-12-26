@@ -76,7 +76,7 @@ struct PreferencesView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("התראה על הפרק היומי")
                             Text("בכל יום לימוד, בבוקר")
-                                .font(.caption)
+                                .font(AppTypography.font(.caption))
                                 .foregroundStyle(.secondary)
                         }
                     }

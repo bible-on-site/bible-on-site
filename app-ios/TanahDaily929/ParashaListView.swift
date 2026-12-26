@@ -48,10 +48,10 @@ struct ParashaListView: View {
     private var introduction: some View {
         VStack(alignment: .trailing, spacing: 7) {
             Text("קריאת התורה והפטרות לכל פרשה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.primaryText)
             Text("החלוקה, גבולות הקריאה ומנהגי ההפטרה נטענים מחבילת התוכן המקומית ולכן זמינים גם ללא חיבור.")
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
                 .lineSpacing(4)
                 .multilineTextAlignment(.trailing)
                 .foregroundStyle(HomeColors.primaryText.opacity(0.7))
@@ -89,7 +89,7 @@ struct ParashaListView: View {
 
     private var unavailableContent: some View {
         Text("חלוקת הפרשות אינה זמינה בחבילת התוכן המקומית")
-            .font(.headline)
+            .font(AppTypography.font(.headline))
             .multilineTextAlignment(.trailing)
             .foregroundStyle(HomeColors.primaryText.opacity(0.76))
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -100,7 +100,7 @@ struct ParashaListView: View {
     private var failureContent: some View {
         VStack(spacing: 12) {
             Text("טעינת רשימת הפרשות נכשלה")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .foregroundStyle(HomeColors.primaryText)
             Button("נסה שוב") {
                 loadState = .loading
@@ -119,7 +119,7 @@ struct ParashaListView: View {
     private func seferSection(_ section: ReadingUnitListSection) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
             Text(section.seferName)
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 4)
@@ -145,13 +145,13 @@ struct ParashaListView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("פרשת \(unit.heading)")
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(HomeColors.primaryText)
                     let reference = referenceResolver.reference(for: unit.ranges)
                     if !reference.isEmpty {
                         Text(reference)
-                            .font(.subheadline)
+                            .font(AppTypography.font(.subheadline))
                             .multilineTextAlignment(.trailing)
                             .foregroundStyle(HomeColors.primaryText.opacity(0.64))
                     }

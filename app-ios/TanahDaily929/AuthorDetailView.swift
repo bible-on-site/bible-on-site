@@ -16,7 +16,7 @@ struct AuthorDetailView: View {
                     AuthorProfileRow(author: author)
                 } else if let authorName {
                     Text(authorName)
-                        .font(.title2.weight(.bold))
+                        .font(AppTypography.font(.title2, weight: .bold))
                 }
                 if articles.isEmpty {
                     Text("אין מאמרים זמינים כרגע למחבר זה")

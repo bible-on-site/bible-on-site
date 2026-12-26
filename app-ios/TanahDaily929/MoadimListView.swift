@@ -36,7 +36,7 @@ struct MoadimListView: View {
                 ProgressView("טוען את רשימת המועדים...")
             } else {
                 Text(refreshFailed ? "טעינת רשימת המועדים נכשלה" : "אין מועדים זמינים בקטלוג")
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(HomeColors.primaryText)
                 Button("נסה שוב") {
@@ -57,7 +57,7 @@ struct MoadimListView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(unit.name)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .foregroundStyle(HomeColors.primaryText)
                     MoedDateLabel(unit: unit)
                 }
@@ -90,7 +90,7 @@ struct MoedDateLabel: View {
         let labels = [unit.hebrewMonth, unit.dateLabel].compactMap { $0 }.filter { !$0.isEmpty }
         if !labels.isEmpty {
             Text(labels.joined(separator: " - "))
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
                 .foregroundStyle(HomeColors.primaryText.opacity(0.72))
         }
     }

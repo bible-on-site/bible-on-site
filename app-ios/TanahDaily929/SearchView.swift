@@ -91,11 +91,15 @@ struct SearchView: View {
                         }
                         limit = 10
                     } label: {
-                        Label(kind.label, systemImage: selected.contains(kind) ? "checkmark.circle.fill" : "circle")
-                            .font(.subheadline)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .background(HomeColors.cardSurface, in: Capsule())
+                        Label {
+                            Text(kind.label).font(AppTypography.font(.subheadline))
+                        } icon: {
+                            Image(systemName: selected.contains(kind) ? "checkmark.circle.fill" : "circle")
+                                .font(.subheadline)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .background(HomeColors.cardSurface, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(kind.unavailableMessage != nil)
@@ -110,7 +114,7 @@ struct SearchView: View {
     @ViewBuilder
     private var suggestions: some View {
         if !recent.isEmpty {
-            Text("חיפושים אחרונים").font(.headline)
+            Text("חיפושים אחרונים").font(AppTypography.font(.headline))
             ForEach(recent, id: \.self) { phrase in
                 Button {
                     query = phrase
@@ -123,7 +127,7 @@ struct SearchView: View {
                 .buttonStyle(.plain)
             }
         }
-        Text("מסכים מוצעים").font(.headline)
+        Text("מסכים מוצעים").font(AppTypography.font(.headline))
         ForEach(SearchService.suggestions) { hit in resultRow(hit) }
     }
 
@@ -131,18 +135,18 @@ struct SearchView: View {
     private var results: some View {
         ForEach(result.hits) { hit in resultRow(hit) }
         if result.hits.isEmpty {
-            Text("לא נמצאו תוצאות").font(.headline)
+            Text("לא נמצאו תוצאות").font(AppTypography.font(.headline))
         } else if result.hits.count == limit, limit < 50 {
             Button("תוצאות נוספות") { limit = min(limit + 10, 50) }
                 .frame(minHeight: 44)
         }
         ForEach(result.notices, id: \.self) { notice in
             Text(notice)
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
         }
         if result.scriptureUnavailable {
             Text("חיפוש בפרקים ובפסוקים אינו זמין כרגע")
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
         }
     }
 
@@ -154,12 +158,12 @@ struct SearchView: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(hit.kind.label)
-                    .font(.caption.weight(.semibold))
+                    .font(AppTypography.font(.caption, weight: .semibold))
                     .foregroundStyle(HomeColors.blue)
-                Text(hit.title).font(.headline)
+                Text(hit.title).font(AppTypography.font(.headline))
                 if !hit.snippet.isEmpty {
                     snippet(hit.snippet)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                         .lineLimit(3)
                 }
             }
@@ -183,7 +187,7 @@ struct SearchView: View {
         let lead = text[..<match.lowerBound]
         let context = (lead.count > 40 ? "…" : "") + lead.suffix(40)
         var highlighted = AttributedString(String(text[match]))
-        highlighted.font = .subheadline.bold()
+        highlighted.font = AppTypography.font(.subheadline, weight: .bold)
         highlighted.foregroundColor = HomeColors.blue
         return Text(
             AttributedString(String(context)) + highlighted + AttributedString(String(text[match.upperBound...])))

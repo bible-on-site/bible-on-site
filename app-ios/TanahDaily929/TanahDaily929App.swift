@@ -7,6 +7,7 @@ final class TanahDaily929AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        AppTypography.configureUIKitAppearance()
         DailyPerekNotificationCenterBridge.shared.install()
         return true
     }
@@ -21,6 +22,7 @@ struct TanahDaily929App: App {
             // The Hebrew interface stays RTL on English-locale devices.
             ContentView()
                 .environment(\.layoutDirection, .rightToLeft)
+                .environment(\.font, AppTypography.font(.body))
         }
     }
 }

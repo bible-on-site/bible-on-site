@@ -52,10 +52,10 @@ struct ShellDestinationView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("יעד ניווט זמני")
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .foregroundStyle(HomeColors.blue)
                     Text("הניווט, השחזור והנתיב כבר פעילים. תוכן המסך ייושם בפרוסת ההמשך.")
-                        .font(.body)
+                        .font(AppTypography.font(.body))
                         .foregroundStyle(HomeColors.primaryText.opacity(0.78))
                 }
                 .padding(18)

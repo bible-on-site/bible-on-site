@@ -25,7 +25,7 @@ struct DonationsView: View {
                         .foregroundStyle(HomeColors.primaryText.opacity(0.78))
                 }
                 Text(StaticInfoContent.donationsThanks)
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                     .foregroundStyle(HomeColors.blue)
             }
             .multilineTextAlignment(.center)
