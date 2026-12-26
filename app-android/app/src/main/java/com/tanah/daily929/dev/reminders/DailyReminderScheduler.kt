@@ -17,7 +17,6 @@ import androidx.core.net.toUri
 import com.tanah.daily929.dev.MainActivity
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.content.SqliteAccessException
-import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.shell.CatalogLanePayload
 import java.util.TimeZone
@@ -31,6 +30,13 @@ internal class DailyReminderScheduler(context: Context) {
     private val alarmIntent get() = Intent(app, DailyReminderReceiver::class.java).setAction(ACTION_DELIVER)
 
     val preferences = DailyReminderPreferences(store) { store.contains(DailyReminderPreferences.DAILY_PEREK_KEY) }
+    private val window = DailyReminderWindow(store, preferences, object : DailyReminderWindow.Alarms {
+        override fun canNotify() = this@DailyReminderScheduler.canNotify()
+        override fun arm(reminder: DailyReminder, source: String) = scheduleAlarm(reminder, source)
+        override fun disarm(reminder: DailyReminder) = cancelAlarm(reminder)
+        override fun post(reminder: DailyReminder, source: String, now: Long) = postNotification(reminder, source, now)
+        override fun clearNotifications() = cancelNotifications()
+    })
 
     fun canNotify(): Boolean {
         val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -52,52 +58,19 @@ internal class DailyReminderScheduler(context: Context) {
     }
 
     fun refresh(load: () -> CatalogLanePayload, finished: () -> Unit = {}) = runInOrder(finished) {
-        val records = readRecords()
-        if (!preferences.enabled || !preferences.canSchedule) {
-            cancel(records, includeDelivered = true)
-            writeRecords(emptyList())
-        } else if (canNotify()) {
-            val payload = load()
-            val schedule = payload.schedule
-            if (schedule != null) {
-                val now = System.currentTimeMillis()
-                val retained = records.filter {
-                    it.reminder.isDue(now) || (it.delivered && now < it.reminder.expiresAt)
-                }.takeLast(MAX_RETAINED)
-                val future = DailyReminderPlan.build(
-                    now,
-                    TimeZone.getDefault(),
-                    schedule::resolveDay,
-                    retained.map { it.reminder.perekId }.toSet(),
-                )
-                cancel(records - retained.toSet(), includeDelivered = false)
-                writeRecords(retained + future.map { ReminderRecord(it) })
-                future.forEach { reminder ->
-                    val source = payload.catalog?.perekSource(reminder.perekId) ?: reminder.perekId.toString()
-                    scheduleAlarm(reminder, source)
-                }
-            }
-        }
+        window.refresh(load, TimeZone.getDefault())
     }
 
-    fun deliver(intent: Intent, finished: () -> Unit) = runInOrder(finished) {
-        val perekId = intent.getIntExtra(EXTRA_PEREK, 0)
-        val scheduledAt = intent.getLongExtra(EXTRA_TIME, 0L)
-        val now = System.currentTimeMillis()
-        val records = readRecords()
-        val match = records.firstOrNull {
-            it.reminder.perekId == perekId && it.reminder.notifyAt == scheduledAt && !it.delivered
-        }
-        val source = intent.getStringExtra(EXTRA_SOURCE)
-        val canDeliver = preferences.enabled && preferences.canSchedule && canNotify()
-        val due = match?.takeIf { it.reminder.isDue(now) }
-        if (canDeliver && due != null && source != null) {
-            post(due.reminder, source, now)
-            writeRecords(records.map { if (it == due) it.copy(delivered = true) else it })
-        }
+    fun deliver(intent: Intent, load: () -> CatalogLanePayload, finished: () -> Unit) = runInOrder(finished) {
+        val delivery = DailyReminderWindow.Delivery(
+            intent.getIntExtra(EXTRA_PEREK, 0),
+            intent.getLongExtra(EXTRA_TIME, 0L),
+            intent.getStringExtra(EXTRA_SOURCE),
+        )
+        window.deliver(delivery, load, TimeZone.getDefault())
     }
 
-    private fun post(reminder: DailyReminder, source: String, now: Long) {
+    private fun postNotification(reminder: DailyReminder, source: String, now: Long) {
         val open = Intent(
             Intent.ACTION_VIEW,
             "https://xn--febl3a.co.il${reminder.path}".toUri(),
@@ -130,32 +103,24 @@ internal class DailyReminderScheduler(context: Context) {
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.notifyAt, pending)
     }
 
-    private fun cancel(records: List<ReminderRecord>, includeDelivered: Boolean) {
-        for (record in records) {
-            val id = record.reminder.notificationId
-            val pending = PendingIntent.getBroadcast(
-                app,
-                id,
-                alarmIntent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (pending != null) {
-                alarms.cancel(pending)
-                pending.cancel()
-            }
-        }
-        if (includeDelivered) {
-            notifications.activeNotifications
-                .filter { it.id in DailyReminder.NOTIFICATION_IDS }
-                .forEach { notifications.cancel(it.tag, it.id) }
+    private fun cancelAlarm(reminder: DailyReminder) {
+        val pending = PendingIntent.getBroadcast(
+            app,
+            reminder.notificationId,
+            alarmIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pending != null) {
+            alarms.cancel(pending)
+            pending.cancel()
         }
     }
 
-    private fun readRecords(): List<ReminderRecord> =
-        store.getString(RECORDS_KEY, "").lineSequence().mapNotNull(ReminderRecord::decode).toList()
-
-    private fun writeRecords(records: List<ReminderRecord>) =
-        store.putString(RECORDS_KEY, records.joinToString("\n", transform = ReminderRecord::encode))
+    private fun cancelNotifications() {
+        notifications.activeNotifications
+            .filter { it.id in DailyReminder.NOTIFICATION_IDS }
+            .forEach { notifications.cancel(it.tag, it.id) }
+    }
 
     private fun runInOrder(finished: () -> Unit, work: () -> Unit) {
         worker.execute {
@@ -171,36 +136,10 @@ internal class DailyReminderScheduler(context: Context) {
         }
     }
 
-    private data class ReminderRecord(val reminder: DailyReminder, val delivered: Boolean = false) {
-        fun encode(): String = with(reminder) { "$perekId,$notifyAt,$expiresAt,$delivered" }
-
-        companion object {
-            fun decode(line: String): ReminderRecord? {
-                val fields = line.split(',')
-                if (fields.size != FIELD_COUNT) {
-                    return null
-                }
-                val (idText, notifyText, expiryText, delivered) = fields
-                val id = idText.toIntOrNull()?.takeIf { it in 1..AppLink.LAST_PEREK_ID }
-                val notifyAt = notifyText.toLongOrNull()
-                val expiresAt = expiryText.toLongOrNull()?.takeIf { notifyAt != null && it > notifyAt }
-                return if (id != null && notifyAt != null && expiresAt != null) {
-                    ReminderRecord(DailyReminder(id, notifyAt, expiresAt), delivered.toBoolean())
-                } else {
-                    null
-                }
-            }
-
-            private const val FIELD_COUNT = 4
-        }
-    }
-
     companion object {
         const val ACTION_DELIVER = "com.tanah.daily929.action.DELIVER_DAILY_PEREK"
         private const val CHANNEL = "daily_perek_local"
         private const val TAG = "DailyPerekReminder"
-        private const val RECORDS_KEY = "reminder.native_occurrences"
-        private const val MAX_RETAINED = 48
         private const val EXTRA_PEREK = "perek"
         private const val EXTRA_TIME = "time"
         private const val EXTRA_SOURCE = "source"

@@ -9,16 +9,16 @@ import com.tanah.daily929.dev.shell.ShellStartupBinder
 class DailyReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val scheduler = DailyReminderScheduler(context)
+        val readCatalog = ShellStartupBinder.catalogRead(context.applicationContext).blockingRead
         when (intent.action) {
             DailyReminderScheduler.ACTION_DELIVER -> {
                 val pendingResult = goAsync()
-                scheduler.deliver(intent, pendingResult::finish)
+                scheduler.deliver(intent, readCatalog, pendingResult::finish)
             }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             -> {
                 val pendingResult = goAsync()
-                val readCatalog = ShellStartupBinder.catalogRead(context.applicationContext).blockingRead
                 scheduler.refresh(readCatalog, pendingResult::finish)
             }
         }
