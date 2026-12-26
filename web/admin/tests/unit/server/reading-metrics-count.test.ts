@@ -221,6 +221,29 @@ describe("stripScriptsAndStyles", () => {
 			htmlToPlainText("<script><!-- hidden // --></script><p>גלוי</p>"),
 		).toBe("גלוי");
 	});
+
+	it("ignores comment openers inside quoted tag attributes", () => {
+		expect(
+			htmlToPlainText(
+				'<p title="<!--">Visible words</p><style>.note { color: red }</style>',
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<p title='<!--'>Visible words</p><script>hidden()</script><!-- end -->",
+			),
+		).toBe("Visible words");
+		expect(
+			stripScriptsAndStyles(
+				'<p title="a>b<!--">Visible words</p><style>.note { color: red }</style>',
+			),
+		).toBe('<p title="a>b<!--">Visible words</p>');
+		expect(
+			htmlToPlainText(
+				"<p title=o'clock>Visible words</p><style>.note { color: red }</style>",
+			),
+		).toBe("Visible words");
+	});
 });
 
 describe("countHtmlBlocks", () => {
