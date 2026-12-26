@@ -633,10 +633,12 @@ class PerekReaderSurface(
                 // still-settling link anchor and starts the target commentary
                 // generation before a memoized payload can render.
                 pendingPasukLanding = null
+                recitation.reset()
                 displayedPerekId = target
                 controller.navigateTo(target)
                 perushimChrome.loadPerek(target)
                 carousel.snapTo(target)
+                recitation.refresh()
                 refreshChrome()
             }
         }
