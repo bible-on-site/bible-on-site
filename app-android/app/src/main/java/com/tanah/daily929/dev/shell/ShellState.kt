@@ -65,6 +65,7 @@ internal class ShellState {
     var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)
 
     var articleStarterLoading by mutableStateOf(false)
+    var dismissTanahpediaSearch: (() -> Boolean)? = null
     var readerArticlesOpen = false
     var articleFeature: ShellArticles? = null
 

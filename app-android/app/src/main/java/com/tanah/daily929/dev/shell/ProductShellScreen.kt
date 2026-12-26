@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.tanah.daily929.dev.moadim.MoadimListScreen
+import com.tanah.daily929.dev.moadim.MoadimRepository
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
 import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
@@ -58,6 +60,9 @@ import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
 import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
+import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
+import com.tanah.daily929.dev.tanahpedia.isTanahpedia
+import com.tanah.daily929.dev.tanahpedia.rememberTanahpediaState
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator
@@ -233,8 +238,24 @@ private fun ShellAnimatedNavigationContent(
     windowMetrics: ShellWindowMetrics,
 ) {
     val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
+    val pediaState = rememberTanahpediaState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
+    ShellAnimatedDestinations(frame, state, navigator, capsuleVisible, windowMetrics, searchState, pediaState, moadim)
+}
+
+@Composable
+private fun ShellAnimatedDestinations(
+    frame: ShellNavigationFrame,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    searchState: SaveableStateHolder,
+    pediaState: SaveableStateHolder,
+    moadim: MoadimRepository,
+) {
+    val context = LocalContext.current
     val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
         Settings.Global.getFloat(
@@ -283,7 +304,13 @@ private fun ShellAnimatedNavigationContent(
                 }
                 MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
             }
-            else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
+            else -> if (route.isTanahpedia()) {
+                pediaState.SaveableStateProvider(target.depth) {
+                    TanahpediaDestination(route, state, navigator, capsuleVisible, windowMetrics)
+                }
+            } else {
+                ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
+            }
         }
     }
 }

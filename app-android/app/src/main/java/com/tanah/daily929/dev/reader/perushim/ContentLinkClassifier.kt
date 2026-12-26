@@ -16,7 +16,7 @@ sealed interface ContentLinkTarget {
         override val href: String,
     ) : ContentLinkTarget
 
-    /** `/pedia/{slug}` link; the native Tanahpedia surface is outside this slice, so it opens in browser. */
+    /** `/pedia/{slug}` website link routed through native Tanahpedia. */
     data class PediaEntry(override val href: String) : ContentLinkTarget
 
     /** Another page of the app's own website; opens externally without an external-site warning. */

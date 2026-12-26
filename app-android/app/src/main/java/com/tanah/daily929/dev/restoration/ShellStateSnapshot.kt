@@ -3,6 +3,8 @@ package com.tanah.daily929.dev.restoration
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.ReaderInteractionRestore
+import com.tanah.daily929.dev.tanahpedia.TanahpediaTaxonomy
+import com.tanah.daily929.dev.tanahpedia.validPediaSlug
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -87,6 +89,11 @@ object ShellStateSnapshot {
                 is ShellRoute.Home -> error("home is filtered above")
                 is ShellRoute.HomeSearch -> route.routeName
                 is ShellRoute.Scaffold -> route.routeName
+                is ShellRoute.TanahpediaCategory -> listOf(route.routeName, route.entityType, route.sub.orEmpty())
+                    .joinToString(FIELD_SEPARATOR)
+                is ShellRoute.TanahpediaEntry -> listOf(
+                    route.routeName, URLEncoder.encode(route.uniqueName, TEXT_ENCODING),
+                ).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
                 is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
                     .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
@@ -158,7 +165,22 @@ object ShellStateSnapshot {
             entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
-            else -> parseArticleEntry(entry) ?: parseReaderEntry(entry)
+            else -> parsePediaEntry(entry) ?: parseArticleEntry(entry) ?: parseReaderEntry(entry)
+        }
+    }
+
+    private fun parsePediaEntry(entry: String): ShellRoute? {
+        val fields = entry.split(FIELD_SEPARATOR)
+        return when {
+            fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
+                val sub = fields[2].ifEmpty { null }
+                fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
+                    ?.let { ShellRoute.TanahpediaCategory(it, sub) }
+            }
+            fields.size == 2 && fields[0] == "tanahpediaEntry" ->
+                runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
+                    ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
+            else -> null
         }
     }
 
@@ -253,6 +275,7 @@ private fun parseParashaEntry(entry: String): ShellRoute? {
 }
 
 private const val FIELD_SEPARATOR = ","
+private const val PEDIA_CATEGORY_FIELD_COUNT = 3
 private const val ARTICLE_LIST_FIELDS = 3
 private const val ARTICLE_DETAIL_FIELDS = 5
 private const val SEARCH_EXCERPT_FIELD = 3

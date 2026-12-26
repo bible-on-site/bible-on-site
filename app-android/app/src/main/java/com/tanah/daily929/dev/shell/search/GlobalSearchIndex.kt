@@ -6,6 +6,8 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
 import com.tanah.daily929.dev.reader.perushim.SearchText
 import com.tanah.daily929.dev.shell.scaffoldTitle
+import com.tanah.daily929.dev.tanahpedia.PediaSearchHit
+import com.tanah.daily929.dev.tanahpedia.validPediaSlug
 import kotlin.math.abs
 
 internal data class GlobalSearchHit(
@@ -14,7 +16,11 @@ internal data class GlobalSearchHit(
     val route: ShellRoute?,
 ) {
     val isPerek: Boolean get() = route is ShellRoute.PerekReader
+    val isTanahpedia: Boolean get() = route is ShellRoute.TanahpediaEntry
 }
+
+internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
+    .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
 
 internal class GlobalSearchIndex(catalog: PerekCatalog?) {
     private val perakim = catalog?.let {

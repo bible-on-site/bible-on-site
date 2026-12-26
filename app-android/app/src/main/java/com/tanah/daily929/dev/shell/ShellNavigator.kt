@@ -121,6 +121,7 @@ internal class ShellNavigator(
         }
         state.readerSurface?.release()
         val surface = installer.createSurface(route)
+        surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
         state.readerSurface = surface
         if (surface != null) state.articleFeature?.installReaderArticles(surface)
         return surface

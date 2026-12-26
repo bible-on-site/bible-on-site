@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,6 +47,10 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.tanahpedia.PediaLoad
+import com.tanah.daily929.dev.tanahpedia.TanahpediaRepository
+import com.tanah.daily929.dev.tanahpedia.createTanahpediaRepository
+import com.tanah.daily929.dev.tanahpedia.loadPedia
 import kotlinx.coroutines.delay
 
 @Composable
@@ -72,11 +77,14 @@ internal fun GlobalSearchScreen(
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val index = remember(catalog) { GlobalSearchIndex(catalog) }
+    val repository = remember(context.applicationContext) { createTanahpediaRepository(context) }
     val history = remember(context) { GlobalSearchHistory(AndroidPreferenceKeyValueStore(context)) }
     var recent by remember(history) { mutableStateOf(history.read()) }
     var phrase by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableIntStateOf(PAGE_SIZE) }
+    var includeTanahpedia by rememberSaveable { mutableStateOf(true) }
     val matches = rememberSearchMatches(index, phrase)
+    val remote = rememberTanahpediaMatches(repository, phrase, includeTanahpedia)
     val onQueryChanged: (String) -> Unit = { query ->
         phrase = query
         limit = PAGE_SIZE
@@ -95,6 +103,7 @@ internal fun GlobalSearchScreen(
                 recent = history.record(phrase)
                 focus.clearFocus()
             }
+            TanahpediaSearchKind(includeTanahpedia) { includeTanahpedia = !includeTanahpedia }
             if (catalog == null) {
                 SearchLabel("קטלוג הפרקים אינו זמין כרגע")
             }
@@ -103,7 +112,8 @@ internal fun GlobalSearchScreen(
             } else {
                 key(phrase) {
                     SearchResultList(
-                        matches = matches,
+                        matches = matches + (remote as? PediaLoad.Ready)?.value.orEmpty(),
+                        remoteStatus = remote.tanahpediaStatus(),
                         limit = limit,
                         recent = if (phrase.isBlank()) recent else emptyList(),
                         onRecent = onQueryChanged,
@@ -118,6 +128,38 @@ internal fun GlobalSearchScreen(
             }
         }
     }
+}
+
+@Composable
+private fun TanahpediaSearchKind(selected: Boolean, toggle: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = toggle,
+        label = { Text("תנכפדיה", style = MaterialTheme.typography.labelLarge) },
+        modifier = Modifier.padding(horizontal = 20.dp),
+    )
+}
+
+private fun PediaLoad<*>.tanahpediaStatus() = when (this) {
+    PediaLoad.Loading -> "מחפש בתנכפדיה..."
+    PediaLoad.Failed -> "חיפוש תנכפדיה אינו זמין כרגע"
+    is PediaLoad.Ready -> null
+}
+
+@Composable
+private fun rememberTanahpediaMatches(
+    repository: TanahpediaRepository,
+    phrase: String,
+    enabled: Boolean,
+): PediaLoad<List<GlobalSearchHit>> {
+    val query = phrase.trim()
+    if (query.isEmpty() || !enabled) return PediaLoad.Ready(emptyList())
+    var matches by remember(repository, query) { mutableStateOf<PediaLoad<List<GlobalSearchHit>>>(PediaLoad.Loading) }
+    LaunchedEffect(repository, query) {
+        delay(SEARCH_DEBOUNCE_MS)
+        matches = loadPedia { repository.search(query, null).toGlobalSearchHits() }
+    }
+    return matches
 }
 
 @Composable
@@ -143,7 +185,7 @@ private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubm
         OutlinedTextField(
             value = phrase,
             onValueChange = onQueryChanged,
-            label = { Text("שם מסך, מקור או כותרת פרק") },
+            label = { Text("שם מסך, מקור, כותרת פרק או ערך בתנכפדיה") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
@@ -168,6 +210,7 @@ private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubm
 @Composable
 private fun SearchResultList(
     matches: List<GlobalSearchHit>,
+    remoteStatus: String?,
     limit: Int,
     recent: List<String>,
     onRecent: (String) -> Unit,
@@ -186,11 +229,11 @@ private fun SearchResultList(
             }
             item { SearchLabel("מסכים מוצעים") }
         }
-        if (matches.isEmpty()) {
-            item { SearchLabel("לא נמצאו תוצאות", Modifier.automationResourceId("SearchStatus")) }
-        } else {
-            items(matches.take(limit)) { hit -> SearchResultRow(hit) { onHit(hit) } }
+        val status = remoteStatus ?: "לא נמצאו תוצאות".takeIf { matches.isEmpty() }
+        if (status != null) {
+            item { SearchLabel(status, Modifier.automationResourceId("SearchStatus")) }
         }
+        items(matches.take(limit)) { hit -> SearchResultRow(hit) { onHit(hit) } }
         if (matches.size > limit && limit < MAX_RESULTS) {
             item {
                 TextButton(onClick = onMore, modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -204,7 +247,14 @@ private fun SearchResultList(
 @Composable
 private fun SearchResultRow(hit: GlobalSearchHit, onClick: () -> Unit) {
     ListItem(
-        overlineContent = { Text(if (hit.isPerek) "פרק" else "מסך", color = MaterialTheme.colorScheme.primary) },
+        overlineContent = {
+            val kind = when {
+                hit.isPerek -> "פרק"
+                hit.isTanahpedia -> "תנכפדיה"
+                else -> "מסך"
+            }
+            Text(kind, color = MaterialTheme.colorScheme.primary)
+        },
         supportingContent = if (hit.subtitle.isNotBlank()) {
             { Text(hit.subtitle) }
         } else {

@@ -54,6 +54,16 @@ sealed interface ShellRoute {
         override val routeName: String = "homeSearch"
     }
 
+    /** Encyclopedia category with an optional entity subtype. */
+    data class TanahpediaCategory(val entityType: String, val sub: String? = null) : ShellRoute {
+        override val routeName: String = "tanahpediaCategory"
+    }
+
+    /** Encyclopedia entry whose slug may resolve through an alias. */
+    data class TanahpediaEntry(val uniqueName: String) : ShellRoute {
+        override val routeName: String = "tanahpediaEntry"
+    }
+
     /** Browse all articles, or restrict by canonical perek and/or author. */
     data class ArticleList(val perekId: Int? = null, val authorId: Int? = null) : ShellRoute {
         override val routeName: String = "articles"
