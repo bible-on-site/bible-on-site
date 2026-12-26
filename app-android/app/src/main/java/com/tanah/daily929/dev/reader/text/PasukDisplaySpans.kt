@@ -93,6 +93,39 @@ object PasukDisplaySpans {
         return accumulator.finish()
     }
 
+    /**
+     * The character range of every qri segment inside [rendered], keyed by its
+     * 1-based canonical index — the tap targets of word recitation.
+     */
+    fun qriRanges(
+        pasuk: Pasuk,
+        inputs: PasukDisplayInputs,
+        rendered: String,
+        from: Int = 0,
+    ): Map<Int, IntRange> {
+        var cursor = from
+        val ranges = linkedMapOf<Int, IntRange>()
+        for ((index, segment) in pasuk.segments.withIndex()) {
+            val spoken = segment.type == PasukSegment.Type.KTIV || segment.type == PasukSegment.Type.QRI
+            val text = if (spoken) {
+                DivineNameMasking.maskText(
+                    displayValueOf(pasuk, segment, index, inputs.taamim, inputs.taamimMode),
+                    inputs.masking,
+                )
+            } else {
+                ""
+            }
+            val start = if (text.isEmpty()) -1 else rendered.indexOf(text, cursor)
+            if (start >= 0) {
+                cursor = start + text.length
+                if (segment.type == PasukSegment.Type.QRI) {
+                    ranges[index + 1] = start until cursor
+                }
+            }
+        }
+        return ranges
+    }
+
     private class SpanAccumulator(
         private val inputs: PasukDisplayInputs,
         private val recitingSegment: Int?,
