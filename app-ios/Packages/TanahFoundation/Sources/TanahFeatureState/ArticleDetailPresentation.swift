@@ -29,28 +29,26 @@ public struct ArticleDetailPresentation: Equatable, Sendable {
 public enum ArticleHTMLDocument {
     public static let baseURL = URL(string: "https://xn--febl3a.co.il/")!
 
-    public static func isSameDocumentFragment(_ url: URL, documentURL: URL = baseURL) -> Bool {
+    public static func isSameDocumentFragment(_ url: URL) -> Bool {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true), components.fragment != nil
         else { return false }
         components.fragment = nil
-        return components.url == documentURL
+        return components.url == baseURL
     }
 
-    public static func linkDestination(_ url: URL, documentURL: URL) -> URL? {
-        guard url.isFileURL else { return url }
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
-            let document = URLComponents(url: documentURL, resolvingAgainstBaseURL: true)
-        else { return nil }
-        let directory = document.percentEncodedPath
-        if components.percentEncodedPath.hasPrefix(directory) {
-            components.percentEncodedPath = "/" + components.percentEncodedPath.dropFirst(directory.count)
-        }
-        var destination = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
-        destination?.percentEncodedPath = components.percentEncodedPath
-        destination?.percentEncodedQuery = components.percentEncodedQuery
-        destination?.percentEncodedFragment = components.percentEncodedFragment
-        return destination?.url
-    }
+    // Encode each bundled face once so offline typography is independent of the article's HTTPS base.
+    private static let fontCSS: String = {
+        let faces = [(400, "Regular"), (600, "SemiBold"), (700, "Bold")]
+        return faces.compactMap { weight, face -> String? in
+            guard let url = Bundle.main.url(forResource: "AlHeperekUI-\(face)", withExtension: "ttf"),
+                let data = try? Data(contentsOf: url)
+            else { return nil }
+            return """
+                @font-face { font-family: 'Al Heperek UI'; font-weight: \(weight);
+                    src: url('data:font/ttf;base64,\(data.base64EncodedString())') format('truetype'); }
+                """
+        }.joined(separator: "\n")
+    }()
 
     public static func render(detail: ArticleDetailPresentation, fontSize: Double) -> String {
         let title = Self.escape(detail.title ?? "")
@@ -60,13 +58,11 @@ public enum ArticleHTMLDocument {
             <!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
-                font-src file:;
+                font-src data:;
                 img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
-                base-uri https://xn--febl3a.co.il; form-action 'none'">
+                base-uri 'none'; form-action 'none'">
             <style>
-            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-Regular.ttf'); font-weight: 400; }
-            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-SemiBold.ttf'); font-weight: 600; }
-            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-Bold.ttf'); font-weight: 700; }
+            \(fontCSS)
             :root {
                 color-scheme: light dark;
                 font-size: \(fontSize)px;
