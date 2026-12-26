@@ -2,29 +2,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findLocalReactPackage } from "./copy-local-flip-book.mjs";
 import { prepareDevDependencies } from "./predev-deps.mjs";
 
 const projectDirectory = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",
 );
-const LOCAL_REACT_DIRS = ["react", "html-flip-book-react"];
 export const NPM_VERSION = "0.0.0-alpha.130"; // Update this when upgrading
 
 function localReactRef(projectRoot) {
-	const repoRoot = path.resolve(projectRoot, "..", "..");
-	for (const dir of LOCAL_REACT_DIRS) {
-		const pkgJson = path.join(
-			repoRoot,
-			"..",
-			"html-flip-book",
-			dir,
-			"package.json",
+	const react = findLocalReactPackage(projectRoot);
+	if (!react)
+		throw new Error(
+			"Local flip-book package is missing. Check out doradsoft/flip-book beside bible-on-site.",
 		);
-		// nosemgrep -- fixed local directory list, no user input
-		if (fs.existsSync(pkgJson)) return `file:../../../html-flip-book/${dir}`;
-	}
-	return `file:../../../html-flip-book/${LOCAL_REACT_DIRS[0]}`;
+	return `file:${path.relative(projectRoot, react).split(path.sep).join("/")}`;
 }
 
 export function toggleFlipBookDependency(

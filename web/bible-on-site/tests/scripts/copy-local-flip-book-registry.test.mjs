@@ -1,12 +1,68 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
+import { resolveLocalFlipBook } from "../../scripts/copy-local-flip-book.mjs";
 import { prepareDevDependencies } from "../../scripts/predev-deps.mjs";
 import { fixture } from "../../scripts/test-support/flip-book-fixture.mjs";
 import {
 	NPM_VERSION,
 	toggleFlipBookDependency,
 } from "../../scripts/toggle-flip-book-dep.mjs";
+
+function localRef(f) {
+	toggleFlipBookDependency("local", { projectRoot: f.project });
+	return JSON.parse(f.read(path.join(f.project, "package.json"), "utf8"))
+		.dependencies["html-flip-book-react"];
+}
+
+test("both local modes prefer flip-book when both checkouts exist", (t) => {
+	const f = fixture(t);
+	const legacy = path.resolve(f.repo, "..", "html-flip-book");
+	f.json(path.join(legacy, "react", "package.json"), {
+		name: "html-flip-book-react",
+		version: "0.0.0-alpha.99",
+	});
+	f.json(path.join(legacy, "base", "package.json"), {});
+	assert.equal(resolveLocalFlipBook(f.project, {}, true).repoRoot, f.repo);
+	assert.equal(localRef(f), "file:../../../flip-book/react");
+	assert.equal(resolveLocalFlipBook(f.project, {}).reactSrc, f.react);
+});
+
+test("existing html-flip-book worktrees and package folders remain usable", (t) => {
+	const f = fixture(t, {
+		checkout: "html-flip-book",
+		folderNames: ["html-flip-book-react", "html-flip-book-base"],
+	});
+	// Never auto-build a different project's react/ directory.
+	f.json(path.resolve(f.repo, "..", "flip-book", "react", "package.json"), {
+		name: "unrelated-react",
+		version: "1.0.0",
+	});
+	assert.equal(resolveLocalFlipBook(f.project, {}, true).repoRoot, f.repo);
+	assert.equal(
+		localRef(f),
+		"file:../../../html-flip-book/html-flip-book-react",
+	);
+});
+
+test("a copied worktree stays selected when a new sibling appears", (t) => {
+	const f = fixture(t, { checkout: "html-flip-book" });
+	prepareDevDependencies(f.project, { env: {}, run: f.run });
+	f.json(path.resolve(f.repo, "..", "flip-book", "react", "package.json"), {
+		name: "html-flip-book-react",
+		version: "0.0.0-alpha.99",
+	});
+	assert.equal(resolveLocalFlipBook(f.project, {}).repoRoot, f.repo);
+});
+
+test("an unrelated sibling never replaces the registry dependency", (t) => {
+	const f = fixture(t);
+	f.json(path.join(f.react, "package.json"), { name: "unrelated-react" });
+	const manifest = f.read(path.join(f.project, "package.json"), "utf8");
+	assert.equal(resolveLocalFlipBook(f.project, {}, true), null);
+	assert.throws(() => localRef(f), /Local flip-book package is missing/);
+	assert.equal(f.read(path.join(f.project, "package.json"), "utf8"), manifest);
+});
 
 test("failed registry restoration rolls back the working local copy", (t) => {
 	const f = fixture(t);

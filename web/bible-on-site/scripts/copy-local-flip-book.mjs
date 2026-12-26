@@ -50,6 +50,28 @@ function activeLocalRepository(projectRoot, env) {
 	return path.resolve(repoRoot);
 }
 
+// A recorded worktree wins over discovery. For a fresh checkout prefer the
+// current repository name, while keeping existing local clones working.
+export function findLocalReactPackage(projectRoot, activeRepo = null) {
+	const roots = activeRepo
+		? [activeRepo]
+		: ["flip-book", "html-flip-book"].map((name) =>
+				path.resolve(projectRoot, "..", "..", "..", name),
+			);
+	for (const root of roots) {
+		for (const dir of ["react", "html-flip-book-react"]) {
+			const candidate = path.join(root, dir);
+			// predev runs the sibling's build automatically. Check its identity.
+			if (
+				fs.existsSync(path.join(candidate, "package.json")) &&
+				readPackage(candidate).name === "html-flip-book-react"
+			)
+				return candidate;
+		}
+	}
+	return null;
+}
+
 export function resolveLocalFlipBook(
 	projectRoot,
 	env = process.env,
@@ -63,19 +85,13 @@ export function resolveLocalFlipBook(
 	const explicit =
 		fileDependency || env.USE_LOCAL_FLIP_BOOK === "1" || activeRepo !== null;
 	if (!explicit && (!automatic || env.USE_LOCAL_FLIP_BOOK === "0")) return null;
-	const repoDir =
-		activeRepo ?? path.resolve(projectRoot, "..", "..", "..", "html-flip-book");
 	const reactSrc = fileDependency
 		? path.resolve(projectRoot, dep.slice("file:".length))
-		: ["react", "html-flip-book-react"]
-				.map((name) => path.join(repoDir, name))
-				.find((candidate) =>
-					fs.existsSync(path.join(candidate, "package.json")),
-				);
+		: findLocalReactPackage(projectRoot, activeRepo);
 	if (!reactSrc || !fs.existsSync(path.join(reactSrc, "package.json"))) {
 		if (explicit)
 			throw new Error(
-				`Local flip-book package is missing under ${reactSrc ?? repoDir}`,
+				`Local flip-book package is missing under ${reactSrc ?? activeRepo ?? "the flip-book or html-flip-book sibling"}`,
 			);
 		return null;
 	}
