@@ -21,9 +21,12 @@ import {
 	detectChanges,
 	isAppAndroidCiChange,
 	isDataDeployChange,
+	internallyChangedModuleEntries,
+	internallyChangedWorkflowJobs,
 	isDataDeployCiChange,
 	isSchemaOnlyDataChange,
 	listChangedFiles,
+	workflowJobModuleOwner,
 	main,
 } from "./determine-changes.ts";
 import {
@@ -108,6 +111,136 @@ describe("explicit service release recovery selection", () => {
 });
 
 describe("detectChanges", () => {
+	test("exact app-ios shared CI edits do not select unrelated modules", () => {
+		const files = [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+			"app-ios/TanahDaily929/ContentView.swift",
+		];
+		const scopes = new Map([
+			[".github/workflows/ci.yml", ["app_ios_swift"]],
+			["devops/github/ci/determine-changes.ts", ["app_ios_swift"]],
+		] as const);
+		const changes = detectChanges(files, scopes);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		for (const key of ["website", "api", "app", "admin", "bulletin", "data"] as const)
+			assert.deepEqual(
+				changes[key],
+				{ module_changed: false, ci_changed: false },
+				key,
+			);
+	});
+
+	test("merge-queue orchestration scopes select only queue-only Perushim validation", () => {
+		const files = [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+			"app-ios/TanahDaily929/ContentView.swift",
+		];
+		const scopes = new Map([
+			[".github/workflows/ci.yml", ["perushim_pipeline"]],
+			["devops/github/ci/determine-changes.ts", ["perushim_pipeline"]],
+		] as const);
+		const changes = detectChanges(files, scopes);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		assert.deepEqual(changes.perushim_pipeline, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		for (const key of ["website", "api", "app", "admin", "bulletin", "data"] as const)
+			assert.deepEqual(
+				changes[key],
+				{ module_changed: false, ci_changed: false },
+				key,
+			);
+	});
+
+	test("workflow job module ownership follows determine-changes output gates", () => {
+		const source = [
+			"jobs:",
+			"  app_ios_swift_ci:",
+			"    if: ${{ needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true' }}",
+			"    steps: []",
+			"  app_mobile_e2e:",
+			"    if: ${{ needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' }}",
+			"    steps: []",
+			"  cross_module_ci:",
+			"    if: ${{ needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.website_module_changed == 'true' }}",
+			"    steps: []",
+			"",
+		].join("\n");
+		assert.equal(
+			workflowJobModuleOwner(source, "app_ios_swift_ci"),
+			"app_ios_swift",
+		);
+		assert.equal(workflowJobModuleOwner(source, "app_mobile_e2e"), "app");
+		assert.equal(workflowJobModuleOwner(source, "cross_module_ci"), undefined);
+	});
+
+	test("unscoped shared CI edits keep their conservative module-wide routing", () => {
+		const changes = detectChanges([
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+		]);
+		for (const [key, flags] of Object.entries(changes))
+			assert.equal(flags.ci_changed, true, key);
+	});
+
+	test("workflow job attribution recognizes only edits inside one job block", () => {
+		const base = [
+			"jobs:",
+			"  app_ios_swift_ci:",
+			"    steps:",
+			"      - run: old",
+			"  cross_module_ci:",
+			"    steps:",
+			"      - run: unchanged",
+			"",
+		].join("\n");
+		const internal = base.replace("- run: old", "- run: new");
+		assert.deepEqual(
+			[...(internallyChangedWorkflowJobs(base, internal) ?? [])],
+			["app_ios_swift_ci"],
+		);
+		const shared = internal.replace("jobs:", "jobs: # shared");
+		assert.equal(internallyChangedWorkflowJobs(base, shared), null);
+		const reordered = `${internal}  added_job:\n    steps: []\n`;
+		assert.equal(internallyChangedWorkflowJobs(base, reordered), null);
+	});
+
+	test("module entry attribution recognizes only edits inside one module block", () => {
+		const base = [
+			"export const MODULES = {",
+			"\tapp: {",
+			"\t\tdirectory: \"app\",",
+			"\t},",
+			"\tapp_ios_swift: {",
+			"\t\tdirectory: \"app-ios\",",
+			"\t},",
+			"} satisfies Record<string, ModuleRule>;",
+			"",
+		].join("\n");
+		const internal = base.replace(
+			'\t\tdirectory: \"app-ios\",',
+			'\t\tdirectory: \"app-ios\",\n\t\tciPaths: [],',
+		);
+		assert.deepEqual(
+			[...(internallyChangedModuleEntries(base, internal) ?? [])],
+			["app_ios_swift"],
+		);
+		const shared = internal.replace(
+			"export const MODULES",
+			"// shared helper change\nexport const MODULES",
+		);
+		assert.equal(internallyChangedModuleEntries(base, shared), null);
+	});
+
 	test("local transcription tooling cannot select a service or data deployment", () => {
 		const files = [
 			"devops/transcription/pipeline.py",
@@ -870,7 +1003,7 @@ describe("detectChanges", () => {
 		});
 	});
 
-	test("native iOS scaffold project keeps the development identity unsigned", () => {
+	test("native iOS scaffold keeps the development identity without production signing", () => {
 		const project = readFileSync(
 			new URL(
 				"../../../app-ios/TanahDaily929.xcodeproj/project.pbxproj",
@@ -889,8 +1022,16 @@ describe("detectChanges", () => {
 		);
 		assert.doesNotMatch(
 			project,
-			/CODE_SIGN_ENTITLEMENTS|PROVISIONING_PROFILE/,
-			"the unsigned scaffold must not carry signing assets",
+			/PROVISIONING_PROFILE|DEVELOPMENT_TEAM\s*=\s*(?!"")\S/,
+			"the scaffold must not select a signing team or provisioning profile",
+		);
+		const entitlementSettings = project.match(/^.*CODE_SIGN_ENTITLEMENTS.*$/gm) ?? [];
+		assert.deepEqual(
+			entitlementSettings.map((setting) => setting.trim()),
+			Array(2).fill(
+				'"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = TanahDaily929/TanahDaily929.entitlements;',
+			),
+			"only device builds may use the associated-domains entitlement",
 		);
 	});
 
