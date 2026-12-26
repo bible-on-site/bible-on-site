@@ -114,6 +114,7 @@
                     Style="{StaticResource CalendarNavButton}"
                     SemanticProperties.Description="חודש קודם"
                     AutomationId="CalendarPrevMonth"
+                    ToolTipProperties.Text="תקופה קודמת (PgUp)"
                     Command="{Binding PrevMonthCommand}"/>
             <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Grid.Column="1"
                     Text="היום"
@@ -122,12 +123,14 @@
                     Padding="10,0"
                     SemanticProperties.Description="חזרה לחודש הנוכחי"
                     AutomationId="CalendarToday"
+                    ToolTipProperties.Text="חזרה להיום"
                     Command="{Binding TodayCommand}"/>
             <Button Grid.Column="2"
                     Text="{x:Static fonts:FluentUI.chevron_left_24_regular}"
                     Style="{StaticResource CalendarNavButton}"
                     SemanticProperties.Description="חודש הבא"
                     AutomationId="CalendarNextMonth"
+                    ToolTipProperties.Text="תקופה הבאה (PgDn)"
                     Command="{Binding NextMonthCommand}"/>
             <Picker Grid.Column="3"
                     ItemsSource="{Binding MonthOptions}"
@@ -155,6 +158,8 @@
         <!-- Period title -->
         <Label Grid.Row="2"
                Text="{Binding MonthLabel}"
+               AutomationId="CalendarPeriodTitle"
+               SemanticProperties.HeadingLevel="Level2"
                FontSize="22"
                FontAttributes="Bold"
                HorizontalTextAlignment="Center"

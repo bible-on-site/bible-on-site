@@ -45,6 +45,7 @@
             <CollectionView.GroupHeaderTemplate>
                 <DataTemplate x:DataType="viewmodels:ParashaSeferGroup">
                     <Label Text="{Binding SeferName}"
+                           SemanticProperties.HeadingLevel="Level2"
                            FontSize="17"
                            FontAttributes="Bold"
                            Padding="8,12,8,4"

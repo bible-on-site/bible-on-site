@@ -53,6 +53,7 @@
                                     FontSize="24"
                                     VerticalOptions="Center"
                                     SemanticProperties.Description="ניקוי החיפוש"
+                                    ToolTipProperties.Text="ניקוי החיפוש"
                                     AutomationId="ClearArticlesSearchButton"
                                     Clicked="OnClearSearchClicked"/>
                      </controls:SharedTopBar.TrailingContent>
@@ -65,6 +66,11 @@
                     ColumnSpacing="10"
                     ColumnDefinitions="Auto,*"
                     IsVisible="{Binding IsFilterByAuthor}">
+                     <Grid.MaximumWidthRequest>
+                            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                                   <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                            </OnPlatform>
+                     </Grid.MaximumWidthRequest>
                      <Border Grid.Column="0"
                              WidthRequest="48"
                              HeightRequest="48"
@@ -109,6 +115,11 @@
                     ColumnDefinitions="Auto,*"
                     ColumnSpacing="8"
                     IsVisible="{Binding ShowSearchStatus}">
+                     <Grid.MaximumWidthRequest>
+                            <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                                   <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                            </OnPlatform>
+                     </Grid.MaximumWidthRequest>
                      <ActivityIndicator IsRunning="{Binding IsSearching}"
                                         IsVisible="{Binding IsSearching}"
                                         WidthRequest="20"
@@ -120,10 +131,8 @@
                             TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
               </Grid>
 
-              <!-- Articles Grid with CollectionView for lazy loading/virtualization.
-                   Windows: two cards stretched to monitor width are
-                   unscannable — cap and center the column (#2766). -->
-              <CollectionView Grid.Row="3" AutomationId="ArticlesCollectionView"
+              <!-- Articles Grid with CollectionView for lazy loading/virtualization. -->
+              <CollectionView Grid.Row="3" x:Name="ArticlesCollectionView" AutomationId="ArticlesCollectionView"
                               ItemsSource="{Binding Articles}"
                               Margin="8,8,8,0">
                      <CollectionView.MaximumWidthRequest>
@@ -132,7 +141,8 @@
                             </OnPlatform>
                      </CollectionView.MaximumWidthRequest>
                      <CollectionView.ItemsLayout>
-                            <GridItemsLayout Orientation="Vertical"
+                            <GridItemsLayout x:Name="ArticlesGridLayout"
+                                             Orientation="Vertical"
                                              Span="2"
                                              HorizontalItemSpacing="8"
                                              VerticalItemSpacing="8"/>
