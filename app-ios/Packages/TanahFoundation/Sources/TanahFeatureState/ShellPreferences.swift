@@ -87,6 +87,7 @@ public struct ShellPreferences: Sendable {
     public static let recitationVersePauseMsKey = "recitationVersePauseMs"
 
     private let store: any KeyValuePreferenceStoring
+    public var bookmarks: BookmarksStore { BookmarksStore(store: store) }
 
     public init(store: any KeyValuePreferenceStoring) {
         self.store = store

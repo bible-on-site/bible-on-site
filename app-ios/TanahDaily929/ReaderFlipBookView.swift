@@ -110,6 +110,8 @@ struct ReaderFlipBookView: View {
                     firstUnitID: pages.first?.id,
                     lastUnitID: pages.last?.id,
                     turnController: turnController,
+                    isBookmarked: viewModel.isBookmarked(selectedUnitID),
+                    toggleBookmark: { viewModel.toggleBookmark(selectedUnitID) },
                     companionAction: compactCompanionAction(usesSpread: usesSpread)
                 )
             }
@@ -163,9 +165,7 @@ struct ReaderFlipBookView: View {
     }
 
     private func compactCompanionAction(usesSpread: Bool) -> (() -> Void)? {
-        guard showsCompactCompanionAccess(usesSpread: usesSpread) else {
-            return nil
-        }
+        guard showsCompactCompanionAccess(usesSpread: usesSpread) else { return nil }
         return {
             companionPresented = true
         }
