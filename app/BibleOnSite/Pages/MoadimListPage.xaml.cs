@@ -1,3 +1,6 @@
+#if WINDOWS
+using BibleOnSite.Helpers;
+#endif
 using BibleOnSite.ViewModels;
 
 namespace BibleOnSite.Pages;
@@ -10,18 +13,21 @@ public partial class MoadimListPage : ContentPage //NOSONAR
 {
     private readonly MoadimListViewModel _viewModel;
 
-    public MoadimListPage()
-    {
-        InitializeComponent();
-        _viewModel = new MoadimListViewModel();
-        BindingContext = _viewModel;
-    }
+    public MoadimListPage() : this(new MoadimListViewModel()) { }
 
     public MoadimListPage(MoadimListViewModel viewModel)
     {
         InitializeComponent();
         _viewModel = viewModel;
         BindingContext = _viewModel;
+#if WINDOWS
+        MoadimCollectionView.MaximumWidthRequest = MoadimCatalogueLayout.MaxWidth;
+        MoadimCollectionView.ItemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Vertical)
+        {
+            HorizontalItemSpacing = 8,
+        };
+        SizeChanged += (_, _) => UpdateCatalogueSpan();
+#endif
     }
 
     protected override void OnAppearing()
@@ -29,4 +35,16 @@ public partial class MoadimListPage : ContentPage //NOSONAR
         base.OnAppearing();
         _ = _viewModel.LoadAsync();
     }
+
+#if WINDOWS
+    private void UpdateCatalogueSpan()
+    {
+        var layout = (GridItemsLayout)MoadimCollectionView.ItemsLayout;
+        var span = MoadimCatalogueLayout.ColumnCount(Width);
+        if (layout.Span != span)
+        {
+            layout.Span = span;
+        }
+    }
+#endif
 }
