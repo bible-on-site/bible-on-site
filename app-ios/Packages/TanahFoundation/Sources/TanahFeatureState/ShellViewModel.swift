@@ -7,6 +7,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var startupComplete = false
     @Published public private(set) var navigationPath: [ShellRoute] = []
     @Published public private(set) var navigationInFlight = false
+    @Published public private(set) var pasukLinkReplay: PasukLinkReplay?
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
@@ -16,7 +17,6 @@ public final class ShellViewModel: ObservableObject {
     @Published public var indexPickerPresented = false
     public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
     public let recitation: ReaderRecitationController
-
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
     /// unit IDs, so overlapping numeric IDs never collide across reader kinds.
@@ -31,7 +31,6 @@ public final class ShellViewModel: ObservableObject {
     private var starterObservationTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var systemBackBeginTask: Task<Void, Never>?
-
     public init(services: ShellServices, recitation: ReaderRecitationController? = nil) {
         self.services = services
         self.recitation = recitation ?? .live(catalog: services.catalogService)
@@ -160,14 +159,13 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
-        applyLinkedPasukAnchors(in: state.stack)
+        applyLinkedPasukAnchors(in: state)
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
-        if !state.stack.contains(where: \.isReader) {
-            readerVisibleAnchorByReaderKind.removeAll()
-            if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
-        }
+        guard !state.stack.contains(where: \.isReader) else { return }
+        readerVisibleAnchorByReaderKind.removeAll()
+        if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
     }
     public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
         updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
@@ -355,16 +353,18 @@ extension ShellViewModel {
 }
 
 extension ShellViewModel {
-    private func applyLinkedPasukAnchors(in stack: [ShellRoute]) {
-        for (index, route) in stack.enumerated() {
-            guard !navigationPath.indices.contains(index) || navigationPath[index] != route,
-                case .calendarReader(let target) = route,
-                let pasuk = target.pasukNumber
+    private func applyLinkedPasukAnchors(in state: ShellNavigationState) {
+        let replay = state.pasukLinkReplay == pasukLinkReplay ? nil : state.pasukLinkReplay
+        for (index, route) in state.stack.enumerated() {
+            guard case .calendarReader(let target) = route, let pasuk = target.pasukNumber,
+                !navigationPath.indices.contains(index) || navigationPath[index] != route
+                    || (index == state.stack.count - 1 && replay?.target == target)
             else {
                 continue
             }
             updateReaderVisiblePasuk(pasuk, forPerek: target.unitID)
         }
+        if let replay { pasukLinkReplay = replay }
     }
 
     private func recordLastLearntPerek(from route: ShellRoute?) {

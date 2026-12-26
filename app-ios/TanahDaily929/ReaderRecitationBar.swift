@@ -13,6 +13,15 @@ struct ReaderRecitationBar: View {
     let toggleSelection: () -> Void
     let setSpeed: (Double) -> Void
 
+    init(viewModel: ShellViewModel, perekID: Int, selection: ReaderRecitationSelection) {
+        controller = viewModel.recitation
+        self.perekID = perekID
+        selectedPesukim = selection.pesukim ?? []
+        isSelecting = selection.pesukim != nil
+        toggleSelection = { selection.pesukim = selection.pesukim == nil ? [] : nil }
+        setSpeed = { speed in viewModel.updatePreferences { $0.recitationSpeed = speed } }
+    }
+
     private var isControllingPlayback: Bool {
         controller.activePerekID != nil
             && (controller.mode?.isPreview != true

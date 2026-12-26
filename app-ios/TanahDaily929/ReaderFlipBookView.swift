@@ -90,6 +90,7 @@ struct ReaderFlipBookView: View {
             } else {
                 flipBookReader(usesSpread: usesSpread)
                     .id(availableWidth.rounded())
+                    .id(pasukLinkReplayRevision)
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -99,7 +100,9 @@ struct ReaderFlipBookView: View {
                         .accessibilityIdentifier("FlipBookTurnCancelled")
                 }
 
-                recitationBar
+                if readerKind == .calendar && viewModel.preferencesSnapshot.qriynotEnabled {
+                    ReaderRecitationBar(viewModel: viewModel, perekID: selectedUnitID, selection: recitationSelection)
+                }
                 Divider()
                 ReaderTurnControls(
                     readerKind: readerKind,
@@ -126,17 +129,6 @@ struct ReaderFlipBookView: View {
             selectedUnitID = unitID
         }
         .onChange(of: selectedUnitID) { _ in recitationSelection.pesukim = nil }
-    }
-
-    @ViewBuilder private var recitationBar: some View {
-        if readerKind == .calendar && viewModel.preferencesSnapshot.qriynotEnabled {
-            ReaderRecitationBar(
-                controller: viewModel.recitation, perekID: selectedUnitID,
-                selectedPesukim: recitationSelection.pesukim ?? [], isSelecting: recitationSelection.pesukim != nil,
-                toggleSelection: { recitationSelection.pesukim = recitationSelection.pesukim == nil ? [] : nil },
-                setSpeed: { speed in viewModel.updatePreferences { $0.recitationSpeed = speed } }
-            )
-        }
     }
 
     private func flipBookReader(usesSpread: Bool) -> some View {
@@ -277,6 +269,13 @@ extension ReaderFlipBookView {
 extension ReaderFlipBookView {
     private var restorationPageIndex: Int {
         pages.firstIndex { $0.id == target.unitID } ?? 0
+    }
+
+    private var pasukLinkReplayRevision: Int? {
+        guard readerKind == .calendar, let replay = viewModel.pasukLinkReplay, replay.target == target else {
+            return nil
+        }
+        return replay.revision
     }
 
     private func unitID(atPageIndex pageIndex: Int) -> Int {

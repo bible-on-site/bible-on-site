@@ -136,24 +136,32 @@ public struct ShellNavigationAdmission: Equatable, Sendable {
     }
 }
 
+public struct PasukLinkReplay: Equatable, Sendable {
+    public let target: ReaderTarget
+    public let revision: Int
+}
+
 public struct ShellNavigationState: Equatable, Sendable {
     public let startupComplete: Bool
     public let stack: [ShellRoute]
     public let navigationInFlight: Bool
     public let currentGeneration: Int?
     public let pendingAppLink: AppLinkTarget?
+    public let pasukLinkReplay: PasukLinkReplay?
 
     public init(
         startupComplete: Bool,
         stack: [ShellRoute],
         navigationInFlight: Bool,
         currentGeneration: Int?,
-        pendingAppLink: AppLinkTarget?
+        pendingAppLink: AppLinkTarget?,
+        pasukLinkReplay: PasukLinkReplay? = nil
     ) {
         self.startupComplete = startupComplete
         self.stack = stack
         self.navigationInFlight = navigationInFlight
         self.currentGeneration = currentGeneration
         self.pendingAppLink = pendingAppLink
+        self.pasukLinkReplay = pasukLinkReplay
     }
 }
