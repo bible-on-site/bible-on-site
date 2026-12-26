@@ -1992,7 +1992,7 @@ describe("plan CLI", () => {
 		writeFileSync(manifestPath, JSON.stringify(manifest));
 	};
 
-	const runPlan = (dir: string, extraArgs: string[] = []) => {
+	const runPlan = (dir: string, extraArgs: string[] = [], env: NodeJS.ProcessEnv = {}) => {
 		const manifestPath = join(dir, "selection-manifest.json");
 		const planPath = join(dir, "android-shard-plan.json");
 		const shards = join(dir, "shards");
@@ -2010,7 +2010,7 @@ describe("plan CLI", () => {
 			"--out", planPath,
 			"--shard-dir", shards,
 			...extraArgs,
-		], { encoding: "utf8" });
+		], { encoding: "utf8", env: { ...process.env, ...env } });
 		return { result, planPath, shards };
 	};
 
@@ -2033,6 +2033,21 @@ describe("plan CLI", () => {
 					entry.reasons.length === 1 && entry.reasons[0] === `shard:${shardNumber}`));
 				assert(Buffer.from(readFileSync(shardPath)).toString("base64").length < 128 * 1024);
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("labels the plan summary with the requested platform", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-summary-"));
+		try {
+			writeAndroidManifest(dir);
+			const summaryPath = join(dir, "summary.md");
+			const { result } = runPlan(dir, [], { GITHUB_STEP_SUMMARY: summaryPath });
+			assert.equal(result.status, 0, result.stderr);
+			const summary = readFileSync(summaryPath, "utf8");
+			assert.match(summary, /^### android shard plan — shadow mode$/m);
+			assert.doesNotMatch(summary, /### iOS shard plan/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

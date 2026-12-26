@@ -45,11 +45,17 @@ Before the matrix expands, the `plan_ios` job discovers the suite
 statically, resolves the diff against the published coverage baseline, and
 partitions the selected cases with a deterministic longest-processing-time
 assignment balanced by the baseline's rolling per-case runtimes — unmeasured
-cases take a fixed fallback weight and never narrow membership. The shard
-count is the fewest runners whose estimated work fits a 26-minute per-runner
-capacity (bounded by four): macOS runners are the queued, scarce resource and
-each extra shard repeats about six minutes of setup, so today's full suite runs
-on one runner and a legitimately empty selection starts no simulator at all.
+cases take a fixed fallback weight and never narrow membership. Android keeps
+capacity-only shard planning. The iOS planner also receives measured fleet
+inputs: effective runner width, successful acquisition latency, runnerless
+acquisition failure rate and cost, repeated setup time, and conservative
+runtime inflation. It scores every feasible shard count for runner occupancy,
+width-aware wall clock, acquisition retry exposure, capacity and supervisor
+deadline risk, and re-execution blast radius, then selects the cheapest
+deadline-safe plan. On the currently serialized `xcode-27` fleet this normally
+consolidates the full suite onto one runner; a wider or cheaper fleet, or a
+larger suite, can restore finer runtime-balanced shards. A legitimately empty
+selection starts no simulator at all.
 Each runner executes exactly the case manifest it was assigned — it never
 re-selects — under a deadline of 1.5 × its planned estimate + 5 minutes,
 clamped to 15–45 minutes. A final merge requires each shard's executed manifest to
@@ -59,7 +65,7 @@ execution/automation evidence. Only a full successful union can replace a
 trusted iOS baseline.
 
 A separate iOS build host restores MAUI and compiles/signs the app once, without
-booting a simulator. All three device hosts receive the same archive, including the
+booting a simulator. Every planned device host receives the same archive, including the
 prebuilt Debug harness/build tool and the exact OpenCover template. The archive
 preserves executable modes and framework symlinks; its SHA256, source SHA,
 checkout path and toolchain must match before extraction, and each host strictly
