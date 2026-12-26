@@ -701,11 +701,13 @@ class PerekPageContentView(
         }
 
         private fun needsFollow(row: View): Boolean {
-            val rowTop = row.top + rowsColumn.top + column.top
+            // The pasuk text alone: its cell also holds any inline commentary.
+            val text = (row as ViewGroup).getChildAt(0)
+            val textTop = text.top + row.top + rowsColumn.top + column.top
             val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
             return rowNeedsFollow(
-                rowTop = rowTop,
-                rowBottom = rowTop + row.height,
+                rowTop = textTop,
+                rowBottom = textTop + text.height,
                 viewportTop = scrollView.scrollY + dp(LANDING_TOP_INSET_DP),
                 viewportBottom = scrollView.scrollY + scrollView.height - obstruction,
             )
