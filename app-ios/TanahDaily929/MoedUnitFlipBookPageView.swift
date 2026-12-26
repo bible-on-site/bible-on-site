@@ -1,12 +1,11 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 struct MoedUnitFlipBookPageView: View {
     let unit: MoedUnit
     let pane: FlipBookPane
     let catalog: PerekCatalog?
-    let showsSpineEdge: Bool
     let initialAnchor: Int?
     @ObservedObject var viewModel: ShellViewModel
     @State private var sections: [ReadingUnitTextSection]?
@@ -42,11 +41,6 @@ struct MoedUnitFlipBookPageView: View {
             }
         }
         .background(HomeColors.cardSurface)
-        .overlay(alignment: pane == .primary ? .leading : .trailing) {
-            Rectangle()
-                .fill(HomeColors.primaryText.opacity(0.12))
-                .frame(width: showsSpineEdge ? 1 : 0)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(pane == .primary ? "MoedPrimaryPane" : "MoedCompanionPane")
         .environment(\.layoutDirection, .rightToLeft)

@@ -1,6 +1,6 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 struct ReaderPasukFramePreferenceKey: PreferenceKey {
     static var defaultValue: [Int: CGRect] {
@@ -16,7 +16,6 @@ struct ReaderFlipBookPageView: View {
     let perekID: Int
     let pane: FlipBookPane
     let catalog: PerekCatalog?
-    let showsSpineEdge: Bool
     let isVisible: Bool
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
@@ -35,7 +34,6 @@ struct ReaderFlipBookPageView: View {
         perekID: Int,
         pane: FlipBookPane,
         catalog: PerekCatalog?,
-        showsSpineEdge: Bool,
         isVisible: Bool,
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
@@ -47,7 +45,6 @@ struct ReaderFlipBookPageView: View {
         self.perekID = perekID
         self.pane = pane
         self.catalog = catalog
-        self.showsSpineEdge = showsSpineEdge
         self.isVisible = isVisible
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
@@ -112,11 +109,6 @@ struct ReaderFlipBookPageView: View {
             }
         }
         .background(HomeColors.cardSurface)
-        .overlay(alignment: pane == .primary ? .leading : .trailing) {
-            Rectangle()
-                .fill(HomeColors.primaryText.opacity(showsSpineEdge ? 0.12 : 0))
-                .frame(width: 1)
-        }
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(pane == .primary ? "ReaderPrimaryPane" : "ReaderCompanionPane")

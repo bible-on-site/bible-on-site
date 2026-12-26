@@ -1,0 +1,13 @@
+{
+  "pins" : [
+    {
+      "identity" : "flip-book",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/doradsoft/flip-book.git",
+      "state" : {
+        "revision" : "10c59fb4b0f849ea2987c57c2d15591a8a57cdaf"
+      }
+    }
+  ],
+  "version" : 2
+}

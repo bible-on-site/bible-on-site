@@ -540,7 +540,10 @@ The shared window/placement/focus contract is
 ## 14. Native flip-book page model (iOS and iPadOS)
 
 The native reader keeps the platform page-turn implementation inside a
-reusable `flip-book` library boundary. The reader supplies logical pages and
+[FlipBook Swift package](https://github.com/doradsoft/flip-book/tree/master/swift).
+Xcode pins the revision of a tested Swift tag. The package owns generic
+turn and spread tests. The app tests its layout policy, anchor restoration
+and complete reader flows. The reader supplies logical pages and
 reading state; the library owns the `UIPageViewController`, its data source
 and delegate, RTL physical turn direction, single-page/spread adaptation,
 programmatic turns, completion, and cancellation. UIKit-specific delegate or

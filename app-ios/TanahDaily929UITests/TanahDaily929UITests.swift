@@ -136,10 +136,9 @@ final class TanahDaily929UITests: XCTestCase {
             primary: primary,
             companion: companion
         )
-        verifyCompactCompanionAccess(app: app)
         captureScreenshot(name: "after-reader-flip-book-adaptive-spread")
 
-        verifyInteractiveCancellation(app: app, flipBook: flipBook)
+        verifyInteractiveCancellation(app: app, flipBook: flipBook, source: source)
         verifyRestoration(app: app, source: source, nextButton: nextButton)
     }
 
@@ -153,6 +152,12 @@ final class TanahDaily929UITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
+    // The reader uses the detail width left after the sidebar. Narrow iPads use the sheet too.
+    @MainActor
+    private func expectsSpread(in flipBook: XCUIElement) -> Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && flipBook.frame.width >= 800
+    }
+
     @MainActor
     private func verifyAdaptiveSpread(
         app: XCUIApplication,
@@ -161,7 +166,8 @@ final class TanahDaily929UITests: XCTestCase {
         primary: XCUIElement,
         companion: XCUIElement
     ) {
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if expectsSpread(in: flipBook) {
+            XCTAssertFalse(app.buttons["ReaderCompanionOpen"].exists)
             XCTAssertTrue(companion.waitForExistence(timeout: 8))
             XCTAssertGreaterThan(primary.frame.minX, companion.frame.minX)
             let companionSource = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPerekSource")
@@ -178,14 +184,12 @@ final class TanahDaily929UITests: XCTestCase {
             XCTAssertEqual(companionSource.label, source.label)
         } else {
             XCTAssertFalse(companion.exists)
+            verifyCompactCompanionAccess(app: app)
         }
     }
 
     @MainActor
     private func verifyCompactCompanionAccess(app: XCUIApplication) {
-        guard UIDevice.current.userInterfaceIdiom != .pad else {
-            return
-        }
         let openButton = app.buttons["ReaderCompanionOpen"]
         XCTAssertTrue(openButton.waitForExistence(timeout: 5))
         openButton.tap()
@@ -199,13 +203,21 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    private func verifyInteractiveCancellation(app: XCUIApplication, flipBook: XCUIElement) {
+    private func verifyInteractiveCancellation(app: XCUIApplication, flipBook: XCUIElement, source: XCUIElement) {
+        let originalSource = source.label
+        let companion = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPerekSource").firstMatch
+        let paired = companion.exists
         dragTurn(on: flipBook, fromX: 0.98, toX: 0.86, velocity: 20, hold: 0.2)
         let cancelled = app.descendants(matching: .any).matching(identifier: "FlipBookTurnCancelled").firstMatch
         if !cancelled.waitForExistence(timeout: 0.8) {
             dragTurn(on: flipBook, fromX: 0.02, toX: 0.14, velocity: 20, hold: 0.2)
         }
         XCTAssertTrue(cancelled.waitForExistence(timeout: 3))
+        XCTAssertEqual(source.label, originalSource)
+        if paired {
+            XCTAssertTrue(companion.exists)
+            XCTAssertEqual(companion.label, originalSource)
+        }
     }
 
     @MainActor
@@ -354,7 +366,9 @@ extension TanahDaily929UITests {
         XCTAssertEqual(closingBreak.label, "פרשה פתוחה")
         captureScreenshot(name: "after-masora-reader-first-unit")
 
-        if UIDevice.current.userInterfaceIdiom == .phone {
+        let masoraReader = app.descendants(matching: .any).matching(identifier: "ReaderFlipBook").firstMatch
+        XCTAssertTrue(masoraReader.exists)
+        if !expectsSpread(in: masoraReader) {
             app.buttons["ReaderCompanionOpen"].tap()
             let companionHeading = app.staticTexts["MasoraUnitCompanionHeading"]
             XCTAssertTrue(companionHeading.waitForExistence(timeout: 5))

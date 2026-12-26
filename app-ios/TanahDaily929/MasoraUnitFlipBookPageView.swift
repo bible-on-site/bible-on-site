@@ -1,6 +1,6 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 /// One segment-accurate masora unit. The reader deliberately hides canonical
 /// chapter apparatus: no perek headings or chapter pasuk numbers, only the
@@ -9,7 +9,6 @@ struct MasoraUnitFlipBookPageView: View {
     @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
     let unit: ReadingUnit?
     let pane: FlipBookPane
-    let showsSpineEdge: Bool
     let initialAnchor: Int?
     let onVisibleAnchorChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
@@ -20,14 +19,12 @@ struct MasoraUnitFlipBookPageView: View {
     init(
         unit: ReadingUnit?,
         pane: FlipBookPane,
-        showsSpineEdge: Bool,
         initialAnchor: Int?,
         onVisibleAnchorChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
     ) {
         self.unit = unit
         self.pane = pane
-        self.showsSpineEdge = showsSpineEdge
         self.initialAnchor = initialAnchor
         self.onVisibleAnchorChange = onVisibleAnchorChange
         self.viewModel = viewModel
@@ -64,11 +61,6 @@ struct MasoraUnitFlipBookPageView: View {
             }
         }
         .background(HomeColors.cardSurface)
-        .overlay(alignment: pane == .primary ? .leading : .trailing) {
-            Rectangle()
-                .fill(HomeColors.primaryText.opacity(showsSpineEdge ? 0.12 : 0))
-                .frame(width: 1)
-        }
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(pane == .primary ? "MasoraUnitPrimaryPane" : "MasoraUnitCompanionPane")
