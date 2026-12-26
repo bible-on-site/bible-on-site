@@ -52,6 +52,11 @@ internal class GlobalSearchIndexTest {
         assertEquals(listOf(reader(2), reader(3), reader(1)), index.find("אור").map { it.route })
     }
 
+    @Test
+    fun `perek references accept the single yod spelling of Tehilim`() {
+        assertEquals(reader(567), index.find("תהלים 1").firstOrNull()?.route)
+    }
+
     private fun reader(perekId: Int) = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId)
 
     private val index = GlobalSearchIndex(
@@ -61,6 +66,7 @@ internal class GlobalSearchIndexTest {
                 CatalogPerek(1, 1, BERESHIT, 1, null, "אורות", 31),
                 CatalogPerek(2, 1, BERESHIT, 2, null, "אור מסורה", 25),
                 CatalogPerek(260, 8, "שמואל", 3, 2, "", 39),
+                CatalogPerek(567, 27, "תהילים", 1, null, "", 6),
             ).associateBy { it.perekId },
         ),
     )

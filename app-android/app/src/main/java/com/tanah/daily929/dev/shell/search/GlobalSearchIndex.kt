@@ -5,6 +5,7 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
 import com.tanah.daily929.dev.reader.perushim.SearchText
+import kotlin.math.abs
 
 internal data class GlobalSearchHit(
     val title: String,
@@ -57,7 +58,7 @@ internal class GlobalSearchIndex(catalog: PerekCatalog?) {
         val haystack = SearchText.normalize("${hit.title} ${hit.subtitle} $terms")
     }
 
-    private enum class Match { NONE, PREFIXES, WORDS, PHRASE, EXACT }
+    private enum class Match { NONE, FUZZY, PREFIXES, WORDS, PHRASE, EXACT }
 
     private class MatchQuery(private val phrase: String, private val tokens: List<String>) {
         private val wholePhrase = " $phrase "
@@ -71,13 +72,47 @@ internal class GlobalSearchIndex(catalog: PerekCatalog?) {
         private fun matchWords(words: List<String>): Match = when {
             tokens.all { it in words } -> Match.WORDS
             tokens.all { token -> words.any { it.startsWith(token) } } -> Match.PREFIXES
+            tokens.all { token -> words.any { it.startsWith(token) || fuzzyMatch(it, token) } } -> Match.FUZZY
             else -> Match.NONE
+        }
+
+        private fun fuzzyMatch(word: String, token: String): Boolean {
+            val limit = when {
+                token.length < MIN_FUZZY_LENGTH -> 0
+                token.length < MIN_TWO_EDIT_LENGTH -> 1
+                else -> 2
+            }
+            return limit > 0 && abs(word.length - token.length) <= limit &&
+                withinEditDistance(word, token, limit)
+        }
+
+        private fun withinEditDistance(word: String, token: String, limit: Int): Boolean {
+            var previous = IntArray(token.length + 1) { it }
+            var current = IntArray(token.length + 1)
+            for (row in word.indices) {
+                current[0] = row + 1
+                for (column in token.indices) {
+                    val substitution = if (word[row] == token[column]) 0 else 1
+                    current[column + 1] = minOf(
+                        current[column] + 1,
+                        previous[column + 1] + 1,
+                        previous[column] + substitution,
+                    )
+                }
+                if (current.min() > limit) return false
+                val swap = previous
+                previous = current
+                current = swap
+            }
+            return previous[token.length] <= limit
         }
     }
 
     private companion object {
         const val SUGGESTION_COUNT = 4
         const val MAX_PEREK_NUMBER = 929
+        const val MIN_FUZZY_LENGTH = 4
+        const val MIN_TWO_EDIT_LENGTH = 8
 
         val screens = listOf(
             screen(
