@@ -207,7 +207,11 @@ function findScriptOrStyle(text: string): [number, number] | null {
 	return best;
 }
 
-/** Remove every `<script>…</script>` and `<style>…</style>` block. */
+/**
+ * Remove every `<script>…</script>` and `<style>…</style>` block, skipping
+ * HTML comments so tag-like text inside `<!-- … -->` cannot consume the
+ * comment terminator or hide following visible content.
+ */
 export function stripScriptsAndStyles(text: string): string {
 	if (!text.includes("<")) return text;
 	let rest = text;
@@ -215,8 +219,18 @@ export function stripScriptsAndStyles(text: string): string {
 	for (;;) {
 		const found = findScriptOrStyle(rest);
 		if (!found) break;
-		out += rest.slice(0, found[0]);
-		rest = rest.slice(found[1]);
+		const [start, end] = found;
+		const commentStart = rest.indexOf("<!--");
+		if (commentStart !== -1 && commentStart < start) {
+			const commentEnd = rest.indexOf("-->", commentStart + 4);
+			if (commentEnd === -1) break;
+			const afterComment = commentEnd + 3;
+			out += rest.slice(0, afterComment);
+			rest = rest.slice(afterComment);
+			continue;
+		}
+		out += rest.slice(0, start);
+		rest = rest.slice(end);
 	}
 	return out + rest;
 }

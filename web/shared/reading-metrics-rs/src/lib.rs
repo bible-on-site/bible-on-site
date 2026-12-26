@@ -343,7 +343,9 @@ fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
     best
 }
 
-/// Remove every `<script>…</script>` and `<style>…</style>` block.
+/// Remove every `<script>…</script>` and `<style>…</style>` block, skipping
+/// HTML comments so tag-like text inside `<!-- … -->` cannot consume the
+/// comment terminator or hide following visible content.
 pub fn strip_scripts_and_styles(text: &str) -> String {
     if !text.contains('<') {
         return text.to_string();
@@ -351,6 +353,15 @@ pub fn strip_scripts_and_styles(text: &str) -> String {
     let mut rest = text;
     let mut out = String::new();
     while let Some((start, end)) = find_script_or_style(rest) {
+        if let Some(comment_start) = rest[..start].find("<!--") {
+            let Some(relative_end) = rest[comment_start + 4..].find("-->") else {
+                break;
+            };
+            let after_comment = comment_start + 4 + relative_end + 3;
+            out.push_str(&rest[..after_comment]);
+            rest = &rest[after_comment..];
+            continue;
+        }
         out.push_str(&rest[..start]);
         rest = &rest[end..];
     }
@@ -840,6 +851,28 @@ mod tests {
         assert_eq!(
             strip_scripts_and_styles("keep<script>x</script"),
             "keep>x</script"
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_skips_html_comments() {
+        // A script/style lookalike inside an HTML comment must not consume the
+        // `>` from `-->` and leave an unmatched `<!--` that hides later text.
+        let commented = "<!-- <script>draft</script --><p>Visible words</p>";
+        assert_eq!(strip_scripts_and_styles(commented), commented);
+        assert_eq!(html_to_plain_text(commented), "Visible words");
+        assert_eq!(
+            html_to_plain_text("<!-- <script>draft</script --><script>hidden</script><p>גלוי</p>"),
+            "גלוי"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>Before</p><!-- <script>draft</script> <p>Hidden</p>"),
+            "Before"
+        );
+        // Legacy comments inside a real script block are still stripped with it.
+        assert_eq!(
+            html_to_plain_text("<script><!-- hidden // --></script><p>גלוי</p>"),
+            "גלוי"
         );
     }
 
