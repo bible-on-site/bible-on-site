@@ -21,6 +21,11 @@ struct ReaderCompanionArticleCard: View {
         viewModel.starterSnapshot?.authors.first { $0.id == article.authorId }
     }
 
+    private var abstractPreview: String? {
+        let preview = ArticlePreviewProjection.previewText(abstract: article.abstract)
+        return preview.isEmpty ? nil : preview
+    }
+
     var body: some View {
         Button {
             let route = ShellRoute.articleDetail(articleID: article.id, perekID: article.perekId, searchPhrase: nil)
@@ -52,8 +57,8 @@ struct ReaderCompanionArticleCard: View {
                     .font(AppTypography.font(.caption))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
             }
-            if let abstract = article.abstract, !abstract.isEmpty {
-                Text(abstract)
+            if let abstractPreview {
+                Text(abstractPreview)
                     .font(AppTypography.font(.subheadline))
                     .lineSpacing(5)
                     .multilineTextAlignment(.trailing)

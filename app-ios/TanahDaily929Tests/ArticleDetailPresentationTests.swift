@@ -133,6 +133,58 @@ final class ArticleDetailPresentationTests: XCTestCase {
         XCTAssertTrue(AuthorArticlesPresentation.articles(in: snapshot, authorID: 3).isEmpty)
     }
 
+    func testArticlePreviewExtractsProductionLeadingH1InsteadOfRenderingMarkup() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: "<h1>מלכות עתליה ביהודה</h1><p>מלכים ב יא</p>"
+            ),
+            "מלכות עתליה ביהודה"
+        )
+    }
+
+    func testArticlePreviewExtractsCaseInsensitiveH1AndStripsNestedTags() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: "<H1><span>פירוש</span> על <b>בראשית</b></H1><p>תוכן נוסף</p>"
+            ),
+            "פירוש על בראשית"
+        )
+    }
+
+    func testArticlePreviewWithoutH1StripsMarkupAndNormalizesWhitespace() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: "<div><span>טקסט</span>\n<b>מודגש</b></div><p>פסקה שנייה</p>"
+            ),
+            "טקסט מודגש פסקה שנייה"
+        )
+    }
+
+    func testArticlePreviewDecodesEntitiesBeforeWhitespaceNormalization() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: "<h1>משה&nbsp;ואהרן &amp; &#1513;&#x5dc;&#x5dd;</h1>"
+            ),
+            "משה ואהרן & שלם"
+        )
+    }
+
+    func testArticlePreviewDropsCommentsAndScriptBodies() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: "<!-- <h1>not real</h1> --><p>תקציר</p><script>bad()</script>"
+            ),
+            "תקציר"
+        )
+    }
+
+    func testArticlePreviewHandlesMalformedLeadingH1AsLegacyText() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(abstract: "<H1>פירוש ללא סגירה"),
+            "פירוש ללא סגירה"
+        )
+    }
+
     private func makeResponse(body: String, lead: String = "Lead") throws -> ArticleByIdOperation.ResponseData {
         let json = """
             {"articleById":{"id":7,"perekId":1,"authorId":1,"abstract":"\(lead)",
