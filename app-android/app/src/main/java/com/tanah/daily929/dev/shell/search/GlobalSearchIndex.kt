@@ -6,6 +6,8 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
 import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.network.ReaderReadingMetric
+import com.tanah.daily929.dev.network.SearchArticlesOperation
 import com.tanah.daily929.dev.reader.perushim.SearchText
 import com.tanah.daily929.dev.shell.scaffoldTitle
 import com.tanah.daily929.dev.tanahpedia.PediaSearchHit
@@ -27,6 +29,8 @@ internal data class GlobalSearchHit(
     val title: String,
     val subtitle: String,
     val route: ShellRoute?,
+    val readingMetric: ReaderReadingMetric? = null,
+    val articleMatch: ArticleSearchMatch? = null,
 ) {
     val kind: GlobalSearchKind
         get() = when (route) {
@@ -38,6 +42,8 @@ internal data class GlobalSearchHit(
         }
 }
 
+internal data class ArticleSearchMatch(val score: Double, val semanticScore: Double, val lexicalScore: Double)
+
 internal fun visibleGlobalSearchHits(
     local: List<GlobalSearchHit>,
     tanahpedia: List<GlobalSearchHit>,
@@ -47,6 +53,38 @@ internal fun visibleGlobalSearchHits(
 
 internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
     .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
+
+internal fun mergeArticleSearchHits(
+    local: List<GlobalSearchHit>,
+    remote: List<SearchArticlesOperation.Hit>,
+    phrase: String,
+): List<GlobalSearchHit> {
+    val byId = remote.distinctBy { it.articleId }.associateByTo(linkedMapOf()) { it.articleId }
+    val seen = mutableSetOf<Int>()
+    val merged = local.mapNotNull { hit ->
+        val articleId = (hit.route as? ShellRoute.ArticleDetail)?.articleId
+        when {
+            articleId == null -> hit
+            !seen.add(articleId) -> null
+            else -> byId.remove(articleId)?.toGlobalSearchHit(phrase, hit.readingMetric) ?: hit
+        }
+    }
+    return merged + byId.values.map { it.toGlobalSearchHit(phrase) }
+}
+
+private fun SearchArticlesOperation.Hit.toGlobalSearchHit(
+    phrase: String,
+    localReadingMetric: ReaderReadingMetric? = null,
+): GlobalSearchHit {
+    val snippet = excerpt.takeIf { it.isNotBlank() }
+    return GlobalSearchHit(
+        title = name,
+        subtitle = snippet ?: authorName.orEmpty().ifBlank { source.orEmpty() },
+        route = ShellRoute.ArticleDetail(articleId, perekId, searchExcerpt = snippet, searchPhrase = phrase.trim()),
+        readingMetric = readingMetric ?: localReadingMetric,
+        articleMatch = ArticleSearchMatch(score, semanticScore, lexicalScore),
+    )
+}
 
 internal class GlobalSearchIndex(
     catalog: PerekCatalog?,
@@ -212,6 +250,7 @@ private class StarterSearchEntries(
             subtitle = author.ifBlank { preview },
             route = ShellRoute.ArticleDetail(article.id, article.perekId),
             haystack = SearchText.normalize("${article.name} $preview $author"),
+            readingMetric = article.readingMetric,
         )
     }
 
@@ -223,7 +262,9 @@ private class StarterSearchEntries(
         if (GlobalSearchKind.ARTICLE in kinds) {
             val searchPhrase = phrase.trim().takeIf { it.isNotEmpty() }
             articles.filter { query in it.haystack }.mapTo(this) { entry ->
-                GlobalSearchHit(entry.title, entry.subtitle, entry.route.copy(searchPhrase = searchPhrase))
+                GlobalSearchHit(
+                    entry.title, entry.subtitle, entry.route.copy(searchPhrase = searchPhrase), entry.readingMetric,
+                )
             }
         }
     }
@@ -235,5 +276,6 @@ private class StarterSearchEntries(
         val subtitle: String,
         val route: ShellRoute.ArticleDetail,
         val haystack: String,
+        val readingMetric: ReaderReadingMetric?,
     )
 }
