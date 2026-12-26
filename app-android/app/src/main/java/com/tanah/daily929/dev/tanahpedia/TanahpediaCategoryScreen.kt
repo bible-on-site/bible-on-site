@@ -82,6 +82,7 @@ private fun PediaCategoryContent(
             intro?.content?.takeIf { it.isNotBlank() }?.let { html ->
                 item { PediaHtml(html, openLink) }
             }
+            if (type == "PLACE") item { TanahpediaPlaceMapSection(repository, entryId = null, openEntry = openEntry) }
             items(pagination.rows, key = { it.entityId }) { PediaEntityCard(it, openEntry) }
             item {
                 PediaLoadStatus(load) { listing.load = PediaLoad.Loading; attempt++ }

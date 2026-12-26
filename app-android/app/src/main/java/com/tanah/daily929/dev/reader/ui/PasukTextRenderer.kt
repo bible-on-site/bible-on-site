@@ -48,6 +48,7 @@ class PasukRenderStyle(
 
     /** 1-based canonical segment index of the sounding word, null outside playback. */
     val recitingSegment: Int? = null,
+    val highlightedSegments: IntRange? = null,
 ) {
     /** Style constants. */
     companion object {
@@ -75,6 +76,8 @@ object PasukTextRenderer {
     private const val RECITING_BG_DARK = 0xFF2C4569.toInt()
     private const val RECITING_SELECTED_BG_LIGHT = 0xFFA8CBF4.toInt()
     private const val RECITING_SELECTED_BG_DARK = 0xFF3D5A80.toInt()
+    private const val OCCURRENCE_BG_LIGHT = 0xFFFFDA79.toInt()
+    private const val OCCURRENCE_BG_DARK = 0xFF715317.toInt()
     private const val MASORA_LIGHT = 0xFF9A92D1.toInt()
     private const val MASORA_DARK = 0xFFC3BBF2.toInt()
 
@@ -103,6 +106,7 @@ object PasukTextRenderer {
     private fun backgroundOf(background: PasukSpanBackground?, dark: Boolean): Int? = when (background) {
         PasukSpanBackground.RECITING -> if (dark) RECITING_BG_DARK else RECITING_BG_LIGHT
         PasukSpanBackground.RECITING_SELECTED -> if (dark) RECITING_SELECTED_BG_DARK else RECITING_SELECTED_BG_LIGHT
+        PasukSpanBackground.OCCURRENCE -> if (dark) OCCURRENCE_BG_DARK else OCCURRENCE_BG_LIGHT
         null -> null
     }
 
@@ -140,6 +144,7 @@ object PasukTextRenderer {
             inputs,
             recitingSegment = style.recitingSegment,
             selected = style.selected,
+            highlightedSegments = style.highlightedSegments,
         )
         for (span in spans) {
             appendSpan(builder, span, dark, bodyInk, boldFace)

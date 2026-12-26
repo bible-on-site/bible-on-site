@@ -105,7 +105,7 @@ private fun TanahpediaContent(
             is ShellRoute.TanahpediaEntry -> TanahpediaEntryScreen(
                 route.uniqueName, repository, navigator::pop, openEntry, openLink,
                 source = { state.catalog?.perekSource(it) },
-                openOccurrence = { target -> navigator.pushUser(target.readerRoute) },
+                openOccurrence = { target -> navigator.pushUser(target.toReaderRoute()) },
                 fontScale = state.preferences?.articleFontFactor?.toFloat() ?: 1f,
                 modifier = modifier,
             )

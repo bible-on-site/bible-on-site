@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import java.net.URI
 import java.util.TimeZone
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 internal data class PediaCount(val category: String, val count: Int)
@@ -23,6 +24,20 @@ internal data class PediaEntity(
 
 @Serializable
 internal data class PediaHomepage(val entityType: String, val layoutType: String, val content: String?)
+
+@Serializable
+internal data class PediaPlaceGeometry(
+    val placeId: String,
+    val placeName: String,
+    val modernName: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val entryUniqueName: String? = null,
+    val polygon: PediaGeoJson? = null,
+)
+
+@Serializable
+internal data class PediaGeoJson(val type: String, val coordinates: JsonElement)
 
 @Serializable
 internal data class PediaOccurrence(
