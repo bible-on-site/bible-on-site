@@ -50,6 +50,21 @@ function activeLocalRepository(projectRoot, env) {
 	return path.resolve(repoRoot);
 }
 
+// Predev can run a sibling's build automatically, so verify its identity first.
+export function localReactManifest(directory) {
+	try {
+		const pkg = readPackage(directory);
+		return pkg?.name === "html-flip-book-react" ? pkg : null;
+	} catch (error) {
+		if (
+			error instanceof SyntaxError ||
+			["ENOENT", "ENOTDIR"].includes(error.code)
+		)
+			return null;
+		throw error;
+	}
+}
+
 // A recorded worktree wins over discovery. For a fresh checkout prefer the
 // current repository name, while keeping existing local clones working.
 export function findLocalReactPackage(
@@ -65,10 +80,9 @@ export function findLocalReactPackage(
 	for (const root of roots) {
 		for (const dir of ["react", "html-flip-book-react"]) {
 			const candidate = path.join(root, dir);
-			// predev runs the sibling's build automatically. Check its identity.
-			if (!fs.existsSync(path.join(candidate, "package.json"))) continue;
-			const { name, version } = readPackage(candidate);
-			if (name !== "html-flip-book-react") continue;
+			const pkg = localReactManifest(candidate);
+			if (!pkg) continue;
+			const { version } = pkg;
 			if (minimumVersion === null || atLeastVersion(version, minimumVersion))
 				return candidate;
 			console.warn(

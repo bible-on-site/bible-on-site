@@ -2,7 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findLocalReactPackage } from "./copy-local-flip-book.mjs";
+import {
+	findLocalReactPackage,
+	localReactManifest,
+} from "./copy-local-flip-book.mjs";
 import { prepareDevDependencies } from "./predev-deps.mjs";
 
 const projectDirectory = path.resolve(
@@ -11,7 +14,23 @@ const projectDirectory = path.resolve(
 );
 export const NPM_VERSION = "0.0.0-alpha.130"; // Update this when upgrading
 
-function localReactRef(projectRoot) {
+export function restorationMarker(projectRoot) {
+	return path.join(projectRoot, ".flip-book-was-local");
+}
+
+function localReactRef(projectRoot, current, fileReference) {
+	const selected = fileReference ?? current;
+	if (
+		selected?.startsWith("file:") &&
+		localReactManifest(
+			path.resolve(projectRoot, selected.slice("file:".length)),
+		)
+	)
+		return selected;
+	if (fileReference)
+		throw new Error(
+			`Cannot restore missing local flip-book package at ${fileReference}. Run bun run flip-book:local or bun run flip-book:npm.`,
+		);
 	const react = findLocalReactPackage(projectRoot);
 	if (!react)
 		throw new Error(
@@ -27,6 +46,7 @@ export function toggleFlipBookDependency(
 		env = process.env,
 		run,
 		fileReference,
+		forCommit = false,
 	} = {},
 ) {
 	if (!["local", "npm", "check"].includes(mode)) {
@@ -43,10 +63,10 @@ export function toggleFlipBookDependency(
 		}
 		return;
 	}
-	const selected =
-		fileReference ?? (current?.startsWith("file:") ? current : null);
 	const target =
-		mode === "local" ? (selected ?? localReactRef(projectRoot)) : NPM_VERSION;
+		mode === "local"
+			? localReactRef(projectRoot, current, fileReference)
+			: NPM_VERSION;
 	if (current !== target) {
 		pkg.dependencies["html-flip-book-react"] = target;
 		fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, "\t")}\n`);
@@ -65,6 +85,8 @@ export function toggleFlipBookDependency(
 	} else if (current !== target) {
 		console.log("Run: bun install");
 	}
+	// An explicit choice supersedes any restoration left by a failed commit.
+	if (!forCommit) fs.rmSync(restorationMarker(projectRoot), { force: true });
 }
 
 if (

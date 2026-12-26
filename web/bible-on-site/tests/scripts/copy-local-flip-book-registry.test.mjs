@@ -29,6 +29,45 @@ test("both local modes prefer flip-book when both checkouts exist", (t) => {
 	assert.equal(resolveLocalFlipBook(f.project, {}).reactSrc, f.react);
 });
 
+test("local mode reselects a renamed checkout when the previous reference is stale", (t) => {
+	const f = fixture(t);
+	const old = "file:../../../html-flip-book/react";
+	const manifest = path.join(f.project, "package.json");
+	const renamed = "file:../../../flip-book/react";
+	f.json(manifest, { dependencies: { "html-flip-book-react": old } });
+	assert.equal(localRef(f), renamed);
+	f.json(
+		path.resolve(f.repo, "..", "html-flip-book", "react", "package.json"),
+		{
+			name: "unrelated-react",
+		},
+	);
+	f.json(manifest, { dependencies: { "html-flip-book-react": old } });
+	assert.equal(localRef(f), renamed);
+});
+
+test("an explicit npm selection cancels a pending local restore after a failed commit", (t) => {
+	const f = fixture(t, { publishedVersion: NPM_VERSION });
+	const marker = path.join(f.project, ".flip-book-was-local");
+	f.write(marker, "file:../../../flip-book/react");
+	assert.throws(
+		() =>
+			toggleFlipBookDependency("npm", {
+				projectRoot: f.project,
+				run: () => {
+					throw new Error("offline");
+				},
+			}),
+		/offline/,
+	);
+	assert.ok(f.exists(marker));
+	toggleFlipBookDependency("npm", { projectRoot: f.project, run: f.run });
+	assert.equal(f.exists(marker), false);
+	for (const stage of ["pre", "post"])
+		runFlipBookHook(stage, f.project, () => assert.fail());
+	assert.equal(resolveLocalFlipBook(f.project, {}), null);
+});
+
 test("automatic discovery falls through a stale checkout without affecting explicit opt-in", (t) => {
 	const f = fixture(t, { checkout: "html-flip-book" });
 	const preferred = path.resolve(f.repo, "..", "flip-book");
@@ -60,13 +99,17 @@ test("commit hooks restore the exact local ref despite a second checkout and a r
 	const run = (_command, args, { cwd }) => {
 		assert.equal(cwd, f.project);
 		commands.push(args);
-		if (args[1] === "flip-book:npm") {
-			toggleFlipBookDependency("npm", { projectRoot: cwd, run: f.run });
-		}
 	};
-	runFlipBookHook("pre", f.project, run);
+	assert.throws(
+		() =>
+			runFlipBookHook("pre", f.project, run, () => {
+				throw new Error("registry unreachable");
+			}),
+		/registry unreachable/,
+	);
 	assert.equal(current(), NPM_VERSION);
-	runFlipBookHook("pre", f.project, run);
+	runFlipBookHook("pre", f.project, run, f.run);
+	assert.equal(current(), NPM_VERSION);
 	assert.throws(
 		() =>
 			runFlipBookHook("post", f.project, () => {
@@ -80,7 +123,6 @@ test("commit hooks restore the exact local ref despite a second checkout and a r
 	assert.equal(resolveLocalFlipBook(f.project, {}).repoRoot, f.repo);
 	runFlipBookHook("post", f.project, run);
 	assert.deepEqual(commands, [
-		["run", "flip-book:npm"],
 		["add", "package.json", "bun.lock"],
 		["install"],
 	]);
@@ -94,6 +136,13 @@ test("commit hooks reject invalid markers and support empty legacy markers", (t)
 		() => runFlipBookHook("post", f.project, () => assert.fail()),
 		/Invalid local flip-book restoration marker/,
 	);
+	f.write(marker, "file:../../../html-flip-book/react");
+	assert.throws(
+		() => runFlipBookHook("post", f.project, () => assert.fail()),
+		/Cannot restore missing local flip-book package/,
+	);
+	assert.ok(f.exists(marker));
+	assert.equal(resolveLocalFlipBook(f.project, {}), null);
 	f.write(marker, "");
 	runFlipBookHook("post", f.project, (_command, args) =>
 		assert.deepEqual(args, ["install"]),

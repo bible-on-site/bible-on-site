@@ -16,15 +16,20 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toggleFlipBookDependency } from "../web/bible-on-site/scripts/toggle-flip-book-dep.mjs";
+import {
+	NPM_VERSION,
+	restorationMarker,
+	toggleFlipBookDependency,
+} from "../web/bible-on-site/scripts/toggle-flip-book-dep.mjs";
 import { resolveBunCommand } from "./windows-bun.mjs";
 
 export function runFlipBookHook(
 	stage,
 	websiteDir = resolve("web/bible-on-site"),
 	run = execFileSync,
+	install,
 ) {
-	const markerFile = resolve(websiteDir, ".flip-book-was-local");
+	const markerFile = restorationMarker(websiteDir);
 	const options = { cwd: websiteDir, stdio: "inherit" };
 
 	if (stage === "post") {
@@ -36,21 +41,26 @@ export function runFlipBookHook(
 		toggleFlipBookDependency("local", {
 			projectRoot: websiteDir,
 			fileReference: reference || undefined,
+			forCommit: true,
 		});
 		run(resolveBunCommand(), ["install"], options);
 		rmSync(markerFile);
 		return;
 	}
 
-	// A failed commit can retry the guard with the npm pin already in place.
-	// Retain the original file: path until the post-commit install succeeds.
+	// Installation or staging may have failed after the manifest was pinned.
+	// Retry both steps, keeping the original reference until post succeeds.
 	const manifest = JSON.parse(
 		readFileSync(resolve(websiteDir, "package.json"), "utf8"),
 	);
 	const current = manifest.dependencies?.["html-flip-book-react"];
-	if (!current?.startsWith("file:")) return;
-	writeFileSync(markerFile, current);
-	run(resolveBunCommand(), ["run", "flip-book:npm"], options);
+	if (current?.startsWith("file:")) writeFileSync(markerFile, current);
+	else if (current !== NPM_VERSION || !existsSync(markerFile)) return;
+	toggleFlipBookDependency("npm", {
+		projectRoot: websiteDir,
+		run: install,
+		forCommit: true,
+	});
 	run("git", ["add", "package.json", "bun.lock"], options);
 }
 
