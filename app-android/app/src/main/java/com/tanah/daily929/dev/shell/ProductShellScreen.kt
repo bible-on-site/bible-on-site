@@ -39,6 +39,10 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.BuildConfig
+import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
 import com.tanah.daily929.dev.moadim.createMoadimRepository
@@ -273,7 +277,7 @@ private fun ShellAnimatedNavigationContent(
     }
 }
 
-/** The non-home content — the real preferences screen when its slice renders, the scaffold otherwise. */
+/** Renders implemented non-home destinations and the remaining scaffold surfaces. */
 @Composable
 private fun ScaffoldDestinationContent(
     route: ShellRoute,
@@ -282,6 +286,19 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
+    if ((route as? ShellRoute.Scaffold)?.destination == ShellRoute.ScaffoldDestination.MASORA) {
+        val context = LocalContext.current
+        val database = remember(context) {
+            AndroidContentDatabaseFactory.create(
+                context,
+                BundledContentDatabaseContracts.TANAH_VIEW,
+                "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
+            )
+        }
+        MasoraReaderScreen(database, state.preferences, capsuleVisible)
+        return
+    }
+
     val packInteraction = (route as? ShellRoute.Scaffold)
         ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
