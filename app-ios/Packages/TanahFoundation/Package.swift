@@ -24,7 +24,8 @@ let package = Package(
         .target(name: "TanahPlatform"),
         .target(
             name: "TanahFeatureState",
-            dependencies: ["TanahPlatform"]
+            dependencies: ["TanahPlatform"],
+            resources: [.process("Resources")]
         ),
         .target(name: "TanahFlipBook")
     ]

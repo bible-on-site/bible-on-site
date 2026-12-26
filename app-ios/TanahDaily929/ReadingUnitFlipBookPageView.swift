@@ -178,7 +178,8 @@ struct ReadingUnitScriptureSection: View {
     }
 
     private func pasukRow(_ row: ReadingUnitPasukRow) -> some View {
-        Text("\(HebrewNumerals.letters(for: row.number))  \(row.text)")
+        let text = row.displayText(preferences: preferences)
+        return Text("\(HebrewNumerals.letters(for: row.number))  \(text)")
             .font(.system(size: scriptureFontSize * preferences.pasukFontFactor))
             .tracking(preferences.readingLetterSpacing)
             .lineSpacing(7)

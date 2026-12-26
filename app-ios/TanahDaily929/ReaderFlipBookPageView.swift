@@ -140,7 +140,8 @@ struct ReaderFlipBookPageView: View {
         if let pesukim {
             LazyVStack(alignment: .trailing, spacing: 11) {
                 ForEach(pesukim) { pasuk in
-                    Text("\(HebrewNumerals.letters(for: pasuk.number))  \(pasuk.text)")
+                    let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot)
+                    Text("\(HebrewNumerals.letters(for: pasuk.number))  \(text)")
                         .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
                         .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
                         .lineSpacing(7)

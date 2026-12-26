@@ -3,6 +3,7 @@ import TanahFeatureState
 
 struct PreferencesView: View {
     @ObservedObject var viewModel: ShellViewModel
+    private let taamimModes = ["משולב", "תחתון", "עליון"]
 
     var body: some View {
         Form {
@@ -19,6 +20,15 @@ struct PreferencesView: View {
                     Text("אשכנזים").tag("ashkenazi")
                     Text("תימנים").tag("temani")
                 }
+                Picker("טעמים", selection: preference(\.taamimMode)) {
+                    ForEach(taamimModes.indices, id: \.self) { mode in
+                        Text(taamimModes[mode]).tag(mode)
+                    }
+                }
+                .accessibilityValue(taamimModes[viewModel.preferencesSnapshot.taamimMode])
+                .accessibilityIdentifier("TaamimModePicker")
+                Toggle("מיסוך שמות קודש", isOn: preference(\.divineNameMaskingEnabled))
+                    .accessibilityIdentifier("DivineNameMaskingEnabled")
             }
             Section("תצוגה") {
                 slider("גודל גופן", \.fontFactor, in: 0.5...2, step: 0.05, multiplier: 100, suffix: "%")

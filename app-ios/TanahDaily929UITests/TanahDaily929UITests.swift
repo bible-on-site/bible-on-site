@@ -301,6 +301,7 @@ extension TanahDaily929UITests {
         switchControl.tap()
         XCTAssertEqual(toggle.value as? String, "1")
         captureScreenshot(name: "after-preferences-masora-enabled")
+        verifyScripturePreferences(app: app)
         back.tap()
         XCTAssertTrue(masora.waitForExistence(timeout: 5))
 

@@ -234,7 +234,15 @@ public struct ReadingUnitPasukRow: Equatable, Identifiable, Sendable {
     public let anchor: Int
     public let perekID: Int
     public let number: Int
-    public let text: String
+    let pasuk: PerekPasuk
+
+    public var text: String {
+        pasuk.text
+    }
+
+    public func displayText(preferences: ShellPreferenceSnapshot) -> String {
+        pasuk.displayText(preferences: preferences)
+    }
 
     public var id: String {
         key
@@ -340,7 +348,7 @@ public enum ReadingUnitTextFactory {
                             anchor: nextAnchor,
                             perekID: slice.perekID,
                             number: pasuk.number,
-                            text: pasuk.text
+                            pasuk: pasuk
                         )
                     )
                     nextAnchor += 1

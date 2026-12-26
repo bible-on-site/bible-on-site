@@ -137,7 +137,8 @@ struct MasoraUnitFlipBookPageView: View {
     }
 
     private func pasukRow(_ row: MasoraPasukRow) -> some View {
-        Text("\(row.positionMarker)  \(row.text)")
+        let text = row.displayText(preferences: viewModel.preferencesSnapshot)
+        return Text("\(row.positionMarker)  \(text)")
             .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
