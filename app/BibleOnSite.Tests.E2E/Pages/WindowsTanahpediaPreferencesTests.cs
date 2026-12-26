@@ -101,9 +101,9 @@ public sealed class WindowsTanahpediaPreferencesFixture : AppFixture, IAsyncLife
                 "TanahpediaEntry" => new { tanahpediaEntry = (object?)null },
                 "TanahpediaSynonymTargets" => new
                 {
-                    tanahpediaSynonymTargets = new[]
+                    tanahpediaSynonymTargets = new object[]
                     {
-                        new { entryId = "2", uniqueName = "second", title = "דוד", label = (string?)Qualifier },
+                        new { entryId = "2", uniqueName = "second", title = "דוד", label = Qualifier },
                         new { entryId = "3", uniqueName = "third", title = "דוד נוסף", label = (string?)null },
                     },
                 },
