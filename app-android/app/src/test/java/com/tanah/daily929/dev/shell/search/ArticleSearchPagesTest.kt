@@ -105,6 +105,28 @@ internal class ArticleSearchPagesTest {
     }
 
     @Test
+    fun `restores the requested limit at offset zero and continues after the restored window`() {
+        val query = "אור"
+        val first = ArticleSearchPages.start(query, enabled = true)
+        val second = first.complete(checkNotNull(first.pending), SearchArticlesOperation.Page(35, listOf(hit(12))))
+            .loadMore()
+        val depth = checkNotNull(second.pending).requestedThrough
+        val restored = ArticleSearchPages.start(query, enabled = true, requestedLimit = depth)
+        val request = checkNotNull(restored.pending)
+        assertEquals(0, request.offset)
+        assertEquals(20, request.limit)
+
+        val retry = restored.complete(request, null).loadMore()
+        val retryRequest = checkNotNull(retry.pending)
+        assertEquals(request.limit, retryRequest.limit)
+        val hits = listOf(hit(12), hit(13))
+        val ready = retry.complete(retryRequest, SearchArticlesOperation.Page(35, hits))
+        assertEquals(hits, ready.hits)
+        assertEquals(20, ready.loadMore().pending?.offset)
+        assertEquals(10, ready.loadMore().pending?.limit)
+    }
+
+    @Test
     fun `stops at the client limit and on a successful empty search`() {
         var pages = ArticleSearchPages.start("אור", enabled = true)
         for (offset in 0 until 50 step ArticleSearchPages.PAGE_SIZE) {
