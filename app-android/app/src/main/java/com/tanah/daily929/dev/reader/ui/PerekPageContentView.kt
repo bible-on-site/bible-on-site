@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
@@ -80,15 +79,13 @@ class PerekPageContentView(
 
         /**
          * Scroll/anchor signal: first visible pasuk + content-end visibility.
-         * [userDriven] is true only for user-controlled scroll measurement;
-         * render-time and programmatic-landing measurement updates progress
-         * without owning chrome visibility or the durable reading target.
+         * [change] distinguishes measured positions from movement and completed landings.
          */
         fun onScrollAnchor(
             perekId: Int,
             anchorPasukNum: Int,
             contentEndVisible: Boolean,
-            userDriven: Boolean,
+            change: ReaderAnchorChange,
         )
 
         /** Every inline commentary slot of the current render published final content or its fallback. */
@@ -101,7 +98,7 @@ class PerekPageContentView(
     var perekId: Int = 0
         private set
 
-    private val scrollView = ScrollView(context)
+    private val scrollView = ReaderScrollView(context)
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
@@ -112,7 +109,6 @@ class PerekPageContentView(
         orientation = LinearLayout.VERTICAL
     }
     private val pasukLanding = PasukLandingController()
-    private var recyclingScrollReset = false
     private val loadingOverlay = FrameLayout(context)
     private val errorPanel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -121,6 +117,7 @@ class PerekPageContentView(
 
     /** The payload pesukim currently rendered — empty while loading. */
     private var pesukim: List<Pasuk> = emptyList()
+    internal val hasPasukRows: Boolean get() = pesukim.isNotEmpty()
     private var inlineRenderSerial = 0
     private var inlineBlocksPending = 0
 
@@ -142,20 +139,18 @@ class PerekPageContentView(
         addView(errorPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         loadingOverlay.visibility = View.GONE
         errorPanel.visibility = View.GONE
-        scrollView.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && pasukLanding.verifiedLandingActive) {
+        scrollView.onTouchStart = {
+            if (pasukLanding.verifiedLandingActive) {
                 pasukLanding.cancel()
             }
-            false
         }
-        scrollView.viewTreeObserver.addOnScrollChangedListener {
-            scrollProbe.publishScrollAnchor(
-                userDriven = !recyclingScrollReset && !pasukLanding.verifiedLandingActive,
-            )
+        scrollView.onAnchorScroll = { change ->
+            val reportedChange = if (pasukLanding.verifiedLandingActive) ReaderAnchorChange.MEASUREMENT else change
+            scrollProbe.publishScrollAnchor(reportedChange)
         }
         rowsColumn.viewTreeObserver.addOnGlobalLayoutListener {
             if (rowsColumn.isVisible) {
-                scrollProbe.publishScrollAnchor(userDriven = false)
+                scrollProbe.publishScrollAnchor()
             }
         }
     }
@@ -172,12 +167,7 @@ class PerekPageContentView(
         // A recycled page must never show or measure the previous perek's flow
         // while its own payload is still loading.
         removeTikkunView()
-        recyclingScrollReset = true
-        try {
-            scrollView.scrollTo(0, 0)
-        } finally {
-            recyclingScrollReset = false
-        }
+        scrollView.scrollTo(0, 0)
     }
 
     /** Loading/error state panels — the load lifecycle visuals of the page. */
@@ -337,7 +327,7 @@ class PerekPageContentView(
         // bottom bar; it never counts as read or unread text.
         val footer = View(context)
         rowsColumn.addView(footer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOTER_CLEARANCE_DP)))
-        rowsColumn.post { scrollProbe.publishScrollAnchor(userDriven = false) }
+        rowsColumn.post { scrollProbe.publishScrollAnchor() }
     }
 
     /** Appends every checked commentary block of one pasuk, once per pasuk on its final copy. */
@@ -434,7 +424,7 @@ class PerekPageContentView(
         // clearance that keeps final scripture above the floating bottom bar.
         flow.setPadding(flow.paddingLeft, flow.paddingTop, flow.paddingRight, dp(FOOTER_CLEARANCE_DP))
         flow.setOnClickListener { callbacks?.onTikkunTap() }
-        flow.onReadingLayout = { scrollProbe.publishScrollAnchor(userDriven = false) }
+        flow.onReadingLayout = { scrollProbe.publishScrollAnchor() }
         flow.render(words, marksHidden, fontFactor)
     }
 
@@ -548,12 +538,12 @@ class PerekPageContentView(
     /** Scroll-anchor measurement — first-visible pasuk and completion visibility. */
     inner class ScrollAnchorProbe {
         /** Publishes the first-visible pasuk anchor plus the completion visibility. */
-        fun publishScrollAnchor(userDriven: Boolean) {
+        fun publishScrollAnchor(change: ReaderAnchorChange = ReaderAnchorChange.MEASUREMENT) {
             // A fresh tikkun page has no row payload at all; the visible flow is
             // the authoritative reading surface and must be measured first.
             val flow = tikkunView?.takeIf { it.isVisible }
             if (flow != null) {
-                publishTikkunAnchor(flow, userDriven)
+                publishTikkunAnchor(flow, change)
                 return
             }
             if (pesukim.isEmpty()) {
@@ -566,11 +556,11 @@ class PerekPageContentView(
                     row.tag is Int && row.top + rowsColumn.top + column.top + row.height > scrollY
                 }
             val anchor = (anchorRow?.tag as? Int) ?: pesukim.first().pasukNum
-            callbacks?.onScrollAnchor(perekId, anchor, contentEndVisible(), userDriven)
+            callbacks?.onScrollAnchor(perekId, anchor, contentEndVisible(), change)
         }
 
         /** Tikkun measurement reads the shaped flow itself — never the hidden row list. */
-        private fun publishTikkunAnchor(flow: TikkunFlowView, userDriven: Boolean) {
+        private fun publishTikkunAnchor(flow: TikkunFlowView, change: ReaderAnchorChange) {
             val flowTop = flow.top + column.top
             val viewportTop = scrollView.scrollY - flowTop
             val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
@@ -578,7 +568,7 @@ class PerekPageContentView(
             val viewportBottom = viewportTop + unobstructedHeight
             val anchor = flow.anchorPasukAt(viewportTop.toFloat()) ?: return
             val endVisible = unobstructedHeight > 0 && flow.readingEndPx() <= viewportBottom
-            callbacks?.onScrollAnchor(perekId, anchor, endVisible, userDriven)
+            callbacks?.onScrollAnchor(perekId, anchor, endVisible, change)
         }
 
         /** Completion measured at reading content — the final row bottom inside the viewport. */
@@ -657,9 +647,10 @@ class PerekPageContentView(
             val row = pasukRow(pasukNum) ?: return
             row.post {
                 if (onlyIfHidden && !needsFollow(row)) return@post
+                cancel()
                 scrollView.smoothScrollTo(0, targetScroll(row))
                 // Following skips the landing flash, which would clear the row's selection tint.
-                if (!onlyIfHidden) completePasukLanding(row, pasukNum)
+                if (!onlyIfHidden) highlightLanding(row, pasukNum)
             }
         }
 
@@ -732,8 +723,12 @@ class PerekPageContentView(
 
         /** Publishes the intentional reading anchor and flashes the landed row. */
         private fun completePasukLanding(row: View, pasukNum: Int) {
-            callbacks?.onScrollAnchor(perekId, pasukNum, scrollProbe.contentEndVisible(), userDriven = false)
+            callbacks?.onScrollAnchor(perekId, pasukNum, scrollProbe.contentEndVisible(), ReaderAnchorChange.LANDING)
             completeVerifiedLanding()
+            highlightLanding(row, pasukNum)
+        }
+
+        private fun highlightLanding(row: View, pasukNum: Int) {
             row.setBackgroundColor(LANDING_HIGHLIGHT_COLOR)
             row.postDelayed({
                 if (row.tag as? Int == pasukNum) {
