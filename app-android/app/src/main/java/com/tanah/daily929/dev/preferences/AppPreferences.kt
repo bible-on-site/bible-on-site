@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.preferences
 
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
+import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.recitation.RecitationSettings
 import java.io.File
 import java.io.IOException
@@ -60,8 +62,10 @@ interface PreferenceKeyValueStore {
 class AppPreferences(
     private val store: PreferenceKeyValueStore,
     bookmarkNamesFile: File? = null,
+    atomicRename: AtomicFileRename = AndroidAtomicFileRename,
 ) : RecitationSettings {
-    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile).apply { migrateLegacy() }
+    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile, atomicRename).apply { migrateLegacy() }
+
     /** Which perek the reader and featured card resolve: today's (0) or last learnt (1). */
     var perekToLoad: Int
         get() = normalizePerekToLoad(store.getInt(KEY_PEREK_TO_LOAD, PEREK_TO_LOAD_DEFAULT))

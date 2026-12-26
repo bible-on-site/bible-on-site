@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.BookmarkNameStore
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 private const val LEGACY_NAMES = """{"2":"ישן"}"""
 
@@ -25,7 +27,7 @@ class BookmarksManagerTest {
 
     private val store = BookmarkPreferences()
     private val file get() = File(folder.root, BookmarkNameStore.FILE_NAME)
-    private val preferences by lazy { AppPreferences(store, file) }
+    private val preferences by lazy { AppPreferences(store, file, JavaAtomicFileRename) }
     private val manager by lazy { BookmarksManager(preferences) }
 
     /** Displays an empty list without opening a dialog. */
@@ -84,7 +86,8 @@ class BookmarksManagerTest {
         assertNull(manager.dialog)
         assertEquals("""{"2":"שם \"חדש\""}""", file.readText())
         assertEquals("{}", store.getString(BOOKMARKED_PEREK_NAMES_KEY, ""))
-        assertEquals(mapOf(2 to "שם \"חדש\""), AppPreferences(store, file).bookmarkedPerekNames(setOf(2)))
+        val reopened = AppPreferences(store, file, JavaAtomicFileRename)
+        assertEquals(mapOf(2 to "שם \"חדש\""), reopened.bookmarkedPerekNames(setOf(2)))
 
         manager.beginRename(manager.rows { null }.single())
         manager.editName("   ")
@@ -98,7 +101,7 @@ class BookmarksManagerTest {
     fun `does not expose a failed rename`() {
         val unwritablePath = File(File(folder.root, "missing-parent"), BookmarkNameStore.FILE_NAME)
         store.putString(BOOKMARKED_PEREK_NAMES_KEY, LEGACY_NAMES)
-        val blockedPreferences = AppPreferences(store, unwritablePath)
+        val blockedPreferences = AppPreferences(store, unwritablePath, JavaAtomicFileRename)
         blockedPreferences.bookmarkedPerakim = setOf(2)
         val blocked = BookmarksManager(blockedPreferences)
 
@@ -118,6 +121,20 @@ class BookmarksManagerTest {
         blocked.confirmDelete()
         assertTrue((blocked.dialog as BookmarkDialog.Delete).failed)
         assertEquals(setOf(2), blockedPreferences.bookmarkedPerakim)
+    }
+
+    /** Replacement failure preserves the old file and removes the uncommitted temporary file. */
+    @Test
+    fun `failed replacement preserves the saved name and bookmark`() {
+        file.writeText(LEGACY_NAMES)
+        val blocked = AppPreferences(store, file) { _, _ -> throw IOException("Replacement failed") }
+        blocked.bookmarkedPerakim = setOf(2)
+
+        assertFalse(blocked.renameBookmark(2, "חדש"))
+        assertFalse(blocked.removeBookmark(2))
+        assertEquals(setOf(2), blocked.bookmarkedPerakim)
+        assertEquals(LEGACY_NAMES, file.readText())
+        assertEquals(listOf(file), folder.root.listFiles()?.toList())
     }
 
     /** Cancel and confirm are distinct; deleted metadata cannot revive on re-add. */

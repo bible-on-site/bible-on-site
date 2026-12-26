@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.preferences
 
+import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.KEY_BOOKMARKED_PERAKIM
@@ -13,6 +14,7 @@ import java.io.IOException
 internal class BookmarkNameStore(
     private val preferences: PreferenceKeyValueStore,
     private val file: File?,
+    private val atomicRename: AtomicFileRename,
 ) {
     fun readIds(): Set<Int> = IDS.findAll(preferences.getString(KEY_BOOKMARKED_PERAKIM, ""))
         .mapNotNull { it.value.toIntOrNull()?.takeIf { id -> id in MIN_PEREK_ID..MAX_PEREK_ID } }
@@ -59,9 +61,7 @@ internal class BookmarkNameStore(
         val temporary = File.createTempFile(file.name, ".tmp", file.parentFile)
         try {
             temporary.writeText(json)
-            if (!temporary.renameTo(file)) {
-                throw IOException("Could not replace bookmark names")
-            }
+            atomicRename.rename(temporary, file)
         } finally {
             temporary.delete()
         }
