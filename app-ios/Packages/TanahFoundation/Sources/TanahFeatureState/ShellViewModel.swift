@@ -163,8 +163,8 @@ public final class ShellViewModel: ObservableObject {
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
-        guard !state.stack.contains(where: \.isReader) else { return }
-        readerVisibleAnchorByReaderKind.removeAll()
+        if !state.stack.contains(where: \.isReader) { readerVisibleAnchorByReaderKind.removeAll() }
+        guard state.stack.last?.isReader != true else { return }
         if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
     }
     public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
