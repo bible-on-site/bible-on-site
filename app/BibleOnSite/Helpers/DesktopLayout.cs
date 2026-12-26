@@ -25,7 +25,7 @@ public static class DesktopLayout
     public static double ReaderBarMaxWidth { get; } = 560;
 
     /// <summary>
-    /// Maximum width of the perushim bottom sheet on Windows.
+    /// Maximum width of the perushim bottom sheet on Windows below the reader-spread breakpoint.
     /// </summary>
     public static double ReaderSheetMaxWidth { get; } = 760;
 
@@ -50,4 +50,19 @@ public static class DesktopLayout
     /// uses the measured pane width rather than assuming this exact total.
     /// </summary>
     public static double NavPaneBreakpoint => NavPaneWidth + ReaderViewportMinWidth;
+
+    /// <summary>Minimum width of a reader companion pane in a desktop spread.</summary>
+    public static double ReaderCompanionMinWidth { get; } = 360;
+
+    /// <summary>Maximum width of a reader companion pane in a desktop spread.</summary>
+    public static double ReaderCompanionMaxWidth { get; } = 560;
+
+    /// <summary>Preferred companion width as a fraction of the reader viewport.</summary>
+    public static double ReaderCompanionWidthRatio { get; } = 0.38;
+
+    /// <summary>Visual separation between the scripture and companion panes.</summary>
+    public static double ReaderSpreadGap { get; } = 16;
+
+    /// <summary>Minimum viewport width at which the two-pane spread can remain comfortable.</summary>
+    public static double ReaderSpreadMinWidth => ReaderViewportMinWidth + ReaderCompanionMinWidth + ReaderSpreadGap;
 }

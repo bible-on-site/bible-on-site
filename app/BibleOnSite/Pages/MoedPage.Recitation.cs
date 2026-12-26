@@ -37,8 +37,6 @@ public partial class MoedPage
     private int _focusedRangeId;
     private readonly Dictionary<int, Span> _focusedWordSpans = [];
     private ReaderRecitationEngine? _recitation;
-    private (int PerekId, int PasukNum, string? AnchorScope) _pressedPasuk = (-1, -1, null);
-    private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
     /// <summary>True while the user is scrolling — suppresses long-press arming.</summary>
@@ -194,6 +192,7 @@ public partial class MoedPage
         _focusedClipStart = 0;
         _focusedClipEnd = int.MaxValue;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         MoedRowsCollection.InputTransparent = false;
@@ -443,60 +442,6 @@ public partial class MoedPage
 #endif
     }
 
-    /// <summary>Handles pointer press — starts the Windows/desktop long-press timer.</summary>
-    private void OnPasukPointerPressed(object? sender, PointerEventArgs e)
-    {
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || IsScrolling)
-        {
-            return;
-        }
-
-        _longPressTokenSource?.Cancel();
-        _longPressTokenSource?.Dispose();
-        _longPressTokenSource = new CancellationTokenSource();
-
-        if (sender is Border border && border.BindingContext is MoedDisplayRow row)
-        {
-            _pressedPasuk = (row.PerekId, row.PasukNum, _viewModel.GetAnchorScope(row));
-            _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
-        }
-    }
-
-    /// <summary>Handles pointer release — cancels the long-press timer.</summary>
-    private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
-    {
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1, null);
-    }
-
-    /// <summary>Detects a held pointer past the long-press duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum, string? AnchorScope) pasuk, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
-            if (!token.IsCancellationRequested && _pressedPasuk == pasuk && !IsScrolling)
-            {
-                _gestureTiming.NoteLongPress();
-                ResetRecitationContext();
-                var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum, pasuk.AnchorScope);
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    UpdateSelectionBar();
-                    if (wasEmpty && _viewModel.SelectedPasukCount > 0)
-                    {
-                        SelectionHaptics.Trigger();
-                    }
-                });
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Press was released before long press duration — ignore.
-        }
-    }
-
     /// <summary>Handles long press on pasuk via LongPressBehavior — enters selection mode.</summary>
     private void OnPasukLongPressed(object? sender, EventArgs e)
     {
@@ -522,8 +467,6 @@ public partial class MoedPage
     {
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1, null);
 #if !ANDROID
         LongPressBehavior.CancelAllPending();
 #endif
@@ -539,6 +482,46 @@ public partial class MoedPage
 #else
         await Task.CompletedTask;
 #endif
+    }
+
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not MoedDisplayRow row || row.Pasuk == null)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            await HandlePasukTapAsync(row);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(row);
+        }
+    }
+
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        string text;
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            text = GetSelectedPesukimText();
+        }
+        else if (e.Parameter is MoedDisplayRow { Pasuk: { } pasuk } row)
+        {
+            var source = PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty;
+            text = $"{_viewModel.Heading}\n\n{source} {pasuk.PasukNumHeb}. {pasuk.Text}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
     }
 
     private async Task OpenFocusedPasukAsync(MoedDisplayRow row)
@@ -580,6 +563,7 @@ public partial class MoedPage
             ? _viewModel.Heading
             : $"{_viewModel.Heading} · {sectionLabel}";
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         MoedRowsCollection.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(MoedRowsCollection, true);
         RefreshFocusedRecitation();

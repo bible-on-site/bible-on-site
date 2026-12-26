@@ -1050,6 +1050,23 @@ public class AppFixture : IAsyncLifetime
         }
     }
 
+    public async Task HoldLeftClickAsync(AutomationElement element, TimeSpan duration)
+    {
+        AssertForeground();
+        var point = ClickablePoint(element);
+        AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
+        Mouse.MoveTo(point);
+        Mouse.Down(MouseButton.Left);
+        try
+        {
+            await Task.Delay(duration, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            Mouse.Up(MouseButton.Left);
+        }
+    }
+
     /// <summary>
     /// Raises the app in z-order without stealing foreground activation.
     /// Unlike BringWindowToTop, SetWindowPos reliably restacks a window owned

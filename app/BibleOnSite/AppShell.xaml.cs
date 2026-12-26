@@ -351,15 +351,36 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// change behind PendingNavigationTask and nothing replays it, leaving the
 		// loading page composited even though the reader finishes loading (#3923).
 		// Shell.Navigated is raised before that native pending navigation has
-		// necessarily completed. The loading page's Loaded event is the public
-		// signal tied to the native page actually reaching the frame.
-		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { IsLoaded: false } startupPage)
+		// necessarily completed. IsLoaded is equally not enough by itself: MAUI
+		// can publish it inside the same native Loaded notification whose final
+		// NavigationFinished callback has not run yet. Queue the swap behind that
+		// notification — when the page is already loaded as well as when the
+		// signal arrives later — without timed polling.
+		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { } startupPage)
 		{
 			if (!_startupContentSwapPending)
 			{
 				_startupContentSwapPending = true;
-				startupPage.Loaded += OnStartupPageLoaded;
+				if (startupPage.IsLoaded)
+				{
+					Dispatcher.Dispatch(SwapStartupContent);
+				}
+				else
+				{
+					startupPage.Loaded += OnStartupPageLoaded;
+				}
 			}
+			return;
+		}
+
+		SwapStartupContent();
+	}
+
+	private void SwapStartupContent()
+	{
+		_startupContentSwapPending = false;
+		if (ReaderContent.Content is PerekPage or HomePage)
+		{
 			return;
 		}
 
@@ -386,8 +407,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		{
 			return;
 		}
-		_startupContentSwapPending = false;
-		Dispatcher.Dispatch(CompleteStartup);
+		Dispatcher.Dispatch(SwapStartupContent);
 	}
 
 #if IOS || MACCATALYST

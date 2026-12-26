@@ -63,18 +63,7 @@ internal sealed class PopupFocusScope
     public void Entered()
     {
         _session++;
-        if (PlatformView()?.XamlRoot is not { } xamlRoot)
-        {
-            return;
-        }
-
-        if (PopupFocusPlan.ShouldCaptureRestoreTarget(_hasRestoreTarget))
-        {
-            _restoreTarget = FocusManager.GetFocusedElement(xamlRoot);
-            _hasRestoreTarget = true;
-            DebugLog.Write($"[PopupFocus] enter capture={DescribeFocus(_restoreTarget)}");
-        }
-
+        CaptureRestoreTarget();
         _ = FocusEntryLoopAsync(_session);
     }
 
@@ -103,13 +92,32 @@ internal sealed class PopupFocusScope
 
     private UIElement? PlatformView() => _popup.Handler?.PlatformView as UIElement;
 
+    private void CaptureRestoreTarget()
+    {
+        if (!PopupFocusPlan.ShouldCaptureRestoreTarget(_hasRestoreTarget) ||
+            PlatformView()?.XamlRoot is not { } xamlRoot)
+        {
+            return;
+        }
+
+        _restoreTarget = FocusManager.GetFocusedElement(xamlRoot);
+        _hasRestoreTarget = true;
+        DebugLog.Write($"[PopupFocus] enter capture={DescribeFocus(_restoreTarget)}");
+    }
+
     private async Task FocusEntryLoopAsync(int session)
     {
         for (var attempt = 0; attempt < MaxFocusEntryAttempts; attempt++)
         {
-            if (session != _session || PlatformView() is not { } platform)
+            if (session != _session)
             {
                 return;
+            }
+
+            if (PlatformView() is not { } platform)
+            {
+                await Task.Delay(FocusEntryRetryMilliseconds);
+                continue;
             }
 
             var focusWithinPopup = LocateFocus(platform) == PopupFocusLocation.Inside;
@@ -118,6 +126,7 @@ internal sealed class PopupFocusScope
                 return;
             }
 
+            CaptureRestoreTarget();
             var target = ResolveEntryTarget(platform, attempt);
             var focusAccepted = target?.Focus(FocusState.Keyboard) == true;
             var locationAfter = LocateFocus(platform);

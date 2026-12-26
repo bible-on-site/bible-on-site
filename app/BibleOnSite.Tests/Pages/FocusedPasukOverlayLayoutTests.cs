@@ -44,6 +44,32 @@ public class FocusedPasukOverlayLayoutTests
     }
 
     [Fact]
+    public void FocusedPasukFocusEntry_uses_stable_scripture_text_target()
+    {
+        var source = File.ReadAllText(Path.Join(AppRoot, "Controls", "FocusedPasukOverlay.xaml.cs"));
+
+        const string scopeConstruction = "_focusScope = new PopupFocusScope(this, PasukTextLabel);";
+        source.Should().Contain(scopeConstruction,
+            "Windows focus entry must target the stable selectable scripture text rather than a virtualized collection row");
+        source.IndexOf("InitializeComponent();", StringComparison.Ordinal).Should().BeLessThan(
+            source.IndexOf(scopeConstruction, StringComparison.Ordinal),
+            "the XAML-named scripture text exists before the Windows focus scope captures it");
+    }
+
+    [Fact]
+    public void WindowsPopupFocusEntry_RetriesBeforeRealizationAndCapturesLazily()
+    {
+        var source = File.ReadAllText(Path.Join(AppRoot, "Platforms", "Windows", "PopupFocusScope.cs"));
+
+        source.Should().Contain("CaptureRestoreTarget();\n        _ = FocusEntryLoopAsync(_session);",
+            "opening before the overlay has a XamlRoot must still start the realization retry loop");
+        source.Should().Contain("await Task.Delay(FocusEntryRetryMilliseconds);\n                continue;",
+            "a not-yet-realized platform view is a retryable state rather than the end of focus entry");
+        source.Should().Contain("private void CaptureRestoreTarget()",
+            "the restore target is captured once the XamlRoot exists, before the loop moves focus inside");
+    }
+
+    [Fact]
     public void FocusedPlay_keeps_a_spinner_cell_for_download_feedback()
     {
         // #3704: a focused-tap pack download swaps the headphones for this

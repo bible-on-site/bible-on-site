@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using FlaUI.Core.WindowsAPI;
 using Windows.UI.Input.Preview.Injection;
+using InjectedInputVisualizationMode = Windows.UI.Input.Preview.Injection.InjectedInputVisualizationMode;
 
 namespace BibleOnSite.Tests.E2E.Fixtures;
 
@@ -16,6 +17,7 @@ internal static class WindowsInputInjection
     private const int VirtualScreenY = 77;
     private const int VirtualScreenWidth = 78;
     private const int VirtualScreenHeight = 79;
+    private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(16);
 
     private static readonly InputInjector? Injector = InputInjector.TryCreate();
 
@@ -59,6 +61,108 @@ internal static class WindowsInputInjection
             new InjectedInputMouseInfo { MouseOptions = InjectedInputMouseOptions.LeftUp },
         ]);
     }
+
+    /// <summary>One touch contact dragged between two physical screen points.</summary>
+    public static async Task TouchSwipeAsync(Point from, Point to)
+    {
+        var injector = RequiredInjector();
+        injector.InitializeTouchInjection(InjectedInputVisualizationMode.Default);
+        try
+        {
+            foreach (var (point, options) in SwipeFrames(from, to))
+            {
+                injector.InjectTouchInput([
+                    new InjectedInputTouchInfo
+                    {
+                        PointerInfo = PointerAt(point, options),
+                        Contact = new InjectedInputRectangle { Left = -2, Top = -2, Right = 2, Bottom = 2 },
+                        Pressure = 1,
+                        TouchParameters = InjectedInputTouchParameters.Contact | InjectedInputTouchParameters.Pressure,
+                    },
+                ]);
+                await Task.Delay(FrameInterval);
+            }
+        }
+        finally
+        {
+            injector.UninitializeTouchInjection();
+        }
+    }
+
+    /// <summary>A pen stroke between two physical screen points.</summary>
+    public static async Task PenSwipeAsync(Point from, Point to)
+    {
+        var injector = RequiredInjector();
+        injector.InitializePenInjection(InjectedInputVisualizationMode.Default);
+        try
+        {
+            foreach (var (point, options) in SwipeFrames(from, to))
+            {
+                injector.InjectPenInput(new InjectedInputPenInfo
+                {
+                    PointerInfo = PointerAt(point, options),
+                    Pressure = 0.5,
+                    PenParameters = InjectedInputPenParameters.Pressure,
+                });
+                await Task.Delay(FrameInterval);
+            }
+        }
+        finally
+        {
+            injector.UninitializePenInjection();
+        }
+    }
+
+    /// <summary>A left-button drag between two physical screen points.</summary>
+    public static async Task MouseDragAsync(Point from, Point to)
+    {
+        var injector = RequiredInjector();
+        InjectedInputMouseInfo MoveTo(Point point)
+        {
+            var (x, y) = Normalize(point);
+            return new InjectedInputMouseInfo
+            {
+                MouseOptions = InjectedInputMouseOptions.Move
+                    | InjectedInputMouseOptions.Absolute
+                    | InjectedInputMouseOptions.VirtualDesk,
+                DeltaX = x,
+                DeltaY = y,
+            };
+        }
+
+        injector.InjectMouseInput([MoveTo(from), new InjectedInputMouseInfo { MouseOptions = InjectedInputMouseOptions.LeftDown }]);
+        foreach (var (point, _) in SwipeFrames(from, to))
+        {
+            injector.InjectMouseInput([MoveTo(point)]);
+            await Task.Delay(FrameInterval);
+        }
+        injector.InjectMouseInput([new InjectedInputMouseInfo { MouseOptions = InjectedInputMouseOptions.LeftUp }]);
+    }
+
+    private static IEnumerable<(Point Point, InjectedInputPointerOptions Options)> SwipeFrames(Point from, Point to)
+    {
+        const int Steps = 12;
+        const InjectedInputPointerOptions Held = InjectedInputPointerOptions.InContact
+            | InjectedInputPointerOptions.InRange
+            | InjectedInputPointerOptions.Primary;
+
+        yield return (from, Held | InjectedInputPointerOptions.PointerDown | InjectedInputPointerOptions.New);
+        for (var step = 1; step <= Steps; step++)
+        {
+            var point = new Point(
+                from.X + ((to.X - from.X) * step / Steps),
+                from.Y + ((to.Y - from.Y) * step / Steps));
+            yield return (point, Held | InjectedInputPointerOptions.Update);
+        }
+        yield return (to, InjectedInputPointerOptions.PointerUp);
+    }
+
+    private static InjectedInputPointerInfo PointerAt(Point point, InjectedInputPointerOptions options) => new()
+    {
+        PointerId = 1,
+        PointerOptions = options,
+        PixelLocation = new InjectedInputPoint { PositionX = point.X, PositionY = point.Y },
+    };
 
     private static InputInjector RequiredInjector() => Injector
         ?? throw new InvalidOperationException("Windows input injection is unavailable in this session.");

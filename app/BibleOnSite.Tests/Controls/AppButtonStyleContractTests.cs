@@ -157,6 +157,17 @@ public class AppButtonStyleContractTests
             "the text Selected variant carries AlHeperekRegular and the 48dp floor");
     }
 
+    [Fact]
+    public void ReaderBottomBar_active_articles_do_not_disable_the_perushim_switch()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml.cs"));
+
+        code.Should().NotContain("PerushimChevronButton.IsEnabled",
+            "ReaderChrome now returns to reading before docking perushim, so articles must not block the switch");
+        code.Should().NotContain("_previewPerushim.IsEnabled",
+            "the preview dock exposes the same direct articles-to-perushim switch");
+    }
+
     [Theory]
     [InlineData("PerekPickerPopup.xaml")]
     [InlineData("ParashaUnitPickerPopup.xaml")]
