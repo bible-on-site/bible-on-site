@@ -4,6 +4,7 @@
  xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
  xmlns:models="clr-namespace:BibleOnSite.Models"
  xmlns:controls="clr-namespace:BibleOnSite.Controls"
+ xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
  xmlns:fonts="clr-namespace:Fonts"
  x:Class="BibleOnSite.Controls.TanahpediaSearchPanel"
  x:DataType="viewmodels:TanahpediaSearchViewModel"
@@ -28,7 +29,7 @@
    <Setter Property="TextColor" Value="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
   </Style>
  </ContentView.Resources>
- <Grid x:Name="SearchLayout" RowDefinitions="Auto,Auto,Auto,*"
+ <Grid x:Name="SearchLayout" RowDefinitions="Auto,*"
    BackgroundColor="{AppThemeBinding Light=White, Dark=#1C2635}">
   <Border x:Name="SearchHeader" StrokeShape="RoundRectangle 0" Padding="8,0" StrokeThickness="0"
    HeightRequest="56" BackgroundColor="{AppThemeBinding Light=#F2F7FE, Dark=#20304A}">
@@ -45,7 +46,13 @@
      SemanticProperties.Description="ניקוי החיפוש" Clicked="OnClearClicked"/>
    </Grid>
   </Border>
-  <ScrollView Grid.Row="1" Orientation="Horizontal" HorizontalScrollBarVisibility="Never" AutomationId="TanahpediaSearchFilterChips">
+  <Grid Grid.Row="1" x:Name="SearchPanel" AutomationId="TanahpediaSearchPanelContent" RowDefinitions="Auto,Auto,*">
+  <Grid.MaximumWidthRequest>
+   <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+   </OnPlatform>
+  </Grid.MaximumWidthRequest>
+  <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never" AutomationId="TanahpediaSearchFilterChips">
    <HorizontalStackLayout Padding="16,8" Spacing="8">
     <controls:TappableView AutomationId="TanahpediaSearchKindsTab" Activated="OnKindsTabClicked">
      <Border Style="{StaticResource FilterChip}">
@@ -57,7 +64,7 @@
     </controls:TappableView>
    </HorizontalStackLayout>
   </ScrollView>
-  <VerticalStackLayout Grid.Row="2" Padding="16,4" Spacing="4">
+  <VerticalStackLayout Grid.Row="1" Padding="16,4" Spacing="4">
    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
     <ActivityIndicator IsRunning="{Binding IsLoading}" IsVisible="{Binding IsLoading}" WidthRequest="22" HeightRequest="22"/>
     <Label Grid.Column="1" x:Name="SearchStatus" AutomationId="TanahpediaSearchStatus" FontSize="13"
@@ -66,7 +73,7 @@
    <Label x:Name="ErrorText" IsVisible="False" Text="{Binding ErrorMessage}"
     TextColor="{AppThemeBinding Light=#B02020, Dark=#FF9090}" FontSize="13"/>
   </VerticalStackLayout>
-  <CollectionView Grid.Row="3" x:Name="ResultsList" AutomationId="TanahpediaSearchResults" ItemsSource="{Binding Results}"
+  <CollectionView Grid.Row="2" x:Name="ResultsList" AutomationId="TanahpediaSearchResults" ItemsSource="{Binding Results}"
    SelectionMode="Single" SelectionChanged="OnResultSelected" IsVisible="False">
    <CollectionView.ItemTemplate>
     <DataTemplate x:DataType="models:TanahpediaSearchHit">
@@ -82,21 +89,31 @@
     </DataTemplate>
    </CollectionView.ItemTemplate>
   </CollectionView>
-  <Label Grid.Row="3" x:Name="HintText" Margin="16,20" FontSize="15" IsVisible="False"
+  <Label Grid.Row="2" x:Name="HintText" Margin="16,20" FontSize="15" IsVisible="False"
    Text="חיפוש ערכים בתנכפדיה - אישים, מקומות, אירועים ועוד"
    TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
-  <Grid x:Name="FilterSheetOverlay" Grid.RowSpan="4" IsVisible="False" ZIndex="20">
+  </Grid>
+  <Grid x:Name="FilterSheetOverlay" Grid.RowSpan="2" IsVisible="False" ZIndex="20">
    <Grid BackgroundColor="#66000000"><Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnSheetDismissed"/></Grid.GestureRecognizers></Grid>
    <Border x:Name="FilterSheet" AutomationId="TanahpediaSearchSheet" VerticalOptions="End" HeightRequest="420"
     StrokeShape="RoundRectangle 24,24,0,0" StrokeThickness="0" Padding="16,8,16,16"
     BackgroundColor="{AppThemeBinding Light=White, Dark=#1C2635}">
+    <Border.MaximumWidthRequest>
+     <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+      <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+     </OnPlatform>
+    </Border.MaximumWidthRequest>
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
      <Grid HeightRequest="20">
       <Grid.GestureRecognizers><PanGestureRecognizer PanUpdated="OnSheetPanUpdated"/></Grid.GestureRecognizers>
       <BoxView WidthRequest="36" HeightRequest="4" CornerRadius="2" HorizontalOptions="Center" VerticalOptions="Center" Color="{AppThemeBinding Light=#D8E4F4, Dark={StaticResource Gray600}}"/>
      </Grid>
-     <Label x:Name="SheetTitle" Text="מה לחפש" FontSize="17" FontAttributes="Bold"
-      TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}"/>
+     <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+      <Label x:Name="SheetTitle" Text="מה לחפש" FontSize="17" FontAttributes="Bold" VerticalOptions="Center"
+       TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}"/>
+      <Button Grid.Column="1" Style="{StaticResource SearchIconButton}" Text="{x:Static fonts:FluentUI.dismiss_24_regular}"
+       AutomationId="TanahpediaSearchSheetDismissButton" SemanticProperties.Description="סגירת ההגדרות" Clicked="OnSheetDismissed"/>
+     </Grid>
      <ScrollView Grid.Row="2">
       <VerticalStackLayout x:Name="KindsFilters" Spacing="2"/>
      </ScrollView>
