@@ -1,5 +1,18 @@
 package com.tanah.daily929.dev.preferences
 
+import com.tanah.daily929.dev.recitation.RecitationSettings
+
+private const val ORIGINAL_PAUSES = -1.0
+private const val MAX_VERSE_PAUSE_MS = 5000.0
+private val RECITATION_SPEED_RANGE = 0.5..2.0
+private val RECITATION_VOLUME_RANGE = 0.0..1.0
+
+private fun normalizeAudio(value: Double, fallback: Double, range: ClosedFloatingPointRange<Double>): Double =
+    if (value.isFinite()) value.coerceIn(range) else fallback
+
+private fun normalizeVersePause(value: Double): Int =
+    normalizeAudio(value, ORIGINAL_PAUSES, ORIGINAL_PAUSES..MAX_VERSE_PAUSE_MS).toInt()
+
 /**
  * Platform key/value edge for application preferences — the runtime shape of
  * what MAUI Essentials writes. Implemented on Android by the application's
@@ -44,7 +57,7 @@ interface PreferenceKeyValueStore {
  */
 class AppPreferences(
     private val store: PreferenceKeyValueStore,
-) {
+) : RecitationSettings {
     /** Which perek the reader and featured card resolve: today's (0) or last learnt (1). */
     var perekToLoad: Int
         get() = normalizePerekToLoad(store.getInt(KEY_PEREK_TO_LOAD, PEREK_TO_LOAD_DEFAULT))
@@ -157,6 +170,44 @@ class AppPreferences(
             notifyChanged()
         }
 
+    /** Global קריינות switch — an unset preference resolves to enabled. */
+    var qriynotEnabled: Boolean
+        get() = store.getBoolean(KEY_QRIYNOT_ENABLED, true)
+        set(value) {
+            store.putBoolean(KEY_QRIYNOT_ENABLED, value)
+            notifyChanged()
+        }
+
+    override var recitationSpeed: Double
+        get() = normalizeAudio(store.getDouble(KEY_RECITATION_SPEED, 1.0), 1.0, RECITATION_SPEED_RANGE)
+        set(value) {
+            store.putDouble(KEY_RECITATION_SPEED, normalizeAudio(value, 1.0, RECITATION_SPEED_RANGE))
+            notifyChanged()
+        }
+
+    override var recitationVolume: Double
+        get() = normalizeAudio(store.getDouble(KEY_RECITATION_VOLUME, 1.0), 1.0, RECITATION_VOLUME_RANGE)
+        set(value) {
+            store.putDouble(KEY_RECITATION_VOLUME, normalizeAudio(value, 1.0, RECITATION_VOLUME_RANGE))
+            notifyChanged()
+        }
+
+    /** MAUI stores the pause as a double; the engine works in whole milliseconds. */
+    override var recitationVersePauseMs: Int
+        get() = normalizeVersePause(store.getDouble(KEY_RECITATION_VERSE_PAUSE_MS, ORIGINAL_PAUSES))
+        set(value) {
+            store.putDouble(KEY_RECITATION_VERSE_PAUSE_MS, normalizeVersePause(value.toDouble()).toDouble())
+            notifyChanged()
+        }
+
+    /** Whether the reader follows the sounding pasuk. */
+    var recitationAutoScroll: Boolean
+        get() = store.getBoolean(KEY_RECITATION_AUTO_SCROLL, true)
+        set(value) {
+            store.putBoolean(KEY_RECITATION_AUTO_SCROLL, value)
+            notifyChanged()
+        }
+
     /** Reads one divine-name replacement option string into the typed option. */
     fun divineNameMaskOption(key: String, defaultValue: String): String = store.getString(key, defaultValue)
 
@@ -207,6 +258,11 @@ class AppPreferences(
 
     private fun serializeBookmarks(ids: Set<Int>): String =
         ids.sorted().joinToString(",", "[", "]")
+
+    /** Removes a listener registered with [addChangeListener]. */
+    fun removeChangeListener(listener: () -> Unit) {
+        changeListeners.remove(listener)
+    }
 
     /** Listener registration for the single preferences-changed event shape. */
     fun addChangeListener(listener: () -> Unit) {
@@ -259,6 +315,21 @@ class AppPreferences(
 
         /** Normative key for the bookmarked perakim JSON array. */
         const val KEY_BOOKMARKED_PERAKIM = "bookmarkedPerakim"
+
+        /** Normative key for the קריינות switch. */
+        const val KEY_QRIYNOT_ENABLED = "qriynotEnabled"
+
+        /** Normative key for the recitation speed. */
+        const val KEY_RECITATION_SPEED = "recitationSpeed"
+
+        /** Normative key for the recitation volume. */
+        const val KEY_RECITATION_VOLUME = "recitationVolume"
+
+        /** Normative key for the pause between pesukim. */
+        const val KEY_RECITATION_VERSE_PAUSE_MS = "recitationVersePauseMs"
+
+        /** Normative key for following the sounding pasuk. */
+        const val KEY_RECITATION_AUTO_SCROLL = "recitationAutoScroll"
 
         /** Normative keys for the per-name masking options. */
         const val KEY_MASK_ELOHIM = "divineNameMaskElohim"

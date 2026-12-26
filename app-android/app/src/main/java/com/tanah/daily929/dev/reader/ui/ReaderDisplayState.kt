@@ -3,12 +3,10 @@ package com.tanah.daily929.dev.reader.ui
 import android.content.Context
 import android.os.Handler
 import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
-import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
-import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import java.util.concurrent.ExecutorService
 
 /**
@@ -49,38 +47,10 @@ class ReaderDisplayState(
 
     /** The current display-transform inputs, snapshotted from preferences. */
     fun displayInputs(): PasukDisplayInputs = PasukDisplayInputs(
-        masking = maskingOptions(),
+        masking = preferences.divineNameMaskingOptions(),
         taamim = taamimTable,
         taamimMode = taamimMode(),
     )
-
-    /** The masking options snapshot — per-name strings map to typed options. */
-    fun maskingOptions(): DivineNameMaskingOptions = DivineNameMaskingOptions(
-        enabled = preferences.divineNameMaskingEnabled,
-        elohim = NameReplacement(
-            maskOption(AppPreferences.KEY_MASK_ELOHIM, HYPHEN),
-            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_ELOHIM_CUSTOM),
-        ),
-        yhwh = NameReplacement(
-            maskOption(AppPreferences.KEY_MASK_YHWH, HEH),
-            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_YHWH_CUSTOM),
-        ),
-        el = NameReplacement(maskOption(AppPreferences.KEY_MASK_EL, HYPHEN)),
-        shaddai = NameReplacement(
-            maskOption(AppPreferences.KEY_MASK_SHADDAI, ASIS),
-            preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
-        ),
-    )
-
-    private fun maskOption(key: String, defaultValue: String): DivineNameMaskOption =
-        when (preferences.divineNameMaskOption(key, defaultValue)) {
-            ELOKIM -> DivineNameMaskOption.ELOKIM
-            HYPHEN -> DivineNameMaskOption.HYPHEN
-            HEH -> DivineNameMaskOption.HEH
-            DALET -> DivineNameMaskOption.DALET
-            CUSTOM -> DivineNameMaskOption.CUSTOM
-            else -> DivineNameMaskOption.AS_IS
-        }
 
     /** The active taamim display mode. */
     fun taamimMode(): TaamimMode = when (preferences.taamimMode) {
@@ -150,15 +120,5 @@ class ReaderDisplayState(
     fun toggleMasking() {
         preferences.divineNameMaskingEnabled = !preferences.divineNameMaskingEnabled
         invalidate()
-    }
-
-    /** The masking option strings of the durable preference contract. */
-    private companion object {
-        const val HYPHEN = "hyphen"
-        const val HEH = "heh"
-        const val DALET = "dalet"
-        const val ELOKIM = "elokim"
-        const val CUSTOM = "custom"
-        const val ASIS = "asis"
     }
 }

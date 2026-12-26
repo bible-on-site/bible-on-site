@@ -10,6 +10,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
+import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
@@ -52,6 +53,7 @@ internal class ProductShellController(
     fun onCreate(savedInstanceState: Bundle?) {
         val perushimEnvironment = AndroidPerushimEnvironment(activity)
         state.perushimEnvironment = perushimEnvironment
+        state.recitationEnvironment = AndroidRecitationEnvironment(activity)
         state.perushimPackInteraction = PerushimPackInteraction(perushimEnvironment, handler, background)
         navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
@@ -135,6 +137,8 @@ internal class ProductShellController(
         state.readerSurface = null
         state.perushimEnvironment?.close()
         state.perushimEnvironment = null
+        state.recitationEnvironment?.close()
+        state.recitationEnvironment = null
         background.shutdown()
     }
 

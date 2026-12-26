@@ -44,8 +44,8 @@ import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The native preferences screen — the perushim pack lifecycle controls and
- * the durable inline-commentary cap, and daily perek notifications.
+ * The native preferences screen — the perushim pack lifecycle controls, the
+ * durable inline-commentary cap, recitation, and daily perek reminders.
  */
 @Composable
 internal fun PreferencesScreen(
@@ -86,7 +86,13 @@ internal fun PreferencesScreen(
             Spacer(modifier = Modifier.height(16.dp))
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
-            InlineLimitCard(state.preferences)
+            val preferences = state.preferences
+            val recitation = state.recitationEnvironment
+            InlineLimitCard(preferences)
+            if (preferences != null && recitation != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                RecitationPreferencesSection(preferences, recitation)
+            }
         }
     }
     if (interaction.removalConfirmationVisible) {
