@@ -105,7 +105,8 @@
 
                             <!-- Rename state: empty text is meaningful — it returns the row to source-only display. -->
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4"
-                                  IsVisible="{Binding IsRenaming}">
+                                  IsVisible="{Binding IsRenaming}"
+                                  PropertyChanged="OnRenameEditorPropertyChanged">
                                 <Entry Text="{Binding EditingName}"
                                        AutomationId="{Binding EditorAutomationId}"
                                        SemanticProperties.Description="{Binding EditorAccessibilityDescription}"
@@ -115,6 +116,9 @@
                                        BackgroundColor="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray800}}"
                                        HorizontalTextAlignment="Start"
                                        ReturnType="Done"
+                                       Completed="OnRenameEditorCompleted"
+                                       HandlerChanging="OnRenameEditorHandlerChanging"
+                                       HandlerChanged="OnRenameEditorHandlerChanged"
                                        VerticalOptions="Center"/>
                                 <Button Grid.Column="1" Style="{x:Static controls:AppButtonStyles.Primary}"
                                         AutomationId="{Binding SaveAutomationId}"

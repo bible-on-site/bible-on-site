@@ -33,6 +33,9 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
     [Fact]
     public async Task Bookmark_SaveRenameOpenAndDelete_WorksInTheAppUi()
     {
+        await fixture.ResizeLogicalAsync(1000, 840);
+        fixture.MoveWindowAsideForNativeInput();
+        fixture.RaiseWindowInZOrder();
         await fixture.OpenChapterFromHomeAsync("בראשית 10", "בראשית י");
         var window = fixture.MainWindow.Patterns.Window.Pattern;
         if (window.WindowVisualState.Value != WindowVisualState.Normal)
@@ -88,6 +91,8 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
             .Should().NotBeNull("the custom name renders alongside the canonical source");
         CaptureScreenshot("3884-manager-phone-renamed.png");
 
+        await VerifyKeyboardRenameAsync();
+
         await ClickAsync("BookmarkOpen_11");
         (await WaitForPerekSourceAsync("בראשית יא")).Should().NotBeNull(
             "opening must navigate away from the startup perek to the bookmark target");
@@ -113,6 +118,50 @@ public sealed class BookmarkFlowTests(BookmarksFixture fixture)
         await fixture.ResizeLogicalAsync(480, 900);
         CaptureScreenshot("3884-manager-phone-empty.png");
     }
+
+    private async Task VerifyKeyboardRenameAsync()
+    {
+        fixture.ActivateWindow();
+        const string renameId = "BookmarkRename_11";
+        const string editorId = "BookmarkNameEditor_11";
+        const string savedName = "k";
+
+        await ClickAsync(renameId);
+        (await WaitForFocusedAsync(editorId)).Should().NotBeNull("Rename focuses its inline editor");
+        WindowsInputInjection.PressChord([VirtualKeyShort.CONTROL], VirtualKeyShort.KEY_A);
+        WindowsInputInjection.PressKey(VirtualKeyShort.KEY_K);
+        await VerifyEditorTextAsync(editorId, savedName);
+        CaptureScreenshot("2766-bookmark-rename-keyboard-focus.png");
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByName(savedName))
+            .FirstOrDefault(element => !element.IsOffscreen))).Should().NotBeNull("Enter saves the name");
+        (await WaitForFocusedAsync(renameId)).Should().NotBeNull("Enter restores focus");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.ENTER);
+        (await WaitForFocusedAsync(editorId)).Should().NotBeNull();
+        WindowsInputInjection.PressChord([VirtualKeyShort.CONTROL], VirtualKeyShort.KEY_A);
+        WindowsInputInjection.PressKey(VirtualKeyShort.KEY_X);
+        await VerifyEditorTextAsync(editorId, "x");
+        WindowsInputInjection.PressKey(VirtualKeyShort.ESCAPE);
+        (await WaitForFocusedAsync(renameId)).Should().NotBeNull("Escape cancels and restores focus");
+        CaptureScreenshot("2766-bookmark-rename-keyboard-restored.png");
+
+        WindowsInputInjection.PressKey(VirtualKeyShort.ENTER);
+        var reopened = await WaitForFocusedAsync(editorId);
+        reopened.Should().NotBeNull();
+        reopened!.AsTextBox().Text.Should().Be(savedName, "Escape did not persist the draft");
+        await ClickAsync("BookmarkNameCancel_11");
+        (await WaitForFocusedAsync(renameId)).Should().NotBeNull("the Cancel button restores focus too");
+    }
+
+    private async Task VerifyEditorTextAsync(string id, string text) =>
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId(id))
+            .FirstOrDefault(element => !element.IsOffscreen && element.AsTextBox().Text == text)))
+            .Should().NotBeNull("typing changes the visible editor before pressing a shortcut");
+
+    private Task<AutomationElement?> WaitForFocusedAsync(string id) =>
+        fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId(id))
+            .FirstOrDefault(element => !element.IsOffscreen && element.FrameworkAutomationElement.HasKeyboardFocus));
 
     private async Task NavigateUnitAsync(VirtualKeyShort key)
     {
