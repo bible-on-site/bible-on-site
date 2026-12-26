@@ -12,13 +12,14 @@ internal static class NativeRowButton
 {
 	public static Microsoft.UI.Xaml.Controls.Button Create()
 	{
-		var button = new Microsoft.UI.Xaml.Controls.Button
+		var button = new PointerClickButton
 		{
 			Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
 			BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
 			Padding = new Microsoft.UI.Xaml.Thickness(0),
 			CornerRadius = new Microsoft.UI.Xaml.CornerRadius(6),
 			HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+			VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
 			HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
 			VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch,
 		};
@@ -39,6 +40,29 @@ internal static class NativeRowButton
 		button.Tapped += static (_, e) => e.Handled = true;
 		button.DoubleTapped += static (_, e) => e.Handled = true;
 		return button;
+	}
+
+	/// <summary>
+	/// WinUI raises pointer-driven Click synchronously from ButtonBase.OnPointerReleased.
+	/// Remembering only that synchronous window separates a real pointer click from
+	/// keyboard/UIA clicks without a press counter that can outlive its gesture.
+	/// </summary>
+	internal sealed class PointerClickButton : Microsoft.UI.Xaml.Controls.Button
+	{
+		public bool IsPointerClickActivation { get; private set; }
+
+		protected override void OnPointerReleased(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+		{
+			IsPointerClickActivation = true;
+			try
+			{
+				base.OnPointerReleased(e);
+			}
+			finally
+			{
+				IsPointerClickActivation = false;
+			}
+		}
 	}
 
 	/// <summary>

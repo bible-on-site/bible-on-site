@@ -29,10 +29,9 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	private readonly PressGestureTracker _holdPress = new();
 	private Microsoft.UI.Xaml.DispatcherTimer? _holdTimer;
 	private EventHandler<object>? _holdTimerTickHandler;
-	private bool _penBarrelPress;
+	private readonly Dictionary<Microsoft.UI.Input.PointerDeviceType, bool> _penBarrelPressByDevice = new();
 	private bool _swiped;
 	private Windows.Foundation.Point _pressOrigin;
-	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
 
 	public static readonly IPropertyMapper<TappableView, TappableViewHandler> Mapper =
@@ -103,11 +102,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		// ordinary tap action; keyboard and UIA Invoke get the row's explicit
 		// keyboard action when one is wired, so a pasuk opens its focused
 		// surface instead of merely starting a pointer-oriented audio preview.
-		var pointerDriven = _pendingPointerPressCount > 0;
-		if (_pendingPointerPressCount > 0)
-		{
-			_pendingPointerPressCount--;
-		}
+		var pointerDriven = sender is NativeRowButton.PointerClickButton { IsPointerClickActivation: true };
 		if (_holdPress.ConsumeLongPress() || (pointerDriven && _swiped))
 		{
 			return;
@@ -142,8 +137,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	private void OnButtonPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
 		// Only primary presses can become Button.Click. Right/middle mouse and
-		// pen-barrel presses neither capture nor click, so counting them would
-		// make the next keyboard or UIA activation inherit a stale pointer press.
+		// pen-barrel presses neither capture nor click, so they must not arm
+		// the row's press-and-hold tracking.
 		if (sender is not Microsoft.UI.Xaml.UIElement element)
 		{
 			return;
@@ -151,7 +146,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 		var point = e.GetCurrentPoint(element);
 		var properties = point.Properties;
-		_penBarrelPress = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Pen &&
+		_penBarrelPressByDevice[e.Pointer.PointerDeviceType] = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Pen &&
 			properties.IsBarrelButtonPressed;
 		if (properties.IsRightButtonPressed || properties.IsMiddleButtonPressed || properties.IsBarrelButtonPressed ||
 			(e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !properties.IsLeftButtonPressed))
@@ -159,7 +154,6 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			return;
 		}
 
-		_pendingPointerPressCount++;
 		_swiped = false;
 		_pressOrigin = point.Position;
 		// WinUI's touch/pen press-and-hold gesture is not reliable through the
@@ -257,22 +251,18 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	{
 		StopHoldTimer();
 		_holdPress.Cancel();
-		// A release that becomes Click is processed before this queued cleanup,
-		// a canceled capture leaves no stale press behind for a later keyboard
-		// or UIA activation to inherit.
+		// A release that becomes Click is processed before this queued cleanup;
+		// defer consuming a completed long press so Click can still see it first.
 		if (sender is Microsoft.UI.Xaml.Controls.Button button)
 		{
-			button.DispatcherQueue.TryEnqueue(() =>
-			{
-				_pendingPointerPressCount = 0;
-				_holdPress.ConsumeLongPress();
-			});
+			button.DispatcherQueue.TryEnqueue(() => _holdPress.ConsumeLongPress());
 		}
 	}
 
 	private void OnButtonRightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
 	{
-		if (!_penBarrelPress && e.PointerDeviceType is Microsoft.UI.Input.PointerDeviceType.Touch or Microsoft.UI.Input.PointerDeviceType.Pen)
+		var penBarrelPress = _penBarrelPressByDevice.TryGetValue(e.PointerDeviceType, out var barrelPressed) && barrelPressed;
+		if (!penBarrelPress && e.PointerDeviceType is Microsoft.UI.Input.PointerDeviceType.Touch or Microsoft.UI.Input.PointerDeviceType.Pen)
 		{
 			// The explicit hold timer already owns touch/pen press-and-hold.
 			// Swallow WinUI's duplicate conversion of that same gesture.

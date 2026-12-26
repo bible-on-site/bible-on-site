@@ -202,7 +202,6 @@ public sealed class ReaderChrome
     private (bool InputTransparent, Action RestoreAccessibility)? _readerInteraction;
     private bool _spreadActive;
     private bool _articlesSpreadActive;
-    private bool _spreadBaselineCaptured;
     private Thickness _readingBaseMargin;
     private Thickness _articlesBaseMargin;
     private Thickness _progressBaseMargin;
@@ -526,14 +525,11 @@ public sealed class ReaderChrome
 
     private void CaptureCompanionSpreadBaseline()
     {
-        if (_spreadBaselineCaptured) { return; }
-
         _readingBaseMargin = MarginOf(ReadingSurface);
         _articlesBaseMargin = MarginOf(_ui.ArticlesView);
         _progressBaseMargin = MarginOf(_ui.ReadingProgressIndicator);
         _bottomBarBaseMargin = MarginOf(_ui.BottomBar);
         _articlesBaseColumnCount = ColumnCountOf(_ui.ArticlesView);
-        _spreadBaselineCaptured = true;
     }
 
     private static int ColumnCountOf(IReaderArticlesSurface articles) =>
@@ -562,7 +558,10 @@ public sealed class ReaderChrome
         var useSpread = useArticlesSpread || usePerushimSpread;
         if (!useSpread && !_spreadActive) { return; }
 
-        CaptureCompanionSpreadBaseline();
+        if (!_spreadActive)
+        {
+            CaptureCompanionSpreadBaseline();
+        }
         if (!useSpread)
         {
             SetMargin(ReadingSurface, _readingBaseMargin);
@@ -659,6 +658,11 @@ public sealed class ReaderChrome
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
     private async void OnPerushimToggleRequested(object? sender, EventArgs e)
     {
+        if (!_ui.PerushimSheet.IsOpen && (IsShowingArticles || _articlesRequest is not null))
+        {
+            ShowReading();
+        }
+
         var (hostHeight, availableHeight, hostWidth, dockedWidth) = MeasurePerushimSpace();
         await _ui.PerushimSheet.ToggleAsync(hostHeight, availableHeight, hostWidth, dockedWidth);
     }

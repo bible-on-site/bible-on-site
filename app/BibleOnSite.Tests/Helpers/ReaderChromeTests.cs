@@ -874,6 +874,41 @@ public class ReaderChromeTests
     }
 
     [Fact]
+    public void PerushimDock_RecapturesTheReaderBaselineAfterSpreadCollapse()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Host.Arrange(new Rect(0, 0, 1600, 800));
+            rig.ContentArea.Arrange(new Rect(0, 56, 1600, 744));
+            rig.Toolbar.Arrange(new Rect(0, 0, 1600, 56));
+            _ = rig.CreateChrome();
+            rig.BottomBar.RaisePerushimToggle();
+            rig.Sheet.RaiseOpenChanged(false);
+            rig.Content.Margin.Should().Be(new Thickness());
+            var updatedBaseline = new Thickness(12, 0, 30, 0);
+            rig.Content.Margin = updatedBaseline;
+
+            rig.BottomBar.RaisePerushimToggle();
+
+            var plan = DesktopSpreadPlan.ForWidth(1600);
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap + updatedBaseline.Right,
+                "a margin earned while the spread was inactive becomes the next spread's baseline rather than being overwritten by the first snapshot");
+            rig.Content.Margin.Left.Should().Be(updatedBaseline.Left);
+
+            rig.Sheet.RaiseOpenChanged(false);
+
+            rig.Content.Margin.Should().Be(updatedBaseline);
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
     public void OpenPerushimDock_NarrowingRestoresTheSheetAndWideningRedocksIt()
     {
         var previous = ReaderChrome.TestWideCompanionSpread;
@@ -1060,6 +1095,39 @@ public class ReaderChromeTests
                 "a reader without the optional progress surface still shifts the dock beneath scripture");
             rig.Articles.ItemsLayout.Should().BeSameAs(LinearItemsLayout.Vertical,
                 "a non-grid articles layout has no column count for the spread to narrow");
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
+    public void PerushimToggle_FromWideArticlesSpread_ReturnsToReadingBeforeDocking()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.Host.Arrange(new Rect(0, 0, 1600, 800));
+            rig.ContentArea.Arrange(new Rect(0, 56, 1600, 744));
+            rig.Toolbar.Arrange(new Rect(0, 0, 1600, 56));
+            var chrome = rig.CreateChrome();
+            rig.BottomBar.RaiseArticles();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeTrue();
+
+            rig.BottomBar.RaisePerushimToggle();
+
+            var plan = DesktopSpreadPlan.ForWidth(1600);
+            chrome.IsShowingArticles.Should().BeFalse("the companion lane is mutually exclusive instead of stacking the sheet over articles");
+            rig.Articles.IsVisible.Should().BeFalse();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Sheet.Toggles.Should().ContainSingle()
+                .Which.Should().Be((800d, 736d, 1600d, plan.CompanionWidth));
+            rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
+                "after leaving articles the perushim dock owns the one wide companion lane");
         }
         finally
         {

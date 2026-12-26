@@ -34,6 +34,19 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
         var pasukTextElement = row.FindFirstDescendant(fixture.CF.ByAutomationId("PasukText"));
         pasukTextElement.Should().NotBeNull("the native row hosts the realized scripture text");
         pasukTextElement!.Name.Should().NotBeNullOrWhiteSpace();
+        var invokeContainer = ListItemPasukInvokeTarget(row);
+        invokeContainer.Should().NotBeNull("the pasuk row remains hosted by an invocable ItemsView item container");
+        var nativeButton = invokeContainer!.FindAllDescendants(fixture.CF.ByControlType(ControlType.Button))
+            .FirstOrDefault(HasPasukText);
+        nativeButton.Should().NotBeNull("the item container hosts the row's native Button");
+        var containerBounds = invokeContainer.BoundingRectangle;
+        var buttonBounds = nativeButton!.BoundingRectangle;
+        Math.Abs(buttonBounds.Left - containerBounds.Left).Should().BeLessThanOrEqualTo(1,
+            "the row Button must fill the invoking container horizontally so pointer input cannot hit container chrome");
+        Math.Abs(buttonBounds.Right - containerBounds.Right).Should().BeLessThanOrEqualTo(1);
+        Math.Abs(buttonBounds.Top - containerBounds.Top).Should().BeLessThanOrEqualTo(1,
+            "the row Button must fill the invoking container vertically so a pointer click cannot take the container's keyboard-invocation path");
+        Math.Abs(buttonBounds.Bottom - containerBounds.Bottom).Should().BeLessThanOrEqualTo(1);
         CaptureScreenshot("pasuk-row-keyboard-focus.png");
 
         fixture.Click(row, MouseButton.Right);

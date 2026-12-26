@@ -655,7 +655,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             ReaderItemsViewKeyboard.Attach(
                 keyboardList,
-                static item => item is PasukDisplayItem row ? row.PasukNum : null,
+                static item => item is PasukDisplayItem { Pasuk: not null } row ? row.Pasuk : null,
                 OnPasukKeyboardActivated,
                 OnPasukRightClicked,
                 OnPasukCopyActivated,
@@ -1182,20 +1182,35 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         _ => null
     };
 
+    private Pasuk? ResolvePasukParameter(object? parameter)
+    {
+        var pasuk = parameter switch
+        {
+            PasukDisplayItem { Pasuk: not null } item => item.Pasuk,
+            Pasuk direct => direct,
+            int number => _viewModel.Perek?.Pasukim.FirstOrDefault(candidate => candidate.PasukNum == number),
+            _ => null
+        };
+        return pasuk is not null &&
+            _viewModel.Perek?.Pasukim.Any(candidate => ReferenceEquals(candidate, pasuk)) == true
+            ? pasuk
+            : null;
+    }
+
     /// <summary>
     /// Handles right-click on pasuk - enters selection mode (Windows only).
     /// </summary>
     private void OnPasukRightClicked(object? sender, TappedEventArgs e)
     {
 #if WINDOWS
-        if (e.Parameter is int pasukNum)
+        if (ResolvePasukParameter(e.Parameter) is { } pasuk)
         {
             // Don't note a long press - right-click doesn't need debounce
             // Entering selection must not kill in-flight playback or its moving
             // word marker (#2473).
             ResetRecitationContext(stopPlayback: false);
             var wasEmpty = _viewModel.SelectedPasukNums.Count == 0;
-            _viewModel.ToggleSelectedPasuk(pasukNum);
+            _viewModel.ToggleSelectedPasuk(pasuk.PasukNum);
             UpdatePasukSelection();
             // Vibrate when entering selection mode
             if (wasEmpty && _viewModel.SelectedPasukNums.Count > 0)

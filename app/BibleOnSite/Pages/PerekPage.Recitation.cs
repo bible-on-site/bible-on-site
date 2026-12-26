@@ -407,8 +407,7 @@ public partial class PerekPage
     /// </summary>
     private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
     {
-        if (e.Parameter is not int number ||
-            _viewModel.Perek?.Pasukim.FirstOrDefault(p => p.PasukNum == number) is not { } pasuk)
+        if (ResolvePasukParameter(e.Parameter) is not { } pasuk)
         {
             return;
         }
@@ -440,8 +439,7 @@ public partial class PerekPage
         {
             copied = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum));
         }
-        else if (e.Parameter is int number &&
-            pasukim.FirstOrDefault(pasuk => pasuk.PasukNum == number) is { } pasuk)
+        else if (ResolvePasukParameter(e.Parameter) is { } pasuk)
         {
             copied = [pasuk];
         }
