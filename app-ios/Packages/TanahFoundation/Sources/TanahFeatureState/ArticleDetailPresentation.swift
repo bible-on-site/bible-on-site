@@ -59,7 +59,8 @@ public enum ArticleHTMLDocument {
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
                 font-src data:;
-                img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
+                img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com data:;
+                media-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
                 base-uri 'none'; form-action 'none'">
             <style>
             \(fontCSS)

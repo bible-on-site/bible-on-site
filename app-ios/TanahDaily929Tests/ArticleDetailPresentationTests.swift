@@ -21,6 +21,24 @@ final class ArticleDetailPresentationTests: XCTestCase {
         XCTAssertFalse(html.contains("-apple-system"))
     }
 
+    func testArticleDocumentAllowsProductionMediaAndInlineImages() throws {
+        let body = """
+            <video controls><source src='https://bible-on-site-assets.s3.il-central-1.amazonaws.com/lesson.mp4'></video>
+            <audio controls><source src='https://bible-on-site-assets.s3.il-central-1.amazonaws.com/lesson.mp3'></audio>
+            <img src='data:image/png;base64,iVBORw0KGgo='>
+            """
+        let article = try makeResponse(body: body).articleById
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: nil, article: article)
+        let html = ArticleHTMLDocument.render(detail: detail, fontSize: 17)
+        let assetHost = "https://bible-on-site-assets.s3.il-central-1.amazonaws.com"
+
+        XCTAssertTrue(html.contains("media-src \(assetHost);"))
+        XCTAssertTrue(html.contains("img-src \(assetHost) data:;"))
+        XCTAssertTrue(html.contains("<video controls><source src='\(assetHost)/lesson.mp4'></video>"))
+        XCTAssertTrue(html.contains("<audio controls><source src='\(assetHost)/lesson.mp3'></audio>"))
+        XCTAssertTrue(html.contains("<img src='data:image/png;base64,iVBORw0KGgo='>"))
+    }
+
     @MainActor
     func testWebKitRoutesRootRelativeArticleLinkToPerekAndResolvesOtherLinks() async throws {
         let body =
