@@ -6,6 +6,17 @@ import XCTest
 final class PerekCatalogServiceTests: XCTestCase {
     private static let today = 5_780_0101
 
+    func testSearchUsesBundledPerekAndPasukTextAndKeepsThePasukAnchor() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))
+        let service = SearchService(catalogService: try makeCatalogService(fixture: fixture))
+        let perek = try await service.search("שְׁמוּאֵל ב א", kinds: [.perek], authors: [], todayDateNumber: Self.today)
+        XCTAssertTrue(perek.hits.contains { $0.destination == .route(.calendarReader(.calendar(perekID: 5))) })
+        let pasuk = try await service.search("על אלהים", kinds: [.pasuk], authors: [], todayDateNumber: Self.today)
+        XCTAssertEqual(pasuk.hits.map(\.destination), [.route(.calendarReader(.calendar(perekID: 1, pasukNumber: 1)))])
+        XCTAssertFalse(pasuk.scriptureUnavailable)
+    }
+
     func testAdoptedBundledDatabaseProducesCatalogScheduleAdditionalsAndPasukCounts() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)

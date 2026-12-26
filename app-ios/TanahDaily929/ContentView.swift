@@ -16,6 +16,12 @@ struct ContentView: View {
         .onAppear {
             viewModel.start()
         }
+        .sheet(isPresented: $viewModel.indexPickerPresented) {
+            IndexPickerView(viewModel: viewModel)
+        }
+        .task {
+            await viewModel.observeMoadimCatalog()
+        }
         .onOpenURL { url in
             viewModel.handleOpenURL(url)
         }

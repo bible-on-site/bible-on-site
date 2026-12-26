@@ -14,6 +14,7 @@ final class TanahDaily929UITests: XCTestCase {
         XCTAssertTrue(app.buttons["HomePreferences"].exists)
         XCTAssertTrue(app.buttons["HomeDailyPerek"].exists)
         XCTAssertTrue(app.buttons["HomeIndex"].exists)
+        XCTAssertFalse(app.buttons["HomeMasora"].exists)
 
         let splitShell = app.descendants(matching: .any).matching(identifier: "AdaptiveSplitShell").firstMatch
         let multiColumnHome = app.descendants(matching: .any).matching(identifier: "HomeMultiColumnLayout").firstMatch
@@ -58,6 +59,10 @@ final class TanahDaily929UITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["HomeDailyPerek"].waitForExistence(timeout: 5))
         captureScreenshot(name: "after-detail-edge-swipe-home")
+
+        verifyPreferencesUpdateMasoraTile(app: app)
+        verifySearchResultNavigation(app: app)
+        verifyNativeCatalogLists(app: app)
     }
 
     @MainActor
@@ -277,6 +282,64 @@ final class TanahDaily929UITests: XCTestCase {
 
 extension TanahDaily929UITests {
     @MainActor
+    private func verifyPreferencesUpdateMasoraTile(app: XCUIApplication) {
+        let preferences = app.buttons["HomePreferences"]
+        let masora = app.buttons["HomeMasora"]
+        let back = app.buttons["TopBarBackButton"]
+        let toggle = app.switches["MasoraMenuEnabled"]
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+
+        preferences.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        switchControl.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        captureScreenshot(name: "after-preferences-masora-enabled")
+        back.tap()
+        XCTAssertTrue(masora.waitForExistence(timeout: 5))
+
+        preferences.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        switchControl.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        back.tap()
+        XCTAssertTrue(preferences.waitForExistence(timeout: 5))
+        XCTAssertFalse(masora.exists)
+    }
+
+    @MainActor
+    private func verifySearchResultNavigation(app: XCUIApplication) {
+        app.buttons["HomeGlobalSearch"].tap()
+        let input = app.textFields["HomeSearchInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let termsResult = app.buttons["SearchResult-terms"]
+        XCTAssertFalse(termsResult.exists)
+        input.tap()
+        input.typeText("terms\n")
+        XCTAssertTrue(termsResult.waitForExistence(timeout: 5))
+        captureScreenshot(name: "after-search-query-results")
+        termsResult.tap()
+        XCTAssertTrue(app.navigationBars["תנאי שימוש ופרטיות"].waitForExistence(timeout: 5))
+        app.buttons["TopBarHomeButton"].tap()
+    }
+
+    @MainActor
+    private func verifyNativeCatalogLists(app: XCUIApplication) {
+        let moadim = app.buttons["HomeMoadim"]
+        XCTAssertTrue(moadim.waitForExistence(timeout: 5))
+        moadim.tap()
+        XCTAssertTrue(app.scrollViews["MoadimList"].waitForExistence(timeout: 5))
+        captureScreenshot(name: "after-native-moadim-list-offline")
+        app.buttons["TopBarBackButton"].tap()
+
+        let authors = app.buttons["HomeAuthors"]
+        XCTAssertTrue(authors.waitForExistence(timeout: 5))
+        authors.tap()
+        XCTAssertTrue(app.textFields["AuthorsSearchInput"].waitForExistence(timeout: 5))
+        captureScreenshot(name: "after-native-authors-list")
+    }
+
+    @MainActor
     private func verifyMasoraReaderEntry(app: XCUIApplication) {
         let homeButton = app.buttons["TopBarHomeButton"]
         XCTAssertTrue(homeButton.waitForExistence(timeout: 5))
@@ -300,8 +363,16 @@ extension TanahDaily929UITests {
         XCTAssertEqual(closingBreak.label, "פרשה פתוחה")
         captureScreenshot(name: "after-masora-reader-first-unit")
 
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            app.buttons["ReaderCompanionOpen"].tap()
+            let companionHeading = app.staticTexts["MasoraUnitCompanionHeading"]
+            XCTAssertTrue(companionHeading.waitForExistence(timeout: 5))
+            app.buttons["ReaderCompanionClose"].tap()
+        }
+
         let heading = app.descendants(matching: .any).matching(identifier: "MasoraUnitHeading").firstMatch
         let nextButton = app.buttons["ReaderNextUnit"]
+        XCTAssertEqual(nextButton.label, "היחידה הבאה")
         performProgrammaticTurn(source: heading, nextButton: nextButton)
         captureScreenshot(name: "after-masora-reader-unit-turn")
     }

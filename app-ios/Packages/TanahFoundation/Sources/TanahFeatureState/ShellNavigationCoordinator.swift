@@ -225,6 +225,13 @@ public actor ShellNavigationCoordinator {
     }
 
     private func applyOpenAppLink(_ target: AppLinkTarget) -> Bool {
+        pendingAppLink = nil
+        if let articleID = target.articleID {
+            let article = ShellRoute.articleDetail(articleID: articleID, perekID: target.perekID, searchPhrase: nil)
+            guard stack.last != article else { return false }
+            stack.append(article)
+            return true
+        }
         // A /929 link belongs to the Perek reading division alone. Other
         // division readers (parasha/masora/moed) are foreign readers and
         // must not be retargeted merely because they happen to be in the
@@ -239,14 +246,12 @@ public actor ShellNavigationCoordinator {
             let existingTarget = stack[readerIndex].readerTarget
         {
             guard existingTarget != readerTarget else {
-                pendingAppLink = nil
                 return false
             }
             stack[readerIndex] = .calendarReader(readerTarget)
         } else {
             stack.append(.calendarReader(readerTarget))
         }
-        pendingAppLink = nil
         return true
     }
 

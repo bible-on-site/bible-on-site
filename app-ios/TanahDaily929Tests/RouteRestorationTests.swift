@@ -3,6 +3,36 @@ import TanahFeatureState
 import XCTest
 
 final class RouteRestorationTests: XCTestCase {
+    func testDetailRoutesRoundTripAndRejectInvalidIdentifiers() throws {
+        let state = RestorableNavigationState(
+            schema: RouteRestorationPolicy.schema,
+            stack: [
+                .authors,
+                .authorDetail(authorID: 2, authorName: "הרב"),
+                .articleDetail(articleID: 3, perekID: 1, searchPhrase: "בראשית"),
+                .articleDetail(articleID: 4, perekID: nil, searchPhrase: nil),
+                .authorDetail(authorID: 5, authorName: nil)
+            ],
+            pendingAppLink: nil
+        )
+        XCTAssertTrue(RouteRestorationPolicy.isValid(state))
+        XCTAssertEqual(
+            try JSONDecoder().decode(RestorableNavigationState.self, from: JSONEncoder().encode(state)),
+            state
+        )
+        for route: ShellRoute in [
+            .authorDetail(authorID: 0, authorName: nil),
+            .articleDetail(articleID: -1, perekID: nil, searchPhrase: nil),
+            .articleDetail(articleID: 3, perekID: 930, searchPhrase: nil)
+        ] {
+            XCTAssertFalse(
+                RouteRestorationPolicy.isValid(
+                    RestorableNavigationState(schema: state.schema, stack: [route], pendingAppLink: nil)
+                )
+            )
+        }
+    }
+
     func testPolicyAcceptsBoundedValidReaderAndPlaceholderRoutes() {
         let state = RestorableNavigationState(
             schema: RouteRestorationPolicy.schema,

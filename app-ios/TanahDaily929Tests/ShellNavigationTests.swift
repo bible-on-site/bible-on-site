@@ -180,7 +180,7 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(duplicate.action, .completedWithoutTransition)
         let state = await coordinator.state()
         XCTAssertFalse(state.navigationInFlight)
-        XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: target))])
+        XCTAssertEqual(state.stack, [.articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)])
     }
 
     func testRestorationBeforeStartupIsReplacedWithoutTransition() async {
