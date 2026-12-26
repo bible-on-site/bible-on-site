@@ -14,7 +14,7 @@ private struct ReminderStoreFixture {
     let cleanup: () -> Void
 }
 
-private actor RecordingReminderScheduler: DailyPerekReminderScheduling {
+actor RecordingReminderScheduler: DailyPerekReminderScheduling {
     nonisolated let isSupported: Bool
     var permission: DailyReminderPermissionState
     var requestedPermission: DailyReminderPermissionState
@@ -24,15 +24,18 @@ private actor RecordingReminderScheduler: DailyPerekReminderScheduling {
     private(set) var cancelPendingCount = 0
     private(set) var cancelAllCount = 0
     private(set) var removedDeliveredIdentifiers: [[String]] = []
+    private let cancelGate: TestAsyncGate?
 
     init(
         isSupported: Bool = true,
         permission: DailyReminderPermissionState = .notDetermined,
-        requestedPermission: DailyReminderPermissionState = .granted
+        requestedPermission: DailyReminderPermissionState = .granted,
+        cancelGate: TestAsyncGate? = nil
     ) {
         self.isSupported = isSupported
         self.permission = permission
         self.requestedPermission = requestedPermission
+        self.cancelGate = cancelGate
     }
 
     func setPermission(_ state: DailyReminderPermissionState) {
@@ -59,7 +62,10 @@ private actor RecordingReminderScheduler: DailyPerekReminderScheduling {
     }
 
     func cancelPending() async throws { cancelPendingCount += 1 }
-    func cancelAll() async throws { cancelAllCount += 1 }
+    func cancelAll() async throws {
+        cancelAllCount += 1
+        await cancelGate?.wait()
+    }
 
     func removeDelivered(identifiers: [String]) async {
         removedDeliveredIdentifiers.append(identifiers)

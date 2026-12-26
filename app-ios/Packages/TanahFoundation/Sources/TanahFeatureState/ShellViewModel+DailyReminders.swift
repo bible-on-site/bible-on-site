@@ -13,6 +13,7 @@ extension ShellViewModel {
             return
         }
         dailyReminderChangeInFlight = true
+        if !enabled { preferencesSnapshot.dailyPerekReminderEnabled = false }
         Task {
             let result = await coordinator.setEnabled(enabled)
             preferencesSnapshot = services.preferences.load()

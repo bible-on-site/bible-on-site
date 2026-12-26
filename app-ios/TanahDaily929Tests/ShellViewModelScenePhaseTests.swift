@@ -193,7 +193,8 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
     private func makeServices(
         homeModel: HomeModel,
         catalog: PerekCatalog,
-        preferences: ShellPreferences = ShellPreferences(store: StaticPreferenceStore())
+        preferences: ShellPreferences = ShellPreferences(store: StaticPreferenceStore()),
+        dailyReminderCoordinator: DailyPerekReminderCoordinator? = nil
     ) -> ShellServices {
         let starterService = StarterSnapshotService(
             cacheStore: MemoryJSONSnapshotStore(),
@@ -239,7 +240,8 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
             ),
             connectivityMonitor: NetworkConnectivityMonitor(),
             hebrewClock: JerusalemHebrewClock(),
-            preferences: preferences
+            preferences: preferences,
+            dailyReminderCoordinator: dailyReminderCoordinator
         )
     }
 
@@ -259,6 +261,48 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
 }
 
 extension ShellViewModelScenePhaseTests {
+    func testReminderOptOutSurvivesPreferenceEditsDuringCancellation() async throws {
+        let suite = "shell-reminder-opt-out-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsPreferenceStore(defaults: defaults)
+        let preferences = ShellPreferences(store: store)
+        preferences.save(ShellPreferenceSnapshot(dailyPerekReminderEnabled: true))
+        let gate = TestAsyncGate()
+        let scheduler = RecordingReminderScheduler(cancelGate: gate)
+        let catalog = makeLearningDayCatalog()
+        let coordinator = DailyPerekReminderCoordinator(
+            scheduler: scheduler, preferences: preferences, stateStore: store, catalogProvider: { catalog })
+        let home = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog }, preferencesProvider: { preferences.load() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() }, todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            ))
+        let services = makeServices(
+            homeModel: home, catalog: catalog, preferences: preferences, dailyReminderCoordinator: coordinator)
+        let model = ShellViewModel(services: services)
+        model.refreshHome()
+        model.setDailyPerekReminderEnabled(false)
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        model.updatePreferences { $0.taamimMode = 2 }
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        let cancelling = await waitForOfflineShellCondition { await scheduler.cancelAllCount == 1 }
+        XCTAssertTrue(cancelling)
+        XCTAssertTrue(model.dailyReminderChangeInFlight)
+        model.updatePreferences { $0.masoraMenuEnabled = true }
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        XCTAssertFalse(preferences.load().dailyPerekReminderEnabled)
+        await gate.openGate()
+        let completed = await waitForShellCondition { !model.dailyReminderChangeInFlight }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(model.preferencesSnapshot, preferences.load())
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        XCTAssertTrue(model.preferencesSnapshot.masoraMenuEnabled)
+        XCTAssertEqual(model.preferencesSnapshot.taamimMode, 2)
+    }
+
     func testArticlePasukLinkOverridesRememberedPositionWithoutResettingSubsequentScroll() async throws {
         let catalog = makeLearningDayCatalog()
         let homeModel = HomeModel(

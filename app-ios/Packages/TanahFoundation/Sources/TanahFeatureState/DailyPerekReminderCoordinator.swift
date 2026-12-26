@@ -182,7 +182,7 @@ public actor DailyPerekReminderCoordinator {
             guard scheduled, optOutVersion == startingOptOutVersion else {
                 return .disabled
             }
-            saveEnabledPreference(true)
+            preferences.setDailyPerekReminderEnabled(true)
             appliedThisLaunch = true
             scheduledTimeZoneIdentifier = deviceTimeZone().identifier
             lastObservedPermission = .granted
@@ -201,20 +201,11 @@ public actor DailyPerekReminderCoordinator {
 
     private func disable() async -> DailyReminderToggleResult {
         optOutVersion += 1
-        saveEnabledPreference(false)
+        preferences.setDailyPerekReminderEnabled(false)
         appliedThisLaunch = false
         lastScheduledWindow = []
         await cancelWithRetryMarker(markerKey: Self.cancelPendingKey, cancelDelivered: true)
         return .disabled
-    }
-
-    private func saveEnabledPreference(_ enabled: Bool) {
-        var snapshot = preferences.load()
-        guard snapshot.dailyPerekReminderEnabled != enabled else {
-            return
-        }
-        snapshot.dailyPerekReminderEnabled = enabled
-        preferences.save(snapshot)
     }
 
     private func scheduleCurrentWindow(expectedOptOutVersion: Int) async throws -> Bool {

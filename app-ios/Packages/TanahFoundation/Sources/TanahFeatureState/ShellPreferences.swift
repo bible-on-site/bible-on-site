@@ -127,6 +127,11 @@ public struct ShellPreferences: Sendable {
 
     @discardableResult
     public func save(_ snapshot: ShellPreferenceSnapshot) -> ShellPreferenceSnapshot {
+        save(snapshot, preserveDailyReminder: false)
+    }
+
+    @discardableResult
+    func save(_ snapshot: ShellPreferenceSnapshot, preserveDailyReminder: Bool) -> ShellPreferenceSnapshot {
         let value = normalized(snapshot)
         store.setInteger(value.perekToLoad.rawValue, forKey: Self.perekToLoadKey)
         store.setInteger(value.lastLearntPerek, forKey: Self.lastLearntPerekKey)
@@ -145,8 +150,12 @@ public struct ShellPreferences: Sendable {
         store.setBool(value.recitationAutoScroll, forKey: Self.recitationAutoScrollKey)
         store.setDouble(value.recitationVolume, forKey: Self.recitationVolumeKey)
         store.setInteger(value.recitationVersePauseMs, forKey: Self.recitationVersePauseMsKey)
-        store.setBool(value.dailyPerekReminderEnabled, forKey: Self.dailyPerekReminderEnabledKey)
+        if !preserveDailyReminder { setDailyPerekReminderEnabled(value.dailyPerekReminderEnabled) }
         return value
+    }
+
+    func setDailyPerekReminderEnabled(_ enabled: Bool) {
+        store.setBool(enabled, forKey: Self.dailyPerekReminderEnabledKey)
     }
 
     public var recentSearches: RecentSearches { RecentSearches(store: store) }

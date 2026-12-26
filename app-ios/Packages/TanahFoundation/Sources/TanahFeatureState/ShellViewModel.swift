@@ -378,7 +378,10 @@ extension ShellViewModel {
         let previous = preferencesSnapshot
         var updated = previous
         update(&updated)
-        preferencesSnapshot = services.preferences.save(updated)
+        if dailyReminderChangeInFlight {
+            updated.dailyPerekReminderEnabled = previous.dailyPerekReminderEnabled
+        }
+        preferencesSnapshot = services.preferences.save(updated, preserveDailyReminder: dailyReminderChangeInFlight)
         if previous.perekToLoad != preferencesSnapshot.perekToLoad
             || (preferencesSnapshot.perekToLoad == .lastLearnt
                 && previous.lastLearntPerek != preferencesSnapshot.lastLearntPerek)
