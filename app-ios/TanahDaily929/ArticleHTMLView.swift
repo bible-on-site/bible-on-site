@@ -8,16 +8,18 @@ struct ArticleHTMLView: UIViewRepresentable {
     let searchPhrase: String?
     let onContentLink: (URL) -> Void
 
-    static var documentURL: URL { Bundle.main.resourceURL ?? ArticleHTMLDocument.baseURL }
-
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
+        makeWebView(coordinator: context.coordinator)
+    }
+
+    func makeWebView(coordinator: Coordinator) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = context.coordinator
+        webView.navigationDelegate = coordinator
         webView.accessibilityIdentifier = "ArticleDetailHTML"
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -25,19 +27,23 @@ struct ArticleHTMLView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        let coordinator = context.coordinator
+        update(webView, coordinator: context.coordinator)
+    }
+
+    func update(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.onContentLink = onContentLink
         coordinator.phrase = searchPhrase
+        guard coordinator.detail != detail || coordinator.fontSize != fontSize else { return }
+        coordinator.detail = detail
+        coordinator.fontSize = fontSize
+        coordinator.allowsDocumentLoad = true
         let html = ArticleHTMLDocument.render(detail: detail, fontSize: fontSize)
-        if html != coordinator.html {
-            coordinator.html = html
-            coordinator.allowsDocumentLoad = true
-            webView.loadHTMLString(html, baseURL: Self.documentURL)
-        }
+        webView.loadHTMLString(html, baseURL: ArticleHTMLDocument.baseURL)
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var html: String?
+        var detail: ArticleDetailPresentation?
+        var fontSize: Double?
         var phrase: String?
         var allowsDocumentLoad = false
         var onContentLink: ((URL) -> Void)?
@@ -48,7 +54,7 @@ struct ArticleHTMLView: UIViewRepresentable {
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
             if allowsDocumentLoad, action.navigationType == .other,
-                action.request.url == ArticleHTMLView.documentURL
+                action.request.url == ArticleHTMLDocument.baseURL
             {
                 allowsDocumentLoad = false
                 decisionHandler(.allow)
@@ -58,14 +64,12 @@ struct ArticleHTMLView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if ArticleHTMLDocument.isSameDocumentFragment(url, documentURL: ArticleHTMLView.documentURL) {
+            if ArticleHTMLDocument.isSameDocumentFragment(url) {
                 decisionHandler(.allow)
                 return
             }
             decisionHandler(.cancel)
-            if let destination = ArticleHTMLDocument.linkDestination(url, documentURL: ArticleHTMLView.documentURL) {
-                onContentLink?(destination)
-            }
+            onContentLink?(url)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

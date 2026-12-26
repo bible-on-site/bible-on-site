@@ -57,8 +57,9 @@ final class AppTypographyTests: XCTestCase {
         webView.navigationDelegate = navigation
         let detail = ArticleDetailPresentation(articleID: 7, snapshot: nil)
         let html = ArticleHTMLDocument.render(detail: detail, fontSize: 17)
-        webView.loadHTMLString(html, baseURL: ArticleHTMLView.documentURL)
+        webView.loadHTMLString(html, baseURL: ArticleHTMLDocument.baseURL)
         await fulfillment(of: [loaded], timeout: 10)
+        XCTAssertTrue(webView.navigationDelegate === navigation)
 
         let result = try await webView.callAsyncJavaScript(
             """
