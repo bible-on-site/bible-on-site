@@ -136,7 +136,9 @@ internal object AndroidFirebaseSdkSnapshotLoader {
         return outcome to read.getOrNull()?.exists()
     }
 
-    private fun ensureDefaultApp(
+    /** Initializes the default Firebase app from the bundled configuration. */
+    @Synchronized
+    fun ensureDefaultApp(
         context: Context,
         configuration: FirebaseServiceConfiguration.Configuration,
     ) {

@@ -18,18 +18,21 @@ import com.tanah.daily929.dev.MainActivity
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.shell.CatalogLanePayload
 import java.util.TimeZone
 import java.util.concurrent.Executors
 
-internal class DailyReminderScheduler(context: Context) {
+internal class DailyReminderScheduler(context: Context, preferenceStore: PreferenceKeyValueStore? = null) {
     private val app = context.applicationContext
     private val store = AndroidPreferenceKeyValueStore(app)
     private val alarms = checkNotNull(app.getSystemService(AlarmManager::class.java))
     private val notifications = checkNotNull(app.getSystemService(NotificationManager::class.java))
     private val alarmIntent get() = Intent(app, DailyReminderReceiver::class.java).setAction(ACTION_DELIVER)
 
-    val preferences = DailyReminderPreferences(store) { store.contains(DailyReminderPreferences.DAILY_PEREK_KEY) }
+    val preferences = DailyReminderPreferences(preferenceStore ?: store) {
+        store.contains(DailyReminderPreferences.DAILY_PEREK_KEY)
+    }
     private val window = DailyReminderWindow(store, preferences, object : DailyReminderWindow.Alarms {
         override val hasNotificationTimeout: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         override fun canNotify() = this@DailyReminderScheduler.canNotify()

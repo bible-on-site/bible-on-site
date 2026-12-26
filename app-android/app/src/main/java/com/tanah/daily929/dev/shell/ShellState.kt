@@ -10,7 +10,9 @@ import com.tanah.daily929.dev.catalog.PerekSchedule
 import com.tanah.daily929.dev.navigation.NavigationGate
 import com.tanah.daily929.dev.navigation.PendingAppLinkChannel
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
+import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
@@ -24,7 +26,7 @@ import com.tanah.daily929.dev.startup.StarterSnapshotCache
  * snapshot state makes this holder the single rendered truth without
  * reintroducing imperative view swapping.
  */
-internal class ShellState {
+internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The navigation back-stack state machine. */
     val navigationModel = ShellNavigationModel()
 
@@ -83,6 +85,12 @@ internal class ShellState {
 
     /** Preference version incremented whenever durable preferences notify a change. */
     var preferenceVersion by mutableIntStateOf(0)
+
+    /** Publishes refreshed preferences and re-resolves the featured card only on Home. */
+    fun refreshPreferences(rebindFeatured: () -> Unit) {
+        preferenceVersion++
+        if (navigationModel.currentRoute() is ShellRoute.Home) rebindFeatured()
+    }
 
     /** The featured card's current contractual UI state. */
     var featuredCard by mutableStateOf<FeaturedCardUiState>(FeaturedCardUiState.Loading)

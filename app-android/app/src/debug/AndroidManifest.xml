@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name=".shell.ProductShellActivity"
+            android:configChanges="screenSize|orientation|uiMode|screenLayout|smallestScreenSize|density"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
 </manifest>
