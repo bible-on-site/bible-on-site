@@ -60,7 +60,7 @@ internal class FocusedPasukPresenter(
         overlay.renderRecitation(
             FocusedRecitation(
                 canPlayPasuk = surface.recitation.requests.canPlayPasuk(pasuk),
-                canPlayWords = surface.recitation.requests.canPlayWords(),
+                canPlayWords = surface.recitation.requests.canPlayWords,
                 button = surface.recitation.requests.playState(pasuk),
             ),
         )

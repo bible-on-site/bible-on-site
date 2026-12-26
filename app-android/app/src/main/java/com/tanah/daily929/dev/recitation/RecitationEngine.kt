@@ -244,10 +244,7 @@ class RecitationEngine(
         }
         deck.state = RecitationState.LOADING
         listener?.onRecitationChanged()
-        load(request, RecitationPlan.of(request, track, settings))
-    }
-
-    private fun load(request: RecitationRequest, plan: RecitationPlan) {
+        val plan = RecitationPlan.of(request, track, settings)
         val current = deck.generation
         platform.background.execute {
             val file = runCatching { plan.prepare(library, platform.clipper) }.getOrNull()

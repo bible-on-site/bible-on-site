@@ -45,10 +45,11 @@ internal class RecitationRequests(
         }
 
     /** Whether tapping words of the focused pasuk plays them. */
-    fun canPlayWords(): Boolean {
-        val current = track?.takeIf { it.isReady && library.isInstalled(it.perekId) }
-        return enabled && current != null && textMatches
-    }
+    val canPlayWords: Boolean
+        get() {
+            val current = readyTrack?.takeIf { library.isInstalled(it.perekId) }
+            return enabled && current != null && textMatches
+        }
 
     /** Whether the focused view offers [pasuk] as a whole. */
     fun canPlayPasuk(pasuk: Pasuk): Boolean = enabled && readyTrack?.pasukRange(pasuk.pasukNum) != null && textMatches
@@ -75,7 +76,7 @@ internal class RecitationRequests(
         val word = track?.wordsOf(pasukNum)?.firstOrNull { it.segment == segment }
         val start = word?.startMs
         val end = word?.endMs
-        if (start != null && end != null && canPlayWords()) {
+        if (start != null && end != null && canPlayWords) {
             play(
                 "word:${surface.displayedPerekId}:$pasukNum:$segment",
                 ranges = listOf(RecitationRange(start, end)),
