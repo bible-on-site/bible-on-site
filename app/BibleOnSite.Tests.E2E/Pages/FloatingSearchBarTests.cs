@@ -20,6 +20,108 @@ public sealed class OfflineSearchCollection : ICollectionFixture<OfflineSearchFi
 public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
 {
     [Fact]
+    public async Task HomeSearchResults_ReflowFromTwoColumnsToOneOnWindowResize()
+    {
+        await fixture.ResizeLogicalAsync(1140, 840);
+        await OpenHomeSearchWithResultsAsync();
+        var panel = await fixture.WaitForVisibleAsync("SearchPanel");
+        panel.Should().NotBeNull();
+        var scale = fixture.WindowScale();
+        (panel!.BoundingRectangle.Width / scale).Should().BeApproximately(920, 2);
+
+        var wide = await fixture.WaitForElementAsync(window =>
+        {
+            var titles = VisibleResultTitles(window);
+            return titles.Any(first => titles.Any(second =>
+                Math.Abs(first.BoundingRectangle.Top - second.BoundingRectangle.Top) <= 2 * scale
+                && Math.Abs(first.BoundingRectangle.Left - second.BoundingRectangle.Left) > 100 * scale))
+                ? window : null;
+        });
+        wide.Should().NotBeNull("two realized result titles should share the same row in different columns");
+        var wideBounds = panel.BoundingRectangle;
+        VisibleResultTitles(fixture.MainWindow).Should().OnlyContain(title =>
+            title.BoundingRectangle.Left >= wideBounds.Left - 2 && title.BoundingRectangle.Right <= wideBounds.Right + 2);
+        CapturePreview("desktop-search-results-wide.png");
+
+        await fixture.ResizeLogicalAsync(600, 840);
+        var narrow = await fixture.WaitForElementAsync(window =>
+        {
+            var titles = VisibleResultTitles(window).OrderBy(title => title.BoundingRectangle.Top).ToArray();
+            return titles.Length >= 2 && titles.Zip(titles.Skip(1)).All(pair =>
+                pair.Second.BoundingRectangle.Top > pair.First.BoundingRectangle.Top + 2 * scale)
+                ? window : null;
+        });
+        narrow.Should().NotBeNull("the same results should reflow into one column without submitting again");
+        CapturePreview("desktop-search-results-narrow.png");
+        await fixture.ResizeLogicalAsync(1140, 840);
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+        (await fixture.WaitForVisibleAsync("HomePreferences")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task HomeSearchResults_TabAndArrowsMoveFocus_EnterActivatesTheFocusedResult()
+    {
+        var input = await OpenHomeSearchWithResultsAsync();
+        fixture.ActivateWindow();
+        input.Focus();
+
+        AutomationElement? focused = null;
+        for (var press = 0; press < 12 && focused is null; press++)
+        {
+            fixture.AssertForeground();
+            WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
+            focused = FocusedResult();
+        }
+        focused.Should().NotBeNull("Tab should reach a result; actual focus: {0}", DescribeFocusedElement());
+        var startBounds = focused!.BoundingRectangle;
+
+        fixture.AssertForeground();
+        WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.DOWN);
+        (await fixture.WaitForElementAsync(_ =>
+        {
+            var current = FocusedResult();
+            return current is not null && current.BoundingRectangle.Top > startBounds.Top ? current : null;
+        })).Should().NotBeNull(
+            "Down should move to another result rather than opening one; actual focus: {0}", DescribeFocusedElement());
+        (await fixture.WaitForVisibleAsync("SearchPanel")).Should().NotBeNull("arrow navigation leaves search open");
+
+        fixture.AssertForeground();
+        WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.RETURN);
+        await AssertRegularReaderAsync();
+        await GoBackToSearchAsync("ויהי");
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+        (await fixture.WaitForVisibleAsync("HomePreferences")).Should().NotBeNull();
+    }
+
+    private async Task<AutomationElement> OpenHomeSearchWithResultsAsync()
+    {
+        fixture.ActivateWindow();
+        var openSearch = fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("SearchNavigationButton"))
+            .FirstOrDefault(IsLiveSearchElement);
+        if (openSearch is not null)
+        {
+            fixture.Invoke(openSearch);
+        }
+
+        await fixture.OpenHomeTileAsync("HomeGlobalSearch");
+        var input = await WaitForVisibleSearchElementAsync("PerekSearchInput");
+        input.AsTextBox().Text = "ויהי";
+        await WaitForFinishedSearchAsync();
+        return input;
+    }
+
+    private AutomationElement[] VisibleResultTitles(AutomationElement window) =>
+        window.FindAllDescendants(fixture.CF.ByAutomationId("SearchResultTitle")).Where(IsLiveSearchElement).ToArray();
+
+    private AutomationElement? FocusedResult()
+    {
+        var focused = FocusedElement();
+        return focused is not null && IsWithinAutomationId(focused, "SearchResults")
+            && focused.FindFirstDescendant(fixture.CF.ByAutomationId("SearchResultTitle")) is not null
+            ? focused : null;
+    }
+
+    [Fact]
     public async Task HomeSearch_EscapeDismissesFiltersAndKeepsTheQuery()
     {
         await fixture.OpenHomeTileAsync("HomeGlobalSearch");
@@ -244,6 +346,8 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         input.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(navigation.BoundingRectangle.Left);
         CapturePreview("floating-search-rtl.png");
         fixture.Click(clear);
+        (await fixture.WaitForElementAsync(_ => input.AsTextBox().Text == string.Empty ? input : null))
+            .Should().NotBeNull("the clear click reaches the search input");
         input.AsTextBox().Text.Should().BeEmpty("the single X clears the query and keeps search open");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PerekHeader"))
             .Should().NotContain(header => !header.IsOffscreen, "the white search page covers the reader");

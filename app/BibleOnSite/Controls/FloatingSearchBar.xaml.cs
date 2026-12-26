@@ -5,6 +5,8 @@ using BibleOnSite.Services;
 using BibleOnSite.ViewModels;
 #if WINDOWS
 using Microsoft.UI.Xaml.Input;
+using WinItemInvokedEventArgs = Microsoft.UI.Xaml.Controls.ItemsViewItemInvokedEventArgs;
+using WinItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 #endif
 
 namespace BibleOnSite.Controls;
@@ -31,6 +33,36 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         DebugLog.Write("[Startup] FloatingSearchBar XAML initialized");
 #if WINDOWS
         _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
+        var resultsLayout = new GridItemsLayout(ItemsLayoutOrientation.Vertical);
+        var recentLayout = new GridItemsLayout(ItemsLayoutOrientation.Vertical);
+        ResultsList.ItemsLayout = resultsLayout;
+        RecentList.ItemsLayout = recentLayout;
+        ResultsList.HandlerChanged += (_, _) =>
+        {
+            if (ResultsList.Handler?.PlatformView is WinItemsView items)
+            {
+                ResultsList.SelectionMode = SelectionMode.None;
+                items.IsItemInvokedEnabled = true;
+                items.ItemInvoked += OnWindowsResultInvoked;
+            }
+        };
+        ResultsList.HandlerChanging += (_, args) =>
+        {
+            if (args.OldHandler?.PlatformView is WinItemsView items)
+            {
+                items.ItemInvoked -= OnWindowsResultInvoked;
+                ResultsList.SelectionMode = SelectionMode.Single;
+            }
+        };
+        void UpdateGridSpan()
+        {
+            var span = SearchGridLayout.SearchGridSpan(SearchPanel.Width);
+            resultsLayout.Span = span;
+            recentLayout.Span = span;
+        }
+        UpdateGridSpan();
+        Loaded += (_, _) => UpdateGridSpan();
+        SearchPanel.SizeChanged += (_, _) => UpdateGridSpan();
 #endif
         if (Config.HomeUxPreview.Enabled) { ConfigurePreviewSearch(); }
         BindingContext = _viewModel;
@@ -713,6 +745,25 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
             return;
         }
         ResultsList.SelectedItem = null;
+        await ActivateResultAsync(result);
+    }
+
+#if WINDOWS
+    private async void OnWindowsResultInvoked(WinItemsView sender, WinItemInvokedEventArgs args)
+    {
+        if (sender.ItemsSource is Microsoft.UI.Xaml.Data.ICollectionView rows)
+        {
+            var index = rows.IndexOf(args.InvokedItem);
+            if (index >= 0 && index < _viewModel.SearchResults.Count)
+            {
+                await ActivateResultAsync(_viewModel.SearchResults[index]);
+            }
+        }
+    }
+#endif
+
+    private async Task ActivateResultAsync(SearchResult result)
+    {
         RememberSearch();
         _debounce?.Cancel();
         _viewModel.CancelSearch();
