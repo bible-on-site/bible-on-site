@@ -240,27 +240,12 @@ public actor ShellNavigationCoordinator {
             stack.append(article)
             return true
         }
-        // A /929 link belongs to the Perek reading division alone. Other
-        // division readers (parasha/masora/moed) are foreign readers and
-        // must not be retargeted merely because they happen to be in the
-        // stack.
         let readerTarget = ReaderTarget(appLinkTarget: target)
-        if case .articleDetail = stack.last {
-            stack.append(.calendarReader(readerTarget))
-            return true
-        }
-        if let readerIndex = stack.lastIndex(where: {
-            if case .calendarReader = $0 {
-                return true
-            }
-            return false
-        }),
-            let existingTarget = stack[readerIndex].readerTarget
-        {
+        if case .calendarReader(let existingTarget) = stack.last {
             guard existingTarget != readerTarget else {
                 return false
             }
-            stack[readerIndex] = .calendarReader(readerTarget)
+            stack[stack.count - 1] = .calendarReader(readerTarget)
         } else {
             stack.append(.calendarReader(readerTarget))
         }
