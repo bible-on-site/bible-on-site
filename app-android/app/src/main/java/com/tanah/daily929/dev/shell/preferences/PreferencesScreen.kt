@@ -42,11 +42,11 @@ import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The native preferences screen — the perushim pack lifecycle controls and
- * the durable inline-commentary cap. Other preference families remain outside
- * this native slice rather than rendering dead scaffold rows. All interaction
- * behavior lives in [PerushimPackInteraction]; the composable only mirrors its
- * observable state and forwards user input.
+ * The native preferences screen — the על הפרק and תצוגה settings the native
+ * surfaces consume, the perushim pack lifecycle controls and the durable
+ * inline-commentary cap. Other preference families remain outside this native
+ * slice rather than rendering dead scaffold rows. Pack behavior lives in
+ * [PerushimPackInteraction] and setting behavior in [ReadingPreferencesState].
  */
 @Composable
 internal fun PreferencesScreen(
@@ -62,6 +62,7 @@ internal fun PreferencesScreen(
             interaction.startDownload()
         }
     }
+    val readingState = remember(preferences) { preferences?.let(::ReadingPreferencesState) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -86,6 +87,11 @@ internal fun PreferencesScreen(
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
             InlineLimitCard(preferences)
+            Spacer(modifier = Modifier.height(16.dp))
+            readingState?.let {
+                PerekPreferenceCards(it)
+                DisplayPreferenceCards(it)
+            }
         }
     }
     if (interaction.removalConfirmationVisible) {
