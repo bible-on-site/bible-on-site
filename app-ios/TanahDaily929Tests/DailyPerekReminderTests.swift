@@ -2,6 +2,7 @@ import Foundation
 import TanahFeatureState
 import TanahPlatform
 import XCTest
+import os
 
 private enum ReminderTestError: Error {
     case scheduleFailed
@@ -128,15 +129,16 @@ final class DailyPerekReminderTests: XCTestCase {
         let fixture = try makePreferenceStore()
         defer { fixture.cleanup() }
         let clock = JerusalemHebrewClock(timeZone: jerusalemZone)
-        var currentNow = makeDate(year: 2026, month: 6, day: 14, hour: 8, minute: 0)
-        let catalog = makeCatalog(startingAt: currentNow, days: 10)
+        let start = makeDate(year: 2026, month: 6, day: 14, hour: 8, minute: 0)
+        let currentNow = OSAllocatedUnfairLock(initialState: start)
+        let catalog = makeCatalog(startingAt: start, days: 10)
         let scheduler = RecordingReminderScheduler()
         let coordinator = DailyPerekReminderCoordinator(
             scheduler: scheduler,
             preferences: fixture.preferences,
             stateStore: fixture.store,
             catalogProvider: { catalog },
-            now: { currentNow },
+            now: { currentNow.withLock { $0 } },
             deviceTimeZone: { self.jerusalemZone },
             jerusalemClock: clock
         )
@@ -148,7 +150,8 @@ final class DailyPerekReminderTests: XCTestCase {
         XCTAssertEqual(firstBatch?.first?.perekID, 1)
 
         // Advance past today's 10:00 reminder but before tzeit, then disable & re-enable.
-        currentNow = makeDate(year: 2026, month: 6, day: 14, hour: 12, minute: 0)
+        let noon = makeDate(year: 2026, month: 6, day: 14, hour: 12, minute: 0)
+        currentNow.withLock { $0 = noon }
         let disabled = await coordinator.setEnabled(false)
         XCTAssertEqual(disabled, .disabled)
         XCTAssertFalse(fixture.preferences.load().dailyPerekReminderEnabled)
@@ -202,15 +205,16 @@ final class DailyPerekReminderTests: XCTestCase {
         let fixture = try makePreferenceStore()
         defer { fixture.cleanup() }
         let clock = JerusalemHebrewClock(timeZone: jerusalemZone)
-        var currentNow = makeDate(year: 2026, month: 6, day: 14, hour: 8, minute: 0)
-        let catalog = makeCatalog(startingAt: currentNow, days: 10)
+        let start = makeDate(year: 2026, month: 6, day: 14, hour: 8, minute: 0)
+        let currentNow = OSAllocatedUnfairLock(initialState: start)
+        let catalog = makeCatalog(startingAt: start, days: 10)
         let scheduler = RecordingReminderScheduler(permission: .granted)
         let coordinator = DailyPerekReminderCoordinator(
             scheduler: scheduler,
             preferences: fixture.preferences,
             stateStore: fixture.store,
             catalogProvider: { catalog },
-            now: { currentNow },
+            now: { currentNow.withLock { $0 } },
             deviceTimeZone: { self.jerusalemZone },
             jerusalemClock: clock
         )
@@ -221,7 +225,8 @@ final class DailyPerekReminderTests: XCTestCase {
         XCTAssertEqual(scheduleCountAfterTZ, 2)
 
         // Advance past day 1's tzeit so day 1's delivered notification expires.
-        currentNow = makeDate(year: 2026, month: 6, day: 14, hour: 23, minute: 30)
+        let afterTzeit = makeDate(year: 2026, month: 6, day: 14, hour: 23, minute: 30)
+        currentNow.withLock { $0 = afterTzeit }
         await coordinator.applyEnabledPreference()
         let removed = await scheduler.removedDeliveredIdentifiers.flatMap { $0 }
         XCTAssertTrue(removed.contains(DailyPerekReminderPlanner.notificationIdentifier(forPerekID: 1)))

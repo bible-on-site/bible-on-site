@@ -2,6 +2,39 @@ import UIKit
 import XCTest
 
 extension TanahDaily929UITests {
+    func launchIsolatedApp(
+        homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil,
+        accessibilityTextSize: Bool = false, initialURL: URL? = nil, recitationFixture: Bool = false,
+        reduceMotion: Bool = false
+    ) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        if recitationFixture { app.launchArguments.append("-UITestRecitationFixture") }
+        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        app.launchEnvironment["TANAH_UI_TEST_STARTER_SNAPSHOT"] = starterSnapshot
+        if accessibilityTextSize {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
+            ]
+        }
+        if reduceMotion {
+            app.launchEnvironment["TANAH_UI_TEST_REDUCE_MOTION"] = "1"
+        }
+        if masoraMenuEnabled {
+            app.launchEnvironment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] = "1"
+        }
+        if let homePerekID {
+            app.launchEnvironment["TANAH_UI_TEST_HOME_PEREK_ID"] = String(homePerekID)
+        }
+        if let initialURL {
+            app.open(initialURL)
+        } else {
+            app.launch()
+        }
+        return app
+    }
+
     @MainActor
     func testExternalLinksJumpToPasukAndRestoreArticleOverReader() throws {
         let app = launchIsolatedApp()
@@ -112,5 +145,73 @@ extension TanahDaily929UITests {
         XCTAssertGreaterThanOrEqual(next.frame.height, 44)
         captureScreenshot(name: "accessibility-text-size-reader")
         performProgrammaticTurn(source: source, nextButton: next)
+    }
+
+    @MainActor
+    func testCalendarReaderAccessibilityAudit() throws {
+        let app = launchIsolatedApp(homePerekID: 1, recitationFixture: true)
+        enterRecitationReader(app)
+        // Contrast samples offscreen ScrollView pixels (scripture measures 15.08:1).
+        // Dynamic Type reports a nil element on the UIPageViewController host; the AX5 test verifies scaling.
+        // Text clipping flags fully visible pasuk rows with Hebrew nikud and taamim.
+        try app.performAccessibilityAudit(
+            for: [.hitRegion, .sufficientElementDescription, .trait, .elementDetection]
+        )
+    }
+
+    @MainActor
+    func testCalendarReaderAtAX5WithReduceMotion() {
+        let app = launchIsolatedApp(
+            homePerekID: 1, accessibilityTextSize: true, recitationFixture: true, reduceMotion: true)
+        enterRecitationReader(app)
+
+        let reader = app.descendants(matching: .any)["ReaderFlipBookScroll"].firstMatch
+        XCTAssertTrue(reader.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["ReaderFlipBook"].firstMatch.exists)
+        let source = reader.staticTexts["ReaderPerekSource"].firstMatch
+        let pasuk = reader.staticTexts["ReaderFirstPasuk"].firstMatch
+        XCTAssertTrue(source.isHittable)
+        XCTAssertEqual(source.label, "בראשית א")
+        XCTAssertTrue(pasuk.isHittable)
+        XCTAssertEqual(pasuk.elementType, .staticText)
+        XCTAssertTrue(pasuk.label.hasPrefix("א "))
+        XCTAssertGreaterThan(pasuk.frame.height, 40)
+        XCTAssertTrue(reader.frame.contains(pasuk.frame), "\(reader.frame) does not contain \(pasuk.frame)")
+
+        let next = app.buttons["ReaderNextPerek"]
+        let previous = app.buttons["ReaderPreviousPerek"]
+        let play = app.buttons["ReaderRecitationPlayPause"]
+        let stop = app.buttons["ReaderRecitationStop"]
+        let speed = app.buttons["ReaderRecitationSpeed"]
+        let selection = app.buttons["ReaderRecitationSelection"]
+        assertReaderControl(next, label: "הפרק הבא", in: app)
+        assertReaderControl(play, label: "נגן", in: app)
+        assertReaderControl(speed, label: "מהירות קריינות", in: app)
+        assertReaderControl(selection, label: "בחירת פסוקים", in: app)
+        captureScreenshot(name: "reader-ax5-reduce-motion")
+
+        selection.tap()
+        pasuk.tap()
+        XCTAssertTrue(pasuk.isSelected)
+        selection.tap()
+        play.tap()
+        let playing = NSPredicate(format: "label == %@", "השהיה")
+        expectation(for: playing, evaluatedWith: play)
+        waitForExpectations(timeout: 5)
+        assertReaderControl(stop, label: "עצירה", in: app)
+        stop.tap()
+        performProgrammaticTurn(source: source, nextButton: next)
+        assertReaderControl(previous, label: "הפרק הקודם", in: app)
+        performProgrammaticTurn(source: source, nextButton: previous)
+        XCTAssertEqual(source.label, "בראשית א")
+    }
+
+    private func assertReaderControl(_ button: XCUIElement, label: String, in app: XCUIApplication) {
+        XCTAssertTrue(button.isHittable, label)
+        XCTAssertEqual(button.elementType, .button, label)
+        XCTAssertEqual(button.label, label)
+        XCTAssertGreaterThanOrEqual(button.frame.width, 44, label)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44, label)
+        XCTAssertTrue(app.frame.contains(button.frame), label)
     }
 }
