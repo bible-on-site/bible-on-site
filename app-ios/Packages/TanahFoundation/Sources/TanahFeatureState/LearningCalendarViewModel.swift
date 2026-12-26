@@ -143,10 +143,12 @@ public struct LearningCalendarViewModel {
 
     public mutating func selectYear(_ year: Int) {
         let options = months.filter { $0.year == year }
-        let newMonth =
-            options.first { $0.month == month.month }
-            ?? options.first { $0.month == (HebrewDateCalendar.isLeapYear(year) ? 14 : 6) }
-        if let selected = newMonth ?? options.last { selectMonth(selected) }
+        let matchingMonth = options.first { $0.month == month.month }
+        let adar =
+            [6, 13, 14].contains(month.month)
+            ? options.first { $0.month == (HebrewDateCalendar.isLeapYear(year) ? 14 : 6) }
+            : nil
+        if let selected = matchingMonth ?? adar ?? options.last { selectMonth(selected) }
     }
 
     public mutating func selectCycle(_ number: Int) {

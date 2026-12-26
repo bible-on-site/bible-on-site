@@ -146,6 +146,29 @@ final class LearningCalendarTests: XCTestCase {
         )
     }
 
+    func testSelectingFinalYearClampsAMonthPastTheCutoffInsteadOfJumpingToAdar() throws {
+        let cycleTwoStart = try HebrewDateCalendar.addingDays(PerekSchedule.cycleSpanDays, to: today)
+        var state = try makeCalendar(viewingDate: cycleTwoStart)
+        let last = try XCTUnwrap(state.months.last)
+        let elul = try XCTUnwrap(state.months.first { $0.year == last.year - 1 && $0.month == 12 })
+        XCTAssertFalse(state.months.contains { $0.year == last.year && $0.month == elul.month })
+        XCTAssertTrue(state.months.contains { $0.year == last.year && [6, 14].contains($0.month) })
+
+        state.selectMonth(elul)
+        state.selectYear(last.year)
+        XCTAssertEqual(state.month, last)
+    }
+
+    func testSelectingYearTranslatesAdarBetweenLeapAndOrdinaryYears() throws {
+        var state = try makeCalendar()
+        let adarI = try XCTUnwrap(state.months.first { $0.year == 5_784 && $0.month == 13 })
+        state.selectMonth(adarI)
+        state.selectYear(5_785)
+        XCTAssertEqual(state.month, LearningCalendarMonth(dateNumber: 5_785_0601))
+        state.selectYear(5_784)
+        XCTAssertEqual(state.month, LearningCalendarMonth(dateNumber: 5_784_1401))
+    }
+
     func testEmptyScheduleCannotLoadCalendar() {
         let catalog = PerekCatalog(entries: [], schedule: PerekSchedule(entries: []), displayCycle: 1)
         XCTAssertThrowsError(try LearningCalendarViewModel(catalog: catalog, today: today))
