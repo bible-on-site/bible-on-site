@@ -4,6 +4,7 @@ import com.tanah.daily929.dev.config.AppBuildConfiguration
 import com.tanah.daily929.dev.config.AppDeviceKind
 import com.tanah.daily929.dev.config.LayeredAppConfiguration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,5 +80,15 @@ class InfoContentTest {
         assertTrue(copy.contains("אין הרשמה או חשבונות משתמשים"))
         assertTrue(copy.contains("איסוף מזהי פרסום והתאמה אישית של פרסום מושבתים"))
         assertTrue(copy.contains("ואינו מציג פרסומות"))
+    }
+
+    /** The Android terms name Al Heperek for UI and reading without advertising the old font choice. */
+    @Test
+    fun androidTermsDescribeAlHeperekWithoutAnAlternativeFont() {
+        val copy = TermsContent.BLOCKS.filterIsInstance<InfoBlock.Paragraph>().joinToString(" ") { it.text }
+
+        assertTrue(copy.contains("Al Heperek Font"))
+        assertTrue(copy.contains("להצגת הממשק וטקסט הלימוד, ללא גופן חלופי"))
+        assertFalse(copy.contains("Taamey D", ignoreCase = true))
     }
 }

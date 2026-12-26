@@ -1,13 +1,20 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
+import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.text.Html
 import android.text.Spannable
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.ClickableSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
 import android.view.View
+import com.tanah.daily929.dev.shell.theme.AlHeperekEmphasisSpan
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 
 /** Clickable span that routes commentary links through the reader's conservative classifier. */
 private class CommentaryLinkSpan(
@@ -39,11 +46,9 @@ object CommentaryHtmlRenderer {
      * spans so activation goes through classification instead of the platform's
      * implicit browser dispatch.
      */
-    fun render(html: String, onLink: (String) -> Unit, dark: Boolean = false): CharSequence {
-        val spanned = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY)
-        if (spanned !is Spannable) {
-            return spanned
-        }
+    fun render(context: Context, html: String, onLink: (String) -> Unit, dark: Boolean = false): CharSequence {
+        val spanned = SpannableStringBuilder(Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY))
+        applyAlHeperekEmphasis(context, spanned)
         for (span in spanned.getSpans(0, spanned.length, URLSpan::class.java)) {
             val start = spanned.getSpanStart(span)
             val end = spanned.getSpanEnd(span)
@@ -52,6 +57,21 @@ object CommentaryHtmlRenderer {
             spanned.setSpan(CommentaryLinkSpan(span.url, onLink, dark), start, end, flags)
         }
         return spanned
+    }
+
+    private fun applyAlHeperekEmphasis(context: Context, text: Spannable) {
+        for (span in text.getSpans(0, text.length, TypefaceSpan::class.java)) {
+            text.removeSpan(span)
+        }
+        for (span in text.getSpans(0, text.length, StyleSpan::class.java)) {
+            val boldFace = if (span.style and Typeface.BOLD != 0) AlHeperekFace.Bold.load(context) else null
+            val italic = span.style and Typeface.ITALIC != 0
+            val start = text.getSpanStart(span)
+            val end = text.getSpanEnd(span)
+            val flags = text.getSpanFlags(span)
+            text.removeSpan(span)
+            text.setSpan(AlHeperekEmphasisSpan(boldFace, italic), start, end, flags)
+        }
     }
 
     /** Foreground ink of ordinary commentary text. */

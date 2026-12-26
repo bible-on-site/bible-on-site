@@ -24,6 +24,8 @@ import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.ui.perushim.PerushimSurfaceController
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.util.concurrent.ExecutorService
 
 /**
@@ -82,14 +84,14 @@ class PerekReaderSurface(
 
     internal val carousel = PerekCarousel(context)
     internal val topChrome = LinearLayout(context)
-    private val titleButton = TextView(context)
-    private val menuButton = TextView(context)
+    private val titleButton = alHeperekTextView(context, AlHeperekFace.Bold)
+    private val menuButton = TextView(context).apply { typeface = Typeface.SANS_SERIF }
     internal val bottomBar = LinearLayout(context)
     internal val progressTrack = FrameLayout(context)
     internal val progressFill = HairlineProgressBar(context)
     internal val menuOverlayFrame = FrameLayout(context)
     internal val selectionBarFrame = LinearLayout(context)
-    internal val selectionCountLabel = TextView(context)
+    internal val selectionCountLabel = alHeperekTextView(context)
     internal val recitation by lazy { RecitationSurfaceController(this, recitationEnvironment) }
     internal var chromeVisible = true
     internal var fullscreen = false
@@ -541,7 +543,6 @@ class PerekReaderSurface(
             ProductionAutomation.apply(titleButton, "PerekSource")
             titleButton.textSize = TITLE_TEXT_SIZE_SP
             titleButton.setTextColor(Color.WHITE)
-            titleButton.typeface = Typeface.DEFAULT_BOLD
             titleButton.gravity = Gravity.CENTER
             titleButton.contentDescription = "בחירת פרק"
             titleButton.setOnLongClickListener {
@@ -592,7 +593,7 @@ class PerekReaderSurface(
                 LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, EDGE_BAR_BUTTON_WEIGHT),
             )
             bottomBar.addView(
-                barButton("‹", R.id.NextPerekButton, description = "הפרק הבא") { navigation.stepPerek(1) },
+                barButton("‹", R.id.NextPerekButton, description = "הפרק הבא", icon = true) { navigation.stepPerek(1) },
             )
             bottomBar.addView(
                 barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() },
@@ -603,10 +604,12 @@ class PerekReaderSurface(
                 articleMode.show(!articleMode.open)
             }.also(bottomBar::addView)
             bottomBar.addView(
-                barButton("›", R.id.PrevPerekButton, description = "הפרק הקודם") { navigation.stepPerek(-1) },
+                barButton("›", R.id.PrevPerekButton, description = "הפרק הקודם", icon = true) {
+                    navigation.stepPerek(-1)
+                },
             )
             bottomBar.addView(
-                barButton("⛶", R.id.FullScreenButton, EDGE_BAR_BUTTON_WEIGHT, "מסך מלא") {
+                barButton("⛶", R.id.FullScreenButton, EDGE_BAR_BUTTON_WEIGHT, "מסך מלא", icon = true) {
                     navigation.setFullscreen(!fullscreen)
                 },
             )
@@ -634,9 +637,14 @@ class PerekReaderSurface(
             viewId: Int,
             weight: Float = 1f,
             description: String,
+            icon: Boolean = false,
             action: () -> Unit,
         ): TextView {
-            val button = TextView(context)
+            val button = if (icon) {
+                TextView(context).apply { typeface = Typeface.SANS_SERIF }
+            } else {
+                alHeperekTextView(context)
+            }
             button.id = viewId
             ProductionAutomation.apply(button, resources.getResourceEntryName(viewId))
             button.text = label

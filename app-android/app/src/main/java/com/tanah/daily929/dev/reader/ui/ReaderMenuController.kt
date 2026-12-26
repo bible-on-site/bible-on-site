@@ -9,6 +9,7 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
@@ -140,7 +141,7 @@ internal class ReaderMenuController(
     }
 
     private fun menuRow(label: String): TextView {
-        val row = TextView(context)
+        val row = alHeperekTextView(context)
         row.text = label
         row.textSize = MENU_ROW_TEXT_SIZE_SP
         row.setTextColor(ReaderTheme.bodyInk(ReaderTheme.isDark(context)))
