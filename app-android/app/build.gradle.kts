@@ -3,6 +3,7 @@ import org.gradle.api.tasks.testing.Test
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.kotlin.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -15,6 +16,7 @@ val internalBuildType = "internal"
 val productionBuildType = "production"
 val implicitReleaseBuildType = "release"
 val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildType)
+val verificationTaskGroup = "verification"
 val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
 
@@ -75,6 +77,68 @@ val copyBundledContentAssets = tasks.register<Copy>("copyBundledContentAssets") 
         }
     }
 }
+// עשרת הדברות variant mapping — the same shared, source-verified bytes the
+// website and the MAUI app embed; keyed by canonical coordinates so variant
+// display never changes reference identity.
+val taamimMappingSource = rootProject.layout.projectDirectory.file("../web/shared/taamim/aseret-hadibrot.json")
+val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
+    doFirst {
+        check(taamimMappingSource.asFile.isFile) {
+            "Missing shared taamim mapping: $taamimMappingSource"
+        }
+    }
+    from(taamimMappingSource.asFile.parent) {
+        include(taamimMappingSource.asFile.name)
+    }
+    into(generatedAssetsDirectory)
+}
+// The Al Heperek scripture face — the shared brand asset the website and MAUI
+// use, bundled so scripture renders in the correct face fully offline.
+val scriptureFontAssetsDirectory = layout.buildDirectory.dir("generated/scripture-font-assets")
+val scriptureFontSource = rootProject.layout.projectDirectory.file(
+    "../web/shared/branding/fonts/AlHeperekUI-Regular.ttf",
+)
+val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
+    doFirst {
+        check(scriptureFontSource.asFile.isFile) {
+            "Missing shared scripture font: $scriptureFontSource"
+        }
+    }
+    from(scriptureFontSource.asFile.parent) {
+        include(scriptureFontSource.asFile.name)
+        into("fonts")
+    }
+    into(scriptureFontAssetsDirectory)
+}
+// The internal/debug validation lanes carry the notes payload compressed. Store
+// PAD delivery remains outside this native slice, but explicit download must
+// still materialize and validate the real SQLite bytes fully offline.
+// The in-APK asset name must not end in `.gz`: the Android asset packaging tool
+// silently decompresses such assets and strips the extension, which would ship
+// the raw 104 MB database under a name the runtime never looks up. The `.gzip`
+// suffix survives packaging and must stay in sync with
+// PerushimNotesService.NOTES_PAYLOAD_ASSET_NAME.
+val perushimPayloadSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
+        "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gz",
+)
+val perushimPayloadPackagedAssetName = "sefaria-dump-5784-sivan-4.perushim_notes.sqlite.gzip"
+val perushimPayloadAssetsDirectory = layout.buildDirectory.dir("generated/perushim-payload-assets")
+// Sync, not Copy: the whole generated directory feeds the variant assets, so a
+// renamed payload generation must sweep the previous file instead of shipping
+// both generations in the APK.
+val copyPerushimPayloadAsset = tasks.register<Sync>("copyPerushimPayloadAsset") {
+    doFirst {
+        check(perushimPayloadSource.asFile.isFile) {
+            "Missing shared compressed perushim payload: $perushimPayloadSource"
+        }
+    }
+    from(perushimPayloadSource.asFile.parent) {
+        include(perushimPayloadSource.asFile.name)
+        rename(perushimPayloadSource.asFile.name, perushimPayloadPackagedAssetName)
+    }
+    into(perushimPayloadAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -90,6 +154,7 @@ val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
 android {
     namespace = "com.tanah.daily929.dev"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         // Deliberately distinct from the production com.tanah.daily929 identity.
@@ -100,6 +165,10 @@ android {
         versionCode = upgradeHarnessVersionCodeOverride
             ?: versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
         versionName = "$versionMajor.$versionMinor.$versionPatch"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Device tests exercise the native product shell. The debug lane is a
+        // deliberately different contract shell, so AGP's single test lane is internal.
+        testBuildType = internalBuildType
     }
 
     buildTypes {
@@ -137,6 +206,13 @@ android {
     buildFeatures {
         // The compile-time build lane is part of the layered configuration contract.
         buildConfig = true
+        compose = true
+    }
+
+    androidResources {
+        // The generated lane asset uses `.gzip` because AGP's asset merge rewrites a
+        // literal `.gz` suffix. Keep those already-compressed bytes stored as-is.
+        noCompress.add("gzip")
     }
 }
 
@@ -160,11 +236,73 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyGoogleServicesAsset) { task ->
             task.destinationDirectory
         }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyScriptureFontAsset) { task ->
+            task.destinationDirectory
+        }
+        if (variant.buildType == debugBuildType || variant.buildType == internalBuildType) {
+            variant.sources.assets?.addGeneratedSourceDirectory(copyPerushimPayloadAsset) { task ->
+                task.destinationDirectory
+            }
+        }
     }
 }
 
+val internalAndroidTestApplicationId = "com.tanah.daily929.dev.internal"
+val clearInternalAndroidTestData = tasks.register("clearInternalAndroidTestData") {
+    group = verificationTaskGroup
+    description = "Clears prior internal-lane user data on every selected connected device " +
+        "before the ordered UiAutomator suite."
+    doLast {
+        fun runAdb(arguments: List<String>): Pair<Int, String> {
+            val process = ProcessBuilder(listOf("adb") + arguments)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().readText()
+            return process.waitFor() to output
+        }
+
+        val (devicesExit, devicesOutput) = runAdb(listOf("devices"))
+        check(devicesExit == 0) {
+            "adb devices failed while preparing internal Android tests:\n$devicesOutput"
+        }
+        val onlineSerials = devicesOutput.lineSequence()
+            .map { it.trim() }
+            .filter { it.endsWith("\tdevice") || it.endsWith(" device") }
+            .map { it.substringBefore('\t').substringBefore(' ') }
+            .filter { it.isNotBlank() && it != "List" }
+            .toList()
+        val adbSelectedSerials = System.getenv("ANDROID_SERIAL").orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val serials = adbSelectedSerials.ifEmpty { onlineSerials }
+        check(serials.isNotEmpty()) {
+            "connectedInternalAndroidTest requires at least one online Android device"
+        }
+        for (serial in serials) {
+            val probe = runAdb(listOf("-s", serial, "shell", "pm", "path", internalAndroidTestApplicationId))
+            check(probe.first == 0 || probe.second.isBlank()) {
+                "Could not probe the internal app on $serial:\n${probe.second}"
+            }
+            if (probe.second.startsWith("package:")) {
+                val clear = runAdb(listOf("-s", serial, "shell", "pm", "clear", internalAndroidTestApplicationId))
+                check(clear.first == 0) {
+                    "Could not clear internal app data on $serial:\n${clear.second}"
+                }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name == "connectedInternalAndroidTest" }.configureEach {
+    dependsOn(clearInternalAndroidTestData)
+}
+
 val validateBuildLaneMatrix = tasks.register("validateBuildLaneMatrix") {
-    group = "verification"
+    group = verificationTaskGroup
     description = "Verifies the explicit build-lane variant and host-test task matrix."
     doLast {
         for (taskName in expectedBuildLaneTasks) {
@@ -254,6 +392,8 @@ detekt {
         "src/test/kotlin",
         "src/testDebug/java",
         "src/testDebug/kotlin",
+        "src/androidTest/java",
+        "src/androidTest/kotlin",
         "build.gradle.kts",
         rootProject.layout.projectDirectory.file("build.gradle.kts"),
         rootProject.layout.projectDirectory.file("settings.gradle.kts"),
@@ -261,7 +401,7 @@ detekt {
 }
 
 val kotlinStaticAnalysis = tasks.register("kotlinStaticAnalysis") {
-    group = "verification"
+    group = verificationTaskGroup
     description = "Runs detekt static analysis over production, host-test, and Gradle Kotlin sources."
     // Type-resolved detekt cannot yet run Kotlin compiler plugins such as
     // kotlinx.serialization during analysis (detekt issue 7531), so the plain
@@ -305,6 +445,12 @@ dependencies {
             }
         }
     }
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3.window.size)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
     // The continuity-verification wiring is debug-lane-only on purpose: the
     // pins reproduce the production Firebase closure exactly so the debug
@@ -315,4 +461,7 @@ dependencies {
     debugImplementation(libs.firebase.installations)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
 }

@@ -5,9 +5,14 @@
 
 The perek reader is the app's core reading surface: one of the 929 perakim
 at a time, swiped horizontally, with layered reading modes, pesukim
-selection, playback, commentary, and articles. This spec covers the reader
-itself; commentary content is [perushim.md](perushim.md), playback details
-are [recitation.md](recitation.md), in-chapter search is [search.md](search.md).
+selection, playback, commentary, and articles. This spec covers the pinned
+reader inventory; commentary content is [perushim.md](perushim.md), playback
+details are [recitation.md](recitation.md), in-perek search is
+[search.md](search.md).
+
+Tablet/foldable spread, adaptive state retention and the native page-turn
+strategy are forward-looking implementation decisions in
+[adaptive-reading.md](adaptive-reading.md), not part of this pinned inventory.
 
 Evidence: [`Pages/PerekPage.xaml`](../../../app/BibleOnSite/Pages/PerekPage.xaml),
 [`PerekPage.xaml.cs`](../../../app/BibleOnSite/Pages/PerekPage.xaml.cs),

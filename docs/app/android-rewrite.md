@@ -272,6 +272,15 @@ Scope:
   compatibility inventory;
 - offline startup with no network.
 
+The first slice of this phase — the offline shell: startup orchestration over
+the adopted bundled database, the home screen with its featured-card states
+and tile destinations, the cascading index picker, the Back/exit-consumption
+pipeline, verified deep links through the pending-target channel, process-death
+restoration, and the automation-id compatibility inventory — is documented in
+[android-offline-shell.md](android-offline-shell.md). The reader surface in
+this slice is an honest scaffold that exercises the restoration and deep-link
+channels end to end; perek rendering lands with its own slice.
+
 Exit gate: clean offline launch reaches home and the reader; core reader
 behavior passes unit, screenshot/accessibility, and device tests against the
 specification.

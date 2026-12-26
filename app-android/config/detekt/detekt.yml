@@ -8,6 +8,12 @@ config:
   validation: true
   warningsAsErrors: true
 
+naming:
+  # Compose composables are type-like declarative factories by platform
+  # convention, so the project accepts lower camel or Pascal case function names.
+  FunctionNaming:
+    functionPattern: '[a-zA-Z][a-zA-Z0-9]*'
+
 complexity:
   TooManyFunctions:
     active: true

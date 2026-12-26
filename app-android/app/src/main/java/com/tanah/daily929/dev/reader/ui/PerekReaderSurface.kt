@@ -1,0 +1,755 @@
+package com.tanah.daily929.dev.reader.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Handler
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.isVisible
+import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.calendar.Gematria
+import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
+import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
+import com.tanah.daily929.dev.reader.perushim.PerushimReaderController
+import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.text.TaamimPassages
+import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
+import com.tanah.daily929.dev.reader.ui.perushim.PerushimSurfaceController
+import java.util.concurrent.ExecutorService
+
+/**
+ * The complete perek reader surface — carousel plus the overlay chrome the
+ * spec pins: the floating toolbar (title opens the perek picker, ⋮ opens the
+ * reader menu), the floating bottom bar (prev/today/next, fullscreen, the
+ * word-weighted progress hairline), the selection bar that replaces the
+ * toolbar in selection mode, and the menu overlay itself. Chrome overlays the
+ * viewport and auto-hides on scroll exactly like the reference floating
+ * surfaces. Single-responsibility inner controllers carry the menu, the
+ * selection chrome, and the navigation actions so no surface level outgrows
+ * its cohesion budget.
+ */
+class PerekReaderSurface(
+    context: Context,
+    internal val controller: PerekReaderController,
+    internal val preferences: AppPreferences,
+    private val handler: Handler,
+    private val background: ExecutorService,
+    private val perushimEnvironment: AndroidPerushimEnvironment,
+) : FrameLayout(context), PerekReaderController.Listener {
+
+    /** Outward actions the shell wires. */
+    interface Callbacks {
+        /** The title button opens the cascading perek picker. */
+        fun onOpenPicker()
+
+        /** Today's-perek navigation target resolution. */
+        fun todaysPerekId(): Int
+
+        /** The sheet's download affordance opens preferences and starts the pack flow. */
+        fun onOpenPerushimDownloadPreferences()
+
+        /** An in-app commentary perek link navigates natively. */
+        fun onOpenPerekLink(target: com.tanah.daily929.dev.links.AppLink.Target)
+    }
+
+    /** The shell-wired outward actions. */
+    var callbacks: Callbacks? = null
+
+    /** Reports the visible pasuk after user-driven or intentional reading movement. */
+    internal var onUserPasukAnchor: ((perekId: Int, pasukNum: Int) -> Unit)? = null
+
+    /** A pending pasuk landing — scroll+highlight after the chapter loads. */
+    var pendingPasukLanding: Int? = null
+
+    /** A process-death focused-pasuk restoration target consumed by the first real payload render. */
+    var pendingFocusedPasuk: Int? = null
+
+    internal val carousel = PerekCarousel(context)
+    internal val topChrome = LinearLayout(context)
+    private val titleButton = TextView(context)
+    private val menuButton = TextView(context)
+    internal val bottomBar = LinearLayout(context)
+    internal val progressTrack = FrameLayout(context)
+    internal val progressFill = HairlineProgressBar(context)
+    internal val menuOverlayFrame = FrameLayout(context)
+    internal val selectionBarFrame = LinearLayout(context)
+    internal val selectionCountLabel = TextView(context)
+    internal var chromeVisible = true
+    internal var fullscreen = false
+    private var lastAnchorPasuk = 1
+    private var contentEndReached = false
+    private var darkPalette = ReaderTheme.isDark(context)
+    private var released = false
+
+    /** The perek currently navigated — mirrors the controller for chrome refresh. */
+    var displayedPerekId: Int = 0
+        internal set
+
+    internal val menu = ReaderMenuController(this)
+    internal val selectionChrome = SelectionChromeController(this)
+    internal val navigation = ReaderNavigation()
+    internal val pageRenderer = PageRenderer()
+    internal val perushimFeature = PerushimReaderController(
+        handler = handler,
+        background = background,
+        preferences = preferences,
+        catalogService = perushimEnvironment.catalogService,
+        notesService = perushimEnvironment.notesService,
+    )
+    internal val perushimChrome = PerushimSurfaceController(
+        surface = this,
+        feature = perushimFeature,
+        notesService = perushimEnvironment.notesService,
+        preferences = preferences,
+        background = background,
+        handler = handler,
+    )
+    internal val perushimButton = ImageButton(context)
+    internal val exitFullscreenButton = ReaderExitFullscreenButton(context)
+    private val themeController = ThemeController()
+
+    init {
+        // The Compose adapter owns the single migration-facing PerekReaderSurface
+        // resource id so validation lanes and production never duplicate it.
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        setBackgroundColor(ReaderTheme.pageBackground(ReaderTheme.isDark(context)))
+        ChromeBuilder().build()
+        exitFullscreenButton.onExitRequested = { navigation.setFullscreen(false) }
+        perushimChrome.callbacks = object : PerushimSurfaceController.Callbacks {
+            override fun onOpenPerushimDownloadPreferences() {
+                callbacks?.onOpenPerushimDownloadPreferences()
+            }
+
+            override fun onOpenPerekLink(target: com.tanah.daily929.dev.links.AppLink.Target) {
+                callbacks?.onOpenPerekLink(target)
+            }
+        }
+        controller.listener = this
+        carousel.adapter = object : PerekCarousel.PageAdapter {
+            override fun bindPage(perekId: Int, recycled: View?): View {
+                val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
+                page.callbacks = pageCallbacks
+                if (page.perekId != perekId) {
+                    page.bind(perekId)
+                }
+                pageRenderer.renderPageState(page, perekId)
+                return page
+            }
+
+            override fun onPositionCommitted(perekId: Int) {
+                // User navigation supersedes a still-settling link anchor; the
+                // navigation model consumes that anchor in the same way.
+                pendingPasukLanding = null
+                controller.navigateTo(perekId)
+                displayedPerekId = perekId
+                perushimChrome.loadPerek(perekId)
+                navigation.refreshChrome()
+                (carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                    page.scrollProbe.publishScrollAnchor(userDriven = false)
+                }
+            }
+        }
+        addView(carousel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(perushimChrome.sheetHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(progressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(PROGRESS_TRACK_HEIGHT_DP)).apply {
+            gravity = Gravity.TOP
+            // Grid.Row=1 in the reference starts below the shared toolbar; the
+            // overlay order alone must not hide the two hairlines beneath it.
+            topMargin = dp(TOP_CHROME_HEIGHT_DP)
+        })
+        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(BOTTOM_BAR_HEIGHT_DP)).apply {
+            gravity = Gravity.BOTTOM
+        })
+        addView(topChrome, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP
+        })
+        addView(selectionBarFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP
+        })
+        addView(
+            perushimChrome.focusedPasuk.overlay,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                // The focused surface occupies the reference content row beneath the shared toolbar.
+                topMargin = dp(TOP_CHROME_HEIGHT_DP)
+            },
+        )
+        addView(menuOverlayFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(
+            exitFullscreenButton,
+            LayoutParams(dp(EXIT_FULLSCREEN_BUTTON_SIZE_DP), dp(EXIT_FULLSCREEN_BUTTON_SIZE_DP)).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                setMarginEnd(dp(EXIT_FULLSCREEN_EDGE_MARGIN_DP))
+                bottomMargin = dp(EXIT_FULLSCREEN_BOTTOM_MARGIN_DP)
+            },
+        )
+        selectionBarFrame.visibility = View.GONE
+        menuOverlayFrame.visibility = View.GONE
+        themeController.applyPalette()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        val dark = ReaderTheme.isDark(context)
+        val paletteChanged = dark != darkPalette
+        darkPalette = dark
+        themeController.applyPalette()
+        if (paletteChanged) {
+            // Text spans and rendered rows cache foreground colors, so the same
+            // invalidation path used by typography preferences repaints them.
+            onDisplayInputsChanged()
+        }
+    }
+
+    /** Applies the reader palette to every overlay-owned control as one cohesive chrome concern. */
+    private inner class ThemeController {
+        fun applyPalette() {
+            val dark = ReaderTheme.isDark(context)
+            setBackgroundColor(ReaderTheme.pageBackground(dark))
+            val chrome = ReaderTheme.chromeBackground(dark)
+            topChrome.setBackgroundColor(chrome)
+            bottomBar.setBackgroundColor(chrome)
+            selectionBarFrame.setBackgroundColor(ReaderTheme.selectionBackground(dark))
+            progressFill.setFillColor(ReaderTheme.primaryInk(dark))
+            perushimChrome.progressHairline.view.setFillColor(ReaderTheme.commentaryInk(dark))
+            exitFullscreenButton.applyTheme(dark)
+            findViewById<TextView>(R.id.FullScreenButton)?.contentDescription =
+                if (fullscreen) "יציאה ממסך מלא" else "מסך מלא"
+        }
+    }
+
+    // --- Navigation entry ----------------------------------------------------
+
+    /** Opens the reader at [perekId] — the shell's initial resolution or a link retarget. */
+    fun openAt(perekId: Int, userInitiated: Boolean = true) {
+        if (perekId == displayedPerekId) {
+            // Re-rendering is deliberate: the landing remains pending while the
+            // chapter or commentary generation is still settling, then the real
+            // payload path consumes it exactly once. A same-perek link therefore
+            // cannot lose its anchor to a spinner frame.
+            if (pendingPasukLanding != null) {
+                (carousel.currentPage() as? PerekPageContentView)?.let { page ->
+                    pageRenderer.renderPageState(page, perekId)
+                }
+            }
+            navigation.refreshChrome()
+            return
+        }
+        displayedPerekId = perekId
+        controller.navigateTo(perekId, userInitiated = userInitiated)
+        // Reset the commentary generation before the snap can render a memoized
+        // payload. Otherwise a preloaded adjacent perek would momentarily consume
+        // its landing against the previous perek's settled chapter snapshot.
+        perushimChrome.loadPerek(perekId)
+        carousel.snapTo(perekId)
+        navigation.refreshChrome()
+    }
+
+    /** True when a foreground reader surface consumes the Back press first. */
+    fun backConsumed(): Boolean {
+        // Foreground-first: exit fullscreen and menu keep their prior ownership;
+        // the focused pasuk then closes before the sheet preserved beneath it.
+        return when {
+            fullscreen -> {
+                navigation.setFullscreen(false)
+                true
+            }
+            menuOverlayFrame.isVisible -> {
+                menu.hideMenu()
+                true
+            }
+            perushimChrome.focusedPasuk.close() -> true
+            perushimChrome.selector.close() -> true
+            controller.selectionActive -> {
+                controller.clearSelection()
+                true
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * Releases controller resources when the Compose owner permanently disposes
+     * the surface. Reparenting during an adaptive-pane move is only a temporary
+     * detach and must not retire the reader's in-flight or loaded state.
+     */
+    fun release() {
+        if (released) {
+            return
+        }
+        released = true
+        perushimChrome.close()
+        controller.close()
+    }
+
+    // --- Controller listener ---------------------------------------------------
+
+    override fun onLoadState(perekId: Int, state: PerekReaderController.LoadState) {
+        (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
+            pageRenderer.renderPageState(page, perekId, state)
+        }
+    }
+
+    override fun onDisplayInputsChanged() {
+        perushimChrome.focusedPasuk.displayInputsChanged()
+        for (perekId in listOf(carousel.position - 1, carousel.position, carousel.position + 1)) {
+            (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
+                pageRenderer.renderPageState(page, perekId)
+            }
+        }
+    }
+
+    override fun onSelectionChanged() {
+        selectionChrome.refreshSelectionBar()
+        (carousel.currentPage() as? PerekPageContentView)?.applySelection(controller.selectedPasukNums)
+    }
+
+    /** Re-renders realized carousel pages whose inline commentary derives from the shared feature snapshot. */
+    internal fun refreshPerushimPages() {
+        for (perekId in listOf(carousel.position - 1, carousel.position, carousel.position + 1)) {
+            (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
+                pageRenderer.renderPageState(page, perekId)
+            }
+        }
+    }
+
+    /**
+     * Consumes a pending pasuk landing only after scripture, variant data, the
+     * compressed commentary generation, and every current inline HTML slot have
+     * settled. Inline blocks grow from fixed loading slots, so consuming earlier
+     * would let commentary above the target push the landing away.
+     */
+    private fun consumePendingPasukLandingIfReady() {
+        val landing = pendingPasukLanding ?: return
+        val page = carousel.currentPage() as? PerekPageContentView ?: return
+        val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
+            TaamimPassages.isPassagePerek(displayedPerekId) &&
+            controller.modes.requireTaamimTable() == null &&
+            !controller.modes.taamimTableLoadFailed
+        val ready = page.perekId == displayedPerekId && !taamimTablePending &&
+            perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
+        if (ready) {
+            pendingPasukLanding = null
+            page.scrollToPasukAfterLayout(landing)
+        }
+    }
+
+    // --- Page callbacks ---------------------------------------------------------
+
+    internal val pageCallbacks = object : PerekPageContentView.Callbacks {
+        override fun onPasukTap(pasuk: Pasuk) {
+            if (controller.modes.tikkunKorimEnabled) {
+                return
+            }
+            if (controller.selectionActive) {
+                controller.toggleSelection(pasuk.pasukNum)
+            } else if (!chromeVisible) {
+                navigation.showChrome(true)
+            }
+        }
+
+        override fun onPasukDoubleTap(pasuk: Pasuk) {
+            perushimChrome.focusedPasuk.open(pasuk)
+        }
+
+        override fun onPasukLongPress(pasuk: Pasuk) {
+            if (!controller.modes.tikkunKorimEnabled) {
+                controller.toggleSelection(pasuk.pasukNum)
+            }
+        }
+
+        override fun onTikkunTap() {
+            controller.modes.toggleTikkunMarks()
+        }
+
+        override fun onRetry() {
+            controller.loads.startLoad(displayedPerekId)
+        }
+
+        override fun bottomChromeObstructionPx(): Int {
+            val bottomChromeVisible = !fullscreen && bottomBar.isVisible
+            return if (bottomChromeVisible) {
+                dp(BOTTOM_BAR_HEIGHT_DP)
+            } else {
+                0
+            }
+        }
+
+        override fun onScrollAnchor(
+            perekId: Int,
+            anchorPasukNum: Int,
+            contentEndVisible: Boolean,
+            userDriven: Boolean,
+        ) {
+            if (perekId != displayedPerekId) {
+                return
+            }
+            lastAnchorPasuk = anchorPasukNum
+            contentEndReached = contentEndVisible
+            perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
+            refreshProgress()
+            if (userDriven) {
+                onUserPasukAnchor?.invoke(perekId, anchorPasukNum)
+            }
+            if (!userDriven || controller.selectionActive) {
+                return
+            }
+            // Progress measurement never owns chrome. User scroll normally hides
+            // it; in תיקון קוראים the same gesture reveals it because taps are
+            // reserved for the marks and the menu is the mode's exit path.
+            if (controller.modes.tikkunKorimEnabled) {
+                navigation.showChrome(true)
+            } else if (chromeVisible) {
+                navigation.showChrome(false)
+            }
+        }
+
+        override fun onInlineContentSettled(perekId: Int) {
+            if (perekId == displayedPerekId) {
+                consumePendingPasukLandingIfReady()
+            }
+        }
+    }
+
+    // --- Progress hairline --------------------------------------------------------
+
+    /** Word-weighted fraction — pure engine over measured anchors. */
+    internal fun refreshProgress() {
+        val state = controller.loads.loadState(displayedPerekId)
+        if (state !is PerekReaderController.LoadState.Loaded) {
+            return
+        }
+        val units = state.payload.progressUnits
+        if (units.isEmpty()) {
+            // Missing metrics hide the hairline — they never block reading.
+            progressFill.visibility = View.GONE
+            return
+        }
+        progressFill.visibility = View.VISIBLE
+        val anchorIndex = ReadingProgressEngine.indexOfPasuk(units, lastAnchorPasuk)
+        // The viewport anchor knows only the first visible pasuk — words within
+        // it count as unread until the next pasuk arrives, exactly the
+        // conservative share the reference engine pins for index-only call sites.
+        val fraction = ReadingProgressEngine.fraction(
+            units = units,
+            totalWords = state.payload.totalWords,
+            anchorUnitIndex = anchorIndex.coerceAtLeast(0),
+            insideUnitFraction = 0.0,
+            contentEndVisible = contentEndReached,
+        )
+        // The control itself stays full-width like MAUI's ProgressBar; only its
+        // painted fraction changes, preserving the accessible automation node at zero progress.
+        progressFill.setProgressFraction(fraction.toFloat())
+    }
+
+    /** Chrome construction grouped away from the surface's runtime behavior. */
+    inner class ChromeBuilder {
+        /** Builds the floating chrome and the two permanent reader controllers. */
+        fun build() {
+            buildTopChrome()
+            buildBottomBar()
+            buildProgressHairline()
+            selectionChrome.build()
+            menu.build()
+        }
+
+        private fun buildTopChrome() {
+            // Top chrome: the floating toolbar — title button + ⋮ menu.
+            topChrome.orientation = LinearLayout.HORIZONTAL
+            topChrome.setBackgroundColor(ReaderTheme.chromeBackground(ReaderTheme.isDark(context)))
+            topChrome.gravity = Gravity.CENTER_VERTICAL
+            titleButton.id = R.id.PerekSource
+            ProductionAutomation.apply(titleButton, "PerekSource")
+            titleButton.textSize = TITLE_TEXT_SIZE_SP
+            titleButton.setTextColor(Color.WHITE)
+            titleButton.typeface = Typeface.DEFAULT_BOLD
+            titleButton.gravity = Gravity.CENTER
+            titleButton.contentDescription = "בחירת פרק"
+            titleButton.setOnClickListener {
+                // Tap reveals hidden chrome first; the picker opens on visible chrome.
+                if (chromeVisible) callbacks?.onOpenPicker() else navigation.showChrome(true)
+            }
+            menuButton.id = R.id.ReaderMenuButton
+            ProductionAutomation.apply(menuButton, "ReaderMenuButton")
+            menuButton.text = "⋮"
+            menuButton.textSize = MENU_BUTTON_TEXT_SIZE_SP
+            menuButton.setTextColor(Color.WHITE)
+            menuButton.gravity = Gravity.CENTER
+            menuButton.contentDescription = "אפשרויות הקריאה"
+            menuButton.setOnClickListener {
+                if (chromeVisible) menu.showMenu() else navigation.showChrome(true)
+            }
+            topChrome.addView(titleButton, LinearLayout.LayoutParams(0, dp(TOP_CHROME_HEIGHT_DP), 1f))
+            topChrome.addView(
+                menuButton,
+                LinearLayout.LayoutParams(dp(CHROME_ACTION_WIDTH_DP), dp(TOP_CHROME_HEIGHT_DP)),
+            )
+        }
+
+        private fun buildBottomBar() {
+            // Bottom bar: prev / today / next + fullscreen — Hebrew flow puts next at the start edge.
+            bottomBar.id = R.id.ReaderBottomBarSurface
+            ProductionAutomation.apply(bottomBar, "ReaderBottomBarSurface")
+            bottomBar.orientation = LinearLayout.HORIZONTAL
+            bottomBar.setBackgroundColor(ReaderTheme.chromeBackground(ReaderTheme.isDark(context)))
+            bottomBar.gravity = Gravity.CENTER
+            perushimButton.id = R.id.PerushimChevronButton
+            ProductionAutomation.apply(perushimButton, "PerushimChevronButton")
+            perushimButton.setImageResource(R.drawable.ic_perushim_chevron_up)
+            perushimButton.contentDescription = "פירושים"
+            perushimButton.scaleType = ImageView.ScaleType.CENTER
+            perushimButton.setBackgroundColor(Color.TRANSPARENT)
+            perushimButton.setOnClickListener { perushimChrome.selector.toggle() }
+            bottomBar.addView(
+                perushimButton,
+                LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, EDGE_BAR_BUTTON_WEIGHT),
+            )
+            bottomBar.addView(
+                barButton("‹", R.id.NextPerekButton, description = "הפרק הבא") { navigation.stepPerek(1) },
+            )
+            bottomBar.addView(
+                barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() },
+            )
+            bottomBar.addView(
+                barButton("›", R.id.PrevPerekButton, description = "הפרק הקודם") { navigation.stepPerek(-1) },
+            )
+            bottomBar.addView(
+                barButton("⛶", R.id.FullScreenButton, EDGE_BAR_BUTTON_WEIGHT, "מסך מלא") {
+                    navigation.setFullscreen(!fullscreen)
+                },
+            )
+        }
+
+        private fun buildProgressHairline() {
+            // The migrated ProgressBar control fills its track even at zero progress;
+            // the custom hairline paints only the traversed fraction inside those bounds.
+            progressTrack.id = R.id.ReadingProgressLayer
+            ProductionAutomation.apply(progressTrack, "ReadingProgressLayer")
+            progressTrack.setBackgroundColor(PROGRESS_TRACK_BACKGROUND)
+            progressFill.id = R.id.ReadingProgressBar
+            ProductionAutomation.apply(progressFill, "ReadingProgressBar")
+            progressFill.contentDescription = "התקדמות קריאת הפרק"
+            progressFill.setFillColor(ReaderTheme.primaryInk(ReaderTheme.isDark(context)))
+            progressTrack.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            progressTrack.addView(
+                progressFill,
+                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(MAIN_PROGRESS_HEIGHT_DP), Gravity.TOP),
+            )
+        }
+
+        private fun barButton(
+            label: String,
+            viewId: Int,
+            weight: Float = 1f,
+            description: String,
+            action: () -> Unit,
+        ): TextView {
+            val button = TextView(context)
+            button.id = viewId
+            ProductionAutomation.apply(button, resources.getResourceEntryName(viewId))
+            button.text = label
+            button.contentDescription = description
+            button.textSize = BOTTOM_BAR_BUTTON_TEXT_SIZE_SP
+            button.setTextColor(Color.WHITE)
+            button.gravity = Gravity.CENTER
+            button.setOnClickListener { action() }
+            button.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight)
+            return button
+        }
+    }
+
+    /** Navigation actions and chrome visibility — the surface's motion layer. */
+    inner class ReaderNavigation {
+        /** Re-measures the current page after floating chrome changes the unobstructed viewport. */
+        private fun republishCurrentScrollAnchor() {
+            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor(userDriven = false)
+        }
+
+        /** Steps by [delta] perakim — the bottom bar arrows. */
+        fun stepPerek(delta: Int) {
+            val target = (displayedPerekId + delta).coerceIn(1, LAST_PEREK_ID)
+            navigateTarget(target)
+        }
+
+        /** Jumps to today's scheduled perek. */
+        fun goToday() {
+            val target = callbacks?.todaysPerekId() ?: return
+            navigateTarget(target)
+        }
+
+        private fun navigateTarget(target: Int) {
+            if (target != displayedPerekId) {
+                // Bottom-bar navigation is user movement: it supersedes any
+                // still-settling link anchor and starts the target commentary
+                // generation before a memoized payload can render.
+                pendingPasukLanding = null
+                displayedPerekId = target
+                controller.navigateTo(target)
+                perushimChrome.loadPerek(target)
+                carousel.snapTo(target)
+                refreshChrome()
+            }
+        }
+
+        /** Fullscreen hides the interactive chrome; the reading hairlines stay on the reading surface. */
+        fun setFullscreen(enabled: Boolean) {
+            fullscreen = enabled
+            themeController.applyPalette()
+            if (enabled) {
+                topChrome.visibility = View.GONE
+                bottomBar.visibility = View.GONE
+                menu.hideMenu()
+                exitFullscreenButton.resetPosition()
+                exitFullscreenButton.visibility = View.VISIBLE
+                ReaderProgressPlacement.update(this@PerekReaderSurface)
+                republishCurrentScrollAnchor()
+            } else {
+                exitFullscreenButton.visibility = View.GONE
+                showChrome(true)
+            }
+        }
+
+        /** Shows or hides the floating chrome — selection mode keeps the toolbar hidden. */
+        fun showChrome(visible: Boolean) {
+            chromeVisible = visible
+            if (!fullscreen) {
+                topChrome.visibility = if (visible && !controller.selectionActive) View.VISIBLE else View.GONE
+                bottomBar.visibility = if (visible) View.VISIBLE else View.GONE
+            }
+            ReaderProgressPlacement.update(this@PerekReaderSurface)
+            republishCurrentScrollAnchor()
+        }
+
+        /** Refreshes title and progress after navigation. */
+        fun refreshChrome() {
+            titleButton.text = controller.perekSource(displayedPerekId)
+            refreshProgress()
+        }
+    }
+
+    /** The page rendering pipeline — load states onto realized carousel pages. */
+    inner class PageRenderer {
+        /** Renders one page's state — loading, error, or the loaded payload. */
+        fun renderPageState(
+            page: PerekPageContentView,
+            perekId: Int,
+            explicitState: PerekReaderController.LoadState? = null,
+        ) {
+            val state = explicitState ?: controller.loads.loadState(perekId)
+            when (state) {
+                is PerekReaderController.LoadState.Idle,
+                is PerekReaderController.LoadState.Loading,
+                -> page.stateRenderer.renderLoading()
+                is PerekReaderController.LoadState.Failed -> page.stateRenderer.renderError(state.message)
+                is PerekReaderController.LoadState.Loaded -> renderLoaded(page, state.payload)
+            }
+        }
+
+        private fun renderLoaded(page: PerekPageContentView, payload: PerekReaderController.PerekPayload) {
+            val fontFactor = preferences.pasukFontFactor
+            // Variant hydration invalidates and re-renders when the table arrives;
+            // a landing consumed before that final render would lose its highlight.
+            val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
+                TaamimPassages.isPassagePerek(payload.perekId) &&
+                controller.modes.requireTaamimTable() == null &&
+                !controller.modes.taamimTableLoadFailed
+            page.renderHeader(
+                source = controller.perekSource(payload.perekId),
+                hebrewDate = payload.hebrewDateText,
+                estimatedSeconds = payload.estimatedSeconds,
+            )
+            if (controller.modes.tikkunKorimEnabled) {
+                val words = TikkunKorimTextBuilder.buildWords(
+                    payload.pesukim,
+                    repeatEachPasuk = controller.modes.shnayimMikraEnabled,
+                    inputs = controller.modes.displayInputs(),
+                    pasukNumeral = { num -> Gematria.toLetters(num) },
+                )
+                page.renderTikkun(words, controller.modes.tikkunMarksHidden, fontFactor)
+            } else {
+                page.renderPesukim(
+                    payload.pesukim,
+                    shnayim = controller.modes.shnayimMikraEnabled,
+                    params = PasukRowRenderParams(
+                        inputs = controller.modes.displayInputs(),
+                        fontFactor = fontFactor,
+                        letterSpacing = preferences.readingLetterSpacing,
+                        selection = controller.selectedPasukNums,
+                    ),
+                    inlinePerushim = perushimChrome.inlineContextFor(payload.perekId),
+                )
+                perushimChrome.progressHairline.payloadRendered(payload)
+            }
+            consumePendingPasukLandingIfReady()
+            val focused = pendingFocusedPasuk
+            if (focused != null && payload.perekId == displayedPerekId && !taamimTablePending) {
+                pendingFocusedPasuk = null
+                payload.pesukim.firstOrNull { it.pasukNum == focused }?.let { pasuk ->
+                    page.post { perushimChrome.focusedPasuk.open(pasuk) }
+                }
+            }
+        }
+    }
+
+    /** Surface-wide constants. */
+    companion object {
+        internal const val TOP_CHROME_HEIGHT_DP = 48f
+        internal const val BOTTOM_BAR_HEIGHT_DP = 52f
+
+        /** Docked geometry of the draggable exit-fullscreen circle from the reference reader. */
+        private const val EXIT_FULLSCREEN_BUTTON_SIZE_DP = 48f
+        private const val EXIT_FULLSCREEN_EDGE_MARGIN_DP = 16f
+        private const val EXIT_FULLSCREEN_BOTTOM_MARGIN_DP = 100f
+
+        /** Width of the square chrome action buttons. */
+        internal const val CHROME_ACTION_WIDTH_DP = 56f
+
+        /** Height of the word-progress hairline. */
+        private const val PROGRESS_TRACK_HEIGHT_DP = 5f
+
+        /** Height of the primary perek-reading hairline inside the two-axis track. */
+        private const val MAIN_PROGRESS_HEIGHT_DP = 3f
+
+        /** Title text size in the floating toolbar. */
+        private const val TITLE_TEXT_SIZE_SP = 18f
+
+        /** Overflow-menu glyph size in the floating toolbar. */
+        private const val MENU_BUTTON_TEXT_SIZE_SP = 24f
+
+        /** Bottom-bar action text size. */
+        private const val BOTTOM_BAR_BUTTON_TEXT_SIZE_SP = 20f
+
+        /** Narrow proportional edge slots approximating the reference 8%/92% action centers. */
+        private const val EDGE_BAR_BUTTON_WEIGHT = 0.706f
+
+        /** The resting track ink beneath the progress hairline. */
+        private const val PROGRESS_TRACK_BACKGROUND = 0x33000000
+    }
+}
+
+/**
+ * Placement of the reading hairlines. They belong to the reading surface rather
+ * than the auto-hiding bars: they sit beneath whichever top chrome surface owns
+ * the top edge and move to the physical top once scrolling or fullscreen exposes
+ * the whole reading viewport.
+ */
+internal object ReaderProgressPlacement {
+    /** Aligns the track with the currently visible top edge without changing its visibility. */
+    fun update(surface: PerekReaderSurface) {
+        val topChromeOccupied = !surface.fullscreen &&
+            (surface.topChrome.isVisible || surface.selectionBarFrame.isVisible)
+        val topMargin = if (topChromeOccupied) surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP) else 0
+        val params = surface.progressTrack.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.topMargin != topMargin) {
+            params.topMargin = topMargin
+            surface.progressTrack.layoutParams = params
+        }
+    }
+}

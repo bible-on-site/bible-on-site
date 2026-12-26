@@ -17,6 +17,14 @@ export function useIsWideEnough(minWidth: number): boolean | undefined {
 	);
 
 	useEffect(() => {
+		if (typeof window.matchMedia === "function") {
+			const query = window.matchMedia(`(min-width: ${minWidth}px)`);
+			const applyMatch = () => setIsWideEnough(query.matches);
+			applyMatch();
+			query.addEventListener("change", applyMatch);
+			return () => query.removeEventListener("change", applyMatch);
+		}
+
 		const checkViewport = () => {
 			setIsWideEnough(window.innerWidth >= minWidth);
 		};

@@ -1,0 +1,208 @@
+package com.tanah.daily929.dev.restoration
+
+import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.navigation.ShellRoute
+
+/** Validated shell navigation and transient-surface state restored as one atomic snapshot. */
+data class ShellNavigationSnapshot(
+    val routes: List<ShellRoute>,
+    val indexPickerVisible: Boolean,
+    val exitPromptVisible: Boolean,
+)
+
+/** Codec of the transient-surface control entry embedded in the navigation payload. */
+private object TransientVisibilityCodec {
+    fun serialize(indexPickerVisible: Boolean, exitPromptVisible: Boolean): String = listOf(
+        ENTRY_NAME,
+        bit(indexPickerVisible),
+        bit(exitPromptVisible),
+    ).joinToString(FIELD_SEPARATOR)
+
+    fun deserialize(entry: String?): TransientVisibility? {
+        val fields = entry?.split(FIELD_SEPARATOR)
+            ?.takeIf { it.size == FIELD_COUNT }
+        val indexPickerVisible = fields?.getOrNull(1)?.let { parseBit(it) }
+        val exitPromptVisible = fields?.getOrNull(2)?.let { parseBit(it) }
+        return when {
+            fields == null || fields[0] != ENTRY_NAME -> null
+            indexPickerVisible == null || exitPromptVisible == null -> null
+            indexPickerVisible && exitPromptVisible -> null
+            else -> TransientVisibility(indexPickerVisible, exitPromptVisible)
+        }
+    }
+
+    private fun bit(value: Boolean): String = if (value) "1" else "0"
+
+    private fun parseBit(value: String): Boolean? = when (value) {
+        "0" -> false
+        "1" -> true
+        else -> null
+    }
+
+    data class TransientVisibility(
+        val indexPickerVisible: Boolean,
+        val exitPromptVisible: Boolean,
+    )
+
+    private const val ENTRY_NAME = "transient"
+    private const val FIELD_COUNT = 3
+    private const val FIELD_SEPARATOR = ","
+}
+
+/**
+ * Versioned serialization of the shell navigation stack for Android process
+ * death and recreation. The contract mirrors the cross-platform restoration
+ * discipline: a versioned schema with bounded depth, validated targets, and
+ * atomic discard — corrupt or semantically invalid snapshots restore nothing
+ * rather than partially applying.
+ */
+object ShellStateSnapshot {
+    /** Current snapshot schema version — bump when the shape changes; mismatch discards. */
+    const val SCHEMA_VERSION = 2
+
+    /** Deepest restorable stack — the reference never grows unbounded either. */
+    const val MAX_DEPTH = 16
+
+    private const val ENTRY_SEPARATOR = ";"
+    private const val FIELD_SEPARATOR = ","
+    private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
+
+    /**
+     * Serializes the stack (root first) together with transient shell-surface
+     * visibility. The home root is implicit and not written — restoration
+     * always rebuilds it, so a bare root contributes no route entries.
+     */
+    fun serialize(
+        stack: List<ShellRoute>,
+        indexPickerVisible: Boolean = false,
+        exitPromptVisible: Boolean = false,
+    ): String {
+        val entries = stack.filter { it !is ShellRoute.Home }.map { route ->
+            when (route) {
+                is ShellRoute.Home -> error("home is filtered above")
+                is ShellRoute.HomeSearch -> route.routeName
+                is ShellRoute.Scaffold -> route.routeName
+                is ShellRoute.PerekReader -> buildList {
+                    add(route.routeName)
+                    add(route.perekId?.toString().orEmpty())
+                    add(route.pasukNumber?.toString().orEmpty())
+                    add(route.articleId?.toString().orEmpty())
+                }.joinToString(FIELD_SEPARATOR)
+            }
+        }
+        val transientEntry = TransientVisibilityCodec.serialize(indexPickerVisible, exitPromptVisible)
+        val routePayload = entries.joinToString(ENTRY_SEPARATOR)
+        return VERSION_PREFIX + transientEntry +
+            if (routePayload.isEmpty()) "" else ENTRY_SEPARATOR + routePayload
+    }
+
+    /**
+     * Validates and restores a snapshot. Returns null — discarding routes and
+     * transient surfaces atomically — for a version mismatch, malformed flags,
+     * mutually impossible visibility, over-deep stacks, unknown routes, or
+     * out-of-range reader parameters.
+     */
+    fun deserialize(payload: String?): ShellNavigationSnapshot? {
+        val body = payload
+            ?.takeIf { it.startsWith(VERSION_PREFIX) }
+            ?.removePrefix(VERSION_PREFIX)
+        return body?.let { deserializeEntries(it) }
+    }
+
+    private fun deserializeEntries(body: String): ShellNavigationSnapshot? {
+        val entries = body.split(ENTRY_SEPARATOR)
+        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull())
+        val routeEntries = entries.drop(1)
+        val routes = visibility?.let {
+            if (routeEntries.size <= MAX_DEPTH) parseAll(routeEntries) else null
+        }
+        return if (visibility != null && routes != null) {
+            ShellNavigationSnapshot(
+                routes = routes,
+                indexPickerVisible = visibility.indexPickerVisible,
+                exitPromptVisible = visibility.exitPromptVisible,
+            )
+        } else {
+            null
+        }
+    }
+
+    /** Parses every entry, discarding the whole snapshot atomically when any one is invalid. */
+    private fun parseAll(entries: List<String>): List<ShellRoute>? {
+        val routes = entries.map { parseEntry(it) }
+        return if (routes.any { it == null }) null else routes.filterNotNull()
+    }
+
+    private fun parseEntry(entry: String): ShellRoute? {
+        val scaffold = ShellRoute.ScaffoldDestination.entries.firstOrNull { it.routeName == entry }
+        return when {
+            entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
+            scaffold != null -> ShellRoute.Scaffold(scaffold)
+            else -> parseReaderEntry(entry)
+        }
+    }
+
+    private fun parseReaderEntry(entry: String): ShellRoute? {
+        val fields = entry.split(FIELD_SEPARATOR)
+        val kind = fields.takeIf { it.size == READER_FIELD_COUNT }
+            ?.let { parts -> ShellRoute.PerekReader.Kind.entries.firstOrNull { it.routeName == parts[0] } }
+        return kind?.let { buildReaderRoute(it, fields) }
+    }
+
+    private fun buildReaderRoute(kind: ShellRoute.PerekReader.Kind, fields: List<String>): ShellRoute? {
+        val perekId = fields[1].toIntOrNull()
+        val pasuk = fields[2].toIntOrNull()
+        val article = fields[3].toIntOrNull()
+        val validPerek = perekId == null || perekId in 1..AppLink.LAST_PEREK_ID
+        val validPasuk = pasuk == null || pasuk >= 1
+        val validArticle = article == null || article >= 1
+        return if (validPerek && validPasuk && validArticle) {
+            ShellRoute.PerekReader(kind, perekId, pasuk, article)
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Serializes a deep link that still owes delivery across process death.
+     * Kept separate from the stack snapshot: a delivered link belongs only to
+     * its reader route, while an undelivered one must survive restoration.
+     */
+    fun serializePendingTarget(target: AppLink.Target): String = PENDING_LINK_PREFIX + listOf(
+        target.perekId.toString(),
+        target.articleId?.toString().orEmpty(),
+        target.pasukNumber?.toString().orEmpty(),
+    ).joinToString(FIELD_SEPARATOR)
+
+    /** Validates and restores a pending deep link, discarding malformed payloads. */
+    fun deserializePendingTarget(payload: String?): AppLink.Target? {
+        val fields = payload
+            ?.takeIf { it.startsWith(PENDING_LINK_PREFIX) }
+            ?.removePrefix(PENDING_LINK_PREFIX)
+            ?.split(FIELD_SEPARATOR)
+            ?.takeIf { it.size == PENDING_LINK_FIELD_COUNT }
+            ?: return null
+        return parsePendingTargetFields(fields)
+    }
+
+    private fun parsePendingTargetFields(fields: List<String>): AppLink.Target? {
+        val perekId = fields[0].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+        val articleId = if (fields[1].isEmpty()) null else fields[1].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+        val pasukNumber = if (fields[2].isEmpty()) null else fields[2].toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+        val validPerek = perekId in 1..AppLink.LAST_PEREK_ID
+        val validArticle = articleId == null || articleId > 0
+        val validPasuk = pasukNumber == null || pasukNumber > 0
+        val validShape = articleId == null || pasukNumber == null
+        val validTarget = validPerek && validArticle && validPasuk && validShape
+        return if (validTarget) {
+            AppLink.Target(perekId = perekId, articleId = articleId, pasukNumber = pasukNumber)
+        } else {
+            null
+        }
+    }
+
+    private const val READER_FIELD_COUNT = 4
+    private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"
+    private const val PENDING_LINK_FIELD_COUNT = 3
+    private const val INVALID_OPTIONAL_FIELD = -1
+}

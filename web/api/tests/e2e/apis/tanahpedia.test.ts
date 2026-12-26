@@ -105,6 +105,59 @@ test.describe("TanahpediaEntriesService", () => {
 			expect(Array.isArray(body.data.tanahpediaEntry.occurrences)).toBe(true);
 		});
 
+		test("returns persisted reading metrics and ordered block progress units", async ({
+			request,
+		}) => {
+			const body = await queryApi(
+				request,
+				`query ($uniqueName: String!) {
+					tanahpediaEntry(uniqueName: $uniqueName) {
+						uniqueName
+						readingMetric {
+							wordCount
+							estimatedSeconds
+							wordsPerMinute
+							calcVersion
+							sourceHash
+						}
+						progressUnits {
+							key
+							wordCount
+							cumulativeWords
+						}
+					}
+				}`,
+				{ uniqueName: "עלי-הכהן" },
+			);
+			expect(body.errors).toBeUndefined();
+			expect(body.data.tanahpediaEntry.uniqueName).toBe("עלי-הכהן");
+			expect(body.data.tanahpediaEntry.readingMetric).toEqual({
+				wordCount: 181,
+				estimatedSeconds: 50,
+				wordsPerMinute: 220,
+				calcVersion: 2,
+				sourceHash:
+					"47979a60455371c4a7ba83a0c018ae765deb2454bad75a397b3742b41ba14e5a",
+			});
+			expect(body.data.tanahpediaEntry.progressUnits).toEqual([
+				{ key: "0", wordCount: 5, cumulativeWords: 5 },
+				{ key: "1", wordCount: 4, cumulativeWords: 9 },
+				{ key: "2", wordCount: 32, cumulativeWords: 41 },
+				{ key: "3", wordCount: 5, cumulativeWords: 46 },
+				{ key: "4", wordCount: 40, cumulativeWords: 86 },
+				{ key: "5", wordCount: 5, cumulativeWords: 91 },
+				{ key: "6", wordCount: 24, cumulativeWords: 115 },
+				{ key: "7", wordCount: 5, cumulativeWords: 120 },
+				{ key: "8", wordCount: 30, cumulativeWords: 150 },
+				{ key: "9", wordCount: 1, cumulativeWords: 151 },
+				{ key: "10", wordCount: 5, cumulativeWords: 156 },
+				{ key: "11", wordCount: 5, cumulativeWords: 161 },
+				{ key: "12", wordCount: 9, cumulativeWords: 170 },
+				{ key: "13", wordCount: 5, cumulativeWords: 175 },
+				{ key: "14", wordCount: 6, cumulativeWords: 181 },
+			]);
+		});
+
 		test("returns null for an unknown name", async ({ request }) => {
 			const body = await queryApi(
 				request,

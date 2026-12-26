@@ -7,6 +7,7 @@ jest.mock("@/app/929/[number]/components/sefer-composite.module.css", () => ({
 	seferOverlay: "seferOverlay",
 	visible: "visible",
 	hidden: "hidden",
+	narrowFallback: "narrowFallback",
 }));
 
 jest.mock("@/hooks/useIsWideEnough", () => ({

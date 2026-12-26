@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Stable automation-id compatibility surface. The reference MAUI app maps each
+  XAML AutomationId to the Android resource-id `com.tanah.daily929:id/<Name>`
+  so Appium locators bind through `By.Id` while content-description stays free
+  for semantic accessibility. Declaring the same names here keeps the
+  executable e2e contract identical across the rewrite: Compose surfaces carry
+  the fully qualified production resource id through `testTagsAsResourceId`,
+  while native reader controls project the same production-spelled names onto
+  their accessibility nodes. This file remains the canonical bare-name
+  inventory. These names are migration-critical — never rename them.
+-->
+<resources>
+    <!-- Top capsule chrome -->
+    <item name="TopBarBackButton" type="id" />
+    <item name="TopBarHomeButton" type="id" />
+    <!-- Home screen -->
+    <item name="HomeScrollView" type="id" />
+    <item name="HomePreferences" type="id" />
+    <item name="HomeGlobalSearch" type="id" />
+    <item name="HomeDailyPerek" type="id" />
+    <item name="HomeDailySource" type="id" />
+    <item name="HomeVerseCount" type="id" />
+    <item name="HomeArticleCount" type="id" />
+    <item name="HomeIndex" type="id" />
+    <item name="HomeCalendar" type="id" />
+    <item name="HomeParasha" type="id" />
+    <item name="HomeTanahpedia" type="id" />
+    <item name="HomeMasora" type="id" />
+    <item name="HomeMoadim" type="id" />
+    <item name="HomeAuthors" type="id" />
+    <item name="HomeBulletin" type="id" />
+    <item name="HomeContact" type="id" />
+    <item name="HomeDonations" type="id" />
+    <item name="HomeTerms" type="id" />
+    <item name="HomeIndexPicker" type="id" />
+    <!-- Cascading 929 index picker -->
+    <item name="PerekPickerPopup" type="id" />
+    <item name="PerekPickerCard" type="id" />
+    <item name="PerekPickerGroupList" type="id" />
+    <item name="PerekPickerSeferList" type="id" />
+    <item name="PerekPickerPerekList" type="id" />
+    <item name="PickerGroupItem" type="id" />
+    <item name="PickerSeferItem" type="id" />
+    <item name="PickerPerekItem" type="id" />
+    <item name="PerekPickerGroupUp" type="id" />
+    <item name="PerekPickerGroupDown" type="id" />
+    <item name="PerekPickerSeferUp" type="id" />
+    <item name="PerekPickerSeferDown" type="id" />
+    <item name="PerekPickerPerekUp" type="id" />
+    <item name="PerekPickerPerekDown" type="id" />
+    <item name="PerekPickerCancel" type="id" />
+    <item name="PerekPickerConfirm" type="id" />
+    <!-- Root exit confirmation -->
+    <item name="ExitConfirmationCard" type="id" />
+    <item name="ExitConfirmationTitle" type="id" />
+    <item name="ExitConfirmationMessage" type="id" />
+    <item name="ExitConfirmationStay" type="id" />
+    <item name="ExitConfirmationExit" type="id" />
+    <!-- Adaptive navigation and reader companion surfaces -->
+    <item name="AdaptiveNavigationRail" type="id" />
+    <item name="AdaptiveNavHome" type="id" />
+    <item name="AdaptiveNavSearch" type="id" />
+    <item name="AdaptiveNavIndex" type="id" />
+    <item name="AdaptiveNavPreferences" type="id" />
+    <!-- Reader scaffold surface — the channel half of the reader slice -->
+    <item name="PerekReaderSurface" type="id" />
+    <item name="ReaderCompanionPane" type="id" />
+    <!-- Perek reader — the migration-critical names of the reference surface -->
+    <item name="PasukText" type="id" />
+    <item name="PasukimCollection" type="id" />
+    <item name="PerekHeader" type="id" />
+    <item name="PerekLoadingLabel" type="id" />
+    <item name="PerekPickerButton" type="id" />
+    <item name="PerekReadingColumn" type="id" />
+    <item name="PerekReadingTimeBadge" type="id" />
+    <item name="PerekSource" type="id" />
+    <item name="PrevPerekButton" type="id" />
+    <item name="NextPerekButton" type="id" />
+    <item name="ReaderBookmarkButton" type="id" />
+    <item name="ReaderMenuButton" type="id" />
+    <item name="ReaderNavigationButton" type="id" />
+    <item name="ReaderBottomBarSurface" type="id" />
+    <item name="ReaderMenuOverlay" type="id" />
+    <item name="ReadingProgressBar" type="id" />
+    <item name="ReadingProgressLayer" type="id" />
+    <item name="TodayButton" type="id" />
+    <item name="FullScreenButton" type="id" />
+    <item name="ExitFullScreenButton" type="id" />
+    <item name="TikkunScrollView" type="id" />
+    <item name="TikkunText" type="id" />
+    <item name="TikkunKorimCheckBox" type="id" />
+    <item name="ShnayimMikraCheckBox" type="id" />
+    <item name="DivineNameMaskingCheckBox" type="id" />
+    <item name="SelectionBar" type="id" />
+    <item name="SelectionBackButton" type="id" />
+    <item name="SelectionCopyButton" type="id" />
+    <item name="SelectionShareButton" type="id" />
+    <item name="SelectionCountLabel" type="id" />
+    <!-- Perushim sheet, inline commentary, focused pasuk, and reading axis -->
+    <item name="PerushimChevronButton" type="id" />
+    <item name="PerushimContentViewport" type="id" />
+    <item name="PerushimDragHandle" type="id" />
+    <item name="PerushimHeading" type="id" />
+    <item name="PerushNameSearch" type="id" />
+    <item name="InlineCommentaryLimitMessage" type="id" />
+    <item name="PerushimSelectionStatus" type="id" />
+    <item name="PerushCheckBox" type="id" />
+    <item name="PerushReadingTimeBadge" type="id" />
+    <item name="PerushimEmptyState" type="id" />
+    <item name="PerushimEmptyIcon" type="id" />
+    <item name="GoToPerushimSettingsButton" type="id" />
+    <item name="ExportPerushimLogsButton" type="id" />
+    <item name="InlinePerushName" type="id" />
+    <item name="FocusedPasukOverlay" type="id" />
+    <item name="FocusedPerushimCollection" type="id" />
+    <item name="FocusedPasukText" type="id" />
+    <item name="FocusedPerushName" type="id" />
+    <item name="PerushReadingProgressBar" type="id" />
+    <!-- Preferences pack lifecycle and commentary cap -->
+    <item name="InlineCommentaryLimitPicker" type="id" />
+    <item name="DownloadPerushimButton" type="id" />
+    <item name="CancelPerushimDownloadButton" type="id" />
+    <item name="RemovePerushimButton" type="id" />
+</resources>

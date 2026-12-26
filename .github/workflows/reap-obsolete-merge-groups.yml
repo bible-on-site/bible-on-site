@@ -13,14 +13,13 @@ on:
   push:
     branches: [master]
   workflow_run:
-    # Only CI starts trigger this workflow; each job below keeps its own
-    # merge-group or merged-validation event condition.
+    # Only the CI workflow triggers this controller; each job below keeps its
+    # own lifecycle and merge-group or merged-validation event condition.
     workflows: [Continuous Integration]
-    # Every pass reconciles the whole active inventory. A start (including a
-    # re-run) is the single backup signal; requested is a second lifecycle
-    # trigger for the same run, while queued validation has not consumed a runner.
-    # A finished run needs no pass: queue exits also fire delete.
-    types: [in_progress]
+    # Starts reconcile the active inventory. Completions are the earliest safe
+    # recovery point for acquisition-only cancellations: GitHub rejects a
+    # failed-job rerun while any part of the workflow is still active.
+    types: [in_progress, completed]
   delete:
 permissions:
   contents: read
@@ -43,7 +42,8 @@ jobs:
       - run: node --test devops/github/ci/cancel-merged-pr-runs.test.mjs
   inspect:
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group' &&
+      (github.event_name == 'workflow_run' && github.event.action == 'in_progress' &&
+       github.event.workflow_run.event == 'merge_group' &&
        github.event.workflow_run.workflow_id == 105623149) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
        startsWith(github.event.ref, 'gh-readonly-queue/master/pr-'))
@@ -77,11 +77,49 @@ jobs:
           name: obsolete-merge-group-proof-${{ github.run_id }}
           path: .artifacts/obsolete-merge-groups/
           if-no-files-found: error
+  recover:
+    if: >-
+      github.repository == 'bible-on-site/bible-on-site' &&
+      github.event_name == 'workflow_run' && github.event.action == 'completed' &&
+      contains(fromJSON('["merge_group", "pull_request"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.workflow_id == 105623149
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      # Recovery passes are independent per completed CI run. A global group can
+      # evict a waiting pass when a third CI run completes, losing that recovery.
+      group: xcode-acquisition-recovery-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: write
+    steps:
+      # This event runs trusted default-branch code, never candidate code/artifacts.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Recover acquisition-only xcode cancellations within bounded attempts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node devops/github/ci/reap-obsolete-merge-groups.mjs --apply
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: xcode-acquisition-recovery-proof-${{ github.run_id }}
+          path: .artifacts/obsolete-merge-groups/
+          if-no-files-found: error
   merged:
     if: >-
       github.repository == 'bible-on-site/bible-on-site' &&
       (github.event_name == 'push' ||
-       (github.event_name == 'workflow_run' && contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
+       (github.event_name == 'workflow_run' && github.event.action == 'in_progress' &&
+        contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
        (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
         startsWith(github.event.ref, 'gh-readonly-queue/master/pr-')))
     runs-on: ubuntu-latest

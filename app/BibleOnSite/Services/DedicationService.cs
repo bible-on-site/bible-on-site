@@ -17,10 +17,16 @@ public interface IDedicationService
 /// </summary>
 public class DedicationService : BaseGraphQLService, IDedicationService
 {
+#if BIBLEONSITE_UNIT_TESTS
+    // Reader view models load dedications in the background on every navigation.
+    // Tests that need actual responses supply their own service or GraphQL transport.
+    public static IDedicationService Instance => Tests.Support.StubDedicationService.Instance;
+#else
     private static readonly Lazy<DedicationService> _instance = new(() => new DedicationService());
 
     /// <summary>Singleton instance of the DedicationService.</summary>
     public static DedicationService Instance => _instance.Value;
+#endif
 
     private DedicationService()
     {

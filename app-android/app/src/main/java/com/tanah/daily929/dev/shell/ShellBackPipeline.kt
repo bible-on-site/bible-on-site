@@ -1,0 +1,58 @@
+package com.tanah.daily929.dev.shell
+
+import android.app.Activity
+import com.tanah.daily929.dev.navigation.BackNavigationPolicy
+import com.tanah.daily929.dev.navigation.ExitConfirmationController
+
+/**
+ * The single Back pipeline binding — system/gesture/predictive Back and the
+ * capsule affordance land in the same consumption order with no parallel pop
+ * handlers. The Material 3 exit prompt is a Compose surface, while the
+ * injected state machine remains the exact host-tested contract.
+ */
+internal class ShellBackPipeline(
+    private val activity: Activity,
+    private val state: ShellState,
+    private val navigator: ShellNavigator,
+) {
+    private val exitController = ExitConfirmationController(
+        showPrompt = { state.exitPromptVisible = true },
+        exit = { activity.finish() },
+    )
+
+    /** Every Back input — system or capsule — funnels through this one decision point. */
+    fun handleBackPress() {
+        // The reader's foreground surfaces arbitrate first — fullscreen exit,
+        // menu overlay, and selection mode all consume Back ahead of shell navigation.
+        if (state.readerSurface?.backConsumed() == true) {
+            return
+        }
+        val decision = BackNavigationPolicy.resolve(
+            BackNavigationPolicy.BackState(
+                transientSurfacePresent = state.indexPickerVisible,
+                navigationHistoryPresent = state.navigationModel.canPop,
+                exitPromptShowing = exitController.isPromptShowing,
+                navigationInFlight = state.gate.isInFlight(),
+            ),
+        )
+        when (decision) {
+            BackNavigationPolicy.BackAction.CONSUME_TRANSIENT -> navigator.closeIndexPicker()
+            BackNavigationPolicy.BackAction.POP_NAVIGATION -> navigator.pop()
+            BackNavigationPolicy.BackAction.SHOW_EXIT_CONFIRMATION -> exitController.request()
+            BackNavigationPolicy.BackAction.SWALLOW -> Unit
+        }
+    }
+
+    /** Re-arms the exit state machine after lifecycle restoration made the prompt visible. */
+    fun restoreExitPromptIfVisible() {
+        if (state.exitPromptVisible) {
+            exitController.restorePrompt()
+        }
+    }
+
+    /** Resolves the Compose exit confirmation through the one exit state machine. */
+    fun resolveExitPrompt(accepted: Boolean) {
+        state.exitPromptVisible = false
+        exitController.resolve(accepted)
+    }
+}

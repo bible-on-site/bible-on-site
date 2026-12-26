@@ -13,12 +13,14 @@
 
 .inputRow {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
 .searchInput {
   flex: 1;
-  min-width: 0;
+  min-width: min(14rem, 100%);
+  min-height: 2.75rem;
   padding: 0.625rem 0.875rem;
   font-size: 1.0625rem;
   color: var(--foreground);
@@ -33,6 +35,7 @@
 }
 
 .searchButton {
+  min-height: 2.75rem;
   padding: 0.625rem 1.25rem;
   font-size: 1rem;
   font-weight: 600;
@@ -76,6 +79,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  min-height: 2.75rem;
   padding: 0.375rem 0.75rem;
   font-size: 0.9375rem;
   background: var(--surface-muted);

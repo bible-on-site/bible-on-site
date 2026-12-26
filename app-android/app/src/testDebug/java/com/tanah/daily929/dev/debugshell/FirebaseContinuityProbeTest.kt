@@ -184,9 +184,11 @@ class FirebaseContinuityProbeTest {
             snapshot: FirebaseSdkSnapshot?,
             loader: (() -> FirebaseSdkSnapshot)? = null,
         ): FirebaseContinuityProbe = FirebaseContinuityProbe(
-            authStoreFile = authStoreFile,
-            installationFile = installationFile,
-            reportFile = reportFile,
+                files = FirebaseContinuityProbe.ProbeFiles(
+                    authStoreFile = authStoreFile,
+                    installationFile = installationFile,
+                    reportFile = reportFile,
+                ),
             applicationId = APPLICATION_ID,
             persistenceKey = PERSISTENCE_KEY,
             atomicRename = JavaAtomicFileRename,

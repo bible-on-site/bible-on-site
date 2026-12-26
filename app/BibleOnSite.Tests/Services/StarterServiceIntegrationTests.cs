@@ -1,6 +1,7 @@
 using BibleOnSite.Services;
 using BibleOnSite.Tests.Fixtures;
 using FluentAssertions;
+using GraphQL.Client.Http;
 
 namespace BibleOnSite.Tests.Services;
 
@@ -10,8 +11,18 @@ namespace BibleOnSite.Tests.Services;
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("ApiServer")]
-public class StarterServiceIntegrationTests
+public class StarterServiceIntegrationTests(ApiServerFixture api)
 {
+    [Fact]
+    public async Task LocalApiRejectsUnsignedGraphQlRequests()
+    {
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        using var content = new StringContent("""{"query":"{ starterRevision }"}""",
+            System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(api.ApiUrl, content, TestContext.Current.CancellationToken);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task LoadAsync_ShouldLoadAuthorsFromApi()
     {
@@ -91,19 +102,13 @@ public class StarterServiceIntegrationTests
         service.Authors.Count.Should().Be(initialAuthorsCount, "Should not reload data");
     }
 
-    /// <summary>
-    /// Creates a testable instance of StarterService by using reflection to bypass the singleton.
-    /// </summary>
-    private static TestableStarterService CreateTestableStarterService()
-    {
-        return new TestableStarterService();
-    }
+    private TestableStarterService CreateTestableStarterService() => new(api.Client);
 }
 
 /// <summary>
 /// A testable version of StarterService that can be instantiated for tests.
 /// </summary>
-internal class TestableStarterService : BaseGraphQLService
+internal class TestableStarterService(GraphQLHttpClient client) : BaseGraphQLService(client)
 {
     private bool _isLoaded;
     private readonly List<BibleOnSite.Models.Author> _authors = new();

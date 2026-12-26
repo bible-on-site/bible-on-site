@@ -52,6 +52,83 @@ class DebugContractShellTest {
     private fun shell(directory: File): DebugContractShell {
         val packageFile = File(directory, PACKAGE_FILE_NAME)
         createCatalogFixture(packageFile)
+        val (migrationDataDirectory, migrationFilesDirectory) = writeMigrationFixtures(directory)
+        return DebugContractShell(
+            probes = DebugShellProbes(
+                signedApiProbe = signedApiProbe(),
+                contentProbes = contentProbes(
+                    directory,
+                    packageFile,
+                    migrationDataDirectory,
+                    migrationFilesDirectory,
+                ),
+                firebaseContinuityProbe = firebaseContinuityProbe(
+                    migrationDataDirectory,
+                    migrationFilesDirectory,
+                ),
+                diagnosticsProbe = DiagnosticsProbe(),
+            ),
+            configurationSnapshot = LayeredConfigurationSnapshot(
+                configuration = testLayeredConfiguration(),
+                metadata = testDebugShellApplicationMetadata(),
+            ),
+        )
+    }
+
+    private fun signedApiProbe(): SignedApiProbe = SignedApiProbe(
+        starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
+        credentialProvider = ApiSigningCredentialProvider(
+            packagedAssetReader = { null },
+            environment = { null },
+        ),
+    )
+
+    private fun contentProbes(
+        directory: File,
+        packageFile: File,
+        migrationDataDirectory: File,
+        migrationFilesDirectory: File,
+    ): DebugContentProbes = DebugContentProbes(
+        bundledContentProbe = BundledContentProbe(
+            databaseFactory = catalogDatabaseFactory(packageFile, File(directory, CATALOG_WORK_DIRECTORY)),
+        ),
+        storageRoundTripProbe = StorageRoundTripProbe(
+            preferenceStorage = MemoryDebugShellPreferenceStorage(),
+            namesFileStorage = AppFileDebugShellTextFileStorage(directory),
+        ),
+        legacyMigrationProbe = LegacyMigrationProbe(
+            legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
+            bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
+            reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
+            applicationId = testDebugShellApplicationMetadata().applicationId,
+            atomicRename = JavaAtomicFileRename,
+        ),
+        contentReferencesProbe = contentReferencesProbe(directory, migrationFilesDirectory),
+    )
+
+    private fun firebaseContinuityProbe(
+        migrationDataDirectory: File,
+        migrationFilesDirectory: File,
+    ): FirebaseContinuityProbe = FirebaseContinuityProbe(
+        files = FirebaseContinuityProbe.ProbeFiles(
+            authStoreFile = File(migrationDataDirectory, "unused-auth-store.xml"),
+            installationFile = File(migrationFilesDirectory, "unused-installation.json"),
+            reportFile = FirebaseContinuityProbe.reportFile(migrationFilesDirectory),
+        ),
+        applicationId = testDebugShellApplicationMetadata().applicationId,
+        persistenceKey = "fixture-persistence-key",
+        atomicRename = JavaAtomicFileRename,
+        sdkSnapshotLoader = {
+            FirebaseSdkSnapshot(
+                authUserUid = null,
+                authUserAnonymous = null,
+                installationsFid = null,
+                sdkError = null,
+            )
+        },
+    )
+
+    private fun writeMigrationFixtures(directory: File): Pair<File, File> {
         val migrationDataDirectory = File(directory, "migration-data")
         val migrationFilesDirectory = File(directory, "migration-files")
         writeFixture(
@@ -62,51 +139,7 @@ class DebugContractShellTest {
             LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
             "bookmarked-perek-names.current.json",
         )
-        return DebugContractShell(
-            signedApiProbe = SignedApiProbe(
-                starterRevisionProbe = StarterRevisionProbe { STARTER_REVISION },
-                credentialProvider = ApiSigningCredentialProvider(
-                    packagedAssetReader = { null },
-                    environment = { null },
-                ),
-            ),
-            bundledContentProbe = BundledContentProbe(
-                databaseFactory = catalogDatabaseFactory(packageFile, File(directory, CATALOG_WORK_DIRECTORY)),
-            ),
-            storageRoundTripProbe = StorageRoundTripProbe(
-                preferenceStorage = MemoryDebugShellPreferenceStorage(),
-                namesFileStorage = AppFileDebugShellTextFileStorage(directory),
-            ),
-            legacyMigrationProbe = LegacyMigrationProbe(
-                legacyPreferencesFile = LegacyMigrationProbe.legacyPreferencesFile(migrationDataDirectory),
-                bookmarkNamesFile = LegacyMigrationProbe.bookmarkNamesFile(migrationFilesDirectory),
-                reportFile = LegacyMigrationProbe.reportFile(migrationFilesDirectory),
-                applicationId = testDebugShellApplicationMetadata().applicationId,
-                atomicRename = JavaAtomicFileRename,
-            ),
-            firebaseContinuityProbe = FirebaseContinuityProbe(
-                authStoreFile = File(migrationDataDirectory, "unused-auth-store.xml"),
-                installationFile = File(migrationFilesDirectory, "unused-installation.json"),
-                reportFile = FirebaseContinuityProbe.reportFile(migrationFilesDirectory),
-                applicationId = testDebugShellApplicationMetadata().applicationId,
-                persistenceKey = "fixture-persistence-key",
-                atomicRename = JavaAtomicFileRename,
-                sdkSnapshotLoader = {
-                    FirebaseSdkSnapshot(
-                        authUserUid = null,
-                        authUserAnonymous = null,
-                        installationsFid = null,
-                        sdkError = null,
-                    )
-                },
-            ),
-            contentReferencesProbe = contentReferencesProbe(directory, migrationFilesDirectory),
-            diagnosticsProbe = DiagnosticsProbe(),
-            configurationSnapshot = LayeredConfigurationSnapshot(
-                configuration = testLayeredConfiguration(),
-                metadata = testDebugShellApplicationMetadata(),
-            ),
-        )
+        return migrationDataDirectory to migrationFilesDirectory
     }
 
     private fun contentReferencesProbe(directory: File, migrationFilesDirectory: File): ContentReferencesProbe =

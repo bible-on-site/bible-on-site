@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, readFile, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACTIVE_RUN_STATUSES, POLICY, GitHubApi, durableJournal, queueRef, reap } from "./reap-obsolete-merge-groups.mjs";
+import { ACTIVE_RUN_STATUSES, ACQUISITION_ANNOTATION, POLICY, GitHubApi, durableJournal, queueRef, reap, recoverAcquisitionCancellations } from "./reap-obsolete-merge-groups.mjs";
 const sha = character => character.repeat(40);
 const repo = () => ({ id: POLICY.repositoryId, full_name: POLICY.repository, default_branch: "master" });
 function run(id=1, number=10, head=sha("a")) {
@@ -66,6 +66,97 @@ function realInventory(runs,{refs=new Map(),pulls=new Map(),master=sha("1"),reje
   throw new Error("unexpected path "+path);
  },async()=>{});
  return {state,api};
+}
+
+function recoveryRun({event="merge_group",number=10,head=sha("a"),attempt=1,conclusion="failure"}={}) {
+ const headBranch=event==="merge_group"?`gh-readonly-queue/master/pr-${number}-${sha("b")}`:"feature/recovery";
+ return {id:900,workflow_id:POLICY.workflowId,event,repository:repo(),head_repository:repo(),head_sha:head,
+  head_branch:headBranch,head_commit:{id:head},status:"completed",conclusion,run_attempt:attempt,
+  created_at:"2026-12-22T14:24:24Z"};
+}
+function recoveryJob(id,name="Job",overrides={}) {
+ return {id,name,status:"completed",conclusion:"success",labels:["ubuntu-latest"],runner_id:1000+id,
+  runner_name:"GitHub Actions "+id,steps:[{name:"step",conclusion:"success"}],run_attempt:1,
+  created_at:"2026-12-22T14:24:24Z",started_at:"2026-12-22T14:24:24Z",completed_at:"2026-12-22T14:24:34Z",
+  check_run_url:`https://api.github.com/repos/${POLICY.repository}/check-runs/${id}`,...overrides};
+}
+function acquisitionJob(id,attempt=1,name="App iOS Swift scaffold CI",overrides={}) {
+ return recoveryJob(id,name,{conclusion:"cancelled",labels:["xcode-27"],runner_id:0,runner_name:"",steps:[],run_attempt:attempt,
+  created_at:"2026-12-22T14:25:38Z",started_at:"2026-12-22T14:25:38Z",completed_at:"2026-12-22T14:40:40Z",...overrides});
+}
+function reusableShardAcquisitionJob(id,shard,attempt=1,overrides={}) {
+ return acquisitionJob(id,attempt,
+  `App Mobile E2E / Appium iOS shard ${shard} / iOS prebuilt-run shard ${shard}`,
+  {labels:[],created_at:"2026-12-25T05:46:08Z",started_at:"2026-12-25T05:46:08Z",
+   completed_at:"2026-12-25T06:02:29Z",...overrides});
+}
+function instantCascadeJob(id,name,overrides={}) {
+ return recoveryJob(id,name,{conclusion:"cancelled",runner_id:null,runner_name:null,steps:[],
+  created_at:"2026-12-25T06:02:29Z",started_at:"2026-12-25T06:02:29Z",completed_at:"2026-12-25T06:02:29Z",...overrides});
+}
+function crossModuleJob(id,attempt=1) {
+ return recoveryJob(id,"Cross Module CI",{conclusion:"failure",run_attempt:attempt,
+  steps:[{name:"Check Prerequisites",conclusion:"failure"}]});
+}
+function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,conclusion="failure",jobs,pullHead=sha("d"),queueNodes}={}) {
+ const trigger=recoveryRun({event,number,head,attempt,conclusion});
+ const leaf=acquisitionJob(902,attempt);
+ const state={run:trigger,jobs:jobs??[recoveryJob(901,"Setup", {run_attempt:attempt}),leaf,crossModuleJob(903,attempt)],
+  annotations:new Map([[leaf.id,[{annotation_level:"failure",message:ACQUISITION_ANNOTATION}]]]),
+  reruns:[],journal:[],refs:new Map(),master:sha("1"),
+  queueNodes:queueNodes??(event==="merge_group"?[node(head,sha("c"),number)]:[]),
+  pull:event==="merge_group"?{number,state:"OPEN",mergedAt:null,headSha:pullHead}:{number:42,state:"OPEN",mergedAt:null,headSha:head},
+  commitPulls:[{number:42,state:"OPEN",mergedAt:null,headSha:head}]};
+ const api={
+  async getRepository(){return repo();},
+  async getWorkflow(){return {id:POLICY.workflowId,path:POLICY.workflowPath};},
+  async getRun(id){assert.equal(id,state.run.id);return structuredClone(state.run);},
+  async listJobs(id,page=1){assert.equal(id,state.run.id);const start=(page-1)*POLICY.maxPage;const values=state.jobs.slice(start,start+POLICY.maxPage);
+   return {jobs:structuredClone(values),total_count:state.jobs.length,hasNextPage:start+POLICY.maxPage<state.jobs.length};},
+  async getCheckRunAnnotations(id){return structuredClone(state.annotations.get(id)??[]);},
+  async getPullRequest(requested){return structuredClone({...state.pull,number:requested});},
+  async getRef(branch){return branch==="master"?{status:200,ref:"refs/heads/master",sha:state.master}:state.refs.get(branch)??{status:404};},
+  async getQueue(){return {repository:{databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,defaultBranchRef:{target:{oid:state.master}},mergeQueue:{entries:{nodes:structuredClone(state.queueNodes),totalCount:state.queueNodes.length,pageInfo:{hasNextPage:false}}}}};},
+  async listPullRequestsForCommit(requested){assert.equal(requested,head);return structuredClone(state.commitPulls);},
+  async rerunFailedJobs(id){assert.equal(id,state.run.id);state.reruns.push(id);state.run.status="queued";state.run.conclusion=null;state.run.run_attempt++;return 201;},
+ };
+ const payload={repository:repo(),workflow_run:structuredClone(trigger)};
+ const journal=async value=>{state.journal.push(structuredClone(value));};
+ return {state,api,payload,journal};
+}
+const recoverCall=(f,options={})=>recoverAcquisitionCancellations({payload:f.payload,api:f.api,journal:f.journal,...options});
+
+const addedToQueue = (createdAt = "2026-12-22T14:18:28Z") =>
+ ({__typename: "AddedToMergeQueueEvent", createdAt});
+const removedFromQueue = (reason = "failed_checks", createdAt = "2026-12-22T14:41:12Z") =>
+ ({__typename: "RemovedFromMergeQueueEvent", reason, createdAt});
+function dequeuedFixture(options = {}) {
+ const f = recoveryFixture({...options, queueNodes: []});
+ const {state, api} = f;
+ const {number, headSha} = state.pull;
+ state.timeline = {id: "PR_node", number, state: "OPEN", isDraft: false, headRefOid: headSha,
+  timelineItems: {pageInfo: {hasPreviousPage: false}, nodes: [addedToQueue(), removedFromQueue()]}};
+ state.history = [structuredClone(state.run)];
+ state.enqueues = [];
+ const queue = api.getQueue;
+ api.getQueue = async options => {
+  assert.equal(options?.essential, state.enqueues.length ? true : undefined);
+  return queue();
+ };
+ api.getPullRequestTimeline = async requested => {
+  assert.equal(requested, number);
+  return structuredClone(state.timeline);
+ };
+ api.listMergeGroupRunsSince = async since => {
+  assert.equal(since, state.timeline.timelineItems.nodes.at(-2).createdAt);
+  return structuredClone(state.history);
+ };
+ api.enqueuePullRequest = async (...args) => {
+  assert.equal(state.journal.at(-1)?.kind, "reenqueue-intent");
+  state.enqueues.push(args);
+  state.queueNodes = [{...ungrouped(number), pullRequest: {number, headRefOid: headSha}}];
+ };
+ return f;
 }
 
 test("dry run records two independent proofs and cannot mutate",async()=>{
@@ -277,14 +368,19 @@ test("apply is scoped to trusted metadata events and never checks out candidate 
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");assert.match(text,/inspect:[\s\S]*permissions:[\s\S]*contents: read\s+actions: write/);assert.doesNotMatch(text,/BOT_PAT|force-cancel|workflow_run\.head_sha/);assert.match(text,/ref: \$\{\{ github.sha \}\}/);assert.match(text,/--apply/);assert.match(text,/workflow_run\.event == 'merge_group'/);assert.match(text,/cancel-in-progress: false/);
 });
 
-test("workflow_run passes stay bounded: only CI starts and re-runs trigger",async()=>{
- // Every pass reconciles the whole queue, so one trigger per upstream start
- // suffices; requested duplicates an initial start and completed adds another
- // redundant pass.
+test("workflow_run passes stay bounded to CI starts and completions",async()=>{
+ // Starts reconcile active obsolete groups; completions are the first point at
+ // which GitHub accepts rerun-failed-jobs. Requested remains a duplicate start.
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");
  assert.match(text,/workflow_run:\s*([\s\S]*?)workflows: \[Continuous Integration\]/);
- assert.match(text,/workflow_run:[\s\S]*?types: \[in_progress\]/);
- assert.doesNotMatch(text,/workflow_run:[\s\S]*?completed/);
+ assert.match(text,/workflow_run:[\s\S]*?types: \[in_progress, completed\]/);
+ assert.match(text,/inspect:[\s\S]*?github\.event\.action == 'in_progress'/);
+ assert.match(text,/merged:[\s\S]*?github\.event\.action == 'in_progress'/);
+ assert.match(text,/recover:[\s\S]*?github\.event\.action == 'completed'/);
+ assert.match(text,/recover:[\s\S]*?permissions:\s+contents: write\s+actions: write\s+pull-requests: write/);
+ assert.match(text,/recover:[\s\S]*?group: xcode-acquisition-recovery-\$\{\{ github\.event\.workflow_run\.id \}\}/);
+ assert.doesNotMatch(text,/xcode-acquisition-recovery-control/);
+ assert.doesNotMatch(text,/workflow_run:[\s\S]*?requested/);
 });
 
 test("repository identity uses GitHub's canonical endpoint without a trailing slash",async()=>{
@@ -595,4 +691,686 @@ test("normally completed cancellation races still consume the two-request cap", 
  assert.equal(result.complete, true);assert.equal(result.mutationConfirmed, 0);
  assert.deepEqual(f.state.cancels, [1, 2]);
  assert.equal(result.actions[2].reason, "per-run-cancellation-limit");
+});
+
+test("acquisition-only merge-group failure reruns failed jobs once with durable evidence", async () => {
+ const f = recoveryFixture();
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.complete, true);
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal.map(entry => entry.kind), ["recovery-intent", "recovery-observed"]);
+ assert.deepEqual(f.state.journal[0].jobIds, [902]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: "App iOS Swift scaffold CI", proof: "annotation",
+   annotation: ACQUISITION_ANNOTATION, waitMs: 902_000},
+ ]);
+ assert.equal(f.state.journal[0].attempt, 1);
+ assert.equal(f.state.journal[1].observedAttempt, 2);
+});
+
+test("acquisition recovery dry run performs every proof but no mutation", async () => {
+ const f = recoveryFixture();
+ const result = await recoverCall(f);
+ assert.equal(result.actions[0].outcome, "would-rerun-failed-jobs");
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal, []);
+});
+
+test("multiple independent acquisition leaves share one bounded rerun-failed mutation", async () => {
+ const first = acquisitionJob(902, 1, "App Mobile E2E / Build shared iOS app / iOS build");
+ const second = acquisitionJob(905, 1, "Validate iOS Distribution / Package iOS (IPA)");
+ const f = recoveryFixture({jobs: [first, second, crossModuleJob(903)]});
+ f.state.annotations.set(905, [{annotation_level: "failure", message: ACQUISITION_ANNOTATION}]);
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal[0].jobIds, [902, 905]);
+
+ const excessive = recoveryFixture({jobs: Array.from({length: POLICY.maxRecoveryLeaves + 1},
+  (_, index) => acquisitionJob(2000 + index))});
+ const skipped = await recoverCall(excessive, {dryRun: false});
+ assert.equal(skipped.actions[0].reason, "leaf-limit");
+ assert.deepEqual(excessive.state.reruns, []);
+});
+
+test("unannotated reusable xcode acquisition leaves and instantaneous cascades rerun from structural evidence", async () => {
+ const shardTwo = reusableShardAcquisitionJob(902, 2);
+ const shardOne = reusableShardAcquisitionJob(905, 1);
+ const jobs = [
+  recoveryJob(901, "Setup"),
+  shardTwo,
+  shardOne,
+  instantCascadeJob(906, "App Mobile E2E / Merge complete iOS suite"),
+  instantCascadeJob(907, "Cross Module CI"),
+  instantCascadeJob(908, "Bump Versions", {
+   created_at: "2026-12-25T06:02:30Z",
+   started_at: "2026-12-25T06:02:30Z",
+  }),
+  instantCascadeJob(909, "Release Data", {
+   created_at: "2026-12-25T06:02:30Z",
+   started_at: "2026-12-25T06:02:30Z",
+  }),
+ ];
+ const f = recoveryFixture({conclusion: "cancelled", jobs});
+ f.state.annotations.clear();
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.complete, true);
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal[0].jobIds, [902, 905]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: shardTwo.name, proof: "structural-reusable-xcode",
+   annotation: null, waitMs: 981_000},
+  {jobId: 905, name: shardOne.name, proof: "structural-reusable-xcode",
+   annotation: null, waitMs: 981_000},
+ ]);
+});
+
+test("unannotated reusable structural evidence re-enqueues a checks-timed-out ejection", async () => {
+ const f = dequeuedFixture({conclusion: "cancelled", jobs: [
+  reusableShardAcquisitionJob(902, 2),
+  reusableShardAcquisitionJob(905, 1),
+  instantCascadeJob(906, "Cross Module CI"),
+ ]});
+ f.state.annotations.clear();
+ f.state.timeline.timelineItems.nodes[1].reason = "checks_timed_out";
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal[0].jobIds, [902, 905]);
+ assert.deepEqual(f.state.journal[0].evidence.map(entry => entry.proof),
+  ["structural-reusable-xcode", "structural-reusable-xcode"]);
+});
+
+test("unannotated reusable inference requires xcode workload identity and acquisition-length waiting", async () => {
+ for (const [reason, spoil] of [
+  ["real-failure-present", leaf => {
+   leaf.name = "App Mobile E2E / Appium Android shard 1 / Android build-and-run shard 1";
+  }],
+  ["real-failure-present", leaf => {
+   leaf.name = "App Mobile E2E / Appium iOS shard 1 / iOS prebuilt-run shard 2";
+  }],
+  ["real-failure-present", leaf => { leaf.labels = ["ubuntu-latest"]; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.completed_at = "2026-12-25T05:55:00Z"; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.completed_at = "2026-12-25T06:05:00Z"; }],
+  ["leaf-evidence-mismatch", leaf => { leaf.started_at = "not-a-date"; }],
+ ]) {
+  const leaf = reusableShardAcquisitionJob(902, 1);
+  spoil(leaf);
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf, instantCascadeJob(906, "Cross Module CI")]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "skipped");
+  assert.equal(result.actions[0].reason, reason);
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
+test("structural reusable inference includes only the bounded acquisition window", async () => {
+ for (const [completedAt, expected] of [
+  ["2026-12-25T06:01:08Z", "rerun-started"],
+  ["2026-12-25T06:03:08Z", "rerun-started"],
+  ["2026-12-25T06:01:07Z", "skipped"],
+  ["2026-12-25T06:03:09Z", "skipped"],
+ ]) {
+  const leaf = reusableShardAcquisitionJob(902, 1, 1, {completed_at: completedAt});
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, expected);
+  assert.deepEqual(f.state.reruns, expected === "rerun-started" ? [900] : []);
+  if (expected === "skipped") assert.equal(result.actions[0].reason, "leaf-evidence-mismatch");
+ }
+});
+
+test("structural waiting starts when runner acquisition starts, not when a gated job materializes", async () => {
+ const leaf = reusableShardAcquisitionJob(902, 1, 1, {
+  created_at: "2026-12-25T04:00:37Z",
+ });
+ const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+ f.state.annotations.clear();
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.equal(f.state.journal[0].evidence[0].waitMs, 981_000);
+});
+
+test("every trusted non-matrix reusable xcode workload identity can use structural evidence", async () => {
+ for (const name of [
+  "App Mobile E2E / Build shared iOS app / iOS build",
+  "Validate iOS Distribution / Package iOS (IPA)",
+ ]) {
+  const leaf = acquisitionJob(902, 1, name, {labels: []});
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "rerun-started");
+  assert.deepEqual(f.state.reruns, [900]);
+  assert.equal(f.state.journal[0].evidence[0].proof, "structural-reusable-xcode");
+ }
+});
+
+test("the exact acquisition annotation remains strong evidence outside the structural timing window", async () => {
+ const leaf = reusableShardAcquisitionJob(902, 1, 1, {
+  completed_at: "2026-12-25T05:48:08Z",
+ });
+ const f = recoveryFixture({conclusion: "cancelled", jobs: [leaf]});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.deepEqual(f.state.journal[0].evidence, [
+  {jobId: 902, name: leaf.name, proof: "annotation",
+   annotation: ACQUISITION_ANNOTATION, waitMs: 120_000},
+ ]);
+});
+
+test("zero-step cascade cancellations require an instantaneous never-started shape and cannot qualify alone", async () => {
+ const onlyCascades = recoveryFixture({conclusion: "cancelled", jobs: [instantCascadeJob(906, "Cross Module CI")]});
+ onlyCascades.state.annotations.clear();
+ assert.equal((await recoverCall(onlyCascades, {dryRun: false})).actions[0].reason, "no-acquisition-leaf");
+ assert.deepEqual(onlyCascades.state.reruns, []);
+
+ for (const spoil of [
+  job => { job.completed_at = "2026-12-25T06:02:32Z"; },
+  job => { job.started_at = "2026-12-25T06:02:28Z"; },
+  job => { job.runner_id = 100042; job.runner_name = "GitHub Actions 100042"; },
+ ]) {
+  const cascade = instantCascadeJob(906, "Cross Module CI");
+  spoil(cascade);
+  const f = recoveryFixture({conclusion: "cancelled", jobs: [reusableShardAcquisitionJob(902, 1), cascade]});
+  f.state.annotations.clear();
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].outcome, "skipped");
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
+test("the acquisition leaf requires the exact zero-step hosted-runner signature", async () => {
+ for (const spoil of [
+  leaf => { leaf.runner_id = 100042; },
+  leaf => { leaf.runner_name = "GitHub Actions 100042"; },
+  leaf => { leaf.steps = [{name: "checkout", conclusion: "success"}]; },
+  leaf => { leaf.labels = ["xcode-27", "macos"]; },
+  leaf => { leaf.conclusion = "failure"; },
+ ]) {
+  const leaf = acquisitionJob(902);
+  spoil(leaf);
+  const f = recoveryFixture({jobs: [leaf, crossModuleJob(903)]});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+ const missing = recoveryFixture();
+ missing.state.annotations.set(902, []);
+ const result = await recoverCall(missing, {dryRun: false});
+ assert.equal(result.actions[0].reason, "leaf-evidence-mismatch");
+ assert.deepEqual(missing.state.reruns, []);
+});
+
+test("a real build/test failure or unrecognized aggregate blocks recovery", async () => {
+ for (const extra of [
+  recoveryJob(904, "Website CI", {conclusion: "failure"}),
+  recoveryJob(904, "Reusable aggregate", {conclusion: "failure"}),
+ ]) {
+  const f = recoveryFixture({jobs: [acquisitionJob(902), crossModuleJob(903), extra]});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+ for (const spoil of [
+  aggregate => { aggregate.steps = [{name: "Publish Cross Module Coverage To Codacy", conclusion: "failure"}]; },
+  aggregate => { aggregate.steps = [{name: "Checkout", conclusion: "success"}]; },
+ ]) {
+  const aggregate = crossModuleJob(903);
+  spoil(aggregate);
+  const f = recoveryFixture({jobs: [acquisitionJob(902), aggregate]});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "real-failure-present");
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
+test("acquisition recovery stops at the immutable attempt cap", async () => {
+ const f = recoveryFixture({attempt: POLICY.maxAutomaticRunAttempt});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "skipped");
+ assert.equal(result.actions[0].reason, "attempt-cap");
+ assert.deepEqual(f.state.reruns, []);
+});
+
+test("superseded merge groups and manual dequeues are never recovered", async () => {
+ for (const setup of [
+  f => {
+   const branch = f.payload.workflow_run.head_branch;
+   f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: sha("f")});
+  },
+  f => {
+   const branch = f.payload.workflow_run.head_branch;
+   f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: sha("a")});
+   f.state.queueNodes = [node(sha("f"), sha("c"), 10)];
+  },
+ ]) {
+  const f = recoveryFixture();
+  setup(f);
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "superseded-or-dequeued");
+  assert.deepEqual(f.state.reruns, []);
+ }
+ const manual = dequeuedFixture();
+ manual.state.timeline.timelineItems.nodes[1].reason = "manual";
+ const result = await recoverCall(manual, {dryRun: false});
+ assert.equal(result.actions[0].reason, "not-automatic-check-ejection");
+ assert.deepEqual(manual.state.enqueues, []);
+});
+
+test("a failed-checks ejection is proved in dry run and re-enqueued with durable evidence in apply", async t => {
+ const f = dequeuedFixture();
+ const plan = await recoverCall(f);
+ assert.equal(plan.complete, true);
+ assert.equal(plan.actions[0].outcome, "would-reenqueue-pull-request");
+ assert.deepEqual(plan.actions[0].proof, {safe: true, kind: "dequeued-merge-group",
+  prNumber: 10, prNodeId: "PR_node", prHeadSha: sha("d")});
+ assert.deepEqual(f.state.enqueues, []);
+ assert.deepEqual(f.state.journal, []);
+
+ const directory = await mkdtemp(join(tmpdir(), "reenqueue-journal-"));
+ const path = join(directory, "actions.jsonl");
+ t.after(async () => { await rm(directory, {recursive: true}); });
+ const write = durableJournal(path);
+ const result = await recoverCall(f, {dryRun: false, journal: async value => {
+  await write(value);
+  await f.journal(value);
+ }});
+ assert.equal(result.complete, true);
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.equal(result.mutationConfirmed, 1);
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+ const identity = {runId: 900, head: sha("a"), attempt: 1, prNumber: 10, prHeadSha: sha("d")};
+ const annotationEvidence = [{jobId: 902, name: "App iOS Swift scaffold CI", proof: "annotation",
+  annotation: ACQUISITION_ANNOTATION, waitMs: 902_000}];
+ assert.deepEqual((await readFile(path, "utf8")).trim().split("\n").map(line => JSON.parse(line)), [
+  {kind: "reenqueue-intent", ...identity, jobIds: [902],
+   evidence: annotationEvidence, proof: "dequeued-merge-group"},
+  {kind: "reenqueue-observed", ...identity, observedHead: sha("d"), requestAccepted: true},
+ ]);
+ await assert.rejects(write({kind: "reenqueue-observed", ...identity, requestAccepted: true}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "reenqueue-intent", ...identity, prHeadSha: null,
+  jobIds: [902], evidence: annotationEvidence, proof: "dequeued-merge-group"}), /JOURNAL_SCHEMA/);
+ const structuralEvidence = [{jobId: 902, name: "App Mobile E2E / Appium iOS shard 1 / iOS prebuilt-run shard 1",
+  proof: "structural-reusable-xcode", annotation: null, waitMs: 981_000}];
+ await write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: structuralEvidence, proof: "current-merge-group"});
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], annotation: ACQUISITION_ANNOTATION}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], waitMs: 1_000}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
+ await assert.rejects(write({kind: "recovery-intent", runId: 900, head: sha("a"), attempt: 1,
+  jobIds: [902], evidence: [{...structuralEvidence[0], name: "App Mobile E2E / Appium Android shard 1 / Android build-and-run shard 1"}],
+  proof: "current-merge-group"}), /JOURNAL_SCHEMA/);
+});
+
+test("a failed-checks ejection can be re-enqueued while its old queue ref still exists", async () => {
+ const f = dequeuedFixture();
+ const {head_branch: branch, head_sha: head} = f.state.run;
+ f.state.refs.set(branch, {status: 200, ref: "refs/heads/" + branch, sha: head});
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.deepEqual(f.state.enqueues, [["PR_node", sha("d")]]);
+ assert.deepEqual(f.state.reruns, []);
+});
+
+test("a dequeued run cannot re-enqueue a closed, merged, drafted, changed, or already queued PR", async () => {
+ for (const [reason, change] of [
+  ["pr-not-open", f => { f.state.pull.state = "CLOSED"; }],
+  ["pr-not-open", f => { f.state.pull.state = "MERGED"; f.state.pull.mergedAt = f.state.run.created_at; }],
+  ["pr-not-open", f => { f.state.timeline.state = "CLOSED"; }],
+  ["pr-draft", f => { f.state.timeline.isDraft = true; }],
+  ["pr-head-changed", f => { f.state.timeline.headRefOid = sha("e"); }],
+  ["superseded-or-dequeued", f => { f.state.queueNodes = [ungrouped(10)]; }],
+ ]) {
+  const f = dequeuedFixture();
+  change(f);
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, reason);
+  assert.deepEqual(f.state.enqueues, []);
+  assert.deepEqual(f.state.journal, []);
+ }
+});
+
+test("re-enqueue requires an adjacent add and automatic check removal bracketing the run creation", async () => {
+ const commit = {__typename: "PullRequestCommit", commit: {oid: sha("d")}};
+ const forcePush = {__typename: "HeadRefForcePushedEvent", afterCommit: {oid: sha("d")}};
+ for (const nodes of [
+  [],
+  [removedFromQueue()],
+  [addedToQueue(), commit, removedFromQueue()],
+  [addedToQueue(), forcePush, removedFromQueue()],
+  [addedToQueue(), removedFromQueue(), commit],
+  [addedToQueue(), removedFromQueue(), forcePush],
+  [addedToQueue(), removedFromQueue(), addedToQueue("2026-12-22T14:52:00Z")],
+  [addedToQueue("2026-12-22T14:24:25Z"), removedFromQueue()],
+  [addedToQueue(), removedFromQueue("failed_checks", "2026-12-22T14:24:23Z")],
+  [addedToQueue(), removedFromQueue("failed_checks", "not-a-date")],
+ ]) {
+  const f = dequeuedFixture();
+  f.state.timeline.timelineItems.nodes = nodes;
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.actions[0].reason, "not-automatic-check-ejection");
+  assert.deepEqual(f.state.enqueues, []);
+ }
+});
+
+test("re-enqueue cap counts automatic check ejections since the last head change", async () => {
+ for (const reason of ["failed_checks", "checks_timed_out"]) {
+  const previous = [addedToQueue("2026-12-22T13:48:51Z"),
+   removedFromQueue(reason, "2026-12-22T14:18:15Z")];
+  const f = dequeuedFixture();
+  f.state.timeline.timelineItems.nodes.unshift(...previous);
+  assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "reenqueue-cap");
+  assert.deepEqual(f.state.enqueues, []);
+
+  for (const boundary of ["PullRequestCommit", "HeadRefForcePushedEvent"]) {
+   const nextHead = dequeuedFixture();
+   nextHead.state.timeline.timelineItems.nodes.unshift(...previous, {__typename: boundary});
+   assert.equal((await recoverCall(nextHead)).actions[0].outcome, "would-reenqueue-pull-request");
+  }
+ }
+ const manual = dequeuedFixture();
+ manual.state.timeline.timelineItems.nodes.unshift(addedToQueue("2026-12-22T13:48:51Z"),
+  removedFromQueue("manual", "2026-12-22T14:18:15Z"));
+ assert.equal((await recoverCall(manual)).actions[0].outcome, "would-reenqueue-pull-request");
+});
+
+test("a newer run supersedes re-enqueue only for the same PR", async () => {
+ const f = dequeuedFixture();
+ f.state.history.push({...recoveryRun({number: 100}), id: 901});
+ assert.equal((await recoverCall(f)).actions[0].outcome, "would-reenqueue-pull-request");
+ f.state.history.push({...recoveryRun({head: sha("f")}), id: 902});
+ assert.equal((await recoverCall(f, {dryRun: false})).actions[0].reason, "superseded-by-newer-merge-group-run");
+ assert.deepEqual(f.state.enqueues, []);
+ f.state.history = [];
+ await assert.rejects(recoverCall(f, {dryRun: false}), /RECOVERY_RUN_NOT_LISTED/);
+});
+
+test("invalid or changed immutable recovery identity cannot re-enqueue", async () => {
+ const f = dequeuedFixture();
+ f.payload.workflow_run.created_at = "December 22";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /TRIGGER_RUN/);
+ f.payload.workflow_run.created_at = "2026-12-22T14:24:23Z";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /RUN_CHANGED/);
+ f.payload.workflow_run.created_at = f.state.run.created_at;
+ f.state.timeline.number = 100;
+ await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE_IDENTITY/);
+ f.state.timeline.number = 10;
+ f.state.timeline.id = "";
+ await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE_IDENTITY/);
+ assert.deepEqual(f.state.enqueues, []);
+});
+
+test("re-enqueue is never attempted without a durable journal or acquisition-only evidence", async () => {
+ const qualified = dequeuedFixture();
+ await assert.rejects(recoverCall(qualified, {dryRun: false, journal: null}), /DURABLE_JOURNAL_REQUIRED/);
+ assert.deepEqual(qualified.state.enqueues, []);
+ for (const f of [
+  dequeuedFixture({jobs: [acquisitionJob(902), recoveryJob(904, "Website CI", {conclusion: "failure"})]}),
+  dequeuedFixture({jobs: [{...acquisitionJob(902), labels: ["macos-latest"]}]}),
+  dequeuedFixture(),
+ ]) {
+  f.state.annotations.set(902, [{annotation_level: "failure", message: "Other failure"}]);
+  f.api.getPullRequestTimeline = async () => { assert.fail("must not reach identity proof"); };
+  assert.equal((await recoverCall(f, {dryRun: false})).actions[0].outcome, "skipped");
+  assert.deepEqual(f.state.enqueues, []);
+ }
+});
+
+test("re-enqueue rejection is deferred only after confirming absence; uncertain POSTs are never replayed", async () => {
+ for (const error of [{code: "ENQUEUE_GRAPHQL_ERRORS"}, ...[403, 409, 422].map(httpStatus => ({httpStatus}))]) {
+  const f = dequeuedFixture();
+  f.api.enqueuePullRequest = async (...args) => {
+   f.state.enqueues.push(args);
+   throw Object.assign(new Error("rejected"), error);
+  };
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.complete, true);
+  assert.equal(result.mutationConfirmed, 0);
+  assert.equal(result.actions[0].outcome, "deferred");
+  assert.equal(result.actions[0].reason, "github-reenqueue-rejected");
+  assert.equal(f.state.journal.at(-1).requestAccepted, false);
+  assert.equal(f.state.journal.at(-1).observedHead, null);
+  assert.equal(f.state.enqueues.length, 1);
+ }
+ for (const observed of [null, sha("e"), sha("d")]) {
+  const f = dequeuedFixture();
+  f.api.enqueuePullRequest = async (...args) => {
+   f.state.enqueues.push(args);
+   if (observed) f.state.queueNodes = [{...ungrouped(10), pullRequest: {number: 10, headRefOid: observed}}];
+   if (observed !== sha("e")) throw new Error("transport lost");
+  };
+  if (observed === sha("d")) {
+   assert.equal((await recoverCall(f, {dryRun: false})).actions[0].outcome, "reenqueued");
+  } else {
+   await assert.rejects(recoverCall(f, {dryRun: false}), /REENQUEUE_OUTCOME_UNCONFIRMED/);
+  }
+  assert.equal(f.state.enqueues.length, 1);
+  assert.equal(f.state.journal.at(-1).observedHead, observed);
+ }
+});
+
+test("a merge group is not recovered after its pull request head changes", async () => {
+ const f = recoveryFixture({pullHead: sha("e")});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].reason, "pr-head-changed");
+ assert.deepEqual(f.state.reruns, []);
+});
+
+test("merged production validation may recover while its exact head is master", async () => {
+ const head = sha("a");
+ const f = recoveryFixture({head, queueNodes: []});
+ f.state.master = head;
+ f.state.pull.state = "MERGED";
+ f.state.pull.mergedAt = "2026-12-23T01:00:00Z";
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].proof.kind, "merged-production-validation");
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+});
+
+test("an open pull-request run recovers only while its head is unchanged", async () => {
+ const f = recoveryFixture({event: "pull_request"});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].proof.kind, "open-pull-request");
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.reruns, [900]);
+
+ const changed = recoveryFixture({event: "pull_request"});
+ changed.state.pull.headSha = sha("e");
+ const blocked = await recoverCall(changed, {dryRun: false});
+ assert.equal(blocked.actions[0].reason, "pr-head-changed");
+ assert.deepEqual(changed.state.reruns, []);
+});
+
+test("job inventory evaluates only the latest attempt and paginates all attempts", async () => {
+ const carried = Array.from({length: 101}, (_, index) => recoveryJob(1000 + index, "Carried job " + index, {run_attempt: 2}));
+ const jobs = [acquisitionJob(901, 1), ...carried, acquisitionJob(902, 2), crossModuleJob(903, 2)];
+ const f = recoveryFixture({attempt: 2, jobs});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "rerun-started");
+ assert.deepEqual(f.state.journal[0].jobIds, [902]);
+ assert.deepEqual(f.state.reruns, [900]);
+});
+
+test("incomplete job inventory fails closed before a rerun POST", async () => {
+ const f = recoveryFixture();
+ const list = f.api.listJobs;
+ f.api.listJobs = async (id, page) => ({...await list(id, page), total_count: POLICY.maxPage + 1});
+ await assert.rejects(recoverCall(f, {dryRun: false}), /INCOMPLETE_JOB_PAGE/);
+ assert.deepEqual(f.state.reruns, []);
+
+ const changed = recoveryFixture();
+ changed.api.listJobs = async (id, page) => ({
+  jobs: Array.from({length: 100}, (_, index) => recoveryJob(page * 1000 + index, "Job " + index)),
+  total_count: page === 1 ? 200 : 201,
+  hasNextPage: true,
+ });
+ await assert.rejects(recoverCall(changed, {dryRun: false}), /JOB_INVENTORY_CHANGED/);
+ assert.deepEqual(changed.state.reruns, []);
+});
+
+test("a confirmed rerun rejection is journaled without retrying the POST", async () => {
+ const f = recoveryFixture();
+ f.api.rerunFailedJobs = async id => {
+  f.state.reruns.push(id);
+  throw Object.assign(new Error("already running"), {httpStatus: 403});
+ };
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "deferred");
+ assert.equal(result.actions[0].reason, "github-rerun-rejected");
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.equal(f.state.journal[1].requestAccepted, false);
+});
+
+test("an uncertain rerun outcome never replays the POST", async () => {
+ const f = recoveryFixture();
+ f.api.rerunFailedJobs = async id => {
+  f.state.reruns.push(id);
+  throw new Error("transport lost");
+ };
+ await assert.rejects(recoverCall(f, {dryRun: false}), /RERUN_OUTCOME_UNCONFIRMED/);
+ assert.deepEqual(f.state.reruns, [900]);
+ assert.equal(f.state.journal[1].kind, "recovery-observed");
+});
+
+test("successful and still-active runs are not recovery candidates", async () => {
+ for (const [status, conclusion, ignored] of [
+  ["completed", "success", "non-recoverable-conclusion"],
+  ["in_progress", "failure", "run-not-completed"],
+ ]) {
+  const f = recoveryFixture();
+  f.payload.workflow_run.status = status;
+  f.payload.workflow_run.conclusion = conclusion;
+  f.state.run.status = status;
+  f.state.run.conclusion = conclusion;
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.ignored, ignored);
+  assert.deepEqual(f.state.reruns, []);
+ }
+});
+
+test("HTTP recovery endpoints use complete bounded inventories and the exact rerun mutation", async () => {
+ const paths = [];
+ const api = new GitHubApi("test-token", async url => {
+  paths.push(url.pathname + url.search);
+  if (url.pathname.endsWith("/jobs")) return Response.json({jobs: [], total_count: 0});
+  if (url.pathname.endsWith("/annotations")) return Response.json([]);
+  if (url.pathname.endsWith("/rerun-failed-jobs")) return new Response(null, {status: 201});
+  throw new Error("unexpected path " + url.pathname);
+ }, async () => {});
+ assert.deepEqual(await api.listJobs(900, 2), {jobs: [], total_count: 0, hasNextPage: false});
+ assert.deepEqual(await api.getCheckRunAnnotations(902), []);
+ assert.equal(await api.rerunFailedJobs(900), 201);
+ assert.deepEqual(paths, [
+  "/repos/" + POLICY.repository + "/actions/runs/900/jobs?filter=all&per_page=100&page=2",
+  "/repos/" + POLICY.repository + "/check-runs/902/annotations?per_page=100&page=1",
+  "/repos/" + POLICY.repository + "/actions/runs/900/rerun-failed-jobs",
+ ]);
+});
+
+test("HTTP re-enqueue uses a scoped history, GraphQL variables and the essential queue read", async () => {
+ const f = dequeuedFixture();
+ const requests = [];
+ const api = new GitHubApi("test-token", async (url, {method, body}) => {
+  const data = body === undefined ? null : JSON.parse(body);
+  requests.push({path: url.pathname + url.search, method, data});
+  if (method === "GET") return Response.json({workflow_runs: f.state.history, total_count: 1});
+  if (data.query.includes("timelineItems")) {
+   return Response.json({data: {repository: {pullRequest: f.state.timeline}}});
+  }
+  if (data.query.includes("enqueuePullRequest")) {
+   return Response.json({data: {enqueuePullRequest: {mergeQueueEntry: {id: "queue_entry", state: "QUEUED", position: 1}}}});
+  }
+  return Response.json({data: await f.api.getQueue()});
+ });
+ assert.deepEqual(await api.getPullRequestTimeline(10), f.state.timeline);
+ assert.deepEqual(await api.listMergeGroupRunsSince(addedToQueue().createdAt), f.state.history);
+ await api.enqueuePullRequest("PR_node", sha("d"));
+ api.requests = POLICY.maxRequests;
+ assert.deepEqual(await api.getQueue({essential: true}), await f.api.getQueue());
+ assert.deepEqual(requests.map(({path, method}) => [method, path]), [
+  ["POST", "/graphql"],
+  ["GET", "/repos/" + POLICY.repository + "/actions/workflows/" + POLICY.workflowId
+   + "/runs?event=merge_group&created=%3E%3D2026-12-22T14%3A18%3A28Z&per_page=100&page=1"],
+  ["POST", "/graphql"],
+  ["POST", "/graphql"],
+ ]);
+ assert.deepEqual(requests[0].data.variables, {number: 10});
+ assert.match(requests[0].data.query, /timelineItems\(last:100,itemTypes:\[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT\]/);
+ assert.match(requests[2].data.query, /enqueuePullRequest\(input: \{ pullRequestId: \$pullRequestId, expectedHeadOid: \$expectedHeadOid \}/);
+ assert.deepEqual(requests[2].data.variables, {pullRequestId: "PR_node", expectedHeadOid: sha("d")});
+});
+
+test("HTTP timeline and history inventories fail closed when truncated, missing or malformed", async () => {
+ const f = dequeuedFixture();
+ const {timeline, history} = f.state;
+ const read = (data, headers) => new GitHubApi("test-token", async () =>
+  Response.json(data, {headers}));
+ for (const data of [
+  {errors: [{message: "denied"}], data: {repository: {pullRequest: timeline}}},
+  {data: {repository: {pullRequest: null}}},
+ ]) {
+  const transport = read(data);
+  f.api.getPullRequestTimeline = number => transport.getPullRequestTimeline(number);
+  await assert.rejects(recoverCall(f, {dryRun: false}), /PR_TIMELINE/);
+ }
+ const truncated = {...timeline, timelineItems: {...timeline.timelineItems, pageInfo: {hasPreviousPage: true}}};
+ const truncation = read({data: {repository: {pullRequest: truncated}}});
+ f.api.getPullRequestTimeline = number => truncation.getPullRequestTimeline(number);
+ await assert.rejects(recoverCall(f, {dryRun: false}), /INCOMPLETE_PR_TIMELINE/);
+ const complete = read({data: {repository: {pullRequest: timeline}}});
+ f.api.getPullRequestTimeline = number => complete.getPullRequestTimeline(number);
+ for (const [data, headers, error] of [
+  [{workflow_runs: history, total_count: 1}, {link: '<https://api.github.com/x?page=2>; rel="next"'}, /INCOMPLETE_RUN_PAGE/],
+  [{workflow_runs: history, total_count: 2}, undefined, /INCOMPLETE_RUN_PAGE/],
+  [{workflow_runs: [{}], total_count: 1}, undefined, /RUN_HISTORY/],
+ ]) {
+  const transport = read(data, headers);
+  f.api.listMergeGroupRunsSince = since => transport.listMergeGroupRunsSince(since);
+  await assert.rejects(recoverCall(f, {dryRun: false}), error);
+ }
+ assert.deepEqual(f.state.enqueues, []);
+});
+
+test("HTTP enqueue does not replay the POST on GraphQL or server errors", async () => {
+ for (const [status, data, error] of [
+  [200, {errors: [{message: "head changed"}]}, /ENQUEUE_GRAPHQL_ERRORS/],
+  [200, {data: {enqueuePullRequest: null}}, /ENQUEUE_NOT_ACCEPTED/],
+  [500, null, /HTTP_500/],
+ ]) {
+  const api = new GitHubApi("test-token", async () => Response.json(data, {status}));
+  await assert.rejects(api.enqueuePullRequest("PR_node", sha("d")), error);
+  assert.equal(api.requests, 1);
+ }
+});
+
+test("pagination detects only a next link, not previous-page links", async () => {
+ for (const [link, expected] of [
+  ['<https://api.github.com/x?page=3>; rel="next"', true],
+  ['<https://api.github.com/x?page=1>; rel="prev"', false],
+ ]) {
+  const api = new GitHubApi("test-token", async () => new Response(JSON.stringify({jobs: [], total_count: 0}), {
+   status: 200, headers: {link, "content-type": "application/json"},
+  }), async () => {});
+  assert.equal((await api.listJobs(900)).hasNextPage, expected);
+ }
 });

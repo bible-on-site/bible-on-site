@@ -100,6 +100,10 @@ strategy should reproduce in spirit:
 | Windows e2e: `PerekWheelNavigationTests`, `ParashaWheelNavigationTests`, `TikkunFlowModeTests`, `PerushReadingProgressTests`, `SelectionModeTests`, `FloatingSearchBarTests`, `PickerPopupFocusTests`, `WindowsDesktopLayoutTests`, `LearningCalendarLayoutTests`, `ParashaListLayoutTests`, `BookmarkFlowTests`, `MinhagPreferencesFlowTests`, `SharedToolbarTests`, `WindowsNavigationPaneTests` (legacy model) | reader/navigation/selection/search/progress/compact-mode behaviors across [perek-reader](perek-reader.md), [navigation](navigation.md), [search](search.md), [learning-calendar](learning-calendar.md) |
 | Mobile e2e (Appium): reader scroll/selection chrome, redefined verse-landing viewport assertions, calendar snapshot, tile navigation | the mobile-facing acceptance criteria across reader/calendar/home specs |
 
+The forward-looking adaptive tablet/foldable regression matrix is not part of
+this pinned suite inventory. Its AR-* rows and platform mapping requirements
+live in [adaptive-reading.md](adaptive-reading.md) §7.
+
 ## 5. Coverage and quality gates
 
 - `CoverageUnit` enforces the repo coverage gate over the app assemblies

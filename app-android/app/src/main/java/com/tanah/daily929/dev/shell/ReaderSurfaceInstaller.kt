@@ -1,0 +1,149 @@
+package com.tanah.daily929.dev.shell
+
+import android.app.Activity
+import android.os.Handler
+import com.tanah.daily929.dev.calendar.LearningDateResolver
+import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.ui.PerekReaderController
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.perushim.PerushimSheetInteraction
+import com.tanah.daily929.dev.restoration.ReaderLaunchResolution
+import java.util.concurrent.ExecutorService
+import java.util.TimeZone
+
+/**
+ * The reader surface's construction and launch-resolution wiring — extracted
+ * from the navigator so each collaborator stays small and the resolution
+ * chain remains a pure tested unit the Android edge only assembles.
+ */
+internal class ReaderSurfaceInstaller(
+    private val activity: Activity,
+    private val state: ShellState,
+    private val handler: Handler,
+    private val background: ExecutorService,
+) {
+    /** The picker-opening callback the surface's title button invokes — wired by the navigator. */
+    var onOpenPicker: () -> Unit = {}
+
+    /** Preferences navigation requested by the sheet download affordance. */
+    var onOpenPerushimDownloadPreferences: () -> Unit = {}
+
+    /** Native perek navigation requested by an in-app commentary link. */
+    var onOpenPerekLink: (AppLink.Target) -> Unit = {}
+
+    /**
+     * Builds the reader surface for [route] with its launch resolution
+     * applied — the caller only adds it to the view hierarchy.
+     */
+    fun createSurface(route: ShellRoute.PerekReader): PerekReaderSurface? {
+        val catalog = state.catalog
+        val prefs = state.preferences
+        val perushimEnvironment = state.perushimEnvironment
+        if (catalog == null || prefs == null || perushimEnvironment == null) {
+            return null
+        }
+        val controller = PerekReaderController(activity, handler, background, prefs, catalog)
+        val surface = PerekReaderSurface(
+            context = activity,
+            controller = controller,
+            preferences = prefs,
+            handler = handler,
+            background = background,
+            perushimEnvironment = perushimEnvironment,
+        )
+        val openPicker: () -> Unit = { onOpenPicker() }
+        surface.callbacks = object : PerekReaderSurface.Callbacks {
+            override fun onOpenPicker() = openPicker()
+            override fun todaysPerekId(): Int = resolveTodaysPerekId()
+            override fun onOpenPerushimDownloadPreferences() =
+                this@ReaderSurfaceInstaller.onOpenPerushimDownloadPreferences()
+
+            override fun onOpenPerekLink(target: AppLink.Target) =
+                this@ReaderSurfaceInstaller.onOpenPerekLink(target)
+        }
+        val resolution = resolveReaderLaunch(route)
+        surface.pendingPasukLanding = resolution.pasukNumber
+        val interaction = state.readerInteractionRestore
+        state.readerInteractionRestore = null
+        if (interaction != null) {
+            surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
+            surface.pendingFocusedPasuk = interaction.focusedPasukNum
+        }
+        surface.openAt(resolution.perekId, userInitiated = false)
+        if (interaction != null) {
+            surface.post {
+                surface.perushimChrome.restoreSheet(
+                    PerushimSheetInteraction(
+                        open = interaction.sheetOpen,
+                        query = interaction.sheetQuery,
+                        listScrollY = interaction.sheetScrollY,
+                    ),
+                )
+            }
+        }
+        controller.onUserPerekNavigation = { perekId ->
+            state.navigationModel.updateCurrentReaderTarget(
+                perekId = perekId,
+                pasukNumber = null,
+                articleId = null,
+            )
+        }
+        surface.onUserPasukAnchor = { perekId, pasukNum ->
+            state.navigationModel.updateCurrentReaderTarget(
+                perekId = perekId,
+                pasukNumber = pasukNum,
+                articleId = null,
+            )
+        }
+        return surface
+    }
+
+    /** The launch-chain input assembly — pending links consume exactly once, here. */
+    private fun resolveReaderLaunch(route: ShellRoute.PerekReader): ReaderLaunchResolution.Resolution {
+        val prefs = state.preferences
+        val routedTarget = routedReaderTarget(route)
+        val input = ReaderLaunchResolution.Input(
+            navigationPerekId = if (routedTarget == null) route.perekId else null,
+            searchLandingPerekId = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.perekId else null,
+            searchLandingPasuk = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.pasukNumber else null,
+            pendingLinkTarget = state.linkChannel.consume(),
+            routedReaderTarget = routedTarget,
+            perekToLoadMode = prefs?.perekToLoad ?: 0,
+            lastLearntPerek = prefs?.lastLearntPerek,
+            todaysPerekId = resolveTodaysPerekId(),
+        )
+        return ReaderLaunchResolution.resolve(input)
+    }
+
+    /**
+     * Reconstructs the durable target carried by a calendar-reader route.
+     * Plain calendar navigation carries no pasuk/article payload and stays in
+     * the navigation-parameter tier; a payload comes from link delivery or the
+     * user's live reading anchor and must survive surface construction.
+     */
+    private fun routedReaderTarget(route: ShellRoute.PerekReader): AppLink.Target? {
+        val linkPayloadPresent = route.pasukNumber != null || route.articleId != null
+        val perekId = route.perekId
+        return if (route.kind == ShellRoute.PerekReader.Kind.CALENDAR && linkPayloadPresent && perekId != null) {
+            AppLink.Target(
+                perekId = perekId,
+                articleId = route.articleId,
+                pasukNumber = route.pasukNumber,
+            )
+        } else {
+            null
+        }
+    }
+
+    /** Today's scheduled perek — the Jerusalem-clock learning date through the schedule. */
+    private fun resolveTodaysPerekId(): Int {
+        val schedule = state.schedule ?: return 1
+        val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
+        val nowUtc = System.currentTimeMillis()
+        val hebrewDate = LearningDateResolver.learningHebrewDate(nowUtc) { utcMillis ->
+            timezone.getOffset(utcMillis).toLong()
+        }
+        return schedule.todaysPerekId(hebrewDate.toDateNumber())
+    }
+}
