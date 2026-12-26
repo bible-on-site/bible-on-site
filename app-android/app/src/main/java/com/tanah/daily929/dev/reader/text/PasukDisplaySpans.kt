@@ -93,6 +93,39 @@ object PasukDisplaySpans {
         return accumulator.finish()
     }
 
+    /**
+     * The character range of every qri segment inside [rendered], keyed by its
+     * 1-based canonical index — the tap targets of word recitation.
+     */
+    fun qriRanges(
+        pasuk: Pasuk,
+        inputs: PasukDisplayInputs,
+        rendered: String,
+        from: Int = 0,
+    ): Map<Int, IntRange> {
+        var cursor = from
+        val ranges = linkedMapOf<Int, IntRange>()
+        for ((index, segment) in pasuk.segments.withIndex()) {
+            val spoken = segment.type == PasukSegment.Type.KTIV || segment.type == PasukSegment.Type.QRI
+            val text = if (spoken) {
+                DivineNameMasking.maskText(
+                    displayValueOf(pasuk, segment, index, inputs.taamim, inputs.taamimMode),
+                    inputs.masking,
+                )
+            } else {
+                ""
+            }
+            val start = if (text.isEmpty()) -1 else rendered.indexOf(text, cursor)
+            if (start >= 0) {
+                cursor = start + text.length
+                if (segment.type == PasukSegment.Type.QRI) {
+                    ranges[pasuk.canonicalSegmentIndex(index)] = start until cursor
+                }
+            }
+        }
+        return ranges
+    }
+
     private class SpanAccumulator(
         private val inputs: PasukDisplayInputs,
         private val recitingSegment: Int?,
@@ -112,7 +145,7 @@ object PasukDisplaySpans {
             )
             when (segment.type) {
                 PasukSegment.Type.KTIV -> appendKtiv(segment, displayValue)
-                PasukSegment.Type.QRI -> appendQri(segment, displayValue, listIndex + pasuk.segmentIndexOffset + 1)
+                PasukSegment.Type.QRI -> appendQri(segment, displayValue, pasuk.canonicalSegmentIndex(listIndex))
                 PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ")
                 PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ")
             }
@@ -240,10 +273,12 @@ object PasukDisplaySpans {
         if (segment.type != PasukSegment.Type.KTIV && segment.type != PasukSegment.Type.QRI) {
             return segment.value
         }
-        val canonicalIndex = listIndex + pasuk.segmentIndexOffset + 1
+        val canonicalIndex = pasuk.canonicalSegmentIndex(listIndex)
         return taamim?.displayValue(pasuk.perekId, pasuk.pasukNum, canonicalIndex, segment.value, mode)
             ?: segment.value
     }
+
+    private fun Pasuk.canonicalSegmentIndex(listIndex: Int): Int = segmentIndexOffset + listIndex + 1
 
     private fun recitingBackground(selected: Boolean): PasukSpanBackground =
         if (selected) PasukSpanBackground.RECITING_SELECTED else PasukSpanBackground.RECITING

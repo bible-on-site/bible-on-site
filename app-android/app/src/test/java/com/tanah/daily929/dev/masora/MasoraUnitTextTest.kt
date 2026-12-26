@@ -91,7 +91,9 @@ class MasoraUnitTextTest {
         val table = json.byteInputStream().use(TaamimVariantsTable::load)
         val inputs = PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, table, TaamimMode.ELYON)
         val clipped = MasoraUnitText.clipPasuk(source, 1, null)
-        assertEquals("שני", PasukDisplaySpans.build(clipped, inputs).single().text)
+        val rendered = PasukDisplaySpans.build(clipped, inputs).single().text
+        assertEquals("שני", rendered)
+        assertEquals(mapOf(2 to rendered.indices), PasukDisplaySpans.qriRanges(clipped, inputs, rendered))
     }
 
     private fun unit(vararg ranges: MasoraUnitRange): MasoraUnit =

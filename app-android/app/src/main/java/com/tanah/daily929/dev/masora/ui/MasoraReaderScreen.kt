@@ -55,12 +55,14 @@ import com.tanah.daily929.dev.masora.MasoraUnitText
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.PesukimLoader
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
-import com.tanah.daily929.dev.reader.ui.ScriptureDisplayPreferences
+import com.tanah.daily929.dev.reader.ui.scriptureTaamimMode
 import com.tanah.daily929.dev.shell.automationResourceId
 import java.io.IOException
 import kotlinx.serialization.SerializationException
@@ -251,7 +253,7 @@ private class MasoraPresentation(
 @Composable
 private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPresentation {
     val context = LocalContext.current
-    val mode = ScriptureDisplayPreferences.taamimMode(preferences)
+    val mode = preferences.scriptureTaamimMode()
     val table by produceState<TaamimVariantsTable?>(null, context, mode) {
         value = if (mode == TaamimMode.MESHULAV) null else withContext(Dispatchers.IO) {
             try {
@@ -264,8 +266,9 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
         }
     }
     val fontSize = PasukDisplayItems.PASUK_FONT_SIZE_BASE * (preferences?.pasukFontFactor ?: 1.0).toFloat()
+    val masking = preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
     return MasoraPresentation(
-        PasukDisplayInputs(ScriptureDisplayPreferences.maskingOptions(preferences), table, mode),
+        PasukDisplayInputs(masking, table, mode),
         PasukRenderStyle(
             fontSizeSp = fontSize,
             markerSizeSp = fontSize,
