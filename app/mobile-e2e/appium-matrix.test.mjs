@@ -127,6 +127,27 @@ test("the orchestrator keeps full-size plan evidence in artifacts, not job outpu
   }
 });
 
+test("the iOS planner receives explicit serialized-fleet acquisition cost inputs", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/app-mobile-e2e.yml", import.meta.url), "utf8");
+  const androidPlan = workflow.indexOf("name: Plan runtime-balanced Android shards");
+  const iosPlan = workflow.indexOf("name: Plan runtime-balanced iOS shards");
+  const iosMatrix = workflow.indexOf("name: Emit iOS matrix", iosPlan);
+  assert(androidPlan !== -1 && iosPlan !== -1 && iosMatrix !== -1);
+  const iosBlock = workflow.slice(iosPlan, iosMatrix);
+  for (const input of [
+    "--fleet-width 1",
+    "--setup-minutes 9",
+    "--acquisition-minutes 10",
+    "--acquisition-failure-rate 0.5",
+    "--acquisition-failure-minutes 15",
+    "--runtime-inflation 1.2",
+  ]) {
+    assert(iosBlock.includes(input), `missing ${input}`);
+  }
+  const androidBlock = workflow.slice(androidPlan, iosPlan);
+  assert(!androidBlock.includes("--fleet-width"), "Android keeps legacy uncosted planning");
+});
+
 test("emits a matrix for Android and rejects an inconsistent platform", () => {
   const android = { ...plan(["a"], ["b"]), kind: "android-shard-plan", platform: "android" };
   assert.deepEqual(shardMatrix(android), { shard: ["1", "2"] });

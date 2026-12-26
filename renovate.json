@@ -143,7 +143,7 @@
 			"automerge": true
 		},
 		{
-			"description": "Gradle dependency locking makes catalog and lockfile updates one atomic change. The Mend-hosted app cannot execute the Gradle wrapper because allowedUnsafeExecutions is self-hosted-only, so keep these updates out of cross-ecosystem auto-merge; regenerate every Gradle lockfile with the documented full-lane --write-locks contract before merge.",
+			"description": "Gradle dependency locking makes catalog and lockfile updates one atomic change. The Mend-hosted app cannot execute the Gradle wrapper because allowedUnsafeExecutions is self-hosted-only, so keep these updates out of cross-ecosystem auto-merge; regenerate every Gradle lockfile (--write-locks) and the dependency verification metadata as described in docs/app/android-dependency-verification.md before merge.",
 			"groupName": "all non-major Gradle dependencies",
 			"groupSlug": "gradle-minor-patch",
 			"matchManagers": [

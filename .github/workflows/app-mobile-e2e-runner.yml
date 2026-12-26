@@ -44,10 +44,8 @@ on:
         type: string
         default: ""
       publish_caches:
-        # A/B experiment legs (#2635) pass false: they must not write shared
-        # Actions caches — a namespace-captured simulator state saved under
-        # the shared key could be restored by xcode-27 legs and master runs.
-        # Restores still run, so both legs keep the same cache-read policy.
+        # Parallel shards pass false so only one leg writes each shared cache.
+        # Restores still run on every leg under the same cache-read policy.
         description: "false disables every Actions cache save and the iOS simulator-state capture that feeds it"
         type: boolean
         default: true

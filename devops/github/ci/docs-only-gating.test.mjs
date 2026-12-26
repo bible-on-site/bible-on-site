@@ -54,6 +54,7 @@ const EXEMPT = new Set([
 	"determine_docker_image_availability",
 	"workflow_timeouts",
 	"root_evidence_guard",
+	"migration_dashboard",
 	"cross_module_ci",
 ]);
 const DOCS_PROOF =
@@ -75,7 +76,11 @@ test("every non-exempt job is proof-gated off docs-only work", () => {
 });
 
 test("workflow and root guards always run independently of change detection", () => {
-	for (const name of ["workflow_timeouts", "root_evidence_guard"]) {
+	for (const name of [
+		"workflow_timeouts",
+		"root_evidence_guard",
+		"migration_dashboard",
+	]) {
 		assert.ok(jobs[name], `missing job ${name}`);
 		assert.equal(
 			jobs[name].if,

@@ -133,6 +133,7 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="DailyPerekPushSwitch" type="id" />
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
     <item name="SelectionRecitationButton" type="id" />
@@ -150,6 +151,14 @@
     <item name="RecitationCancelDownloadButton" type="id" />
     <item name="RecitationDownloadAllButton" type="id" />
     <item name="RemoveAllRecitationButton" type="id" />
+    <!-- Masora reader -->
+    <item name="MasoraReaderSurface" type="id" />
+    <item name="MasoraHeading" type="id" />
+    <item name="MasoraClosingBreak" type="id" />
+    <item name="MasoraPrevUnitButton" type="id" />
+    <item name="MasoraNextUnitButton" type="id" />
+    <item name="MasoraUnitPickerButton" type="id" />
+    <item name="MasoraUnitPickerDialog" type="id" />
     <!-- Terms and daily-bulletin external actions -->
     <item name="PrivacyPolicyLink" type="id" />
     <item name="AccessibilityStatementLink" type="id" />
