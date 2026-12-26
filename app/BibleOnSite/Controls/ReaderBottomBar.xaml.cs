@@ -177,8 +177,8 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         surface.SetAppTheme<Brush>(Border.StrokeProperty,
             new SolidColorBrush(Color.FromArgb("#D7E1F2")), new SolidColorBrush(Color.FromArgb("#334B6C")));
         _previewSurface = surface;
-        Children.Clear();
-        Add(surface);
+        ActionCapsule.Children.Clear();
+        ActionCapsule.Add(surface);
         ApplyPreviewDockState();
     }
 

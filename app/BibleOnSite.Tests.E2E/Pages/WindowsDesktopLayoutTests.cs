@@ -150,6 +150,8 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         await InvokeButtonAsync("PerushimChevronButton");
         var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
+        await WaitForVisibleLayoutElementAsync("PerushimCloseButton");
+        IsVisible(fixture.MainWindow, "PerushimDragGrip").Should().BeFalse("the docked pane has no drag grip");
         var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
         var wideWindow = fixture.MainWindow.BoundingRectangle;
@@ -177,6 +179,7 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
 
         await fixture.ResizeLogicalAsync(1000, 840);
         var narrowSheetElement = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
+        IsVisible(fixture.MainWindow, "PerushimCloseButton").Should().BeFalse("the bottom sheet uses its drag handle instead");
         var narrowWindow = fixture.MainWindow.BoundingRectangle;
         CaptureScreenshot("4266-perushim-sheet-narrow.png");
         var narrowMeasurements = new Dictionary<string, MeasuredElement>
@@ -199,7 +202,16 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         restoredSheetMeasurement.Right.Should().BeLessThanOrEqualTo(restoredReadingMeasurement.Left + 4,
             "widening redocks the selector without closing it");
         restoredSheetMeasurement.Width.Should().BeInRange(356, 564);
+
+        await InvokeButtonAsync("PerushimCloseButton");
+        var closed = await fixture.WaitForElementAsync(
+            window => !IsVisible(window, "PerushimContentViewport") ? window : null,
+            TimeSpan.FromSeconds(5));
+        closed.Should().NotBeNull("invoking the close button dismisses the docked selector");
     }
+
+    private bool IsVisible(AutomationElement window, string automationId) =>
+        window.FindAllDescendants(fixture.CF.ByAutomationId(automationId)).Any(element => !element.IsOffscreen);
 
     private async Task InvokeButtonAsync(string automationId)
     {

@@ -517,7 +517,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             var targetPos = ReaderCarousel.IndexOf(_viewModel.CarouselUnits, u => u.UnitId, _viewModel.UnitId);
             if (targetPos >= 0)
             {
-                ParashaCarousel.ScrollTo(targetPos, animate: false);
+                _carousel.ScrollToUnit(targetPos);
                 _viewModel.CarouselPosition = targetPos;
             }
         }
@@ -527,7 +527,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         }
 
         CarouselLoadingOverlay.Hide();
-        _carousel.ResnapAfterLoad();
+        _carousel.ResnapAfterLoad(allowNativeRealization: true);
 
         // A search-result link lands inside the selected reading instance.
         await ApplySearchReaderLocationAsync();

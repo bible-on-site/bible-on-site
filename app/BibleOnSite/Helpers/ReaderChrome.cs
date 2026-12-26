@@ -234,8 +234,9 @@ public sealed class ReaderChrome
             // input never pages the unit underneath them (#2766). Carousel
             // readers keep both pasuk rows and the continuous Tikkun layout in
             // this subtree; Moed uses its explicit preview reading surface.
-            ReaderWheelNavigation.Attach(
-                _ui.PreviewReadingSurface ?? _ui.ReaderContent, tryNavigateUnit);
+            var readingSurface = _ui.PreviewReadingSurface ?? _ui.ReaderContent;
+            ReaderWheelNavigation.Attach(readingSurface, tryNavigateUnit);
+            ReaderPointerNavigation.Attach(readingSurface, tryNavigateUnit);
         }
 #endif
         if (Config.HomeUxPreview.Enabled)
@@ -582,14 +583,10 @@ public sealed class ReaderChrome
                 _progressBaseMargin.Top,
                 readingInset + _progressBaseMargin.Right,
                 _progressBaseMargin.Bottom));
-            // MAUI subtracts horizontal margins even from a capped Fill width, so
-            // balanced opposing margins are the lane shift that does not shrink the
-            // dock. WinUI mirrors the logical shift beneath the scripture lane.
-            var bottomBarShift = readingInset / 2;
             SetMargin(_ui.BottomBar, new Thickness(
-                -bottomBarShift,
+                _bottomBarBaseMargin.Left,
                 _bottomBarBaseMargin.Top,
-                bottomBarShift,
+                readingInset + _bottomBarBaseMargin.Right,
                 _bottomBarBaseMargin.Bottom));
             _ui.FanMenu.SetContentRightInset(readingInset);
         }

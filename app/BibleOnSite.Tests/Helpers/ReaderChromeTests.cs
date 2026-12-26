@@ -854,8 +854,8 @@ public class ReaderChromeTests
             rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
                 "WinUI mirrors the logical right inset into the physical scripture lane");
             rig.Progress.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
-            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
-                "the floating dock shifts beneath scripture without losing its authored width");
+            rig.BottomBar.Margin.Should().Be(rig.Content.Margin,
+                "the outer dock lane matches scripture; the inner capsule owns the width cap");
             FanContainerOf(rig.Fan).Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
             rig.Articles.Margin.Should().Be(new Thickness(),
                 "the perushim dock does not realize or move the inactive articles surface");
@@ -1017,12 +1017,8 @@ public class ReaderChromeTests
             rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
                 "WinUI mirrors the RTL layout, so the logical right inset leaves the physical left lane to articles");
             rig.Progress.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
-            rig.BottomBar.Margin.Left.Should().Be(-288,
-                "MAUI subtracts margins from the capped width, so the lane shift uses balanced opposing margins");
-            rig.BottomBar.Margin.Right.Should().Be(288,
-                "after WinUI's RTL mirror the 560-dip capped dock occupies physical 808…1368, centered in the 576…1600 scripture lane");
-            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
-                "the balanced shift leaves the capped dock at its full authored width instead of compressing its buttons");
+            rig.BottomBar.Margin.Should().Be(rig.Content.Margin,
+                "the inner capsule centers inside the inset dock lane");
             FanContainerOf(rig.Fan).Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap,
                 "the legacy navigation fan centers in the same scripture lane instead of overlapping the dock buttons");
             rig.Articles.Margin.Left.Should().Be(1600 - plan.CompanionWidth);
@@ -1033,9 +1029,8 @@ public class ReaderChromeTests
 
             rig.Content.Margin.Right.Should().Be(resizedPlan.CompanionWidth + resizedPlan.Gap,
                 "a size change recalculates the spread in place without leaving articles mode");
-            rig.BottomBar.Margin.Left.Should().Be(-274);
-            rig.BottomBar.Margin.Right.Should().Be(274,
-                "at 1400 dips the mirrored capped dock stays centered in the 548…1400 scripture lane");
+            rig.BottomBar.Margin.Should().Be(rig.Content.Margin,
+                "the dock lane is recalculated with the scripture lane on resize");
             rig.Articles.Margin.Left.Should().Be(1400 - resizedPlan.CompanionWidth);
         }
         finally
@@ -1061,7 +1056,7 @@ public class ReaderChromeTests
             var plan = DesktopSpreadPlan.ForWidth(1600);
             chrome.IsShowingArticles.Should().BeTrue();
             rig.Content.Margin.Right.Should().Be(plan.CompanionWidth + plan.Gap);
-            rig.BottomBar.Margin.Left.Should().BeLessThan(0,
+            rig.BottomBar.Margin.Right.Should().BeGreaterThan(0,
                 "a reader without the optional progress surface still shifts the dock beneath scripture");
             rig.Articles.ItemsLayout.Should().BeSameAs(LinearItemsLayout.Vertical,
                 "a non-grid articles layout has no column count for the spread to narrow");
@@ -1103,8 +1098,8 @@ public class ReaderChromeTests
             rig.Articles.IsVisible.Should().BeTrue();
             rig.Content.Margin.Right.Should().BeGreaterThan(0);
             rig.Articles.ColumnCount.Should().Be(1);
-            (rig.BottomBar.Margin.Left + rig.BottomBar.Margin.Right).Should().Be(0,
-                "widening restores the dock's full capped width and hit targets");
+            rig.BottomBar.Margin.Should().Be(rig.Content.Margin,
+                "widening restores the dock lane beneath scripture");
             rig.ReloadCount.Should().Be(1, "crossing the spread breakpoint reuses the loaded reader and article surfaces");
 
             rig.BottomBar.RaiseTextMode();
