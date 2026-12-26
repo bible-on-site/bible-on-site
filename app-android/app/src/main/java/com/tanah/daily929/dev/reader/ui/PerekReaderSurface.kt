@@ -64,7 +64,7 @@ class PerekReaderSurface(
     var callbacks: Callbacks? = null
 
     /** Reports the visible pasuk after user-driven or intentional reading movement. */
-    internal var onUserPasukAnchor: ((perekId: Int, pasukNum: Int) -> Unit)? = null
+    internal var onPasukPositionChanged: ((perekId: Int, pasukNum: Int) -> Unit)? = null
 
     private val pasukLandingRequest = PasukLandingRequest()
 
@@ -159,7 +159,7 @@ class PerekReaderSurface(
                 perushimChrome.loadPerek(perekId)
                 navigation.refreshChrome()
                 (carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.scrollProbe.publishScrollAnchor(userDriven = false)
+                    page.scrollProbe.publishScrollAnchor()
                 }
             }
         }
@@ -389,20 +389,19 @@ class PerekReaderSurface(
             perekId: Int,
             anchorPasukNum: Int,
             contentEndVisible: Boolean,
-            userDriven: Boolean,
+            change: ReaderAnchorChange,
         ) {
             if (perekId != displayedPerekId) {
                 return
             }
-            pasukLandingRequest.onScrollAnchor(userDriven)
+            pasukLandingRequest.positionToSave(anchorPasukNum, change)?.let { position ->
+                onPasukPositionChanged?.invoke(perekId, position)
+            }
             lastAnchorPasuk = anchorPasukNum
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
             refreshProgress()
-            if (userDriven) {
-                onUserPasukAnchor?.invoke(perekId, anchorPasukNum)
-            }
-            if (!userDriven || controller.selectionActive) {
+            if (change != ReaderAnchorChange.MOVEMENT || controller.selectionActive) {
                 return
             }
             // Progress measurement never owns chrome. User scroll normally hides
@@ -573,7 +572,7 @@ class PerekReaderSurface(
     inner class ReaderNavigation {
         /** Re-measures the current page after floating chrome changes the unobstructed viewport. */
         private fun republishCurrentScrollAnchor() {
-            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor(userDriven = false)
+            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor()
         }
 
         /** Steps by [delta] perakim — the bottom bar arrows. */

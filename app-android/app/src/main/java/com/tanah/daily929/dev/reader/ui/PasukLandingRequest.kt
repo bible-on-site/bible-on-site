@@ -3,10 +3,13 @@ package com.tanah.daily929.dev.reader.ui
 internal class PasukLandingRequest {
     var target: Int? = null
 
-    fun onScrollAnchor(userDriven: Boolean) {
-        if (userDriven) {
+    fun positionToSave(anchor: Int, change: ReaderAnchorChange): Int? = when (change) {
+        ReaderAnchorChange.MOVEMENT, ReaderAnchorChange.LANDING -> {
             target = null
+            anchor
         }
+        ReaderAnchorChange.LAYOUT -> anchor.takeIf { target == null }
+        ReaderAnchorChange.MEASUREMENT -> null
     }
 
     fun takeIfReady(ready: Boolean): Int? =

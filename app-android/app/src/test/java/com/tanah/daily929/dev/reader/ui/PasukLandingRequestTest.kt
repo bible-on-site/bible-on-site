@@ -10,7 +10,7 @@ internal class PasukLandingRequestTest {
         val request = PasukLandingRequest().apply { target = 11 }
 
         assertNull(request.takeIfReady(ready = false))
-        request.onScrollAnchor(userDriven = true)
+        assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
 
         assertNull(request.takeIfReady(ready = true))
     }
@@ -20,7 +20,7 @@ internal class PasukLandingRequestTest {
         val request = PasukLandingRequest().apply { target = 11 }
 
         assertNull(request.takeIfReady(ready = false))
-        request.onScrollAnchor(userDriven = false)
+        assertNull(request.positionToSave(1, ReaderAnchorChange.MEASUREMENT))
 
         assertEquals(11, request.takeIfReady(ready = true))
         assertNull(request.takeIfReady(ready = true))
@@ -28,15 +28,26 @@ internal class PasukLandingRequestTest {
 
     @Test
     fun `layout clamping after changing Shnayim Mikra keeps a queued pasuk link`() {
-        val origin = ReaderScrollOrigin()
-        val request = PasukLandingRequest()
-        origin.during(userDriven = true) {
-            request.onScrollAnchor(origin.userDriven)
-        }
-        request.target = 11
+        val request = PasukLandingRequest().apply { target = 11 }
 
-        request.onScrollAnchor(origin.userDriven)
+        assertNull(request.positionToSave(23, ReaderAnchorChange.LAYOUT))
 
         assertEquals(11, request.takeIfReady(ready = true))
+    }
+
+    @Test
+    fun `scroll to beginning saves the new position after the menu moves the viewport`() {
+        val request = PasukLandingRequest()
+        assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
+
+        assertEquals(1, request.positionToSave(1, ReaderAnchorChange.MOVEMENT))
+    }
+
+    @Test
+    fun `keyboard and accessibility viewport movements save the reached pasuk without a touch gesture`() {
+        val request = PasukLandingRequest()
+
+        assertEquals(14, request.positionToSave(14, ReaderAnchorChange.MOVEMENT))
+        assertEquals(20, request.positionToSave(20, ReaderAnchorChange.MOVEMENT))
     }
 }

@@ -5,43 +5,39 @@ import android.view.MotionEvent
 import android.widget.ScrollView
 
 internal class ReaderScrollView(context: Context) : ScrollView(context) {
-    private val origin = ReaderScrollOrigin()
-    private var userFling = false
-    var onAnchorScroll: ((Boolean) -> Unit)? = null
+    private var layingOut = false
+    var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
     var onTouchStart: (() -> Unit)? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            userFling = false
             onTouchStart?.invoke()
         }
-        val scrollGesture = event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP
-        return origin.during(scrollGesture) {
-            super.dispatchTouchEvent(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        duringLayout { super.onLayout(changed, l, t, r, b) }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        duringLayout { super.onSizeChanged(w, h, oldw, oldh) }
+    }
+
+    private inline fun duringLayout(action: () -> Unit) {
+        val previous = layingOut
+        layingOut = true
+        try {
+            action()
+        } finally {
+            layingOut = previous
         }
-    }
-
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean =
-        origin.during(event.actionMasked == MotionEvent.ACTION_SCROLL) { super.onGenericMotionEvent(event) }
-
-    override fun fling(velocityY: Int) {
-        userFling = origin.userDriven
-        super.fling(velocityY)
-    }
-
-    override fun computeScroll() {
-        origin.during(userFling) { super.computeScroll() }
-    }
-
-    fun smoothScrollToPasuk(y: Int) {
-        userFling = false
-        smoothScrollTo(0, y)
     }
 
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
         if (top != oldTop) {
-            onAnchorScroll?.invoke(origin.userDriven)
+            onAnchorScroll?.invoke(if (layingOut) ReaderAnchorChange.LAYOUT else ReaderAnchorChange.MOVEMENT)
         }
     }
 }
