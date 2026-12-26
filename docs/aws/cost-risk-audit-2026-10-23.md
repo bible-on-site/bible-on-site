@@ -4,6 +4,9 @@ For the later S3 download spike, see the
 [November 1 reassessment](s3-delivery-cost-2026-11-01.md). It adds a shared local
 mirror and an approval-gated, asset-only CDN proposal while retaining the
 legacy-URL requirements below. This dated audit remains a historical snapshot.
+For current SSM routing and database recovery, follow the
+[data deployment runbook](../../devops/deploy/README.md#database-credentials-and-network-access)
+instead of the endpoint transition plan below.
 
 Production uptime and existing public/crawled URLs take priority over savings.
 This audit supersedes the manual rollout instructions in #2563 and the original

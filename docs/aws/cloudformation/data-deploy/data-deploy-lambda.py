@@ -16,8 +16,8 @@ Deployment:
     RDS CA bundle as rds-ca.pem, and verifies the zip layout — the
     cross-platform replacement for the manual unix steps, which needed a zip
     tool the Windows operator workstation does not have. The full bounded
-    procedure (rollback artifact, revision guard, verification, endpoint
-    retirement) is in devops/deploy/README.md.
+    procedure (rollback artifact, revision guard, verification, network
+    recovery) is in devops/deploy/README.md.
 """
 
 import json
@@ -33,14 +33,12 @@ import pymysql
 def _credentials_from_ssm():
     """Resolve DB credentials from SSM Parameter Store (legacy contract).
 
-    Replicates the live pre-payload handler exactly: it reads the
+    The legacy handler reads the
     ``{SSM_PREFIX}-{host,port,name,username,url}`` SecureStrings and takes
     host/user/database from the discrete parameters (port defaults to
     3306), extracting only the password from the ``-url`` mysql:// URL —
-    including the legacy quirk of NOT percent-decoding it. Callers that
-    omit ``db_url`` — manual invokes and older deployer checkouts — still
-    rely on that path, so it stays as the last credential source until the
-    approved endpoint migration proves no VPC consumer remains.
+    including the legacy quirk of NOT percent-decoding it. This fallback
+    requires SSM connectivity. Production callers must supply db_url.
     """
     ssm = boto3.client("ssm")
     prefix = os.environ.get("SSM_PREFIX", "bible-on-site-tanah-db")
@@ -84,8 +82,7 @@ def db_credentials(event):
     2. ``DB_URL`` env var — fallback for manual invocations.
     3. SSM Parameter Store ``{SSM_PREFIX}-*`` parameters — the legacy
        contract used by callers that predate the payload field.
-       Transitional: it keeps working until the approved endpoint
-       migration removes the need.
+       This path requires network access to SSM from the function.
 
     Never log resolved values.
     """
