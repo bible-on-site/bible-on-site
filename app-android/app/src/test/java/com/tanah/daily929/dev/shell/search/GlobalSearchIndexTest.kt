@@ -59,6 +59,17 @@ internal class GlobalSearchIndexTest {
 
     private fun reader(perekId: Int) = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId)
 
+    @Test
+    fun `local result cap never excludes Tanahpedia hits`() {
+        val perakim = (1..70).map { GlobalSearchHit("פרק", "", reader(it)) }
+        val entry = GlobalSearchHit("אברהם", "", ShellRoute.TanahpediaEntry("abraham"))
+
+        assertEquals(perakim.take(10) + entry, visibleGlobalSearchHits(perakim, listOf(entry), 10))
+        assertEquals(perakim.take(50) + entry, visibleGlobalSearchHits(perakim, listOf(entry), 50))
+        assertEquals(listOf(entry), visibleGlobalSearchHits(emptyList(), listOf(entry), 10))
+        assertTrue(visibleGlobalSearchHits(emptyList(), emptyList(), 10).isEmpty())
+    }
+
     private val index = GlobalSearchIndex(
         PerekCatalog(
             listOf(

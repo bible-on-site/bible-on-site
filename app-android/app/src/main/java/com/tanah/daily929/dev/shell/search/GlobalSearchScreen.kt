@@ -112,7 +112,8 @@ internal fun GlobalSearchScreen(
             } else {
                 key(phrase) {
                     SearchResultList(
-                        matches = matches + (remote as? PediaLoad.Ready)?.value.orEmpty(),
+                        localMatches = matches,
+                        tanahpediaMatches = (remote as? PediaLoad.Ready)?.value.orEmpty(),
                         remoteStatus = remote.tanahpediaStatus(),
                         limit = limit,
                         recent = if (phrase.isBlank()) recent else emptyList(),
@@ -209,7 +210,8 @@ private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubm
 
 @Composable
 private fun SearchResultList(
-    matches: List<GlobalSearchHit>,
+    localMatches: List<GlobalSearchHit>,
+    tanahpediaMatches: List<GlobalSearchHit>,
     remoteStatus: String?,
     limit: Int,
     recent: List<String>,
@@ -229,12 +231,13 @@ private fun SearchResultList(
             }
             item { SearchLabel("מסכים מוצעים") }
         }
-        val status = remoteStatus ?: "לא נמצאו תוצאות".takeIf { matches.isEmpty() }
+        val visibleHits = visibleGlobalSearchHits(localMatches, tanahpediaMatches, limit)
+        val status = remoteStatus ?: "לא נמצאו תוצאות".takeIf { visibleHits.isEmpty() }
         if (status != null) {
             item { SearchLabel(status, Modifier.automationResourceId("SearchStatus")) }
         }
-        items(matches.take(limit)) { hit -> SearchResultRow(hit) { onHit(hit) } }
-        if (matches.size > limit && limit < MAX_RESULTS) {
+        items(visibleHits) { hit -> SearchResultRow(hit) { onHit(hit) } }
+        if (localMatches.size > limit && limit < MAX_RESULTS) {
             item {
                 TextButton(onClick = onMore, modifier = Modifier.padding(horizontal = 12.dp)) {
                     Text("תוצאות נוספות")

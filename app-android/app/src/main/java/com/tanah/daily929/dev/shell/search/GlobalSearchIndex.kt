@@ -19,6 +19,12 @@ internal data class GlobalSearchHit(
     val isTanahpedia: Boolean get() = route is ShellRoute.TanahpediaEntry
 }
 
+internal fun visibleGlobalSearchHits(
+    local: List<GlobalSearchHit>,
+    tanahpedia: List<GlobalSearchHit>,
+    localLimit: Int,
+): List<GlobalSearchHit> = local.take(localLimit) + tanahpedia
+
 internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
     .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
 
