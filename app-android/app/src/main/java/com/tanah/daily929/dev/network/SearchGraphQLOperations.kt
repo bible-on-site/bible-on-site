@@ -2,6 +2,9 @@ package com.tanah.daily929.dev.network
 
 import kotlinx.serialization.Serializable
 
+/** The reference remote-search cancellation budget, applied to the blocking transport. */
+private const val SEARCH_TIMEOUT_MILLIS = 8_000
+
 /**
  * Remote article-content search — the exact GraphQL document of the
  * reference `ArticleService.SearchArticlesAsync`, minus the offset/authorId
@@ -14,6 +17,7 @@ class SearchArticlesOperation(
 ) : GraphQLOperation<SearchArticlesOperation.Variables, SearchArticlesOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = SEARCH_TIMEOUT_MILLIS
     override val variables = Variables(phrase, limit)
     override val variablesSerializer = Variables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -113,6 +117,7 @@ class SearchTanahpediaEntriesOperation(
 ) : GraphQLOperation<SearchTanahpediaEntriesOperation.Variables, SearchTanahpediaEntriesOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = SEARCH_TIMEOUT_MILLIS
     override val variables = Variables(phrase, limit)
     override val variablesSerializer = Variables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()

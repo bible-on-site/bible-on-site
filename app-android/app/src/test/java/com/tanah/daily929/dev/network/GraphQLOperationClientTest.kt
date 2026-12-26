@@ -170,9 +170,11 @@ class GraphQLOperationClientTest {
             nonceFactory = { TEST_NONCE },
         )
         val client = GraphQLOperationClient(endpoint = TEST_ENDPOINT, transport = signingTransport)
+        val cancellationProbe = { false }
 
-        client.execute(operation)
+        client.execute(operation, cancellationProbe)
 
+        assertSame(cancellationProbe, transport.cancellationProbes.single())
         val signedRequest = transport.requests.single()
         assertArrayEquals(unsignedRequest.body, signedRequest.body)
         val expectedSignature = ApiRequestSigner.sign(
@@ -219,11 +221,26 @@ private class RecordingGraphQLTransport(
 ) : ApiTransport {
     private val responseBody = body.copyOf()
     private val recordedRequests = mutableListOf<ApiHttpRequest>()
+    private val recordedCancellationProbes = mutableListOf<(() -> Boolean)?>()
 
     val requests: List<ApiHttpRequest>
         get() = recordedRequests.toList()
 
+    /** Null entries identify the legacy uncancelled overload; non-null entries are the exact probe object. */
+    val cancellationProbes: List<(() -> Boolean)?>
+        get() = recordedCancellationProbes.toList()
+
     override fun execute(request: ApiHttpRequest): ApiHttpResponse {
+        recordedCancellationProbes += null
+        return executeRecorded(request)
+    }
+
+    override fun execute(request: ApiHttpRequest, isCancelled: () -> Boolean): ApiHttpResponse {
+        recordedCancellationProbes += isCancelled
+        return executeRecorded(request)
+    }
+
+    private fun executeRecorded(request: ApiHttpRequest): ApiHttpResponse {
         recordedRequests += request
         return ApiHttpResponse(statusCode, responseBody)
     }

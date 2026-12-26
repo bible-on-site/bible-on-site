@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.search.index
 
 import com.tanah.daily929.dev.content.withTemporaryDirectory
+import com.tanah.daily929.dev.search.SearchContentScope
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,11 +69,11 @@ internal class SearchIndexEngineTest {
         fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
         fixture.writeTanah(generatedAt = "gen-1")
         val engine = fixture.engine()
-        val initial = engine.searchVerses("אלהים")
+        val initial = engine.searchVerses(SearchIndexTestText.GOD_WORD)
         assertEquals(1, initial.size)
         fixture.addVerse(2, 1, 2, "אלהים יראה")
         fixture.writeTanah(generatedAt = "gen-2")
-        val hits = engine.searchVerses("אלהים")
+        val hits = engine.searchVerses(SearchIndexTestText.GOD_WORD)
         assertEquals(2, hits.size)
         engine.close()
     }
@@ -89,11 +90,39 @@ internal class SearchIndexEngineTest {
         engine.close()
     }
 
+    /** Reader content scoping narrows the FTS rows before the hit cap is applied. */
+    @Test
+    fun readerContentScopeNarrowsPerekAndPasukRows() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, "אלהים ברא את השמים")
+        fixture.addVerse(2, 1, 2, "אלהים יראה")
+        fixture.writeTanah()
+        val engine = fixture.engine()
 
+        val chapterHits = engine.search(
+            query = SearchIndexTestText.GOD_WORD,
+            searchPasuk = true,
+            searchPerush = false,
+            books = setOf(1),
+            limit = 10,
+            contentScope = SearchContentScope(perekId = 1),
+        )
+        val pasukHits = engine.search(
+            query = SearchIndexTestText.GOD_WORD,
+            searchPasuk = true,
+            searchPerush = false,
+            books = setOf(1),
+            limit = 10,
+            contentScope = SearchContentScope(perekId = 1, pasukNumber = 2),
+        )
 
-
-
-
+        assertEquals(
+            listOf(1 to 1, 1 to 2),
+            chapterHits.map { it.perekId to it.pasukNumber }
+                .sortedWith(compareBy({ it.first }, { it.second })),
+        )
+        assertEquals(listOf(1 to 2), pasukHits.map { it.perekId to it.pasukNumber })
+        engine.close()
+    }
 
     /** The legacy external-content layout sweeps the whole derived cache file. */
     @Test

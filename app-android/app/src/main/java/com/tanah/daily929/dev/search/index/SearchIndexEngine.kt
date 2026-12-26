@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.search.index
 
+import com.tanah.daily929.dev.search.SearchContentScope
 import com.tanah.daily929.dev.search.SearchOrdering
 import com.tanah.daily929.dev.search.SearchSort
 import com.tanah.daily929.dev.search.SearchText
@@ -100,6 +101,7 @@ class SearchIndexEngine(
         books: Set<Int>,
         limit: Int,
         ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
+        contentScope: SearchContentScope? = null,
         isCancelled: () -> Boolean = { false },
     ): List<SearchIndexHit> {
         val terms = SearchText.tokens(query)
@@ -117,7 +119,9 @@ class SearchIndexEngine(
                 if (isCancelled()) {
                     throw SearchIndexCancellation
                 }
-                hits += searchOneTable(table, terms, books, clampedLimit, ordering, normalizedQuery, isCancelled)
+                hits += searchOneTable(
+                    table, terms, books, clampedLimit, ordering, normalizedQuery, contentScope, isCancelled,
+                )
             }
         }
         if (isCancelled()) {
@@ -141,6 +145,7 @@ class SearchIndexEngine(
         limit: Int,
         ordering: SearchOrdering,
         normalizedQuery: String,
+        contentScope: SearchContentScope?,
         isCancelled: () -> Boolean,
     ): List<SearchIndexHit> {
         settler.ensureTable(table, isCancelled)
@@ -148,7 +153,7 @@ class SearchIndexEngine(
         gate.lock()
         try {
             val generation = stateLock.withLock { ready[table] } ?: return emptyList()
-            val rows = queryTableRows(table, terms, books, limit, ordering, isCancelled)
+            val rows = queryTableRows(table, terms, books, limit, ordering, contentScope, isCancelled)
             if (table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false) {
                 bodyResolver.resolve(rows, generation, isCancelled)
                 // An indexed identity missing from the blob means a corrupt
@@ -161,6 +166,7 @@ class SearchIndexEngine(
                     perekId = row.perekId,
                     pasukNumber = row.pasukNumber,
                     perushId = row.perushId,
+                    noteIdx = row.noteIdx,
                     body = row.body,
                     score = SearchText.scoreNormalized(row.body, normalizedQuery),
                 )
@@ -176,6 +182,7 @@ class SearchIndexEngine(
         books: Set<Int>,
         limit: Int,
         ordering: SearchOrdering,
+        contentScope: SearchContentScope?,
         isCancelled: () -> Boolean,
     ): MutableList<SearchIndexHitRow> {
         val slimNotes = stateLock.withLock { notesDocumentsCarryText } == false
@@ -187,7 +194,7 @@ class SearchIndexEngine(
         }
         fun runTier(match: String) {
             merge(
-                SearchIndexQueries.queryRows(connection, table, match, books, limit, ordering, slimNotes),
+                SearchIndexQueries.queryRows(connection, table, match, books, limit, ordering, slimNotes, contentScope),
             )
         }
         runTier(SearchIndexQueries.phraseMatch(terms))
@@ -201,7 +208,9 @@ class SearchIndexEngine(
         // a full vocabulary scan to fill unused result slots.
         if (rows.isEmpty()) {
             val fuzzy = SearchIndexQueries.fuzzyMatch(connection, table, terms, isCancelled)
-            merge(SearchIndexQueries.queryRows(connection, table, fuzzy, books, limit, ordering, slimNotes))
+            merge(
+                SearchIndexQueries.queryRows(connection, table, fuzzy, books, limit, ordering, slimNotes, contentScope),
+            )
         }
         return rows
     }
@@ -587,6 +596,8 @@ class SearchIndexHit(
     val pasukNumber: Int,
     /** Perush id — zero for verses. */
     val perushId: Int,
+    /** Note index within the pasuk — slim commentary identity, zero for verses/fat rows. */
+    val noteIdx: Int,
     /** Plain hit body text. */
     val body: String,
     /** Normalized token-coverage score — the relevance ordering key. */

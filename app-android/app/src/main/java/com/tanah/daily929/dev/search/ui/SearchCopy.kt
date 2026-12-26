@@ -27,6 +27,9 @@ object SearchCopy {
     /** Generation sort label. */
     const val SORT_GENERATION = "לפי סדר הדורות"
 
+    /** Sort sheet title. */
+    const val SORT_SHEET_TITLE = "סדר התוצאות"
+
     /** Loading status. */
     const val SEARCHING = "מחפש..."
 

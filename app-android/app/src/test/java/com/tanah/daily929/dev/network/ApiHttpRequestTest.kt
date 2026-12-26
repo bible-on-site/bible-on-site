@@ -30,6 +30,9 @@ class ApiHttpRequestTest {
         assertThrows(IllegalArgumentException::class.java) {
             ApiHttpRequest(method = VALID_METHOD, uri = validUri(), readTimeoutMillis = NEGATIVE_TIMEOUT)
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), totalTimeoutMillis = NEGATIVE_TIMEOUT)
+        }
     }
 
     /** Verifies validation of URI shape at the trust boundary before any network use. */

@@ -1,6 +1,9 @@
 package com.tanah.daily929.dev.startup
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -18,6 +21,9 @@ import kotlinx.serialization.json.jsonPrimitive
 object StarterSnapshotCache {
     /** Cache filename in the app-data directory. */
     const val CACHE_FILE_NAME = "starter_cache.json"
+
+    private const val STARTER_PASCAL_KEY = "Starter"
+    private const val STARTER_CAMEL_KEY = "starter"
 
     /** One cached author row — the author-search haystack survives offline exactly like the counters. */
     data class CachedAuthor(
@@ -49,7 +55,7 @@ object StarterSnapshotCache {
      */
     fun parse(jsonText: String): StarterSnapshot? = try {
         val root = Json.parseToJsonElement(jsonText).jsonObject
-        val starter = (root["Starter"] ?: root["starter"])?.jsonObject ?: return null
+        val starter = (root[STARTER_PASCAL_KEY] ?: root[STARTER_CAMEL_KEY])?.jsonObject ?: return null
         val countersElement = starter["PerekArticlesCounters"] ?: starter["perekArticlesCounters"] ?: return null
         val counters = countersElement.jsonArray.map { element ->
             element.jsonPrimitive.intOrNull ?: return null
@@ -79,23 +85,23 @@ object StarterSnapshotCache {
      * — the write side of the round-trip the lazy author prefetch persists.
      */
     fun render(snapshot: StarterSnapshot): String {
-        val authors = kotlinx.serialization.json.JsonArray(
+        val authors = JsonArray(
             snapshot.authors.map { author ->
-                kotlinx.serialization.json.JsonObject(
+                JsonObject(
                     mapOf(
-                        "Id" to kotlinx.serialization.json.JsonPrimitive(author.id),
-                        "Name" to kotlinx.serialization.json.JsonPrimitive(author.name),
-                        "Details" to kotlinx.serialization.json.JsonPrimitive(author.details),
+                        "Id" to JsonPrimitive(author.id),
+                        "Name" to JsonPrimitive(author.name),
+                        "Details" to JsonPrimitive(author.details),
                     ),
                 )
             },
         )
-        val counters = kotlinx.serialization.json.JsonArray(
-            snapshot.perekArticlesCounters.map { kotlinx.serialization.json.JsonPrimitive(it) },
+        val counters = JsonArray(
+            snapshot.perekArticlesCounters.map { JsonPrimitive(it) },
         )
-        return kotlinx.serialization.json.JsonObject(
+        return JsonObject(
             mapOf(
-                "Starter" to kotlinx.serialization.json.JsonObject(
+                STARTER_PASCAL_KEY to JsonObject(
                     mapOf(
                         "PerekArticlesCounters" to counters,
                         "Authors" to authors,
@@ -103,5 +109,48 @@ object StarterSnapshotCache {
                 ),
             ),
         ).toString()
+    }
+
+    /**
+     * Renders refreshed counter/author fields without discarding starter payload
+     * sections this slice does not consume yet. The cache is shared durable
+     * state: a lazy search prefetch must never erase articles, revision, or
+     * future additive fields already written by a fuller sync implementation.
+     */
+    fun renderPreservingUnknownFields(existingPayload: String?, snapshot: StarterSnapshot): String {
+        val refreshed = render(snapshot)
+        val existingRoot = existingPayload
+            ?.takeIf { it.isNotBlank() }
+            ?.let { payload -> runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() }
+        if (existingRoot == null) {
+            return refreshed
+        }
+        val refreshedRoot = Json.parseToJsonElement(refreshed).jsonObject
+        val refreshedStarter = refreshedRoot.getValue(STARTER_PASCAL_KEY).jsonObject
+
+        val rootKey = when {
+            existingRoot.containsKey(STARTER_PASCAL_KEY) -> STARTER_PASCAL_KEY
+            existingRoot.containsKey(STARTER_CAMEL_KEY) -> STARTER_CAMEL_KEY
+            else -> STARTER_PASCAL_KEY
+        }
+        val existingStarter = (existingRoot[rootKey] as? JsonObject) ?: JsonObject(emptyMap())
+        val starterFields = existingStarter.toMutableMap()
+        for ((pascalKey, value) in refreshedStarter) {
+            starterFields[wireKey(pascalKey, existingStarter)] = value
+        }
+        val rootFields = existingRoot.toMutableMap()
+        rootFields[rootKey] = JsonObject(starterFields)
+        return JsonObject(rootFields).toString()
+    }
+
+    /** Chooses the casing already present in an existing cache, defaulting to the written PascalCase form. */
+    private fun wireKey(pascalKey: String, existing: JsonObject): String {
+        val camelKey = pascalKey.replaceFirstChar { it.lowercaseChar() }
+        return when {
+            existing.containsKey(pascalKey) -> pascalKey
+            existing.containsKey(camelKey) -> camelKey
+            existing.keys.any { it.firstOrNull()?.isLowerCase() == true } -> camelKey
+            else -> pascalKey
+        }
     }
 }

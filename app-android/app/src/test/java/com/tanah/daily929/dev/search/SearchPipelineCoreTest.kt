@@ -1,8 +1,6 @@
 package com.tanah.daily929.dev.search
 
-import java.util.concurrent.BlockingQueue
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,7 +24,7 @@ internal class SearchPipelineCoreTest {
     /** An empty catalog query surfaces the first four destinations as suggestions. */
     @Test
     fun navigationSuggestionsFollowContract() {
-        val items = NavigationSearchCatalog.find("")
+        val items = GlobalSearchIndex(null).findScreens("")
         assertEquals(4, items.size)
     }
 
@@ -50,14 +48,11 @@ internal class SearchPipelineCoreTest {
     }
 
 
-
-
-
     /** Generation ordering ranks era then source order; relevance ranks score. */
     @Test
     fun visibleSliceOrderingPreferences() {
         val early = PerekSearchResult(1, 1, "בראשית א", "header", "q").apply { score = 10 }
-        val commentary = PerushSearchResult(7, 1, 1, "note", "q").apply {
+        val commentary = PerushSearchResult(7, 1, 1, 0, "note", "q").apply {
             score = 90
             generationOrder = 1
         }
@@ -89,9 +84,26 @@ internal class SearchPipelineCoreTest {
         val services = PipelineFakeServices().apply {
             authors = listOf(SearchAuthorRow(1, "רב שלמה זלמן", "biography of the rav", null))
         }
-        val publications = runPipelineCollecting("הרב שלמה", services, kinds = setOf(SearchKind.AUTHOR))
+        val publications = runPipelineCollecting(HARAV_PHRASE, services, kinds = setOf(SearchKind.AUTHOR))
         val authors = publications.last().results.filterIsInstance<AuthorSearchResult>()
         assertEquals(1, authors.size)
+    }
+
+    /** The honorific strip is author-only; remote/content providers receive every normalized word. */
+    @Test
+    fun haravPrefixStripsOnlyForAuthors() {
+        val services = PipelineFakeServices().apply {
+            authors = listOf(SearchAuthorRow(1, "רב שלמה זלמן", "biography", null))
+        }
+
+        val publications = runPipelineCollecting(
+            HARAV_PHRASE,
+            services,
+            kinds = setOf(SearchKind.AUTHOR, SearchKind.ARTICLES),
+        )
+
+        assertEquals(HARAV_PHRASE, services.articlePhrase)
+        assertEquals("שלמה", publications.last().results.filterIsInstance<AuthorSearchResult>().single().searchPhrase)
     }
 
     /** Publication stages accumulate — the final publication carries the most results. */
@@ -104,5 +116,9 @@ internal class SearchPipelineCoreTest {
         assertTrue(publications.size >= 1)
         val counts = publications.map { it.results.size }
         assertEquals(counts.max(), counts.last())
+    }
+
+    private companion object {
+        const val HARAV_PHRASE = "הרב שלמה"
     }
 }

@@ -63,6 +63,22 @@ class ReaderGraphQLServiceTest {
         )
         assertTrue(writes.isEmpty())
     }
+
+    /** The search service forwards the exact live cancellation probe into the typed client boundary. */
+    @Test
+    fun `article search forwards its cancellation probe`() {
+        val transport = RecordingReaderTransport(
+            listOf(readerJsonResponse("""{"data":{"searchArticles":null}}""")),
+        )
+        val service = ReaderGraphQLService(
+            operationClient = GraphQLOperationClient(endpoint = READER_TEST_ENDPOINT, transport = transport),
+        )
+        val cancellationProbe = { false }
+
+        service.searchArticles("שלום", 10, cancellationProbe)
+
+        assertEquals(cancellationProbe, transport.cancellationProbes.single())
+    }
 }
 
 internal class RecordingReaderTransport(
@@ -71,14 +87,23 @@ internal class RecordingReaderTransport(
 ) : ApiTransport {
     private val responseQueue = ArrayDeque(responses)
     private val recordedRequests = mutableListOf<ApiHttpRequest>()
+    private val recordedCancellationProbes = mutableListOf<() -> Boolean>()
 
     val requests: List<ApiHttpRequest>
         get() = recordedRequests.toList()
+
+    val cancellationProbes: List<() -> Boolean>
+        get() = recordedCancellationProbes.toList()
 
     override fun execute(request: ApiHttpRequest): ApiHttpResponse {
         recordedRequests += request
         failure?.let { throw it }
         return responseQueue.removeFirst()
+    }
+
+    override fun execute(request: ApiHttpRequest, isCancelled: () -> Boolean): ApiHttpResponse {
+        recordedCancellationProbes += isCancelled
+        return execute(request)
     }
 }
 

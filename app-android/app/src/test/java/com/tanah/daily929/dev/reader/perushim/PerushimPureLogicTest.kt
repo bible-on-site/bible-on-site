@@ -22,6 +22,23 @@ class PerushimPureLogicTest {
         assertTrue(PerushimSelectionPolicy.rowEnabled(checked, 100, 2))
     }
 
+    /** Search revelation preserves an already-visible hit and evicts only the selection tail at a full cap. */
+    @Test
+    fun `search revelation makes room without disturbing a visible hit`() {
+        assertEquals(
+            listOf(100, 20, 30),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20, 30), 30, 3),
+        )
+        assertEquals(
+            listOf(100, 20, 40),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20, 30), 40, 3),
+        )
+        assertEquals(
+            listOf(100, 20, 40),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20), 40, 3),
+        )
+    }
+
     /** Reconciliation drops unavailable ids first and then trims into the cap in existing order. */
     @Test
     fun `reconciliation drops unavailable ids and trims into the cap`() {

@@ -1,5 +1,13 @@
 package com.tanah.daily929.dev.search
 
+/** Selected and total counts of currently available kinds in a filter sheet. */
+data class AvailableKindSelection(
+    /** Selected count. */
+    val selected: Int,
+    /** Total available count. */
+    val total: Int,
+)
+
 /**
  * Selected search kinds and sefarim — the filter state machine of the
  * reference surface: every kind starts selected, unavailable kinds keep
@@ -26,11 +34,13 @@ class SearchFilterState {
     @Synchronized
     fun isSeferEnabled(seferId: Int): Boolean = seferId in sefarim
 
-    /** Toggles [kind] to [enabled]. */
+    /** Toggles [kind] to [enabled]; a kind outside the active scope can only turn off. */
     @Synchronized
     fun setKindEnabled(kind: SearchKind, enabled: Boolean) {
         if (enabled) {
-            kinds += kind
+            if (kind in scope.visibleKinds()) {
+                kinds += kind
+            }
         } else {
             kinds -= kind
         }
@@ -52,7 +62,7 @@ class SearchFilterState {
      */
     @Synchronized
     fun setAvailableKindsEnabled(enabled: Boolean, isAvailable: (SearchKind) -> Boolean) {
-        for (kind in SearchKind.entries) {
+        for (kind in scope.visibleKinds()) {
             if (isAvailable(kind)) {
                 setKindEnabled(kind, enabled)
             }
@@ -68,14 +78,30 @@ class SearchFilterState {
         }
     }
 
-    /** Whether every available kind is selected — the sheet's master toggle state. */
+    /** Selected/total counts of visible currently-available kinds — the master row's tri-state input. */
     @Synchronized
-    fun allAvailableKindsEnabled(isAvailable: (SearchKind) -> Boolean): Boolean =
-        SearchKind.entries.filter(isAvailable).all { it in kinds }
+    fun availableKindSelection(isAvailable: (SearchKind) -> Boolean): AvailableKindSelection {
+        val availableKinds = scope.visibleKinds().filter(isAvailable)
+        return AvailableKindSelection(
+            selected = availableKinds.count { it in kinds },
+            total = availableKinds.size,
+        )
+    }
 
-    /** Whether every sefer is selected. */
+    /** Number of selected sefarim — the books master row's tri-state input. */
     @Synchronized
-    fun allSefarimEnabled(): Boolean = sefarim.size == LAST_SEFER_ID
+    fun selectedSeferCount(): Int = sefarim.size
+
+    /**
+     * Clear-all reset of the active context: local visible kinds on, remote
+     * kinds off. Enabling a network-backed kind remains an explicit choice.
+     */
+    @Synchronized
+    fun resetKindsToDefaults() {
+        val visible = scope.visibleKinds().toSet()
+        kinds.clear()
+        kinds += visible.filter { !it.requiresNetwork() }
+    }
 
     /** The kinds-scope state machine — the in-reader floating search narrows through it. */
     val scope = SearchKindsScope()
@@ -89,6 +115,7 @@ class SearchFilterState {
         private var allowedKinds: Set<SearchKind>? = null
         private var parkedGlobalKinds: Set<SearchKind>? = null
         private val rememberedScopedKinds = mutableSetOf<SearchKind>()
+        private var hasScopedMemory = false
 
         /** Whether a scope is active. */
         val scoped: Boolean
@@ -113,8 +140,9 @@ class SearchFilterState {
             }
             allowedKinds = allowed.toSet()
             parkedGlobalKinds = enabledKinds()
-            if (rememberedScopedKinds.isEmpty()) {
+            if (!hasScopedMemory) {
                 rememberedScopedKinds += allowed.filter { !it.requiresNetwork() }
+                hasScopedMemory = true
             }
             for (kind in SearchKind.entries) {
                 setKindEnabled(kind, kind in rememberedScopedKinds)
@@ -129,12 +157,16 @@ class SearchFilterState {
             }
             rememberedScopedKinds.clear()
             rememberedScopedKinds += enabledKinds()
+            hasScopedMemory = true
             val restore = parkedGlobalKinds.orEmpty()
+            // The parked global selection intentionally includes kinds outside
+            // the scope; lift the scope before restoring so the scope guard
+            // does not mistake them for a user opt-in.
+            allowedKinds = null
             for (kind in SearchKind.entries) {
                 setKindEnabled(kind, kind in restore)
             }
             parkedGlobalKinds = null
-            allowedKinds = null
         }
     }
 

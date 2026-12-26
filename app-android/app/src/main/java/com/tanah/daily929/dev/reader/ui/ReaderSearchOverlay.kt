@@ -1,13 +1,13 @@
 package com.tanah.daily929.dev.reader.ui
 
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
+import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.search.PasukSearchResult
 import com.tanah.daily929.dev.search.PerushSearchResult
-import com.tanah.daily929.dev.search.SearchController
+import com.tanah.daily929.dev.search.SearchContentScope
 import com.tanah.daily929.dev.search.SearchKind
 import com.tanah.daily929.dev.search.SearchResult
 import com.tanah.daily929.dev.search.ui.SearchScreen
@@ -15,11 +15,11 @@ import com.tanah.daily929.dev.search.ui.SearchScreenState
 
 /**
  * The in-reader floating chapter search — a Compose overlay painted above
- * every other reader overlay, scoped to the pasuk/perush kinds exactly like
- * the reference's focused-pasuk scope. Results land inside the chapter:
- * a hit in the displayed perek scrolls its row into the readable viewport
- * with the landing flash; a hit elsewhere navigates the reader first and
- * then lands. The overlay owns Back while it is open.
+ * every other reader overlay. The controller keeps the reference's focused
+ * kind scope across entries while its corpus narrows to the displayed perek,
+ * or to the focused pasuk when deep reading is active. Results land in the
+ * native page through the frame-verified exact-match landing rather than a
+ * one-shot scroll, and the overlay owns Back while it is open.
  */
 internal class ReaderSearchOverlay(
     private val surface: PerekReaderSurface,
@@ -27,7 +27,9 @@ internal class ReaderSearchOverlay(
 ) {
     private var composeView: ComposeView? = null
     private var state: SearchScreenState? = null
-    private var controller: SearchController? = null
+
+    /** The reader-owned controller survives close/reopen so scoped kind memory survives exactly like the reference. */
+    private val scopedController = environment.createController()
 
     /** Whether the overlay is open — the surface's Back pipeline asks first. */
     val isOpen: Boolean
@@ -38,10 +40,22 @@ internal class ReaderSearchOverlay(
         if (composeView != null) {
             return
         }
-        val scopedController = environment.createController().apply {
-            filters.scope.enter(SCOPED_KINDS)
+        val focusedPasuk = surface.perushimChrome.focusedPasuk.overlay
+            .takeIf { it.isShowing }
+            ?.focusedPasukNum
+            ?.takeIf { it > 0 }
+        // Only the focused-pasuk surface narrows the kind list. Ordinary
+        // chapter search keeps every kind available; the content providers
+        // still read the chapter/pasuk corpus scope below (#2466).
+        if (focusedPasuk != null) {
+            scopedController.filters.scope.enter(SCOPED_KINDS)
+        } else {
+            scopedController.filters.scope.exit()
         }
-        controller = scopedController
+        scopedController.contentScope = SearchContentScope(
+            perekId = surface.displayedPerekId,
+            pasukNumber = focusedPasuk,
+        )
         val screenState = SearchScreenState(
             environment = environment,
             onNavigate = { result -> landResult(result) },
@@ -50,15 +64,19 @@ internal class ReaderSearchOverlay(
             },
             controller = scopedController,
         )
-        // The placeholder scopes to the current unit source — the reference's
-        // SetSource contract for the in-reader bar.
+        // The placeholder scopes to the current unit source — the focused
+        // pasuk adds its Hebrew letter exactly like the focused reader header.
         environment.catalog?.perekSource(surface.displayedPerekId)?.let { source ->
-            screenState.placeholder = source
+            screenState.placeholder = if (focusedPasuk == null) {
+                source
+            } else {
+                "$source ${Gematria.toLetters(focusedPasuk)}"
+            }
         }
         state = screenState
         val view = ComposeView(surface.context).apply {
             setContent {
-                SearchScreen(state = screenState)
+                SearchScreen(state = screenState, onCloseSearch = ::close)
             }
         }
         composeView = view
@@ -72,14 +90,13 @@ internal class ReaderSearchOverlay(
         screenState.open()
     }
 
-    /** Closes the overlay — the header button, Back and result landings funnel here. */
+    /** Closes the overlay — the header button, Back, surface release and result landings funnel here. */
     fun close() {
         val view = composeView ?: return
         composeView = null
         state?.dispose()
         state = null
-        controller?.filters?.scope?.exit()
-        controller = null
+        scopedController.filters.scope.exit()
         surface.removeView(view)
     }
 
@@ -93,50 +110,48 @@ internal class ReaderSearchOverlay(
     }
 
     private fun landResult(result: SearchResult) {
-        val landing = when (result) {
-            is PasukSearchResult -> Landing(result.perekId, result.pasukNumber, perushId = null)
-            is PerushSearchResult -> Landing(result.perekId, result.pasukNumber, result.perushId)
+        val target = when (result) {
+            is PasukSearchResult -> ReaderLandingTarget.Pasuk(result.pasukNumber)
+            is PerushSearchResult -> ReaderLandingTarget.Perush(
+                pasukNumber = result.pasukNumber,
+                perushId = result.perushId,
+                noteText = result.noteText,
+                noteIdx = result.noteIdx,
+                searchPhrase = result.searchPhrase,
+            )
             else -> null
-        } ?: run {
+        }
+        val perekId = when (result) {
+            is PasukSearchResult -> result.perekId
+            is PerushSearchResult -> result.perekId
+            else -> 0
+        }
+        if (target == null || perekId <= 0) {
             close()
             return
         }
-        // A perush hit reveals its commentary before measuring — enabling it
-        // changes the pasuk cell's layout, exactly the reference ordering.
-        landing.perushId?.let { perushId ->
-            val snapshot = surface.perushimFeature.snapshot()
-            if (!snapshot.checkedPerushim.contains(perushId)) {
-                surface.perushimFeature.toggleCheckedPerush(perushId)
-            }
+
+        // The modal focused surface would otherwise keep the carousel invisible
+        // behind the landing. Returning to the chapter is the honest navigation:
+        // the hit's exact perush row becomes visible inline below.
+        surface.perushimChrome.focusedPasuk.close()
+        if (target is ReaderLandingTarget.Perush) {
+            // Reveal before measuring. The search-specific selection policy
+            // evicts the selection tail at the cap rather than losing the hit.
+            surface.perushimFeature.showPerushForSearch(target.perushId)
         }
         close()
-        if (landing.perekId == surface.displayedPerekId) {
-            landInCurrentPage(landing.pasukNumber)
+        if (perekId == surface.displayedPerekId) {
+            val page = surface.carousel.currentPage() as? PerekPageContentView ?: return
+            page.post { page.pasukLanding.scrollAfterLayout(target) }
         } else {
-            surface.pendingPasukLanding = landing.pasukNumber
-            surface.openAt(landing.perekId)
+            surface.pendingReaderLanding = target
+            surface.openAt(perekId)
         }
     }
 
-    /**
-     * Scroll-and-highlight within the displayed page, re-verified over
-     * consecutive settled frames: a late layout pass that undoes the landing
-     * re-triggers the scroll — the verified-landing contract, bounded so a
-     * physically-unscrollable row settles instead of oscillating.
-     */
-    private fun landInCurrentPage(pasukNumber: Int) {
-        val page = surface.carousel.currentPage() as? PerekPageContentView ?: return
-        page.post { page.scrollToPasuk(pasukNumber) }
-        page.postDelayed({ page.scrollToPasuk(pasukNumber) }, VERIFY_DELAY_MILLIS)
-    }
-
-    private data class Landing(val perekId: Int, val pasukNumber: Int, val perushId: Int?)
-
-    companion object {
+    private companion object {
         /** The focused-pasuk scope — pasuk and perush kinds only. */
         private val SCOPED_KINDS = listOf(SearchKind.PASUK, SearchKind.PERUSH)
-
-        /** One settled-frame verification delay after the initial landing. */
-        private const val VERIFY_DELAY_MILLIS = 350L
     }
 }

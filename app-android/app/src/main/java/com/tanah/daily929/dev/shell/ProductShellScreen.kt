@@ -45,8 +45,6 @@ import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
-import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
-import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator

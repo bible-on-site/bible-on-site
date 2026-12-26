@@ -17,6 +17,7 @@ private const val VARIABLES_KEY = "variables"
 private const val CONTEXT_KEY = "context"
 private const val ENTRY_NAME = "משה"
 private val TEST_ENDPOINT: URI = URI.create("https://api.example.test/")
+private const val SEARCH_TIMEOUT_MILLIS = 8_000
 
 /** Request-construction coverage for the deterministic typed GraphQL request factory. */
 class GraphQLRequestFactoryTest {
@@ -32,6 +33,9 @@ class GraphQLRequestFactoryTest {
         assertEquals(TEST_ENDPOINT, request.uri)
         assertEquals(GraphQLRequestFactory.JSON_MEDIA_TYPE, request.headers["Content-Type"])
         assertEquals(GraphQLRequestFactory.JSON_MEDIA_TYPE, request.headers["Accept"])
+        assertEquals(ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS, request.connectTimeoutMillis)
+        assertEquals(ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS, request.readTimeoutMillis)
+        assertEquals(ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS, request.totalTimeoutMillis)
         val bodyString = request.body.toString(Charsets.UTF_8)
         assertTrue(bodyString, bodyString.contains(ENTRY_NAME))
         assertTrue(bodyString, !bodyString.contains("seferIds"))
@@ -43,6 +47,19 @@ class GraphQLRequestFactoryTest {
         assertEquals(1, context.getValue("perekIds").jsonArray.first().jsonPrimitive.int)
         assertEquals(ENTRY_NAME, context.getValue("entryIds").jsonArray.first().jsonPrimitive.content)
         assertEquals(false, context.getValue("masora").jsonPrimitive.boolean)
+    }
+
+    /** Remote search operations carry the reference's wider bounded end-to-end budget onto the wire request. */
+    @Test
+    fun `search operation timeout reaches phase and total budgets`() {
+        val request = GraphQLRequestFactory.makeRequest(
+            operation = SearchArticlesOperation("שלום", 10),
+            endpoint = TEST_ENDPOINT,
+        )
+
+        assertEquals(SEARCH_TIMEOUT_MILLIS, request.connectTimeoutMillis)
+        assertEquals(SEARCH_TIMEOUT_MILLIS, request.readTimeoutMillis)
+        assertEquals(SEARCH_TIMEOUT_MILLIS, request.totalTimeoutMillis)
     }
 
     /** Verifies canonical recursive key ordering and byte-for-byte deterministic request construction. */

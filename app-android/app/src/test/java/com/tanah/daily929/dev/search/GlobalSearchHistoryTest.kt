@@ -1,4 +1,4 @@
-package com.tanah.daily929.dev.shell.search
+package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import org.junit.Assert.assertEquals

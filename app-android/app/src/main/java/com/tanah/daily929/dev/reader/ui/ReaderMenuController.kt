@@ -89,7 +89,7 @@ internal class ReaderMenuController(
         panel.addView(
             menuAction("גלול להתחלה") {
                 (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.post { page.scrollToPasuk(1) }
+                    page.post { page.pasukLanding.scrollDirect(1) }
                 }
                 hideMenu()
             },

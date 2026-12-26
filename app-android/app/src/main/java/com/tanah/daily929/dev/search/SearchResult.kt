@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.search
 
+import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 
 /**
@@ -47,18 +48,28 @@ sealed class SearchResult {
     companion object {
         /** The pinned screen-result score — navigation always ranks top. */
         const val SCREEN_SCORE = 100_000
+
+        /** Object-storage base of author images — exact reference URL contract. */
+        private const val AUTHOR_IMAGE_BASE_URL = "https://bible-on-site-assets.s3.il-central-1.amazonaws.com/authors"
+
+        /** High-resolution author image URL for [authorId]. */
+        fun authorImageUrlFor(authorId: Int): String = "$AUTHOR_IMAGE_BASE_URL/high-res/$authorId.jpg"
     }
 }
 
 /** One navigation-destination hit of the local screen index. */
 class ScreenSearchResult(
-    /** The matched destination. */
-    val destination: NavigationSearchItem,
+    /** The destination route; null is the in-place perek-picker action. */
+    val route: ShellRoute?,
+    /** Rendered destination title. */
+    val destinationTitle: String,
+    /** Rendered destination supporting copy. */
+    val destinationSubtitle: String,
     override val searchPhrase: String,
 ) : SearchResult() {
     override val kind: SearchKind = SearchKind.SCREEN
-    override val title: String = destination.title
-    override val subtitleHtml: String = SearchSnippet.escapeHtml(destination.subtitle)
+    override val title: String = destinationTitle
+    override val subtitleHtml: String = SearchSnippet.escapeHtml(destinationSubtitle)
     override val score: Int = SCREEN_SCORE
 }
 
@@ -125,6 +136,8 @@ class PerushSearchResult(
     val perekId: Int,
     /** Pasuk number within the perek. */
     val pasukNumber: Int,
+    /** Note index within the pasuk — exact hit identity for landing. */
+    val noteIdx: Int,
     /** Plain note text the hit resolved. */
     val noteText: String,
     override val searchPhrase: String,

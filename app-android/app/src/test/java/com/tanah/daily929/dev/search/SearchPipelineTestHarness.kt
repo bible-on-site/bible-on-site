@@ -47,6 +47,12 @@ internal class PipelineFakeServices : SearchServices {
     var tanahpediaOutcome: RemoteSearchOutcome? = null
     var articleSearchStarted = false
     var tanahpediaSearchStarted = false
+    var articlePhrase: String? = null
+    var tanahpediaPhrase: String? = null
+    var articleLimit: Int? = null
+    var tanahpediaLimit: Int? = null
+    var articleCancellationProbe: (() -> Boolean)? = null
+    var tanahpediaCancellationProbe: (() -> Boolean)? = null
     var beforeRemoteComplete: () -> Unit = {}
 
     override fun networkProbe(): Boolean = online
@@ -63,8 +69,12 @@ internal class PipelineFakeServices : SearchServices {
         phrase: String,
         limit: Int,
         completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
     ): SearchRemoteMerge {
         articleSearchStarted = true
+        articlePhrase = phrase
+        articleLimit = limit
+        articleCancellationProbe = isCancelled
         beforeRemoteComplete()
         val merge = InlinePipelineMerge(articleOutcome ?: RemoteSearchOutcome.Hits(emptyList()))
         completions.put(merge)
@@ -75,8 +85,12 @@ internal class PipelineFakeServices : SearchServices {
         phrase: String,
         limit: Int,
         completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
     ): SearchRemoteMerge {
         tanahpediaSearchStarted = true
+        tanahpediaPhrase = phrase
+        tanahpediaLimit = limit
+        tanahpediaCancellationProbe = isCancelled
         val merge = InlinePipelineMerge(tanahpediaOutcome ?: RemoteSearchOutcome.Hits(emptyList()))
         completions.put(merge)
         return merge

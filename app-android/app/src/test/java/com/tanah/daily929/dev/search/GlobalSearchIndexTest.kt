@@ -1,4 +1,4 @@
-package com.tanah.daily929.dev.shell.search
+package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.catalog.CatalogPerek
 import com.tanah.daily929.dev.catalog.PerekCatalog
@@ -14,7 +14,7 @@ internal class GlobalSearchIndexTest {
     fun `empty search proposes four destinations without a content catalog`() {
         val results = GlobalSearchIndex(null).find("  ")
 
-        assertEquals(listOf("לוח שנה", "מסורה על הפרק", "הרבנים הכותבים", "ניווט בתנ\"ך"), results.map { it.title })
+        assertEquals(listOf("לוח שנה", "מסורה", "רבנים וכותבים", "ניווט בתנ\"ך"), results.map { it.title })
         assertNull(results.last().route)
     }
 
@@ -27,6 +27,7 @@ internal class GlobalSearchIndexTest {
             index.find("יוֹמִי CALENDAR").single().route,
         )
         assertTrue(index.find("CALENDAR missing").isEmpty())
+        assertEquals("ניווט בתנ\"ך", index.find("התנך").single().title)
     }
 
     @Test
