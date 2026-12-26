@@ -277,6 +277,7 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            recitation = state.recitationEnvironment,
         )
     } else {
         ScaffoldScreen(
