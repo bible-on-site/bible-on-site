@@ -257,6 +257,7 @@ extension ReaderFlipBookView {
                 && viewModel.navigationPath.last == .calendarReader(target),
             initialPasukNumber: initialAnchor(for: unitID),
             highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
+            studyDateNumber: target.studyDateNumber,
             recitationSelection: recitationSelection,
             onVisiblePasukChange: { pasukNumber in
                 viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)

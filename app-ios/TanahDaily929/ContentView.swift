@@ -202,7 +202,7 @@ struct ShellSidebarView: View {
             row(.home, title: "בית", systemImage: "house")
             row(.search, title: "חיפוש", systemImage: "magnifyingglass")
             Section("לימוד") {
-                row(.calendar, title: "לוח שנה", systemImage: "calendar")
+                row(.calendar, title: ShellRoute.calendar.navigationTitle, systemImage: "calendar")
                 row(.parashaList, title: "פרשה על הפרק", systemImage: "book")
                 if viewModel.preferencesSnapshot.masoraMenuEnabled {
                     row(.masora, title: "מסורה על הפרק", systemImage: "book.closed")

@@ -214,7 +214,7 @@ public final class ShellViewModel: ObservableObject {
     public func readerDidTurn(toUnit unitID: Int) {
         Task {
             let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
-                ReaderTarget(unitID: unitID)
+                ReaderTarget(unitID: unitID, studyDateNumber: navigationPath.last?.readerTarget?.studyDateNumber)
             )
             guard changed else {
                 return
