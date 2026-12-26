@@ -1,0 +1,43 @@
+package com.tanah.daily929.dev.reader.ui
+
+import android.content.Context
+import android.view.MotionEvent
+import android.widget.ScrollView
+
+internal class ReaderScrollView(context: Context) : ScrollView(context) {
+    private var layingOut = false
+    var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
+    var onTouchStart: (() -> Unit)? = null
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            onTouchStart?.invoke()
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        duringLayout { super.onLayout(changed, l, t, r, b) }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        duringLayout { super.onSizeChanged(w, h, oldw, oldh) }
+    }
+
+    private inline fun duringLayout(action: () -> Unit) {
+        val previous = layingOut
+        layingOut = true
+        try {
+            action()
+        } finally {
+            layingOut = previous
+        }
+    }
+
+    override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
+        super.onScrollChanged(left, top, oldLeft, oldTop)
+        if (top != oldTop) {
+            onAnchorScroll?.invoke(if (layingOut) ReaderAnchorChange.LAYOUT else ReaderAnchorChange.MOVEMENT)
+        }
+    }
+}

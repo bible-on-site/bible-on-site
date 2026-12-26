@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.navigation.ShellRoute
 
 /**
  * The reader's initial-perek resolution chain — first match wins, exactly the
@@ -72,6 +73,39 @@ object ReaderLaunchResolution {
             ?: deepLinkResolution(input)
             ?: routedTargetResolution(input)
             ?: preferenceResolution(input)
+
+    internal fun resolveRoute(route: ShellRoute.PerekReader, input: Input): Resolution {
+        val routedTarget = routedReaderTarget(route)
+        val isSearch = route.kind == ShellRoute.PerekReader.Kind.SEARCH
+        return resolve(
+            input.copy(
+                navigationPerekId = if (!isSearch && routedTarget == null) route.perekId else null,
+                searchLandingPerekId = if (isSearch) route.perekId else null,
+                searchLandingPasuk = if (isSearch) route.pasukNumber else null,
+                routedReaderTarget = routedTarget,
+            ),
+        )
+    }
+
+    /**
+     * Reconstructs the durable target carried by a calendar-reader route.
+     * Plain calendar navigation carries no pasuk/article payload and stays in
+     * the navigation-parameter tier; a payload comes from link delivery or the
+     * user's live reading anchor and must survive surface construction.
+     */
+    private fun routedReaderTarget(route: ShellRoute.PerekReader): AppLink.Target? {
+        val linkPayloadPresent = route.pasukNumber != null || route.articleId != null
+        val perekId = route.perekId
+        return if (route.kind == ShellRoute.PerekReader.Kind.CALENDAR && linkPayloadPresent && perekId != null) {
+            AppLink.Target(
+                perekId = perekId,
+                articleId = route.articleId,
+                pasukNumber = route.pasukNumber,
+            )
+        } else {
+            null
+        }
+    }
 
     private fun navigationResolution(input: Input): Resolution? = input.navigationPerekId?.let {
         Resolution(it, null, null, Source.NAVIGATION_PARAMETER)

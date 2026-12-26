@@ -1,6 +1,12 @@
 package com.tanah.daily929.dev.startup
 
+import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.network.GraphQLJson
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -23,6 +29,8 @@ object StarterSnapshotCache {
     data class StarterSnapshot(
         /** Per-perek article counters in perek-id order (929 entries when complete). */
         val perekArticlesCounters: List<Int>,
+        val content: GetStarterOperation.StarterSnapshot? = null,
+        val currentGeneration: Boolean = false,
     ) {
         /** Article count for a 1-based perek id, or null when the snapshot lacks the row. */
         fun articleCount(perekId: Int): Int? = perekArticlesCounters.getOrNull(perekId - 1)
@@ -40,8 +48,32 @@ object StarterSnapshotCache {
         val counters = countersElement.jsonArray.map { element ->
             element.jsonPrimitive.intOrNull ?: return null
         }
-        StarterSnapshot(counters)
+        val normalized = normalize(starter).jsonObject
+        val content = readContent(normalized)
+        StarterSnapshot(counters, content, normalized["perekIllustrations"] is JsonArray)
     } catch (_: IllegalArgumentException) {
         null
+    }
+
+    private fun readContent(normalized: JsonObject): GetStarterOperation.StarterSnapshot? = try {
+        val fields = normalized.toMutableMap()
+        for (key in listOf("articleHebrewDateOverrides", "perekIllustrations")) {
+            if (fields[key] == null || fields[key] == JsonNull) fields[key] = JsonArray(emptyList())
+        }
+        val serializer = GetStarterOperation.StarterSnapshot.serializer()
+        GraphQLJson.format.decodeFromJsonElement(serializer, JsonObject(fields))
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun normalize(value: JsonElement): JsonElement = when (value) {
+        is JsonObject -> JsonObject(buildMap {
+            value.forEach { (key, child) ->
+                val name = key.replaceFirstChar { it.lowercaseChar() }
+                if (child != JsonNull || name != "coveringSources") put(name, normalize(child))
+            }
+        })
+        is JsonArray -> JsonArray(value.map(::normalize))
+        else -> value
     }
 }
