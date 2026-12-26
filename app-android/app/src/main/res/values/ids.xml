@@ -122,4 +122,12 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <!-- Terms and daily-bulletin external actions -->
+    <item name="PrivacyPolicyLink" type="id" />
+    <item name="AccessibilityStatementLink" type="id" />
+    <item name="FontLicenseLink" type="id" />
+    <item name="CopyrightEmailLink" type="id" />
+    <item name="BulletinJoinTelegram" type="id" />
+    <item name="BulletinJoinWhatsapp" type="id" />
+    <item name="BulletinJoinEmail" type="id" />
 </resources>

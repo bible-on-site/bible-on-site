@@ -44,6 +44,8 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
+import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
+import com.tanah.daily929.dev.shell.info.InfoScreen
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 
 /**
@@ -266,7 +268,17 @@ private fun ScaffoldDestinationContent(
     val packInteraction = (route as? ShellRoute.Scaffold)
         ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
-    if (packInteraction != null) {
+    val infoDestination = (route as? ShellRoute.Scaffold)?.destination?.takeIf { it in INFO_DESTINATIONS }
+    if (infoDestination != null) {
+        InfoScreen(
+            destination = infoDestination,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            onContact = {
+                navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.CONTACT))
+            },
+        )
+    } else if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
             preferences = state.preferences,
