@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.navigation
 
+import com.tanah.daily929.dev.links.AppLink
+
 /**
  * The shell navigation back-stack as a pure state machine. The root entry is
  * always the home screen — the shipping navigation model has no flyout and no
@@ -84,6 +86,19 @@ class ShellNavigationModel {
 
     /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
+
+    internal fun openLinkedTarget(target: AppLink.Target) {
+        val index = topmostReaderIndex()
+        val anchor = target.pasukNumber.takeIf { target.articleId == null }
+        if (index < 0) {
+            push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, target.perekId, anchor))
+        } else {
+            val reader = entries[index] as ShellRoute.PerekReader
+            replaceAt(index, reader.copy(perekId = target.perekId, pasukNumber = anchor, articleId = null))
+            while (entries.lastIndex > index) pop()
+        }
+        target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
+    }
 
     /**
      * Re-points the visible reader at a live target while keeping its

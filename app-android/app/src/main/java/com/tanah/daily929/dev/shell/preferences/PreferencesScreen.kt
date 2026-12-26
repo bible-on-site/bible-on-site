@@ -45,7 +45,11 @@ import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
  * The native preferences screen — the perushim pack lifecycle controls, the
- * durable inline-commentary cap, recitation, and daily perek reminders.
+ * durable inline-commentary cap, recitation, daily perek reminders and the
+ * על הפרק and תצוגה settings the native surfaces consume. Other preference
+ * families remain outside this native slice rather than rendering dead
+ * scaffold rows. Pack behavior lives in [PerushimPackInteraction] and reading
+ * and display setting behavior in [ReadingPreferencesState].
  */
 @Composable
 internal fun PreferencesScreen(
@@ -61,6 +65,7 @@ internal fun PreferencesScreen(
             interaction.startDownload()
         }
     }
+    val readingState = remember(state.preferences) { state.preferences?.let(::ReadingPreferencesState) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -92,6 +97,11 @@ internal fun PreferencesScreen(
             if (preferences != null && recitation != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 RecitationPreferencesSection(preferences, recitation)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            readingState?.let {
+                PerekPreferenceCards(it)
+                DisplayPreferenceCards(it)
             }
         }
     }

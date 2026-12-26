@@ -1,0 +1,106 @@
+package com.tanah.daily929.dev.shell
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.util.Log
+import com.tanah.daily929.dev.articles.ArticleContentCache
+import com.tanah.daily929.dev.articles.ArticleListPolicy
+import com.tanah.daily929.dev.articles.ArticleRepository
+import com.tanah.daily929.dev.articles.SqliteArticleContentStore
+import com.tanah.daily929.dev.articles.ui.ArticleListActions
+import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.calendar.LearningDateResolver
+import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
+import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
+import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.startup.StarterSnapshotRepository
+import java.util.TimeZone
+import java.util.concurrent.Executor
+
+internal class ShellArticles(
+    context: Context,
+    private val state: ShellState,
+    private val handler: Handler,
+    background: Executor,
+    private val navigator: ShellNavigator,
+    private val router: DeepLinkRouter,
+) {
+    private val directory = context.applicationContext.filesDir
+    private val service = AndroidReaderGraphQLFactory.create(context)
+    private val cache = ArticleContentCache(SqliteArticleContentStore(directory))
+    val articles = ArticleRepository(cache, service::getArticleById)
+    private val starter = StarterSnapshotRepository(
+        background, service::getStarterRevision, service::getStarter,
+        { StarterSnapshotRepository.persist(directory, it) },
+        { snapshot -> cache.prune(snapshot.articles.associate { it.id to it.revision }) },
+    )
+
+    fun refresh() {
+        if (state.articleStarterLoading) return
+        state.articleStarterLoading = true
+        starter.refresh(state.starterSnapshot) { snapshot ->
+            handler.post {
+                if (snapshot != null) {
+                    state.starterSnapshot = snapshot
+                    state.readerSurface?.articleMode?.refreshCount()
+                    if (state.navigationModel.currentRoute() is ShellRoute.Home) navigator.featuredBinder?.bind()
+                }
+                state.articleStarterLoading = false
+            }
+        }
+    }
+
+    fun listActions(back: (() -> Unit)?) = ArticleListActions(
+        back = back,
+        retry = ::refresh,
+        openAuthor = ::openAuthor,
+        openDetail = navigator::pushUser,
+        source = { state.catalog?.perekSource(it) },
+    )
+
+    fun openAuthor(authorId: Int) {
+        val route = ShellRoute.ArticleList(authorId = authorId)
+        if (state.navigationModel.currentRoute() != route) navigator.pushUser(route)
+    }
+
+    fun learningDates(): List<ArticleListPolicy.LearningDate> {
+        val schedule = state.schedule ?: return emptyList()
+        val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
+        val date = LearningDateResolver.learningHebrewDate(System.currentTimeMillis()) {
+            timezone.getOffset(it).toLong()
+        }
+        return schedule.resolveDay(date.toDateNumber()).perekId?.let {
+            listOf(ArticleListPolicy.LearningDate(date.month, date.day, it))
+        }.orEmpty()
+    }
+
+    fun installReaderArticles(surface: PerekReaderSurface) {
+        surface.articleMode.install(
+            initiallyOpen = state.readerArticlesOpen,
+            changed = { state.readerArticlesOpen = it },
+            count = { state.starterSnapshot?.articleCount(it) },
+        ) { perek ->
+            ArticleListScreen(
+                ShellRoute.ArticleList(perekId = perek), state.starterSnapshot?.content, state.articleStarterLoading,
+                learningDates(), listActions(back = null),
+            )
+        }
+    }
+
+    fun openLink(context: Context, href: String) {
+        when (val link = ContentLinkClassifier.classify(href)) {
+            is ContentLinkTarget.Perek -> router.route(link.target)
+            null -> Unit
+            else -> try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.href)))
+            } catch (_: ActivityNotFoundException) {
+                Log.w("ArticleDetail", "No browser activity")
+            }
+        }
+    }
+}

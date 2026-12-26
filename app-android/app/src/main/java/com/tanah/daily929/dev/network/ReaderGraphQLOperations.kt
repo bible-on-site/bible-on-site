@@ -131,13 +131,13 @@ class GetStarterOperation : GraphQLOperation<GraphQLNoVariables, GetStarterOpera
         /** Editorial priority. */
         val priority: Int,
         /** Article-row revision, or null before the additive schema is available. */
-        val revision: Int?,
+        val revision: Int? = null,
         /** Whether covering sources are verified pasuk-level coverage. */
-        val coverageVerified: Boolean,
+        val coverageVerified: Boolean = false,
         /** Canonical coordinates covered by the article. */
-        val coveringSources: List<ReaderArticleCoveringSource>,
+        val coveringSources: List<ReaderArticleCoveringSource> = emptyList(),
         /** Optional persisted reading metrics. */
-        val readingMetric: ReaderReadingMetric?,
+        val readingMetric: ReaderReadingMetric? = null,
     )
 
     /** One recurring Hebrew month/day article assignment. */
@@ -335,9 +335,12 @@ class ArticlesByPerekIdOperation(
 /** Full article body and progress units for the reader's article surface. */
 class ArticleByIdOperation(
     id: Int,
+    includeRevision: Boolean = true,
 ) : GraphQLOperation<ArticleByIdOperation.ArticleVariables, ArticleByIdOperation.ResponseData> {
     override val operationName = OPERATION_NAME
-    override val query = QUERY
+    override val query = if (includeRevision) QUERY else QUERY.lineSequence()
+        .filterNot { it.trim() == "revision" }
+        .joinToString("\n")
     override val variables = ArticleVariables(id)
     override val variablesSerializer = ArticleVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -374,7 +377,7 @@ class ArticleByIdOperation(
         /** Editorial priority. */
         val priority: Int,
         /** Article-row revision, or null before the additive schema is available. */
-        val revision: Int?,
+        val revision: Int? = null,
         /** Optional persisted reading metrics. */
         val readingMetric: ReaderReadingMetric?,
         /** Ordered readable-block progress units. */

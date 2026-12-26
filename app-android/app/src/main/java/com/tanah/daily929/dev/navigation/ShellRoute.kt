@@ -54,6 +54,21 @@ sealed interface ShellRoute {
         override val routeName: String = "homeSearch"
     }
 
+    /** Browse all articles, or restrict by canonical perek and/or author. */
+    data class ArticleList(val perekId: Int? = null, val authorId: Int? = null) : ShellRoute {
+        override val routeName: String = "articles"
+    }
+
+    /** Read one article, optionally landing at a match from search. */
+    data class ArticleDetail(
+        val articleId: Int,
+        val perekId: Int,
+        val searchExcerpt: String? = null,
+        val searchPhrase: String? = null,
+    ) : ShellRoute {
+        override val routeName: String = "articleDetail"
+    }
+
     /** The published moed identified by its canonical catalogue slug. */
     data class MoedDetail(val slug: String) : ShellRoute {
         init {

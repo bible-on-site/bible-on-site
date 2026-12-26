@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.shell
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -59,8 +60,9 @@ import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
-import com.tanah.daily929.dev.shell.info.InfoScreen
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
+import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
+import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator
@@ -101,7 +103,7 @@ internal fun ProductShellScreen(
             if (!state.startupComplete) {
                 LoadingScreen()
             } else {
-                val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                val capsuleVisible = isBackCapsuleVisible(state)
                 val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
                     navigationHistoryPresent = state.navigationModel.canPop,
@@ -136,6 +138,12 @@ internal fun ProductShellScreen(
         }
     }
 }
+
+@Composable
+private fun isBackCapsuleVisible(state: ShellState): Boolean =
+    remember(state.preferences, state.preferenceVersion) {
+        state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+    }
 
 @Composable
 private fun ShellCapsuleOverlay(
@@ -229,6 +237,7 @@ private fun ShellAnimatedNavigationContent(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
+    val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
     val catalogueScrollState = rememberLazyListState()
@@ -243,25 +252,10 @@ private fun ShellAnimatedNavigationContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            if (!animationsEnabled) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else if (targetState.depth > initialState.depth) {
-                // Hebrew RTL forward motion mirrors Android's LTR push choreography.
-                (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else if (targetState.depth < initialState.depth) {
-                (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else {
-                fadeIn() togetherWith fadeOut()
-            }
+            shellNavigationTransition(animationsEnabled, initialState.depth, targetState.depth)
         },
         label = "ShellNavigation",
-        contentKey = { it.version },
+        contentKey = { if (it.route == ShellRoute.HomeSearch) -it.depth else it.version },
     ) { target ->
         when (val route = target.route) {
             is ShellRoute.Home -> HomeScreen(
@@ -272,6 +266,15 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
+            ShellRoute.HomeSearch -> searchState.SaveableStateProvider(target.depth) {
+                GlobalSearchScreen(state.catalog, capsuleVisible) { hit ->
+                    when (val destination = hit.route) {
+                        null -> navigator.openIndexPicker()
+                        ShellRoute.Home -> navigator.navigateHome()
+                        else -> navigator.pushUser(destination)
+                    }
+                }
+            }
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
                 MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
                     navigator.pushUser(ShellRoute.MoedDetail(slug))
@@ -287,6 +290,19 @@ private fun ShellAnimatedNavigationContent(
         }
     }
 }
+
+private fun shellNavigationTransition(animationsEnabled: Boolean, fromDepth: Int, toDepth: Int): ContentTransform =
+    when {
+        !animationsEnabled -> EnterTransition.None togetherWith ExitTransition.None
+        toDepth > fromDepth ->
+            // Hebrew RTL forward motion mirrors Android's LTR push choreography.
+            (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        toDepth < fromDepth ->
+            (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        else -> fadeIn() togetherWith fadeOut()
+    }
 
 /** Renders implemented non-home destinations and the remaining scaffold surfaces. */
 @Composable
@@ -316,6 +332,8 @@ private fun ScaffoldDestinationContent(
     val infoDestination = (route as? ShellRoute.Scaffold)?.destination?.takeIf { it in INFO_DESTINATIONS }
     if (infoDestination != null) {
         InfoDestinationContent(infoDestination, capsuleVisible, windowMetrics, navigator)
+    } else if (route is ShellRoute.ArticleList || route is ShellRoute.ArticleDetail) {
+        ArticleDestination(route, state, navigator, capsuleVisible)
     } else if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
@@ -357,23 +375,6 @@ private fun ScaffoldDestinationContent(
             ),
         )
     }
-}
-
-@Composable
-private fun InfoDestinationContent(
-    destination: ShellRoute.ScaffoldDestination,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
-    navigator: ShellNavigator,
-) {
-    InfoScreen(
-        destination = destination,
-        capsuleVisible = capsuleVisible,
-        windowMetrics = windowMetrics,
-        onContact = {
-            navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.CONTACT))
-        },
-    )
 }
 
 private data class ShellNavigationFrame(
