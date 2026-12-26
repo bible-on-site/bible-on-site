@@ -66,10 +66,16 @@ class PerekReaderSurface(
     var callbacks: Callbacks? = null
 
     /** Reports the visible pasuk after user-driven or intentional reading movement. */
-    internal var onUserPasukAnchor: ((perekId: Int, pasukNum: Int) -> Unit)? = null
+    internal var onPasukPositionChanged: ((perekId: Int, pasukNum: Int) -> Unit)? = null
+
+    private val pasukLandingRequest = PasukLandingRequest()
 
     /** A pending pasuk landing — scroll+highlight after the chapter loads. */
-    var pendingPasukLanding: Int? = null
+    var pendingPasukLanding: Int?
+        get() = pasukLandingRequest.target
+        set(value) {
+            pasukLandingRequest.target = value
+        }
 
     /** A process-death focused-pasuk restoration target consumed by the first real payload render. */
     var pendingFocusedPasuk: Int? = null
@@ -164,7 +170,7 @@ class PerekReaderSurface(
                 recitation.refresh()
                 navigation.refreshChrome()
                 (carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.scrollProbe.publishScrollAnchor(userDriven = false)
+                    page.scrollProbe.publishScrollAnchor()
                 }
             }
         }
@@ -369,16 +375,15 @@ class PerekReaderSurface(
      * would let commentary above the target push the landing away.
      */
     private fun consumePendingPasukLandingIfReady() {
-        val landing = pendingPasukLanding ?: return
+        if (pendingPasukLanding == null) return
         val page = carousel.currentPage() as? PerekPageContentView ?: return
         val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
             TaamimPassages.isPassagePerek(displayedPerekId) &&
             controller.modes.requireTaamimTable() == null &&
             !controller.modes.taamimTableLoadFailed
-        val ready = page.perekId == displayedPerekId && !taamimTablePending &&
+        val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-        if (ready) {
-            pendingPasukLanding = null
+        pasukLandingRequest.takeIfReady(ready)?.let { landing ->
             resizeAnchor.update(displayedPerekId, landing, intentional = true)
             page.scrollToPasukAfterLayout(landing)
         }
@@ -432,20 +437,22 @@ class PerekReaderSurface(
             perekId: Int,
             anchorPasukNum: Int,
             contentEndVisible: Boolean,
-            userDriven: Boolean,
+            change: ReaderAnchorChange,
         ) {
             if (perekId != displayedPerekId) {
                 return
             }
+            val durableAnchor = resizeAnchor.forPerek(perekId)
+            pasukLandingRequest.positionToSave(anchorPasukNum, change, durableAnchor)?.let { position ->
+                onPasukPositionChanged?.invoke(perekId, position)
+            }
             lastAnchorPasuk = anchorPasukNum
-            resizeAnchor.update(perekId, anchorPasukNum, intentional = userDriven)
+            val intentional = change == ReaderAnchorChange.MOVEMENT || change == ReaderAnchorChange.LANDING
+            resizeAnchor.update(perekId, anchorPasukNum, intentional)
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
             refreshProgress()
-            if (userDriven) {
-                onUserPasukAnchor?.invoke(perekId, anchorPasukNum)
-            }
-            if (!userDriven || controller.selectionActive || recitation.ownsBar) {
+            if (change != ReaderAnchorChange.MOVEMENT || controller.selectionActive || recitation.ownsBar) {
                 return
             }
             // Progress measurement never owns chrome. User scroll normally hides
@@ -631,7 +638,7 @@ class PerekReaderSurface(
 
         /** Re-measures the current page after floating chrome changes the unobstructed viewport. */
         private fun republishCurrentScrollAnchor() {
-            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor(userDriven = false)
+            (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor()
         }
 
         /** Steps by [delta] perakim — the bottom bar arrows. */

@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.navigation.ShellNavigationModel
+import com.tanah.daily929.dev.navigation.ShellRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -36,6 +38,26 @@ class ReaderLaunchResolutionTest {
                 todaysPerekId = 30,
             ),
         )
+        assertEquals(42, resolution.perekId)
+        assertEquals(7, resolution.pasukNumber)
+        assertEquals(ReaderLaunchResolution.Source.SEARCH_LANDING, resolution.source)
+    }
+
+    /** Going back from rail preferences restores the live search-reader anchor. */
+    @Test
+    fun `returning to a search reader resolves the live pasuk anchor`() {
+        val navigation = ShellNavigationModel()
+        navigation.push(ShellRoute.HomeSearch)
+        navigation.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 42))
+        navigation.updateCurrentReaderTarget(perekId = 42, pasukNumber = 7, articleId = null)
+        navigation.navigateRailDestination(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+        navigation.pop()
+
+        val resolution = ReaderLaunchResolution.resolveRoute(
+            navigation.currentRoute() as ShellRoute.PerekReader,
+            ReaderLaunchResolution.Input(perekToLoadMode = 0, lastLearntPerek = null, todaysPerekId = 30),
+        )
+
         assertEquals(42, resolution.perekId)
         assertEquals(7, resolution.pasukNumber)
         assertEquals(ReaderLaunchResolution.Source.SEARCH_LANDING, resolution.source)
@@ -127,4 +149,3 @@ class ReaderLaunchResolutionTest {
         assertEquals(30, resolution.perekId)
     }
 }
-

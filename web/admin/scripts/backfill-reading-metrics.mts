@@ -1,8 +1,10 @@
 /**
  * Backfill the shared reading-metrics contract (#2607) into an existing
- * database. Idempotent: a row whose stored (source_hash, calc_version) still
- * matches is left untouched, so unchanged reruns write nothing; changed
- * content, fresh databases, and counting-policy bumps recompute cleanly.
+ * database. Idempotent: a row whose stored (source_hash, calc_version,
+ * words_per_minute) still matches is left untouched, so unchanged reruns write
+ * nothing; changed content, fresh databases, and counting-policy bumps
+ * recompute cleanly. A fresh row whose reading rate alone drifted is repaired
+ * from its persisted aggregate word_count without touching positional units.
  *
  * Sources:
  * - perek:   the canonical tanah-view corpus JSON (the artifact the website
@@ -49,11 +51,14 @@ import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
 import {
 	type Executor,
 	executePerushGroupPlan,
+	metricRowRateDrifted,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
 	pruneOrphanedPerushMetrics,
+	refreshMetricRowRate,
 	revalidateWebsite,
+	type StoredAggregateMetricRow,
 	type StoredPerushNoteMetric,
 	type StoredPerushTotalMetric,
 	sha256,
@@ -229,14 +234,16 @@ async function replaceEntryBlocks(
 	}
 }
 
-type StoredHashes = Map<string, { source_hash: string; calc_version: number }>;
+type StoredMetrics = Map<string, StoredAggregateMetricRow>;
 
-function collectStoredHashes(
-	rows: { k: number | string; source_hash: string; calc_version: number }[],
-): StoredHashes {
-	const map: StoredHashes = new Map();
+type StoredMetricRow = StoredAggregateMetricRow & { k: number | string };
+
+function collectStoredMetrics(rows: StoredMetricRow[]): StoredMetrics {
+	const map: StoredMetrics = new Map();
 	for (const row of rows) {
 		map.set(String(row.k), {
+			word_count: row.word_count,
+			words_per_minute: row.words_per_minute,
 			source_hash: row.source_hash,
 			calc_version: row.calc_version,
 		});
@@ -244,37 +251,31 @@ function collectStoredHashes(
 	return map;
 }
 
-/** Stored (hash, version) for every whole-perek metric row. */
-async function storedPerekHashes(): Promise<StoredHashes> {
+/** Stored aggregate state for every whole-perek metric row. */
+async function storedPerekMetrics(): Promise<StoredMetrics> {
 	const [rows] = await db.execute(
-		"SELECT perek_id AS k, source_hash, calc_version FROM tanah_perek_metric",
+		"SELECT perek_id AS k, word_count, words_per_minute, source_hash, calc_version FROM tanah_perek_metric",
 		[],
 	);
-	return collectStoredHashes(
-		rows as { k: number; source_hash: string; calc_version: number }[],
-	);
+	return collectStoredMetrics(rows as StoredMetricRow[]);
 }
 
-/** Stored (hash, version) for every article metric row. */
-async function storedArticleHashes(): Promise<StoredHashes> {
+/** Stored aggregate state for every article metric row. */
+async function storedArticleMetrics(): Promise<StoredMetrics> {
 	const [rows] = await db.execute(
-		"SELECT article_id AS k, source_hash, calc_version FROM tanah_article_metric",
+		"SELECT article_id AS k, word_count, words_per_minute, source_hash, calc_version FROM tanah_article_metric",
 		[],
 	);
-	return collectStoredHashes(
-		rows as { k: number; source_hash: string; calc_version: number }[],
-	);
+	return collectStoredMetrics(rows as StoredMetricRow[]);
 }
 
-/** Stored (hash, version) for every Tanahpedia entry metric row. */
-async function storedEntryHashes(): Promise<StoredHashes> {
+/** Stored aggregate state for every Tanahpedia entry metric row. */
+async function storedEntryMetrics(): Promise<StoredMetrics> {
 	const [rows] = await db.execute(
-		"SELECT entry_id AS k, source_hash, calc_version FROM tanahpedia_entry_metric",
+		"SELECT entry_id AS k, word_count, words_per_minute, source_hash, calc_version FROM tanahpedia_entry_metric",
 		[],
 	);
-	return collectStoredHashes(
-		rows as { k: string; source_hash: string; calc_version: number }[],
-	);
+	return collectStoredMetrics(rows as StoredMetricRow[]);
 }
 
 // ---------------------------------------------------------------------------
@@ -303,13 +304,19 @@ async function backfillPerakim(): Promise<number> {
 	perakim.sort((a, b) => a.perekId - b.perekId);
 	console.log(`perek: ${perakim.length} perakim in corpus`);
 
-	const existing = await storedPerekHashes();
+	const existing = await storedPerekMetrics();
 	let written = 0;
 	let unchanged = 0;
 	for (const perek of perakim) {
 		const texts = perek.pesukim.map(pasukCountedText);
 		const hash = sha256(texts.join("\n"));
-		if (rowIsFresh(existing.get(String(perek.perekId)), hash)) {
+		const stored = existing.get(String(perek.perekId));
+		if (!force && stored && metricRowRateDrifted(stored, hash)) {
+			await refreshMetricRowRate(db, "perek", perek.perekId, stored);
+			written += 1;
+			continue;
+		}
+		if (rowIsFresh(stored, hash)) {
 			unchanged += 1;
 			continue;
 		}
@@ -360,8 +367,8 @@ async function backfillPerakim(): Promise<number> {
 async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 	const existing =
 		kind === "article"
-			? await storedArticleHashes()
-			: await storedEntryHashes();
+			? await storedArticleMetrics()
+			: await storedEntryMetrics();
 	let lastKey: number | string = kind === "article" ? 0 : "";
 	let written = 0;
 	let unchanged = 0;
@@ -388,7 +395,11 @@ async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 					: { ...countHtmlBlocks(html), countedText: htmlToPlainText(html) };
 			const { wordCount, blocks } = counted;
 			const hash = sha256(counted.countedText);
-			if (rowIsFresh(existing.get(String(row.k)), hash)) {
+			const stored = existing.get(String(row.k));
+			if (!force && stored && metricRowRateDrifted(stored, hash)) {
+				await refreshMetricRowRate(db, kind, row.k, stored);
+				written += 1;
+			} else if (rowIsFresh(stored, hash)) {
 				unchanged += 1;
 			} else {
 				const conn = await pool.getConnection();
@@ -437,16 +448,20 @@ async function backfillPerushim(): Promise<number> {
 	const existingTotals = new Map<string, StoredPerushTotalMetric>();
 	{
 		const [rows] = await db.execute(
-			"SELECT perush_id, perek_id, source_hash, calc_version FROM tanah_perush_metric",
+			"SELECT perush_id, perek_id, word_count, words_per_minute, source_hash, calc_version FROM tanah_perush_metric",
 			[],
 		);
 		for (const r of rows as {
 			perush_id: number;
 			perek_id: number;
+			word_count: number | null;
+			words_per_minute: number;
 			source_hash: string;
 			calc_version: number;
 		}[]) {
 			existingTotals.set(`${r.perush_id}:${r.perek_id}`, {
+				wordCount: r.word_count,
+				wordsPerMinute: r.words_per_minute,
 				sourceHash: r.source_hash,
 				calcVersion: r.calc_version,
 			});

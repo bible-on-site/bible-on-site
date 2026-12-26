@@ -11,6 +11,48 @@
   inventory. These names are migration-critical — never rename them.
 -->
 <resources>
+    <!-- Display and perek preferences -->
+    <item name="PerekTodaysOption" type="id" />
+    <item name="PerekLastLearntOption" type="id" />
+    <item name="MasoraMenuEnabledSwitch" type="id" />
+    <item name="MasterFontPercentPicker" type="id" />
+    <item name="FontFactorSlider" type="id" />
+    <item name="FontPreviewText" type="id" />
+    <item name="PasukFontPercentEntry" type="id" />
+    <item name="PasukFontPercentSlider" type="id" />
+    <item name="ResetPasukFontPercentButton" type="id" />
+    <item name="PasukEffectiveSizeLabel" type="id" />
+    <item name="PerushFontPercentEntry" type="id" />
+    <item name="PerushFontPercentSlider" type="id" />
+    <item name="ResetPerushFontPercentButton" type="id" />
+    <item name="PerushEffectiveSizeLabel" type="id" />
+    <item name="ReadingLetterSpacingPicker" type="id" />
+    <item name="ReadingLetterSpacingSlider" type="id" />
+    <item name="ResetReadingLetterSpacingButton" type="id" />
+    <item name="TaamimModePicker" type="id" />
+    <item name="TaamimMode0" type="id" />
+    <item name="TaamimMode1" type="id" />
+    <item name="TaamimMode2" type="id" />
+    <item name="DivineNameMaskingSwitch" type="id" />
+    <item name="DivineNameMaskingOptions" type="id" />
+    <item name="MaskElohimAsIs" type="id" />
+    <item name="MaskElohimElokim" type="id" />
+    <item name="MaskElohimHyphen" type="id" />
+    <item name="MaskElohimCustomRadio" type="id" />
+    <item name="MaskElohimCustomEntry" type="id" />
+    <item name="MaskYhwhHeh" type="id" />
+    <item name="MaskYhwhDalet" type="id" />
+    <item name="MaskYhwhCustomRadio" type="id" />
+    <item name="MaskYhwhCustomEntry" type="id" />
+    <item name="MaskElAsIs" type="id" />
+    <item name="MaskElHyphen" type="id" />
+    <item name="MaskShaddaiAsIs" type="id" />
+    <item name="MaskShaddaiHyphen" type="id" />
+    <item name="MaskShaddaiCustomRadio" type="id" />
+    <item name="MaskShaddaiCustomEntry" type="id" />
+    <item name="BackButtonPlatformDefault" type="id" />
+    <item name="BackButtonShow" type="id" />
+    <item name="BackButtonHide" type="id" />
     <!-- Top capsule chrome -->
     <item name="TopBarBackButton" type="id" />
     <item name="TopBarHomeButton" type="id" />
@@ -18,6 +60,12 @@
     <item name="HomeScrollView" type="id" />
     <item name="HomePreferences" type="id" />
     <item name="HomeGlobalSearch" type="id" />
+    <item name="PerekSearchInput" type="id" />
+    <item name="ClearSearchButton" type="id" />
+    <item name="SearchResults" type="id" />
+    <item name="SearchResultTitle" type="id" />
+    <item name="SearchStatus" type="id" />
+    <item name="RecentSearchPhrase" type="id" />
     <item name="HomeDailyPerek" type="id" />
     <item name="HomeDailySource" type="id" />
     <item name="HomeVerseCount" type="id" />
@@ -133,6 +181,7 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="DailyPerekPushSwitch" type="id" />
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
     <item name="SelectionRecitationButton" type="id" />
@@ -150,4 +199,12 @@
     <item name="RecitationCancelDownloadButton" type="id" />
     <item name="RecitationDownloadAllButton" type="id" />
     <item name="RemoveAllRecitationButton" type="id" />
+    <!-- Masora reader -->
+    <item name="MasoraReaderSurface" type="id" />
+    <item name="MasoraHeading" type="id" />
+    <item name="MasoraClosingBreak" type="id" />
+    <item name="MasoraPrevUnitButton" type="id" />
+    <item name="MasoraNextUnitButton" type="id" />
+    <item name="MasoraUnitPickerButton" type="id" />
+    <item name="MasoraUnitPickerDialog" type="id" />
 </resources>

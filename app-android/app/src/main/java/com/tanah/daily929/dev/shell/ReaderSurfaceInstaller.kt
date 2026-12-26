@@ -93,7 +93,7 @@ internal class ReaderSurfaceInstaller(
                 articleId = null,
             )
         }
-        surface.onUserPasukAnchor = { perekId, pasukNum ->
+        surface.onPasukPositionChanged = { perekId, pasukNum ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
                 pasukNumber = pasukNum,
@@ -106,39 +106,13 @@ internal class ReaderSurfaceInstaller(
     /** The launch-chain input assembly — pending links consume exactly once, here. */
     private fun resolveReaderLaunch(route: ShellRoute.PerekReader): ReaderLaunchResolution.Resolution {
         val prefs = state.preferences
-        val isSearch = route.kind == ShellRoute.PerekReader.Kind.SEARCH
-        val routedTarget = routedReaderTarget(route)
         val input = ReaderLaunchResolution.Input(
-            navigationPerekId = route.perekId.takeUnless { isSearch || routedTarget != null },
-            searchLandingPerekId = route.perekId.takeIf { isSearch },
-            searchLandingPasuk = route.pasukNumber.takeIf { isSearch },
             pendingLinkTarget = state.linkChannel.consume(),
-            routedReaderTarget = routedTarget,
             perekToLoadMode = prefs?.perekToLoad ?: 0,
             lastLearntPerek = prefs?.lastLearntPerek,
             todaysPerekId = resolveTodaysPerekId(),
         )
-        return ReaderLaunchResolution.resolve(input)
-    }
-
-    /**
-     * Reconstructs the durable target carried by a calendar-reader route.
-     * Plain calendar navigation carries no pasuk/article payload and stays in
-     * the navigation-parameter tier; a payload comes from link delivery or the
-     * user's live reading anchor and must survive surface construction.
-     */
-    private fun routedReaderTarget(route: ShellRoute.PerekReader): AppLink.Target? {
-        val linkPayloadPresent = route.pasukNumber != null || route.articleId != null
-        val perekId = route.perekId
-        return if (route.kind == ShellRoute.PerekReader.Kind.CALENDAR && linkPayloadPresent && perekId != null) {
-            AppLink.Target(
-                perekId = perekId,
-                articleId = route.articleId,
-                pasukNumber = route.pasukNumber,
-            )
-        } else {
-            null
-        }
+        return ReaderLaunchResolution.resolveRoute(route, input)
     }
 
     /** Today's scheduled perek — the Jerusalem-clock learning date through the schedule. */
