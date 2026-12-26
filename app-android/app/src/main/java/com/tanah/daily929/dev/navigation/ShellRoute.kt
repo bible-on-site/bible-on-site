@@ -54,6 +54,21 @@ sealed interface ShellRoute {
         override val routeName: String = "homeSearch"
     }
 
+    /** Browse all articles, or restrict by canonical perek and/or author. */
+    data class ArticleList(val perekId: Int? = null, val authorId: Int? = null) : ShellRoute {
+        override val routeName: String = "articles"
+    }
+
+    /** Read one article, optionally landing at a match from search. */
+    data class ArticleDetail(
+        val articleId: Int,
+        val perekId: Int,
+        val searchExcerpt: String? = null,
+        val searchPhrase: String? = null,
+    ) : ShellRoute {
+        override val routeName: String = "articleDetail"
+    }
+
     /** The published moed identified by its canonical catalogue slug. */
     data class MoedDetail(val slug: String) : ShellRoute {
         init {
@@ -119,5 +134,19 @@ sealed interface ShellRoute {
         val destination: ScaffoldDestination,
     ) : ShellRoute {
         override val routeName: String = destination.routeName
+    }
+
+    /** Native `פרשה על הפרק` reader route for a single weekly parasha unit. */
+    data class ParashaReader(
+        /** Canonical parasha unit id (1..54). */
+        val unitId: Int,
+    ) : ShellRoute {
+        override val routeName: String = ROUTE_NAME
+
+        /** Route-name constant shared with restoration snapshot codecs. */
+        companion object {
+            /** Stable restoration route name for parasha reader entries. */
+            const val ROUTE_NAME = "parashaReader"
+        }
     }
 }

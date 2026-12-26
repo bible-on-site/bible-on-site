@@ -63,6 +63,7 @@ internal class ProductShellController(
         }
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
+        state.articleFeature = ShellArticles(activity, state, handler, background, navigator, linkRouter)
         restoreInstanceState(savedInstanceState)
         if (savedInstanceState == null) {
             AppLink.parse(activity.intent?.dataString)?.let { target ->
@@ -82,13 +83,13 @@ internal class ProductShellController(
         state.predictiveBackEdgeDirection = edgeDirection
     }
 
-    /** Home re-resolves its dated card whenever the activity returns to the foreground. */
+    /** Rechecks starter revisions, reminders and home's dated card on foreground entry. */
     fun onResume() {
-        if (state.startupComplete) {
-            reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
-            if (state.navigationModel.currentRoute() is ShellRoute.Home) {
-                navigator.featuredBinder?.bind()
-            }
+        if (!state.startupComplete) return
+        state.articleFeature?.refresh()
+        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
+        if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+            navigator.featuredBinder?.bind()
         }
     }
 
@@ -194,6 +195,7 @@ internal class ProductShellController(
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
         navigator.renderCurrentRoute()
+        state.articleFeature?.refresh()
         reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
         if (coldStartLinkPending) {
             coldStartLinkPending = false

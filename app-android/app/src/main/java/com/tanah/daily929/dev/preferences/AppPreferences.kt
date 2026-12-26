@@ -131,6 +131,16 @@ class AppPreferences(
     val perushFontFactor: Double
         get() = fontFactor * perushFontPercent / 100.0
 
+    var articleFontPercent: Double
+        get() = normalizeFontPercent(store.getDouble(KEY_ARTICLE_FONT_PERCENT, FONT_PERCENT_DEFAULT))
+        set(value) {
+            store.putDouble(KEY_ARTICLE_FONT_PERCENT, normalizeFontPercent(value))
+            notifyChanged()
+        }
+
+    val articleFontFactor: Double
+        get() = fontFactor * articleFontPercent / 100.0
+
     /** Maximum commentary sources shown across a chapter — normalized to the reference 1–100 cap. */
     var inlineCommentaryLimit: Int
         get() = store.getInt(KEY_INLINE_COMMENTARY_LIMIT, INLINE_COMMENTARY_LIMIT_DEFAULT)
@@ -300,6 +310,7 @@ class AppPreferences(
 
         /** Normative key for the perush font percent. */
         const val KEY_PERUSH_FONT_PERCENT = "perushFontPercent"
+        const val KEY_ARTICLE_FONT_PERCENT = "articleFontPercent"
 
         /** Normative key for the inline commentary cap. */
         const val KEY_INLINE_COMMENTARY_LIMIT = "inlineCommentaryLimit"

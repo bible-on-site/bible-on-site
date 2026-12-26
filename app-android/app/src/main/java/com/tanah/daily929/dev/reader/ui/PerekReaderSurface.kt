@@ -98,6 +98,15 @@ class PerekReaderSurface(
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
+    internal val articleMode = ReaderArticleMode(context, { displayedPerekId }) { open ->
+        carousel.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        progressTrack.visibility = if (open) View.INVISIBLE else View.VISIBLE
+        perushimButton.isEnabled = !open
+        if (open) {
+            perushimChrome.focusedPasuk.close()
+            perushimChrome.selector.close()
+        }
+    }
 
     /** The perek currently navigated — mirrors the controller for chrome refresh. */
     var displayedPerekId: Int = 0
@@ -175,6 +184,10 @@ class PerekReaderSurface(
             }
         }
         addView(carousel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(articleMode.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(TOP_CHROME_HEIGHT_DP)
+            bottomMargin = dp(BOTTOM_BAR_HEIGHT_DP)
+        })
         addView(perushimChrome.sheetHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(progressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(PROGRESS_TRACK_HEIGHT_DP)).apply {
             gravity = Gravity.TOP
@@ -297,6 +310,10 @@ class PerekReaderSurface(
             }
             perushimChrome.focusedPasuk.close() -> true
             perushimChrome.selector.close() -> true
+            articleMode.open -> {
+                articleMode.show(false)
+                true
+            }
             controller.selectionActive || recitation.ownsBar -> {
                 navigation.clearAllSelections()
                 true
@@ -315,6 +332,7 @@ class PerekReaderSurface(
             return
         }
         released = true
+        articleMode.view.disposeComposition()
         recitation.release()
         perushimChrome.close()
         controller.close()
@@ -579,6 +597,11 @@ class PerekReaderSurface(
             bottomBar.addView(
                 barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() },
             )
+            articleMode.button = barButton(
+                ReaderArticleMode.LABEL, R.id.ArticlesButton, ARTICLES_BAR_BUTTON_WEIGHT, ReaderArticleMode.LABEL,
+            ) {
+                articleMode.show(!articleMode.open)
+            }.also(bottomBar::addView)
             bottomBar.addView(
                 barButton("›", R.id.PrevPerekButton, description = "הפרק הקודם") { navigation.stepPerek(-1) },
             )
@@ -701,6 +724,7 @@ class PerekReaderSurface(
 
         /** Refreshes title and progress after navigation. */
         fun refreshChrome() {
+            articleMode.refreshCount()
             titleButton.text = controller.perekSource(displayedPerekId)
             refreshProgress()
         }
@@ -808,6 +832,7 @@ class PerekReaderSurface(
 
         /** Narrow proportional edge slots approximating the reference 8%/92% action centers. */
         private const val EDGE_BAR_BUTTON_WEIGHT = 0.706f
+        private const val ARTICLES_BAR_BUTTON_WEIGHT = 1.55f
 
         /** The resting track ink beneath the progress hairline. */
         private const val PROGRESS_TRACK_BACKGROUND = 0x33000000
