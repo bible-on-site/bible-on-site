@@ -1,18 +1,16 @@
-using System.Runtime.InteropServices;
 using BibleOnSite.Helpers;
 using Microsoft.UI.System;
 using Microsoft.UI.Xaml;
 using Windows.Foundation;
+using Windows.UI.ViewManagement;
 
 namespace BibleOnSite;
 
 internal sealed class PerushimPaneContrast
 {
-    private const int ColorWindow = 5;
-    private const int ColorWindowText = 8;
-
     private readonly Border _pane;
     private readonly Func<bool> _isDocked;
+    private readonly UISettings _uiSettings = new();
     private ThemeSettings? _themeSettings;
 
     public PerushimPaneContrast(Border pane, Func<bool> isDocked)
@@ -45,8 +43,8 @@ internal sealed class PerushimPaneContrast
     {
         if (PerushimSheetChrome.UseSystemColors(_isDocked(), _themeSettings?.HighContrast == true))
         {
-            _pane.BackgroundColor = ReadColor(ColorWindow);
-            _pane.Stroke = new SolidColorBrush(ReadColor(ColorWindowText));
+            _pane.BackgroundColor = ReadColor(UIElementType.Window);
+            _pane.Stroke = new SolidColorBrush(ReadColor(UIElementType.WindowText));
         }
         else
         {
@@ -55,12 +53,9 @@ internal sealed class PerushimPaneContrast
         }
     }
 
-    private static Color ReadColor(int index)
+    private Color ReadColor(UIElementType elementType)
     {
-        var color = GetSysColor(index);
-        return Color.FromRgb((byte)color, (byte)(color >> 8), (byte)(color >> 16));
+        var color = _uiSettings.UIElementColor(elementType);
+        return Color.FromRgb(color.R, color.G, color.B);
     }
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern uint GetSysColor(int index);
 }
