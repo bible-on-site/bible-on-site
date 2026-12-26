@@ -112,7 +112,7 @@ object PasukDisplaySpans {
             )
             when (segment.type) {
                 PasukSegment.Type.KTIV -> appendKtiv(segment, displayValue)
-                PasukSegment.Type.QRI -> appendQri(segment, displayValue, listIndex)
+                PasukSegment.Type.QRI -> appendQri(segment, displayValue, listIndex + pasuk.segmentIndexOffset + 1)
                 PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ")
                 PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ")
             }
@@ -134,15 +134,15 @@ object PasukDisplaySpans {
             }
         }
 
-        private fun appendQri(segment: PasukSegment, displayValue: String, listIndex: Int) {
+        private fun appendQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int) {
             if (segment.isQriDifferentThanKtiv) {
-                appendDivergentQri(displayValue, listIndex)
+                appendDivergentQri(displayValue, canonicalIndex)
             } else {
-                appendOrdinaryQri(segment, displayValue, listIndex)
+                appendOrdinaryQri(segment, displayValue, canonicalIndex)
             }
         }
 
-        private fun appendDivergentQri(displayValue: String, listIndex: Int) {
+        private fun appendDivergentQri(displayValue: String, canonicalIndex: Int) {
             // Qri differs from ktiv: "(קְרִי: value)" with bracket furniture.
             flushPlain()
             spans.add(
@@ -152,7 +152,7 @@ object PasukDisplaySpans {
                     fixedSizeSp = PasukDisplaySpans.QRI_FURNITURE_SIZE_SP,
                 ),
             )
-            val variantReciting = recitingSegment == listIndex + 1
+            val variantReciting = recitingSegment == canonicalIndex
             spans.add(
                 PasukDisplaySpan(
                     text = DivineNameMasking.maskText(displayValue, inputs.masking),
@@ -174,11 +174,11 @@ object PasukDisplaySpans {
             )
         }
 
-        private fun appendOrdinaryQri(segment: PasukSegment, displayValue: String, listIndex: Int) {
+        private fun appendOrdinaryQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int) {
             if (segment.value.isEmpty()) {
                 return
             }
-            if (recitingSegment == listIndex + 1) {
+            if (recitingSegment == canonicalIndex) {
                 flushPlain()
                 spans.add(
                     PasukDisplaySpan(
@@ -227,9 +227,8 @@ object PasukDisplaySpans {
 
     /**
      * The display variant of the segment at [listIndex] — canonical coordinate
-     * lookup keyed by 1-based position inside the pasuk. Reading-unit clips
-     * (recitation slices, a later slice) rebase the coordinate exactly like
-     * the reference's SegmentIndexOffset; unclipped pesukim are offset zero.
+     * lookup keyed by 1-based position inside the canonical pasuk, including
+     * when its display segment list is clipped to a reading unit.
      */
     internal fun displayValueOf(
         pasuk: Pasuk,
@@ -241,7 +240,8 @@ object PasukDisplaySpans {
         if (segment.type != PasukSegment.Type.KTIV && segment.type != PasukSegment.Type.QRI) {
             return segment.value
         }
-        return taamim?.displayValue(pasuk.perekId, pasuk.pasukNum, listIndex + 1, segment.value, mode)
+        val canonicalIndex = listIndex + pasuk.segmentIndexOffset + 1
+        return taamim?.displayValue(pasuk.perekId, pasuk.pasukNum, canonicalIndex, segment.value, mode)
             ?: segment.value
     }
 

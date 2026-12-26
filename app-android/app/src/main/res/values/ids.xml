@@ -122,4 +122,12 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <!-- Masora reader -->
+    <item name="MasoraReaderSurface" type="id" />
+    <item name="MasoraHeading" type="id" />
+    <item name="MasoraClosingBreak" type="id" />
+    <item name="MasoraPrevUnitButton" type="id" />
+    <item name="MasoraNextUnitButton" type="id" />
+    <item name="MasoraUnitPickerButton" type="id" />
+    <item name="MasoraUnitPickerDialog" type="id" />
 </resources>
