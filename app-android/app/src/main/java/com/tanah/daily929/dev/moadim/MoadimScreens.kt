@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -43,7 +45,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MoadimListScreen(repository: MoadimRepository, capsuleVisible: Boolean, openMoed: (String) -> Unit) {
+internal fun MoadimListScreen(
+    repository: MoadimRepository,
+    capsuleVisible: Boolean,
+    catalogueScrollState: LazyListState,
+    openMoed: (String) -> Unit,
+) {
     var revision by remember { mutableIntStateOf(0) }
     val state by produceState(MoadimState<MoadimCatalogue>(loading = true), repository, revision) {
         val cached = withContext(Dispatchers.IO) { repository.cachedCatalogue() }
@@ -51,7 +58,8 @@ internal fun MoadimListScreen(repository: MoadimRepository, capsuleVisible: Bool
         value = withContext(Dispatchers.IO) { repository.refreshCatalogue() }
     }
     val groups = remember(state.content) { state.content?.months().orEmpty() }
-    MoadimPage(capsuleVisible) {
+    val listState = if (state.loading && state.content == null) rememberLazyListState() else catalogueScrollState
+    MoadimPage(capsuleVisible, listState = listState) {
         item {
             Heading("מועדים על הפרק")
             RefreshControls(state, "לא הצלחנו לעדכן את רשימת המועדים") { revision++ }
@@ -134,6 +142,7 @@ private fun MoedRow(row: MoedReadingRow, masking: DivineNameMaskingOptions) {
 private fun MoadimPage(
     capsuleVisible: Boolean,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -145,6 +154,7 @@ private fun MoadimPage(
         ) {
             LazyColumn(
                 modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 20.dp),
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content,
             )

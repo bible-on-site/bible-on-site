@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -215,6 +216,7 @@ private fun ShellAnimatedNavigationContent(
 ) {
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
+    val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
         Settings.Global.getFloat(
             context.contentResolver,
@@ -256,7 +258,9 @@ private fun ShellAnimatedNavigationContent(
                 callbacks = homeCallbacks(navigator),
             )
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
-                MoadimListScreen(moadim, capsuleVisible) { slug -> navigator.pushUser(ShellRoute.MoedDetail(slug)) }
+                MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
+                    navigator.pushUser(ShellRoute.MoedDetail(slug))
+                }
             is ShellRoute.MoedDetail -> {
                 val preferences = state.preferences
                 val masking = remember(preferences, state.preferenceVersion) {
