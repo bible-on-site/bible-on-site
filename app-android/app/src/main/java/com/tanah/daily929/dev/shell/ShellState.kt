@@ -13,6 +13,7 @@ import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
@@ -38,6 +39,9 @@ internal class ShellState {
 
     /** The resolved schedule once startup resolves it, null while unavailable. */
     var schedule by mutableStateOf<PerekSchedule?>(null)
+
+    /** The learning calendar's view, kept while its route stays on the stack. */
+    var learningCalendar = LearningCalendarState()
 
     /** Durable preferences once startup loads them. */
     var preferences by mutableStateOf<AppPreferences?>(null)

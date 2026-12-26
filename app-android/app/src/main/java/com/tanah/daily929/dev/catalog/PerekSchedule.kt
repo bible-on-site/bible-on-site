@@ -41,9 +41,9 @@ data class LearningDay(
  * study days and Friday/Saturday review.
  */
 class PerekSchedule internal constructor(
-    private val entriesByDate: Map<Int, ScheduleAssignment>,
-    private val cycleTimelines: Map<Int, CycleTimeline>,
-    private val confirmedSpans: List<ConfirmedSpan>,
+    internal val entriesByDate: Map<Int, ScheduleAssignment>,
+    internal val cycleTimelines: Map<Int, CycleTimeline>,
+    internal val confirmedSpans: List<ConfirmedSpan>,
 ) {
     internal data class ScheduleAssignment(
         val perekId: Int,

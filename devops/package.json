@@ -10,6 +10,8 @@
 		"mysql2": "3.27.0"
 	},
 	"scripts": {
+		"build:migration-dashboard": "node ./migration-dashboard/build.mjs",
+		"test:migration-dashboard": "node --test migration-dashboard/build.test.mjs",
 		"backend": "node ./local-backend.mjs",
 		"coverage:merge": "node ./merge-lcov.mts --out ../.coverage/lcov.info --require ../web/bible-on-site/.coverage/merged/lcov.info --require ../web/api/.coverage/merged/lcov.info --optional ../web/admin/.coverage/merged/lcov.info --optional ../app/.coverage/merged/lcov.info --optional ../data/.coverage/merged/lcov.info --optional ../.coverage/devops/lcov.info --require ../.coverage/db-backup/lcov.info --require ../.coverage/transcription/lcov.info --rm-input-dirs",
 		"coverage:gaps": "node ./coverage-gaps.mjs",
