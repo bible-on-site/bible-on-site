@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.moadim.MoadimListScreen
+import com.tanah.daily929.dev.moadim.MoedDetailScreen
+import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -209,6 +212,7 @@ private fun ShellAnimatedNavigationContent(
     windowMetrics: ShellWindowMetrics,
 ) {
     val context = LocalContext.current
+    val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
     val animationsEnabled = remember {
         Settings.Global.getFloat(
             context.contentResolver,
@@ -249,6 +253,9 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
+                MoadimListScreen(moadim, capsuleVisible) { slug -> navigator.pushUser(ShellRoute.MoedDetail(slug)) }
+            is ShellRoute.MoedDetail -> MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible)
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
     }
