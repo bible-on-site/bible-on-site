@@ -12,6 +12,7 @@ public sealed class MoadimCatalogueFixture : AppFixture, IAsyncLifetime
     private readonly HttpListener _server = new();
     private readonly Task _serve;
     private readonly string _endpoint;
+    private readonly DirectoryInfo _cacheDirectory;
 
     public MoadimCatalogueFixture()
     {
@@ -21,6 +22,7 @@ public sealed class MoadimCatalogueFixture : AppFixture, IAsyncLifetime
         reserve.Stop();
         _endpoint = $"http://127.0.0.1:{port}/";
         _server.Prefixes.Add(_endpoint);
+        _cacheDirectory = Directory.CreateTempSubdirectory("bible-moadim-e2e-");
         _server.Start();
         _serve = ServeCatalogueAsync();
     }
@@ -28,7 +30,13 @@ public sealed class MoadimCatalogueFixture : AppFixture, IAsyncLifetime
     protected override bool RequiresApi => false;
 
     protected override IEnumerable<KeyValuePair<string, string>> LaunchEnvironment =>
-        [new("BIBLE_E2E_API_URL", _endpoint)];
+        [
+            new("BIBLE_E2E_API_URL", _endpoint),
+            new("BIBLE_E2E_MOADIM_CACHE_DIRECTORY", _cacheDirectory.FullName),
+        ];
+
+    internal bool HasIsolatedCatalogueCache =>
+        File.Exists(Path.Join(_cacheDirectory.FullName, "moadim_cache.json"));
 
     public new async ValueTask DisposeAsync()
     {
@@ -39,6 +47,7 @@ public sealed class MoadimCatalogueFixture : AppFixture, IAsyncLifetime
         finally
         {
             _server.Close();
+            _cacheDirectory.Delete(recursive: true);
             await _serve;
         }
     }
@@ -100,6 +109,8 @@ public sealed class MoadimListLayoutTests(MoadimCatalogueFixture fixture)
         await fixture.OpenHomeTileAsync("HomeMoadim");
 
         var wide = await WaitForLayoutAsync(wide: true);
+        (await fixture.WaitForElementAsync(window => fixture.HasIsolatedCatalogueCache ? window : null))
+            .Should().NotBeNull("the synthetic catalogue is saved in the fixture's isolated directory");
         var list = await fixture.WaitForVisibleAsync("MoadimList");
         list.Should().NotBeNull();
         (list!.BoundingRectangle.Width / scale).Should().BeInRange(1120, 1162);

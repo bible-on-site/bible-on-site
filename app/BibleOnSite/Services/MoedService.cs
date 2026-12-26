@@ -24,10 +24,12 @@ public class MoedService : BaseGraphQLService
     private const string CacheFileName = "moadim_cache.json";
 
     private readonly IFileSystem _fileSystem;
+    private readonly string? _cacheDirectoryOverride;
 
     private MoedService()
     {
         _fileSystem = FileSystem.Current;
+        _cacheDirectoryOverride = Environment.GetEnvironmentVariable("BIBLE_E2E_MOADIM_CACHE_DIRECTORY");
     }
 
     public MoedService(GraphQLHttpClient client, IFileSystem fileSystem) : base(client)
@@ -325,7 +327,7 @@ public class MoedService : BaseGraphQLService
     #region Local cache
 
     private string CachePath =>
-        Path.Join(_fileSystem.AppDataDirectory, CacheFileName);
+        Path.Join(_cacheDirectoryOverride ?? _fileSystem.AppDataDirectory, CacheFileName);
 
     private async Task SaveCacheAsync(MoadimResponse response)
     {
