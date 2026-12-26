@@ -266,7 +266,14 @@
 
             <!-- Disambiguation - the name leads to several entries -->
             <ScrollView IsVisible="{Binding IsDisambiguation}">
-                <VerticalStackLayout Padding="16" Spacing="12">
+                <VerticalStackLayout Padding="16"
+                                     Spacing="12"
+                                     AutomationId="TanahpediaChooserColumn">
+                    <VerticalStackLayout.MaximumWidthRequest>
+                        <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                            <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                        </OnPlatform>
+                    </VerticalStackLayout.MaximumWidthRequest>
                     <Label Text="{Binding UniqueName}"
                            FontSize="24"
                            FontAttributes="Bold"
@@ -278,21 +285,24 @@
                                          BindableLayout.ItemsSource="{Binding SynonymTargets}">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="models:TanahpediaSynonymTarget">
-                                <HorizontalStackLayout Spacing="4"
-                                                       Margin="0,2">
-                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
-                                                           CommandParameter="{Binding UniqueName}"
-                                                           SemanticProperties.Description="{Binding Title}">
-                                        <Label Text="{Binding Title}"
-                                               FontSize="16"
-                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
-                                               TextDecorations="Underline"/>
-                                    </controls:TappableView>
-                                    <Label Text="{Binding Label, StringFormat=' - {0}'}"
-                                           FontSize="14"
-                                           IsVisible="{Binding Label, Converter={StaticResource StringNotEmptyConverter}}"
-                                           TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
-                                </HorizontalStackLayout>
+                                <controls:TappableView Margin="0,2"
+                                                       Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
+                                                       CommandParameter="{Binding UniqueName}"
+                                                       SemanticProperties.Description="{Binding AccessibleName}">
+                                    <Label LineBreakMode="WordWrap">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="{Binding Title}"
+                                                      FontSize="16"
+                                                      TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
+                                                      TextDecorations="Underline"/>
+                                                <Span Text="{Binding Qualifier}"
+                                                      FontSize="14"
+                                                      TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </controls:TappableView>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>

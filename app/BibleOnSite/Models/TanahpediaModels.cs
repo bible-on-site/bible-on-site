@@ -377,6 +377,10 @@ public class TanahpediaSynonymTarget
 
     /// <summary>Human label distinguishing ambiguous targets; null for direct links.</summary>
     public string? Label { get; set; }
+
+    public string Qualifier => string.IsNullOrWhiteSpace(Label) ? string.Empty : $" - {Label}";
+
+    public string AccessibleName => Title + Qualifier;
 }
 
 /// <summary>Category homepage configuration.</summary>

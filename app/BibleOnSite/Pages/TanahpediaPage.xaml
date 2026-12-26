@@ -68,46 +68,45 @@
                                          BindableLayout.ItemsSource="{Binding TodayEntities}">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="models:TanahpediaEntityItem">
-                                <HorizontalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                     <Label Text="●"
                                            FontSize="10"
-                                           VerticalTextAlignment="Center"
+                                           VerticalOptions="Start"
                                            TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
-                                    <Label Text="{Binding EntityName}"
+                                    <Label Grid.Column="1"
+                                           Text="{Binding EntityName}"
                                            FontSize="15"
                                            FontAttributes="Bold"
-                                           VerticalTextAlignment="Center"
+                                           LineBreakMode="WordWrap"
                                            IsVisible="{Binding ShowNamePlain}"
                                            TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
-                                    <HorizontalStackLayout BindableLayout.ItemsSource="{Binding Links}"
-                                                           IsVisible="{Binding ShowLinks}">
+                                    <FlexLayout Grid.Column="1"
+                                                Wrap="Wrap"
+                                                BindableLayout.ItemsSource="{Binding Links}"
+                                                IsVisible="{Binding ShowLinks}">
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="models:TanahpediaEntryLink">
-                                                <HorizontalStackLayout>
+                                                <Grid ColumnDefinitions="Auto,*">
                                                     <Label Text="{Binding Prefix}"
                                                            FontSize="15"
-                                                           VerticalTextAlignment="Center"
+                                                           VerticalOptions="Start"
                                                            IsVisible="{Binding Prefix, Converter={StaticResource StringNotEmptyConverter}}"
                                                            TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
-                                                    <controls:TappableView Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
+                                                    <controls:TappableView Grid.Column="1"
+                                                                           Command="{Binding Source={x:Reference Page}, Path=BindingContext.OpenEntryCommand}"
                                                                            CommandParameter="{Binding UniqueName}"
                                                                            SemanticProperties.Description="{Binding Title}">
                                                         <Label Text="{Binding Title}"
                                                                FontSize="15"
                                                                TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
                                                                TextDecorations="Underline"
-                                                               VerticalTextAlignment="Center"/>
+                                                               LineBreakMode="WordWrap"/>
                                                     </controls:TappableView>
-                                                    <Label Text="{Binding Suffix}"
-                                                           FontSize="15"
-                                                           VerticalTextAlignment="Center"
-                                                           IsVisible="{Binding Suffix, Converter={StaticResource StringNotEmptyConverter}}"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
-                                                </HorizontalStackLayout>
+                                                </Grid>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
-                                    </HorizontalStackLayout>
-                                </HorizontalStackLayout>
+                                    </FlexLayout>
+                                </Grid>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>

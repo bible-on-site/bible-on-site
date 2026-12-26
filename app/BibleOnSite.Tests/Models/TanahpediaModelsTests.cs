@@ -4,6 +4,18 @@ namespace BibleOnSite.Tests.Models;
 
 public class TanahpediaModelsTests
 {
+    [Theory]
+    [InlineData("המלך", "דוד - המלך")]
+    [InlineData(null, "דוד")]
+    [InlineData("", "דוד")]
+    [InlineData(" ", "דוד")]
+    public void SynonymTarget_AccessibleNameIncludesOnlyNonblankQualifier(string? label, string expected)
+    {
+        var target = new TanahpediaSynonymTarget { Title = "דוד", Label = label };
+
+        target.AccessibleName.Should().Be(expected);
+    }
+
     [Fact]
     public void Taxonomy_TopLevelKeysMatchWebsite()
     {
