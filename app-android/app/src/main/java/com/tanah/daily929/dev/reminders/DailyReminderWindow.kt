@@ -35,15 +35,16 @@ internal class DailyReminderWindow(
                 val retained = records.filter {
                     it.reminder.isDue(now) || (it.delivered && now < it.reminder.expiresAt)
                 }.takeLast(MAX_RETAINED)
+                val due = retained.filterNot { it.delivered }.map { it.reminder }
                 val future = DailyReminderPlan.build(
                     now,
                     zone,
                     schedule::resolveDay,
                     retained.map { it.reminder.perekId }.toSet(),
-                )
+                ).take(DailyReminderPlan.MAX_REMINDERS - due.size)
                 (records - retained.toSet()).forEach { alarms.disarm(it.reminder) }
                 writeRecords(retained + future.map { ReminderRecord(it) })
-                future.forEach { reminder ->
+                (due + future).forEach { reminder ->
                     val source = payload.catalog?.perekSource(reminder.perekId) ?: reminder.perekId.toString()
                     alarms.arm(reminder, source)
                 }
