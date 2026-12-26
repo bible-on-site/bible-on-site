@@ -1,10 +1,14 @@
 package com.tanah.daily929.dev.shell
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.KEY_LAST_LEARNT_PEREK
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
+import com.tanah.daily929.dev.reminders.DailyReminderPreferences
 import com.tanah.daily929.dev.sync.AUTHENTICATED_UID
+import com.tanah.daily929.dev.sync.CloudPreferenceEntry
 import com.tanah.daily929.dev.sync.MemoryCloud
 import com.tanah.daily929.dev.sync.ReconnectSyncCoordinator
 import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
@@ -76,6 +80,42 @@ class ShellPreferenceSyncTest {
         assertTrue(fixture.store.pending.snapshot().isEmpty())
     }
 
+    /** Reminder and Parasha edits replace older cloud values in one debounced sync. */
+    @Test
+    fun debouncesStampedReminderAndParashaEdits() = runBlocking {
+        val fixture = Fixture(this).apply { uid = AUTHENTICATED_UID }
+        val reminder = DailyReminderPreferences(fixture.state.preferenceStore) { false }
+        val parasha = ParashaCustomPreferences(fixture.state.preferenceStore)
+        val reminderKey = DailyReminderPreferences.DAILY_PEREK_KEY
+        val aliyahKey = MinhagPreferences.KEY_ALIYAH_CUSTOM
+        val haftaraKey = MinhagPreferences.KEY_HAFTARA_CUSTOM
+        val donor = "donor"
+        fixture.cloud.document = mapOf(
+            reminderKey to CloudPreferenceEntry(JsonPrimitive(false), 1, donor),
+            aliyahKey to CloudPreferenceEntry(JsonPrimitive(MinhagPreferences.ALL_CUSTOMS), 1, donor),
+            haftaraKey to CloudPreferenceEntry(JsonPrimitive(MinhagPreferences.ALL_CUSTOMS), 1, donor),
+        )
+
+        reminder.enabled = true
+        parasha.aliyahCustom = MinhagPreferences.ALIYAH_CHABAD
+        parasha.haftaraCustom = MinhagPreferences.HAFTARA_TEMANI
+        val pending = fixture.store.pending.snapshot()
+        val stamps = fixture.store.stampsSnapshot()
+        assertEquals(setOf(reminderKey, aliyahKey, haftaraKey), pending.keys)
+        assertEquals(pending.mapValues { it.value.updatedAtMs }, stamps.mapValues { it.value.updatedAtMs })
+        assertEquals(0, fixture.cloud.reads)
+        fixture.editQuiet.send(Unit)
+        yield()
+
+        assertEquals(1, fixture.cloud.reads)
+        assertEquals(1, fixture.cloud.writes)
+        assertEquals(pending, fixture.cloud.document)
+        assertTrue(fixture.store.pending.snapshot().isEmpty())
+        assertTrue(reminder.enabled)
+        assertEquals(MinhagPreferences.ALIYAH_CHABAD, parasha.aliyahCustom)
+        assertEquals(MinhagPreferences.HAFTARA_TEMANI, parasha.haftaraCustom)
+    }
+
     /** A failed sync leaves the offline edit pending until the next recovery event. */
     @Test
     fun recoversPendingEditsAfterNetworkFailure() = runBlocking {
@@ -99,9 +139,9 @@ class ShellPreferenceSyncTest {
         val cloud = MemoryCloud()
         val failures = mutableListOf<Throwable>()
         var uid: String? = null
-        val state = ShellState()
         var homeRebinds = 0
         val store = SyncStampingPreferenceStore(InMemoryPreferenceStore(), { 10 }, onLocalEdit = ::onLocalEdit)
+        val state = ShellState(store)
         val preferences = AppPreferences(store)
         val sync = ShellPreferenceSync(
             scope,

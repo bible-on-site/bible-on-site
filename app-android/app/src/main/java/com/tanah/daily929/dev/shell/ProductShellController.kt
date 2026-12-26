@@ -63,7 +63,7 @@ internal class ProductShellController(
         ),
         onFailure = { Log.w("ProductShell", "Preference sync failed; keeping local changes pending", it) },
     )
-    private val reminders = DailyReminderScheduler(activity)
+    private val reminders = DailyReminderScheduler(activity, syncStore)
     private val reminderCatalog get() = CatalogLanePayload(state.catalog, state.schedule)
     val connectivity = AndroidForegroundConnectivity(
         checkNotNull(activity.getSystemService(ConnectivityManager::class.java)),
@@ -75,7 +75,7 @@ internal class ProductShellController(
     }
 
     /** Shared observable shell state rendered by the Compose root. */
-    val state = ShellState()
+    val state: ShellState = ShellState(syncStore)
 
     /** The shell's single navigation coordinator. */
     lateinit var navigator: ShellNavigator

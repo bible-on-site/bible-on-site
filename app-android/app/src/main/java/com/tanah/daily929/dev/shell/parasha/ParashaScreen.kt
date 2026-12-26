@@ -22,8 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.tanah.daily929.dev.catalog.PerekCatalog
-import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
@@ -36,8 +35,7 @@ import com.tanah.daily929.dev.shell.automationResourceId
 @Composable
 internal fun ParashaScreen(
     selectedUnitId: Int?,
-    perekCatalog: PerekCatalog?,
-    preferences: AppPreferences?,
+    state: ShellState,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
     onSelectParasha: (Int) -> Unit,
@@ -45,7 +43,10 @@ internal fun ParashaScreen(
     onOpenPerek: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val uiState = remember(context, perekCatalog) { ParashaUiState(context, perekCatalog) }
+    val perekCatalog = state.catalog
+    val uiState = remember(context, perekCatalog, state.preferenceStore) {
+        ParashaUiState(context, perekCatalog, state.preferenceStore)
+    }
 
     LaunchedEffect(uiState) { uiState.loadCatalog() }
     LaunchedEffect(uiState, selectedUnitId, uiState.catalog) {
@@ -67,7 +68,7 @@ internal fun ParashaScreen(
                 aliyahCustom = uiState.aliyahCustom,
                 haftaraCustom = uiState.haftaraCustom,
                 perekCatalog = perekCatalog,
-                preferences = preferences,
+                preferences = state.preferences,
                 taamimTable = uiState.taamimTable,
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,

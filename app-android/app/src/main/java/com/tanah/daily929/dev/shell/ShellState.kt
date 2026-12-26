@@ -12,6 +12,7 @@ import com.tanah.daily929.dev.navigation.PendingAppLinkChannel
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
@@ -25,7 +26,7 @@ import com.tanah.daily929.dev.startup.StarterSnapshotCache
  * snapshot state makes this holder the single rendered truth without
  * reintroducing imperative view swapping.
  */
-internal class ShellState {
+internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The navigation back-stack state machine. */
     val navigationModel = ShellNavigationModel()
 
