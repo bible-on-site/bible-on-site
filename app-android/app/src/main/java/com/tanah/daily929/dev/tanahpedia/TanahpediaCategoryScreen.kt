@@ -32,6 +32,7 @@ internal fun TanahpediaCategoryScreen(
     modifier: Modifier,
     searchOpen: Boolean,
     showSearch: (Boolean) -> Unit,
+    browsing: PediaCategoryBrowsing,
 ) {
     var sub by rememberSaveable(route) { mutableStateOf(route.sub) }
     if (searchOpen) {
@@ -39,6 +40,7 @@ internal fun TanahpediaCategoryScreen(
     } else {
         PediaCategoryContent(
             repository, route.entityType, sub, back, { showSearch(true) }, { sub = it }, openEntry, openLink, modifier,
+            browsing.forFilter(sub),
         )
     }
 }
@@ -54,23 +56,17 @@ private fun PediaCategoryContent(
     openEntry: (String) -> Unit,
     openLink: (String) -> Unit,
     modifier: Modifier,
+    listing: PediaCategoryListing,
 ) {
     var intro by remember(type) { mutableStateOf<PediaHomepage?>(null) }
-    var pagination by remember(type, sub) { mutableStateOf(PediaPagination()) }
-    var load by remember(type, sub) { mutableStateOf<PediaLoad<Unit>>(PediaLoad.Loading) }
+    val pagination = listing.pagination
+    val load = listing.load
     var attempt by remember(type, sub) { mutableIntStateOf(0) }
     LaunchedEffect(repository, type, attempt) {
         if (intro == null) intro = (loadPedia { repository.homepage(type) } as? PediaLoad.Ready)?.value
     }
     LaunchedEffect(repository, type, sub, attempt) {
-        load = PediaLoad.Loading
-        load = when (val result = loadPedia { repository.page(type, sub, pagination.offset) }) {
-            is PediaLoad.Ready -> {
-                pagination = pagination.append(result.value)
-                PediaLoad.Ready(Unit)
-            }
-            else -> PediaLoad.Failed
-        }
+        if (listing.load == PediaLoad.Loading) listing.fetch { repository.page(type, sub, it) }
     }
     Column(modifier.padding(horizontal = 16.dp)) {
         val title = TanahpediaTaxonomy.find(sub ?: type)?.label ?: type
@@ -82,10 +78,10 @@ private fun PediaCategoryContent(
             }
             items(pagination.rows, key = { it.entityId }) { PediaEntityCard(it, openEntry) }
             item {
-                PediaLoadStatus(load) { attempt++ }
+                PediaLoadStatus(load) { listing.load = PediaLoad.Loading; attempt++ }
                 if (load is PediaLoad.Ready) {
                     if (pagination.rows.isEmpty()) PediaText("אין ערכים להצגה")
-                    if (pagination.hasMore) OutlinedButton(onClick = { load = PediaLoad.Loading; attempt++ }) {
+                    if (pagination.hasMore) OutlinedButton(onClick = { listing.load = PediaLoad.Loading; attempt++ }) {
                         PediaText("טענו עוד")
                     }
                 }
@@ -104,14 +100,4 @@ private fun PediaCategoryFilters(type: String, sub: String?, selectSub: (String?
             FilterChip(sub == category.sub, { selectSub(category.sub) }, label = { PediaText(category.label) })
         }
     }
-}
-
-internal data class PediaPagination(
-    val rows: List<PediaEntity> = emptyList(),
-    val offset: Int = 0,
-    val hasMore: Boolean = true,
-) {
-    fun append(next: List<PediaEntity>) = PediaPagination(
-        mergePediaPage(rows, next), offset + next.size, next.size == TanahpediaRepository.PAGE_SIZE,
-    )
 }

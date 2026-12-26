@@ -61,6 +61,7 @@ import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
 import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
+import com.tanah.daily929.dev.tanahpedia.TanahpediaState
 import com.tanah.daily929.dev.tanahpedia.isTanahpedia
 import com.tanah.daily929.dev.tanahpedia.rememberTanahpediaState
 
@@ -252,7 +253,7 @@ private fun ShellAnimatedDestinations(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
     searchState: SaveableStateHolder,
-    pediaState: SaveableStateHolder,
+    pediaState: TanahpediaState,
     moadim: MoadimRepository,
 ) {
     val context = LocalContext.current
@@ -305,9 +306,7 @@ private fun ShellAnimatedDestinations(
                 MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
             }
             else -> if (route.isTanahpedia()) {
-                pediaState.SaveableStateProvider(target.depth) {
-                    TanahpediaDestination(route, state, navigator, capsuleVisible, windowMetrics)
-                }
+                TanahpediaDestination(route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics)
             } else {
                 ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
             }

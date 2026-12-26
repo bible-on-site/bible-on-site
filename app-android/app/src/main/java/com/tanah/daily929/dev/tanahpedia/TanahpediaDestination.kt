@@ -39,25 +39,48 @@ internal fun ShellRoute.isTanahpedia() =
     this == TANAH_PEDIA_ROUTE || this is ShellRoute.TanahpediaCategory || this is ShellRoute.TanahpediaEntry
 
 @Composable
-internal fun rememberTanahpediaState(stack: List<ShellRoute>): SaveableStateHolder {
+internal fun rememberTanahpediaState(stack: List<ShellRoute>): TanahpediaState {
     val holder = rememberSaveableStateHolder()
+    val categories = remember { PediaCategoryTrails() }
     val depths = stack.mapIndexedNotNull { index, route -> (index + 1).takeIf { route.isTanahpedia() } }.toSet()
     val retainedDepths = remember { mutableSetOf<Int>() }
     SideEffect {
+        categories.retain(stack)
         (retainedDepths - depths).forEach(holder::removeState)
         retainedDepths.clear()
         retainedDepths.addAll(depths)
     }
-    return holder
+    return TanahpediaState(holder, categories)
 }
+
+internal data class TanahpediaState(val saveable: SaveableStateHolder, val categories: PediaCategoryTrails)
 
 @Composable
 internal fun TanahpediaDestination(
+    route: ShellRoute,
+    depth: Int,
+    retained: TanahpediaState,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+    metrics: ShellWindowMetrics,
+) {
+    retained.saveable.SaveableStateProvider(depth) {
+        val category = remember(depth, route) {
+            (route as? ShellRoute.TanahpediaCategory)?.let { retained.categories.at(depth, it) }
+        }
+        TanahpediaContent(route, state, navigator, capsuleVisible, metrics, category)
+    }
+}
+
+@Composable
+private fun TanahpediaContent(
     route: ShellRoute,
     state: ShellState,
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
     metrics: ShellWindowMetrics,
+    categoryBrowsing: PediaCategoryBrowsing?,
 ) {
     val context = LocalContext.current
     val repository = remember(context.applicationContext) { createTanahpediaRepository(context) }
@@ -77,6 +100,7 @@ internal fun TanahpediaDestination(
         when (route) {
             is ShellRoute.TanahpediaCategory -> TanahpediaCategoryScreen(
                 route, repository, navigator::pop, openEntry, openLink, modifier, searchOpen, { searchOpen = it },
+                checkNotNull(categoryBrowsing),
             )
             is ShellRoute.TanahpediaEntry -> TanahpediaEntryScreen(
                 route.uniqueName, repository, navigator::pop, openEntry, openLink,
