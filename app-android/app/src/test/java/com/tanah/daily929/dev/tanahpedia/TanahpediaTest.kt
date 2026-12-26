@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
+import com.tanah.daily929.dev.shell.search.GlobalSearchKind
 import com.tanah.daily929.dev.shell.search.toGlobalSearchHits
 import java.io.IOException
 import java.net.URI
@@ -156,7 +157,7 @@ class TanahpediaTest {
         assertTrue(api.search(ABRAHAM, 100, emptyList()).isEmpty())
         val entry = PediaSearchHit("1", ABRAHAM, ABRAHAM, null, 10)
         val navigation = listOf(entry, entry.copy(uniqueName = "/")).toGlobalSearchHits().single()
-        assertTrue(navigation.isTanahpedia)
+        assertEquals(GlobalSearchKind.TANAHPEDIA, navigation.kind)
         assertEquals(ShellRoute.TanahpediaEntry(ABRAHAM), navigation.route)
     }
 

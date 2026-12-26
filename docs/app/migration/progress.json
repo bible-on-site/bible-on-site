@@ -71,6 +71,34 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
+			"note": "The reconnect listener and refresh trigger are implemented; the full offline-start article-count verification remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4392"],
+			"criteria": ["startup-and-connectivity#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented with unit coverage and API 35 emulator smoke evidence; full UX parity reassessment remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"criteria": [
+				"tanahpedia#AC-1",
+				"tanahpedia#AC-2",
+				"tanahpedia#AC-3",
+				"tanahpedia#AC-5",
+				"tanahpedia#AC-6",
+				"tanahpedia#AC-7"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "Occurrence taps open the referenced pasuk but do not forward segment start/end context into the reader.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"criteria": ["tanahpedia#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
 			"criteria": [
 				"home-screen#AC-2",
@@ -80,10 +108,16 @@
 				"navigation#AC-1",
 				"navigation#AC-2",
 				"navigation#AC-3",
-				"navigation#AC-5",
 				"startup-and-connectivity#AC-4",
 				"startup-and-connectivity#AC-6"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "The internal API 35 emulator test covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Package-scoped intents do not verify production App Link domains.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": ["navigation#AC-5"]
 		},
 		{
 			"platforms": ["android"],
@@ -154,11 +188,17 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297"
 			],
-			"criteria": [
-				"durable-state#AC-1",
-				"durable-state#AC-2",
-				"platform-and-release#AC-1"
-			]
+			"criteria": ["durable-state#AC-2", "platform-and-release#AC-1"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4292",
+				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+			],
+			"criteria": ["durable-state#AC-1"]
 		},
 		{
 			"platforms": ["android"],

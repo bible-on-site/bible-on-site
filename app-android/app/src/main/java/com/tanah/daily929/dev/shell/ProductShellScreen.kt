@@ -58,8 +58,6 @@ import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
 import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
-import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
-import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
 import com.tanah.daily929.dev.tanahpedia.TanahpediaState
 import com.tanah.daily929.dev.tanahpedia.isTanahpedia
@@ -238,11 +236,13 @@ private fun ShellAnimatedNavigationContent(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
-    val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
+    val discoveryState = rememberDiscoveryState(state.navigationModel.stackSnapshot())
     val pediaState = rememberTanahpediaState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
-    ShellAnimatedDestinations(frame, state, navigator, capsuleVisible, windowMetrics, searchState, pediaState, moadim)
+    ShellAnimatedDestinations(
+        frame, state, navigator, capsuleVisible, windowMetrics, discoveryState, pediaState, moadim,
+    )
 }
 
 @Composable
@@ -252,7 +252,7 @@ private fun ShellAnimatedDestinations(
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
-    searchState: SaveableStateHolder,
+    discoveryState: SaveableStateHolder,
     pediaState: TanahpediaState,
     moadim: MoadimRepository,
 ) {
@@ -272,7 +272,7 @@ private fun ShellAnimatedDestinations(
             shellNavigationTransition(animationsEnabled, initialState.depth, targetState.depth)
         },
         label = "ShellNavigation",
-        contentKey = { if (it.route == ShellRoute.HomeSearch) -it.depth else it.version },
+        contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
         when (val route = target.route) {
             is ShellRoute.Home -> HomeScreen(
@@ -283,18 +283,17 @@ private fun ShellAnimatedDestinations(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
-            ShellRoute.HomeSearch -> searchState.SaveableStateProvider(target.depth) {
-                GlobalSearchScreen(state.catalog, capsuleVisible) { hit ->
-                    when (val destination = hit.route) {
-                        null -> navigator.openIndexPicker()
-                        ShellRoute.Home -> navigator.navigateHome()
-                        else -> navigator.pushUser(destination)
-                    }
+            ShellRoute.HomeSearch ->
+                discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
+                    GlobalSearchDestination(state, navigator, capsuleVisible)
                 }
-            }
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
                 MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
                     navigator.pushUser(ShellRoute.MoedDetail(slug))
+                }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.AUTHORS) ->
+                discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
+                    AuthorsDestination(state, capsuleVisible, windowMetrics)
                 }
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
                 BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)

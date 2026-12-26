@@ -2,9 +2,11 @@ package com.tanah.daily929.dev.shell
 
 import android.app.Activity
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
@@ -15,6 +17,7 @@ import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
+import com.tanah.daily929.dev.startup.AndroidForegroundConnectivity
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
 import java.io.File
@@ -35,6 +38,13 @@ internal class ProductShellController(
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
     private val reminders = DailyReminderScheduler(activity)
     private val reminderCatalog get() = CatalogLanePayload(state.catalog, state.schedule)
+    val connectivity = AndroidForegroundConnectivity(
+        checkNotNull(activity.getSystemService(ConnectivityManager::class.java)),
+        handler,
+    ) {
+        refreshAppData()
+        Log.i("ProductShell", "Connectivity restored; refreshing app data")
+    }
 
     /** Shared observable shell state rendered by the Compose root. */
     val state = ShellState()
@@ -88,11 +98,15 @@ internal class ProductShellController(
     /** Rechecks starter revisions, reminders and home's dated card on foreground entry. */
     fun onResume() {
         if (!state.startupComplete) return
-        state.articleFeature?.refresh()
-        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
+        refreshAppData()
         if (state.navigationModel.currentRoute() is ShellRoute.Home) {
             navigator.featuredBinder?.bind()
         }
+    }
+
+    private fun refreshAppData() {
+        state.articleFeature?.refresh()
+        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
     }
 
     /** Deep links arriving while the shell runs route through the running-channel path. */
@@ -199,9 +213,9 @@ internal class ProductShellController(
         }
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
+        connectivity.onStartupComplete()
         navigator.renderCurrentRoute()
-        state.articleFeature?.refresh()
-        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
+        refreshAppData()
         if (coldStartLinkPending) {
             coldStartLinkPending = false
             state.linkChannel.pendingTarget()?.let { linkRouter.route(it) }
