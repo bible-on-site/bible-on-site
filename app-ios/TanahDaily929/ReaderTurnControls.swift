@@ -12,12 +12,14 @@ struct ReaderTurnControls: View {
     let firstUnitID: Int?
     let lastUnitID: Int?
     let turnController: FlipBookTurnController
+    let isBookmarked: Bool
+    let toggleBookmark: () -> Void
     let companionAction: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: readerKind == .calendar ? 8 : 14) {
             turnButton(
                 title: previousUnitTitle,
                 automationID: readerKind == .calendar ? "ReaderPreviousPerek" : "ReaderPreviousUnit",
@@ -28,6 +30,9 @@ struct ReaderTurnControls: View {
             }
             if let companionAction {
                 companionButton(action: companionAction)
+            }
+            if readerKind == .calendar {
+                bookmarkButton
             }
             turnButton(
                 title: nextUnitTitle,
@@ -74,6 +79,21 @@ struct ReaderTurnControls: View {
         .hoverEffect(.highlight)
         .accessibilityLabel("לימוד נלווה")
         .accessibilityIdentifier("ReaderCompanionOpen")
+    }
+
+    private var bookmarkButton: some View {
+        Button(action: toggleBookmark) {
+            Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(HomeColors.blue)
+                .frame(width: 44, height: 44)
+                .background(HomeColors.blue.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(ReaderTurnButtonStyle())
+        .hoverEffect(.highlight)
+        .accessibilityLabel(isBookmarked ? "הסרת סימניה" : "שמירת סימניה")
+        .accessibilityValue(isBookmarked ? "מסומן" : "לא מסומן")
+        .accessibilityIdentifier("ReaderBookmarkToggle")
     }
 
     private func turnButton(

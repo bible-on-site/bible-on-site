@@ -11,10 +11,18 @@ struct ShellDestinationView: View {
                 ReaderFlipBookView(target: target, readerKind: readerKind, viewModel: viewModel)
             } else if route == .preferences {
                 PreferencesView(viewModel: viewModel)
+            } else if route == .bookmarks {
+                BookmarksView(viewModel: viewModel)
             } else if route == .search {
                 SearchView(viewModel: viewModel)
             } else if route == .calendar {
                 LearningCalendarView(viewModel: viewModel)
+            } else if route == .contact {
+                ContactView()
+            } else if route == .donations {
+                DonationsView(viewModel: viewModel)
+            } else if route == .terms {
+                TermsView()
             } else if route == .parashaList {
                 ParashaListView(viewModel: viewModel)
             } else if route == .masora {
