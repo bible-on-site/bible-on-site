@@ -11,6 +11,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
+    @Published var bookmarkState: ShellBookmarkState
     @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
         didSet { recitation.applyPreferences(preferencesSnapshot) }
     }
@@ -20,9 +21,7 @@ public final class ShellViewModel: ObservableObject {
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
     /// unit IDs, so overlapping numeric IDs never collide across reader kinds.
-    public var readerVisiblePasukByPerek: [Int: Int] {
-        readerVisibleAnchorByReaderKind[.calendar] ?? [:]
-    }
+    public var readerVisiblePasukByPerek: [Int: Int] { readerVisibleAnchorByReaderKind[.calendar] ?? [:] }
 
     public let services: ShellServices
     private var startupTask: Task<Void, Never>?
@@ -34,6 +33,7 @@ public final class ShellViewModel: ObservableObject {
     public init(services: ShellServices, recitation: ReaderRecitationController? = nil) {
         self.services = services
         self.recitation = recitation ?? .live(catalog: services.catalogService)
+        bookmarkState = ShellBookmarkState(entries: services.preferences.bookmarks.load())
     }
 
     public func start() {

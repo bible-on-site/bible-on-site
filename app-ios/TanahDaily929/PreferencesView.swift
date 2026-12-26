@@ -8,6 +8,12 @@ struct PreferencesView: View {
     var body: some View {
         Form {
             Section("קריאה") {
+                Button {
+                    viewModel.activate(route: .bookmarks)
+                } label: {
+                    Label("סימניות", systemImage: "bookmark")
+                }
+                .accessibilityIdentifier("PreferencesBookmarks")
                 Picker("פרק לפתיחה", selection: preference(\.perekToLoad)) {
                     Text("הפרק היומי").tag(PerekToLoadPreference.todays)
                     Text("הפרק האחרון שנלמד").tag(PerekToLoadPreference.lastLearnt)
