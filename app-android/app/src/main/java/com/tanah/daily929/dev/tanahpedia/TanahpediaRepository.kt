@@ -67,6 +67,10 @@ internal class TanahpediaRepository(private val api: TanahpediaGraphQL) {
 
     suspend fun family(entityId: String) = withContext(Dispatchers.IO) { api.personFamily(entityId) }
 
+    suspend fun placeGeometries(entryId: String?) = withContext(Dispatchers.IO) {
+        api.placeGeometries(entryId).mapNotNull(PediaPlaceGeometry::toMapPlace)
+    }
+
     suspend fun search(phrase: String, categories: List<String>?): List<PediaSearchHit> {
         // The platform HTTP client is blocking; a single bounded worker prevents stale queries from piling up.
         val request = searchScope.async { api.search(phrase, SEARCH_LIMIT, categories) }

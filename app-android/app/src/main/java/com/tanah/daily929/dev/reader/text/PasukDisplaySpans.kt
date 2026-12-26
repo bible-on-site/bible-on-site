@@ -30,6 +30,9 @@ enum class PasukSpanBackground {
 
     /** Stronger tint on a selected row — #a8cbf4 light / #3D5A80 dark. */
     RECITING_SELECTED,
+
+    /** Segment cited by a Tanahpedia occurrence. */
+    OCCURRENCE,
 }
 
 /** One styled run of pasuk display text — the platform-neutral twin of the reference MAUI Span. */
@@ -85,8 +88,10 @@ object PasukDisplaySpans {
         inputs: PasukDisplayInputs,
         recitingSegment: Int? = null,
         selected: Boolean = false,
+        highlightedSegments: IntRange? = null,
     ): List<PasukDisplaySpan> {
-        val accumulator = SpanAccumulator(inputs, recitingSegment, selected)
+        val occurrence = highlightedSegments?.takeIf { it.first >= 0 && !it.isEmpty() }
+        val accumulator = SpanAccumulator(inputs, recitingSegment, selected, occurrence)
         for (index in pasuk.segments.indices) {
             accumulator.appendSegment(pasuk, index)
         }
@@ -130,6 +135,7 @@ object PasukDisplaySpans {
         private val inputs: PasukDisplayInputs,
         private val recitingSegment: Int?,
         private val selected: Boolean,
+        private val highlightedSegments: IntRange?,
     ) {
         private val spans = mutableListOf<PasukDisplaySpan>()
         private val plain = StringBuilder()
@@ -143,11 +149,13 @@ object PasukDisplaySpans {
                 inputs.taamim,
                 inputs.taamimMode,
             )
+            val canonicalIndex = pasuk.canonicalSegmentIndex(listIndex)
+            val occurrence = highlightedSegments?.contains(canonicalIndex - 1) == true
             when (segment.type) {
-                PasukSegment.Type.KTIV -> appendKtiv(segment, displayValue)
-                PasukSegment.Type.QRI -> appendQri(segment, displayValue, pasuk.canonicalSegmentIndex(listIndex))
-                PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ")
-                PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ")
+                PasukSegment.Type.KTIV -> if (segment.value.isNotEmpty()) appendWord(displayValue, occurrence)
+                PasukSegment.Type.QRI -> appendQri(segment, displayValue, canonicalIndex, occurrence)
+                PasukSegment.Type.PTUHA -> appendParshaMarker(" {פ} ", occurrence)
+                PasukSegment.Type.STUMA -> appendParshaMarker(" {ס} ", occurrence)
             }
             val isLast = listIndex == pasuk.segments.size - 1
             if (requiresJoinSpace(segment, displayValue, isLast)) {
@@ -160,22 +168,15 @@ object PasukDisplaySpans {
             return spans
         }
 
-        private fun appendKtiv(segment: PasukSegment, displayValue: String) {
-            // Ktiv: always show the written text — masked for display only.
-            if (segment.value.isNotEmpty()) {
-                plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
-            }
-        }
-
-        private fun appendQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int) {
+        private fun appendQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int, occurrence: Boolean) {
             if (segment.isQriDifferentThanKtiv) {
-                appendDivergentQri(displayValue, canonicalIndex)
+                appendDivergentQri(displayValue, canonicalIndex, occurrence)
             } else {
-                appendOrdinaryQri(segment, displayValue, canonicalIndex)
+                appendOrdinaryQri(segment, displayValue, canonicalIndex, occurrence)
             }
         }
 
-        private fun appendDivergentQri(displayValue: String, canonicalIndex: Int) {
+        private fun appendDivergentQri(displayValue: String, canonicalIndex: Int, occurrence: Boolean) {
             // Qri differs from ktiv: "(קְרִי: value)" with bracket furniture.
             flushPlain()
             spans.add(
@@ -190,11 +191,7 @@ object PasukDisplaySpans {
                 PasukDisplaySpan(
                     text = DivineNameMasking.maskText(displayValue, inputs.masking),
                     color = if (variantReciting) PasukSpanColor.RECITING else PasukSpanColor.QRI,
-                    background = if (variantReciting) {
-                        PasukDisplaySpans.recitingBackground(selected)
-                    } else {
-                        null
-                    },
+                    background = wordBackground(variantReciting, occurrence),
                     bold = variantReciting && selected,
                 ),
             )
@@ -207,7 +204,12 @@ object PasukDisplaySpans {
             )
         }
 
-        private fun appendOrdinaryQri(segment: PasukSegment, displayValue: String, canonicalIndex: Int) {
+        private fun appendOrdinaryQri(
+            segment: PasukSegment,
+            displayValue: String,
+            canonicalIndex: Int,
+            occurrence: Boolean,
+        ) {
             if (segment.value.isEmpty()) {
                 return
             }
@@ -222,16 +224,33 @@ object PasukDisplaySpans {
                     ),
                 )
             } else {
-                plain.append(DivineNameMasking.maskText(displayValue, inputs.masking))
+                appendWord(displayValue, occurrence)
             }
         }
 
-        private fun appendParshaMarker(text: String) {
+        private fun appendWord(displayValue: String, occurrence: Boolean) {
+            val text = DivineNameMasking.maskText(displayValue, inputs.masking)
+            if (occurrence) {
+                flushPlain()
+                spans.add(PasukDisplaySpan(text, background = PasukSpanBackground.OCCURRENCE))
+            } else {
+                plain.append(text)
+            }
+        }
+
+        private fun wordBackground(reciting: Boolean, occurrence: Boolean): PasukSpanBackground? = when {
+            reciting -> PasukDisplaySpans.recitingBackground(selected)
+            occurrence -> PasukSpanBackground.OCCURRENCE
+            else -> null
+        }
+
+        private fun appendParshaMarker(text: String, occurrence: Boolean) {
             flushPlain()
             spans.add(
                 PasukDisplaySpan(
                     text = text,
                     color = PasukSpanColor.MASORA_MARK,
+                    background = wordBackground(reciting = false, occurrence = occurrence),
                     bold = true,
                 ),
             )
