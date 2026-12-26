@@ -291,7 +291,9 @@ extension TanahDaily929UITests {
         let masora = app.buttons["HomeMasora"]
         let back = app.buttons["TopBarBackButton"]
         let toggle = app.switches["MasoraMenuEnabled"]
-        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        // XCTest reports the whole RTL Form row; the switch is inset from its left edge.
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
 
         preferences.tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
