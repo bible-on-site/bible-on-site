@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.shell.automationResourceId
 import kotlin.math.hypot
@@ -91,6 +94,17 @@ private const val INSET_DP = 20
 private const val PIN_RADIUS_DP = 6
 private const val HIT_RADIUS_DP = 18
 private const val MAP_HEIGHT_DP = 240
+private const val MAX_CANVAS_ACCESSIBILITY_ACTIONS = 31
+
+private fun Modifier.placeAccessibility(places: List<PediaMapPlace>, select: (PediaMapPlace) -> Unit) = semantics {
+    // Compose rejects 32 or more actions on one node; the picker exposes the full list.
+    customActions = places.take(MAX_CANVAS_ACCESSIBILITY_ACTIONS).map { place ->
+        CustomAccessibilityAction(label = place.name) {
+            select(place)
+            true
+        }
+    }
+}
 
 internal data class PediaMapPixel(val x: Double, val y: Double)
 
@@ -200,6 +214,7 @@ private fun TanahpediaPlaceMap(places: List<PediaMapPlace>, openEntry: ((String)
         Canvas(
             Modifier.fillMaxWidth().height(MAP_HEIGHT_DP.dp).background(colors.surfaceVariant)
                 .automationResourceId("TanahpediaPlaceMap", description = "מפה גאוגרפית")
+                .placeAccessibility(places, select)
                 .pointerInput(places) {
                     detectTapGestures { offset ->
                         val projection = bounds.fit(
