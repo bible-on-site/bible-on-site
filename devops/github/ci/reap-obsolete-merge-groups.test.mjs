@@ -118,7 +118,7 @@ function recoveryFixture({event="merge_group",number=10,head=sha("a"),attempt=1,
   async getRef(branch){return branch==="master"?{status:200,ref:"refs/heads/master",sha:state.master}:state.refs.get(branch)??{status:404};},
   async getQueue(){return {repository:{databaseId:POLICY.repositoryId,nameWithOwner:POLICY.repository,defaultBranchRef:{target:{oid:state.master}},mergeQueue:{entries:{nodes:structuredClone(state.queueNodes),totalCount:state.queueNodes.length,pageInfo:{hasNextPage:false}}}}};},
   async listPullRequestsForCommit(requested){assert.equal(requested,head);return structuredClone(state.commitPulls);},
-  async rerunFailedJobs(id){assert.equal(id,state.run.id);state.reruns.push(id);state.run.status="queued";state.run.conclusion=null;state.run.run_attempt++;return 201;},
+  async rerunWorkflow(id){assert.equal(id,state.run.id);state.reruns.push(id);state.run.status="queued";state.run.conclusion=null;state.run.run_attempt++;return 201;},
  };
  const payload={repository:repo(),workflow_run:structuredClone(trigger)};
  const journal=async value=>{state.journal.push(structuredClone(value));};
@@ -370,7 +370,7 @@ test("apply is scoped to trusted metadata events and never checks out candidate 
 
 test("workflow_run passes stay bounded to CI starts and completions",async()=>{
  // Starts reconcile active obsolete groups; completions are the first point at
- // which GitHub accepts rerun-failed-jobs. Requested remains a duplicate start.
+ // which GitHub accepts a rerun. Requested remains a duplicate start.
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");
  assert.match(text,/workflow_run:\s*([\s\S]*?)workflows: \[Continuous Integration\]/);
  assert.match(text,/workflow_run:[\s\S]*?types: \[in_progress, completed\]/);
@@ -693,7 +693,7 @@ test("normally completed cancellation races still consume the two-request cap", 
  assert.equal(result.actions[2].reason, "per-run-cancellation-limit");
 });
 
-test("acquisition-only merge-group failure reruns failed jobs once with durable evidence", async () => {
+test("acquisition-only merge-group failure reruns the whole workflow once with durable evidence", async () => {
  const f = recoveryFixture();
  const result = await recoverCall(f, {dryRun: false});
  assert.equal(result.complete, true);
@@ -713,12 +713,12 @@ test("acquisition-only merge-group failure reruns failed jobs once with durable 
 test("acquisition recovery dry run performs every proof but no mutation", async () => {
  const f = recoveryFixture();
  const result = await recoverCall(f);
- assert.equal(result.actions[0].outcome, "would-rerun-failed-jobs");
+ assert.equal(result.actions[0].outcome, "would-rerun-workflow");
  assert.deepEqual(f.state.reruns, []);
  assert.deepEqual(f.state.journal, []);
 });
 
-test("multiple independent acquisition leaves share one bounded rerun-failed mutation", async () => {
+test("multiple independent acquisition leaves share one bounded full-run rerun mutation", async () => {
  const first = acquisitionJob(902, 1, "App Mobile E2E / Build shared iOS app / iOS build");
  const second = acquisitionJob(905, 1, "Validate iOS Distribution / Package iOS (IPA)");
  const f = recoveryFixture({jobs: [first, second, crossModuleJob(903)]});
@@ -1211,7 +1211,7 @@ test("job inventory evaluates only the latest attempt and paginates all attempts
  assert.deepEqual(f.state.reruns, [900]);
 });
 
-test("incomplete job inventory fails closed before a rerun POST", async () => {
+test("incomplete job inventory fails closed before a full-run rerun POST", async () => {
  const f = recoveryFixture();
  const list = f.api.listJobs;
  f.api.listJobs = async (id, page) => ({...await list(id, page), total_count: POLICY.maxPage + 1});
@@ -1230,7 +1230,7 @@ test("incomplete job inventory fails closed before a rerun POST", async () => {
 
 test("a confirmed rerun rejection is journaled without retrying the POST", async () => {
  const f = recoveryFixture();
- f.api.rerunFailedJobs = async id => {
+ f.api.rerunWorkflow = async id => {
   f.state.reruns.push(id);
   throw Object.assign(new Error("already running"), {httpStatus: 403});
  };
@@ -1243,7 +1243,7 @@ test("a confirmed rerun rejection is journaled without retrying the POST", async
 
 test("an uncertain rerun outcome never replays the POST", async () => {
  const f = recoveryFixture();
- f.api.rerunFailedJobs = async id => {
+ f.api.rerunWorkflow = async id => {
   f.state.reruns.push(id);
   throw new Error("transport lost");
  };
@@ -1268,22 +1268,22 @@ test("successful and still-active runs are not recovery candidates", async () =>
  }
 });
 
-test("HTTP recovery endpoints use complete bounded inventories and the exact rerun mutation", async () => {
+test("HTTP recovery endpoints use complete bounded inventories and the exact full-run rerun mutation", async () => {
  const paths = [];
  const api = new GitHubApi("test-token", async url => {
   paths.push(url.pathname + url.search);
   if (url.pathname.endsWith("/jobs")) return Response.json({jobs: [], total_count: 0});
   if (url.pathname.endsWith("/annotations")) return Response.json([]);
-  if (url.pathname.endsWith("/rerun-failed-jobs")) return new Response(null, {status: 201});
+  if (url.pathname.endsWith("/rerun")) return new Response(null, {status: 201});
   throw new Error("unexpected path " + url.pathname);
  }, async () => {});
  assert.deepEqual(await api.listJobs(900, 2), {jobs: [], total_count: 0, hasNextPage: false});
  assert.deepEqual(await api.getCheckRunAnnotations(902), []);
- assert.equal(await api.rerunFailedJobs(900), 201);
+ assert.equal(await api.rerunWorkflow(900), 201);
  assert.deepEqual(paths, [
   "/repos/" + POLICY.repository + "/actions/runs/900/jobs?filter=all&per_page=100&page=2",
   "/repos/" + POLICY.repository + "/check-runs/902/annotations?per_page=100&page=1",
-  "/repos/" + POLICY.repository + "/actions/runs/900/rerun-failed-jobs",
+  "/repos/" + POLICY.repository + "/actions/runs/900/rerun",
  ]);
 });
 
