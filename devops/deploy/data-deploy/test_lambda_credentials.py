@@ -1,12 +1,7 @@
 """Exercise the Lambda DB-credential contract without AWS or MySQL."""
 
-# The checked-in handler must support both caller contracts while the gated
-# #2576 redeploy is pending: the current deployer sends ``db_url`` inside the
-# invoke payload, while legacy callers (manual invokes, older deployer
-# checkouts, the bounded schema-recovery procedure) omit it and rely on the
-# handler's own SSM lookup. These tests pin the resolution order — payload
-# ``db_url`` > ``DB_URL`` env > SSM ``{SSM_PREFIX}-*`` parameters — and the
-# legacy parameter mapping so neither contract can silently break.
+# Deployment and recovery callers must provide db_url. Retain coverage for
+# the resolution order and legacy mapping in environments with SSM access.
 
 import importlib.util
 import os
