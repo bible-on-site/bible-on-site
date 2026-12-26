@@ -164,8 +164,11 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "The tested pending-write/LWW/tombstone convergence layer is on master, but production wiring through the shared preference store, Firestore adapter, donor floor import, and reconnect invocation is still missing.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4394"],
+			"blocker": "Host tests exercise offline donor convergence, the Firestore document codec and shell sync triggers. Restored Firebase Auth and live Firestore are wired only in debug; neither a live server round trip nor an in-place upgrade from the released MAUI Play Store build is verified.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4394",
+				"https://github.com/bible-on-site/bible-on-site/pull/4399"
+			],
 			"criteria": ["durable-state#AC-4"]
 		},
 		{
@@ -231,13 +234,6 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4393"
 			],
 			"criteria": ["durable-state#AC-1"]
-		},
-		{
-			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Host tests exercise offline donor convergence, the Firestore document codec and shell sync triggers. Restored Firebase Auth and live Firestore are wired only in debug; neither a live server round trip nor an in-place upgrade from the released MAUI Play Store build is verified.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4394"],
-			"criteria": ["durable-state#AC-4"]
 		},
 		{
 			"platforms": ["android"],
