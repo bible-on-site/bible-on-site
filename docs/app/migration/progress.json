@@ -80,10 +80,16 @@
 				"navigation#AC-1",
 				"navigation#AC-2",
 				"navigation#AC-3",
-				"navigation#AC-5",
 				"startup-and-connectivity#AC-4",
 				"startup-and-connectivity#AC-6"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "The internal API 35 emulator test covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Package-scoped intents do not verify production App Link domains.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": ["navigation#AC-5"]
 		},
 		{
 			"platforms": ["android"],
@@ -154,11 +160,17 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
 				"https://github.com/bible-on-site/bible-on-site/pull/4297"
 			],
-			"criteria": [
-				"durable-state#AC-1",
-				"durable-state#AC-2",
-				"platform-and-release#AC-1"
-			]
+			"criteria": ["durable-state#AC-2", "platform-and-release#AC-1"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4292",
+				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+			],
+			"criteria": ["durable-state#AC-1"]
 		},
 		{
 			"platforms": ["android"],
