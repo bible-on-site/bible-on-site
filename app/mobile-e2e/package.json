@@ -23,8 +23,8 @@
 	"_driverSecurityIssue": "https://github.com/bible-on-site/bible-on-site/issues/1995",
 	"devDependencies": {
 		"appium": "4.1.0",
-		"appium-uiautomator2-driver": "10.8.8",
-		"appium-xcuitest-driver": "13.11.1"
+		"appium-uiautomator2-driver": "10.12.0",
+		"appium-xcuitest-driver": "13.13.1"
 	},
 	"packageManager": "bun@1.5.0",
 	"overrides": {
