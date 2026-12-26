@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
 using BibleOnSite.Helpers;
+using Microsoft.UI.System;
+using Microsoft.UI.Xaml;
 using Windows.Foundation;
-using Windows.UI.ViewManagement;
 
 namespace BibleOnSite;
 
@@ -12,31 +13,37 @@ internal sealed class PerushimPaneContrast
 
     private readonly Border _pane;
     private readonly Func<bool> _isDocked;
-    private readonly AccessibilitySettings _accessibility = new();
-    private readonly UISettings _colors = new();
+    private ThemeSettings? _themeSettings;
 
     public PerushimPaneContrast(Border pane, Func<bool> isDocked)
     {
         _pane = pane;
         _isDocked = isDocked;
-        TypedEventHandler<AccessibilitySettings, object> contrastChanged = (_, _) => pane.Dispatcher.Dispatch(Update);
-        TypedEventHandler<UISettings, object> colorsChanged = (_, _) => pane.Dispatcher.Dispatch(Update);
+        TypedEventHandler<ThemeSettings, object> themeChanged = (_, _) => pane.Dispatcher.Dispatch(Update);
         pane.Loaded += (_, _) =>
         {
-            _accessibility.HighContrastChanged += contrastChanged;
-            _colors.ColorValuesChanged += colorsChanged;
+            if (_themeSettings is null &&
+                (pane.Handler?.PlatformView as FrameworkElement)?.XamlRoot?.ContentIslandEnvironment.AppWindowId is { } windowId)
+            {
+                _themeSettings = ThemeSettings.CreateForWindowId(windowId);
+                _themeSettings.Changed += themeChanged;
+            }
+
             Update();
         };
         pane.Unloaded += (_, _) =>
         {
-            _accessibility.HighContrastChanged -= contrastChanged;
-            _colors.ColorValuesChanged -= colorsChanged;
+            if (_themeSettings is { } themeSettings)
+            {
+                themeSettings.Changed -= themeChanged;
+                _themeSettings = null;
+            }
         };
     }
 
     public void Update()
     {
-        if (PerushimSheetChrome.UseSystemColors(_isDocked(), _accessibility.HighContrast))
+        if (PerushimSheetChrome.UseSystemColors(_isDocked(), _themeSettings?.HighContrast == true))
         {
             _pane.BackgroundColor = ReadColor(ColorWindow);
             _pane.Stroke = new SolidColorBrush(ReadColor(ColorWindowText));
