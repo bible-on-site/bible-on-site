@@ -695,7 +695,7 @@ async function waitForReport(serial) {
 	await waitForRemoteFile(serial, debugPackage, reportRemotePath);
 }
 
-function validateReport(scenarioName, scenario, report, expectedApplicationId = debugPackage) {
+export function validateReport(scenarioName, scenario, report, expectedApplicationId = debugPackage) {
 	assert.equal(report.schemaVersion, 1, "report schema version");
 	assert.equal(report.probe, "legacy-migration", "report probe name");
 	assert.equal(report.applicationId, expectedApplicationId, "report application id");
@@ -1197,7 +1197,9 @@ async function main() {
 	console.log(`PASS upgrade harness: ${completed} scenario(s) on ${serial}`);
 }
 
-main().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
+if (import.meta.main) {
+	main().catch((error) => {
+		console.error(error instanceof Error ? error.message : error);
+		process.exitCode = 1;
+	});
+}
