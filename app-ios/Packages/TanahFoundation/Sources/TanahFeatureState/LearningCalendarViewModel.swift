@@ -123,7 +123,9 @@ public struct LearningCalendarViewModel {
         guard let index = months.firstIndex(of: month) else { return }
         monthIndex = index
         if showMonth { mode = .month }
-        if mode != .cycle, let containingCycle = try? catalog.schedule.cycleForDateOrUpcoming(month.firstDate) {
+        if mode != .cycle, !cycleMonths.contains(month),
+            let containingCycle = try? catalog.schedule.cycleForDateOrUpcoming(month.firstDate)
+        {
             cycleNumber = min(containingCycle.number, cycles.count)
         }
     }

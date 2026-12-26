@@ -74,6 +74,23 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(state.month.month, 1)
     }
 
+    func testDrillingIntoSharedBoundaryMonthKeepsSelectedCycle() throws {
+        let cycleThreeEnd = try HebrewDateCalendar.addingDays(
+            2 * PerekSchedule.cycleSpanDays + PerekSchedule.cycleDays - 1, to: today
+        )
+        var state = try makeCalendar(viewingDate: cycleThreeEnd)
+        XCTAssertEqual(state.cycleNumber, 3)
+        let boundaryMonth = try XCTUnwrap(state.cycleMonths.last)
+        state.setMode(.cycle)
+        state.selectCycle(4)
+        XCTAssertEqual(state.cycleMonths.first, boundaryMonth)
+        state.selectMonth(boundaryMonth, showMonth: true)
+        XCTAssertEqual(state.mode, .month)
+        XCTAssertEqual(state.month, boundaryMonth)
+        state.setMode(.cycle)
+        XCTAssertEqual(state.cycleNumber, 4)
+    }
+
     func testEmptyScheduleCannotLoadCalendar() {
         let catalog = PerekCatalog(entries: [], schedule: PerekSchedule(entries: []), displayCycle: 1)
         XCTAssertThrowsError(try LearningCalendarViewModel(catalog: catalog, today: today))
@@ -104,7 +121,7 @@ final class LearningCalendarTests: XCTestCase {
         }
     }
 
-    private func makeCalendar() throws -> LearningCalendarViewModel {
+    private func makeCalendar(viewingDate: Int? = nil) throws -> LearningCalendarViewModel {
         let entries = try [today, today + 4].enumerated().map { index, date in
             try XCTUnwrap(PerekScheduleEntry(perekID: index + 1, cycle: 1, dateText: String(date)))
         }
@@ -117,7 +134,7 @@ final class LearningCalendarTests: XCTestCase {
         }
         return try LearningCalendarViewModel(
             catalog: PerekCatalog(entries: perakim, schedule: PerekSchedule(entries: entries), displayCycle: 1),
-            today: today
+            today: viewingDate ?? today
         )
     }
 }
