@@ -8,7 +8,7 @@ final class TanahDaily929UITests: XCTestCase {
 
     @MainActor
     func testHomeShellNavigationAndEdgeSwipeRemainAccessible() throws {
-        let app = launchIsolatedApp()
+        let app = launchIsolatedApp(starterSnapshot: Self.articleSnapshot)
 
         XCTAssertTrue(app.buttons["HomeGlobalSearch"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["HomePreferences"].exists)
@@ -63,6 +63,7 @@ final class TanahDaily929UITests: XCTestCase {
         verifyPreferencesUpdateMasoraTile(app: app)
         verifySearchResultNavigation(app: app)
         verifyNativeCatalogLists(app: app)
+        verifyArticleAccessibilityIdentifiers(app: app)
     }
 
     @MainActor
@@ -258,10 +259,13 @@ final class TanahDaily929UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
 
-    private func launchIsolatedApp(homePerekID: Int? = nil, masoraMenuEnabled: Bool = false) -> XCUIApplication {
+    private func launchIsolatedApp(
+        homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        app.launchEnvironment["TANAH_UI_TEST_STARTER_SNAPSHOT"] = starterSnapshot
         if masoraMenuEnabled {
             app.launchEnvironment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] = "1"
         }
@@ -272,7 +276,7 @@ final class TanahDaily929UITests: XCTestCase {
         return app
     }
 
-    private func captureScreenshot(name: String) {
+    func captureScreenshot(name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -329,6 +333,7 @@ extension TanahDaily929UITests {
         XCTAssertTrue(moadim.waitForExistence(timeout: 5))
         moadim.tap()
         XCTAssertTrue(app.scrollViews["MoadimList"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["MoadimListRetry"].exists, app.buttons.debugDescription)
         captureScreenshot(name: "after-native-moadim-list-offline")
         app.buttons["TopBarBackButton"].tap()
 

@@ -6,6 +6,16 @@ enum ShellCompositionError: Error {
     case invalidAPIEndpoint(String)
 }
 
+private struct UITestStarterSnapshotStore: JSONSnapshotCacheStoring {
+    let data: Data
+
+    func read() async throws -> Data? { data }
+
+    func write(_ data: Data) async throws {
+        throw CocoaError(.fileWriteNoPermission)
+    }
+}
+
 private struct ShellCompositionRuntime {
     let diagnosticLogger: DiagnosticLogger
     let configuration: LayeredAppConfiguration
@@ -147,13 +157,18 @@ extension ShellComposition {
     }
 
     private static func makeStarterService(runtime: ShellCompositionRuntime) -> StarterSnapshotService {
-        StarterSnapshotService(
-            cacheStore: FileJSONSnapshotCacheStore(
-                fileURL: runtime.applicationDataDirectory.appendingPathComponent(
-                    "starter_cache.json",
-                    isDirectory: false
-                )
-            ),
+        let cacheStore: any JSONSnapshotCacheStoring
+        if runtime.usesUITestOfflineMode,
+            let fixture = ProcessInfo.processInfo.environment["TANAH_UI_TEST_STARTER_SNAPSHOT"]
+        {
+            cacheStore = UITestStarterSnapshotStore(data: Data(fixture.utf8))
+        } else {
+            cacheStore = FileJSONSnapshotCacheStore(
+                fileURL: runtime.applicationDataDirectory.appendingPathComponent("starter_cache.json")
+            )
+        }
+        return StarterSnapshotService(
+            cacheStore: cacheStore,
             revisionProbe: {
                 let client = try await runtime.graphQLClients.client(timeout: 2)
                 return try await client.execute(GetStarterRevisionOperation()).starterRevision

@@ -6,7 +6,6 @@ struct ArticleHTMLView: UIViewRepresentable {
     let detail: ArticleDetailPresentation
     let fontSize: Double
     let searchPhrase: String?
-    let onAuthor: () -> Void
     let onContentLink: (URL) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -25,7 +24,6 @@ struct ArticleHTMLView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.onAuthor = onAuthor
         coordinator.onContentLink = onContentLink
         coordinator.phrase = searchPhrase
         let html = ArticleHTMLDocument.render(detail: detail, fontSize: fontSize)
@@ -40,7 +38,6 @@ struct ArticleHTMLView: UIViewRepresentable {
         var html: String?
         var phrase: String?
         var allowsDocumentLoad = false
-        var onAuthor: (() -> Void)?
         var onContentLink: ((URL) -> Void)?
 
         func webView(
@@ -64,11 +61,7 @@ struct ArticleHTMLView: UIViewRepresentable {
                 return
             }
             decisionHandler(.cancel)
-            if url.absoluteString == "tanah-author:open" {
-                onAuthor?()
-            } else {
-                onContentLink?(url)
-            }
+            onContentLink?(url)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

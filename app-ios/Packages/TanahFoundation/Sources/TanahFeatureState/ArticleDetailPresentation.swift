@@ -38,8 +38,6 @@ public enum ArticleHTMLDocument {
 
     public static func render(detail: ArticleDetailPresentation, fontSize: Double) -> String {
         let title = Self.escape(detail.title ?? "")
-        let name = Self.escape(detail.author?.name ?? "מאמרי המחבר")
-        let author = detail.authorID == nil ? "" : "<a href='tanah-author:open'>\(name)</a>"
         let time = detail.readingTime.map { "<p class='badge'>\(Self.escape($0))</p>" } ?? ""
         let lead = detail.abstract.map { "<div class='lead'>\($0)</div>" } ?? ""
         return """
@@ -60,7 +58,7 @@ public enum ArticleHTMLDocument {
             #article-content { text-align: justify; }
             img, video, table { max-width: 100%; }
             mark { background: #ffdc73; color: #241900; }
-            </style></head><body><header><h1>\(title)</h1>\(author)\(time)\(lead)</header>
+            </style></head><body><header><h1>\(title)</h1>\(time)\(lead)</header>
             <article id="article-content">\(detail.bodyHTML ?? "")</article></body></html>
             """
     }

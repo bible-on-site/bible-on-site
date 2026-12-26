@@ -38,12 +38,20 @@ struct ArticleDetailView: View {
             }
             .padding(.horizontal, 20)
             if detail.title != nil {
+                if let authorID = detail.authorID {
+                    Button(detail.author?.name ?? "מאמרי המחבר") {
+                        viewModel.activate(route: .authorDetail(authorID: authorID, authorName: detail.author?.name))
+                    }
+                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("ArticleDetailAuthor")
+                }
                 ArticleHTMLView(
                     detail: detail,
                     fontSize: bodyFontSize * viewModel.preferencesSnapshot.fontFactor
                         * viewModel.preferencesSnapshot.articleFontPercent / 100,
                     searchPhrase: searchPhrase,
-                    onAuthor: openAuthor,
                     onContentLink: openContentLink
                 )
             } else {
@@ -51,6 +59,7 @@ struct ArticleDetailView: View {
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ArticleDetail")
         .task(id: loadAttempt) {
             let loaded = await viewModel.services.articleDetailLoader.load(articleID: articleID)
@@ -101,11 +110,6 @@ struct ArticleDetailView: View {
     private func shareURL(_ detail: ArticleDetailPresentation) -> URL? {
         guard let perekID = detail.perekID ?? perekID else { return nil }
         return URL(string: "https://תנך.co.il/929/\(perekID)/\(articleID)")
-    }
-
-    private func openAuthor() {
-        guard let authorID = presentation.authorID else { return }
-        viewModel.activate(route: .authorDetail(authorID: authorID, authorName: presentation.author?.name))
     }
 
     private func openContentLink(_ url: URL) {
