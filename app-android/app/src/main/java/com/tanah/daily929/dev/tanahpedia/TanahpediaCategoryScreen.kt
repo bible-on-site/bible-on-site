@@ -36,7 +36,13 @@ internal fun TanahpediaCategoryScreen(
 ) {
     var sub by rememberSaveable(route) { mutableStateOf(route.sub) }
     if (searchOpen) {
-        TanahpediaSearchPanel(repository, listOf(sub ?: route.entityType), { showSearch(false) }, openEntry, modifier)
+        TanahpediaSearchPanel(
+            repository,
+            TanahpediaTaxonomy.searchPreset(route.entityType, sub),
+            { showSearch(false) },
+            openEntry,
+            modifier,
+        )
     } else {
         PediaCategoryContent(
             repository, route.entityType, sub, back, { showSearch(true) }, { sub = it }, openEntry, openLink, modifier,

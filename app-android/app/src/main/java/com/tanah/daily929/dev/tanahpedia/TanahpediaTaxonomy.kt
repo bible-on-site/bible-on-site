@@ -41,6 +41,11 @@ internal object TanahpediaTaxonomy {
 
     fun validRoute(entityType: String, sub: String?) =
         all.any { it.entityType == entityType && it.sub == sub }
+
+    fun searchPreset(entityType: String, sub: String?): List<String> {
+        val key = sub ?: entityType
+        return listOf(key) + find(key)?.children.orEmpty().map { it.key }
+    }
 }
 
 private const val PERSON = "PERSON"

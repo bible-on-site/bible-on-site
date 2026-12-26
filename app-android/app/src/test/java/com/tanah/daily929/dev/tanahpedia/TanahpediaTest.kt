@@ -23,6 +23,25 @@ import org.junit.Test
 
 /** Tanahpedia browsing, navigation and network contracts. */
 class TanahpediaTest {
+    /** Parent presets search descendants while leaf presets stay narrow. */
+    @Test
+    fun `category search includes children unless a specific subcategory is selected`() {
+        val parents = mapOf(
+            PERSON to listOf("PROPHET", "KING", "TANAH_COMMENTATOR"),
+            "EVENT" to listOf(WAR),
+            "SAYING" to listOf("PROPHECY"),
+            "OBJECT" to listOf("TEMPLE_TOOL", "ASTRONOMICAL_OBJECT"),
+            "ANIMAL" to listOf("BEHEMA", "CHAYA", "OF", "SHERETZ", "TAHOR", "TAMEH"),
+            "SEFER" to listOf("TANAH_SEFER"),
+        )
+        parents.forEach { (parent, children) ->
+            assertEquals(listOf(parent) + children, TanahpediaTaxonomy.searchPreset(parent, null))
+        }
+        assertEquals(listOf("KING"), TanahpediaTaxonomy.searchPreset(PERSON, "KING"))
+        assertEquals(listOf(WAR), TanahpediaTaxonomy.searchPreset(WAR, null))
+        assertEquals(listOf("PLACE"), TanahpediaTaxonomy.searchPreset("PLACE", null))
+    }
+
     /** Mirrors the landing taxonomy and the listing-specific filters. */
     @Test
     fun taxonomyAndFilters() {
@@ -169,6 +188,7 @@ private fun image(id: String, order: Int) = """
 """.trimIndent()
 
 private const val PERSON = "PERSON"
+private const val WAR = "WAR"
 private const val ABRAHAM = "אברהם"
 private const val UNKNOWN_SLUG = "שם"
 
