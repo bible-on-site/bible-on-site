@@ -80,8 +80,8 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             }, TimeSpan.FromSeconds(1))).Should().NotBeNull("each Tab moves focus before the next key is sent");
             focused = FocusedResult();
         }
-        focused.Should().NotBeNull("Tab should reach a result; actual focus: {0}", DescribeFocusedElement());
-        var startBounds = focused!.BoundingRectangle;
+        var startBounds = (focused ?? throw new Xunit.Sdk.XunitException(
+            $"Tab should reach a result; actual focus: {DescribeFocusedElement()}")).BoundingRectangle;
 
         fixture.AssertForeground();
         WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.DOWN);

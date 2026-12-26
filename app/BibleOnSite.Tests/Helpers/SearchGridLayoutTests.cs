@@ -6,7 +6,7 @@ namespace BibleOnSite.Tests.Helpers;
 public class SearchGridLayoutTests
 {
     private static readonly string AppRoot = Path.GetFullPath(
-        Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "BibleOnSite"));
+        Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "BibleOnSite"));
     private static readonly XNamespace Maui = "http://schemas.microsoft.com/dotnet/2021/maui";
 
     [Theory]
@@ -43,7 +43,7 @@ public class SearchGridLayoutTests
     [InlineData("Pages/TosPage.xaml", null, "VerticalStackLayout", "ContentColumnMaxWidth")]
     public void ContentColumn_IsCappedOnlyOnWindows(string file, string? automationId, string layout, string constant)
     {
-        var document = XDocument.Load(Path.Combine(AppRoot, file));
+        var document = XDocument.Load(Path.Join(AppRoot, file));
         var column = automationId is null
             ? document.Descendants(Maui + "ScrollView").First().Element(Maui + layout)!
             : document.Descendants(Maui + layout).Single(element => (string?)element.Attribute("AutomationId") == automationId);
@@ -59,7 +59,7 @@ public class SearchGridLayoutTests
     public void TanahpediaFilterSheetOverlay_CoversTheSearchHeaderAndContent()
     {
         XNamespace xaml = "http://schemas.microsoft.com/winfx/2009/xaml";
-        var document = XDocument.Load(Path.Combine(AppRoot, "Controls", "TanahpediaSearchPanel.xaml"));
+        var document = XDocument.Load(Path.Join(AppRoot, "Controls", "TanahpediaSearchPanel.xaml"));
         var layout = document.Descendants(Maui + "Grid").Single(grid => (string?)grid.Attribute(xaml + "Name") == "SearchLayout");
         var overlay = layout.Elements(Maui + "Grid").Single(grid => (string?)grid.Attribute(xaml + "Name") == "FilterSheetOverlay");
         ((string?)overlay.Attribute("Grid.RowSpan")).Should().Be("2");
@@ -79,6 +79,6 @@ public class SearchGridLayoutTests
     }
 
     private static XElement DismissButton(string control, string automationId) =>
-        XDocument.Load(Path.Combine(AppRoot, "Controls", $"{control}.xaml"))
+        XDocument.Load(Path.Join(AppRoot, "Controls", $"{control}.xaml"))
             .Descendants(Maui + "Button").Single(button => (string?)button.Attribute("AutomationId") == automationId);
 }
