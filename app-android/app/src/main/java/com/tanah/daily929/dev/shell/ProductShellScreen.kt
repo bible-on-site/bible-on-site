@@ -48,10 +48,9 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
-import com.tanah.daily929.dev.shell.bookmarks.BookmarksManager
-import com.tanah.daily929.dev.shell.bookmarks.BookmarksScreen
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
+import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 
 /**
@@ -263,6 +262,8 @@ private fun ShellAnimatedNavigationContent(
                 MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
                     navigator.pushUser(ShellRoute.MoedDetail(slug))
                 }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
+                BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
             is ShellRoute.MoedDetail -> {
                 val preferences = state.preferences
                 val masking = remember(preferences, state.preferenceVersion) {
@@ -284,22 +285,9 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
-    val destination = (route as? ShellRoute.Scaffold)?.destination
-    if (destination == ShellRoute.ScaffoldDestination.BOOKMARKS) {
-        state.preferences?.let { preferences ->
-            val manager = remember(preferences) { BookmarksManager(preferences) }
-            val rows = remember(manager, state.preferenceVersion, state.catalog) {
-                manager.rows { state.catalog?.perekSource(it) }
-            }
-            BookmarksScreen(manager, rows, capsuleVisible, windowMetrics) { perekId ->
-                navigator.pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId))
-            }
-        }
-        return
-    }
-    val packInteraction = state.perushimPackInteraction.takeIf {
-        destination == ShellRoute.ScaffoldDestination.PREFERENCES
-    }
+    val packInteraction = (route as? ShellRoute.Scaffold)
+        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
+        ?.let { state.perushimPackInteraction }
     if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
@@ -309,12 +297,14 @@ private fun ScaffoldDestinationContent(
                 state.perushimDownloadRequested = false
                 requested
             },
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
+            host = PreferencesHost(
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                onOpenBookmarks = {
+                    navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS))
+                },
+            ),
             recitation = state.recitationEnvironment,
-            onOpenBookmarks = {
-                navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS))
-            },
         )
     } else {
         ScaffoldScreen(

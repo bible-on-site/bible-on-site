@@ -128,11 +128,6 @@
     <item name="FocusedPasukText" type="id" />
     <item name="FocusedPerushName" type="id" />
     <item name="PerushReadingProgressBar" type="id" />
-    <!-- Preferences pack lifecycle and commentary cap -->
-    <item name="InlineCommentaryLimitPicker" type="id" />
-    <item name="DownloadPerushimButton" type="id" />
-    <item name="CancelPerushimDownloadButton" type="id" />
-    <item name="RemovePerushimButton" type="id" />
     <item name="SettingsBookmarksRow" type="id" />
     <item name="BookmarksList" type="id" />
     <item name="BookmarksEmptyLabel" type="id" />
@@ -144,6 +139,11 @@
     <item name="BookmarkNameCancel" type="id" />
     <item name="BookmarkDeleteConfirm" type="id" />
     <item name="BookmarkDeleteCancel" type="id" />
+    <!-- Preferences pack lifecycle and commentary cap -->
+    <item name="InlineCommentaryLimitPicker" type="id" />
+    <item name="DownloadPerushimButton" type="id" />
+    <item name="CancelPerushimDownloadButton" type="id" />
+    <item name="RemovePerushimButton" type="id" />
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
     <item name="SelectionRecitationButton" type="id" />

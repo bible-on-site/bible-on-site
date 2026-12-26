@@ -55,10 +55,8 @@ internal fun PreferencesScreen(
     interaction: PerushimPackInteraction,
     preferences: AppPreferences?,
     consumeDownloadRequest: () -> Boolean,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    host: PreferencesHost,
     recitation: AndroidRecitationEnvironment?,
-    onOpenBookmarks: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
         interaction.refresh()
@@ -72,11 +70,11 @@ internal fun PreferencesScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else 20.dp, bottom = 20.dp),
+            .padding(top = if (host.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else 20.dp, bottom = 20.dp),
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics).dp)
+                .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(host.windowMetrics).dp)
                 .fillMaxWidth()
                 .align(Alignment.CenterHorizontally),
         ) {
@@ -91,7 +89,7 @@ internal fun PreferencesScreen(
             Spacer(modifier = Modifier.height(16.dp))
             InlineLimitCard(preferences)
             Spacer(modifier = Modifier.height(16.dp))
-            BookmarksEntry(onOpenBookmarks)
+            BookmarksEntry(host.onOpenBookmarks)
             if (preferences != null && recitation != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 RecitationPreferencesSection(preferences, recitation)
@@ -105,6 +103,12 @@ internal fun PreferencesScreen(
         ErrorDialog(message, interaction::dismissError)
     }
 }
+
+internal data class PreferencesHost(
+    val capsuleVisible: Boolean,
+    val windowMetrics: ShellWindowMetrics,
+    val onOpenBookmarks: () -> Unit,
+)
 
 @Composable
 private fun PackCard(interaction: PerushimPackInteraction) {
