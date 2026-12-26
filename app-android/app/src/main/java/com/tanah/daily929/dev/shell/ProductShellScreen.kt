@@ -13,8 +13,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -49,6 +51,9 @@ import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
 import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
+import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
+import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
@@ -328,7 +333,9 @@ private fun ScaffoldDestinationContent(
     val packInteraction = (route as? ShellRoute.Scaffold)
         ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
-    if (packInteraction != null) {
+    if (route is ShellRoute.ArticleList || route is ShellRoute.ArticleDetail) {
+        ArticleDestination(route, state, navigator, capsuleVisible)
+    } else if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
             state = state,
@@ -368,6 +375,38 @@ private fun ScaffoldDestinationContent(
                 navigator = navigator,
             ),
         )
+    }
+}
+
+@Composable
+private fun ArticleDestination(
+    route: ShellRoute,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+) {
+    val feature = state.articleFeature ?: return
+    val context = LocalContext.current
+    val safeInsets = if (route is ShellRoute.ArticleDetail) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.safeDrawing
+    }
+    val modifier = Modifier.windowInsetsPadding(safeInsets)
+        .padding(bottom = if (capsuleVisible) 56.dp else 0.dp)
+    when (route) {
+        is ShellRoute.ArticleList -> ArticleListScreen(
+            route, state.starterSnapshot?.content, state.articleStarterLoading, emptyList(),
+            feature.listActions(navigator::pop), modifier,
+        )
+        is ShellRoute.ArticleDetail -> {
+            val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
+            ArticleDetailScreen(
+                route, state.starterSnapshot?.content, feature.articles, scale,
+                ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
+            )
+        }
+        else -> Unit
     }
 }
 
