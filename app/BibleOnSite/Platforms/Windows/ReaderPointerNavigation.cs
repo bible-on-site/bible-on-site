@@ -18,7 +18,7 @@ internal sealed class ReaderPointerNavigation
     {
         _surface = surface;
         _tryNavigateUnit = tryNavigateUnit;
-        _completed = OnManipulationCompleted;
+        _completed = (_, args) => OnManipulationCompleted(args);
         surface.HandlerChanged += (_, _) => AttachPlatformHandler();
         surface.Loaded += (_, _) => AttachPlatformHandler();
         AttachPlatformHandler();
@@ -48,7 +48,7 @@ internal sealed class ReaderPointerNavigation
         }
     }
 
-    private void OnManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs args)
+    private void OnManipulationCompleted(ManipulationCompletedRoutedEventArgs args)
     {
         var device = args.PointerDeviceType switch
         {
@@ -56,10 +56,8 @@ internal sealed class ReaderPointerNavigation
             PointerDeviceType.Pen => DesktopSwipeDevice.Pen,
             _ => DesktopSwipeDevice.Other,
         };
-        var transform = (args.Container ?? (UIElement)sender).TransformToVisual(null);
-        var origin = transform.TransformPoint(default);
-        var end = transform.TransformPoint(args.Cumulative.Translation);
-        if (DesktopTouchSwipeNavigator.Direction(device, end.X - origin.X, end.Y - origin.Y) is { } direction
+        var translation = args.Cumulative.Translation;
+        if (DesktopTouchSwipeNavigator.Direction(device, translation.X, translation.Y) is { } direction
             && _tryNavigateUnit(direction))
         {
             args.Handled = true;
