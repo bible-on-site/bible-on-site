@@ -14,7 +14,14 @@ import android.widget.Toast
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.model.ShareCopyComposition
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
+
+internal fun readerShareText(source: String, pesukim: List<Pasuk>, inputs: PasukDisplayInputs, url: String): String {
+    if (pesukim.isEmpty()) return ""
+    val body = ShareCopyComposition.formatPerekText(source, pesukim, inputs.masking, inputs.taamim, inputs.taamimMode)
+    return ShareCopyComposition.appendToSharedText(body, url)
+}
 
 /**
  * The selection chrome — the bar that replaces the floating toolbar in
@@ -136,14 +143,6 @@ internal class SelectionChromeController(
         if (pesukim.isEmpty()) {
             return ""
         }
-        val inputs = surface.controller.modes.displayInputs()
-        val body = ShareCopyComposition.formatPerekText(
-            surface.controller.perekSource(surface.displayedPerekId),
-            pesukim,
-            inputs.masking,
-            inputs.taamim,
-            inputs.taamimMode,
-        )
         val state = surface.controller.loads.loadState(surface.displayedPerekId)
             as? PerekReaderController.LoadState.Loaded
         val url = ShareCopyComposition.forPerekSelection(
@@ -151,7 +150,21 @@ internal class SelectionChromeController(
             surface.controller.selectedPasukNums,
             state?.payload?.pesukim?.size ?: pesukim.size,
         )
-        return ShareCopyComposition.appendToSharedText(body, url)
+        return formatShare(pesukim, url)
+    }
+
+    private fun formatShare(pesukim: List<Pasuk>, url: String): String =
+        readerShareText(
+            surface.controller.perekSource(surface.displayedPerekId),
+            pesukim,
+            surface.controller.modes.displayInputs(),
+            url,
+        )
+
+    fun shareChapter() {
+        val perekId = surface.displayedPerekId
+        val chapter = surface.controller.loads.loadState(perekId) as? PerekReaderController.LoadState.Loaded ?: return
+        share(formatShare(chapter.payload.pesukim, ShareCopyComposition.forPerek(perekId)))
     }
 
     private fun copySelection() {
@@ -166,7 +179,10 @@ internal class SelectionChromeController(
     }
 
     private fun shareSelection() {
-        val text = composeSharedText()
+        share(composeSharedText())
+    }
+
+    private fun share(text: String) {
         if (text.isEmpty()) {
             return
         }

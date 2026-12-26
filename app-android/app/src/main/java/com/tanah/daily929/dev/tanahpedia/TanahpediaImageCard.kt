@@ -5,9 +5,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -20,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun PediaImageCard(image: PediaImage) {
+internal fun PediaImageCard(image: PediaImage, openLink: (String) -> Unit) {
     val bitmap by produceState<ImageBitmap?>(null, image.url) {
         value = withContext(Dispatchers.IO) { fetchPediaImage(image.url) }
     }
@@ -32,9 +37,40 @@ internal fun PediaImageCard(image: PediaImage) {
             )
         }
         image.caption?.let { PediaText(it) }
-        listOfNotNull(image.creditLine ?: image.creator, image.sourceName, image.licenseName)
-            .takeIf { it.isNotEmpty() }?.joinToString(" - ")?.let { PediaText(it) }
+        ImageAttribution(image, openLink)
     }
+}
+
+@Composable
+private fun ImageAttribution(image: PediaImage, openLink: (String) -> Unit) {
+    val attribution = pediaImageAttribution(image)
+    if (attribution.isEmpty()) return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "הסתרת פרטי ייחוס" else "פרטי ייחוס לתמונה")
+    }
+    if (expanded) {
+        attribution.forEach { (label, url) ->
+            if (url == null) PediaText(label) else TextButton(onClick = { openLink(url) }) { Text(label) }
+        }
+    }
+}
+
+internal fun pediaImageAttribution(image: PediaImage): List<Pair<String, String?>> = buildList {
+    (image.creditLine?.takeIf(String::isNotBlank) ?: image.creator?.takeIf(String::isNotBlank))?.let {
+        add(it to null)
+    }
+    attributionLink("מקור", image.sourceName, image.sourceUrl)?.let(::add)
+    val license = image.licenseName?.takeIf(String::isNotBlank) ?: "נחלת הכלל".takeIf { image.isPublicDomain }
+    attributionLink("רישיון", license, image.licenseUrl)?.let(::add)
+    image.modifications?.takeIf(String::isNotBlank)?.let { add("שינויים: $it" to null) }
+}
+
+private fun attributionLink(title: String, name: String?, url: String?): Pair<String, String?>? {
+    val displayName = name?.takeIf(String::isNotBlank)
+    val link = url?.takeIf(String::isNotBlank)
+    if (displayName == null && link == null) return null
+    return (displayName?.let { "$title: $it" } ?: title) to link
 }
 
 private fun fetchPediaImage(url: String): ImageBitmap? {

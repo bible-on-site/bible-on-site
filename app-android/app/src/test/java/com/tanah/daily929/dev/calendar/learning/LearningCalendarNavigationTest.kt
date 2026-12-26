@@ -18,6 +18,25 @@ class LearningCalendarNavigationTest {
     private val policy = policy()
     private val initial = policy.initialSelection()
 
+    /** The next cycle becomes available on its Hebrew anniversary, not the day before. */
+    @Test
+    fun `calendar export is limited to the current cycle and the next after its opening date`() {
+        val current = CalendarSelection(CalendarViewMode.CYCLE, initial.month, 1)
+        val next = current.copy(cycle = 2)
+        assertTrue(policy.canExport(current))
+        assertTrue(policy.canExport(initial))
+        assertFalse(policy.canExport(next))
+        assertFalse(policy.canExport(current.copy(cycle = null)))
+        val opens = HebrewCalendar.HebrewDate.fromDateNumber(policy.nextCycle.startDate).let {
+            val year = it.year - 1
+            val month = it.month.takeIf { month -> month in HebrewCalendar.monthOrder(year) } ?: HebrewCalendar.ADAR
+            val day = minOf(it.day, HebrewCalendar.daysInMonth(year, month))
+            requireNotNull(HebrewCalendar.hebrewToUnixDays(year, month, day))
+        }
+        assertFalse(policy(opens - CalendarFixtures.start - 1).canExport(next))
+        assertTrue(policy(opens - CalendarFixtures.start).canExport(next))
+    }
+
     /** The range runs from the first cycle's Hebrew year to the next cycle's end. */
     @Test
     fun `range spans the first year through the next cycle`() {
