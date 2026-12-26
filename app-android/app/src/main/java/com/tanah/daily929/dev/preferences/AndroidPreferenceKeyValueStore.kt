@@ -18,6 +18,9 @@ class AndroidPreferenceKeyValueStore(
         Context.MODE_PRIVATE,
     )
 
+    /** Whether this entry was written, independently of its value. */
+    internal fun contains(key: String): Boolean = preferences.contains(key)
+
     /** Integer value for [key], or [defaultValue] when absent or type-mismatched. */
     override fun getInt(key: String, defaultValue: Int): Int = try {
         preferences.getInt(key, defaultValue)

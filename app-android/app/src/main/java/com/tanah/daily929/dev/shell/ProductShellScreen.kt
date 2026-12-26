@@ -269,7 +269,7 @@ private fun ScaffoldDestinationContent(
     if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
-            preferences = state.preferences,
+            state = state,
             consumeDownloadRequest = {
                 val requested = state.perushimDownloadRequested
                 state.perushimDownloadRequested = false

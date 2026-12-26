@@ -37,21 +37,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
+import com.tanah.daily929.dev.shell.CatalogLanePayload
 import com.tanah.daily929.dev.shell.ShellAdaptive
+import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
  * The native preferences screen — the perushim pack lifecycle controls and
- * the durable inline-commentary cap. Other preference families remain outside
- * this native slice rather than rendering dead scaffold rows. All interaction
- * behavior lives in [PerushimPackInteraction]; the composable only mirrors its
- * observable state and forwards user input.
+ * the durable inline-commentary cap, and daily perek notifications.
  */
 @Composable
 internal fun PreferencesScreen(
     interaction: PerushimPackInteraction,
-    preferences: AppPreferences?,
+    state: ShellState,
     consumeDownloadRequest: () -> Boolean,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
@@ -83,9 +82,11 @@ internal fun PreferencesScreen(
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(16.dp))
+            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule))
+            Spacer(modifier = Modifier.height(16.dp))
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
-            InlineLimitCard(preferences)
+            InlineLimitCard(state.preferences)
         }
     }
     if (interaction.removalConfirmationVisible) {

@@ -122,4 +122,5 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="DailyPerekPushSwitch" type="id" />
 </resources>
