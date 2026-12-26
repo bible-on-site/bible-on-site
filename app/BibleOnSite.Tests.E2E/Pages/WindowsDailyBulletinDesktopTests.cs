@@ -96,20 +96,19 @@ public sealed class WindowsDailyBulletinDesktopTests(OfflineReaderFixture fixtur
         var widthInPixels = fixture.MainWindow.BoundingRectangle.Width;
         fixture.MainWindow.Patterns.Transform.Pattern.Move(screen.Right - widthInPixels - 24, screen.Top + 8);
         var appBounds = fixture.MainWindow.BoundingRectangle;
-        foreach (var element in desktop.FindAllChildren().Where(element =>
-            element.Properties.ProcessId.ValueOrDefault != fixture.App.ProcessId &&
-            !element.Properties.IsOffscreen.ValueOrDefault &&
-            appBounds.IntersectsWith(element.Properties.BoundingRectangle.ValueOrDefault)))
+        var windowsToMinimize = desktop.FindAllChildren()
+            .Where(element => element.Properties.ProcessId.ValueOrDefault != fixture.App.ProcessId &&
+                !element.Properties.IsOffscreen.ValueOrDefault &&
+                appBounds.IntersectsWith(element.Properties.BoundingRectangle.ValueOrDefault))
+            .Select(element => element.Patterns.Window.TryGetPattern(out var window) ? window : null)
+            .OfType<IWindowPattern>()
+            .Where(window => window.CanMinimize.ValueOrDefault)
+            .Select(window => (Window: window, State: window.WindowVisualState.Value))
+            .Where(candidate => candidate.State != WindowVisualState.Minimized);
+        foreach (var (window, state) in windowsToMinimize)
         {
-            if (element.Patterns.Window.TryGetPattern(out var window) && window.CanMinimize.ValueOrDefault)
-            {
-                var state = window.WindowVisualState.Value;
-                if (state != WindowVisualState.Minimized)
-                {
-                    window.SetWindowVisualState(WindowVisualState.Minimized);
-                    _minimized.Add((window, state));
-                }
-            }
+            window.SetWindowVisualState(WindowVisualState.Minimized);
+            _minimized.Add((window, state));
         }
         fixture.RaiseWindowInZOrder();
     }
