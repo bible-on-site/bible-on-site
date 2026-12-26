@@ -10,6 +10,7 @@ public actor ShellNavigationCoordinator {
     private var currentGeneration = 0
     private var dependentQueue: [ShellNavigationCommand] = []
     private var pendingAppLink: AppLinkTarget?
+    private var pasukLinkReplay: PasukLinkReplay?
     private var receivedExternalLinkBeforeStartup = false
     private var platformPoppedRoute: ShellRoute?
     private var platformPopOwnsTransition = false
@@ -22,7 +23,8 @@ public actor ShellNavigationCoordinator {
             stack: stack,
             navigationInFlight: navigationInFlight,
             currentGeneration: navigationInFlight ? currentGeneration : nil,
-            pendingAppLink: pendingAppLink
+            pendingAppLink: pendingAppLink,
+            pasukLinkReplay: pasukLinkReplay
         )
     }
 
@@ -242,7 +244,9 @@ public actor ShellNavigationCoordinator {
         }
         let readerTarget = ReaderTarget(appLinkTarget: target)
         if case .calendarReader(let existingTarget) = stack.last {
-            guard existingTarget != readerTarget else {
+            if existingTarget == readerTarget {
+                guard readerTarget.pasukNumber != nil else { return false }
+                pasukLinkReplay = PasukLinkReplay(target: readerTarget, revision: (pasukLinkReplay?.revision ?? 0) + 1)
                 return false
             }
             stack[stack.count - 1] = .calendarReader(readerTarget)

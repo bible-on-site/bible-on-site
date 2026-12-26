@@ -7,6 +7,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var startupComplete = false
     @Published public private(set) var navigationPath: [ShellRoute] = []
     @Published public private(set) var navigationInFlight = false
+    @Published public private(set) var pasukLinkReplay: PasukLinkReplay?
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
@@ -156,7 +157,7 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
-        applyLinkedPasukAnchors(in: state.stack)
+        applyLinkedPasukAnchors(in: state)
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
@@ -351,16 +352,18 @@ extension ShellViewModel {
 }
 
 extension ShellViewModel {
-    private func applyLinkedPasukAnchors(in stack: [ShellRoute]) {
-        for (index, route) in stack.enumerated() {
-            guard !navigationPath.indices.contains(index) || navigationPath[index] != route,
-                case .calendarReader(let target) = route,
-                let pasuk = target.pasukNumber
+    private func applyLinkedPasukAnchors(in state: ShellNavigationState) {
+        let replay = state.pasukLinkReplay == pasukLinkReplay ? nil : state.pasukLinkReplay
+        for (index, route) in state.stack.enumerated() {
+            guard case .calendarReader(let target) = route, let pasuk = target.pasukNumber,
+                !navigationPath.indices.contains(index) || navigationPath[index] != route
+                    || (index == state.stack.count - 1 && replay?.target == target)
             else {
                 continue
             }
             updateReaderVisiblePasuk(pasuk, forPerek: target.unitID)
         }
+        if let replay { pasukLinkReplay = replay }
     }
 
     private func recordLastLearntPerek(from route: ShellRoute?) {

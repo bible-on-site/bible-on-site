@@ -89,6 +89,7 @@ struct ReaderFlipBookView: View {
             } else {
                 flipBookReader(usesSpread: usesSpread)
                     .id(availableWidth.rounded())
+                    .id(pasukLinkReplayRevision)
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -262,6 +263,13 @@ extension ReaderFlipBookView {
 extension ReaderFlipBookView {
     private var restorationPageIndex: Int {
         pages.firstIndex { $0.id == target.unitID } ?? 0
+    }
+
+    private var pasukLinkReplayRevision: Int? {
+        guard readerKind == .calendar, let replay = viewModel.pasukLinkReplay, replay.target == target else {
+            return nil
+        }
+        return replay.revision
     }
 
     private func unitID(atPageIndex pageIndex: Int) -> Int {

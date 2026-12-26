@@ -110,6 +110,42 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         XCTAssertTrue(viewModel.readerVisiblePasukByPerek.isEmpty)
     }
 
+    func testReopeningTheSamePasukLinkReplaysTheJumpAfterScrollingAway() async throws {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(services: makeServices(homeModel: homeModel, catalog: catalog))
+        viewModel.start()
+        let started = await waitForShellCondition { viewModel.startupComplete && !viewModel.navigationInFlight }
+        XCTAssertTrue(started)
+        let url = try XCTUnwrap(URL(string: "tanah929://929/1?pasuk=19"))
+        viewModel.handleOpenURL(url)
+        let readerPresented = await waitForShellCondition { viewModel.readerVisiblePasukByPerek[1] == 19 }
+        XCTAssertTrue(readerPresented)
+        viewModel.navigationPresentationDidSettle()
+        let settled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(settled)
+        let originalPath = viewModel.navigationPath
+
+        for revision in 1...2 {
+            viewModel.updateReaderVisiblePasuk(5, forPerek: 1)
+            viewModel.handleOpenURL(url)
+            let replayed = await waitForShellCondition { viewModel.pasukLinkReplay?.revision == revision }
+            XCTAssertTrue(replayed)
+            XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 19)
+            XCTAssertEqual(viewModel.navigationPath, originalPath)
+            XCTAssertFalse(viewModel.navigationInFlight)
+        }
+    }
+
     func testReaderVisibleAnchorsAreScopedByReaderKind() {
         let catalog = makeLearningDayCatalog()
         let homeModel = HomeModel(
