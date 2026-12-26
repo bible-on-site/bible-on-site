@@ -176,63 +176,110 @@ function findClosingTagEnd(
 	}
 }
 
-/**
- * Locate the earliest `<script>`/`<style>` open tag. Returns
- * `[start, afterEnd]` — the index just past the matching close tag, or just
- * past the open tag when the close is missing.
- */
-function findScriptOrStyle(text: string): [number, number] | null {
-	let best: [number, number] | null = null;
+function matchScriptOrStyleOpen(text: string, lt: number): string | null {
 	for (const name of ["script", "style"]) {
-		const open = `<${name}`;
-		let search = 0;
-		for (;;) {
-			const pos = indexOfAsciiCaseInsensitive(text, open, search);
-			if (pos === -1) break;
-			if (best && pos >= best[0]) break;
-			const at = pos + open.length;
-			// The tag name must end at a non-identifier char or EOF, so
-			// `<scriptx` never aliases a real script block.
-			const next = text[at];
-			if (next === undefined || !isTagNameChar(next)) {
-				const close = `</${name}`;
-				const closeEnd = findClosingTagEnd(text, close, at);
-				const after = closeEnd === -1 ? at : closeEnd;
-				best = [pos, Math.min(after, text.length)];
+		const nameStart = lt + 1;
+		const nameEnd = nameStart + name.length;
+		if (nameEnd > text.length) continue;
+		let matched = true;
+		for (let offset = 0; offset < name.length; offset += 1) {
+			const code = text.charCodeAt(nameStart + offset);
+			const asciiLower = code >= 65 && code <= 90 ? code + 32 : code;
+			if (asciiLower !== name.charCodeAt(offset)) {
+				matched = false;
 				break;
 			}
-			search = at;
+		}
+		if (!matched) continue;
+		const next = text[nameEnd];
+		if (next === undefined || !isTagNameChar(next)) {
+			return name;
 		}
 	}
-	return best;
+	return null;
+}
+
+/**
+ * Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
+ * ignoring `>` and comment-like text inside quoted attribute values.
+ */
+function scanTagEnd(text: string, lt: number): number {
+	let j = lt + 2;
+	let quote = 0;
+	let expectAttrValue = false;
+	while (j < text.length) {
+		const code = text.charCodeAt(j);
+		if (quote !== 0) {
+			if (code === quote) quote = 0;
+		} else if (code === 0x3e /* '>' */) {
+			return j + 1;
+		} else if (code === 0x3d /* '=' */) {
+			expectAttrValue = true;
+		} else if (!isAsciiWhitespace(code)) {
+			if (
+				expectAttrValue &&
+				(code === 0x22 /* '"' */ || code === 0x27 /* "'" */)
+			) {
+				quote = code;
+			}
+			expectAttrValue = false;
+		}
+		j += 1;
+	}
+	return text.length;
 }
 
 /**
  * Remove every `<script>…</script>` and `<style>…</style>` block, skipping
- * HTML comments so tag-like text inside `<!-- … -->` cannot consume the
- * comment terminator or hide following visible content.
+ * HTML comments (only outside tags and quoted attributes) so tag-like text
+ * inside `<!-- … -->` cannot consume `-->` and `<!--` inside attributes cannot
+ * suppress stripping of later blocks.
  */
 export function stripScriptsAndStyles(text: string): string {
 	if (!text.includes("<")) return text;
-	let rest = text;
 	let out = "";
-	for (;;) {
-		const found = findScriptOrStyle(rest);
-		if (!found) break;
-		const [start, end] = found;
-		const commentStart = rest.indexOf("<!--");
-		if (commentStart !== -1 && commentStart < start) {
-			const commentEnd = rest.indexOf("-->", commentStart + 4);
-			if (commentEnd === -1) break;
+	let i = 0;
+	while (i < text.length) {
+		const lt = text.indexOf("<", i);
+		if (lt === -1) {
+			out += text.slice(i);
+			break;
+		}
+		out += text.slice(i, lt);
+		if (text.startsWith("<!--", lt)) {
+			const commentEnd = text.indexOf("-->", lt + 4);
+			if (commentEnd === -1) {
+				out += text.slice(lt);
+				break;
+			}
 			const afterComment = commentEnd + 3;
-			out += rest.slice(0, afterComment);
-			rest = rest.slice(afterComment);
+			out += text.slice(lt, afterComment);
+			i = afterComment;
 			continue;
 		}
-		out += rest.slice(0, start);
-		rest = rest.slice(end);
+		const name = matchScriptOrStyleOpen(text, lt);
+		if (name !== null) {
+			const at = lt + 1 + name.length;
+			if (at >= text.length) break;
+			const close = `</${name}`;
+			const closeEnd = findClosingTagEnd(text, close, at);
+			i = Math.min(closeEnd === -1 ? at : closeEnd, text.length);
+			continue;
+		}
+		const next = text[lt + 1];
+		if (
+			next !== undefined &&
+			(isAsciiLetter(next) || next === "/" || next === "!" || next === "?")
+		) {
+			const tagEnd = scanTagEnd(text, lt);
+			out += text.slice(lt, tagEnd);
+			i = tagEnd;
+			continue;
+		}
+		out += "<";
+		i = lt + 1;
 	}
-	return out + rest;
+	return out;
 }
 
 interface TagMatch {

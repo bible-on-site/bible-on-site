@@ -305,67 +305,102 @@ fn find_closing_tag_end(text: &str, close_prefix: &str, from: usize) -> Option<u
     None
 }
 
-/// Locate the earliest `<script>`/`<style>` open tag. Returns
-/// `(start, after_end)` — the index just past the matching close tag, or just
-/// past the open tag when the close is missing.
-fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
-    let mut best: Option<(usize, usize)> = None;
+/// If `text[lt..]` starts a `<script` or `<style` open tag (case-insensitively,
+/// ending at EOF or a non-tag-name char), returns the matching lowercase tag
+/// name (`"script"` or `"style"`).
+fn match_script_or_style_open(text: &str, lt: usize) -> Option<&'static str> {
+    let bytes = text.as_bytes();
     for name in ["script", "style"] {
-        let open = format!("<{name}");
-        let mut search = 0usize;
-        while let Some(pos) = find_ascii_case_insensitive(text, &open, search) {
-            if best.is_some_and(|(best_pos, _)| pos >= best_pos) {
-                break;
-            }
-            let at = pos + open.len();
-            // The tag name must end at a non-identifier char or EOF, so
-            // `<scriptx` never aliases a real script block.
-            let next = text.as_bytes().get(at).copied();
-            match next {
-                // Tag open dangling at EOF — treat everything past it as the
-                // block (no close tag to find).
-                None => {
-                    best = Some((pos, at.min(text.len())));
-                    break;
-                }
-                Some(c) if !is_tag_name_char(c as char) => {
-                    let close = format!("</{name}");
-                    let after = find_closing_tag_end(text, &close, at).unwrap_or(at);
-                    best = Some((pos, after.min(text.len())));
-                    break;
-                }
-                _ => {
-                    search = at;
-                }
-            }
+        let name_start = lt + 1;
+        let name_end = name_start + name.len();
+        if bytes
+            .get(name_start..name_end)
+            .is_some_and(|slice| slice.eq_ignore_ascii_case(name.as_bytes()))
+            && bytes
+                .get(name_end)
+                .is_none_or(|&b| !is_tag_name_char(b as char))
+        {
+            return Some(name);
         }
     }
-    best
+    None
+}
+
+/// Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
+/// ignoring `>` and comment-like text inside quoted attribute values.
+fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
+    let mut j = lt + 2;
+    let mut quote: Option<u8> = None;
+    let mut expect_attr_value = false;
+    while j < bytes.len() {
+        let b = bytes[j];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'>' => return j + 1,
+            None if b == b'=' => expect_attr_value = true,
+            None if b.is_ascii_whitespace() => {}
+            None if expect_attr_value && (b == b'"' || b == b'\'') => {
+                quote = Some(b);
+                expect_attr_value = false;
+            }
+            None => expect_attr_value = false,
+        }
+        j += 1;
+    }
+    bytes.len()
 }
 
 /// Remove every `<script>…</script>` and `<style>…</style>` block, skipping
-/// HTML comments so tag-like text inside `<!-- … -->` cannot consume the
-/// comment terminator or hide following visible content.
+/// HTML comments (only outside tags and quoted attributes) so tag-like text
+/// inside `<!-- … -->` cannot consume `-->` and `<!--` inside attributes cannot
+/// suppress stripping of later blocks.
 pub fn strip_scripts_and_styles(text: &str) -> String {
     if !text.contains('<') {
         return text.to_string();
     }
-    let mut rest = text;
-    let mut out = String::new();
-    while let Some((start, end)) = find_script_or_style(rest) {
-        if let Some(comment_start) = rest[..start].find("<!--") {
-            let Some(relative_end) = rest[comment_start + 4..].find("-->") else {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(rel_lt) = bytes[i..].iter().position(|&b| b == b'<') else {
+            out.push_str(&text[i..]);
+            break;
+        };
+        let lt = i + rel_lt;
+        out.push_str(&text[i..lt]);
+        if text[lt..].starts_with("<!--") {
+            let Some(relative_end) = text[lt + 4..].find("-->") else {
+                out.push_str(&text[lt..]);
                 break;
             };
-            let after_comment = comment_start + 4 + relative_end + 3;
-            out.push_str(&rest[..after_comment]);
-            rest = &rest[after_comment..];
+            let after_comment = lt + 4 + relative_end + 3;
+            out.push_str(&text[lt..after_comment]);
+            i = after_comment;
             continue;
         }
-        out.push_str(&rest[..start]);
-        rest = &rest[end..];
+        if let Some(name) = match_script_or_style_open(text, lt) {
+            let at = lt + 1 + name.len();
+            if at >= bytes.len() {
+                break;
+            }
+            let close = format!("</{name}");
+            let after = find_closing_tag_end(text, &close, at).unwrap_or(at);
+            i = after.min(bytes.len());
+            continue;
+        }
+        if bytes
+            .get(lt + 1)
+            .is_some_and(|&b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?'))
+        {
+            let tag_end = scan_tag_end(bytes, lt);
+            out.push_str(&text[lt..tag_end]);
+            i = tag_end;
+            continue;
+        }
+        out.push('<');
+        i = lt + 1;
     }
-    out.push_str(rest);
     out
 }
 
@@ -873,6 +908,36 @@ mod tests {
         assert_eq!(
             html_to_plain_text("<script><!-- hidden // --></script><p>גלוי</p>"),
             "גלוי"
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_ignores_comment_openers_inside_tag_attributes() {
+        // `<!--` inside a quoted attribute is attribute data, not a comment opener,
+        // so later `<style>`/`<script>` blocks must still be stripped.
+        assert_eq!(
+            html_to_plain_text(
+                r#"<p title="<!--">Visible words</p><style>.note { color: red }</style>"#
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<p title='<!--'>Visible words</p><script>hidden()</script><!-- end -->"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(
+                r#"<p title="a>b<!--">Visible words</p><style>.note { color: red }</style>"#
+            ),
+            r#"<p title="a>b<!--">Visible words</p>"#
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<p title=o'clock>Visible words</p><style>.note { color: red }</style>"
+            ),
+            "Visible words"
         );
     }
 
