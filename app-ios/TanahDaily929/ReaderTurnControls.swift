@@ -12,20 +12,27 @@ struct ReaderTurnControls: View {
     let firstUnitID: Int?
     let lastUnitID: Int?
     let turnController: FlipBookTurnController
+    let isBookmarked: Bool
+    let toggleBookmark: () -> Void
     let companionAction: (() -> Void)?
+    let reduceMotion: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: readerKind == .calendar ? 8 : 14) {
             turnButton(
                 title: previousUnitTitle,
                 automationID: readerKind == .calendar ? "ReaderPreviousPerek" : "ReaderPreviousUnit",
                 keyboardShortcut: .rightArrow,
                 enabled: selectedUnitID != firstUnitID
             ) {
-                turnController.turnBackward()
+                turnController.turnBackward(animated: !reduceMotion)
             }
             if let companionAction {
                 companionButton(action: companionAction)
+            }
+            if readerKind == .calendar {
+                bookmarkButton
             }
             turnButton(
                 title: nextUnitTitle,
@@ -33,7 +40,7 @@ struct ReaderTurnControls: View {
                 keyboardShortcut: .leftArrow,
                 enabled: selectedUnitID != lastUnitID
             ) {
-                turnController.turnForward()
+                turnController.turnForward(animated: !reduceMotion)
             }
         }
         .padding(.horizontal, 18)
@@ -64,7 +71,7 @@ struct ReaderTurnControls: View {
             Label("לימוד נלווה", systemImage: "text.book.closed")
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(HomeColors.blue)
+                .foregroundStyle(HomeColors.readerControlTint)
                 .frame(width: 44, height: 44)
                 .background(HomeColors.blue.opacity(0.12), in: Circle())
         }
@@ -72,6 +79,21 @@ struct ReaderTurnControls: View {
         .hoverEffect(.highlight)
         .accessibilityLabel("לימוד נלווה")
         .accessibilityIdentifier("ReaderCompanionOpen")
+    }
+
+    private var bookmarkButton: some View {
+        Button(action: toggleBookmark) {
+            Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(HomeColors.readerControlTint)
+                .frame(width: 44, height: 44)
+                .background(HomeColors.blue.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(ReaderTurnButtonStyle())
+        .hoverEffect(.highlight)
+        .accessibilityLabel(isBookmarked ? "הסרת סימניה" : "שמירת סימניה")
+        .accessibilityValue(isBookmarked ? "מסומן" : "לא מסומן")
+        .accessibilityIdentifier("ReaderBookmarkToggle")
     }
 
     private func turnButton(
@@ -86,8 +108,9 @@ struct ReaderTurnControls: View {
             ? "chevron.right" : "chevron.left"
         return Button(action: action) {
             Label(title, systemImage: systemImage)
+                .labelStyle(ReaderTurnLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
                 .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? HomeColors.blue : HomeColors.primaryText.opacity(0.42))
+                .foregroundStyle(enabled ? HomeColors.readerControlTint : HomeColors.primaryText.opacity(0.72))
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: 44)
                 .background(HomeColors.blue.opacity(enabled ? 0.14 : 0.07), in: Capsule())
@@ -96,7 +119,22 @@ struct ReaderTurnControls: View {
         .hoverEffect(.highlight)
         .keyboardShortcut(keyboardShortcut, modifiers: [])
         .disabled(!enabled)
+        .accessibilityLabel(title)
         .accessibilityIdentifier(automationID)
+    }
+}
+
+private struct ReaderTurnLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            Label(configuration)
+                .labelStyle(.titleAndIcon)
+        }
     }
 }
 
@@ -104,5 +142,15 @@ private struct ReaderTurnButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.62 : 1)
+    }
+}
+
+enum ReaderMotionUITestOverride {
+    static var isEnabled: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["TANAH_UI_TEST_REDUCE_MOTION"] == "1"
+        #else
+        false
+        #endif
     }
 }

@@ -89,6 +89,11 @@ public enum RouteRestorationPolicy {
         // so persisted article/pasuk anchors are meaningful only in /929's
         // calendar reader. Rejecting them keeps a corrupt snapshot from
         // silently changing division-reader semantics later.
+        if let date = target.studyDateNumber {
+            guard readerKind == .calendar, (1_000_000...99_999_999).contains(date),
+                (try? HebrewDateCalendar.gregorianDate(for: date)) != nil
+            else { return false }
+        }
         return readerKind == .calendar || (target.articleID == nil && target.pasukNumber == nil)
     }
 

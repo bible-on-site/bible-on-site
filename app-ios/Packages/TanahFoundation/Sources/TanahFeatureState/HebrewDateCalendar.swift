@@ -213,7 +213,6 @@ public enum HebrewDateCalendar {
 public struct JerusalemHebrewClock: Sendable {
     private static let jerusalemLatitude = 31.778
     private static let jerusalemLongitude = 35.235
-    private static let fallbackTzeitSeconds = 19.5 * 3_600
 
     private let now: @Sendable () -> Date
     private let timeZone: TimeZone
@@ -270,11 +269,31 @@ public struct JerusalemHebrewClock: Sendable {
         return HebrewDateCalendar.parts(for: nextNumber)
     }
 
-    public func tzeitSeconds(on instant: Date) -> TimeInterval {
+    public func nextTzeit(after instant: Date) -> Date {
+        let sameDayTzeit = tzeitDate(on: instant)
+        if instant <= sameDayTzeit {
+            return sameDayTzeit
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let nextDayReference =
+            calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: instant))
+            ?? instant.addingTimeInterval(86_400)
+        return tzeitDate(on: nextDayReference)
+    }
+
+    public func tzeitDate(on instant: Date) -> Date {
         var localCalendar = Calendar(identifier: .gregorian)
         localCalendar.timeZone = timeZone
+        let fallback = { () -> Date in
+            var components = localCalendar.dateComponents([.year, .month, .day], from: instant)
+            components.hour = 19
+            components.minute = 30
+            components.second = 0
+            return localCalendar.date(from: components) ?? instant
+        }
         guard let dayOfYear = localCalendar.ordinality(of: .day, in: .year, for: instant) else {
-            return Self.fallbackTzeitSeconds
+            return fallback()
         }
 
         let gamma = 2 * Double.pi / 365 * (Double(dayOfYear - 1) + (18 - 12) / 24.0)
@@ -297,7 +316,7 @@ public struct JerusalemHebrewClock: Sendable {
             cos(zenith) / (cos(latitude) * cos(declination))
             - tan(latitude) * tan(declination)
         guard (-1...1).contains(cosHourAngle) else {
-            return Self.fallbackTzeitSeconds
+            return fallback()
         }
 
         let hourAngle = acos(cosHourAngle) * 180 / .pi
@@ -310,10 +329,13 @@ public struct JerusalemHebrewClock: Sendable {
         utcComponents.month = localDay.month
         utcComponents.day = localDay.day
         guard let utcMidnight = utcCalendar.date(from: utcComponents) else {
-            return Self.fallbackTzeitSeconds
+            return fallback()
         }
-        let duskUTC = utcMidnight.addingTimeInterval(utcMinutes * 60)
-        return secondsSinceMidnight(duskUTC)
+        return utcMidnight.addingTimeInterval(utcMinutes * 60)
+    }
+
+    public func tzeitSeconds(on instant: Date) -> TimeInterval {
+        secondsSinceMidnight(tzeitDate(on: instant))
     }
 
     private func secondsSinceMidnight(_ instant: Date) -> TimeInterval {

@@ -7,19 +7,23 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var startupComplete = false
     @Published public private(set) var navigationPath: [ShellRoute] = []
     @Published public private(set) var navigationInFlight = false
+    @Published public private(set) var pasukLinkReplay: PasukLinkReplay?
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
-    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
+    @Published var bookmarkState: ShellBookmarkState
+    @Published public internal(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
+        didSet { recitation.applyPreferences(preferencesSnapshot) }
+    }
     @Published public var indexPickerPresented = false
-    public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
-
+    @Published public internal(set) var dailyReminderChangeInFlight = false
+    @Published public var dailyReminderAlert: DailyReminderAlert?
+    public internal(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
+    public let recitation: ReaderRecitationController
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
     /// unit IDs, so overlapping numeric IDs never collide across reader kinds.
-    public var readerVisiblePasukByPerek: [Int: Int] {
-        readerVisibleAnchorByReaderKind[.calendar] ?? [:]
-    }
+    public var readerVisiblePasukByPerek: [Int: Int] { readerVisibleAnchorByReaderKind[.calendar] ?? [:] }
 
     public let services: ShellServices
     private var startupTask: Task<Void, Never>?
@@ -28,10 +32,10 @@ public final class ShellViewModel: ObservableObject {
     private var starterObservationTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var systemBackBeginTask: Task<Void, Never>?
-    private var externalLinkArrivedBeforeStartup = false
-
-    public init(services: ShellServices) {
+    public init(services: ShellServices, recitation: ReaderRecitationController? = nil) {
         self.services = services
+        self.recitation = recitation ?? .live(catalog: services.catalogService)
+        bookmarkState = ShellBookmarkState(entries: services.preferences.bookmarks.load())
     }
 
     public func start() {
@@ -100,12 +104,8 @@ public final class ShellViewModel: ObservableObject {
         guard let target = DeepLinkParser.parseAppLink(url) else {
             return
         }
+        indexPickerPresented = false
         Task {
-            if !startupComplete {
-                externalLinkArrivedBeforeStartup = true
-                await services.restorationController.discard()
-                await services.navigationCoordinator.restore(stack: [], pendingAppLink: nil)
-            }
             let admission = await services.navigationCoordinator.receiveAppLink(target)
             await synchronizeNavigation()
             if let generation = admission.generation, admission.action == .performed {
@@ -125,12 +125,11 @@ public final class ShellViewModel: ObservableObject {
             return
         }
         refreshHome()
+        reconcileDailyRemindersOnForeground()
     }
 
     private func runStartup() async {
-        if !externalLinkArrivedBeforeStartup,
-            let restored = await services.restorationController.restore()
-        {
+        if let restored = await services.restorationController.restore() {
             await services.navigationCoordinator.restore(
                 stack: restored.stack,
                 pendingAppLink: restored.pendingAppLink
@@ -163,28 +162,13 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
+        applyLinkedPasukAnchors(in: state)
         recordLastLearntPerek(from: state.stack.last)
-        applyExplicitPasukAnchors(in: state.stack)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
-        if !state.stack.contains(where: \.isReader) {
-            readerVisibleAnchorByReaderKind.removeAll()
-        }
-    }
-
-    public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
-        updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
-    }
-
-    public func updateReaderVisibleAnchor(_ anchor: Int, forUnit unitID: Int, readerKind: ReaderKind) {
-        guard readerVisibleAnchorByReaderKind[readerKind]?[unitID] != anchor else {
-            return
-        }
-        readerVisibleAnchorByReaderKind[readerKind, default: [:]][unitID] = anchor
-    }
-
-    public func readerVisibleAnchor(forUnit unitID: Int, readerKind: ReaderKind) -> Int? {
-        readerVisibleAnchorByReaderKind[readerKind]?[unitID]
+        if !state.stack.contains(where: \.isReader) { readerVisibleAnchorByReaderKind.removeAll() }
+        guard state.stack.last?.isReader != true else { return }
+        if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
     }
 
     private func scheduleSettle(generation: Int) {
@@ -219,7 +203,7 @@ public final class ShellViewModel: ObservableObject {
     public func readerDidTurn(toUnit unitID: Int) {
         Task {
             let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
-                ReaderTarget(unitID: unitID)
+                ReaderTarget(unitID: unitID, studyDateNumber: navigationPath.last?.readerTarget?.studyDateNumber)
             )
             guard changed else {
                 return
@@ -348,23 +332,28 @@ extension ShellViewModel {
             }
         }
     }
+}
 
+extension ShellViewModel {
     private func scheduleFallbackForCurrentTransition() async {
         let state = await services.navigationCoordinator.state()
         if state.navigationInFlight, let generation = state.currentGeneration {
             scheduleSettle(generation: generation)
         }
     }
-}
 
-extension ShellViewModel {
-    private func applyExplicitPasukAnchors(in stack: [ShellRoute]) {
-        for (index, route) in stack.enumerated() where route != navigationPath.dropFirst(index).first {
-            guard case .calendarReader(let target) = route, let pasukNumber = target.pasukNumber else { continue }
-            if readerVisiblePasukByPerek[target.unitID] != nil {
-                updateReaderVisiblePasuk(pasukNumber, forPerek: target.unitID)
+    private func applyLinkedPasukAnchors(in state: ShellNavigationState) {
+        let replay = state.pasukLinkReplay == pasukLinkReplay ? nil : state.pasukLinkReplay
+        for (index, route) in state.stack.enumerated() {
+            guard case .calendarReader(let target) = route, let pasuk = target.pasukNumber,
+                !navigationPath.indices.contains(index) || navigationPath[index] != route
+                    || (index == state.stack.count - 1 && replay?.target == target)
+            else {
+                continue
             }
+            updateReaderVisiblePasuk(pasuk, forPerek: target.unitID)
         }
+        if let replay { pasukLinkReplay = replay }
     }
 
     private func recordLastLearntPerek(from route: ShellRoute?) {
@@ -389,7 +378,10 @@ extension ShellViewModel {
         let previous = preferencesSnapshot
         var updated = previous
         update(&updated)
-        preferencesSnapshot = services.preferences.save(updated)
+        if dailyReminderChangeInFlight {
+            updated.dailyPerekReminderEnabled = previous.dailyPerekReminderEnabled
+        }
+        preferencesSnapshot = services.preferences.save(updated, preserveDailyReminder: dailyReminderChangeInFlight)
         if previous.perekToLoad != preferencesSnapshot.perekToLoad
             || (preferencesSnapshot.perekToLoad == .lastLearnt
                 && previous.lastLearntPerek != preferencesSnapshot.lastLearntPerek)

@@ -9,6 +9,7 @@ public enum ReaderKind: String, Codable, Equatable, Sendable {
 
 public enum ShellRoute: Codable, Equatable, Sendable {
     case preferences
+    case bookmarks
     case search
     case index
     case calendar
@@ -40,6 +41,7 @@ public enum ShellRoute: Codable, Equatable, Sendable {
     public var routeName: String {
         switch self {
         case .preferences: return "homePreferences"
+        case .bookmarks: return "bookmarks"
         case .search: return "homeSearch"
         case .index: return "homeIndex"
         case .calendar: return "calendar"
@@ -90,9 +92,10 @@ public enum ShellRoute: Codable, Equatable, Sendable {
     public var navigationTitle: String {
         switch self {
         case .preferences: return "העדפות"
+        case .bookmarks: return "סימניות"
         case .search: return "חיפוש"
         case .index: return "ניווט בתנ\"ך"
-        case .calendar: return "לוח שנה"
+        case .calendar: return "לוח לימוד יומי"
         case .parashaList: return "פרשה על הפרק"
         case .masora: return "מסורה על הפרק"
         case .moadim: return "מועדים על הפרק"
@@ -136,24 +139,32 @@ public struct ShellNavigationAdmission: Equatable, Sendable {
     }
 }
 
+public struct PasukLinkReplay: Equatable, Sendable {
+    public let target: ReaderTarget
+    public let revision: Int
+}
+
 public struct ShellNavigationState: Equatable, Sendable {
     public let startupComplete: Bool
     public let stack: [ShellRoute]
     public let navigationInFlight: Bool
     public let currentGeneration: Int?
     public let pendingAppLink: AppLinkTarget?
+    public let pasukLinkReplay: PasukLinkReplay?
 
     public init(
         startupComplete: Bool,
         stack: [ShellRoute],
         navigationInFlight: Bool,
         currentGeneration: Int?,
-        pendingAppLink: AppLinkTarget?
+        pendingAppLink: AppLinkTarget?,
+        pasukLinkReplay: PasukLinkReplay? = nil
     ) {
         self.startupComplete = startupComplete
         self.stack = stack
         self.navigationInFlight = navigationInFlight
         self.currentGeneration = currentGeneration
         self.pendingAppLink = pendingAppLink
+        self.pasukLinkReplay = pasukLinkReplay
     }
 }

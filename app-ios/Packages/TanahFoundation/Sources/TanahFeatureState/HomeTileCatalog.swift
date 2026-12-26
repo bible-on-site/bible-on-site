@@ -63,7 +63,7 @@ public enum HomeTileCatalog {
             HomeTile(
                 automationID: "HomeCalendar",
                 semanticDescription: "לוח לימוד יומי",
-                title: "לוח שנה",
+                title: ShellRoute.calendar.navigationTitle,
                 subtitle: "בקצב של היום שלך",
                 action: .route(.calendar)
             ),

@@ -285,6 +285,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         }
 
         private func isSimplePushOrPop(from oldRoutes: [ShellRoute], to newRoutes: [ShellRoute]) -> Bool {
+            guard !UIAccessibility.isReduceMotionEnabled else { return false }
             if newRoutes.count > oldRoutes.count {
                 return Array(newRoutes.prefix(oldRoutes.count)) == oldRoutes
             }

@@ -17,10 +17,15 @@ struct ReaderFlipBookPageView: View {
     let pane: FlipBookPane
     let catalog: PerekCatalog?
     let showsSpineEdge: Bool
+    let isVisible: Bool
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
+    let studyDateNumber: Int?
     let onVisiblePasukChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
+    @ObservedObject private var recitation: ReaderRecitationController
+    @ObservedObject private var recitationSelection: ReaderRecitationSelection
+    @State private var focusedPasuk: PerekPasuk?
     @State private var pesukim: [PerekPasuk]?
     @State private var loadFailed = false
     @State private var canTrackVisiblePasuk: Bool
@@ -31,8 +36,11 @@ struct ReaderFlipBookPageView: View {
         pane: FlipBookPane,
         catalog: PerekCatalog?,
         showsSpineEdge: Bool,
+        isVisible: Bool,
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
+        studyDateNumber: Int?,
+        recitationSelection: ReaderRecitationSelection,
         onVisiblePasukChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
     ) {
@@ -40,11 +48,16 @@ struct ReaderFlipBookPageView: View {
         self.pane = pane
         self.catalog = catalog
         self.showsSpineEdge = showsSpineEdge
+        self.isVisible = isVisible
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
+        self.studyDateNumber = studyDateNumber
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
-        _canTrackVisiblePasuk = State(initialValue: initialPasukNumber == nil)
+        recitation = viewModel.recitation
+        self.recitationSelection = recitationSelection
+        _canTrackVisiblePasuk = State(
+            initialValue: initialPasukNumber == nil || initialPasukNumber == ReaderScrollAnchorPolicy.headingAnchor)
     }
 
     private var entry: PerekCatalogEntry? {
@@ -76,16 +89,26 @@ struct ReaderFlipBookPageView: View {
             }
             .coordinateSpace(name: "ReaderPasukScroll")
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
-                guard pane == .primary,
+                guard isVisible,
                     canTrackVisiblePasuk,
-                    let currentPasuk = ReaderScrollAnchorPolicy.currentPasuk(frames: frames)
+                    let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)
                 else {
                     return
                 }
                 onVisiblePasukChange(currentPasuk)
             }
-            .onChange(of: pesukim != nil) { loaded in
-                restoreInitialPasukIfNeeded(loaded: loaded, proxy: proxy)
+            .onChange(of: isVisible && pesukim != nil) { ready in
+                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
+            }
+            .onChange(of: highlightedPasukNumber) { target in
+                guard isVisible, let target, pesukim?.contains(where: { $0.number == target }) == true else {
+                    return
+                }
+                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+            }
+            .onChange(of: recitationScrollTarget) { target in
+                guard canTrackVisiblePasuk, let target else { return }
+                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
             }
         }
         .background(HomeColors.cardSurface)
@@ -100,6 +123,22 @@ struct ReaderFlipBookPageView: View {
         .task(id: perekID) {
             await loadPesukimIfNeeded()
         }
+        .sheet(item: $focusedPasuk) { pasuk in
+            VStack(alignment: .trailing, spacing: 16) {
+                scriptureText(pasuk)
+                    .font(.title2)
+                    .multilineTextAlignment(.trailing)
+                Button("נגן פסוק") { playPreview(pasuk) }
+                Button("סגירה") { focusedPasuk = nil }
+            }
+            .padding(24)
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+    }
+
+    private var recitationScrollTarget: Int? {
+        guard isVisible, pesukim != nil, recitation.activePerekID == perekID else { return nil }
+        return recitation.playingAutoScrollTarget
     }
 
     private func restoreInitialPasukIfNeeded(loaded: Bool, proxy: ScrollViewProxy) {
@@ -115,7 +154,11 @@ struct ReaderFlipBookPageView: View {
             return
         }
         DispatchQueue.main.async {
-            proxy.scrollTo(initialPasukNumber, anchor: .top)
+            if highlightedPasukNumber != initialPasukNumber, let target = recitationScrollTarget {
+                proxy.scrollTo(target, anchor: .center)
+            } else {
+                proxy.scrollTo(initialPasukNumber, anchor: .top)
+            }
             canTrackVisiblePasuk = true
         }
     }
@@ -125,6 +168,7 @@ struct ReaderFlipBookPageView: View {
             Text(source)
                 .font(.title2.weight(.bold))
                 .foregroundStyle(HomeColors.primaryText)
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(pane == .primary ? "ReaderPerekSource" : "ReaderCompanionPerekSource")
             if let hebrewDate = entry?.hebrewDate, !hebrewDate.isEmpty {
                 Text(hebrewDate)
@@ -140,28 +184,7 @@ struct ReaderFlipBookPageView: View {
         if let pesukim {
             LazyVStack(alignment: .trailing, spacing: 11) {
                 ForEach(pesukim) { pasuk in
-                    Text("\(HebrewNumerals.letters(for: pasuk.number))  \(pasuk.text)")
-                        .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
-                        .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
-                        .lineSpacing(7)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(HomeColors.primaryText)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(pasuk.number == highlightedPasukNumber ? HomeColors.blue.opacity(0.14) : .clear)
-                        .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk")
-                        .id(pasuk.number)
-                        .background(
-                            GeometryReader { geometry in
-                                Color.clear.preference(
-                                    key: ReaderPasukFramePreferenceKey.self,
-                                    value: [
-                                        pasuk.number: geometry.frame(
-                                            in: .named("ReaderPasukScroll")
-                                        )
-                                    ]
-                                )
-                            }
-                        )
+                    scriptureRow(pasuk)
                 }
             }
         } else if loadFailed {
@@ -177,12 +200,116 @@ struct ReaderFlipBookPageView: View {
         }
     }
 
+}
+
+extension ReaderFlipBookPageView {
+    private func scriptureRow(_ pasuk: PerekPasuk) -> some View {
+        let spoken = recitation.activePerekID == perekID && recitation.activePasukNumber == pasuk.number
+        let selected = isVisible && recitationSelection.pesukim?.contains(pasuk.number) == true
+        return scriptureText(pasuk)
+            .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
+            .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
+            .lineSpacing(7)
+            .multilineTextAlignment(.trailing)
+            .foregroundStyle(HomeColors.primaryText)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .background(
+                HomeColors.blue.opacity(spoken || selected ? 0.24 : pasuk.number == highlightedPasukNumber ? 0.14 : 0)
+            )
+            .contentShape(Rectangle())
+            .simultaneousGesture(pasukTapGesture(pasuk), including: recitationSelection.pesukim == nil ? .all : .none)
+            .simultaneousGesture(
+                TapGesture().onEnded { activatePasuk(pasuk) },
+                including: recitationSelection.pesukim == nil ? .none : .all
+            )
+            .accessibilityAction(named: Text(recitationSelection.pesukim == nil ? "נגן פסוק" : "שינוי בחירה")) {
+                activatePasuk(pasuk)
+            }
+            .accessibilityAddTraits(selected ? [.isStaticText, .isSelected] : .isStaticText)
+            .accessibilityRemoveTraits(.isButton)
+            .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk-\(pasuk.number)")
+            .id(pasuk.number)
+            .background(
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: ReaderPasukFramePreferenceKey.self,
+                        value: [pasuk.number: geometry.frame(in: .named("ReaderPasukScroll"))]
+                    )
+                }
+            )
+    }
+
+    private func pasukTapGesture(_ pasuk: PerekPasuk) -> some Gesture {
+        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+            guard isVisible, viewModel.preferencesSnapshot.qriynotEnabled else { return }
+            switch gesture {
+            case .first where recitationSelection.pesukim == nil:
+                playPreview(pasuk)
+                focusedPasuk = pasuk
+            default:
+                activatePasuk(pasuk)
+            }
+        }
+    }
+
+    private func activatePasuk(_ pasuk: PerekPasuk) {
+        guard isVisible, viewModel.preferencesSnapshot.qriynotEnabled else { return }
+        if var selection = recitationSelection.pesukim {
+            if selection.remove(pasuk.number) == nil { selection.insert(pasuk.number) }
+            recitationSelection.pesukim = selection
+        } else {
+            playPreview(pasuk)
+        }
+    }
+
+    private func playPreview(_ pasuk: PerekPasuk) {
+        guard recitation.activePerekID != perekID || recitation.mode != .preview(pasuk.number) else {
+            if recitation.state == .paused { recitation.resume() }
+            return
+        }
+        recitation.start(perekID: perekID, mode: .preview(pasuk.number))
+    }
+
+    private func scriptureText(_ pasuk: PerekPasuk) -> Text {
+        let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot)
+        let number = "\(HebrewNumerals.letters(for: pasuk.number))  "
+        guard recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number,
+            let range = highlightedRange(of: word, in: text)
+        else { return Text(number + text) }
+        var highlighted = AttributedString(String(text[range]))
+        highlighted.foregroundColor = HomeColors.blue
+        highlighted.inlinePresentationIntent = .stronglyEmphasized
+        var result = AttributedString(number + text[..<range.lowerBound])
+        result += highlighted
+        result += AttributedString(String(text[range.upperBound...]))
+        return Text(result)
+    }
+
+    private func highlightedRange(of word: RecitationWord, in text: String) -> Range<String.Index>? {
+        let preferences = viewModel.preferencesSnapshot
+        let mode = TaamimMode(rawValue: preferences.taamimMode) ?? .meshulav
+        let words = recitation.spokenWords(in: word.pasuk)
+        var start = text.startIndex
+        for candidate in words {
+            let display = TaamimVariants.displayValue(
+                perekID: perekID, pasuk: candidate.pasuk, segmentIndex: candidate.segment, canonical: candidate.text,
+                mode: mode
+            )
+            let masked = DivineNameMasking.maskText(display, enabled: preferences.divineNameMaskingEnabled)
+            guard let range = text.range(of: masked, range: start..<text.endIndex) else { continue }
+            if candidate.segment == word.segment { return range }
+            start = range.upperBound
+        }
+        return nil
+    }
+
     private var companionArticles: [GetStarterOperation.StarterArticle] {
         StarterArticleCounting.articles(
             snapshot: starterSnapshot,
             perekID: perekID,
             activeHebrewDateNumber: viewModel.services.hebrewClock.todayDateNumber(),
-            schedule: catalog?.schedule
+            schedule: catalog?.schedule,
+            selectedHebrewDateNumber: studyDateNumber
         )
     }
 

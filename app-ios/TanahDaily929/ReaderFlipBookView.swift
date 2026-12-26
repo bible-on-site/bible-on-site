@@ -11,12 +11,13 @@ private enum ReadingDivisionLoadState {
 }
 
 struct ReaderFlipBookView: View {
+    @StateObject private var recitationSelection = ReaderRecitationSelection()
     let target: ReaderTarget
     let readerKind: ReaderKind
     @ObservedObject var viewModel: ShellViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var selectedUnitID: Int
     @State private var catalog: PerekCatalog?
     @State private var divisionCatalog: ReadingDivisionCatalog?
@@ -32,6 +33,8 @@ struct ReaderFlipBookView: View {
         self.viewModel = viewModel
         _selectedUnitID = State(initialValue: target.unitID)
     }
+
+    private var accessibilityReduceMotion: Bool { systemReduceMotion || ReaderMotionUITestOverride.isEnabled }
 
     private func usesSpread(availableWidth: Double) -> Bool {
         ReaderSpreadPolicy.usesSpread(
@@ -67,27 +70,21 @@ struct ReaderFlipBookView: View {
         }
     }
 
-    private func flipBookConfiguration(usesSpread: Bool) -> FlipBookConfiguration {
-        var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
-        if accessibilityReduceMotion {
-            configuration.transitionStyle = .scroll
-        }
-        return configuration
-    }
-
     var body: some View {
         GeometryReader { geometry in
             let spread = usesSpread(availableWidth: geometry.size.width)
-            readerContent(usesSpread: spread)
+            readerContent(usesSpread: spread, availableWidth: geometry.size.width)
         }
     }
 
-    private func readerContent(usesSpread: Bool) -> some View {
+    private func readerContent(usesSpread: Bool, availableWidth: CGFloat) -> some View {
         VStack(spacing: 0) {
             if pages.isEmpty {
                 readerStatusView
             } else {
                 flipBookReader(usesSpread: usesSpread)
+                    .id(availableWidth.rounded())
+                    .id(pasukLinkReplayRevision)
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -97,6 +94,9 @@ struct ReaderFlipBookView: View {
                         .accessibilityIdentifier("FlipBookTurnCancelled")
                 }
 
+                if readerKind == .calendar && viewModel.preferencesSnapshot.qriynotEnabled {
+                    ReaderRecitationBar(viewModel: viewModel, perekID: selectedUnitID, selection: recitationSelection)
+                }
                 Divider()
                 ReaderTurnControls(
                     readerKind: readerKind,
@@ -104,7 +104,10 @@ struct ReaderFlipBookView: View {
                     firstUnitID: pages.first?.id,
                     lastUnitID: pages.last?.id,
                     turnController: turnController,
-                    companionAction: compactCompanionAction(usesSpread: usesSpread)
+                    isBookmarked: viewModel.isBookmarked(selectedUnitID),
+                    toggleBookmark: { viewModel.toggleBookmark(selectedUnitID) },
+                    companionAction: compactCompanionAction(usesSpread: usesSpread),
+                    reduceMotion: accessibilityReduceMotion
                 )
             }
         }
@@ -122,27 +125,31 @@ struct ReaderFlipBookView: View {
             }
             selectedUnitID = unitID
         }
+        .onChange(of: selectedUnitID) { _ in recitationSelection.pesukim = nil }
     }
 
     private func flipBookReader(usesSpread: Bool) -> some View {
-        FlipBookReader(
+        var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
+        if accessibilityReduceMotion {
+            configuration.transitionStyle = .scroll
+        }
+        let identifier = configuration.transitionStyle == .scroll ? "ReaderFlipBookScroll" : "ReaderFlipBook"
+        return FlipBookReader(
             pages: pages,
             selection: $selectedUnitID,
-            configuration: flipBookConfiguration(usesSpread: usesSpread),
+            configuration: configuration,
             turnController: turnController,
             restorationState: FlipBookRestorationState(
                 pageIndex: restorationPageIndex,
                 usesSpread: usesSpread
             ),
-            accessibilityIdentifier: "ReaderFlipBook",
-            onTurnCompleted: { _ in
+            accessibilityIdentifier: identifier,
+            onTurnCompleted: { event in
                 cancelledTurnVisible = false
+                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: event.targetIndex))
             },
             onTurnCancelled: { _ in
                 cancelledTurnVisible = true
-            },
-            onRestorationStateChange: { state in
-                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: state.pageIndex))
             },
             onStateRestored: { _ in
                 cancelledTurnVisible = false
@@ -158,9 +165,7 @@ struct ReaderFlipBookView: View {
     }
 
     private func compactCompanionAction(usesSpread: Bool) -> (() -> Void)? {
-        guard showsCompactCompanionAccess(usesSpread: usesSpread) else {
-            return nil
-        }
+        guard showsCompactCompanionAccess(usesSpread: usesSpread) else { return nil }
         return {
             companionPresented = true
         }
@@ -185,6 +190,7 @@ struct ReaderFlipBookView: View {
             companionPresented = false
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ReaderCompanionSheet")
     }
 
@@ -202,18 +208,7 @@ extension ReaderFlipBookView {
     private func readerPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
         switch readerKind {
         case .calendar:
-            ReaderFlipBookPageView(
-                perekID: unitID,
-                pane: pane,
-                catalog: catalog,
-                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
-                initialPasukNumber: initialAnchor(for: unitID),
-                highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
-                onVisiblePasukChange: { pasukNumber in
-                    viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
-                },
-                viewModel: viewModel
-            )
+            calendarPage(unitID: unitID, pane: pane, usesSpread: usesSpread)
         case .parasha:
             ReadingUnitFlipBookPageView(
                 unit: divisionCatalog?.unit(unitID),
@@ -251,11 +246,37 @@ extension ReaderFlipBookView {
             }
         }
     }
+
+    private func calendarPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
+        ReaderFlipBookPageView(
+            perekID: unitID,
+            pane: pane,
+            catalog: catalog,
+            showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+            isVisible: pane == .primary && unitID == selectedUnitID
+                && viewModel.navigationPath.last == .calendarReader(target),
+            initialPasukNumber: initialAnchor(for: unitID),
+            highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
+            studyDateNumber: target.studyDateNumber,
+            recitationSelection: recitationSelection,
+            onVisiblePasukChange: { pasukNumber in
+                viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
+            },
+            viewModel: viewModel
+        )
+    }
 }
 
 extension ReaderFlipBookView {
     private var restorationPageIndex: Int {
         pages.firstIndex { $0.id == target.unitID } ?? 0
+    }
+
+    private var pasukLinkReplayRevision: Int? {
+        guard readerKind == .calendar, let replay = viewModel.pasukLinkReplay, replay.target == target else {
+            return nil
+        }
+        return replay.revision
     }
 
     private func unitID(atPageIndex pageIndex: Int) -> Int {

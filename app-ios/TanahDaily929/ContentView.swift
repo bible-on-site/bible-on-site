@@ -14,6 +14,9 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            DailyPerekNotificationCenterBridge.shared.attachHandler { url in
+                viewModel.handleOpenURL(url)
+            }
             viewModel.start()
         }
         .sheet(isPresented: $viewModel.indexPickerPresented) {
@@ -25,8 +28,19 @@ struct ContentView: View {
         .onOpenURL { url in
             viewModel.handleOpenURL(url)
         }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL {
+                viewModel.handleOpenURL(url)
+            }
+        }
         .onChange(of: scenePhase) { phase in
             viewModel.scenePhaseDidChange(isActive: phase == .active)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            viewModel.systemTimeDidChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            viewModel.systemTimeDidChange()
         }
     }
 }
@@ -164,6 +178,7 @@ struct RegularSplitShellView: View {
                 rootContent: AnyView(HomeView(viewModel: viewModel))
             )
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("AdaptiveSplitShell")
     }
 }
@@ -196,7 +211,7 @@ struct ShellSidebarView: View {
             row(.home, title: "בית", systemImage: "house")
             row(.search, title: "חיפוש", systemImage: "magnifyingglass")
             Section("לימוד") {
-                row(.calendar, title: "לוח שנה", systemImage: "calendar")
+                row(.calendar, title: ShellRoute.calendar.navigationTitle, systemImage: "calendar")
                 row(.parashaList, title: "פרשה על הפרק", systemImage: "book")
                 if viewModel.preferencesSnapshot.masoraMenuEnabled {
                     row(.masora, title: "מסורה על הפרק", systemImage: "book.closed")

@@ -64,6 +64,9 @@ public actor PerekCatalogService {
     /// when a fixture or legacy pack has no qri rows at all. Segment rows are
     /// word-sized values in stable SQLite id order.
     public func pesukim(perekID: Int) async throws -> [PerekPasuk] {
+        if TaamimVariants.isPassagePerek(perekID) {
+            return try await passagePesukim(perekID: perekID)
+        }
         let database = try await requiredDatabase()
         let qri = try await loadPesukim(database: database, perekID: perekID, segmentType: "qri")
         guard qri.isEmpty else {
@@ -288,6 +291,29 @@ public actor PerekCatalogService {
 }
 
 extension PerekCatalogService {
+    private func passagePesukim(perekID: Int) async throws -> [PerekPasuk] {
+        let pesukim = try await segmentedPesukim(perekID: perekID)
+        let hasQri = pesukim.contains { $0.segments.contains { $0.type == .qri } }
+        let displayType: TanahPasukSegmentType = hasQri ? .qri : .ktiv
+        return pesukim.compactMap { pasuk in
+            let words = pasuk.segments.enumerated().filter { $0.element.type == displayType }
+            guard !words.isEmpty else {
+                return nil
+            }
+            let display = PasukDisplayText(perekID: perekID) { mode in
+                joinWords(
+                    words.map { index, segment in
+                        TaamimVariants.displayValue(
+                            perekID: perekID, pasuk: pasuk.number, segmentIndex: index + 1,
+                            canonical: segment.value, mode: mode
+                        )
+                    }
+                )
+            }
+            return PerekPasuk(number: pasuk.number, display: display)
+        }
+    }
+
     func searchableVerses() async throws -> [(perekID: Int, verse: PerekPasuk)] {
         let database = try await requiredDatabase()
         let rows = try await database.query(

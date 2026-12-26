@@ -144,7 +144,7 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    private func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
+    func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
         let initialSource = source.label
         XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
         nextButton.tap()
@@ -259,23 +259,6 @@ final class TanahDaily929UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
 
-    private func launchIsolatedApp(
-        homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil
-    ) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
-        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
-        app.launchEnvironment["TANAH_UI_TEST_STARTER_SNAPSHOT"] = starterSnapshot
-        if masoraMenuEnabled {
-            app.launchEnvironment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] = "1"
-        }
-        if let homePerekID {
-            app.launchEnvironment["TANAH_UI_TEST_HOME_PEREK_ID"] = String(homePerekID)
-        }
-        app.launch()
-        return app
-    }
-
     func captureScreenshot(name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -301,6 +284,7 @@ extension TanahDaily929UITests {
         switchControl.tap()
         XCTAssertEqual(toggle.value as? String, "1")
         captureScreenshot(name: "after-preferences-masora-enabled")
+        verifyScripturePreferences(app: app)
         back.tap()
         XCTAssertTrue(masora.waitForExistence(timeout: 5))
 

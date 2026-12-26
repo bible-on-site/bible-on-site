@@ -234,7 +234,16 @@ public struct ReadingUnitPasukRow: Equatable, Identifiable, Sendable {
     public let anchor: Int
     public let perekID: Int
     public let number: Int
-    public let text: String
+    public let aliyahMarkers: [String]
+    let pasuk: PerekPasuk
+
+    public var text: String {
+        pasuk.text
+    }
+
+    public func displayText(preferences: ShellPreferenceSnapshot) -> String {
+        pasuk.displayText(preferences: preferences)
+    }
 
     public var id: String {
         key
@@ -288,14 +297,16 @@ public enum ReadingUnitTextFactory {
         for unit: ReadingUnit,
         pesukimByPerek: [Int: [PerekPasuk]],
         referenceResolver: ReadingReferenceResolver,
-        haftaraCustom: String? = nil
+        haftaraCustom: String? = nil,
+        aliyahCustom: String? = nil
     ) -> [ReadingUnitTextSection] {
         var sections = [
             makeSection(
                 spec: ReadingUnitSectionSpec(key: "torah", title: "קריאת התורה", ranges: unit.ranges),
                 pesukimByPerek: pesukimByPerek,
                 referenceResolver: referenceResolver,
-                startingAnchor: 1
+                startingAnchor: 1,
+                markers: AliyahMarkers.byAddress(layers: unit.aliyahLayers, custom: aliyahCustom)
             )
         ]
         var nextAnchor = sections[0].blocks.flatMap(\.rows).count + 1
@@ -324,7 +335,8 @@ public enum ReadingUnitTextFactory {
         spec: ReadingUnitSectionSpec,
         pesukimByPerek: [Int: [PerekPasuk]],
         referenceResolver: ReadingReferenceResolver,
-        startingAnchor: Int
+        startingAnchor: Int,
+        markers: [AliyahMarkerAddress: [String]] = [:]
     ) -> ReadingUnitTextSection {
         var blocks: [ReadingUnitPerekBlock] = []
         var sliceOrdinal = 0
@@ -334,13 +346,15 @@ public enum ReadingUnitTextFactory {
                 var rows: [ReadingUnitPasukRow] = []
                 for pasuk in pesukimByPerek[slice.perekID] ?? []
                 where pasuk.number >= slice.startPasuk && pasuk.number <= slice.endPasuk {
+                    let address = AliyahMarkerAddress(perekID: slice.perekID, pasuk: pasuk.number)
                     rows.append(
                         ReadingUnitPasukRow(
                             key: "\(spec.key)-\(sliceOrdinal)-\(pasuk.number)",
                             anchor: nextAnchor,
                             perekID: slice.perekID,
                             number: pasuk.number,
-                            text: pasuk.text
+                            aliyahMarkers: markers[address, default: []],
+                            pasuk: pasuk
                         )
                     )
                     nextAnchor += 1

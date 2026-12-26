@@ -61,21 +61,22 @@ public enum StarterArticleCounting {
         snapshot: GetStarterOperation.StarterSnapshot?,
         perekID: Int,
         activeHebrewDateNumber: Int?,
-        schedule: PerekSchedule?
+        schedule: PerekSchedule?,
+        selectedHebrewDateNumber: Int? = nil
     ) -> [GetStarterOperation.StarterArticle] {
         guard let snapshot else {
             return []
         }
-        if let activeHebrewDateNumber,
-            let schedule,
-            let resolved = try? schedule.resolveDay(activeHebrewDateNumber),
-            resolved.perekID == perekID,
-            let override = snapshot.articleHebrewDateOverrides.first(where: {
-                $0.hebrewMonth == (activeHebrewDateNumber / 100) % 100
-                    && $0.hebrewDay == activeHebrewDateNumber % 100
-            })
-        {
-            return snapshot.articles.filter { $0.id == override.articleId }.prefix(1).map { $0 }
+        if let schedule {
+            for date in [selectedHebrewDateNumber, activeHebrewDateNumber].compactMap({ $0 }) {
+                if let resolved = try? schedule.resolveDay(date), resolved.perekID == perekID,
+                    let override = snapshot.articleHebrewDateOverrides.first(where: {
+                        $0.hebrewMonth == (date / 100) % 100 && $0.hebrewDay == date % 100
+                    })
+                {
+                    return snapshot.articles.filter { $0.id == override.articleId }.prefix(1).map { $0 }
+                }
+            }
         }
         return snapshot.articles
             .filter { $0.perekId == perekID }

@@ -3,6 +3,23 @@ import TanahFeatureState
 import XCTest
 
 final class DeepLinkModelTests: XCTestCase {
+    func testCustomSchemeMatchesBothWebsiteTargets() {
+        XCTAssertEqual(
+            DeepLinkParser.parseAppLink(testURL("tanah929://929/154?pasuk=3")),
+            AppLinkTarget(perekID: 154, pasukNumber: 3)
+        )
+        XCTAssertEqual(
+            DeepLinkParser.parseAppLink(testURL("tanah929://929/154/456")),
+            AppLinkTarget(perekID: 154, articleID: 456)
+        )
+        for invalid in [
+            "tanah929://929", "tanah929://other/154", "ftp://xn--febl3a.co.il/929/154",
+            "https://example.com/929/154"
+        ] {
+            XCTAssertNil(DeepLinkParser.parseAppLink(testURL(invalid)))
+        }
+    }
+
     func testPerekLinkParsesPerekAndPasukAnchorForms() throws {
         let queryTarget = try XCTUnwrap(
             DeepLinkParser.parseAppLink(testURL("https://xn--febl3a.co.il/929/154?pasuk=3"))

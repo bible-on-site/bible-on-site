@@ -9,11 +9,13 @@ public struct ReaderTarget: Codable, Equatable, Sendable {
     public let unitID: Int
     public let articleID: Int?
     public let pasukNumber: Int?
+    public let studyDateNumber: Int?
 
-    public init(unitID: Int, articleID: Int? = nil, pasukNumber: Int? = nil) {
+    public init(unitID: Int, articleID: Int? = nil, pasukNumber: Int? = nil, studyDateNumber: Int? = nil) {
         self.unitID = unitID
         self.articleID = articleID
         self.pasukNumber = pasukNumber
+        self.studyDateNumber = studyDateNumber
     }
 
     public init(appLinkTarget: AppLinkTarget) {
@@ -27,9 +29,10 @@ public struct ReaderTarget: Codable, Equatable, Sendable {
     public static func calendar(
         perekID: Int,
         articleID: Int? = nil,
-        pasukNumber: Int? = nil
+        pasukNumber: Int? = nil,
+        studyDateNumber: Int? = nil
     ) -> ReaderTarget {
-        ReaderTarget(unitID: perekID, articleID: articleID, pasukNumber: pasukNumber)
+        ReaderTarget(unitID: perekID, articleID: articleID, pasukNumber: pasukNumber, studyDateNumber: studyDateNumber)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -37,6 +40,7 @@ public struct ReaderTarget: Codable, Equatable, Sendable {
         case perekID
         case articleID
         case pasukNumber
+        case studyDateNumber
     }
 
     public init(from decoder: Decoder) throws {
@@ -56,7 +60,8 @@ public struct ReaderTarget: Codable, Equatable, Sendable {
         self.init(
             unitID: unitID,
             articleID: try container.decodeIfPresent(Int.self, forKey: .articleID),
-            pasukNumber: try container.decodeIfPresent(Int.self, forKey: .pasukNumber)
+            pasukNumber: try container.decodeIfPresent(Int.self, forKey: .pasukNumber),
+            studyDateNumber: try container.decodeIfPresent(Int.self, forKey: .studyDateNumber)
         )
     }
 
@@ -65,5 +70,6 @@ public struct ReaderTarget: Codable, Equatable, Sendable {
         try container.encode(unitID, forKey: .unitID)
         try container.encodeIfPresent(articleID, forKey: .articleID)
         try container.encodeIfPresent(pasukNumber, forKey: .pasukNumber)
+        try container.encodeIfPresent(studyDateNumber, forKey: .studyDateNumber)
     }
 }

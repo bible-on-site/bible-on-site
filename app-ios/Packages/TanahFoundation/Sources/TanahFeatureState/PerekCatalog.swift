@@ -2,15 +2,27 @@ import Foundation
 
 public struct PerekPasuk: Equatable, Identifiable, Sendable {
     public let number: Int
-    public let text: String
+    let display: PasukDisplayText
+
+    public var text: String {
+        display.canonical
+    }
 
     public var id: Int {
         number
     }
 
     public init(number: Int, text: String) {
+        self.init(number: number, display: PasukDisplayText(canonical: text))
+    }
+
+    init(number: Int, display: PasukDisplayText) {
         self.number = number
-        self.text = text
+        self.display = display
+    }
+
+    public func displayText(preferences: ShellPreferenceSnapshot) -> String {
+        display.formatted(preferences: preferences)
     }
 }
 

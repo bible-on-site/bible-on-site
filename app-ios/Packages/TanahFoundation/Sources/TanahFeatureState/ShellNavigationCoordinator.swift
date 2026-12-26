@@ -10,6 +10,8 @@ public actor ShellNavigationCoordinator {
     private var currentGeneration = 0
     private var dependentQueue: [ShellNavigationCommand] = []
     private var pendingAppLink: AppLinkTarget?
+    private var pasukLinkReplay: PasukLinkReplay?
+    private var receivedExternalLinkBeforeStartup = false
     private var platformPoppedRoute: ShellRoute?
     private var platformPopOwnsTransition = false
 
@@ -21,14 +23,15 @@ public actor ShellNavigationCoordinator {
             stack: stack,
             navigationInFlight: navigationInFlight,
             currentGeneration: navigationInFlight ? currentGeneration : nil,
-            pendingAppLink: pendingAppLink
+            pendingAppLink: pendingAppLink,
+            pasukLinkReplay: pasukLinkReplay
         )
     }
 
     /// Restoration replaces the initial pre-startup presentation. It is not a
     /// user transition and therefore does not arm the settle gate.
     public func restore(stack restoredStack: [ShellRoute], pendingAppLink restoredLink: AppLinkTarget?) {
-        guard !startupComplete else {
+        guard !startupComplete, !receivedExternalLinkBeforeStartup else {
             return
         }
         stack = restoredStack
@@ -51,6 +54,8 @@ public actor ShellNavigationCoordinator {
 
     public func receiveAppLink(_ target: AppLinkTarget) async -> ShellNavigationAdmission {
         guard startupComplete else {
+            receivedExternalLinkBeforeStartup = true
+            stack = []
             pendingAppLink = target
             return ShellNavigationAdmission(action: .deferredUntilStartup, generation: nil)
         }
@@ -147,7 +152,7 @@ public actor ShellNavigationCoordinator {
         guard startupComplete,
             !navigationInFlight,
             let readerIndex = stack.lastIndex(where: \.isReader),
-            stack[readerIndex].readerTarget != target
+            stack[readerIndex].readerTarget?.unitID != target.unitID
         else {
             return false
         }
@@ -229,30 +234,25 @@ public actor ShellNavigationCoordinator {
         if let articleID = target.articleID {
             let article = ShellRoute.articleDetail(articleID: articleID, perekID: target.perekID, searchPhrase: nil)
             guard stack.last != article else { return false }
+            if case .calendarReader(let readerTarget) = stack.last, readerTarget.unitID == target.perekID {
+                stack.append(article)
+                return true
+            }
+            if case .articleDetail = stack.last, case .calendarReader = stack.dropLast().last {
+                stack.removeLast(2)
+            }
+            stack.append(.calendarReader(.calendar(perekID: target.perekID)))
             stack.append(article)
             return true
         }
-        // A /929 link belongs to the Perek reading division alone. Other
-        // division readers (parasha/masora/moed) are foreign readers and
-        // must not be retargeted merely because they happen to be in the
-        // stack.
         let readerTarget = ReaderTarget(appLinkTarget: target)
-        if case .articleDetail = stack.last {
-            stack.append(.calendarReader(readerTarget))
-            return true
-        }
-        if let readerIndex = stack.lastIndex(where: {
-            if case .calendarReader = $0 {
-                return true
-            }
-            return false
-        }),
-            let existingTarget = stack[readerIndex].readerTarget
-        {
-            guard existingTarget != readerTarget else {
+        if case .calendarReader(let existingTarget) = stack.last {
+            if existingTarget == readerTarget {
+                guard readerTarget.pasukNumber != nil else { return false }
+                pasukLinkReplay = PasukLinkReplay(target: readerTarget, revision: (pasukLinkReplay?.revision ?? 0) + 1)
                 return false
             }
-            stack[readerIndex] = .calendarReader(readerTarget)
+            stack[stack.count - 1] = .calendarReader(readerTarget)
         } else {
             stack.append(.calendarReader(readerTarget))
         }
