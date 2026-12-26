@@ -35,6 +35,14 @@ internal data class PediaMapPoint(val longitude: Double, val latitude: Double) {
             val longitude = lon?.takeIf { it in -MAX_LONGITUDE..MAX_LONGITUDE } ?: return null
             return lat?.takeIf { it in -MAX_LATITUDE..MAX_LATITUDE }?.let { PediaMapPoint(longitude, it) }
         }
+
+        fun fromGeoJson(vertex: JsonElement): PediaMapPoint? {
+            val position = vertex as? JsonArray ?: return null
+            return from(position.getOrNull(0).numberOrNull(), position.getOrNull(1).numberOrNull())
+        }
+
+        private fun JsonElement?.numberOrNull(): Double? =
+            (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
     }
 }
 
@@ -72,16 +80,9 @@ private fun parseMapPolygon(coordinates: JsonElement): PediaMapPolygon? {
 
 private fun parseMapRing(element: JsonElement): List<PediaMapPoint>? {
     val vertices = element as? JsonArray ?: return null
-    val points = vertices.mapNotNull(::parseMapPoint)
+    val points = vertices.mapNotNull(PediaMapPoint.Companion::fromGeoJson)
     return points.takeIf { it.size == vertices.size && it.size >= MIN_RING_POINTS && it.first() == it.last() }
 }
-
-private fun parseMapPoint(vertex: JsonElement): PediaMapPoint? {
-    val position = vertex as? JsonArray ?: return null
-    return PediaMapPoint.from(position.getOrNull(0).numberOrNull(), position.getOrNull(1).numberOrNull())
-}
-
-private fun JsonElement?.numberOrNull(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
 private const val MIN_RING_POINTS = 4
 private const val MAX_LONGITUDE = 180.0
