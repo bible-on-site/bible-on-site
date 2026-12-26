@@ -49,6 +49,7 @@ class PerekCarousel(
 
     init {
         isFocusable = true
+        isFocusableInTouchMode = true
     }
 
     /** The current 1-based perek position. */
@@ -132,6 +133,7 @@ class PerekCarousel(
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                requestFocus()
                 downRawX = event.rawX
                 downRawY = event.rawY
                 lastRawX = event.rawX
@@ -204,12 +206,13 @@ class PerekCarousel(
         else -> super.onTouchEvent(event)
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val delta = PerekCarouselGeometry.keyboardDelta(keyCode)
+    /** Handles reader page-turn keys forwarded by the shell before view focus navigation. */
+    internal fun handlePageTurnKey(event: KeyEvent): Boolean {
+        val delta = PerekCarouselGeometry.keyboardDelta(event.keyCode)
         if (delta == 0 || !keyboardTurnsAllowed() || position == 0) {
-            return super.onKeyDown(keyCode, event)
+            return false
         }
-        if (event.repeatCount == 0 && !dragging) {
+        if (PerekCarouselGeometry.startsKeyboardTurn(event.action, event.repeatCount, dragging)) {
             settler.turnPage(delta)
         }
         return true

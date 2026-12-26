@@ -144,9 +144,10 @@ class PerekPageContentView(
             }
             false
         }
-        scrollView.viewTreeObserver.addOnScrollChangedListener {
+        scrollView.setOnScrollChangeListener { view, _, scrollY, _, oldScrollY ->
             scrollProbe.publishScrollAnchor(
-                userDriven = !recyclingScrollReset && !pasukLanding.verifiedLandingActive,
+                userDriven = scrollY != oldScrollY && !view.isInLayout &&
+                    !recyclingScrollReset && !pasukLanding.verifiedLandingActive,
             )
         }
         rowsColumn.viewTreeObserver.addOnGlobalLayoutListener {
@@ -522,12 +523,18 @@ class PerekPageContentView(
                 return
             }
             val scrollY = scrollView.scrollY
-            val anchorRow = (0 until rowsColumn.childCount).asSequence()
-                .map(rowsColumn::getChildAt)
-                .firstOrNull { row ->
-                    row.tag is Int && row.top + rowsColumn.top + column.top + row.height > scrollY
-                }
-            val anchor = (anchorRow?.tag as? Int) ?: pesukim.first().pasukNum
+            val rowsTop = rowsColumn.top + column.top - scrollY
+            val visibleCells = (0 until rowsColumn.childCount).asSequence()
+                .mapNotNull { rowsColumn.getChildAt(it) as? LinearLayout }
+                .filter { cell -> cell.tag is Int && rowsTop + cell.bottom > 0 }
+            val firstVisibleText = visibleCells.firstOrNull { cell ->
+                val scripture = cell.getChildAt(0)
+                val cellTop = rowsTop + cell.top
+                cellTop + scripture.bottom > 0 && cellTop + scripture.top < scrollView.height
+            }
+            val anchor = (firstVisibleText?.tag as? Int)
+                ?: (visibleCells.firstOrNull()?.tag as? Int)
+                ?: pesukim.first().pasukNum
             callbacks?.onScrollAnchor(perekId, anchor, contentEndVisible(), userDriven)
         }
 
@@ -575,9 +582,9 @@ class PerekPageContentView(
      */
     fun scrollToPasukAfterLayout(pasukNum: Int) = pasukLanding.scrollAfterLayout(pasukNum)
 
-    internal fun restoreAnchorAfterResize(pasukNum: Int) {
+    internal fun restoreAnchorAfterResize(pasukNum: Int, topInsetPx: Int) {
         if (!pasukLanding.verifiedLandingActive) {
-            scrollToPasukAfterLayout(pasukNum)
+            pasukLanding.scrollAfterLayout(pasukNum, topInsetPx)
         }
     }
 
@@ -604,11 +611,11 @@ class PerekPageContentView(
         }
 
         /** Starts the post-layout verified landing. */
-        fun scrollAfterLayout(pasukNum: Int) {
+        fun scrollAfterLayout(pasukNum: Int, topInsetPx: Int? = null) {
             val generation = ++serial
             verifiedLandingActive = true
             rowsColumn.doOnPreDraw {
-                align(pasukNum, generation, attempt = 0, stablePasses = 0)
+                align(pasukNum, generation, attempt = 0, stablePasses = 0, topInsetPx)
             }
             // Inline settlement can occur after the growth layout has already run.
             // Without this explicit dirty mark that settled tree would never produce
@@ -631,6 +638,7 @@ class PerekPageContentView(
             generation: Int,
             attempt: Int,
             stablePasses: Int,
+            topInsetPx: Int?,
         ) {
             if (generation != serial) {
                 return
@@ -641,14 +649,19 @@ class PerekPageContentView(
                 return
             }
             val rowTop = row.top + rowsColumn.top + column.top
-            val delta = targetScroll(row) - scrollView.scrollY
+            val delta = targetScroll(row, topInsetPx ?: dp(LANDING_TOP_INSET_DP)) - scrollView.scrollY
             val rowVisible = rowTop < scrollView.scrollY + scrollView.height &&
                 rowTop + row.height > scrollView.scrollY
             val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX ||
                 (delta > 0 && rowVisible && !scrollView.canScrollVertically(1))
             val nextStablePasses = if (anchored) stablePasses + 1 else 0
             if (nextStablePasses >= LANDING_STABLE_PASSES) {
-                completePasukLanding(row, pasukNum)
+                if (topInsetPx == null) {
+                    completePasukLanding(row, pasukNum)
+                } else {
+                    scrollProbe.publishScrollAnchor(userDriven = false)
+                    completeVerifiedLanding()
+                }
             } else {
                 if (!anchored && delta != 0) {
                     // The reference jump is unanimated; smooth scrolling spends frames
@@ -657,16 +670,16 @@ class PerekPageContentView(
                     scrollView.scrollTo(0, scrollView.scrollY + delta)
                 }
                 rowsColumn.doOnPreDraw {
-                    align(pasukNum, generation, attempt + 1, nextStablePasses)
+                    align(pasukNum, generation, attempt + 1, nextStablePasses, topInsetPx)
                 }
                 rowsColumn.requestLayout()
             }
         }
 
         /** Content scroll position that keeps the landed row below the floating top chrome. */
-        private fun targetScroll(row: View): Int {
+        private fun targetScroll(row: View, topInsetPx: Int = dp(LANDING_TOP_INSET_DP)): Int {
             val rowTop = row.top + rowsColumn.top + column.top
-            return (rowTop - dp(LANDING_TOP_INSET_DP)).coerceAtLeast(0)
+            return (rowTop - topInsetPx).coerceAtLeast(0)
         }
 
         private fun pasukRow(pasukNum: Int): View? {

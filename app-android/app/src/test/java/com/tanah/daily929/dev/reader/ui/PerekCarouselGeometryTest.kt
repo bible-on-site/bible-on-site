@@ -2,6 +2,8 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val POSITION = 70
@@ -44,6 +46,15 @@ class PerekCarouselGeometryTest {
             assertEquals((929 + delta).coerceAtMost(929), PerekCarouselGeometry.turnTarget(929, actual))
         }
         assertEquals(0, PerekCarouselGeometry.turnTarget(0, 1))
+    }
+
+    /** Host dispatch must not commit again on key release, repeat or while swiping. */
+    @Test
+    fun `one key press can start only one page turn`() {
+        assertTrue(PerekCarouselGeometry.startsKeyboardTurn(KeyEvent.ACTION_DOWN, 0, dragging = false))
+        assertFalse(PerekCarouselGeometry.startsKeyboardTurn(KeyEvent.ACTION_UP, 0, dragging = false))
+        assertFalse(PerekCarouselGeometry.startsKeyboardTurn(KeyEvent.ACTION_DOWN, 1, dragging = false))
+        assertFalse(PerekCarouselGeometry.startsKeyboardTurn(KeyEvent.ACTION_DOWN, 0, dragging = true))
     }
 
     /** A leftward drag brings the next perek toward the viewport and pushes the previous away. */

@@ -290,8 +290,8 @@ internal object ShellAdaptive {
     private const val COMPACT_GRID_COLUMNS = 2
     private const val MEDIUM_GRID_COLUMNS = 3
     private const val EXPANDED_GRID_COLUMNS = 4
-    private const val TWO_PANE_READER_WIDTH_DP = 720f
     private const val MIN_READER_PANE_WIDTH_DP = 240f
     private const val MIN_READER_PANE_HEIGHT_DP = 160f
     private const val COMFORTABLE_PANE_GUTTER_DP = 24f
+    private const val TWO_PANE_READER_WIDTH_DP = 2 * MIN_READER_PANE_WIDTH_DP + COMFORTABLE_PANE_GUTTER_DP
 }

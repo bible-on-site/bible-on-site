@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.Window
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
@@ -49,6 +50,7 @@ open class ProductShellActivity : ComponentActivity() {
                 )
             }
         }
+        window.callback = ReaderKeyCallback(window.callback)
         registerPlatformBackCallback()
     }
 
@@ -116,6 +118,16 @@ open class ProductShellActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         controller.onSaveInstanceState(outState)
+    }
+
+    private inner class ReaderKeyCallback(private val delegate: Window.Callback) : Window.Callback by delegate {
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val state = controller.state
+            val carousel = state.readerSurface?.carousel
+            val readerOwnsKeys = !state.indexPickerVisible && !state.exitPromptVisible &&
+                currentFocus?.onCheckIsTextEditor() != true
+            return (readerOwnsKeys && carousel?.handlePageTurnKey(event) == true) || delegate.dispatchKeyEvent(event)
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

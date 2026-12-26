@@ -29,7 +29,7 @@ class ShellAdaptiveReaderWidthTest {
         val tabletop = adaptiveTestHinge(topDp = 200f, bottomDp = 210f, orientation = ShellHingeOrientation.HORIZONTAL)
         assertEquals(
             ReaderPaneArrangement.SINGLE,
-            ShellAdaptive.readerLayout(window.copy(fontScale = 1.5f)).arrangement,
+            ShellAdaptive.readerLayout(window.copy(fontScale = 2f)).arrangement,
         )
         assertEquals(
             ReaderPaneArrangement.SINGLE,
@@ -44,14 +44,14 @@ class ShellAdaptiveReaderWidthTest {
     /** Spread activation measures the reader content width after the persistent physical-right rail. */
     @Test
     fun `spread activation measures reader width after the persistent navigation rail`() {
-        val fullWindow = adaptiveTestWindow(width = 800f, heightDp = 600f)
+        val fullWindow = adaptiveTestWindow(width = 584f, heightDp = 600f)
         assertEquals(fullWindow, ShellAdaptive.windowInsideNavigationRail(fullWindow, railVisible = false))
         val contentWindow = ShellAdaptive.windowInsideNavigationRail(fullWindow, railVisible = true)
-        assertEquals(720f, contentWindow.widthDp, 0.001f)
+        assertEquals(504f, contentWindow.widthDp, 0.001f)
         assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, ShellAdaptive.readerLayout(contentWindow).arrangement)
 
         val narrowerContent = ShellAdaptive.windowInsideNavigationRail(
-            adaptiveTestWindow(width = 799f, heightDp = 600f),
+            adaptiveTestWindow(width = 583f, heightDp = 600f),
             railVisible = true,
         )
         assertEquals(ReaderPaneArrangement.SINGLE, ShellAdaptive.readerLayout(narrowerContent).arrangement)
@@ -63,20 +63,38 @@ class ShellAdaptiveReaderWidthTest {
         assertEquals(ShellWindowWidthClass.COMPACT, compactContent.widthClass)
 
         val scaledContent = ShellAdaptive.windowInsideNavigationRail(
-            adaptiveTestWindow(width = 800f, heightDp = 600f).copy(fontScale = 1.1f),
+            fullWindow.copy(fontScale = 1.1f),
             railVisible = true,
         )
         assertEquals(ReaderPaneArrangement.SINGLE, ShellAdaptive.readerLayout(scaledContent).arrangement)
     }
 
+    /** The opened foldable can fit its two panes with or without a reported flat fold. */
+    @Test
+    fun `opened foldable fits a spread after the rail at normal text scale`() {
+        val fold = adaptiveTestHinge(leftDp = 337f, rightDp = 337f, orientation = ShellHingeOrientation.VERTICAL)
+            .copy(separating = false, occluding = false)
+        val opened = adaptiveTestWindow(width = 674f, heightDp = 841f)
+        for (window in listOf(opened, opened.copy(hinge = fold))) {
+            val content = ShellAdaptive.windowInsideNavigationRail(window, railVisible = true)
+            assertEquals(594f, content.widthDp, 0.001f)
+            assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, ShellAdaptive.readerLayout(content).arrangement)
+            assertEquals(
+                ReaderPaneArrangement.SINGLE,
+                ShellAdaptive.readerLayout(content.copy(fontScale = 2f)).arrangement,
+            )
+        }
+        assertEquals(ReaderPaneArrangement.SINGLE, ShellAdaptive.readerLayout(adaptiveTestWindow(250f)).arrangement)
+    }
+
     /** Flat spread width scales by the live platform text scale exactly once. */
     @Test
     fun `flat spread activation scales by text size exactly once`() {
-        val scaledWindow = adaptiveTestWindow(width = 750f, heightDp = 600f).copy(fontScale = 1.04f)
+        val scaledWindow = adaptiveTestWindow(width = 525f, heightDp = 600f).copy(fontScale = 1.04f)
         assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, ShellAdaptive.readerLayout(scaledWindow).arrangement)
         assertEquals(
             ReaderPaneArrangement.SINGLE,
-            ShellAdaptive.readerLayout(scaledWindow.copy(widthDp = 740f)).arrangement,
+            ShellAdaptive.readerLayout(scaledWindow.copy(widthDp = 524f)).arrangement,
         )
     }
 

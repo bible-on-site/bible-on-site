@@ -21,6 +21,10 @@ internal object PerekCarouselGeometry {
         else -> 0
     }
 
+    /** Only the first key-down starts a turn, and never during a drag. */
+    fun startsKeyboardTurn(action: Int, repeatCount: Int, dragging: Boolean): Boolean =
+        action == KeyEvent.ACTION_DOWN && repeatCount == 0 && !dragging
+
     fun turnTarget(position: Int, delta: Int): Int =
         if (position in 1..LAST_PEREK_ID) (position + delta).coerceIn(1, LAST_PEREK_ID) else position
 

@@ -85,7 +85,7 @@ class PerekReaderSurface(
     internal var chromeVisible = true
     internal var fullscreen = false
     private var lastAnchorPasuk = 1
-    private var lastAnchorPerekId = 0
+    private val resizeAnchor = ReaderPasukAnchor()
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
@@ -262,9 +262,10 @@ class PerekReaderSurface(
         super.onSizeChanged(w, h, oldw, oldh)
         val wasLaidOut = oldw > 0 && oldh > 0
         val hasViewport = w > 0 && h > 0
-        val hasAnchor = lastAnchorPerekId == displayedPerekId && pendingPasukLanding == null
-        if (wasLaidOut && hasViewport && hasAnchor) {
-            (carousel.currentPage() as? PerekPageContentView)?.restoreAnchorAfterResize(lastAnchorPasuk)
+        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { pendingPasukLanding == null }
+        if (wasLaidOut && hasViewport && anchor != null) {
+            val topInsetPx = if (topChrome.isVisible) topChrome.height else 0
+            (carousel.currentPage() as? PerekPageContentView)?.restoreAnchorAfterResize(anchor, topInsetPx)
         }
     }
 
@@ -353,6 +354,7 @@ class PerekReaderSurface(
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
         if (ready) {
             pendingPasukLanding = null
+            resizeAnchor.update(displayedPerekId, landing, intentional = true)
             page.scrollToPasukAfterLayout(landing)
         }
     }
@@ -408,7 +410,7 @@ class PerekReaderSurface(
                 return
             }
             lastAnchorPasuk = anchorPasukNum
-            lastAnchorPerekId = perekId
+            resizeAnchor.update(perekId, anchorPasukNum, intentional = userDriven)
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
             refreshProgress()
