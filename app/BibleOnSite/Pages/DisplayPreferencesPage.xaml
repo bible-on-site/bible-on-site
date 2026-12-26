@@ -314,9 +314,14 @@
                                 <Entry Text="{Binding DivineNameMaskElohimCustom}"
                                        IsEnabled="{Binding IsMaskElohimCustom}"
                                        AutomationId="MaskElohimCustomEntry"
-                                       SemanticProperties.Description="כתיב מותאם אישית: אלהים"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: אלהים"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
 
                             <!-- יהוה -->
@@ -343,9 +348,14 @@
                                 <Entry Text="{Binding DivineNameMaskYhwhCustom}"
                                        IsEnabled="{Binding IsMaskYhwhCustom}"
                                        AutomationId="MaskYhwhCustomEntry"
-                                       SemanticProperties.Description="כתיב מותאם אישית: יהוה"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: יהוה"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
 
                             <!-- אל -->
@@ -388,9 +398,14 @@
                                 <Entry Text="{Binding DivineNameMaskShaddaiCustom}"
                                        IsEnabled="{Binding IsMaskShaddaiCustom}"
                                        AutomationId="MaskShaddaiCustomEntry"
-                                       SemanticProperties.Description="כתיב מותאם אישית: שדי"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: שדי"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
