@@ -97,7 +97,7 @@ internal class RecitationSurfaceController(
         surface.perushimChrome.focusedPasuk.recitingChanged()
         val follow = preferences.recitationAutoScroll && !page.touched
         if (follow && word != null && word.pasuk != previous) {
-            page.scrollToPasuk(word.pasuk)
+            page.scrollToPasuk(word.pasuk, onlyIfHidden = true)
         }
     }
 

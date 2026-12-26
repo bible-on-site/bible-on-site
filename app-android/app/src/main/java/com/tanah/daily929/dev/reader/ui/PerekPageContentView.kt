@@ -613,8 +613,12 @@ class PerekPageContentView(
      */
     fun scrollToPasukAfterLayout(pasukNum: Int) = pasukLanding.scrollAfterLayout(pasukNum)
 
-    /** Scrolls so [pasukNum] lands near the viewport top — the reader menu's direct jump. */
-    fun scrollToPasuk(pasukNum: Int) = pasukLanding.scrollDirect(pasukNum)
+    /**
+     * Scrolls so [pasukNum] lands near the viewport top — the reader menu's direct
+     * jump. With [onlyIfHidden], a row already on screen stays put.
+     */
+    fun scrollToPasuk(pasukNum: Int, onlyIfHidden: Boolean = false) =
+        pasukLanding.scrollDirect(pasukNum, onlyIfHidden)
 
     /** Frame-verified pasuk landing state machine owned by this page. */
     private inner class PasukLandingController {
@@ -649,9 +653,10 @@ class PerekPageContentView(
         }
 
         /** The reader menu's direct smooth jump. */
-        fun scrollDirect(pasukNum: Int) {
+        fun scrollDirect(pasukNum: Int, onlyIfHidden: Boolean) {
             val row = pasukRow(pasukNum) ?: return
             row.post {
+                if (onlyIfHidden && !needsFollow(row)) return@post
                 scrollView.smoothScrollTo(0, targetScroll(row))
                 completePasukLanding(row, pasukNum)
             }
@@ -693,6 +698,17 @@ class PerekPageContentView(
                 }
                 rowsColumn.requestLayout()
             }
+        }
+
+        private fun needsFollow(row: View): Boolean {
+            val rowTop = row.top + rowsColumn.top + column.top
+            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+            return rowNeedsFollow(
+                rowTop = rowTop,
+                rowBottom = rowTop + row.height,
+                viewportTop = scrollView.scrollY + dp(LANDING_TOP_INSET_DP),
+                viewportBottom = scrollView.scrollY + scrollView.height - obstruction,
+            )
         }
 
         /** Content scroll position that keeps the landed row below the floating top chrome. */
