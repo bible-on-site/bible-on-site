@@ -68,6 +68,14 @@ internal class AuthorPortraitLoaderTest {
     }
 
     @Test
+    fun rejectsUnsupportedOrHostlessAssetOrigins() = runBlocking {
+        for (origin in listOf("file:///assets", "https:///assets", "not a URI")) {
+            val loader = AuthorPortraitLoader(origin, folder.newFolder(), ByteArray::decodeToString)
+            assertNull(loader.load(7))
+        }
+    }
+
+    @Test
     fun refreshesStaleDiskAndMemoryEntriesButKeepsStalePortraitWhenOffline() = runBlocking {
         val directory = folder.newFolder()
         var now = 1_800_000_000_000L

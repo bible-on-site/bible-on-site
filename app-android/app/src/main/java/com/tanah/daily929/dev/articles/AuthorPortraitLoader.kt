@@ -5,7 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -123,7 +123,9 @@ private class AuthorPortraitDiskCache(private val directory: File) {
 }
 
 private fun downloadPortrait(url: String): ByteArray? {
-    val connection = URL(url).openConnection() as? HttpURLConnection ?: return null
+    val uri = runCatching { URI(url) }.getOrNull()
+        ?.takeIf { (it.scheme == "https" || it.scheme == "http") && !it.host.isNullOrBlank() } ?: return null
+    val connection = uri.toURL().openConnection() as HttpURLConnection
     return try {
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
