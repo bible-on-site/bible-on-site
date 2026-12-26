@@ -145,7 +145,7 @@ class PerushimSurfaceController(
     fun sheetInteractionState(): PerushimSheetInteraction = PerushimSheetInteraction(
         open = sheetOpen,
         query = sheetQuery,
-        listScrollY = sheetScrollState.value,
+        listScrollY = pendingSheetScrollRestore.takeIf { it >= 0 } ?: sheetScrollState.value,
     )
 
     /** Releases feature listeners and retires generation-stamped publication. */

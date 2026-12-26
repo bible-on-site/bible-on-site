@@ -1,12 +1,15 @@
 package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
+import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.OverScroller
+import com.tanah.daily929.dev.links.AppLink.LAST_PEREK_ID
 import kotlin.math.abs
 
 /**
@@ -38,6 +41,16 @@ class PerekCarousel(
 
     /** The content adapter — wired once by the reader surface. */
     var adapter: PageAdapter? = null
+
+    internal var reducedMotionProvider: () -> Boolean = {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    internal var keyboardTurnsAllowed: () -> Boolean = { true }
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
 
     /** The current 1-based perek position. */
     var position: Int = 0
@@ -120,13 +133,14 @@ class PerekCarousel(
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                requestFocus()
                 downRawX = event.rawX
                 downRawY = event.rawY
                 lastRawX = event.rawX
                 // A mid-flight settle never blocks the next swipe — the drag retakes control.
                 if (!scroller.isFinished) {
                     scroller.forceFinished(true)
-                    settler.commit()
+                    settler.interrupt()
                     dragging = true
                 }
             }
@@ -171,7 +185,7 @@ class PerekCarousel(
             }
             true
         }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        MotionEvent.ACTION_UP -> {
             if (dragging) {
                 dragging = false
                 velocityTracker?.computeCurrentVelocity(VELOCITY_UNITS_PER_SECOND)
@@ -182,7 +196,26 @@ class PerekCarousel(
             velocityTracker = null
             true
         }
+        MotionEvent.ACTION_CANCEL -> {
+            dragging = false
+            velocityTracker?.recycle()
+            velocityTracker = null
+            settler.cancelSettle()
+            true
+        }
         else -> super.onTouchEvent(event)
+    }
+
+    /** Handles reader page-turn keys forwarded by the shell before view focus navigation. */
+    internal fun handlePageTurnKey(event: KeyEvent): Boolean {
+        val delta = PerekCarouselGeometry.keyboardDelta(event.keyCode)
+        if (delta == 0 || !keyboardTurnsAllowed() || position == 0) {
+            return false
+        }
+        if (PerekCarouselGeometry.startsKeyboardTurn(event.action, event.repeatCount, dragging)) {
+            settler.turnPage(delta)
+        }
+        return true
     }
 
     /** Edge resistance — the corpus ends never drag past their boundary. */
@@ -268,11 +301,25 @@ class PerekCarousel(
 
         /** Cancels any in-flight settle without committing — the drag retakes
          * control mid-flight exactly where the pages are; no position jump. */
-        fun commit() {
+        fun interrupt() {
             settling = false
             scrollInProgress = false
             pendingTarget = 0
             scrollStartOffset = offsetX
+        }
+
+        /** Returns to the committed position without delivering a page change. */
+        fun cancelSettle() {
+            val target = PerekCarouselGeometry.settleTarget(position, 0, cancelled = true)
+            animateTo(target, -offsetX)
+        }
+
+        /** Starts an adjacent keyboard turn when no other turn is settling. */
+        fun turnPage(delta: Int) {
+            val target = PerekCarouselGeometry.turnTarget(position, delta)
+            if (!settling && target != position) {
+                animateTo(target, (target - position) * width - offsetX)
+            }
         }
 
         /** The release decision — fling direction first, then the quarter-width threshold. */
@@ -281,11 +328,10 @@ class PerekCarousel(
             if (width == 0) {
                 return
             }
-            when (targetForRelease(width, velocityX)) {
-                1 -> animateTo(position + 1, width - offsetX)
-                -1 -> animateTo(position - 1, -width - offsetX)
-                else -> animateTo(position, -offsetX)
-            }
+            val target = PerekCarouselGeometry.settleTarget(
+                position, targetForRelease(width, velocityX), cancelled = false,
+            )
+            animateTo(target, (target - position) * width - offsetX)
         }
 
         private fun targetForRelease(width: Int, velocityX: Float): Int {
@@ -317,7 +363,14 @@ class PerekCarousel(
             pendingTarget = targetPosition
             scrollStartOffset = offsetX
             scrollInProgress = false
-            scroller.startScroll(0, 0, remainingX.toInt(), 0, SETTLE_DURATION_MS)
+            val duration = PerekCarouselGeometry.settleDurationMillis(reducedMotionProvider())
+            if (duration == 0) {
+                scroller.forceFinished(true)
+                offsetX = 0f
+                finishSettle()
+                return
+            }
+            scroller.startScroll(0, 0, remainingX.toInt(), 0, duration)
             postInvalidateOnAnimation()
         }
 
@@ -339,9 +392,6 @@ class PerekCarousel(
 
     /** Carousel constants. */
     companion object {
-        /** Settle animation duration — quick enough that a second swipe never feels blocked. */
-        private const val SETTLE_DURATION_MS = 220
-
         /** Horizontal dominance ratio distinguishing a perek swipe from vertical scripture scrolling. */
         private const val HORIZONTAL_DRAG_DOMINANCE = 1.5f
 

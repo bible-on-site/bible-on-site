@@ -92,9 +92,9 @@ class ShellAdaptiveTest {
         assertEquals(40f, layout.gapDp, 0.0001f)
     }
 
-    /** A non-separating flat hinge never forces a cramped spread in a medium-width window. */
+    /** A non-separating but occluding hinge cannot be crossed by a flat spread. */
     @Test
-    fun `flat hinge does not force spread`() {
+    fun `an occluding flat hinge does not force spread`() {
         val hinge = adaptiveTestHinge(
             leftDp = 290f,
             rightDp = 310f,

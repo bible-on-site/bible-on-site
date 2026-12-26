@@ -1,12 +1,34 @@
 package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.ReaderInteractionRestore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The versioned shell snapshot — validation, bounds, and atomic discard. */
 class ShellStateSnapshotTest {
+    /** The validated reader route and open navigation both restore with the companion interaction. */
+    @Test
+    fun `reader anchor companion selection and open picker round trip together`() {
+        val reader = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 42, pasukNumber = 7)
+        val interaction = ReaderInteractionRestore(true, "רש\"י; רמב\"ן", 125, 7, listOf(3, 1))
+        val navigation = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader), indexPickerVisible = true)
+        val companion = interaction.serialize()
+        val restored = ShellStateSnapshot.deserialize(navigation)
+
+        assertEquals(reader, restored?.routes?.lastOrNull())
+        assertEquals(true, restored?.indexPickerVisible)
+        assertEquals(interaction, restored?.restoreReaderInteraction(companion))
+        assertNull(restored?.restoreReaderInteraction("readerv1;1;25;7;3,broken;query"))
+        assertNull(restored?.restoreReaderInteraction(null))
+
+        val root = ShellStateSnapshot.deserialize(ShellStateSnapshot.serialize(listOf(ShellRoute.Home)))
+        assertNull(root?.restoreReaderInteraction(companion))
+
+        val closed = ReaderInteractionRestore(false, "", 0, null, emptyList())
+        assertEquals(closed, restored?.restoreReaderInteraction(closed.serialize()))
+    }
 
     /** The bare root contributes no route entries and restores hidden transient surfaces. */
     @Test
@@ -67,6 +89,7 @@ class ShellStateSnapshotTest {
     /** Corrupt payloads discard rather than partially applying. */
     @Test
     fun `corrupt payloads discard rather than partially applying`() {
+        assertNull(ShellStateSnapshot.deserialize("v2;transient,1,0;calendarReader,42,broken,"))
         assertNull(ShellStateSnapshot.deserialize("v2;transient,0,0;nonexistent-route"))
         assertNull(ShellStateSnapshot.deserialize("v2;transient,x,0"))
         assertNull(ShellStateSnapshot.deserialize("v2;transient,1,1"))
