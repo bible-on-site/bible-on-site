@@ -7,6 +7,7 @@ import java.net.URI
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,30 @@ internal const val READER_STARTER_REVISION_TRANSPORT_IO_LOG =
 
 /** Successful-operation coverage for the feature-facing reader GraphQL boundary. */
 class ReaderGraphQLServiceTest {
+    /** Verifies unknown revision validation retries once and remembers the legacy projection. */
+    @Test
+    fun `unknown revision validation retries once and remembers the legacy projection`() {
+        val legacy = readerJsonResponse("""
+            {"data":{"articleById":{"id":1,"perekId":2,"authorId":3,"abstract":null,
+            "articleContent":"body","name":"title","priority":0,"readingMetric":null,"progressUnits":[]}}}
+        """)
+        val rejection = readerJsonResponse(
+            """{"errors":[{"message":"Cannot query field 'revision' on type 'Article'."}]}""",
+        )
+        val transport = RecordingReaderTransport(listOf(rejection, legacy, legacy))
+        val client = GraphQLOperationClient(endpoint = READER_TEST_ENDPOINT, transport = transport)
+        val service = ReaderGraphQLService(client)
+        assertNull(checkNotNull(service.getArticleById(1)).revision)
+        assertEquals("body", checkNotNull(service.getArticleById(1)).articleContent)
+        val queries = transport.requests.map {
+            GraphQLJson.format.parseToJsonElement(it.body.toString(Charsets.UTF_8))
+                .jsonObject.getValue("query").jsonPrimitive.content
+        }
+        assertTrue(queries.first().contains("revision"))
+        assertFalse(queries[1].contains("revision"))
+        assertEquals(queries[1], queries[2])
+    }
+
     /** Verifies every reader method executes its typed operation and unwraps only its success payload. */
     @Test
     fun `reader methods execute typed operations and unwrap success payloads`() {

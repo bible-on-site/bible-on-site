@@ -54,3 +54,4 @@ nul
 
 /app/.dev.env.local
 .junit-report/
+devops/migration-dashboard/dist/

@@ -2195,7 +2195,7 @@ describe("main", () => {
 			"docs/github/workflows/ci/ci.md",
 			// Nested non-prose assets still count as documentation.
 			"docs/website/bookshelf-first-render.evidence.json",
-			"docs/devops/ios-2635/ab-legs.csv",
+			"docs/devops/metrics.csv",
 			"docs/architecture/service-map.puml",
 			"docs/website/images/screenshot.png",
 		]) {

@@ -37,26 +37,27 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
-import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.shell.CatalogLanePayload
 import com.tanah.daily929.dev.shell.ShellAdaptive
+import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.bookmarks.BookmarksEntry
 
 /**
  * The native preferences screen — the perushim pack lifecycle controls, the
- * durable inline-commentary cap and the recitation section. Other preference families remain outside
- * this native slice rather than rendering dead scaffold rows. All interaction
- * behavior lives in [PerushimPackInteraction]; the composable only mirrors its
- * observable state and forwards user input.
+ * durable inline-commentary cap, bookmarks, recitation, daily perek reminders and the
+ * על הפרק and תצוגה settings the native surfaces consume. Other preference
+ * families remain outside this native slice rather than rendering dead
+ * scaffold rows. Pack behavior lives in [PerushimPackInteraction] and reading
+ * and display setting behavior in [ReadingPreferencesState].
  */
 @Composable
 internal fun PreferencesScreen(
     interaction: PerushimPackInteraction,
-    preferences: AppPreferences?,
+    state: ShellState,
     consumeDownloadRequest: () -> Boolean,
     host: PreferencesHost,
-    recitation: AndroidRecitationEnvironment?,
 ) {
     LaunchedEffect(Unit) {
         interaction.refresh()
@@ -64,6 +65,7 @@ internal fun PreferencesScreen(
             interaction.startDownload()
         }
     }
+    val readingState = remember(state.preferences) { state.preferences?.let(::ReadingPreferencesState) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -85,14 +87,23 @@ internal fun PreferencesScreen(
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(16.dp))
+            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule))
+            Spacer(modifier = Modifier.height(16.dp))
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
+            val preferences = state.preferences
+            val recitation = state.recitationEnvironment
             InlineLimitCard(preferences)
             Spacer(modifier = Modifier.height(16.dp))
             BookmarksEntry(host.onOpenBookmarks)
             if (preferences != null && recitation != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 RecitationPreferencesSection(preferences, recitation)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            readingState?.let {
+                PerekPreferenceCards(it)
+                DisplayPreferenceCards(it)
             }
         }
     }

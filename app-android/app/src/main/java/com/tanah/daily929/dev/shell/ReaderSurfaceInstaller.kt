@@ -92,7 +92,7 @@ internal class ReaderSurfaceInstaller(
                 articleId = null,
             )
         }
-        surface.onUserPasukAnchor = { perekId, pasukNum ->
+        surface.onPasukPositionChanged = { perekId, pasukNum ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
                 pasukNumber = pasukNum,

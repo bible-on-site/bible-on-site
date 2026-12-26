@@ -63,20 +63,22 @@ internal class ReaderMenuController(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setOnClickListener { /* consume — taps inside the panel never dismiss */ }
         }
-        panel.addView(
-            menuToggle(
-                "שניים מקרא ואחד תרגום",
-                R.id.ShnayimMikraCheckBox,
-                surface.controller.modes.shnayimMikraEnabled,
-            ) { surface.controller.modes.toggleShnayimMikra() },
-        )
-        panel.addView(
-            menuToggle(
-                "תיקון קוראים",
-                R.id.TikkunKorimCheckBox,
-                surface.controller.modes.tikkunKorimEnabled,
-            ) { surface.controller.modes.toggleTikkunKorim() },
-        )
+        if (!surface.articleMode.open) {
+            panel.addView(
+                menuToggle(
+                    "שניים מקרא ואחד תרגום",
+                    R.id.ShnayimMikraCheckBox,
+                    surface.controller.modes.shnayimMikraEnabled,
+                ) { surface.controller.modes.toggleShnayimMikra() },
+            )
+            panel.addView(
+                menuToggle(
+                    "תיקון קוראים",
+                    R.id.TikkunKorimCheckBox,
+                    surface.controller.modes.tikkunKorimEnabled,
+                ) { surface.controller.modes.toggleTikkunKorim() },
+            )
+        }
         panel.addView(
             menuToggle(
                 "הסתר שם השם",
@@ -84,6 +86,13 @@ internal class ReaderMenuController(
                 surface.preferences.divineNameMaskingEnabled,
             ) { surface.controller.modes.toggleMasking() },
         )
+        if (!surface.articleMode.open) {
+            addScriptureActions(panel)
+        }
+        return panel
+    }
+
+    private fun addScriptureActions(panel: LinearLayout) {
         if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
             panel.addView(
                 menuAction(taamimLabel()) {
@@ -106,7 +115,6 @@ internal class ReaderMenuController(
                 hideMenu()
             },
         )
-        return panel
     }
 
     /** Dismisses the overlay — Back and scrim taps land here. */

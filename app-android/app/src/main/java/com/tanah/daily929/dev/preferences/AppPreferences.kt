@@ -135,6 +135,16 @@ class AppPreferences(
     val perushFontFactor: Double
         get() = fontFactor * perushFontPercent / 100.0
 
+    var articleFontPercent: Double
+        get() = normalizeFontPercent(store.getDouble(KEY_ARTICLE_FONT_PERCENT, FONT_PERCENT_DEFAULT))
+        set(value) {
+            store.putDouble(KEY_ARTICLE_FONT_PERCENT, normalizeFontPercent(value))
+            notifyChanged()
+        }
+
+    val articleFontFactor: Double
+        get() = fontFactor * articleFontPercent / 100.0
+
     /** Maximum commentary sources shown across a chapter — normalized to the reference 1–100 cap. */
     var inlineCommentaryLimit: Int
         get() = store.getInt(KEY_INLINE_COMMENTARY_LIMIT, INLINE_COMMENTARY_LIMIT_DEFAULT)
@@ -270,9 +280,6 @@ class AppPreferences(
         return true
     }
 
-    private fun normalizeFontPercent(value: Double): Double =
-        if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
-
     /** Removes a listener registered with [addChangeListener]. */
     fun removeChangeListener(listener: () -> Unit) {
         changeListeners.remove(listener)
@@ -314,6 +321,7 @@ class AppPreferences(
 
         /** Normative key for the perush font percent. */
         const val KEY_PERUSH_FONT_PERCENT = "perushFontPercent"
+        const val KEY_ARTICLE_FONT_PERCENT = "articleFontPercent"
 
         /** Normative key for the inline commentary cap. */
         const val KEY_INLINE_COMMENTARY_LIMIT = "inlineCommentaryLimit"
@@ -421,6 +429,9 @@ class AppPreferences(
 
         private fun normalizePerekToLoad(value: Int): Int =
             if (value == PEREK_TO_LOAD_LAST_LEARNT) PEREK_TO_LOAD_LAST_LEARNT else PEREK_TO_LOAD_DEFAULT
+
+        private fun normalizeFontPercent(value: Double): Double =
+            if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
 
         private fun normalizeReadingLetterSpacing(value: Double): Double =
             if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT

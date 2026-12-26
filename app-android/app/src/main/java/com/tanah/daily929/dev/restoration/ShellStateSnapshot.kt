@@ -2,6 +2,8 @@ package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import java.net.URLDecoder
+import java.net.URLEncoder
 
 /** Validated shell navigation and transient-surface state restored as one atomic snapshot. */
 data class ShellNavigationSnapshot(
@@ -46,7 +48,6 @@ private object TransientVisibilityCodec {
 
     private const val ENTRY_NAME = "transient"
     private const val FIELD_COUNT = 3
-    private const val FIELD_SEPARATOR = ","
 }
 
 /**
@@ -64,7 +65,6 @@ object ShellStateSnapshot {
     const val MAX_DEPTH = 16
 
     private const val ENTRY_SEPARATOR = ";"
-    private const val FIELD_SEPARATOR = ","
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
     /**
@@ -82,6 +82,16 @@ object ShellStateSnapshot {
                 is ShellRoute.Home -> error("home is filtered above")
                 is ShellRoute.HomeSearch -> route.routeName
                 is ShellRoute.Scaffold -> route.routeName
+                is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
+                is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
+                    .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
+                is ShellRoute.ArticleDetail -> listOf(
+                    route.routeName,
+                    route.perekId.toString(),
+                    route.articleId.toString(),
+                    URLEncoder.encode(route.searchExcerpt.orEmpty(), TEXT_ENCODING),
+                    URLEncoder.encode(route.searchPhrase.orEmpty(), TEXT_ENCODING),
+                ).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.PerekReader -> buildList {
                     add(route.routeName)
@@ -139,10 +149,11 @@ object ShellStateSnapshot {
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
+            entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") -> parseParashaEntry(entry)
             entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
-            else -> parseReaderEntry(entry)
+            else -> parseArticleEntry(entry) ?: parseReaderEntry(entry)
         }
     }
 
@@ -210,3 +221,35 @@ object ShellStateSnapshot {
     private const val PENDING_LINK_FIELD_COUNT = 3
     private const val INVALID_OPTIONAL_FIELD = -1
 }
+
+private fun parseArticleEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    val perek = fields.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..AppLink.LAST_PEREK_ID }
+    val id = fields.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }
+    return when {
+        fields.first() == "articles" && fields.size == ARTICLE_LIST_FIELDS &&
+            (fields[1].isEmpty() || perek != null) && (fields[2].isEmpty() || id != null) ->
+            ShellRoute.ArticleList(perekId = perek, authorId = id)
+        fields.first() == "articleDetail" && fields.size == ARTICLE_DETAIL_FIELDS &&
+            perek != null && id != null -> try {
+            fun decode(index: Int) = URLDecoder.decode(fields[index], TEXT_ENCODING).ifEmpty { null }
+            ShellRoute.ArticleDetail(id, perek, decode(SEARCH_EXCERPT_FIELD), decode(SEARCH_PHRASE_FIELD))
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        else -> null
+    }
+}
+
+private fun parseParashaEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    val unitId = fields.takeIf { it.size == 2 }?.get(1)?.toIntOrNull()
+    return unitId?.takeIf { it >= 1 }?.let { ShellRoute.ParashaReader(it) }
+}
+
+private const val FIELD_SEPARATOR = ","
+private const val ARTICLE_LIST_FIELDS = 3
+private const val ARTICLE_DETAIL_FIELDS = 5
+private const val SEARCH_EXCERPT_FIELD = 3
+private const val SEARCH_PHRASE_FIELD = 4
+private const val TEXT_ENCODING = "UTF-8"
