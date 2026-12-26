@@ -92,7 +92,7 @@ public enum ShellRoute: Codable, Equatable, Sendable {
         case .preferences: return "העדפות"
         case .search: return "חיפוש"
         case .index: return "ניווט בתנ\"ך"
-        case .calendar: return "לוח שנה"
+        case .calendar: return "לוח לימוד יומי"
         case .parashaList: return "פרשה על הפרק"
         case .masora: return "מסורה על הפרק"
         case .moadim: return "מועדים על הפרק"

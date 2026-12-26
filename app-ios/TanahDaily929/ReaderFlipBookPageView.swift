@@ -20,6 +20,7 @@ struct ReaderFlipBookPageView: View {
     let isVisible: Bool
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
+    let studyDateNumber: Int?
     let onVisiblePasukChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
     @ObservedObject private var recitation: ReaderRecitationController
@@ -38,6 +39,7 @@ struct ReaderFlipBookPageView: View {
         isVisible: Bool,
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
+        studyDateNumber: Int?,
         recitationSelection: ReaderRecitationSelection,
         onVisiblePasukChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
@@ -49,6 +51,7 @@ struct ReaderFlipBookPageView: View {
         self.isVisible = isVisible
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
+        self.studyDateNumber = studyDateNumber
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
         recitation = viewModel.recitation
@@ -305,7 +308,8 @@ extension ReaderFlipBookPageView {
             snapshot: starterSnapshot,
             perekID: perekID,
             activeHebrewDateNumber: viewModel.services.hebrewClock.todayDateNumber(),
-            schedule: catalog?.schedule
+            schedule: catalog?.schedule,
+            selectedHebrewDateNumber: studyDateNumber
         )
     }
 
