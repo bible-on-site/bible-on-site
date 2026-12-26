@@ -9,6 +9,9 @@ class InlinePerushimRenderContext(
     /** Checked commentary displays of one pasuk in catalog order. */
     val displaysForPasuk: (Int) -> List<PerushNoteDisplay>,
 
+    /** Whether the commentary chapter generation feeding [displaysForPasuk] has finished loading. */
+    val chapterLoadSettled: Boolean,
+
     /** Background executor where blocking compressed-note inflation runs. */
     val background: Executor,
 

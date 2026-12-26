@@ -4,6 +4,24 @@ import com.tanah.daily929.dev.content.SqliteAccessException
 
 /** Bounded SQLite queries of the validated notes pack. */
 internal object PerushimNotesQueries {
+    /**
+     * Loads the raw compressed blobs of several perakim in one batched IN
+     * query — the slim search-index hit-body resolution reads exactly the
+     * perekim its candidate set touches, never decoding note text here.
+     */
+    fun loadNoteBlobs(store: PerushimNotesStore, perekIds: Set<Int>): Map<Int, ByteArray> = store.withLock {
+        if (perekIds.isEmpty() || store.refreshAvailabilityLocked() != PerushimNotesAvailability.AVAILABLE) {
+            return@withLock emptyMap()
+        }
+        val placeholders = perekIds.joinToString(",") { "?" }
+        store.connection?.query(
+            "SELECT perek_id, data FROM note_blob WHERE perek_id IN ($placeholders)",
+            perekIds.map { it.toString() },
+        ) { row ->
+            (row.long("perek_id") ?: 0L).toInt() to (row.bytes("data") ?: ByteArray(0))
+        }.orEmpty().toMap()
+    }
+
     /** Loads the compressed chapter object without decoding note strings. */
     fun loadChapter(store: PerushimNotesStore, perekId: Int): PerushNoteChapter? = store.withLock {
         var chapter: PerushNoteChapter? = null

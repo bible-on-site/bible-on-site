@@ -27,7 +27,7 @@ import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
-import com.tanah.daily929.dev.reader.perushim.SearchText
+import com.tanah.daily929.dev.search.SearchText
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable

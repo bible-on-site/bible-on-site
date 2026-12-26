@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.reader.perushim
 
+import com.tanah.daily929.dev.search.SearchText
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,6 +20,23 @@ class PerushimPureLogicTest {
         assertEquals(listOf(20), PerushimSelectionPolicy.toggle(checked, 100, 2))
         assertFalse(PerushimSelectionPolicy.rowEnabled(checked, 40, 2))
         assertTrue(PerushimSelectionPolicy.rowEnabled(checked, 100, 2))
+    }
+
+    /** Search revelation preserves an already-visible hit and evicts only the selection tail at a full cap. */
+    @Test
+    fun `search revelation makes room without disturbing a visible hit`() {
+        assertEquals(
+            listOf(100, 20, 30),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20, 30), 30, 3),
+        )
+        assertEquals(
+            listOf(100, 20, 40),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20, 30), 40, 3),
+        )
+        assertEquals(
+            listOf(100, 20, 40),
+            PerushimSelectionPolicy.showForSearch(listOf(100, 20), 40, 3),
+        )
     }
 
     /** Reconciliation drops unavailable ids first and then trims into the cap in existing order. */

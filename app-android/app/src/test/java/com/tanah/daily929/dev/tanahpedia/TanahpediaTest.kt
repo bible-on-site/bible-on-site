@@ -7,8 +7,6 @@ import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
-import com.tanah.daily929.dev.shell.search.GlobalSearchKind
-import com.tanah.daily929.dev.shell.search.toGlobalSearchHits
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -156,9 +154,11 @@ class TanahpediaTest {
         }
         assertTrue(api.search(ABRAHAM, 100, emptyList()).isEmpty())
         val entry = PediaSearchHit("1", ABRAHAM, ABRAHAM, null, 10)
-        val navigation = listOf(entry, entry.copy(uniqueName = "/")).toGlobalSearchHits().single()
-        assertEquals(GlobalSearchKind.TANAHPEDIA, navigation.kind)
-        assertEquals(ShellRoute.TanahpediaEntry(ABRAHAM), navigation.route)
+        val navigableSlugs = listOf(entry, entry.copy(uniqueName = "/"))
+            .map(PediaSearchHit::uniqueName)
+            .filter(::validPediaSlug)
+        assertEquals(listOf(ABRAHAM), navigableSlugs)
+        assertEquals(ShellRoute.TanahpediaEntry(ABRAHAM), ShellRoute.TanahpediaEntry(navigableSlugs.single()))
     }
 
     /** Site entry links decode once; external and unsupported shapes never become native routes. */

@@ -5,6 +5,7 @@ import android.os.Handler
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.search.ui.SearchResultNavigator
 import java.util.concurrent.ExecutorService
 
 /**
@@ -23,8 +24,14 @@ internal class ShellNavigator(
     var featuredBinder: FeaturedCardBinder? = null
 
     /** User-initiated push — absorbed while a transition is in flight. */
-    fun pushUser(route: ShellRoute) {
-        state.gate.runUserNavigation { performPush(route) }
+    fun pushUser(
+        route: ShellRoute,
+        searchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null,
+    ) {
+        state.gate.runUserNavigation {
+            state.pendingSearchReaderPerushLanding = searchReaderPerushLanding
+            performPush(route)
+        }
     }
 
     /** Dependent/programmatic push — queued behind any in-flight transition. */
@@ -119,6 +126,15 @@ internal class ShellNavigator(
                 )
             }
         }
+        installer.onOpenSearchResult = { result ->
+            when (val resolution = SearchResultNavigator.resolve(result)) {
+                is SearchResultNavigator.Resolution.Push -> pushUser(
+                    route = resolution.route,
+                    searchReaderPerushLanding = resolution.perushLanding,
+                )
+                SearchResultNavigator.Resolution.OpenPerekPicker -> openIndexPicker()
+            }
+        }
         state.readerSurface?.release()
         val surface = installer.createSurface(route)
         surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
@@ -140,6 +156,12 @@ internal class ShellNavigator(
         if (route !is ShellRoute.PerekReader) {
             state.readerSurface?.release()
             state.readerSurface = null
+            state.pendingSearchReaderPerushLanding = null
+        } else if (!readerSurfaceAvailable) {
+            // A one-shot landing belongs transactionally to its accepted push:
+            // when this render cannot construct a reader, it must not leak into
+            // an unrelated reader opened later.
+            state.pendingSearchReaderPerushLanding = null
         }
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()

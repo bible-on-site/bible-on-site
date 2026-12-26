@@ -133,6 +133,7 @@ class PerushimSurfaceController(
         displaysForPasuk = { pasukNum ->
             if (perekId == surface.displayedPerekId) feature.currentSnapshot.displaysForPasuk(pasukNum) else emptyList()
         },
+        chapterLoadSettled = perekId != surface.displayedPerekId || feature.currentSnapshot.chapterLoadSettled,
         background = background,
         handler = handler,
         fontFactor = preferences.perushFontFactor,

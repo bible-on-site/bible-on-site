@@ -47,6 +47,7 @@ class PerekReaderSurface(
     private val background: ExecutorService,
     private val perushimEnvironment: AndroidPerushimEnvironment,
     recitationEnvironment: AndroidRecitationEnvironment,
+    private val searchEnvironment: com.tanah.daily929.dev.search.AndroidSearchEnvironment? = null,
 ) : FrameLayout(context), PerekReaderController.Listener {
 
     /** Outward actions the shell wires. */
@@ -62,6 +63,9 @@ class PerekReaderSurface(
 
         /** An in-app commentary perek link navigates natively. */
         fun onOpenPerekLink(target: com.tanah.daily929.dev.links.AppLink.Target)
+
+        /** A chapter-search result outside the inline pasuk/perush corpus navigates through the shell. */
+        fun onOpenSearchResult(result: com.tanah.daily929.dev.search.SearchResult)
     }
 
     /** The shell-wired outward actions. */
@@ -74,6 +78,13 @@ class PerekReaderSurface(
 
     /** A pending pasuk landing — scroll+highlight after the chapter loads. */
     var pendingPasukLanding: Int?
+        get() = pasukLandingRequest.target?.pasukNumber
+        set(value) {
+            pasukLandingRequest.target = value?.let(ReaderLandingTarget::Pasuk)
+        }
+
+    /** A pending exact search landing — scripture or commentary — after the chapter settles. */
+    var pendingReaderLanding: ReaderLandingTarget?
         get() = pasukLandingRequest.target
         set(value) {
             pasukLandingRequest.target = value
@@ -136,6 +147,9 @@ class PerekReaderSurface(
     internal val perushimButton = ImageButton(context)
     internal val exitFullscreenButton = ReaderExitFullscreenButton(context)
     private val themeController = ThemeController()
+
+    /** The floating chapter-search overlay — created when the composition supplies search services. */
+    internal val searchOverlay: ReaderSearchOverlay? = searchEnvironment?.let { ReaderSearchOverlay(this, it) }
 
     init {
         // The Compose adapter owns the single migration-facing PerekReaderSurface
@@ -302,6 +316,7 @@ class PerekReaderSurface(
         // Foreground-first: exit fullscreen and menu keep their prior ownership;
         // the focused pasuk then closes before the sheet preserved beneath it.
         return when {
+            searchOverlay?.handleBack() == true -> true
             fullscreen -> {
                 navigation.setFullscreen(false)
                 true
@@ -336,6 +351,7 @@ class PerekReaderSurface(
         released = true
         articleMode.view.disposeComposition()
         recitation.release()
+        searchOverlay?.close()
         perushimChrome.close()
         controller.close()
     }
@@ -403,9 +419,9 @@ class PerekReaderSurface(
             !controller.modes.taamimTableLoadFailed
         val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-        pasukLandingRequest.takeIfReady(ready)?.let { landing ->
-            resizeAnchor.update(displayedPerekId, landing, intentional = true)
-            page.scrollToPasukAfterLayout(landing)
+        pasukLandingRequest.takeIfReady(ready)?.let { target ->
+            resizeAnchor.update(displayedPerekId, target.pasukNumber, intentional = true)
+            page.pasukLanding.scrollAfterLayout(target)
         }
     }
 
@@ -448,6 +464,15 @@ class PerekReaderSurface(
             val bottomChromeVisible = !fullscreen && bottomBar.isVisible
             return if (bottomChromeVisible) {
                 dp(BOTTOM_BAR_HEIGHT_DP)
+            } else {
+                0
+            }
+        }
+
+        override fun topChromeObstructionPx(): Int {
+            val topChromeVisible = !fullscreen && topChrome.isVisible
+            return if (topChromeVisible) {
+                dp(TOP_CHROME_HEIGHT_DP)
             } else {
                 0
             }

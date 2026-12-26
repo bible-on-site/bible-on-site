@@ -13,6 +13,7 @@ import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
@@ -52,6 +53,9 @@ internal class ShellState {
     /** Installed recordings shared by the reader and preferences. */
     var recitationEnvironment: AndroidRecitationEnvironment? = null
 
+    /** Shell-scoped search services shared by the unified search surface. */
+    var searchEnvironment: AndroidSearchEnvironment? = null
+
     /** The preferences pack row's shell-lifetime interaction owner. */
     var perushimPackInteraction: PerushimPackInteraction? = null
 
@@ -60,6 +64,9 @@ internal class ShellState {
 
     /** One-shot reader interaction restoration payload consumed by the next reader construction. */
     var readerInteractionRestore: ReaderInteractionRestore? = null
+
+    /** One-shot exact perush landing carried by a search-result push, consumed by the next reader construction. */
+    var pendingSearchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null
 
     /** The offline starter snapshot when a valid cache exists. */
     var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)

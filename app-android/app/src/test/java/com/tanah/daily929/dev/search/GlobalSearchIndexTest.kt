@@ -1,4 +1,4 @@
-package com.tanah.daily929.dev.shell.search
+package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.catalog.CatalogPerek
 import com.tanah.daily929.dev.catalog.PerekCatalog
@@ -14,7 +14,7 @@ internal class GlobalSearchIndexTest {
     fun `empty search proposes four destinations without a content catalog`() {
         val results = GlobalSearchIndex(null).find("  ")
 
-        assertEquals(listOf("לוח שנה", "מסורה על הפרק", "הרבנים הכותבים", "ניווט בתנ\"ך"), results.map { it.title })
+        assertEquals(listOf("לוח שנה", "מסורה", "רבנים וכותבים", "ניווט בתנ\"ך"), results.map { it.title })
         assertNull(results.last().route)
     }
 
@@ -27,6 +27,7 @@ internal class GlobalSearchIndexTest {
             index.find("יוֹמִי CALENDAR").single().route,
         )
         assertTrue(index.find("CALENDAR missing").isEmpty())
+        assertEquals("ניווט בתנ\"ך", index.find("התנך").single().title)
     }
 
     @Test
@@ -58,17 +59,6 @@ internal class GlobalSearchIndexTest {
     }
 
     private fun reader(perekId: Int) = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId)
-
-    @Test
-    fun `local result cap never excludes Tanahpedia hits`() {
-        val perakim = (1..70).map { GlobalSearchHit("פרק", "", reader(it)) }
-        val entry = GlobalSearchHit("אברהם", "", ShellRoute.TanahpediaEntry("abraham"))
-
-        assertEquals(perakim.take(10) + entry, visibleGlobalSearchHits(perakim, listOf(entry), 10))
-        assertEquals(perakim.take(50) + entry, visibleGlobalSearchHits(perakim, listOf(entry), 50))
-        assertEquals(listOf(entry), visibleGlobalSearchHits(emptyList(), listOf(entry), 10))
-        assertTrue(visibleGlobalSearchHits(emptyList(), emptyList(), 10).isEmpty())
-    }
 
     private val index = GlobalSearchIndex(
         PerekCatalog(

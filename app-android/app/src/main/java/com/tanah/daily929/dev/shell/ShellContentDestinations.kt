@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -24,7 +26,7 @@ import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
 import com.tanah.daily929.dev.shell.parasha.ParashaScreen
-import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
+import com.tanah.daily929.dev.search.ui.SearchScreenHost
 
 @Composable
 internal fun InfoDestinationContent(
@@ -45,14 +47,27 @@ internal fun InfoDestinationContent(
 
 @Composable
 internal fun GlobalSearchDestination(state: ShellState, navigator: ShellNavigator, capsuleVisible: Boolean) {
-    GlobalSearchScreen(state.catalog, state.starterSnapshot?.content, capsuleVisible) { hit ->
-        when (val destination = hit.route) {
-            null -> navigator.openIndexPicker()
-            ShellRoute.Home -> navigator.navigateHome()
-            else -> navigator.pushUser(destination)
-        }
+    val environment = state.searchEnvironment ?: return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(top = if (capsuleVisible) SEARCH_CAPSULE_CLEARANCE_DP.dp else SEARCH_TOP_CLEARANCE_DP.dp),
+    ) {
+        SearchScreenHost(
+            environment = environment,
+            catalog = state.catalog,
+            navigator = navigator,
+            onOpenPerushimDownload = {
+                state.perushimDownloadRequested = true
+                navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+            },
+        )
     }
 }
+
+private const val SEARCH_CAPSULE_CLEARANCE_DP = 64
+private const val SEARCH_TOP_CLEARANCE_DP = 20
 
 @Composable
 internal fun AuthorsDestination(state: ShellState, capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {

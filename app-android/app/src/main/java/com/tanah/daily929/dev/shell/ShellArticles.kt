@@ -48,6 +48,7 @@ internal class ShellArticles(
             handler.post {
                 if (snapshot != null) {
                     state.starterSnapshot = snapshot
+                    state.searchEnvironment?.starterSnapshot = snapshot
                     state.readerSurface?.articleMode?.refreshCount()
                     if (state.navigationModel.currentRoute() is ShellRoute.Home) navigator.featuredBinder?.bind()
                 }

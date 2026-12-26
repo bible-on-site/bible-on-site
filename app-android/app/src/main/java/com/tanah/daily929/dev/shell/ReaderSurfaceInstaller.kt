@@ -32,6 +32,9 @@ internal class ReaderSurfaceInstaller(
     /** Native perek navigation requested by an in-app commentary link. */
     var onOpenPerekLink: (AppLink.Target) -> Unit = {}
 
+    /** Shell navigation requested by a chapter-search result outside the inline reader corpus. */
+    var onOpenSearchResult: (com.tanah.daily929.dev.search.SearchResult) -> Unit = {}
+
     /**
      * Builds the reader surface for [route] with its launch resolution
      * applied — the caller only adds it to the view hierarchy.
@@ -54,19 +57,42 @@ internal class ReaderSurfaceInstaller(
             background = background,
             perushimEnvironment = environments.first,
             recitationEnvironment = environments.second,
+            searchEnvironment = state.searchEnvironment,
         )
-        val openPicker: () -> Unit = { onOpenPicker() }
+        installCallbacks(surface)
+        val resolution = resolveReaderLaunch(route)
+        applyRestoration(surface, resolution)
+        surface.openAt(resolution.perekId, userInitiated = false)
+        bindNavigationState(surface, controller)
+        return surface
+    }
+
+    /** Wires the surface's outward user intents into the navigator-owned callbacks. */
+    private fun installCallbacks(surface: PerekReaderSurface) {
         surface.callbacks = object : PerekReaderSurface.Callbacks {
-            override fun onOpenPicker() = openPicker()
+            override fun onOpenPicker() = this@ReaderSurfaceInstaller.onOpenPicker()
             override fun todaysPerekId(): Int = resolveTodaysPerekId()
             override fun onOpenPerushimDownloadPreferences() =
                 this@ReaderSurfaceInstaller.onOpenPerushimDownloadPreferences()
 
             override fun onOpenPerekLink(target: AppLink.Target) =
                 this@ReaderSurfaceInstaller.onOpenPerekLink(target)
+
+            override fun onOpenSearchResult(result: com.tanah.daily929.dev.search.SearchResult) =
+                this@ReaderSurfaceInstaller.onOpenSearchResult(result)
         }
-        val resolution = resolveReaderLaunch(route)
-        surface.pendingPasukLanding = resolution.pasukNumber
+    }
+
+    /** Consumes pending landing/interaction payloads exactly once and primes the surface before content load. */
+    private fun applyRestoration(surface: PerekReaderSurface, resolution: ReaderLaunchResolution.Resolution) {
+        val searchPerushLanding = state.pendingSearchReaderPerushLanding
+            ?.takeIf { it.pasukNumber == resolution.pasukNumber }
+        state.pendingSearchReaderPerushLanding = null
+        if (searchPerushLanding != null) {
+            surface.pendingReaderLanding = searchPerushLanding
+        } else {
+            surface.pendingPasukLanding = resolution.pasukNumber
+        }
         val interaction = state.readerInteractionRestore
         state.readerInteractionRestore = null
         if (interaction != null) {
@@ -80,12 +106,22 @@ internal class ReaderSurfaceInstaller(
                 ),
             )
         }
+        if (searchPerushLanding != null) {
+            // Global-search commentary hits carry their exact note identity, but the
+            // chapter initially renders the session's ordinary selection. Reveal the
+            // hit through the same bounded search-selection policy before the payload
+            // load starts, or the landing probe would never find its inline block.
+            surface.perushimFeature.showPerushForSearch(searchPerushLanding.perushId)
+        }
         state.navigationModel.updateCurrentReaderTarget(
             perekId = resolution.perekId,
             pasukNumber = resolution.pasukNumber,
             articleId = resolution.articleId,
         )
-        surface.openAt(resolution.perekId, userInitiated = false)
+    }
+
+    /** Mirrors user perek/pasuk movement back into the shell restoration model. */
+    private fun bindNavigationState(surface: PerekReaderSurface, controller: PerekReaderController) {
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
@@ -100,7 +136,6 @@ internal class ReaderSurfaceInstaller(
                 articleId = null,
             )
         }
-        return surface
     }
 
     /** The launch-chain input assembly — pending links consume exactly once, here. */

@@ -168,6 +168,28 @@ val copyRecitationPackAssets = tasks.register<Sync>("copyRecitationPackAssets") 
     }
     into(recitationPackAssetsDirectory)
 }
+// The delivered prebuilt search index ships exactly like the notes payload:
+// gzip-compressed under the `.gzip` suffix so first-use adoption is a rename,
+// never the multi-minute device-side notes import. The asset name must stay in
+// sync with AndroidSearchIndexContentSources.SEARCH_INDEX_PAYLOAD_ASSET_NAME.
+val searchIndexPayloadSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
+        "sefaria-dump-5784-sivan-4.hebrew_search.sqlite.gz",
+)
+val searchIndexPayloadAssetName = searchIndexPayloadSource.asFile.name.removeSuffix(".gz") + ".gzip"
+val searchIndexPayloadAssetsDirectory = layout.buildDirectory.dir("generated/search-index-payload-assets")
+val copySearchIndexPayloadAsset = tasks.register<Sync>("copySearchIndexPayloadAsset") {
+    doFirst {
+        check(searchIndexPayloadSource.asFile.isFile) {
+            "Missing shared compressed search-index payload: $searchIndexPayloadSource"
+        }
+    }
+    from(searchIndexPayloadSource.asFile.parent) {
+        include(searchIndexPayloadSource.asFile.name)
+        rename(searchIndexPayloadSource.asFile.name, searchIndexPayloadAssetName)
+    }
+    into(searchIndexPayloadAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -283,6 +305,9 @@ androidComponents {
                 task.destinationDirectory
             }
             variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationPackAssets) { task ->
+                task.destinationDirectory
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(copySearchIndexPayloadAsset) { task ->
                 task.destinationDirectory
             }
         }
