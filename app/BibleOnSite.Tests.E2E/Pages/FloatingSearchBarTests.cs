@@ -64,12 +64,20 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         var input = await OpenHomeSearchWithResultsAsync();
         fixture.ActivateWindow();
         input.Focus();
+        (await fixture.WaitForElementAsync(_ => input.FrameworkAutomationElement.HasKeyboardFocus ? input : null))
+            .Should().NotBeNull("Tab navigation starts in the search input");
 
         AutomationElement? focused = null;
         for (var press = 0; press < 12 && focused is null; press++)
         {
+            var previous = FocusedElement();
             fixture.AssertForeground();
             WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
+            (await fixture.WaitForElementAsync(_ =>
+            {
+                var current = FocusedElement();
+                return current is not null && !current.Equals(previous) ? current : null;
+            }, TimeSpan.FromSeconds(1))).Should().NotBeNull("each Tab moves focus before the next key is sent");
             focused = FocusedResult();
         }
         focused.Should().NotBeNull("Tab should reach a result; actual focus: {0}", DescribeFocusedElement());

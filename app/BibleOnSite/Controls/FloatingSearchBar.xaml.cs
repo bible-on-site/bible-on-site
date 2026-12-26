@@ -33,10 +33,8 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         DebugLog.Write("[Startup] FloatingSearchBar XAML initialized");
 #if WINDOWS
         _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
-        var resultsLayout = new GridItemsLayout(ItemsLayoutOrientation.Vertical);
-        var recentLayout = new GridItemsLayout(ItemsLayoutOrientation.Vertical);
-        ResultsList.ItemsLayout = resultsLayout;
-        RecentList.ItemsLayout = recentLayout;
+        SearchGridLayout.ConfigureWindows(SearchPanel, ResultsList);
+        SearchGridLayout.ConfigureWindows(SearchPanel, RecentList);
         ResultsList.HandlerChanged += (_, _) =>
         {
             if (ResultsList.Handler?.PlatformView is WinItemsView items)
@@ -54,15 +52,6 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
                 ResultsList.SelectionMode = SelectionMode.Single;
             }
         };
-        void UpdateGridSpan()
-        {
-            var span = SearchGridLayout.SearchGridSpan(SearchPanel.Width);
-            resultsLayout.Span = span;
-            recentLayout.Span = span;
-        }
-        UpdateGridSpan();
-        Loaded += (_, _) => UpdateGridSpan();
-        SearchPanel.SizeChanged += (_, _) => UpdateGridSpan();
 #endif
         if (Config.HomeUxPreview.Enabled) { ConfigurePreviewSearch(); }
         BindingContext = _viewModel;

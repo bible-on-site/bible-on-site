@@ -92,11 +92,17 @@
   <Label Grid.Row="2" x:Name="HintText" Margin="16,20" FontSize="15" IsVisible="False"
    Text="חיפוש ערכים בתנכפדיה - אישים, מקומות, אירועים ועוד"
    TextColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"/>
-  <Grid x:Name="FilterSheetOverlay" Grid.RowSpan="3" IsVisible="False" ZIndex="20">
+  </Grid>
+  <Grid x:Name="FilterSheetOverlay" Grid.RowSpan="2" IsVisible="False" ZIndex="20">
    <Grid BackgroundColor="#66000000"><Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnSheetDismissed"/></Grid.GestureRecognizers></Grid>
    <Border x:Name="FilterSheet" AutomationId="TanahpediaSearchSheet" VerticalOptions="End" HeightRequest="420"
     StrokeShape="RoundRectangle 24,24,0,0" StrokeThickness="0" Padding="16,8,16,16"
     BackgroundColor="{AppThemeBinding Light=White, Dark=#1C2635}">
+    <Border.MaximumWidthRequest>
+     <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+      <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ReaderColumnMaxWidth}"/>
+     </OnPlatform>
+    </Border.MaximumWidthRequest>
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
      <Grid HeightRequest="20">
       <Grid.GestureRecognizers><PanGestureRecognizer PanUpdated="OnSheetPanUpdated"/></Grid.GestureRecognizers>
@@ -113,7 +119,6 @@
      </ScrollView>
     </Grid>
    </Border>
-  </Grid>
   </Grid>
  </Grid>
 </ContentView>

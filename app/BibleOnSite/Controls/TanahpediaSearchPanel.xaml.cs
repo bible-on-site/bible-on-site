@@ -41,12 +41,7 @@ public partial class TanahpediaSearchPanel : ContentView
         InitializeComponent();
 #if WINDOWS
         _filterSheetFocusScope = new PopupFocusScope(FilterSheetOverlay);
-        var resultsLayout = new GridItemsLayout(ItemsLayoutOrientation.Vertical);
-        ResultsList.ItemsLayout = resultsLayout;
-        void UpdateGridSpan() => resultsLayout.Span = SearchGridLayout.SearchGridSpan(SearchPanel.Width);
-        UpdateGridSpan();
-        Loaded += (_, _) => UpdateGridSpan();
-        SearchPanel.SizeChanged += (_, _) => UpdateGridSpan();
+        SearchGridLayout.ConfigureWindows(SearchPanel, ResultsList);
 #endif
         BindingContext = _viewModel;
         UpdateStatus();
