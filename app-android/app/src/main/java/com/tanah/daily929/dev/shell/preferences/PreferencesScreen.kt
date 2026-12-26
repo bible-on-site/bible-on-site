@@ -37,16 +37,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
+import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * The native preferences screen — the על הפרק and תצוגה settings the native
- * surfaces consume, the perushim pack lifecycle controls and the durable
- * inline-commentary cap. Other preference families remain outside this native
- * slice rather than rendering dead scaffold rows. Pack behavior lives in
- * [PerushimPackInteraction] and setting behavior in [ReadingPreferencesState].
+ * The native preferences screen — the perushim pack lifecycle controls, the
+ * durable inline-commentary cap, the recitation section and the על הפרק and
+ * תצוגה settings the native surfaces consume. Other preference families remain
+ * outside this native slice rather than rendering dead scaffold rows. Pack
+ * behavior lives in [PerushimPackInteraction] and setting behavior in
+ * [ReadingPreferencesState].
  */
 @Composable
 internal fun PreferencesScreen(
@@ -55,6 +57,7 @@ internal fun PreferencesScreen(
     consumeDownloadRequest: () -> Boolean,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    recitation: AndroidRecitationEnvironment?,
 ) {
     LaunchedEffect(Unit) {
         interaction.refresh()
@@ -87,6 +90,10 @@ internal fun PreferencesScreen(
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
             InlineLimitCard(preferences)
+            if (preferences != null && recitation != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                RecitationPreferencesSection(preferences, recitation)
+            }
             Spacer(modifier = Modifier.height(16.dp))
             readingState?.let {
                 PerekPreferenceCards(it)
