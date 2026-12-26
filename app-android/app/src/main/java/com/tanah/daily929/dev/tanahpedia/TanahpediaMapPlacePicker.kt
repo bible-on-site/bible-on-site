@@ -15,6 +15,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+internal fun uniqueMapActionLabels(names: List<String>): List<String> {
+    val reserved = names.toMutableSet()
+    val seen = mutableSetOf<String>()
+    return names.map { name ->
+        if (seen.add(name)) {
+            name
+        } else {
+            generateSequence(2) { it + 1 }.map { "$name ($it)" }.first(reserved::add)
+        }
+    }
+}
+
 @Composable
 internal fun TanahpediaMapPlacePicker(places: List<PediaMapPlace>, select: (PediaMapPlace) -> Unit) {
     var expanded by remember(places) { mutableStateOf(false) }

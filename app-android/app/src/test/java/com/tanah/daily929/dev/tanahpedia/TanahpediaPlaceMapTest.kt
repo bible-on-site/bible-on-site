@@ -19,6 +19,20 @@ import org.junit.Test
 
 /** Geometry queries, GeoJSON parsing, and the map coordinate system. */
 class TanahpediaPlaceMapTest {
+    /** An existing numbered name keeps its label when another name repeats. */
+    @Test
+    fun `assigns distinct action labels without colliding with original place names`() {
+        val name = "בית אל"
+        val numberedName = "$name (2)"
+        val other = "בית לחם"
+
+        assertEquals(
+            listOf(name, "$name (3)", other, numberedName, "$name (4)", "$numberedName (2)"),
+            uniqueMapActionLabels(listOf(name, name, other, numberedName, name, numberedName)),
+        )
+        assertTrue(uniqueMapActionLabels(emptyList()).isEmpty())
+    }
+
     /** The entry-scoped query retains pins, polygons, and both together. */
     @Test
     fun `decodes mixed geometry rows from the entry query`() = runBlocking {

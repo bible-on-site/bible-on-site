@@ -98,8 +98,9 @@ private const val MAX_CANVAS_ACCESSIBILITY_ACTIONS = 31
 
 private fun Modifier.placeAccessibility(places: List<PediaMapPlace>, select: (PediaMapPlace) -> Unit) = semantics {
     // Compose rejects 32 or more actions on one node; the picker exposes the full list.
-    customActions = places.take(MAX_CANVAS_ACCESSIBILITY_ACTIONS).map { place ->
-        CustomAccessibilityAction(label = place.name) {
+    val visiblePlaces = places.take(MAX_CANVAS_ACCESSIBILITY_ACTIONS)
+    customActions = visiblePlaces.zip(uniqueMapActionLabels(visiblePlaces.map { it.name })) { place, label ->
+        CustomAccessibilityAction(label = label) {
             select(place)
             true
         }
