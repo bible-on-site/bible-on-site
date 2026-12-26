@@ -237,6 +237,10 @@ public actor ShellNavigationCoordinator {
         // must not be retargeted merely because they happen to be in the
         // stack.
         let readerTarget = ReaderTarget(appLinkTarget: target)
+        if case .articleDetail = stack.last {
+            stack.append(.calendarReader(readerTarget))
+            return true
+        }
         if let readerIndex = stack.lastIndex(where: {
             if case .calendarReader = $0 {
                 return true
