@@ -23,7 +23,7 @@ public struct MasoraPasukRow: Equatable, Identifiable, Sendable {
     }
 
     public func displayText(preferences: ShellPreferenceSnapshot) -> String {
-        display.formatted(preferences: preferences)
+        display.formatted(preferences: preferences, verse: (perekID, pasukNumber))
     }
 }
 

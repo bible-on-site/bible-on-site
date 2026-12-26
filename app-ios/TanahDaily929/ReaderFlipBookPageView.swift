@@ -271,7 +271,7 @@ extension ReaderFlipBookPageView {
     }
 
     private func scriptureText(_ pasuk: PerekPasuk) -> Text {
-        let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot)
+        let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot, perekID: perekID)
         let number = "\(HebrewNumerals.letters(for: pasuk.number))  "
         guard recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number,
             let range = highlightedRange(of: word, in: text)
@@ -295,7 +295,9 @@ extension ReaderFlipBookPageView {
                 perekID: perekID, pasuk: candidate.pasuk, segmentIndex: candidate.segment, canonical: candidate.text,
                 mode: mode
             )
-            let masked = DivineNameMasking.maskText(display, enabled: preferences.divineNameMaskingEnabled)
+            let masked = DivineNameMasking.maskText(
+                display, enabled: preferences.divineNameMaskingEnabled, verse: (perekID, candidate.pasuk)
+            )
             guard let range = text.range(of: masked, range: start..<text.endIndex) else { continue }
             if candidate.segment == word.segment { return range }
             start = range.upperBound

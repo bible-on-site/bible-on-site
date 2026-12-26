@@ -30,6 +30,43 @@ final class DivineNameMaskingTests: XCTestCase {
         XCTAssertEqual(mask(nonNames), nonNames)
     }
 
+    func testCanonicalDemonstrativesKeepTheirPointingWhileDivineNamesAreMasked() {
+        let demonstratives = [
+            (19, 8, "הָאֵל֙"), (19, 25, "הָאֵ֔ל"), (26, 3, "הָאֵ֔ל"), (26, 4, "הָאֵ֑ל"),
+            (108, 27, "הָאֵ֔ל"), (157, 42, "הָאֵ֖ל"), (160, 22, "הָאֵ֛ל"), (172, 11, "הָאֵֽל׃"),
+            (846, 15, "אֵ֚ל"), (884, 8, "אֵ֛ל")
+        ]
+        for (perek, pasuk, word) in demonstratives {
+            XCTAssertEqual(DivineNameMasking.maskText(word, enabled: true, verse: (perek, pasuk)), word)
+        }
+        XCTAssertEqual(DivineNameMasking.maskText("הָאֵל֙", enabled: true, verse: (31, 13)), "הא-ל")
+        XCTAssertEqual(DivineNameMasking.maskText("לָאֵ֖ל", enabled: true, verse: (35, 3)), "לא-ל")
+        XCTAssertEqual(
+            DivineNameMasking.maskText("יְהוָה֙ אֱלֹהֶ֜יךָ אֶת־הַגּוֹיִ֥ם הָאֵ֛ל", enabled: true, verse: (160, 22)),
+            "ה' א-להיך אֶת־הַגּוֹיִ֥ם הָאֵ֛ל"
+        )
+    }
+
+    func testCanonicalVerseFormattingPreservesDemonstrativesInReaderAndReadingUnits() throws {
+        let text = "הָאֵ֔ל"
+        let coordinate = ScriptureCoordinate(perekID: 19, pasuk: 25)
+        let pasuk = PerekPasuk(number: 25, text: text)
+        let unit = ReadingUnit(
+            unitID: 1, slug: "vayera", seferID: 1, seferName: "בראשית", order: 1, heading: "וירא", closingBreak: nil,
+            ranges: [ScriptureRange(start: coordinate, end: coordinate)], auxiliaryReadings: []
+        )
+        let preferences = ShellPreferenceSnapshot(divineNameMaskingEnabled: true)
+        XCTAssertEqual(pasuk.displayText(preferences: preferences, perekID: 19), text)
+        let sections = ReadingUnitTextFactory.sections(
+            for: unit, pesukimByPerek: [19: [pasuk]], referenceResolver: ReadingReferenceResolver(catalog: nil)
+        )
+        let readingRow = try XCTUnwrap(sections.first?.blocks.first?.rows.first)
+        XCTAssertEqual(readingRow.displayText(preferences: preferences), text)
+        let segmented = SegmentedPerekPasuk(number: 25, segments: [TanahPasukSegment(type: .qri, value: text)])
+        let masoraRow = try XCTUnwrap(MasoraUnitTextFactory.rows(for: unit, pesukimByPerek: [19: [segmented]]).first)
+        XCTAssertEqual(masoraRow.displayText(preferences: preferences), text)
+    }
+
     func testShaddaiOptionRecognizesDageshButRejectsSinDotAndPointedFieldForms() {
         var options = DivineNameMasking.Options()
         options.shaddai = .hyphen

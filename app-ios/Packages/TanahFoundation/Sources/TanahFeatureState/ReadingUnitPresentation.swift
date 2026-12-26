@@ -242,7 +242,7 @@ public struct ReadingUnitPasukRow: Equatable, Identifiable, Sendable {
     }
 
     public func displayText(preferences: ShellPreferenceSnapshot) -> String {
-        pasuk.displayText(preferences: preferences)
+        pasuk.displayText(preferences: preferences, perekID: perekID)
     }
 
     public var id: String {

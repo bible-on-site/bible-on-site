@@ -21,8 +21,8 @@ public struct PerekPasuk: Equatable, Identifiable, Sendable {
         self.display = display
     }
 
-    public func displayText(preferences: ShellPreferenceSnapshot) -> String {
-        display.formatted(preferences: preferences)
+    public func displayText(preferences: ShellPreferenceSnapshot, perekID: Int? = nil) -> String {
+        display.formatted(preferences: preferences, verse: perekID.map { ($0, number) })
     }
 }
 

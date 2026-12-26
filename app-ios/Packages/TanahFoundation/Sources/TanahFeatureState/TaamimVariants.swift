@@ -85,13 +85,13 @@ struct PasukDisplayText: Equatable, Sendable {
         }
     }
 
-    func formatted(preferences: ShellPreferenceSnapshot) -> String {
+    func formatted(preferences: ShellPreferenceSnapshot, verse: (perekID: Int, pasukNumber: Int)?) -> String {
         let text: String
         switch TaamimMode(rawValue: preferences.taamimMode) ?? .meshulav {
         case .meshulav: text = canonical
         case .tachton: text = tachton ?? canonical
         case .elyon: text = elyon ?? canonical
         }
-        return DivineNameMasking.maskText(text, enabled: preferences.divineNameMaskingEnabled)
+        return DivineNameMasking.maskText(text, enabled: preferences.divineNameMaskingEnabled, verse: verse)
     }
 }
