@@ -1048,6 +1048,25 @@ public class LearningCalendarViewModelTests
     }
 
     [Fact]
+    public async Task CalendarPage_UnitNavigationMovesToTheNextMonthAndBack()
+    {
+        await using var fixture = await CreateFixtureAsync(CyclesOneToFour);
+        var vm = fixture.ViewModel;
+        await vm.InitializeAsync();
+        vm.SelectedYear = Option(vm.YearOptions, 5784);
+        vm.SelectedMonth = Option(vm.MonthOptions, 12);
+        var initialMonth = vm.MonthLabel;
+        IWindowsUnitNavSurface page = new CalendarPageUnderTest(vm);
+
+        page.TryNavigateUnit(0).Should().BeFalse();
+        vm.MonthLabel.Should().Be(initialMonth);
+        page.TryNavigateUnit(1).Should().BeTrue();
+        vm.MonthLabel.Should().Be("תשרי ה'תשפה");
+        page.TryNavigateUnit(-1).Should().BeTrue();
+        vm.MonthLabel.Should().Be(initialMonth);
+    }
+
+    [Fact]
     public async Task CalendarPage_RefreshesOnReturnResumeAndTimerWithoutLosingSelection()
     {
         await using var fixture = await CreateFixtureAsync(CyclesOneToFour);
