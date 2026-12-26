@@ -123,10 +123,11 @@ internal class ProductShellController(
         state.predictiveBackEdgeDirection = edgeDirection
     }
 
-    /** Rechecks starter revisions, reminders and home's dated card on foreground entry. */
+    /** Rechecks app data and pending preference sync on foreground entry. */
     fun onResume() {
         if (!state.startupComplete) return
         refreshAppData()
+        preferenceSync.onForegroundResumed()
         if (state.navigationModel.currentRoute() is ShellRoute.Home) {
             navigator.featuredBinder?.bind()
         }

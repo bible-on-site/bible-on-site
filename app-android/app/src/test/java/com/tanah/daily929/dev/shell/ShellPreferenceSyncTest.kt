@@ -134,6 +134,27 @@ class ShellPreferenceSyncTest {
         assertTrue(fixture.store.pending.snapshot().isEmpty())
     }
 
+    /** Resume retries pending changes even when connectivity recovered without a callback. */
+    @Test
+    fun syncsPendingOfflineEditsOnForegroundResume() = runBlocking {
+        val fixture = Fixture(this).apply { uid = AUTHENTICATED_UID }
+        fixture.cloud.failFetch = true
+        fixture.preferences.lastLearntPerek = 43
+        fixture.editQuiet.send(Unit)
+        yield()
+        val queued = fixture.store.pending.snapshot()
+        assertEquals(JsonPrimitive(43), queued.getValue(KEY_LAST_LEARNT_PEREK).value)
+        assertEquals(0, fixture.cloud.writes)
+
+        fixture.cloud.failFetch = false
+        fixture.sync.onForegroundResumed()
+        yield()
+        assertEquals(2, fixture.cloud.reads)
+        assertEquals(1, fixture.cloud.writes)
+        assertEquals(queued, fixture.cloud.document)
+        assertTrue(fixture.store.pending.snapshot().isEmpty())
+    }
+
     private class Fixture(scope: CoroutineScope) {
         val editQuiet = Channel<Unit>(Channel.UNLIMITED)
         val cloud = MemoryCloud()

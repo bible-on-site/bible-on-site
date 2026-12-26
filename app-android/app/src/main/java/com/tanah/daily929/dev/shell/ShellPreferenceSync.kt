@@ -27,6 +27,8 @@ internal class ShellPreferenceSync(
         scope.launch { attempt(coordinator::syncOnReconnect) }
     }
 
+    fun onForegroundResumed() = onReconnect()
+
     fun onLocalEdit() {
         pendingEdit?.cancel()
         pendingEdit = scope.launch {
