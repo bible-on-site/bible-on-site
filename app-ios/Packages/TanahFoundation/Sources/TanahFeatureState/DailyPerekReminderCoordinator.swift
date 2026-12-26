@@ -106,13 +106,19 @@ public actor DailyPerekReminderCoordinator {
         guard scheduler.isSupported else {
             return
         }
+        let startingOptOutVersion = optOutVersion
         await purgeExpiredDeliveredOccurrences()
-        guard preferences.load().dailyPerekReminderEnabled else {
+        guard optOutVersion == startingOptOutVersion,
+            preferences.load().dailyPerekReminderEnabled
+        else {
             await flushPendingCancels()
             return
         }
         let currentTimeZoneID = deviceTimeZone().identifier
         let permission = await scheduler.permissionState()
+        guard optOutVersion == startingOptOutVersion else {
+            return
+        }
         guard permission == .granted else {
             lastObservedPermission = permission
             return
@@ -128,9 +134,11 @@ public actor DailyPerekReminderCoordinator {
             return
         }
         do {
-            try await scheduleCurrentWindow()
-            appliedThisLaunch = true
-            scheduledTimeZoneIdentifier = currentTimeZoneID
+            let scheduled = try await scheduleCurrentWindow(expectedOptOutVersion: startingOptOutVersion)
+            if scheduled {
+                appliedThisLaunch = true
+                scheduledTimeZoneIdentifier = currentTimeZoneID
+            }
         } catch {
             FeatureDiagnostics.logFailure(
                 error,
@@ -170,9 +178,8 @@ public actor DailyPerekReminderCoordinator {
             break
         }
         do {
-            try await scheduleCurrentWindow()
-            guard optOutVersion == startingOptOutVersion else {
-                await cancelWithRetryMarker(markerKey: Self.cancelPendingKey, cancelDelivered: true)
+            let scheduled = try await scheduleCurrentWindow(expectedOptOutVersion: startingOptOutVersion)
+            guard scheduled, optOutVersion == startingOptOutVersion else {
                 return .disabled
             }
             saveEnabledPreference(true)
@@ -210,8 +217,11 @@ public actor DailyPerekReminderCoordinator {
         preferences.save(snapshot)
     }
 
-    private func scheduleCurrentWindow() async throws {
+    private func scheduleCurrentWindow(expectedOptOutVersion: Int) async throws -> Bool {
         let catalog = try await catalogProvider()
+        guard optOutVersion == expectedOptOutVersion else {
+            return false
+        }
         let currentNow = now()
         let history = readOccurrenceHistory()
         let elapsedOccurrences = history.filter { $0.notifyAt <= currentNow && $0.expiresAt > currentNow }
@@ -224,6 +234,10 @@ public actor DailyPerekReminderCoordinator {
         )
         do {
             try await scheduler.schedule(reminders)
+            guard optOutVersion == expectedOptOutVersion else {
+                await cancelWithRetryMarker(markerKey: Self.cancelPendingKey, cancelDelivered: true)
+                return false
+            }
             lastScheduledWindow = reminders
             let occurrences =
                 (elapsedOccurrences
@@ -238,6 +252,7 @@ public actor DailyPerekReminderCoordinator {
             writeOccurrenceHistory(occurrences)
             stateStore.setString(nil, forKey: Self.cancelPendingKey)
             stateStore.setString(nil, forKey: Self.rollbackCancelPendingKey)
+            return true
         } catch {
             await cancelWithRetryMarker(markerKey: Self.rollbackCancelPendingKey, cancelDelivered: false)
             throw error

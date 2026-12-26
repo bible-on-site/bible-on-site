@@ -240,6 +240,44 @@ final class DailyPerekReminderTests: XCTestCase {
         XCTAssertEqual(countAfterRegained, 3)
     }
 
+    func testOptOutDuringInFlightRefreshCancelsNewlyScheduledReminders() async throws {
+        let fixture = try makePreferenceStore()
+        defer { fixture.cleanup() }
+        var snapshot = fixture.preferences.load()
+        snapshot.dailyPerekReminderEnabled = true
+        fixture.preferences.save(snapshot)
+
+        let scheduler = RecordingReminderScheduler(permission: .granted)
+        let now = makeDate(year: 2026, month: 6, day: 14, hour: 9, minute: 0)
+        let catalog = makeCatalog(startingAt: now, days: 10)
+        let gate = AsyncGate()
+
+        let coordinator = DailyPerekReminderCoordinator(
+            preferences: fixture.preferences,
+            stateStore: fixture.store,
+            scheduler: scheduler,
+            catalogProvider: {
+                await gate.enterAndWait()
+                return catalog
+            },
+            now: { now },
+            deviceTimeZone: { self.jerusalemZone }
+        )
+
+        let refreshTask = Task {
+            await coordinator.applyEnabledPreference()
+        }
+        await gate.waitUntilEntered()
+        let disableResult = await coordinator.setEnabled(false)
+        XCTAssertEqual(disableResult, .disabled)
+        await gate.release()
+        await refreshTask.value
+
+        let scheduledCount = await scheduler.scheduleCalls.count
+        XCTAssertEqual(scheduledCount, 0)
+        XCTAssertFalse(fixture.preferences.load().dailyPerekReminderEnabled)
+    }
+
     func testNotificationCenterBridgeBuffersColdStartTapAndIgnoresForeignNotifications() async {
         let bridge = DailyPerekNotificationCenterBridge()
         let validID = DailyPerekReminderPlanner.notificationIdentifier(forPerekID: 42)
@@ -318,4 +356,40 @@ final class DailyPerekReminderTests: XCTestCase {
 
 private final class URLBox: @unchecked Sendable {
     var url: URL?
+}
+
+private actor AsyncGate {
+    private var entered = false
+    private var released = false
+    private var enteredContinuations: [CheckedContinuation<Void, Never>] = []
+    private var releaseContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        entered = true
+        for continuation in enteredContinuations {
+            continuation.resume()
+        }
+        enteredContinuations.removeAll()
+        if !released {
+            await withCheckedContinuation { continuation in
+                releaseContinuations.append(continuation)
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        if !entered {
+            await withCheckedContinuation { continuation in
+                enteredContinuations.append(continuation)
+            }
+        }
+    }
+
+    func release() {
+        released = true
+        for continuation in releaseContinuations {
+            continuation.resume()
+        }
+        releaseContinuations.removeAll()
+    }
 }
