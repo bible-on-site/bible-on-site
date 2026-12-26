@@ -5,9 +5,11 @@ struct IndexPickerView: View {
     @ObservedObject var viewModel: ShellViewModel
     @State private var pickerModel: PerekIndexPickerModel?
     @State private var loadFailed = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         sheetNavigation
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("PerekPickerPopup")
             .task {
                 await loadCatalog()
@@ -57,13 +59,52 @@ struct IndexPickerView: View {
     @ViewBuilder
     private var content: some View {
         if let pickerModel {
-            pickerContent(pickerModel)
+            if dynamicTypeSize.isAccessibilitySize {
+                accessiblePickerContent(pickerModel)
+            } else {
+                pickerContent(pickerModel)
+            }
         } else if loadFailed {
             failureContent
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func accessiblePickerContent(_ model: PerekIndexPickerModel) -> some View {
+        Form {
+            Picker(
+                "קטגוריה",
+                selection: Binding(get: { model.selectedGroupID }, set: { pickerModel?.selectGroup($0) })
+            ) {
+                ForEach(PerekIndexPickerModel.groups, id: \.id) { group in
+                    Text(group.title).tag(group.id)
+                }
+            }
+            .accessibilityIdentifier("AccessiblePickerGroup")
+            Picker(
+                "ספר",
+                selection: Binding(
+                    get: { model.selectedSeferID }, set: { if let id = $0 { pickerModel?.selectSefer(id) } })
+            ) {
+                ForEach(model.sefarim, id: \.seferID) { sefer in
+                    Text(sefer.displayName).tag(Optional(sefer.seferID))
+                }
+            }
+            .accessibilityIdentifier("AccessiblePickerSefer")
+            Picker(
+                "פרק",
+                selection: Binding(
+                    get: { model.selectedPerekID }, set: { if let id = $0 { pickerModel?.selectPerek(id) } })
+            ) {
+                ForEach(model.perakim, id: \.perekID) { perek in
+                    Text(perek.displayText).tag(Optional(perek.perekID))
+                }
+            }
+            .accessibilityIdentifier("AccessiblePickerPerek")
+        }
+        .pickerStyle(.menu)
     }
 
     private func pickerContent(_ model: PerekIndexPickerModel) -> some View {

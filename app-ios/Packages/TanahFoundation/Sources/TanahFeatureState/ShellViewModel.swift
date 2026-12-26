@@ -28,7 +28,6 @@ public final class ShellViewModel: ObservableObject {
     private var starterObservationTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var systemBackBeginTask: Task<Void, Never>?
-    private var externalLinkArrivedBeforeStartup = false
 
     public init(services: ShellServices) {
         self.services = services
@@ -100,12 +99,8 @@ public final class ShellViewModel: ObservableObject {
         guard let target = DeepLinkParser.parseAppLink(url) else {
             return
         }
+        indexPickerPresented = false
         Task {
-            if !startupComplete {
-                externalLinkArrivedBeforeStartup = true
-                await services.restorationController.discard()
-                await services.navigationCoordinator.restore(stack: [], pendingAppLink: nil)
-            }
             let admission = await services.navigationCoordinator.receiveAppLink(target)
             await synchronizeNavigation()
             if let generation = admission.generation, admission.action == .performed {
@@ -128,9 +123,7 @@ public final class ShellViewModel: ObservableObject {
     }
 
     private func runStartup() async {
-        if !externalLinkArrivedBeforeStartup,
-            let restored = await services.restorationController.restore()
-        {
+        if let restored = await services.restorationController.restore() {
             await services.navigationCoordinator.restore(
                 stack: restored.stack,
                 pendingAppLink: restored.pendingAppLink
@@ -163,6 +156,7 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
+        applyLinkedPasukAnchors(in: state.stack)
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
@@ -357,6 +351,18 @@ extension ShellViewModel {
 }
 
 extension ShellViewModel {
+    private func applyLinkedPasukAnchors(in stack: [ShellRoute]) {
+        for (index, route) in stack.enumerated() {
+            guard !navigationPath.indices.contains(index) || navigationPath[index] != route,
+                case .calendarReader(let target) = route,
+                let pasuk = target.pasukNumber
+            else {
+                continue
+            }
+            updateReaderVisiblePasuk(pasuk, forPerek: target.unitID)
+        }
+    }
+
     private func recordLastLearntPerek(from route: ShellRoute?) {
         guard case .calendarReader(let target) = route, target.unitID != preferencesSnapshot.lastLearntPerek else {
             return
@@ -371,9 +377,6 @@ extension ShellViewModel {
         case .index:
             indexPickerPresented = true
         case .route(let route):
-            if let target = route.readerTarget, let anchor = target.pasukNumber {
-                updateReaderVisiblePasuk(anchor, forPerek: target.unitID)
-            }
             activate(route: route)
         }
     }

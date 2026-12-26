@@ -144,7 +144,7 @@ final class TanahDaily929UITests: XCTestCase {
     }
 
     @MainActor
-    private func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
+    func performProgrammaticTurn(source: XCUIElement, nextButton: XCUIElement) {
         let initialSource = source.label
         XCTAssertTrue(nextButton.waitForExistence(timeout: 5))
         nextButton.tap()
@@ -259,20 +259,31 @@ final class TanahDaily929UITests: XCTestCase {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
     }
 
-    private func launchIsolatedApp(
-        homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil
+    func launchIsolatedApp(
+        homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil,
+        accessibilityTextSize: Bool = false, initialURL: URL? = nil
     ) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
         app.launchEnvironment["TANAH_UI_TEST_STARTER_SNAPSHOT"] = starterSnapshot
+        if accessibilityTextSize {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraLarge.rawValue
+            ]
+        }
         if masoraMenuEnabled {
             app.launchEnvironment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] = "1"
         }
         if let homePerekID {
             app.launchEnvironment["TANAH_UI_TEST_HOME_PEREK_ID"] = String(homePerekID)
         }
-        app.launch()
+        if let initialURL {
+            app.open(initialURL)
+        } else {
+            app.launch()
+        }
         return app
     }
 

@@ -203,7 +203,10 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(duplicate.action, .completedWithoutTransition)
         let state = await coordinator.state()
         XCTAssertFalse(state.navigationInFlight)
-        XCTAssertEqual(state.stack, [.articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)])
+        XCTAssertEqual(
+            state.stack,
+            [.calendarReader(.calendar(perekID: 154)), .articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)]
+        )
     }
 
     func testRestorationBeforeStartupIsReplacedWithoutTransition() async {
@@ -228,10 +231,11 @@ final class ShellNavigationTests: XCTestCase {
         let coordinator = ShellNavigationCoordinator()
         let rootGeneration = await coordinator.completeStartup()
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
-        let firstTarget = ReaderTarget.calendar(perekID: 1)
+        let firstTarget = ReaderTarget.calendar(perekID: 1, pasukNumber: 5)
         let push = await coordinator.performUser(.push(.calendarReader(firstTarget)))
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
 
+        await xctAssertFalseAsync(await coordinator.updateCurrentReaderTarget(.calendar(perekID: 1)))
         let secondTarget = ReaderTarget.calendar(perekID: 2)
         let changed = await coordinator.updateCurrentReaderTarget(secondTarget)
 

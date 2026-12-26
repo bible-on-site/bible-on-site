@@ -23,17 +23,25 @@ public enum ContentLink: Equatable, Sendable {
 }
 
 /// Pure deep-link grammar shared by cold links, runtime handoff and future
-/// rendered-content links. Host validation intentionally stays outside this
-/// type because platform link filters own that boundary.
+/// rendered-content links.
 public enum DeepLinkParser {
     public static let siteHosts = ["xn--febl3a.co.il", "xn--febl3a.com"]
     private static let siteBase = URL(string: "https://xn--febl3a.co.il")!
 
     public static func parseAppLink(_ url: URL) -> AppLinkTarget? {
-        guard url.scheme != nil, url.host != nil else {
+        let path = url.path.split(separator: "/").map(String.init)
+        let segments: [String]
+        switch url.scheme?.lowercased() {
+        case "tanah929" where url.host == "929":
+            segments = ["929"] + path
+        case "http", "https":
+            guard let host = normalizedHost(url.host), siteHosts.contains(host) else {
+                return nil
+            }
+            segments = path
+        default:
             return nil
         }
-        let segments = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard segments.count >= 2,
             segments[0] == "929",
             let perekID = Int(segments[1]),

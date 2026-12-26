@@ -10,6 +10,7 @@ public actor ShellNavigationCoordinator {
     private var currentGeneration = 0
     private var dependentQueue: [ShellNavigationCommand] = []
     private var pendingAppLink: AppLinkTarget?
+    private var receivedExternalLinkBeforeStartup = false
     private var platformPoppedRoute: ShellRoute?
     private var platformPopOwnsTransition = false
 
@@ -28,7 +29,7 @@ public actor ShellNavigationCoordinator {
     /// Restoration replaces the initial pre-startup presentation. It is not a
     /// user transition and therefore does not arm the settle gate.
     public func restore(stack restoredStack: [ShellRoute], pendingAppLink restoredLink: AppLinkTarget?) {
-        guard !startupComplete else {
+        guard !startupComplete, !receivedExternalLinkBeforeStartup else {
             return
         }
         stack = restoredStack
@@ -51,6 +52,8 @@ public actor ShellNavigationCoordinator {
 
     public func receiveAppLink(_ target: AppLinkTarget) async -> ShellNavigationAdmission {
         guard startupComplete else {
+            receivedExternalLinkBeforeStartup = true
+            stack = []
             pendingAppLink = target
             return ShellNavigationAdmission(action: .deferredUntilStartup, generation: nil)
         }
@@ -147,7 +150,7 @@ public actor ShellNavigationCoordinator {
         guard startupComplete,
             !navigationInFlight,
             let readerIndex = stack.lastIndex(where: \.isReader),
-            stack[readerIndex].readerTarget != target
+            stack[readerIndex].readerTarget?.unitID != target.unitID
         else {
             return false
         }
@@ -229,6 +232,11 @@ public actor ShellNavigationCoordinator {
         if let articleID = target.articleID {
             let article = ShellRoute.articleDetail(articleID: articleID, perekID: target.perekID, searchPhrase: nil)
             guard stack.last != article else { return false }
+            if case .calendarReader(let readerTarget) = stack.last, readerTarget.unitID == target.perekID {
+                stack.append(article)
+                return true
+            }
+            stack.append(.calendarReader(.calendar(perekID: target.perekID)))
             stack.append(article)
             return true
         }

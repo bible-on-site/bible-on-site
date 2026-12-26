@@ -78,16 +78,17 @@ struct ReaderFlipBookView: View {
     var body: some View {
         GeometryReader { geometry in
             let spread = usesSpread(availableWidth: geometry.size.width)
-            readerContent(usesSpread: spread)
+            readerContent(usesSpread: spread, availableWidth: geometry.size.width)
         }
     }
 
-    private func readerContent(usesSpread: Bool) -> some View {
+    private func readerContent(usesSpread: Bool, availableWidth: CGFloat) -> some View {
         VStack(spacing: 0) {
             if pages.isEmpty {
                 readerStatusView
             } else {
                 flipBookReader(usesSpread: usesSpread)
+                    .id(availableWidth.rounded())
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -135,14 +136,12 @@ struct ReaderFlipBookView: View {
                 usesSpread: usesSpread
             ),
             accessibilityIdentifier: "ReaderFlipBook",
-            onTurnCompleted: { _ in
+            onTurnCompleted: { event in
                 cancelledTurnVisible = false
+                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: event.targetIndex))
             },
             onTurnCancelled: { _ in
                 cancelledTurnVisible = true
-            },
-            onRestorationStateChange: { state in
-                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: state.pageIndex))
             },
             onStateRestored: { _ in
                 cancelledTurnVisible = false
@@ -185,6 +184,7 @@ struct ReaderFlipBookView: View {
             companionPresented = false
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ReaderCompanionSheet")
     }
 
@@ -202,18 +202,7 @@ extension ReaderFlipBookView {
     private func readerPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
         switch readerKind {
         case .calendar:
-            ReaderFlipBookPageView(
-                perekID: unitID,
-                pane: pane,
-                catalog: catalog,
-                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
-                initialPasukNumber: initialAnchor(for: unitID),
-                highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
-                onVisiblePasukChange: { pasukNumber in
-                    viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
-                },
-                viewModel: viewModel
-            )
+            calendarPage(unitID: unitID, pane: pane, usesSpread: usesSpread)
         case .parasha:
             ReadingUnitFlipBookPageView(
                 unit: divisionCatalog?.unit(unitID),
@@ -250,6 +239,23 @@ extension ReaderFlipBookView {
                 .id(viewModel.moadimCatalog.revision)
             }
         }
+    }
+
+    private func calendarPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
+        ReaderFlipBookPageView(
+            perekID: unitID,
+            pane: pane,
+            catalog: catalog,
+            showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+            isVisible: pane == .primary && unitID == selectedUnitID
+                && viewModel.navigationPath.last == .calendarReader(target),
+            initialPasukNumber: initialAnchor(for: unitID),
+            highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
+            onVisiblePasukChange: { pasukNumber in
+                viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
+            },
+            viewModel: viewModel
+        )
     }
 }
 
