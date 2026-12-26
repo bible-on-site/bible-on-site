@@ -11,6 +11,48 @@
   inventory. These names are migration-critical — never rename them.
 -->
 <resources>
+    <!-- Display and perek preferences -->
+    <item name="PerekTodaysOption" type="id" />
+    <item name="PerekLastLearntOption" type="id" />
+    <item name="MasoraMenuEnabledSwitch" type="id" />
+    <item name="MasterFontPercentPicker" type="id" />
+    <item name="FontFactorSlider" type="id" />
+    <item name="FontPreviewText" type="id" />
+    <item name="PasukFontPercentEntry" type="id" />
+    <item name="PasukFontPercentSlider" type="id" />
+    <item name="ResetPasukFontPercentButton" type="id" />
+    <item name="PasukEffectiveSizeLabel" type="id" />
+    <item name="PerushFontPercentEntry" type="id" />
+    <item name="PerushFontPercentSlider" type="id" />
+    <item name="ResetPerushFontPercentButton" type="id" />
+    <item name="PerushEffectiveSizeLabel" type="id" />
+    <item name="ReadingLetterSpacingPicker" type="id" />
+    <item name="ReadingLetterSpacingSlider" type="id" />
+    <item name="ResetReadingLetterSpacingButton" type="id" />
+    <item name="TaamimModePicker" type="id" />
+    <item name="TaamimMode0" type="id" />
+    <item name="TaamimMode1" type="id" />
+    <item name="TaamimMode2" type="id" />
+    <item name="DivineNameMaskingSwitch" type="id" />
+    <item name="DivineNameMaskingOptions" type="id" />
+    <item name="MaskElohimAsIs" type="id" />
+    <item name="MaskElohimElokim" type="id" />
+    <item name="MaskElohimHyphen" type="id" />
+    <item name="MaskElohimCustomRadio" type="id" />
+    <item name="MaskElohimCustomEntry" type="id" />
+    <item name="MaskYhwhHeh" type="id" />
+    <item name="MaskYhwhDalet" type="id" />
+    <item name="MaskYhwhCustomRadio" type="id" />
+    <item name="MaskYhwhCustomEntry" type="id" />
+    <item name="MaskElAsIs" type="id" />
+    <item name="MaskElHyphen" type="id" />
+    <item name="MaskShaddaiAsIs" type="id" />
+    <item name="MaskShaddaiHyphen" type="id" />
+    <item name="MaskShaddaiCustomRadio" type="id" />
+    <item name="MaskShaddaiCustomEntry" type="id" />
+    <item name="BackButtonPlatformDefault" type="id" />
+    <item name="BackButtonShow" type="id" />
+    <item name="BackButtonHide" type="id" />
     <!-- Top capsule chrome -->
     <item name="TopBarBackButton" type="id" />
     <item name="TopBarHomeButton" type="id" />

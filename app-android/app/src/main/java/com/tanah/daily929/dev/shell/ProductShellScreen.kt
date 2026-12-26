@@ -99,7 +99,7 @@ internal fun ProductShellScreen(
             if (!state.startupComplete) {
                 LoadingScreen()
             } else {
-                val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                val capsuleVisible = isBackCapsuleVisible(state)
                 val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
                     navigationHistoryPresent = state.navigationModel.canPop,
@@ -134,6 +134,12 @@ internal fun ProductShellScreen(
         }
     }
 }
+
+@Composable
+private fun isBackCapsuleVisible(state: ShellState): Boolean =
+    remember(state.preferences, state.preferenceVersion) {
+        state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+    }
 
 @Composable
 private fun ShellCapsuleOverlay(
