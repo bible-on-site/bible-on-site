@@ -137,58 +137,50 @@ struct LearningCalendarView: View {
         case .month:
             grid(state, month: state.month, width: width)
         case .year:
-            let columns = width >= 560 ? 2 : 1
-            let monthWidth = (width - CGFloat(columns - 1) * 12) / CGFloat(columns)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(monthWidth), spacing: 12), count: columns)) {
-                ForEach(state.yearMonths, id: \.self) { month in
-                    Button {
-                        calendar?.selectMonth(month, showMonth: true)
-                    } label: {
-                        VStack(spacing: 6) {
-                            Text(month.title).font(.headline)
-                            grid(state, month: month, width: monthWidth, compact: true)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(month.fullTitle)
-                    .accessibilityHint("מעבר לתצוגה חודשית")
-                    .accessibilityIdentifier("CalendarYearMonth")
-                }
-            }
+            miniMonths(state, months: state.yearMonths, width: width, identifier: "CalendarYearMonth")
         case .cycle:
             let start = HebrewDateCalendar.formattedDate(state.cycle.startDate)
             let end = HebrewDateCalendar.formattedDate(state.cycle.endDate)
             Text("\(start) - \(end)")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
-            LazyVStack(spacing: 4) {
-                ForEach(state.cycleMonths, id: \.self) { month in
-                    Button {
-                        calendar?.selectMonth(month, showMonth: true)
-                    } label: {
-                        HStack {
-                            Text(month.fullTitle)
-                            Spacer()
-                            Image(systemName: "chevron.forward").accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(HomeColors.cardSurface, in: RoundedRectangle(cornerRadius: 8))
+            miniMonths(state, months: state.cycleMonths, width: width, identifier: "CalendarCycleMonth")
+        }
+    }
+
+    private func miniMonths(
+        _ state: LearningCalendarViewModel, months: [LearningCalendarMonth], width: CGFloat, identifier: String
+    ) -> some View {
+        let columns = width >= 560 ? 2 : 1
+        let monthWidth = (width - CGFloat(columns - 1) * 12) / CGFloat(columns)
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(monthWidth), spacing: 12), count: columns)) {
+            ForEach(months, id: \.self) { month in
+                Button {
+                    calendar?.selectMonth(month, showMonth: true)
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(state.mode == .cycle ? month.fullTitle : month.title).font(.headline)
+                        grid(
+                            state, month: month, width: monthWidth, compact: true,
+                            inCycle: state.mode == .cycle ? state.cycleNumber : nil
+                        )
+                        .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("מעבר לתצוגה חודשית")
-                    .accessibilityIdentifier("CalendarCycleMonth")
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(month.fullTitle)
+                .accessibilityHint("מעבר לתצוגה חודשית")
+                .accessibilityIdentifier(identifier)
             }
         }
     }
 
     private func grid(
-        _ state: LearningCalendarViewModel, month: LearningCalendarMonth, width: CGFloat, compact: Bool = false
+        _ state: LearningCalendarViewModel, month: LearningCalendarMonth, width: CGFloat, compact: Bool = false,
+        inCycle cycleNumber: Int? = nil
     ) -> some View {
         let cellWidth = (width - 12) / 7
-        let weeks = state.weeks(for: month)
+        let weeks = state.weeks(for: month, inCycle: cycleNumber)
         return VStack(spacing: 2) {
             HStack(spacing: 2) {
                 ForEach(Array("אבגדהוש"), id: \.self) { weekday in
@@ -263,10 +255,11 @@ private struct CalendarDayLabel: View {
     private var days: [LearningCalendarDay] { [day] + (second.map { [$0] } ?? []) }
     private var review: Bool { day.schedule.status == .review }
     private var estimated: Bool { day.schedule.projected }
+    private var source: String? { review ? day.reviewSummary : day.source }
 
     var spokenLabel: String {
         let dates = days.map { "\(HebrewDateCalendar.formattedDate($0.schedule.dateNumber)), \(gregorian($0))" }
-        let assignment = day.source.map { review ? "חזרה: \($0)" : $0 } ?? "לא משובץ"
+        let assignment = source.map { review ? "חזרה: \($0)" : $0 } ?? "לא משובץ"
         return (dates + [assignment] + (estimated ? ["משוער"] : []) + (days.contains(where: \.isToday) ? ["היום"] : []))
             .joined(separator: ", ")
     }
@@ -285,7 +278,7 @@ private struct CalendarDayLabel: View {
                 }
             }
             if review { Text("חזרה").fontWeight(.medium) }
-            if let source = day.source { Text(source).lineLimit(2) }
+            if let source { Text(source).lineLimit(review ? nil : 2) }
             if estimated { Text("משוער").foregroundStyle(HomeColors.blue) }
         }
         .font(compact ? .system(size: 9) : .caption2)

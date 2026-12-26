@@ -38,7 +38,12 @@ public struct LearningCalendarDay {
     public let schedule: ScheduleCalendarDay
     public let gregorianDate: Date
     public let source: String?
+    public let reviewSources: [String]
     public let isToday: Bool
+
+    public var reviewSummary: String? {
+        reviewSources.isEmpty ? source : reviewSources.joined(separator: ", ")
+    }
 
     public var readerTarget: ReaderTarget? {
         schedule.perekID.map { .calendar(perekID: $0, studyDateNumber: schedule.dateNumber) }
@@ -88,7 +93,7 @@ public struct LearningCalendarViewModel {
         return Array(months[first...last])
     }
 
-    public func weeks(for month: LearningCalendarMonth) -> [[LearningCalendarDay?]] {
+    public func weeks(for month: LearningCalendarMonth, inCycle cycleNumber: Int? = nil) -> [[LearningCalendarDay?]] {
         guard let weekday = try? HebrewDateCalendar.dayOfWeek(for: month.firstDate) else { return [] }
         var days = [LearningCalendarDay?](repeating: nil, count: weekday)
         for day in 0..<30 {
@@ -97,7 +102,7 @@ public struct LearningCalendarViewModel {
                 let resolved = try? catalog.schedule.resolveDay(dateNumber)
             else { break }
             let schedule =
-                resolved.cycle.map { $0 <= cycles.count } ?? true
+                resolved.cycle.map { $0 <= cycles.count && (cycleNumber == nil || $0 == cycleNumber) } ?? true
                 ? resolved
                 : ScheduleCalendarDay(
                     dateNumber: dateNumber, dayOfMonth: resolved.dayOfMonth, dayOfWeek: resolved.dayOfWeek,
@@ -107,6 +112,7 @@ public struct LearningCalendarViewModel {
                 LearningCalendarDay(
                     schedule: schedule, gregorianDate: gregorian,
                     source: schedule.perekID.flatMap { catalog.perek($0)?.source },
+                    reviewSources: (schedule.reviewPerekIDs ?? []).compactMap { catalog.perek($0)?.source },
                     isToday: dateNumber == today
                 )
             )
@@ -117,23 +123,32 @@ public struct LearningCalendarViewModel {
 
     public mutating func setMode(_ mode: LearningCalendarMode) {
         self.mode = mode
+        syncCycleWithVisibleMonth()
     }
 
     public mutating func selectMonth(_ month: LearningCalendarMonth, showMonth: Bool = false) {
         guard let index = months.firstIndex(of: month) else { return }
         monthIndex = index
         if showMonth { mode = .month }
-        if mode != .cycle, let containingCycle = try? catalog.schedule.cycleForDateOrUpcoming(month.firstDate) {
+        syncCycleWithVisibleMonth()
+    }
+
+    private mutating func syncCycleWithVisibleMonth() {
+        if mode != .cycle, !cycleMonths.contains(month),
+            let containingCycle = try? catalog.schedule.cycleForDateOrUpcoming(month.firstDate)
+        {
             cycleNumber = min(containingCycle.number, cycles.count)
         }
     }
 
     public mutating func selectYear(_ year: Int) {
         let options = months.filter { $0.year == year }
-        let newMonth =
-            options.first { $0.month == month.month }
-            ?? options.first { $0.month == (HebrewDateCalendar.isLeapYear(year) ? 14 : 6) }
-        if let selected = newMonth ?? options.last { selectMonth(selected) }
+        let matchingMonth = options.first { $0.month == month.month }
+        let adar =
+            [6, 13, 14].contains(month.month)
+            ? options.first { $0.month == (HebrewDateCalendar.isLeapYear(year) ? 14 : 6) }
+            : nil
+        if let selected = matchingMonth ?? adar ?? options.last { selectMonth(selected) }
     }
 
     public mutating func selectCycle(_ number: Int) {

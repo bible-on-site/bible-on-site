@@ -238,6 +238,9 @@ public actor ShellNavigationCoordinator {
                 stack.append(article)
                 return true
             }
+            if case .articleDetail = stack.last, case .calendarReader = stack.dropLast().last {
+                stack.removeLast(2)
+            }
             stack.append(.calendarReader(.calendar(perekID: target.perekID)))
             stack.append(article)
             return true
