@@ -47,7 +47,8 @@ struct ReaderFlipBookPageView: View {
         self.highlightedPasukNumber = highlightedPasukNumber
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
-        _canTrackVisiblePasuk = State(initialValue: initialPasukNumber == nil)
+        _canTrackVisiblePasuk = State(
+            initialValue: initialPasukNumber == nil || initialPasukNumber == ReaderScrollAnchorPolicy.headingAnchor)
     }
 
     private var entry: PerekCatalogEntry? {
@@ -81,7 +82,7 @@ struct ReaderFlipBookPageView: View {
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
                 guard isVisible,
                     canTrackVisiblePasuk,
-                    let currentPasuk = ReaderScrollAnchorPolicy.currentPasuk(frames: frames)
+                    let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)
                 else {
                     return
                 }
