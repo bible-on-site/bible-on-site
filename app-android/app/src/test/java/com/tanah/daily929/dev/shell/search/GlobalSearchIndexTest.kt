@@ -70,6 +70,19 @@ internal class GlobalSearchIndexTest {
         assertTrue(visibleGlobalSearchHits(emptyList(), emptyList(), 10).isEmpty())
     }
 
+    @Test
+    fun `fifty verses leave room for commentary while preserving screens and kind filters`() {
+        val screen = GlobalSearchHit("מסורה", "", ShellRoute.Scaffold(ScaffoldDestination.MASORA))
+        val verses = (1..50).map { GlobalSearchHit("פסוק $it", "", reader(it), kind = GlobalSearchKind.PASUK) }
+        val notes = (1..2).map { GlobalSearchHit("פירוש $it", "", reader(it), kind = GlobalSearchKind.PERUSH) }
+        val local = listOf(screen) + verses + notes
+        val fullPage = visibleGlobalSearchHits(local, emptyList(), MAX_LOCAL_SEARCH_RESULTS)
+
+        assertEquals(listOf(screen) + verses.take(47) + notes, fullPage)
+        assertEquals(fullPage.take(10), visibleGlobalSearchHits(local, emptyList(), 10))
+        assertEquals(verses, visibleGlobalSearchHits(local, emptyList(), 50, setOf(GlobalSearchKind.PASUK)))
+    }
+
     private val index = GlobalSearchIndex(
         PerekCatalog(
             listOf(

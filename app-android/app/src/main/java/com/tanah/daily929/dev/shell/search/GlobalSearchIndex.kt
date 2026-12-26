@@ -54,7 +54,18 @@ internal fun visibleGlobalSearchHits(
     tanahpedia: List<GlobalSearchHit>,
     localLimit: Int,
     kinds: Set<GlobalSearchKind> = GlobalSearchKind.entries.toSet(),
-): List<GlobalSearchHit> = local.filter { it.kind in kinds }.take(localLimit) + tanahpedia.filter { it.kind in kinds }
+): List<GlobalSearchHit> = local.filter { it.kind in kinds }.balanceVerseHits().take(localLimit) +
+    tanahpedia.filter { it.kind in kinds }
+
+private fun List<GlobalSearchHit>.balanceVerseHits(): List<GlobalSearchHit> {
+    val notes = count { it.kind == GlobalSearchKind.PERUSH }
+    if (notes == 0) return this
+    val verses = count { it.kind == GlobalSearchKind.PASUK }
+    val contentCapacity = (MAX_LOCAL_SEARCH_RESULTS - (size - verses - notes)).coerceAtLeast(0)
+    val noteSlots = minOf(notes, contentCapacity - contentCapacity / 2)
+    var verseSlots = contentCapacity - noteSlots
+    return filter { it.kind != GlobalSearchKind.PASUK || verseSlots-- > 0 }
+}
 
 internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
     .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
