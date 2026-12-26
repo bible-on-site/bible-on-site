@@ -48,6 +48,7 @@ internal data class PediaMapPlace(
     val polygons: List<PediaMapPolygon>,
 ) {
     val points: List<PediaMapPoint> get() = polygons.flatMap { it.rings.flatten() } + listOfNotNull(pin)
+    val label: String get() = listOfNotNull(name, modernName).distinct().joinToString(" · ")
 }
 
 internal fun PediaPlaceGeometry.toMapPlace(): PediaMapPlace? {
@@ -188,7 +189,10 @@ internal fun TanahpediaPlaceMapSection(
 private fun TanahpediaPlaceMap(places: List<PediaMapPlace>, openEntry: ((String) -> Unit)?) {
     val bounds = remember(places) { PediaMapBounds(places.flatMap { it.points }) }
     var selected by remember(places) { mutableStateOf(places.singleOrNull()) }
-    val open by rememberUpdatedState(openEntry)
+    val select by rememberUpdatedState<(PediaMapPlace?) -> Unit> { place ->
+        selected = place
+        place?.entrySlug?.let { openEntry?.invoke(it) }
+    }
     val colors = MaterialTheme.colorScheme
     Column {
         PediaHeading("מפת מקומות")
@@ -204,8 +208,7 @@ private fun TanahpediaPlaceMap(places: List<PediaMapPlace>, openEntry: ((String)
                             places, projection, PediaMapPixel(offset.x.toDouble(), offset.y.toDouble()),
                             HIT_RADIUS_DP.dp.toPx(),
                         )
-                        selected = place
-                        place?.entrySlug?.let { open?.invoke(it) }
+                        select(place)
                     }
                 },
         ) {
@@ -231,7 +234,8 @@ private fun TanahpediaPlaceMap(places: List<PediaMapPlace>, openEntry: ((String)
         if (place == null) {
             PediaText("נקודה: זיהוי מקום · שטח מסומן: תחום גאוגרפי")
         } else {
-            PediaText(listOfNotNull(place.name, place.modernName).distinct().joinToString(" · "))
+            PediaText(place.label)
         }
+        TanahpediaMapPlacePicker(places, select)
     }
 }
