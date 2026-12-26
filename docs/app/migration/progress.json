@@ -1,0 +1,245 @@
+{
+	"exclusions": [
+		{
+			"platforms": ["android", "ios"],
+			"reason": "Windows-only chrome and input (spec index, native-rewrite target scope).",
+			"criteria": [
+				"division-readers#AC-9",
+				"learning-calendar#AC-8",
+				"navigation#AC-10",
+				"navigation#AC-11",
+				"navigation#AC-12",
+				"navigation#AC-13",
+				"perek-reader#AC-15"
+			]
+		},
+		{
+			"platforms": ["android", "ios"],
+			"reason": "Legacy flyout model (spec index: native apps implement home navigation only).",
+			"criteria": ["navigation#AC-7", "navigation#AC-9"]
+		},
+		{
+			"platforms": ["android", "ios"],
+			"reason": "MAUI/.NET test entry points (spec index: MAUI-specific mechanisms).",
+			"criteria": ["testing#AC-1", "testing#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"reason": "iOS-only behavior.",
+			"criteria": ["navigation#AC-8"]
+		},
+		{
+			"platforms": ["ios"],
+			"reason": "Android-only behavior.",
+			"criteria": [
+				"navigation#AC-4",
+				"navigation#AC-5",
+				"platform-and-release#AC-4"
+			]
+		}
+	],
+	"progress": [
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Emulator, not a physical device.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4335"],
+			"criteria": [
+				"perushim#AC-1",
+				"perushim#AC-2",
+				"perushim#AC-3",
+				"perushim#AC-4",
+				"perushim#AC-5",
+				"perushim#AC-6",
+				"perushim#AC-7",
+				"perushim#AC-8",
+				"perushim#AC-9",
+				"perek-reader#AC-8"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 36 emulator in airplane mode, not a physical device.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": [
+				"home-screen#AC-1",
+				"navigation#AC-4",
+				"startup-and-connectivity#AC-1"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": [
+				"home-screen#AC-2",
+				"home-screen#AC-3",
+				"home-screen#AC-4",
+				"home-screen#AC-5",
+				"navigation#AC-1",
+				"navigation#AC-2",
+				"navigation#AC-3",
+				"navigation#AC-5",
+				"startup-and-connectivity#AC-4",
+				"startup-and-connectivity#AC-6"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"criteria": [
+				"perek-reader#AC-1",
+				"perek-reader#AC-2",
+				"perek-reader#AC-4",
+				"perek-reader#AC-6",
+				"perek-reader#AC-9",
+				"perek-reader#AC-10",
+				"sharing#AC-1",
+				"sharing#AC-2",
+				"sharing#AC-5",
+				"sharing#AC-7",
+				"text-display#AC-1"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4335"],
+			"criteria": [
+				"extension-packs#AC-2",
+				"perek-reader#AC-7",
+				"perek-reader#AC-14"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "Recitation, articles and search are not implemented yet.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"criteria": [
+				"perek-reader#AC-3",
+				"perek-reader#AC-5",
+				"perek-reader#AC-11"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "Some destinations are still scaffold surfaces.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": [
+				"home-screen#AC-6",
+				"home-screen#AC-7",
+				"navigation#AC-6",
+				"startup-and-connectivity#AC-2",
+				"startup-and-connectivity#AC-5"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4343"],
+			"criteria": [
+				"adaptive-reading#AC-1",
+				"adaptive-reading#AC-4",
+				"adaptive-reading#AC-10"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4292",
+				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+			],
+			"criteria": [
+				"durable-state#AC-1",
+				"durable-state#AC-2",
+				"platform-and-release#AC-1"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4217",
+				"https://github.com/bible-on-site/bible-on-site/pull/4236",
+				"https://github.com/bible-on-site/bible-on-site/pull/4255"
+			],
+			"criteria": [
+				"data-contracts#AC-1",
+				"data-contracts#AC-2",
+				"data-contracts#AC-3",
+				"data-contracts#AC-5"
+			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "Phase 1 foundations only.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4220",
+				"https://github.com/bible-on-site/bible-on-site/pull/4234",
+				"https://github.com/bible-on-site/bible-on-site/pull/4239"
+			],
+			"criteria": [
+				"data-contracts#AC-1",
+				"data-contracts#AC-2",
+				"data-contracts#AC-3",
+				"data-contracts#AC-5"
+			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"blocker": "Under review in #4290; not on master.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
+			"criteria": [
+				"home-screen#AC-1",
+				"home-screen#AC-2",
+				"home-screen#AC-3",
+				"home-screen#AC-4",
+				"home-screen#AC-5",
+				"navigation#AC-1",
+				"navigation#AC-2",
+				"navigation#AC-3",
+				"perek-reader#AC-2",
+				"startup-and-connectivity#AC-1",
+				"startup-and-connectivity#AC-6"
+			]
+		}
+	],
+	"gates": [
+		{
+			"title": "Repeatable CI build and tests",
+			"android": {
+				"status": "implemented",
+				"evidence": [
+					"https://github.com/bible-on-site/bible-on-site/pull/4200"
+				]
+			},
+			"ios": {
+				"status": "implemented",
+				"evidence": [
+					"https://github.com/bible-on-site/bible-on-site/pull/4259"
+				]
+			}
+		},
+		{
+			"title": "In-place upgrade from the released MAUI app keeps user state and downloads",
+			"android": {
+				"status": "in-progress",
+				"evidence": [
+					"https://github.com/bible-on-site/bible-on-site/pull/4292",
+					"https://github.com/bible-on-site/bible-on-site/pull/4297"
+				]
+			}
+		},
+		{ "title": "Production identity, signing and entitlements" },
+		{ "title": "Parity verified on supported devices" },
+		{ "title": "Store release pipeline" },
+		{ "title": "Native store cutover verified" }
+	]
+}

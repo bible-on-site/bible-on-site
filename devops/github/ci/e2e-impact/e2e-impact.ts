@@ -10,6 +10,9 @@
  *       --manifest <manifest.json> --tested-sha <sha> --out <plan.json>
  *       --shard-dir <dir> --mode <shadow|enforce> [--history <tree.json>]
  *       [--max-shards <n>] [--target-minutes <m>] [--fallback-seconds <s>]
+ *       [--setup-minutes <m>] [--fleet-width <n>] [--acquisition-minutes <m>]
+ *       [--acquisition-failure-rate <p>] [--acquisition-failure-minutes <m>]
+ *       [--runtime-inflation <x>]
  *   node e2e-impact.ts collect-appium --suite <dir> --platform <key>
  *       --artifacts <dir> --snapshot-sha <sha> --out <tree.json> [--incomplete]
  *       [--exec-tree <exec-coverage-tree.json>] [--history <tree.json>]
@@ -401,6 +404,16 @@ const intFlag = (flags: Map<string, string>, name: string, fallback: number): nu
 	return value;
 };
 
+const nonNegativeFlag = (flags: Map<string, string>, name: string, fallback: number): number => {
+	const raw = flags.get(name);
+	if (raw === undefined) return fallback;
+	const value = Number.parseFloat(raw);
+	if (!Number.isFinite(value) || value < 0) {
+		throw new Error(`--${name} must be a non-negative number, got '${raw}'`);
+	}
+	return value;
+};
+
 /**
  * Turns a selection manifest into a bounded, runtime-balanced shard plan
  * (#2263). Planning runs once before the matrix expands; every shard then
@@ -471,17 +484,41 @@ async function plan(flags: Map<string, string>): Promise<void> {
 		return { id, estimatedMs: measured ? meanMs : fallbackMs, measured };
 	});
 	const overheadMeanMs = history?.overhead?.meanMs;
+	const measuredPilotOverheadMs =
+		typeof overheadMeanMs === "number" && Number.isFinite(overheadMeanMs) && overheadMeanMs > 0
+			? overheadMeanMs
+			: 0;
+	const fleetOnlyFlags = [
+		"acquisition-minutes",
+		"acquisition-failure-rate",
+		"acquisition-failure-minutes",
+		"runtime-inflation",
+	];
+	if (flags.get("fleet-width") === undefined && fleetOnlyFlags.some((name) => flags.has(name))) {
+		throw new Error("fleet cost flags require --fleet-width.");
+	}
 	const config = {
 		maxShards: Math.floor(intFlag(flags, "max-shards", DEFAULT_MAX_SHARDS)),
 		targetMs: intFlag(flags, "target-minutes", DEFAULT_TARGET_MS / 60_000) * 60_000,
-		// Job bring-up (caches, workload, app build, sim boot) plus the measured
-		// in-pilot non-case time — the price of one more shard.
+		// Out-of-pilot shard bring-up/teardown plus the measured in-pilot
+		// non-case time — the price of one more shard.
 		setupMs:
-			DEFAULT_SETUP_MS +
-			(typeof overheadMeanMs === "number" && Number.isFinite(overheadMeanMs) && overheadMeanMs > 0
-				? overheadMeanMs
-				: 0),
+			nonNegativeFlag(flags, "setup-minutes", DEFAULT_SETUP_MS / 60_000) * 60_000 +
+			measuredPilotOverheadMs,
 		fallbackMs,
+		...(flags.get("fleet-width") === undefined
+			? {}
+			: {
+				fleet: {
+					width: intFlag(flags, "fleet-width", 1),
+					acquisitionMs: nonNegativeFlag(flags, "acquisition-minutes", 0) * 60_000,
+					acquisitionFailureRate: nonNegativeFlag(flags, "acquisition-failure-rate", 0),
+					acquisitionFailureMs:
+						nonNegativeFlag(flags, "acquisition-failure-minutes", 0) * 60_000,
+					runtimeInflation: intFlag(flags, "runtime-inflation", 1),
+					pilotOverheadMs: measuredPilotOverheadMs,
+				},
+			}),
 	};
 	const result = buildPlan({
 		suite: rules.suite,
@@ -508,11 +545,19 @@ async function plan(flags: Map<string, string>): Promise<void> {
 		String(Math.ceil(result.totals.makespanMs / 60_000)),
 	);
 	writeGithubOutput("plan", out);
+	const fleetEvidence = result.fleetDecision;
+	const selectedFleetCandidate = fleetEvidence?.candidates.find(
+		(candidate) => candidate.shards === fleetEvidence.selectedShards,
+	);
 	console.log(
 		`[e2e-impact] ${platform} plan (${mode}): ${runSet.length} cases over ` +
 			`${result.shards.length} shard(s), est. makespan ` +
 			`${Math.round(result.totals.makespanMs / 60_000)}min ` +
-			`(${result.totals.unmeasuredIds.length} unmeasured)`,
+			`(${result.totals.unmeasuredIds.length} unmeasured)` +
+			(fleetEvidence === undefined
+				? ""
+				: `, fleet width ${fleetEvidence.width}, acquisition ` +
+					`${(fleetEvidence.expectedAcquisitionMs / 60_000).toFixed(1)}min`),
 	);
 	appendSummary(
 		[
@@ -520,6 +565,12 @@ async function plan(flags: Map<string, string>): Promise<void> {
 			``,
 			`- cases: **${runSet.length}** over **${result.shards.length}** shard(s)`,
 			`- estimated case time: ${(result.totals.caseMs / 60_000).toFixed(1)}min, makespan ~${Math.ceil(result.totals.makespanMs / 60_000)}min`,
+			...(fleetEvidence === undefined || selectedFleetCandidate === undefined
+				? []
+				: [
+					`- fleet width: ${fleetEvidence.width}; expected acquisition: ${(fleetEvidence.expectedAcquisitionMs / 60_000).toFixed(1)}min per leg`,
+					`- selected shard risk score: ${(selectedFleetCandidate.costMs / 60_000).toFixed(1)}min (deadline slack ${(selectedFleetCandidate.deadlineSlackMs / 60_000).toFixed(1)}min, blast radius ${(selectedFleetCandidate.blastRadiusMs / 60_000).toFixed(1)}min)`,
+				]),
 			`- unmeasured cases (fallback ${config.fallbackMs / 1000}s): ${result.totals.unmeasuredIds.length}`,
 			``,
 			...(result.shards.length > 0

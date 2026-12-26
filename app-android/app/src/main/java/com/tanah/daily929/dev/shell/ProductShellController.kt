@@ -11,6 +11,7 @@ import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
@@ -30,6 +31,8 @@ internal class ProductShellController(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
+    private val reminders = DailyReminderScheduler(activity)
+    private val reminderCatalog get() = CatalogLanePayload(state.catalog, state.schedule)
 
     /** Shared observable shell state rendered by the Compose root. */
     val state = ShellState()
@@ -81,8 +84,11 @@ internal class ProductShellController(
 
     /** Home re-resolves its dated card whenever the activity returns to the foreground. */
     fun onResume() {
-        if (state.startupComplete && state.navigationModel.currentRoute() is ShellRoute.Home) {
-            navigator.featuredBinder?.bind()
+        if (state.startupComplete) {
+            reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
+            if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+                navigator.featuredBinder?.bind()
+            }
         }
     }
 
@@ -107,6 +113,7 @@ internal class ProductShellController(
                 exitPromptVisible = state.exitPromptVisible,
             ),
         )
+        outState.putString(STATE_LEARNING_CALENDAR, state.learningCalendar.save())
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
@@ -182,6 +189,7 @@ internal class ProductShellController(
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
         navigator.renderCurrentRoute()
+        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
         if (coldStartLinkPending) {
             coldStartLinkPending = false
             state.linkChannel.pendingTarget()?.let { linkRouter.route(it) }
@@ -189,6 +197,7 @@ internal class ProductShellController(
     }
 
     private fun restoreInstanceState(savedInstanceState: Bundle?) {
+        state.learningCalendar.restore(savedInstanceState?.getString(STATE_LEARNING_CALENDAR))
         val payload = savedInstanceState?.getString(STATE_NAV_STACK)
         val navigationSnapshot = ShellStateSnapshot.deserialize(payload)
         if (navigationSnapshot != null) {
@@ -219,6 +228,7 @@ internal class ProductShellController(
 
     private companion object {
         private const val STATE_NAV_STACK = "shell.navStack"
+        private const val STATE_LEARNING_CALENDAR = "shell.learningCalendar"
         private const val STATE_PENDING_LINK = "shell.pendingLink"
         private const val STATE_PERUSHIM_SHEET_OPEN = "reader.perushimSheetOpen"
         private const val STATE_PERUSHIM_SHEET_QUERY = "reader.perushimSheetQuery"
