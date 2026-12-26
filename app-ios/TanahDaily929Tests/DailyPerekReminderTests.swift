@@ -283,25 +283,14 @@ final class DailyPerekReminderTests: XCTestCase {
         let bridge = DailyPerekNotificationCenterBridge(now: { now })
         let validID = DailyPerekReminderPlanner.notificationIdentifier(forPerekID: 42)
         XCTAssertFalse(bridge.handleNotificationTap(identifier: "other-id", userInfo: ["url": "/929/42"]))
-        // Expired reminder (expiresAt <= now) must be ignored so yesterday's perek is not opened.
-        XCTAssertFalse(
-            bridge.handleNotificationTap(
-                identifier: validID,
-                userInfo: [
-                    "url": "/929/41",
-                    "expiresAt": now.addingTimeInterval(-60).timeIntervalSince1970
-                ]
-            )
-        )
-        XCTAssertTrue(
-            bridge.handleNotificationTap(
-                identifier: validID,
-                userInfo: [
-                    "url": "/929/42",
-                    "expiresAt": now.addingTimeInterval(3600).timeIntervalSince1970
-                ]
-            )
-        )
+        let expiredInfo: [AnyHashable: Any] = [
+            "url": "/929/41", "expiresAt": now.addingTimeInterval(-60).timeIntervalSince1970
+        ]
+        XCTAssertFalse(bridge.handleNotificationTap(identifier: validID, userInfo: expiredInfo))
+        let activeInfo: [AnyHashable: Any] = [
+            "url": "/929/42", "expiresAt": now.addingTimeInterval(3600).timeIntervalSince1970
+        ]
+        XCTAssertTrue(bridge.handleNotificationTap(identifier: validID, userInfo: activeInfo))
 
         let expectation = XCTestExpectation(description: "Replays buffered daily-perek URL")
         let box = URLBox()
@@ -312,7 +301,9 @@ final class DailyPerekReminderTests: XCTestCase {
         await fulfillment(of: [expectation], timeout: 2)
         XCTAssertEqual(box.url.flatMap(DeepLinkParser.parseAppLink), AppLinkTarget(perekID: 42))
     }
+}
 
+extension DailyPerekReminderTests {
     private func makePreferenceStore() throws -> ReminderStoreFixture {
         let suite = "daily-reminder-coord-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -342,7 +333,6 @@ final class DailyPerekReminderTests: XCTestCase {
         for offset in 0..<days {
             guard let date = calendar.date(byAdding: .day, value: offset, to: baseDay) else { continue }
             let weekday = calendar.component(.weekday, from: date)
-            // Skip Friday (6) and Saturday (7) to exercise non-study day filtering.
             if weekday == 6 || weekday == 7 { continue }
             let dateNumber = JerusalemHebrewClock(
                 now: { date.addingTimeInterval(36_000) },
@@ -351,17 +341,9 @@ final class DailyPerekReminderTests: XCTestCase {
             let dateText = String(format: "%08d", dateNumber)
             entries.append(
                 PerekCatalogEntry(
-                    perekID: nextPerekID,
-                    seferID: 1,
-                    seferName: "בראשית",
-                    seferTanahUsName: "בראשית",
-                    perekNumber: nextPerekID,
-                    additional: nil,
-                    header: "פרק \(nextPerekID)",
-                    date: dateText,
-                    hebrewDate: "א תשרי",
-                    hebrewDateNumeric: dateNumber,
-                    tseit: "20:00:00"
+                    perekID: nextPerekID, seferID: 1, seferName: "בראשית", seferTanahUsName: "בראשית",
+                    perekNumber: nextPerekID, additional: nil, header: "פרק \(nextPerekID)",
+                    date: dateText, hebrewDate: "א תשרי", hebrewDateNumeric: dateNumber, tseit: "20:00:00"
                 )
             )
             if let scheduleEntry = PerekScheduleEntry(perekID: nextPerekID, cycle: 3, dateText: dateText) {
@@ -380,35 +362,27 @@ private final class URLBox: @unchecked Sendable {
 private actor AsyncGate {
     private var entered = false
     private var released = false
-    private var enteredContinuations: [CheckedContinuation<Void, Never>] = []
-    private var releaseContinuations: [CheckedContinuation<Void, Never>] = []
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
 
     func enterAndWait() async {
         entered = true
-        for continuation in enteredContinuations {
-            continuation.resume()
-        }
-        enteredContinuations.removeAll()
+        for waiter in enteredWaiters { waiter.resume() }
+        enteredWaiters.removeAll()
         if !released {
-            await withCheckedContinuation { continuation in
-                releaseContinuations.append(continuation)
-            }
+            await withCheckedContinuation { releaseWaiters.append($0) }
         }
     }
 
     func waitUntilEntered() async {
         if !entered {
-            await withCheckedContinuation { continuation in
-                enteredContinuations.append(continuation)
-            }
+            await withCheckedContinuation { enteredWaiters.append($0) }
         }
     }
 
     func release() {
         released = true
-        for continuation in releaseContinuations {
-            continuation.resume()
-        }
-        releaseContinuations.removeAll()
+        for waiter in releaseWaiters { waiter.resume() }
+        releaseWaiters.removeAll()
     }
 }
