@@ -199,30 +199,33 @@ function matchScriptOrStyleOpen(text: string, lt: number): string | null {
 	return null;
 }
 
+type TagScanState = "normal" | "beforeValue" | "unquotedValue" | "quotedValue";
+
 /**
  * Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
  * ignoring `>` and comment-like text inside quoted attribute values.
  */
 function scanTagEnd(text: string, lt: number): number {
 	let j = lt + 2;
+	let state: TagScanState = "normal";
 	let quote = 0;
-	let expectAttrValue = false;
 	while (j < text.length) {
 		const code = text.charCodeAt(j);
-		if (quote !== 0) {
-			if (code === quote) quote = 0;
+		if (state === "quotedValue") {
+			if (code === quote) state = "normal";
 		} else if (code === 0x3e /* '>' */) {
 			return j + 1;
-		} else if (code === 0x3d /* '=' */) {
-			expectAttrValue = true;
-		} else if (!isAsciiWhitespace(code)) {
-			if (
-				expectAttrValue &&
-				(code === 0x22 /* '"' */ || code === 0x27 /* "'" */)
-			) {
+		} else if (state === "normal") {
+			if (code === 0x3d /* '=' */) state = "beforeValue";
+		} else if (state === "beforeValue") {
+			if (code === 0x22 /* '"' */ || code === 0x27 /* "'" */) {
 				quote = code;
+				state = "quotedValue";
+			} else if (!isAsciiWhitespace(code)) {
+				state = "unquotedValue";
 			}
-			expectAttrValue = false;
+		} else if (isAsciiWhitespace(code)) {
+			state = "normal";
 		}
 		j += 1;
 	}

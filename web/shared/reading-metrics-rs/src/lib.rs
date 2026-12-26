@@ -326,26 +326,43 @@ fn match_script_or_style_open(text: &str, lt: usize) -> Option<&'static str> {
     None
 }
 
+#[derive(Clone, Copy)]
+enum TagScanState {
+    Normal,
+    BeforeAttrValue,
+    UnquotedAttrValue,
+    QuotedAttrValue(u8),
+}
+
 /// Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
 /// ignoring `>` and comment-like text inside quoted attribute values.
 fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
     let mut j = lt + 2;
-    let mut quote: Option<u8> = None;
-    let mut expect_attr_value = false;
+    let mut state = TagScanState::Normal;
     while j < bytes.len() {
         let b = bytes[j];
-        match quote {
-            Some(q) if b == q => quote = None,
-            Some(_) => {}
-            None if b == b'>' => return j + 1,
-            None if b == b'=' => expect_attr_value = true,
-            None if b.is_ascii_whitespace() => {}
-            None if expect_attr_value && (b == b'"' || b == b'\'') => {
-                quote = Some(b);
-                expect_attr_value = false;
+        state = match state {
+            TagScanState::QuotedAttrValue(q) if b == q => TagScanState::Normal,
+            TagScanState::QuotedAttrValue(q) => TagScanState::QuotedAttrValue(q),
+            TagScanState::Normal
+            | TagScanState::BeforeAttrValue
+            | TagScanState::UnquotedAttrValue
+                if b == b'>' =>
+            {
+                return j + 1;
             }
-            None => expect_attr_value = false,
-        }
+            TagScanState::Normal if b == b'=' => TagScanState::BeforeAttrValue,
+            TagScanState::Normal => TagScanState::Normal,
+            TagScanState::BeforeAttrValue if b.is_ascii_whitespace() => {
+                TagScanState::BeforeAttrValue
+            }
+            TagScanState::BeforeAttrValue if b == b'"' || b == b'\'' => {
+                TagScanState::QuotedAttrValue(b)
+            }
+            TagScanState::BeforeAttrValue => TagScanState::UnquotedAttrValue,
+            TagScanState::UnquotedAttrValue if b.is_ascii_whitespace() => TagScanState::Normal,
+            TagScanState::UnquotedAttrValue => TagScanState::UnquotedAttrValue,
+        };
         j += 1;
     }
     bytes.len()
@@ -936,6 +953,18 @@ mod tests {
         assert_eq!(
             html_to_plain_text(
                 "<p title=o'clock>Visible words</p><style>.note { color: red }</style>"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<a href=https://example.org/?q='tis>Visible words</a><style>p { color: red }</style>"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                r#"<a href=https://example.org/?q='tis title="<!--">Visible words</a><style>p { color: red }</style>"#
             ),
             "Visible words"
         );

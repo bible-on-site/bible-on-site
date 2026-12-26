@@ -243,6 +243,16 @@ describe("stripScriptsAndStyles", () => {
 				"<p title=o'clock>Visible words</p><style>.note { color: red }</style>",
 			),
 		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<a href=https://example.org/?q='tis>Visible words</a><style>p { color: red }</style>",
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				'<a href=https://example.org/?q=\'tis title="<!--">Visible words</a><style>p { color: red }</style>',
+			),
+		).toBe("Visible words");
 	});
 });
 
