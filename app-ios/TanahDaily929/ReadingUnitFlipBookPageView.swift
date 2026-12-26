@@ -2,6 +2,12 @@ import SwiftUI
 import TanahFeatureState
 import TanahFlipBook
 
+private struct ReadingUnitSectionRequest: Equatable {
+    let unitID: Int?
+    let haftaraCustom: String
+    let aliyahCustom: String
+}
+
 /// One page of an alternative reading division. The primary pane renders the
 /// ordered Torah reading followed by the Haftara variants visible for the
 /// saved custom; the companion pane shows the deduplicated union of articles
@@ -39,6 +45,14 @@ struct ReadingUnitFlipBookPageView: View {
 
     private var referenceResolver: ReadingReferenceResolver {
         ReadingReferenceResolver(catalog: catalog)
+    }
+
+    private var sectionRequest: ReadingUnitSectionRequest {
+        ReadingUnitSectionRequest(
+            unitID: unit?.unitID,
+            haftaraCustom: viewModel.preferencesSnapshot.haftaraCustom,
+            aliyahCustom: viewModel.preferencesSnapshot.aliyahCustom
+        )
     }
 
     var body: some View {
@@ -79,8 +93,8 @@ struct ReadingUnitFlipBookPageView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(pane == .primary ? "ReadingUnitPrimaryPane" : "ReadingUnitCompanionPane")
-        .task(id: unit?.unitID) {
-            await loadSectionsIfNeeded()
+        .task(id: sectionRequest) {
+            await loadSections(sectionRequest)
         }
     }
 
@@ -149,6 +163,7 @@ struct ReadingUnitScriptureSection: View {
                 Text(section.title)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(HomeColors.blue)
+                    .accessibilityIdentifier("\(automationPrefix)SectionTitle-\(section.key)")
                 if !section.reference.isEmpty {
                     Text(section.reference)
                         .font(.footnote)
@@ -167,6 +182,13 @@ struct ReadingUnitScriptureSection: View {
                             .padding(.top, 3)
                     }
                     ForEach(block.rows) { row in
+                        ForEach(row.aliyahMarkers, id: \.self) { marker in
+                            Text(marker)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(HomeColors.blue)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .accessibilityIdentifier("ReadingUnitAliyahMarker-\(row.perekID)-\(row.number)")
+                        }
                         pasukRow(row)
                     }
                 }
@@ -178,7 +200,8 @@ struct ReadingUnitScriptureSection: View {
     }
 
     private func pasukRow(_ row: ReadingUnitPasukRow) -> some View {
-        Text("\(HebrewNumerals.letters(for: row.number))  \(row.text)")
+        let text = row.displayText(preferences: preferences)
+        return Text("\(HebrewNumerals.letters(for: row.number))  \(text)")
             .font(.system(size: scriptureFontSize * preferences.pasukFontFactor))
             .tracking(preferences.readingLetterSpacing)
             .lineSpacing(7)
@@ -234,27 +257,25 @@ extension ReadingUnitFlipBookPageView {
         .accessibilityIdentifier("ReadingUnitCompanionContent")
     }
 
-    private func loadSectionsIfNeeded() async {
-        guard pane == .primary,
-            let unit,
-            sections == nil,
-            !loadFailed
-        else {
-            return
-        }
+    private func loadSections(_ request: ReadingUnitSectionRequest) async {
+        guard pane == .primary, let unit, unit.unitID == request.unitID else { return }
+        loadFailed = false
         do {
             var pesukimByPerek: [Int: [PerekPasuk]] = [:]
-            let haftaraCustom = viewModel.preferencesSnapshot.haftaraCustom
-            for perekID in ReadingUnitTextFactory.requiredPerekIDs(for: unit, haftaraCustom: haftaraCustom) {
+            for perekID in ReadingUnitTextFactory.requiredPerekIDs(for: unit, haftaraCustom: request.haftaraCustom) {
                 pesukimByPerek[perekID] = try await viewModel.services.catalogService.pesukim(perekID: perekID)
+                try Task.checkCancellation()
             }
             sections = ReadingUnitTextFactory.sections(
                 for: unit,
                 pesukimByPerek: pesukimByPerek,
                 referenceResolver: referenceResolver,
-                haftaraCustom: haftaraCustom
+                haftaraCustom: request.haftaraCustom,
+                aliyahCustom: request.aliyahCustom
             )
         } catch {
+            guard !Task.isCancelled else { return }
+            sections = nil
             loadFailed = true
         }
     }

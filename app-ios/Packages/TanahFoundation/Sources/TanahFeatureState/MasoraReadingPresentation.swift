@@ -10,12 +10,20 @@ public struct MasoraPasukRow: Equatable, Identifiable, Sendable {
     public let pasukNumber: Int
     public let position: Int
     public let positionMarker: String
-    public let text: String
+    let display: PasukDisplayText
     public let clipStartIndex: Int
     public let clipEndIndex: Int
 
     public var id: String {
         key
+    }
+
+    public var text: String {
+        display.canonical
+    }
+
+    public func displayText(preferences: ShellPreferenceSnapshot) -> String {
+        display.formatted(preferences: preferences)
     }
 }
 
@@ -91,9 +99,12 @@ public enum MasoraUnitTextFactory {
         guard startIndex < segmentCount, startIndex <= endIndex else {
             return nil
         }
-        let clippedSegments = Array(pasuk.segments[startIndex...endIndex])
-        let text = displayText(for: clippedSegments)
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let display = PasukDisplayText(perekID: slice.perekID) { mode in
+            displayText(
+                for: pasuk.segments[startIndex...endIndex], perekID: slice.perekID, pasuk: pasuk.number, mode: mode
+            )
+        }
+        guard !display.canonical.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
         let startsMidVerse = startIndex > 0
@@ -116,22 +127,31 @@ public enum MasoraUnitTextFactory {
             pasukNumber: pasuk.number,
             position: position,
             positionMarker: HebrewNumerals.letters(for: position) + suffix,
-            text: text,
+            display: display,
             clipStartIndex: startIndex,
             clipEndIndex: endIndex
         )
     }
 
-    private static func displayText(for segments: [TanahPasukSegment]) -> String {
+    private static func displayText(
+        for segments: ArraySlice<TanahPasukSegment>, perekID: Int, pasuk: Int, mode: TaamimMode
+    ) -> String {
         var text = ""
         var suppressNextSeparator = false
-        for segment in segments {
+        for index in segments.indices {
+            let segment = segments[index]
+            let value =
+                segment.type == .ktiv || segment.type == .qri
+                ? TaamimVariants.displayValue(
+                    perekID: perekID, pasuk: pasuk, segmentIndex: index + 1, canonical: segment.value, mode: mode
+                )
+                : segment.value
             let token: String
             switch segment.type {
             case .ktiv:
-                token = segment.value
+                token = value
             case .qri:
-                token = segment.pairedOffset == nil ? segment.value : "(קְרִי: \(segment.value))"
+                token = segment.pairedOffset == nil ? value : "(קְרִי: \(value))"
             case .ptuha:
                 token = " {פ} "
             case .stuma:
@@ -149,7 +169,7 @@ public enum MasoraUnitTextFactory {
             }
             text += token
             suppressNextSeparator =
-                (segment.type == .ktiv || segment.type == .qri) && segment.value.hasSuffix("\u{05BE}")
+                (segment.type == .ktiv || segment.type == .qri) && value.hasSuffix("\u{05BE}")
         }
         return text.trimmingCharacters(in: .whitespaces)
     }

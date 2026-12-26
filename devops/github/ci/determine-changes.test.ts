@@ -1003,7 +1003,7 @@ describe("detectChanges", () => {
 		});
 	});
 
-	test("native iOS scaffold project keeps the development identity unsigned", () => {
+	test("native iOS scaffold keeps the development identity without production signing", () => {
 		const project = readFileSync(
 			new URL(
 				"../../../app-ios/TanahDaily929.xcodeproj/project.pbxproj",
@@ -1022,8 +1022,16 @@ describe("detectChanges", () => {
 		);
 		assert.doesNotMatch(
 			project,
-			/CODE_SIGN_ENTITLEMENTS|PROVISIONING_PROFILE/,
-			"the unsigned scaffold must not carry signing assets",
+			/PROVISIONING_PROFILE|DEVELOPMENT_TEAM\s*=\s*(?!"")\S/,
+			"the scaffold must not select a signing team or provisioning profile",
+		);
+		const entitlementSettings = project.match(/^.*CODE_SIGN_ENTITLEMENTS.*$/gm) ?? [];
+		assert.deepEqual(
+			entitlementSettings.map((setting) => setting.trim()),
+			Array(2).fill(
+				'"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = TanahDaily929/TanahDaily929.entitlements;',
+			),
+			"only device builds may use the associated-domains entitlement",
 		);
 	});
 

@@ -16,7 +16,7 @@ final class ShellPreferencesTests: XCTestCase {
                 perushFontPercent: 210,
                 articleFontPercent: 125, readingLetterSpacing: -1, divineNameMaskingEnabled: false,
                 qriynotEnabled: false,
-                recitationSpeed: 3, recitationAutoScroll: false
+                recitationSpeed: 3, recitationAutoScroll: false, recitationVolume: -1, recitationVersePauseMs: 6000
             ))
         XCTAssertEqual(preferences.load(), saved)
         XCTAssertEqual(defaults.integer(forKey: "perekToLoad"), 1)
@@ -33,6 +33,10 @@ final class ShellPreferencesTests: XCTestCase {
         XCTAssertFalse(saved.qriynotEnabled)
         XCTAssertEqual(saved.recitationSpeed, 2)
         XCTAssertFalse(saved.recitationAutoScroll)
+        XCTAssertEqual(saved.recitationVolume, 0)
+        XCTAssertEqual(saved.recitationVersePauseMs, 5000)
+        XCTAssertEqual(defaults.double(forKey: ShellPreferences.recitationVolumeKey), 0)
+        XCTAssertEqual(defaults.integer(forKey: ShellPreferences.recitationVersePauseMsKey), 5000)
         preferences.save(ShellPreferenceSnapshot(lastLearntPerek: 930))
         XCTAssertNil(defaults.object(forKey: "lastLearntPerek"))
     }
@@ -51,6 +55,8 @@ final class ShellPreferencesTests: XCTestCase {
         XCTAssertEqual(snapshot.perekToLoad, .todays)
         XCTAssertNil(snapshot.lastLearntPerek)
         XCTAssertTrue(snapshot.masoraMenuEnabled)
+        XCTAssertEqual(snapshot.recitationVolume, 1)
+        XCTAssertEqual(snapshot.recitationVersePauseMs, -1)
     }
 
     func testHaftaraCustomPreferenceLoadsPublishedValueAndNormalizesInvalidValues() {
@@ -61,5 +67,21 @@ final class ShellPreferencesTests: XCTestCase {
 
         XCTAssertEqual(loadCustom("temani"), "temani")
         XCTAssertEqual(loadCustom("unexpected"), "all")
+    }
+
+    func testAliyahCustomRoundTripsUnderTheExistingKey() throws {
+        let suite = "aliyah-preferences-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ShellPreferences(store: UserDefaultsPreferenceStore(defaults: defaults))
+
+        XCTAssertEqual(preferences.load().aliyahCustom, "all")
+        for custom in ["חב\"ד", "עדות המזרח", "אשכנז", "all"] {
+            preferences.save(ShellPreferenceSnapshot(aliyahCustom: custom))
+            XCTAssertEqual(defaults.string(forKey: "aliyahCustom"), custom)
+            XCTAssertEqual(preferences.load().aliyahCustom, custom)
+        }
+        defaults.set("unsupported", forKey: "aliyahCustom")
+        XCTAssertEqual(preferences.load().aliyahCustom, "all")
     }
 }

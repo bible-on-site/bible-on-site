@@ -221,6 +221,10 @@ struct HomeTileGrid: View {
 enum HomeColors {
     static let navy = Color(red: 16 / 255, green: 38 / 255, blue: 72 / 255)
     static let blue = Color(red: 40 / 255, green: 102 / 255, blue: 231 / 255)
+    static let readerControlTint = dynamic(
+        light: UIColor(red: 29 / 255, green: 76 / 255, blue: 177 / 255, alpha: 1),
+        dark: UIColor(red: 153 / 255, green: 185 / 255, blue: 255 / 255, alpha: 1)
+    )
     static let background = dynamic(
         light: UIColor.white,
         dark: UIColor(red: 17 / 255, green: 28 / 255, blue: 44 / 255, alpha: 1)

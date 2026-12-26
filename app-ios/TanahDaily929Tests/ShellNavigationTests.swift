@@ -138,18 +138,15 @@ final class ShellNavigationTests: XCTestCase {
         let first = await coordinator.receiveAppLink(firstTarget)
         XCTAssertEqual(first.action, .performed)
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: first.generation))
-        let unrelated = await coordinator.performUser(.push(.terms))
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: unrelated.generation))
-
         let secondTarget = AppLinkTarget(perekID: 154, pasukNumber: 3)
         let second = await coordinator.receiveAppLink(secondTarget)
         XCTAssertEqual(second.action, .performed)
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: second.generation))
         let state = await coordinator.state()
-        XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: secondTarget)), .terms])
+        XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: secondTarget))])
     }
 
-    func testPerekLinkFromArticlePushesAboveItAndBackPreservesOriginalReader() async {
+    func testPerekLinkFromArticleOrAuthorPushesAboveItAndBackPreservesOriginalReader() async {
         let original = ShellRoute.calendarReader(.calendar(perekID: 1))
         let article = ShellRoute.articleDetail(articleID: 7, perekID: 1, searchPhrase: nil)
         let coordinator = ShellNavigationCoordinator()
@@ -160,16 +157,23 @@ final class ShellNavigationTests: XCTestCase {
         let articlePush = await coordinator.performUser(.push(article))
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: articlePush.generation))
 
-        let target = AppLinkTarget(perekID: 154, pasukNumber: 3)
-        let link = await coordinator.receiveAppLink(target)
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: link.generation))
-        let linked = await coordinator.state()
-        XCTAssertEqual(linked.stack, [original, article, .calendarReader(ReaderTarget(appLinkTarget: target))])
+        for openAuthor in [false, true] {
+            if openAuthor {
+                let author = await coordinator.performUser(.push(.authorDetail(authorID: 1, authorName: "Author")))
+                await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: author.generation))
+            }
+            let prior = await coordinator.state()
+            let target = AppLinkTarget(perekID: 154, pasukNumber: 3)
+            let link = await coordinator.receiveAppLink(target)
+            await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: link.generation))
+            let linked = await coordinator.state()
+            XCTAssertEqual(linked.stack, prior.stack + [.calendarReader(ReaderTarget(appLinkTarget: target))])
 
-        let back = await coordinator.performUser(.pop)
-        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: back.generation))
-        let returned = await coordinator.state()
-        XCTAssertEqual(returned.stack, [original, article])
+            let back = await coordinator.performUser(.pop)
+            await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: back.generation))
+            let returned = await coordinator.state()
+            XCTAssertEqual(returned.stack, prior.stack)
+        }
     }
 
     func testAppLinkDoesNotRetargetForeignDivisionReaders() async {
@@ -203,7 +207,10 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(duplicate.action, .completedWithoutTransition)
         let state = await coordinator.state()
         XCTAssertFalse(state.navigationInFlight)
-        XCTAssertEqual(state.stack, [.articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)])
+        XCTAssertEqual(
+            state.stack,
+            [.calendarReader(.calendar(perekID: 154)), .articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)]
+        )
     }
 
     func testRestorationBeforeStartupIsReplacedWithoutTransition() async {
@@ -228,10 +235,11 @@ final class ShellNavigationTests: XCTestCase {
         let coordinator = ShellNavigationCoordinator()
         let rootGeneration = await coordinator.completeStartup()
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
-        let firstTarget = ReaderTarget.calendar(perekID: 1)
+        let firstTarget = ReaderTarget.calendar(perekID: 1, pasukNumber: 5)
         let push = await coordinator.performUser(.push(.calendarReader(firstTarget)))
         await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: push.generation))
 
+        await xctAssertFalseAsync(await coordinator.updateCurrentReaderTarget(.calendar(perekID: 1)))
         let secondTarget = ReaderTarget.calendar(perekID: 2)
         let changed = await coordinator.updateCurrentReaderTarget(secondTarget)
 

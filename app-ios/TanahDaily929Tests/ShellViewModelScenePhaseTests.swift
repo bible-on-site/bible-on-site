@@ -1,7 +1,8 @@
 import Foundation
-import TanahFeatureState
 import TanahPlatform
 import XCTest
+
+@testable import TanahFeatureState
 
 @MainActor
 final class ShellViewModelScenePhaseTests: XCTestCase {
@@ -87,9 +88,13 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
                 startupSettled: {}
             )
         )
-        let viewModel = ShellViewModel(
-            services: makeServices(homeModel: homeModel, catalog: catalog)
+        let track = try RecitationFixture.track()
+        let recitation = ReaderRecitationController(
+            source: { _, _ in track }, pesukim: { _ in RecitationFixture.pesukim },
+            player: ClockRecitationAudioPlayer(now: { 0 }), ownership: nil
         )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog), recitation: recitation)
 
         viewModel.start()
         let startupFinished = await waitForShellCondition { viewModel.startupComplete }
@@ -104,10 +109,198 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
 
         viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
         XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        await verifyArticleStopsRecitationAndPreservesAnchor(viewModel, recitation: recitation)
         viewModel.goHome()
         let homePresented = await waitForShellCondition { viewModel.navigationPath.isEmpty }
         XCTAssertTrue(homePresented)
         XCTAssertTrue(viewModel.readerVisiblePasukByPerek.isEmpty)
+    }
+
+    func testReopeningTheSamePasukLinkReplaysTheJumpAfterScrollingAway() async throws {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(services: makeServices(homeModel: homeModel, catalog: catalog))
+        viewModel.start()
+        let started = await waitForShellCondition { viewModel.startupComplete && !viewModel.navigationInFlight }
+        XCTAssertTrue(started)
+        let url = try XCTUnwrap(URL(string: "tanah929://929/1?pasuk=19"))
+        viewModel.handleOpenURL(url)
+        let readerPresented = await waitForShellCondition { viewModel.readerVisiblePasukByPerek[1] == 19 }
+        XCTAssertTrue(readerPresented)
+        viewModel.navigationPresentationDidSettle()
+        let settled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(settled)
+        let originalPath = viewModel.navigationPath
+
+        for revision in 1...2 {
+            viewModel.updateReaderVisiblePasuk(5, forPerek: 1)
+            viewModel.handleOpenURL(url)
+            let replayed = await waitForShellCondition { viewModel.pasukLinkReplay?.revision == revision }
+            XCTAssertTrue(replayed)
+            XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 19)
+            XCTAssertEqual(viewModel.navigationPath, originalPath)
+            XCTAssertFalse(viewModel.navigationInFlight)
+        }
+    }
+
+    func testReaderVisibleAnchorsAreScopedByReaderKind() {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog)
+        )
+
+        viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
+        viewModel.updateReaderVisibleAnchor(4, forUnit: 1, readerKind: .parasha)
+
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .calendar), 8)
+        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .parasha), 4)
+    }
+
+    private func makeLearningDayCatalog() -> PerekCatalog {
+        PerekCatalog(
+            entries: [
+                makePerekCatalogEntry(perekID: 1, perekNumber: 1),
+                makePerekCatalogEntry(perekID: 2, perekNumber: 2)
+            ],
+            schedule: makeSchedule(entries: [
+                makeScheduleEntry(perekID: 1, cycle: 1, dateNumber: Self.firstDay),
+                makeScheduleEntry(perekID: 2, cycle: 1, dateNumber: Self.secondDay)
+            ]),
+            displayCycle: 1
+        )
+    }
+
+    private func makeServices(
+        homeModel: HomeModel,
+        catalog: PerekCatalog,
+        preferences: ShellPreferences = ShellPreferences(store: StaticPreferenceStore()),
+        dailyReminderCoordinator: DailyPerekReminderCoordinator? = nil
+    ) -> ShellServices {
+        let starterService = StarterSnapshotService(
+            cacheStore: MemoryJSONSnapshotStore(),
+            revisionProbe: { nil },
+            snapshotFetch: { throw OfflineShellTestError("starter fetch unavailable") }
+        )
+        let moadimService = MoadimCatalogService(
+            cacheStore: MemoryJSONSnapshotStore(),
+            catalogueFetch: { throw OfflineShellTestError("moadim fetch unavailable") }
+        )
+        return ShellServices(
+            startupCoordinator: StartupCoordinator(
+                dependencies: StartupBootstrapDependencies(
+                    loadCatalog: { catalog },
+                    initializeConfiguration: {},
+                    loadPreferences: { ShellPreferenceSnapshot() },
+                    startCloudSync: {},
+                    reapplyPushPreferences: {},
+                    reapplyReminder: {},
+                    loadStarterCache: { false },
+                    loadMoadimCache: { false },
+                    refreshStarter: {},
+                    refreshMoadim: {},
+                    startConnectivityMonitoring: {}
+                )
+            ),
+            navigationCoordinator: ShellNavigationCoordinator(),
+            homeModel: homeModel,
+            starterService: starterService,
+            moadimService: moadimService,
+            articleDetailLoader: ArticleDetailLoader { _ in throw URLError(.notConnectedToInternet) },
+            catalogService: PerekCatalogService(openDatabase: {
+                .unavailable(reason: .packagedSourceUnavailable, detail: "unused scene-phase fixture")
+            }),
+            restorationController: RouteRestorationController(store: MemoryRouteSnapshotStore()),
+            recoveryCoordinator: ConnectivityRecoveryCoordinator(
+                dependencies: ConnectivityRecoveryDependencies(
+                    starterRefresh: {},
+                    moadimRefresh: {},
+                    pushPreferenceReapply: {},
+                    reminderReapply: {}
+                )
+            ),
+            connectivityMonitor: NetworkConnectivityMonitor(),
+            hebrewClock: JerusalemHebrewClock(),
+            preferences: preferences,
+            dailyReminderCoordinator: dailyReminderCoordinator
+        )
+    }
+
+    private func waitForShellCondition(
+        timeoutNanoseconds: UInt64 = 1_000_000_000,
+        condition: () -> Bool
+    ) async -> Bool {
+        let deadline = DispatchTime.now().uptimeNanoseconds + timeoutNanoseconds
+        while DispatchTime.now().uptimeNanoseconds < deadline {
+            if condition() {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return condition()
+    }
+}
+
+extension ShellViewModelScenePhaseTests {
+    func testReminderOptOutSurvivesPreferenceEditsDuringCancellation() async throws {
+        let suite = "shell-reminder-opt-out-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = UserDefaultsPreferenceStore(defaults: defaults)
+        let preferences = ShellPreferences(store: store)
+        preferences.save(ShellPreferenceSnapshot(dailyPerekReminderEnabled: true))
+        let gate = TestAsyncGate()
+        let scheduler = RecordingReminderScheduler(cancelGate: gate)
+        let catalog = makeLearningDayCatalog()
+        let coordinator = DailyPerekReminderCoordinator(
+            scheduler: scheduler, preferences: preferences, stateStore: store, catalogProvider: { catalog })
+        let home = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog }, preferencesProvider: { preferences.load() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() }, todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            ))
+        let services = makeServices(
+            homeModel: home, catalog: catalog, preferences: preferences, dailyReminderCoordinator: coordinator)
+        let model = ShellViewModel(services: services)
+        model.refreshHome()
+        model.setDailyPerekReminderEnabled(false)
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        model.updatePreferences { $0.taamimMode = 2 }
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        let cancelling = await waitForOfflineShellCondition { await scheduler.cancelAllCount == 1 }
+        XCTAssertTrue(cancelling)
+        XCTAssertTrue(model.dailyReminderChangeInFlight)
+        model.updatePreferences { $0.masoraMenuEnabled = true }
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        XCTAssertFalse(preferences.load().dailyPerekReminderEnabled)
+        await gate.openGate()
+        let completed = await waitForShellCondition { !model.dailyReminderChangeInFlight }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(model.preferencesSnapshot, preferences.load())
+        XCTAssertFalse(model.preferencesSnapshot.dailyPerekReminderEnabled)
+        XCTAssertTrue(model.preferencesSnapshot.masoraMenuEnabled)
+        XCTAssertEqual(model.preferencesSnapshot.taamimMode, 2)
     }
 
     func testArticlePasukLinkOverridesRememberedPositionWithoutResettingSubsequentScroll() async throws {
@@ -158,109 +351,28 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 9)
     }
 
-    func testReaderVisibleAnchorsAreScopedByReaderKind() {
-        let catalog = makeLearningDayCatalog()
-        let homeModel = HomeModel(
-            dependencies: HomeModelDependencies(
-                catalogProvider: { catalog },
-                preferencesProvider: { ShellPreferenceSnapshot() },
-                pasukCountProvider: { _ in 26 },
-                starterStateProvider: { StarterSnapshotState() },
-                todayDateNumberProvider: { Self.firstDay },
-                startupSettled: {}
-            )
-        )
-        let viewModel = ShellViewModel(
-            services: makeServices(homeModel: homeModel, catalog: catalog)
-        )
-
-        viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
-        viewModel.updateReaderVisibleAnchor(4, forUnit: 1, readerKind: .parasha)
-
+    private func verifyArticleStopsRecitationAndPreservesAnchor(
+        _ viewModel: ShellViewModel, recitation: ReaderRecitationController
+    ) async {
+        recitation.start(perekID: 1)
+        let playing = await waitForShellCondition { recitation.state == .playing }
+        XCTAssertTrue(playing)
+        let article = ShellRoute.articleDetail(articleID: 1, perekID: 1, searchPhrase: nil)
+        viewModel.activate(route: article)
+        let articlePresented = await waitForShellCondition { viewModel.navigationPath.last == article }
+        XCTAssertTrue(articlePresented)
+        XCTAssertEqual(recitation.state, .idle)
         XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
-        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .calendar), 8)
-        XCTAssertEqual(viewModel.readerVisibleAnchor(forUnit: 1, readerKind: .parasha), 4)
-    }
-
-    private func makeLearningDayCatalog() -> PerekCatalog {
-        PerekCatalog(
-            entries: [
-                makePerekCatalogEntry(perekID: 1, perekNumber: 1),
-                makePerekCatalogEntry(perekID: 2, perekNumber: 2)
-            ],
-            schedule: makeSchedule(entries: [
-                makeScheduleEntry(perekID: 1, cycle: 1, dateNumber: Self.firstDay),
-                makeScheduleEntry(perekID: 2, cycle: 1, dateNumber: Self.secondDay)
-            ]),
-            displayCycle: 1
-        )
-    }
-
-    private func makeServices(
-        homeModel: HomeModel,
-        catalog: PerekCatalog,
-        preferences: ShellPreferences = ShellPreferences(store: StaticPreferenceStore())
-    ) -> ShellServices {
-        let starterService = StarterSnapshotService(
-            cacheStore: MemoryJSONSnapshotStore(),
-            revisionProbe: { nil },
-            snapshotFetch: { throw OfflineShellTestError("starter fetch unavailable") }
-        )
-        let moadimService = MoadimCatalogService(
-            cacheStore: MemoryJSONSnapshotStore(),
-            catalogueFetch: { throw OfflineShellTestError("moadim fetch unavailable") }
-        )
-        return ShellServices(
-            startupCoordinator: StartupCoordinator(
-                dependencies: StartupBootstrapDependencies(
-                    loadCatalog: { catalog },
-                    initializeConfiguration: {},
-                    loadPreferences: { ShellPreferenceSnapshot() },
-                    startCloudSync: {},
-                    reapplyPushPreferences: {},
-                    reapplyReminder: {},
-                    loadStarterCache: { false },
-                    loadMoadimCache: { false },
-                    refreshStarter: {},
-                    refreshMoadim: {},
-                    startConnectivityMonitoring: {}
-                )
-            ),
-            navigationCoordinator: ShellNavigationCoordinator(),
-            homeModel: homeModel,
-            starterService: starterService,
-            moadimService: moadimService,
-            articleDetailLoader: ArticleDetailLoader { _ in throw URLError(.notConnectedToInternet) },
-            catalogService: PerekCatalogService(openDatabase: {
-                .unavailable(reason: .packagedSourceUnavailable, detail: "unused scene-phase fixture")
-            }),
-            restorationController: RouteRestorationController(store: MemoryRouteSnapshotStore()),
-            recoveryCoordinator: ConnectivityRecoveryCoordinator(
-                dependencies: ConnectivityRecoveryDependencies(
-                    starterRefresh: {},
-                    moadimRefresh: {},
-                    pushPreferenceReapply: {},
-                    reminderReapply: {}
-                )
-            ),
-            connectivityMonitor: NetworkConnectivityMonitor(),
-            hebrewClock: JerusalemHebrewClock(),
-            preferences: preferences
-        )
-    }
-
-    private func waitForShellCondition(
-        timeoutNanoseconds: UInt64 = 1_000_000_000,
-        condition: () -> Bool
-    ) async -> Bool {
-        let deadline = DispatchTime.now().uptimeNanoseconds + timeoutNanoseconds
-        while DispatchTime.now().uptimeNanoseconds < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        return condition()
+        viewModel.navigationPresentationDidSettle()
+        let articleSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(articleSettled)
+        viewModel.goBack()
+        let readerRestored = await waitForShellCondition { viewModel.navigationPath.last?.isReader == true }
+        XCTAssertTrue(readerRestored)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        viewModel.navigationPresentationDidSettle()
+        let restoredReaderSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(restoredReaderSettled)
     }
 }
 
