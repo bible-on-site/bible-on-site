@@ -41,6 +41,7 @@ open class ProductShellActivity : ComponentActivity() {
         enableEdgeToEdge()
         controller = ProductShellController(this)
         controller.onCreate(savedInstanceState)
+        lifecycle.addObserver(controller.connectivity)
         setContent {
             BibleOnSiteTheme {
                 ProductShellScreen(
