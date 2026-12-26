@@ -160,8 +160,11 @@ struct LearningCalendarView: View {
                 } label: {
                     VStack(spacing: 6) {
                         Text(state.mode == .cycle ? month.fullTitle : month.title).font(.headline)
-                        grid(state, month: month, width: monthWidth, compact: true)
-                            .accessibilityHidden(true)
+                        grid(
+                            state, month: month, width: monthWidth, compact: true,
+                            inCycle: state.mode == .cycle ? state.cycleNumber : nil
+                        )
+                        .accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(.plain)
@@ -173,10 +176,11 @@ struct LearningCalendarView: View {
     }
 
     private func grid(
-        _ state: LearningCalendarViewModel, month: LearningCalendarMonth, width: CGFloat, compact: Bool = false
+        _ state: LearningCalendarViewModel, month: LearningCalendarMonth, width: CGFloat, compact: Bool = false,
+        inCycle cycleNumber: Int? = nil
     ) -> some View {
         let cellWidth = (width - 12) / 7
-        let weeks = state.weeks(for: month)
+        let weeks = state.weeks(for: month, inCycle: cycleNumber)
         return VStack(spacing: 2) {
             HStack(spacing: 2) {
                 ForEach(Array("אבגדהוש"), id: \.self) { weekday in

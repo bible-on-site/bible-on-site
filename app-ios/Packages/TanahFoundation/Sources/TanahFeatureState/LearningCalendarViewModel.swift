@@ -93,7 +93,7 @@ public struct LearningCalendarViewModel {
         return Array(months[first...last])
     }
 
-    public func weeks(for month: LearningCalendarMonth) -> [[LearningCalendarDay?]] {
+    public func weeks(for month: LearningCalendarMonth, inCycle cycleNumber: Int? = nil) -> [[LearningCalendarDay?]] {
         guard let weekday = try? HebrewDateCalendar.dayOfWeek(for: month.firstDate) else { return [] }
         var days = [LearningCalendarDay?](repeating: nil, count: weekday)
         for day in 0..<30 {
@@ -102,7 +102,7 @@ public struct LearningCalendarViewModel {
                 let resolved = try? catalog.schedule.resolveDay(dateNumber)
             else { break }
             let schedule =
-                resolved.cycle.map { $0 <= cycles.count } ?? true
+                resolved.cycle.map { $0 <= cycles.count && (cycleNumber == nil || $0 == cycleNumber) } ?? true
                 ? resolved
                 : ScheduleCalendarDay(
                     dateNumber: dateNumber, dayOfMonth: resolved.dayOfMonth, dayOfWeek: resolved.dayOfWeek,

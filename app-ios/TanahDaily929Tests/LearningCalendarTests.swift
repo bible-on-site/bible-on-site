@@ -101,6 +101,36 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(state.cycleNumber, 4)
     }
 
+    func testCycleThreePreviewOmitsCycleFourAssignmentsInSharedMonth() throws {
+        let cycleThreeEnd = try HebrewDateCalendar.addingDays(
+            2 * PerekSchedule.cycleSpanDays + PerekSchedule.cycleDays - 1, to: today
+        )
+        var state = try makeCalendar(viewingDate: cycleThreeEnd)
+        state.setMode(.cycle)
+        XCTAssertEqual(state.cycleNumber, 3)
+        let boundaryMonth = try XCTUnwrap(state.cycleMonths.last)
+        let unscoped = state.weeks(for: boundaryMonth).flatMap { $0 }.compactMap { $0 }
+        let preview = state.weeks(for: boundaryMonth, inCycle: state.cycleNumber).flatMap { $0 }.compactMap { $0 }
+        let neighbors = unscoped.filter { $0.schedule.cycle == 4 }
+        XCTAssertTrue(neighbors.contains { $0.schedule.status == .study })
+        XCTAssertTrue(neighbors.contains { $0.schedule.status == .review })
+        XCTAssertEqual(preview.map(\.schedule.dateNumber), unscoped.map(\.schedule.dateNumber))
+        for neighbor in neighbors {
+            let day = try XCTUnwrap(preview.first { $0.schedule.dateNumber == neighbor.schedule.dateNumber })
+            XCTAssertEqual(day.schedule.status, ScheduleDayStatus.none)
+            XCTAssertNil(day.schedule.cycle)
+            XCTAssertFalse(day.schedule.projected)
+            XCTAssertNil(day.readerTarget)
+            XCTAssertNil(day.source)
+            XCTAssertTrue(day.reviewSources.isEmpty)
+        }
+        XCTAssertFalse(preview.filter { $0.schedule.cycle == 3 }.isEmpty)
+        XCTAssertEqual(
+            preview.filter { $0.schedule.cycle == 3 }.map(\.schedule),
+            unscoped.filter { $0.schedule.cycle == 3 }.map(\.schedule)
+        )
+    }
+
     func testEmptyScheduleCannotLoadCalendar() {
         let catalog = PerekCatalog(entries: [], schedule: PerekSchedule(entries: []), displayCycle: 1)
         XCTAssertThrowsError(try LearningCalendarViewModel(catalog: catalog, today: today))
