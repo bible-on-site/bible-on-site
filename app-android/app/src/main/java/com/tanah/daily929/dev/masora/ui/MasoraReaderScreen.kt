@@ -223,7 +223,9 @@ private fun MasoraPasukText(row: MasoraPasukRow, presentation: MasoraPresentatio
         factory = { TextView(it) },
         update = { view ->
             val style = presentation.style
-            PasukTextRenderer.applyScriptureTypography(view, style.fontSizeSp, 0.0, style.bodyInk)
+            PasukTextRenderer.applyScriptureTypography(
+                view, style.fontSizeSp, presentation.letterSpacing, style.bodyInk,
+            )
             view.text = PasukTextRenderer.render(row.pasuk, presentation.inputs, style)
         },
     )
@@ -240,7 +242,11 @@ private fun MasoraStatus(message: String? = null) {
     }
 }
 
-private class MasoraPresentation(val inputs: PasukDisplayInputs, val style: PasukRenderStyle)
+private class MasoraPresentation(
+    val inputs: PasukDisplayInputs,
+    val style: PasukRenderStyle,
+    val letterSpacing: Double,
+)
 
 @Composable
 private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPresentation {
@@ -257,7 +263,7 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
             }
         }
     }
-    val fontSize = PasukDisplayItems.PASUK_FONT_SIZE_BASE * (preferences?.fontFactor ?: 1.0).toFloat()
+    val fontSize = PasukDisplayItems.PASUK_FONT_SIZE_BASE * (preferences?.pasukFontFactor ?: 1.0).toFloat()
     return MasoraPresentation(
         PasukDisplayInputs(ScriptureDisplayPreferences.maskingOptions(preferences), table, mode),
         PasukRenderStyle(
@@ -268,6 +274,7 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
             dark = isSystemInDarkTheme(),
             bodyInk = MaterialTheme.colorScheme.onBackground.toArgb(),
         ),
+        letterSpacing = preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT,
     )
 }
 
