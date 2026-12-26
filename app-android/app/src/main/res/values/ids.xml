@@ -133,6 +133,7 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="DailyPerekPushSwitch" type="id" />
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
     <item name="SelectionRecitationButton" type="id" />

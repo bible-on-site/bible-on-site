@@ -11,6 +11,7 @@ import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
@@ -30,6 +31,8 @@ internal class ProductShellController(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
+    private val reminders = DailyReminderScheduler(activity)
+    private val reminderCatalog get() = CatalogLanePayload(state.catalog, state.schedule)
 
     /** Shared observable shell state rendered by the Compose root. */
     val state = ShellState()
@@ -81,8 +84,11 @@ internal class ProductShellController(
 
     /** Home re-resolves its dated card whenever the activity returns to the foreground. */
     fun onResume() {
-        if (state.startupComplete && state.navigationModel.currentRoute() is ShellRoute.Home) {
-            navigator.featuredBinder?.bind()
+        if (state.startupComplete) {
+            reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
+            if (state.navigationModel.currentRoute() is ShellRoute.Home) {
+                navigator.featuredBinder?.bind()
+            }
         }
     }
 
@@ -182,6 +188,7 @@ internal class ProductShellController(
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
         navigator.renderCurrentRoute()
+        reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
         if (coldStartLinkPending) {
             coldStartLinkPending = false
             state.linkChannel.pendingTarget()?.let { linkRouter.route(it) }
