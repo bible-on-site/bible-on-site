@@ -51,5 +51,10 @@
             android:authorities="${applicationId}.perushim-diagnostics"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <provider
+            android:name=".support.SupportDiagnosticsProvider"
+            android:authorities="${applicationId}.support-diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
