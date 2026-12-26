@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -39,10 +40,15 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.moadim.MoadimListScreen
+import com.tanah.daily929.dev.moadim.MoedDetailScreen
+import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
@@ -218,6 +224,8 @@ private fun ShellAnimatedNavigationContent(
     windowMetrics: ShellWindowMetrics,
 ) {
     val context = LocalContext.current
+    val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
+    val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
         Settings.Global.getFloat(
             context.contentResolver,
@@ -258,6 +266,17 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
+                MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
+                    navigator.pushUser(ShellRoute.MoedDetail(slug))
+                }
+            is ShellRoute.MoedDetail -> {
+                val preferences = state.preferences
+                val masking = remember(preferences, state.preferenceVersion) {
+                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
+                }
+                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
+            }
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
     }
@@ -286,6 +305,7 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            recitation = state.recitationEnvironment,
         )
     } else if (route == LEARNING_CALENDAR_ROUTE) {
         // Remembered so the exiting screen keeps its view while the holder is replaced.

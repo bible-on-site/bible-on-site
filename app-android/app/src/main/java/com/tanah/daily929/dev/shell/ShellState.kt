@@ -12,6 +12,7 @@ import com.tanah.daily929.dev.navigation.PendingAppLinkChannel
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
+import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
@@ -47,6 +48,9 @@ internal class ShellState {
 
     /** Shell-scoped perushim services shared by reader appearances and preferences. */
     var perushimEnvironment: AndroidPerushimEnvironment? = null
+
+    /** Installed recordings shared by the reader and preferences. */
+    var recitationEnvironment: AndroidRecitationEnvironment? = null
 
     /** The preferences pack row's shell-lifetime interaction owner. */
     var perushimPackInteraction: PerushimPackInteraction? = null
