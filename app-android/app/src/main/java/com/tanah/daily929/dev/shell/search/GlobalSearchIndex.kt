@@ -5,6 +5,7 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
 import com.tanah.daily929.dev.reader.perushim.SearchText
+import com.tanah.daily929.dev.shell.scaffoldTitle
 import kotlin.math.abs
 
 internal data class GlobalSearchHit(
@@ -116,33 +117,33 @@ internal class GlobalSearchIndex(catalog: PerekCatalog?) {
 
         val screens = listOf(
             screen(
-                "לוח שנה", "לוח הלימוד והפרק לפי תאריך", "calendar date תאריך לוח לימוד יומי",
+                "לוח הלימוד והפרק לפי תאריך", "calendar date תאריך לוח לימוד יומי",
                 ScaffoldDestination.LEARNING_CALENDAR,
             ),
-            screen("מסורה", "חלוקה מסורתית", "masora פרשיות חלוקה מסורתית", ScaffoldDestination.MASORA),
+            screen("חלוקה מסורתית", "masora פרשיות חלוקה מסורתית", ScaffoldDestination.MASORA),
             screen(
-                "רבנים וכותבים", "לימוד ומאמרים מזוויות נוספות", "authors רבנים כותבים מאמרים",
+                "לימוד ומאמרים מזוויות נוספות", "authors רבנים וכותבים מאמרים",
                 ScaffoldDestination.AUTHORS,
             ),
             ScreenEntry(GlobalSearchHit("ניווט בתנ\"ך", "בחירת ספר ופרק", null), "index bible ספר פרק חיפוש אינדקס"),
             ScreenEntry(GlobalSearchHit("בית", "מסך הבית והפרק היומי", ShellRoute.Home), "home תפריט ראשי דף הבית"),
             screen(
-                "העדפות", "הגדרות התצוגה והלימוד", "settings preferences הגדרות גופן תצוגה",
+                "הגדרות התצוגה והלימוד", "settings preferences הגדרות גופן תצוגה",
                 ScaffoldDestination.PREFERENCES,
             ),
             screen(
-                "תנכפדיה", "אנשים, מקומות ומושגים", "tanahpedia encyclopedia אנציקלופדיה מפה מקומות",
+                "אנשים, מקומות ומושגים", "tanahpedia encyclopedia אנציקלופדיה מפה מקומות",
                 ScaffoldDestination.TANAHPEDIA,
             ),
-            screen("פרשת השבוע", "פרשות התורה", "parasha פרשה שבוע תורה", ScaffoldDestination.PARASHA_LIST),
-            screen("מועדים", "לימוד לחגים ולמועדים", "holidays חגים חג מועדים", ScaffoldDestination.MOADIM_LIST),
-            screen("עלון יומי", "דף הלימוד היומי", "bulletin עלון דף יומי", ScaffoldDestination.BULLETIN),
-            screen("צור קשר", "יצירת קשר עם צוות המיזם", "contact משוב עזרה תמיכה", ScaffoldDestination.CONTACT),
-            screen("תרומות", "תמיכה במיזם", "donate תרומה תמיכה במיזם", ScaffoldDestination.DONATIONS),
-            screen("תנאי שימוש", "תנאי השימוש והפרטיות", "terms privacy פרטיות תנאי שימוש", ScaffoldDestination.TERMS),
+            screen("פרשות התורה", "parasha פרשת השבוע פרשה שבוע תורה", ScaffoldDestination.PARASHA_LIST),
+            screen("לימוד לחגים ולמועדים", "holidays חגים חג מועדים", ScaffoldDestination.MOADIM_LIST),
+            screen("דף הלימוד היומי", "bulletin עלון דף יומי", ScaffoldDestination.BULLETIN),
+            screen("יצירת קשר עם צוות המיזם", "contact צור קשר משוב עזרה תמיכה", ScaffoldDestination.CONTACT),
+            screen("תמיכה במיזם", "donate תרומה תמיכה במיזם", ScaffoldDestination.DONATIONS),
+            screen("תנאי השימוש והפרטיות", "terms privacy פרטיות תנאי שימוש", ScaffoldDestination.TERMS),
         )
 
-        fun screen(title: String, subtitle: String, terms: String, destination: ScaffoldDestination) =
-            ScreenEntry(GlobalSearchHit(title, subtitle, ShellRoute.Scaffold(destination)), terms)
+        fun screen(subtitle: String, terms: String, destination: ScaffoldDestination) =
+            ScreenEntry(GlobalSearchHit(destination.scaffoldTitle, subtitle, ShellRoute.Scaffold(destination)), terms)
     }
 }

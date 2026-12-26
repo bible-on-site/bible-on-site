@@ -57,7 +57,7 @@ internal fun ScaffoldScreen(
     } else {
         SingleScaffoldColumn(
             title = when (route) {
-                is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
+                is ShellRoute.Scaffold -> route.destination.scaffoldTitle
                 else -> ShellCopy.LOADING_TITLE
             },
             resolutionSummary = inputs.resolutionSummary,
@@ -335,6 +335,9 @@ private fun ReaderCompanionPane(
         }
     }
 }
+
+internal val ShellRoute.ScaffoldDestination.scaffoldTitle: String
+    get() = DESTINATION_TITLES[this] ?: routeName
 
 private val DESTINATION_TITLES = mapOf(
     ShellRoute.ScaffoldDestination.LEARNING_CALENDAR to "לוח שנה",

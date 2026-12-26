@@ -14,7 +14,7 @@ internal class GlobalSearchIndexTest {
     fun `empty search proposes four destinations without a content catalog`() {
         val results = GlobalSearchIndex(null).find("  ")
 
-        assertEquals(listOf("לוח שנה", "מסורה", "רבנים וכותבים", "ניווט בתנ\"ך"), results.map { it.title })
+        assertEquals(listOf("לוח שנה", "מסורה על הפרק", "הרבנים הכותבים", "ניווט בתנ\"ך"), results.map { it.title })
         assertNull(results.last().route)
     }
 
