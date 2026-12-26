@@ -98,6 +98,7 @@ object ShellStateSnapshot {
                     URLEncoder.encode(route.searchExcerpt.orEmpty(), TEXT_ENCODING),
                     URLEncoder.encode(route.searchPhrase.orEmpty(), TEXT_ENCODING),
                 ).joinToString(FIELD_SEPARATOR)
+                is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.PerekReader -> buildList {
                     add(route.routeName)
                     add(route.perekId?.toString().orEmpty())
@@ -154,6 +155,9 @@ object ShellStateSnapshot {
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
+            entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
+                entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
+                    ?.let { ShellRoute.MoedDetail(it) }
             else -> parseArticleEntry(entry) ?: parseReaderEntry(entry)
         }
     }

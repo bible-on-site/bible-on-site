@@ -44,6 +44,9 @@ class PasukRenderStyle(
 
     /** The body ink — defaults to the light reading ink. */
     val bodyInk: Int = BODY_LIGHT_DEFAULT,
+
+    /** 1-based canonical segment index of the sounding word, null outside playback. */
+    val recitingSegment: Int? = null,
 ) {
     /** Style constants. */
     companion object {
@@ -141,7 +144,12 @@ object PasukTextRenderer {
                 start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
         }
-        val spans = PasukDisplaySpans.build(pasuk, inputs, recitingSegment = null, selected = style.selected)
+        val spans = PasukDisplaySpans.build(
+            pasuk,
+            inputs,
+            recitingSegment = style.recitingSegment,
+            selected = style.selected,
+        )
         for (span in spans) {
             appendSpan(builder, span, dark, bodyInk)
         }
