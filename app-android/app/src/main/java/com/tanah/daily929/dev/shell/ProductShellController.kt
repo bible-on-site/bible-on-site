@@ -9,6 +9,7 @@ import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
@@ -16,6 +17,7 @@ import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -174,7 +176,10 @@ internal class ProductShellController(
         state.schedule = payload?.schedule
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
-            ?: AppPreferences(AndroidPreferenceKeyValueStore(activity))
+            ?: AppPreferences(
+                AndroidPreferenceKeyValueStore(activity),
+                File(activity.filesDir, BookmarkNameStore.FILE_NAME),
+            )
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
         // Preference changes are live shell input: the masora grid reflows and
