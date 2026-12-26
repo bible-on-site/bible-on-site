@@ -132,6 +132,10 @@ class PerushimNotesService(
     /** Loads the compressed chapter object without decoding note strings. */
     fun loadChapter(perekId: Int): PerushNoteChapter? = PerushimNotesQueries.loadChapter(store, perekId)
 
+    internal fun searchChapter(perekId: Int, visit: (PerushNoteRecord) -> Unit) {
+        PerushimNotesQueries.chapterBytes(store, perekId)?.let { PerushNoteBlobCodec.visit(it, visit = visit) }
+    }
+
     /** All stored perush metrics of one perek; older packs degrade to an empty map. */
     fun getPerushMetricsForPerek(perekId: Int): Map<Int, ReadingMetric> =
         PerushimNotesQueries.perushMetrics(store, perekId)

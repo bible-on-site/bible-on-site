@@ -20,6 +20,8 @@ internal enum class GlobalSearchKind(val label: String) {
     AUTHOR("רב"),
     ARTICLE("תוכן מאמרים"),
     TANAHPEDIA("תנכפדיה"),
+    PASUK("תוכן פסוק"),
+    PERUSH("תוכן פירוש"),
     ;
 
     val flag: Int get() = 1 shl ordinal
@@ -31,16 +33,19 @@ internal data class GlobalSearchHit(
     val route: ShellRoute?,
     val readingMetric: ReaderReadingMetric? = null,
     val articleMatch: ArticleSearchMatch? = null,
-) {
-    val kind: GlobalSearchKind
-        get() = when (route) {
-            is ShellRoute.PerekReader -> GlobalSearchKind.PEREK
-            is ShellRoute.ArticleList -> GlobalSearchKind.AUTHOR
-            is ShellRoute.ArticleDetail -> GlobalSearchKind.ARTICLE
-            is ShellRoute.TanahpediaEntry -> GlobalSearchKind.TANAHPEDIA
-            else -> GlobalSearchKind.SCREEN
-        }
+    val kind: GlobalSearchKind = defaultSearchKind(route),
+    val snippetMatch: IntRange? = null,
+)
+
+private fun defaultSearchKind(route: ShellRoute?) = when (route) {
+    is ShellRoute.PerekReader -> GlobalSearchKind.PEREK
+    is ShellRoute.ArticleList -> GlobalSearchKind.AUTHOR
+    is ShellRoute.ArticleDetail -> GlobalSearchKind.ARTICLE
+    is ShellRoute.TanahpediaEntry -> GlobalSearchKind.TANAHPEDIA
+    else -> GlobalSearchKind.SCREEN
 }
+
+internal const val MAX_LOCAL_SEARCH_RESULTS = 50
 
 internal data class ArticleSearchMatch(val score: Double, val semanticScore: Double, val lexicalScore: Double)
 

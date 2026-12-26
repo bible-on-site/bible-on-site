@@ -5,16 +5,18 @@ import com.tanah.daily929.dev.content.SqliteAccessException
 /** Bounded SQLite queries of the validated notes pack. */
 internal object PerushimNotesQueries {
     /** Loads the compressed chapter object without decoding note strings. */
-    fun loadChapter(store: PerushimNotesStore, perekId: Int): PerushNoteChapter? = store.withLock {
-        var chapter: PerushNoteChapter? = null
+    fun loadChapter(store: PerushimNotesStore, perekId: Int): PerushNoteChapter? =
+        chapterBytes(store, perekId)?.let(::PerushNoteChapter)
+
+    fun chapterBytes(store: PerushimNotesStore, perekId: Int): ByteArray? = store.withLock {
         if (store.refreshAvailabilityLocked() == PerushimNotesAvailability.AVAILABLE) {
-            val rows = store.connection?.query(
+            store.connection?.query(
                 "SELECT data FROM note_blob WHERE perek_id = ?",
                 listOf(perekId.toString()),
-            ) { row -> row.bytes("data") }.orEmpty()
-            chapter = rows.firstOrNull()?.let { PerushNoteChapter(it) }
+            ) { row -> row.bytes("data") }?.firstOrNull()
+        } else {
+            null
         }
-        chapter
     }
 
     /** All stored perush metrics of one perek; older packs degrade to an empty map. */
