@@ -35,6 +35,22 @@ class MasoraUnitLoaderTest {
         assertTrue(catalog.unitsForSefer(-1).isEmpty())
     }
 
+    @Test
+    fun resumesAtTheUnitContainingTheFirstPasukOfTheLastLearntPerek() {
+        val first = MasoraUnit(1, 1, "בראשית", "ראשונה", null, listOf(MasoraUnitRange(1, 1, null, 2, 5, null)))
+        val spanning = first.copy(unitId = 2, ranges = listOf(MasoraUnitRange(2, 5, null, 4, 1, 2)))
+        val following = first.copy(unitId = 3, ranges = listOf(MasoraUnitRange(4, 1, 3, 5, 8, null)))
+        val catalog = MasoraCatalog(listOf(first, spanning, following))
+
+        assertEquals(first, catalog.initialUnit(null))
+        assertEquals(first, catalog.initialUnit(2))
+        assertEquals(spanning, catalog.initialUnit(3))
+        assertEquals(spanning, catalog.initialUnit(4))
+        assertEquals(following, catalog.initialUnit(5))
+        assertEquals(first, catalog.initialUnit(-1))
+        assertNull(MasoraCatalog().initialUnit(1))
+    }
+
     /** Range index controls ordering; auxiliary and non-Masora rows never become display ranges. */
     @Test
     fun filtersAndOrdersPrimaryRanges() = withTemporaryDirectory { directory ->

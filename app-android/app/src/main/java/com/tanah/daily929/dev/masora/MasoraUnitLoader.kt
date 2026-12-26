@@ -15,6 +15,19 @@ internal class MasoraCatalog(val units: List<MasoraUnit> = emptyList()) {
     fun nextUnit(unitId: Int): MasoraUnit? = positionById[unitId]?.let { units.getOrNull(it + 1) }
 
     fun unitsForSefer(seferId: Int): List<MasoraUnit> = unitsBySefer[seferId].orEmpty()
+
+    fun initialUnit(lastLearntPerek: Int?): MasoraUnit? {
+        val perekId = lastLearntPerek ?: return units.firstOrNull()
+        return units.firstOrNull { unit ->
+            unit.ranges.any { range ->
+                val afterStart = perekId > range.startPerekId ||
+                    (perekId == range.startPerekId && range.startPasuk == 1 && (range.startSegmentIndex ?: 0) == 0)
+                val beforeEnd = perekId < range.endPerekId ||
+                    (perekId == range.endPerekId && range.endPasuk >= 1)
+                afterStart && beforeEnd
+            }
+        } ?: units.firstOrNull()
+    }
 }
 
 internal object MasoraUnitLoader {

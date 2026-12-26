@@ -28,7 +28,9 @@ class MasoraUiAutomatorTest {
     fun opensAndNavigatesMasoraFromHome() {
         val preferences = AppPreferences(AndroidPreferenceKeyValueStore(context))
         val original = preferences.masoraMenuEnabled
+        val originalPerek = preferences.lastLearntPerek
         preferences.masoraMenuEnabled = true
+        preferences.lastLearntPerek = null
         try {
             launchMasoraFromHome()
             assertHeading("בראשית פרשה א")
@@ -52,6 +54,7 @@ class MasoraUiAutomatorTest {
             resource(HOME_SCROLL_ID)
         } finally {
             preferences.masoraMenuEnabled = original
+            preferences.lastLearntPerek = originalPerek
         }
     }
 

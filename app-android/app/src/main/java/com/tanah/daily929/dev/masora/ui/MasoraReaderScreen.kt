@@ -29,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,9 +105,11 @@ private fun MasoraReaderContent(
     database: BundledContentDatabase?,
     preferences: AppPreferences?,
 ) {
-    var unitId by rememberSaveable { mutableIntStateOf(catalog.units.first().unitId) }
+    val lastLearntPerek = preferences?.lastLearntPerek
+    val initialUnit = remember(catalog, lastLearntPerek) { checkNotNull(catalog.initialUnit(lastLearntPerek)) }
+    var unitId by rememberSaveable { mutableIntStateOf(initialUnit.unitId) }
     var pickerVisible by rememberSaveable { mutableStateOf(false) }
-    val unit = catalog.unitById[unitId] ?: catalog.units.first()
+    val unit = catalog.unitById[unitId] ?: initialUnit
     Column(
         modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
