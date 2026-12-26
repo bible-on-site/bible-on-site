@@ -137,13 +137,8 @@ struct SearchView: View {
                 .frame(minHeight: 44)
         }
         ForEach(result.notices, id: \.self) { notice in
-            if notice == SearchKind.perush.unavailableMessage {
-                Button(notice) { viewModel.activate(route: .preferences) }
-                    .frame(minHeight: 44)
-            } else {
-                Text(notice)
-                    .font(.subheadline)
-            }
+            Text(notice)
+                .font(.subheadline)
         }
         if result.scriptureUnavailable {
             Text("חיפוש בפרקים ובפסוקים אינו זמין כרגע")
