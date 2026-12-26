@@ -16,6 +16,7 @@ import androidx.core.view.isVisible
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.recitation.RecitationWord
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBindInputs
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
@@ -39,6 +40,9 @@ class PasukRowRenderParams(
 
     /** The active selection set of the current perek. */
     val selection: Set<Int>,
+
+    /** The sounding recitation word of this perek. */
+    val reciting: RecitationWord? = null,
 )
 
 /**
@@ -371,6 +375,15 @@ class PerekPageContentView(
         cell.addView(blockColumn)
     }
 
+    /** Whether a finger is on the page — recitation never scrolls under it. */
+    var touched = false
+        private set
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        touched = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+        return super.dispatchTouchEvent(event)
+    }
+
     /** Re-renders selection states in place — toggle feedback without a full rebuild. */
     fun applySelection(selection: Set<Int>) {
         for (i in 0 until rowsColumn.childCount) {
@@ -435,6 +448,22 @@ class PerekPageContentView(
 
     /** Pasuk row construction — typography application without gesture ownership. */
     inner class RowFactory {
+        /** Moves the reciting highlight in place; only the rows it left or entered re-render. */
+        fun showReciting(params: PasukRowRenderParams, previous: Int?) {
+            val seen = mutableSetOf<Int>()
+            val changed = setOfNotNull(previous, params.reciting?.pasuk)
+            for (i in 0 until rowsColumn.childCount) {
+                val cell = rowsColumn.getChildAt(i) as? LinearLayout
+                val pasukNum = cell?.tag as? Int
+                // Every cell is counted, so the second שניים מקרא copy stays unnumbered.
+                val repeated = pasukNum != null && !seen.add(pasukNum)
+                val pasuk = pesukim.firstOrNull { it.pasukNum == pasukNum && pasukNum in changed }
+                if (cell != null && pasuk != null) {
+                    (cell.getChildAt(0) as? TextView)?.text = rowText(pasuk, repeated, params)
+                }
+            }
+        }
+
         /** Builds one pasuk row — typography, spans, padding, and selection ink. */
         fun buildPasukRow(
             pasuk: Pasuk,
@@ -450,7 +479,18 @@ class PerekPageContentView(
             val dark = ReaderTheme.isDark(context)
             val bodyInk = ReaderTheme.bodyInk(dark)
             PasukTextRenderer.applyScriptureTypography(row, fontSizeSp, params.letterSpacing, bodyInk)
-            row.text = PasukTextRenderer.render(
+            row.text = rowText(pasuk, repeatedCopy, params)
+            val pad = dp(16f)
+            row.setPadding(pad, dp(2f), pad, dp(2f))
+            return row
+        }
+
+        /** The styled text of one pasuk row. */
+        fun rowText(pasuk: Pasuk, repeatedCopy: Boolean, params: PasukRowRenderParams): CharSequence {
+            val fontSizeSp = PasukDisplayItems.PASUK_FONT_SIZE_BASE * params.fontFactor.toFloat()
+            val markerSizeSp = PasukDisplayItems.PASUK_MARKER_FONT_SIZE_BASE * params.fontFactor.toFloat()
+            val dark = ReaderTheme.isDark(context)
+            return PasukTextRenderer.render(
                 pasuk = pasuk,
                 inputs = params.inputs,
                 style = PasukRenderStyle(
@@ -460,12 +500,10 @@ class PerekPageContentView(
                     showMarker = !repeatedCopy,
                     selected = params.selection.contains(pasuk.pasukNum),
                     dark = dark,
-                    bodyInk = bodyInk,
+                    bodyInk = ReaderTheme.bodyInk(dark),
+                    recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
                 ),
             )
-            val pad = dp(16f)
-            row.setPadding(pad, dp(2f), pad, dp(2f))
-            return row
         }
 
         /** Shares the reference whole-cell gesture chain with scripture and commentary ink. */
@@ -565,8 +603,12 @@ class PerekPageContentView(
      */
     fun scrollToPasukAfterLayout(pasukNum: Int) = pasukLanding.scrollAfterLayout(pasukNum)
 
-    /** Scrolls so [pasukNum] lands near the viewport top — the reader menu's direct jump. */
-    fun scrollToPasuk(pasukNum: Int) = pasukLanding.scrollDirect(pasukNum)
+    /**
+     * Scrolls so [pasukNum] lands near the viewport top — the reader menu's direct
+     * jump. With [onlyIfHidden], a row already on screen stays put.
+     */
+    fun scrollToPasuk(pasukNum: Int, onlyIfHidden: Boolean = false) =
+        pasukLanding.scrollDirect(pasukNum, onlyIfHidden)
 
     /** Frame-verified pasuk landing state machine owned by this page. */
     private inner class PasukLandingController {
@@ -601,12 +643,14 @@ class PerekPageContentView(
         }
 
         /** The reader menu's direct smooth jump. */
-        fun scrollDirect(pasukNum: Int) {
+        fun scrollDirect(pasukNum: Int, onlyIfHidden: Boolean) {
             val row = pasukRow(pasukNum) ?: return
             row.post {
+                if (onlyIfHidden && !needsFollow(row)) return@post
                 cancel()
                 scrollView.smoothScrollTo(0, targetScroll(row))
-                highlightLanding(row, pasukNum)
+                // Following skips the landing flash, which would clear the row's selection tint.
+                if (!onlyIfHidden) highlightLanding(row, pasukNum)
             }
         }
 
@@ -646,6 +690,19 @@ class PerekPageContentView(
                 }
                 rowsColumn.requestLayout()
             }
+        }
+
+        private fun needsFollow(row: View): Boolean {
+            // The pasuk text alone: its cell also holds any inline commentary.
+            val text = (row as ViewGroup).getChildAt(0)
+            val textTop = text.top + row.top + rowsColumn.top + column.top
+            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+            return rowNeedsFollow(
+                rowTop = textTop,
+                rowBottom = textTop + text.height,
+                viewportTop = scrollView.scrollY + dp(LANDING_TOP_INSET_DP),
+                viewportBottom = scrollView.scrollY + scrollView.height - obstruction,
+            )
         }
 
         /** Content scroll position that keeps the landed row below the floating top chrome. */

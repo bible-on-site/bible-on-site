@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.shell
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -38,10 +40,15 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.moadim.MoadimListScreen
+import com.tanah.daily929.dev.moadim.MoedDetailScreen
+import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
@@ -212,6 +219,8 @@ private fun ShellAnimatedNavigationContent(
 ) {
     val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
+    val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
+    val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
         Settings.Global.getFloat(
             context.contentResolver,
@@ -223,22 +232,7 @@ private fun ShellAnimatedNavigationContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            if (!animationsEnabled) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else if (targetState.depth > initialState.depth) {
-                // Hebrew RTL forward motion mirrors Android's LTR push choreography.
-                (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else if (targetState.depth < initialState.depth) {
-                (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else {
-                fadeIn() togetherWith fadeOut()
-            }
+            shellNavigationTransition(animationsEnabled, initialState.depth, targetState.depth)
         },
         label = "ShellNavigation",
         contentKey = { if (it.route == ShellRoute.HomeSearch) -it.depth else it.version },
@@ -261,10 +255,34 @@ private fun ShellAnimatedNavigationContent(
                     }
                 }
             }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
+                MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
+                    navigator.pushUser(ShellRoute.MoedDetail(slug))
+                }
+            is ShellRoute.MoedDetail -> {
+                val preferences = state.preferences
+                val masking = remember(preferences, state.preferenceVersion) {
+                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
+                }
+                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
+            }
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
     }
 }
+
+private fun shellNavigationTransition(animationsEnabled: Boolean, fromDepth: Int, toDepth: Int): ContentTransform =
+    when {
+        !animationsEnabled -> EnterTransition.None togetherWith ExitTransition.None
+        toDepth > fromDepth ->
+            // Hebrew RTL forward motion mirrors Android's LTR push choreography.
+            (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        toDepth < fromDepth ->
+            (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        else -> fadeIn() togetherWith fadeOut()
+    }
 
 /** The non-home content — the real preferences screen when its slice renders, the scaffold otherwise. */
 @Composable
@@ -289,6 +307,7 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            recitation = state.recitationEnvironment,
         )
     } else {
         ScaffoldScreen(

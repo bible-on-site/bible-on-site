@@ -40,6 +40,17 @@
     <item name="HomeDonations" type="id" />
     <item name="HomeTerms" type="id" />
     <item name="HomeIndexPicker" type="id" />
+    <!-- Moadim catalogue and reading -->
+    <item name="MoedName" type="id" />
+    <item name="MoadimEmptyLabel" type="id" />
+    <item name="MoedHeading" type="id" />
+    <item name="MoedContext" type="id" />
+    <item name="MoedSummary" type="id" />
+    <item name="MoedRowsCollection" type="id" />
+    <item name="MoedSectionHeader" type="id" />
+    <item name="MoedSectionRefs" type="id" />
+    <item name="MoedPerekHeader" type="id" />
+    <item name="MoedEmptyLabel" type="id" />
     <!-- Cascading 929 index picker -->
     <item name="PerekPickerPopup" type="id" />
     <item name="PerekPickerCard" type="id" />
@@ -128,4 +139,21 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="HeaderPlayButton" type="id" />
+    <item name="HeaderPlaySpinner" type="id" />
+    <item name="SelectionRecitationButton" type="id" />
+    <item name="SelectionRecitationSpinner" type="id" />
+    <item name="FocusedPlayButton" type="id" />
+    <item name="FocusedPlaySpinner" type="id" />
+    <item name="FocusedRecitationHint" type="id" />
+    <item name="QriynotEnabledSwitch" type="id" />
+    <item name="RecitationSpeedSlider" type="id" />
+    <item name="RecitationVolumeSlider" type="id" />
+    <item name="RecitationAutoScrollSwitch" type="id" />
+    <item name="RecitationOriginalPausesSwitch" type="id" />
+    <item name="RecitationPauseSlider" type="id" />
+    <item name="RecitationSummaryState" type="id" />
+    <item name="RecitationCancelDownloadButton" type="id" />
+    <item name="RecitationDownloadAllButton" type="id" />
+    <item name="RemoveAllRecitationButton" type="id" />
 </resources>
