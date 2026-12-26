@@ -88,6 +88,40 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testSelectionKeepsPauseAvailableDuringChapterPlayback() {
+        let app = launchIsolatedApp(homePerekID: 1, recitationFixture: true)
+        enterRecitationReader(app)
+        let playPause = app.buttons["ReaderRecitationPlayPause"]
+        let selection = app.buttons["ReaderRecitationSelection"]
+        let status = app.staticTexts["ReaderRecitationStatus"]
+
+        playPause.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        selection.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        XCTAssertTrue(playPause.isEnabled)
+        playPause.tap()
+        assertRecitationLabel("נגן", button: playPause)
+        XCTAssertFalse(playPause.isEnabled)
+        XCTAssertTrue(status.label.contains("מושהה"))
+
+        selection.tap()
+        playPause.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        selection.tap()
+        app.staticTexts["ReaderPasuk-2"].firstMatch.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        playPause.tap()
+        assertRecitationLabel("נגן", button: playPause)
+        XCTAssertTrue(playPause.isEnabled)
+        XCTAssertTrue(status.label.contains("מושהה"))
+
+        playPause.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        XCTAssertTrue(status.label.contains("פסוק ב"))
+    }
+
+    @MainActor
     private func enterRecitationReader(_ app: XCUIApplication) {
         let daily = app.buttons["HomeDailyPerek"]
         XCTAssertTrue(daily.waitForExistence(timeout: 15))

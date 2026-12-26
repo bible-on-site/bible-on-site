@@ -19,12 +19,18 @@ struct ReaderRecitationBar: View {
     }
 
     private var isControllingPlayback: Bool {
+        guard let activePerekID = controller.activePerekID else { return false }
         if isSelecting {
-            return controller.activePerekID == perekID && controller.mode == .selection(selectedPesukim)
+            if controller.state == .playing {
+                return activePerekID == perekID || controller.mode?.isPreview == false
+            }
+            return activePerekID == perekID && controller.mode == .selection(selectedPesukim)
         }
-        return controller.activePerekID != nil
-            && (controller.mode?.isPreview != true
-                || controller.activePerekID != perekID)
+        return controller.mode?.isPreview != true || activePerekID != perekID
+    }
+
+    private var playPauseDisabled: Bool {
+        isSelecting && selectedPesukim.isEmpty && !(controller.state == .playing && isControllingPlayback)
     }
 
     private var playLabel: String {
@@ -69,7 +75,7 @@ struct ReaderRecitationBar: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .disabled(isSelecting && selectedPesukim.isEmpty && !isControllingPlayback)
+                    .disabled(playPauseDisabled)
                     .accessibilityLabel(playLabel)
                     .accessibilityIdentifier("ReaderRecitationPlayPause")
                 }
@@ -117,6 +123,7 @@ struct ReaderRecitationBar: View {
     }
 
     private func playPause() {
+        guard !playPauseDisabled else { return }
         if isControllingPlayback {
             if controller.state == .playing {
                 controller.pause()
@@ -124,7 +131,6 @@ struct ReaderRecitationBar: View {
                 controller.resume()
             }
         } else if isSelecting {
-            guard !selectedPesukim.isEmpty else { return }
             controller.start(perekID: perekID, mode: .selection(selectedPesukim))
         } else {
             controller.startChapterFromPreview(perekID: perekID)
