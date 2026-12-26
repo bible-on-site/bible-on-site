@@ -68,6 +68,36 @@ internal class AuthorPortraitLoaderTest {
     }
 
     @Test
+    fun refreshesStaleDiskAndMemoryEntriesButKeepsStalePortraitWhenOffline() = runBlocking {
+        val directory = folder.newFolder()
+        var now = 1_800_000_000_000L
+        var response = PORTRAIT
+        var calls = 0
+        fun create() = AuthorPortraitLoader(ASSETS, directory, ByteArray::decodeToString, {
+            calls++
+            if (response.isEmpty()) throw IOException("offline")
+            response.encodeToByteArray()
+        }, nowMillis = { now })
+
+        assertEquals(PORTRAIT, create().load(7))
+        val loader = create()
+        assertEquals(PORTRAIT, loader.load(7))
+        assertEquals(1, calls)
+        now += 25 * 60 * 60 * 1_000L
+        response = ""
+        assertEquals(PORTRAIT, create().load(7))
+        assertEquals(2, calls)
+
+        response = "replacement"
+        assertEquals(response, create().load(7))
+        assertEquals(3, calls)
+        assertEquals(response, create().load(7))
+        assertEquals(3, calls)
+        assertEquals(response, loader.load(7))
+        assertEquals(4, calls)
+    }
+
+    @Test
     fun sharesInFlightFetchEvenWhenFirstConsumerLeaves() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val finish = CountDownLatch(1)

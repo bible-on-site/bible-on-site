@@ -18,23 +18,26 @@ internal class AuthorPortraitLoader<T : Any>(
     cacheDirectory: File,
     private val decode: (ByteArray) -> T?,
     private val fetch: (String) -> ByteArray? = ::downloadPortrait,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val disk = AuthorPortraitDiskCache(cacheDirectory)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val memory = object : LinkedHashMap<Int, T>(MEMORY_ENTRIES, LOAD_FACTOR, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, T>?): Boolean = size > MEMORY_ENTRIES
+    private val memory = object : LinkedHashMap<Int, CachedPortrait<T>>(MEMORY_ENTRIES, LOAD_FACTOR, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, CachedPortrait<T>>?): Boolean =
+            size > MEMORY_ENTRIES
     }
     private val pending = mutableMapOf<Int, Deferred<T?>>()
 
-    fun cached(authorId: Int): T? = synchronized(memory) { memory[authorId] }
+    fun cached(authorId: Int): T? = synchronized(memory) { memory[authorId]?.value }
 
     suspend fun load(authorId: Int): T? {
         val request = synchronized(memory) {
-            memory[authorId]?.let { return it }
+            val cached = memory[authorId]
+            if (cached != null && isFresh(cached)) return cached.value
             pending.getOrPut(authorId) {
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        resolve(authorId)?.also { synchronized(memory) { memory[authorId] = it } }
+                        resolve(authorId, cached)?.also { synchronized(memory) { memory[authorId] = it } }?.value
                     } finally {
                         synchronized(memory) { pending.remove(authorId) }
                     }
@@ -44,41 +47,55 @@ internal class AuthorPortraitLoader<T : Any>(
         return request.await()
     }
 
-    private fun resolve(authorId: Int): T? {
-        disk.read(authorId)?.let(decode)?.let { return it }
-        return try {
-            fetch(AuthorPortraitPolicy.url(assetsBaseUrl, authorId))?.let { bytes ->
-                decode(bytes)?.also { disk.write(authorId, bytes) }
-            }
-        } catch (_: IOException) {
-            null
+    private fun resolve(authorId: Int, cached: CachedPortrait<T>?): CachedPortrait<T>? {
+        val previous = cached ?: disk.read(authorId)?.let { entry ->
+            decode(entry.value)?.let { CachedPortrait(it, entry.savedAt) }
         }
+        return if (previous != null && isFresh(previous)) previous else download(authorId) ?: previous
     }
+
+    private fun download(authorId: Int): CachedPortrait<T>? = try {
+        fetch(AuthorPortraitPolicy.url(assetsBaseUrl, authorId))?.let { bytes ->
+            decode(bytes)?.let {
+                val savedAt = nowMillis()
+                disk.write(authorId, bytes, savedAt)
+                CachedPortrait(it, savedAt)
+            }
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun isFresh(portrait: CachedPortrait<T>): Boolean = nowMillis() - portrait.savedAt in 0 until MAX_AGE_MILLIS
 
     private companion object {
         private const val MEMORY_ENTRIES = 48
         private const val LOAD_FACTOR = 0.75f
+        private const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1_000L
     }
 }
 
+private data class CachedPortrait<T>(val value: T, val savedAt: Long)
+
 private class AuthorPortraitDiskCache(private val directory: File) {
     @Synchronized
-    fun read(authorId: Int): ByteArray? = try {
+    fun read(authorId: Int): CachedPortrait<ByteArray>? = try {
         val file = portraitFile(authorId)
         if (file.length() in 1..MAX_PORTRAIT_BYTES.toLong()) {
-            file.readBytes().also { file.setLastModified(System.currentTimeMillis()) }
+            CachedPortrait(file.readBytes(), file.lastModified())
         } else null
     } catch (_: IOException) {
         null
     }
 
     @Synchronized
-    fun write(authorId: Int, bytes: ByteArray) {
+    fun write(authorId: Int, bytes: ByteArray, savedAt: Long) {
         try {
             if (!directory.isDirectory && !directory.mkdirs()) return
             val temporary = File.createTempFile("portrait-", ".tmp", directory)
             try {
                 temporary.writeBytes(bytes)
+                temporary.setLastModified(savedAt)
                 if (temporary.renameTo(portraitFile(authorId))) trim()
             } finally {
                 temporary.delete()
