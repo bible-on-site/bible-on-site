@@ -34,6 +34,75 @@ private struct ReadingUnitRangeParts {
     let auxiliaryReadings: [AuxiliaryReading]
 }
 
+private struct AliyahBaseRow {
+    let unitID: Int
+    let position: Int
+    let heading: String
+    let key: AliyahLayer.Key
+    let schemeLabel: String
+    let isJoined: Bool
+    let applicability: String?
+    let boundary: AliyahBoundary
+
+    init?(_ row: SQLiteRow) {
+        guard let unitID = sqliteIntegerValue(row["unit_id"]),
+            let position = sqliteIntegerValue(row["unit_position"]),
+            let heading = sqliteStringValue(row["heading"]),
+            let key = aliyahLayerKey(row),
+            let schemeLabel = sqliteStringValue(row["scheme_label"]),
+            let label = sqliteStringValue(row["label"]),
+            let role = sqliteStringValue(row["role"]),
+            let ordinal = sqliteIntegerValue(row["ordinal"]),
+            let start = aliyahStart(row)
+        else { return nil }
+        self.unitID = unitID
+        self.position = position
+        self.heading = heading
+        self.key = key
+        self.schemeLabel = schemeLabel
+        self.isJoined = sqliteStringValue(row["kind"]) == "joined"
+        self.applicability = sqliteStringValue(row["applicability"])
+        self.boundary = AliyahBoundary(ordinal: ordinal, role: role, label: label, start: start)
+    }
+
+    func layer(boundaries: [AliyahBoundary], joinedLabel: String?, customID: String? = nil) -> AliyahLayer {
+        AliyahLayer(
+            readingID: key.readingID, schemeID: key.schemeID, schemeLabel: schemeLabel,
+            joinedReadingLabel: joinedLabel, applicability: applicability, customID: customID, boundaries: boundaries
+        )
+    }
+}
+
+private struct AliyahAlternativeRow {
+    let key: AliyahLayer.Key
+    let customID: String
+    let ordinal: Int
+    let start: ScriptureCoordinate
+
+    init?(_ row: SQLiteRow) {
+        guard let key = aliyahLayerKey(row), let ordinal = sqliteIntegerValue(row["ordinal"]),
+            let start = aliyahStart(row)
+        else { return nil }
+        self.key = key
+        self.customID = sqliteStringValue(row["custom"]) ?? "alt-\(sqliteStringValue(row["source"]) ?? "recorded")"
+        self.ordinal = ordinal
+        self.start = start
+    }
+}
+
+private func aliyahLayerKey(_ row: SQLiteRow) -> AliyahLayer.Key? {
+    guard let readingID = sqliteStringValue(row["reading_id"]), let schemeID = sqliteStringValue(row["scheme_id"])
+    else { return nil }
+    return AliyahLayer.Key(readingID: readingID, schemeID: schemeID)
+}
+
+private func aliyahStart(_ row: SQLiteRow) -> ScriptureCoordinate? {
+    guard let perekID = sqliteIntegerValue(row["start_perek_id"]), let pasuk = sqliteIntegerValue(row["start_pasuk"]),
+        (1...929).contains(perekID), pasuk > 0
+    else { return nil }
+    return ScriptureCoordinate(perekID: perekID, pasuk: pasuk)
+}
+
 extension PerekCatalogService {
     /// Loads a bundled alternative reading division with primary ranges first
     /// and auxiliary variants in their source-table order. Unit IDs are scoped
@@ -56,7 +125,23 @@ extension PerekCatalogService {
             """,
             parameters: [.text(divisionID.rawValue)]
         )
-        let rangeRows = try await database.query(
+        let rangeRows = try await rangeRows(in: database, divisionID: divisionID)
+        let rangesByUnit = readingRangeRowsByUnit(rangeRows)
+        let layersByUnit = divisionID == .parasha ? try await aliyahLayersByUnit(database) : [:]
+        let units = unitRows.compactMap { row in
+            let unitID = sqliteIntegerValue(row["unit_id"]) ?? -1
+            return readingUnit(
+                from: row,
+                rangeRows: rangesByUnit[unitID] ?? [],
+                aliyahLayers: layersByUnit[unitID] ?? [],
+                divisionID: divisionID
+            )
+        }
+        return ReadingDivisionCatalog(divisionID: divisionID, units: units)
+    }
+
+    private func rangeRows(in database: SQLiteDatabase, divisionID: ReadingDivisionID) async throws -> [SQLiteRow] {
+        try await database.query(
             """
             SELECT unit_id,
                 range_index,
@@ -78,15 +163,85 @@ extension PerekCatalogService {
             """,
             parameters: [.text(divisionID.rawValue)]
         )
-        let rangesByUnit = readingRangeRowsByUnit(rangeRows)
-        let units = unitRows.compactMap { row in
-            readingUnit(
-                from: row,
-                rangeRows: rangesByUnit[sqliteIntegerValue(row["unit_id"]) ?? -1] ?? [],
-                divisionID: divisionID
+    }
+
+    private func aliyahLayersByUnit(_ database: SQLiteDatabase) async throws -> [Int: [AliyahLayer]] {
+        let tables = try await database.query(
+            """
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (
+                'tanah_parasha_reading_unit', 'tanah_parasha_reading', 'tanah_parasha_aliyah',
+                'tanah_parasha_aliyah_scheme', 'tanah_parasha_aliyah_alternative'
             )
+            """
+        )
+        guard tables.count == 5 else { return [:] }
+        let rows = try await database.query(
+            """
+            SELECT ru.unit_id, ru.unit_position, u.heading, r.id AS reading_id, r.kind, r.applicability,
+                a.scheme_id, s.label AS scheme_label, a.ordinal, a.role, a.label, a.start_perek_id, a.start_pasuk
+            FROM tanah_parasha_reading_unit ru
+            JOIN tanah_parasha_reading r ON r.id = ru.reading_id
+            JOIN tanah_reading_unit u ON u.division_id = ru.division_id AND u.unit_id = ru.unit_id
+            JOIN tanah_parasha_aliyah a ON a.reading_id = r.id
+            JOIN tanah_parasha_aliyah_scheme s ON s.id = a.scheme_id
+            WHERE ru.division_id = 'parasha'
+            ORDER BY ru.unit_id, r.rowid, s.scheme_order, a.ordinal
+            """
+        ).compactMap(AliyahBaseRow.init)
+        let alternatives = try await database.query(
+            """
+            SELECT reading_id, scheme_id, ordinal, custom, source, start_perek_id, start_pasuk
+            FROM tanah_parasha_aliyah_alternative
+            ORDER BY reading_id, scheme_id, ordinal, alternative
+            """
+        ).compactMap(AliyahAlternativeRow.init)
+
+        let alternativesByLayer = Dictionary(grouping: alternatives, by: \.key)
+        let joinedLabels = joinedReadingLabels(rows)
+        return Dictionary(grouping: rows, by: \.unitID).mapValues { unitRows in
+            let rowsByLayer = Dictionary(grouping: unitRows, by: \.key)
+            var seen = Set<AliyahLayer.Key>()
+            return unitRows.filter { seen.insert($0.key).inserted }.flatMap { row in
+                let boundaries = rowsByLayer[row.key, default: []].map(\.boundary)
+                let joinedLabel = joinedLabels[row.key.readingID]
+                return [row.layer(boundaries: boundaries, joinedLabel: joinedLabel)]
+                    + aliyahAlternatives(
+                        base: row, boundaries: boundaries, joinedLabel: joinedLabel,
+                        alternatives: alternativesByLayer[row.key, default: []]
+                    )
+            }
         }
-        return ReadingDivisionCatalog(divisionID: divisionID, units: units)
+    }
+
+    private func joinedReadingLabels(_ rows: [AliyahBaseRow]) -> [String: String] {
+        Dictionary(grouping: rows.filter(\.isJoined), by: \.key.readingID).mapValues { members in
+            var positions = Set<Int>()
+            return members.sorted { $0.position < $1.position }
+                .filter { positions.insert($0.position).inserted }
+                .map(\.heading)
+                .joined(separator: "-")
+        }
+    }
+
+    private func aliyahAlternatives(
+        base: AliyahBaseRow, boundaries: [AliyahBoundary], joinedLabel: String?, alternatives: [AliyahAlternativeRow]
+    ) -> [AliyahLayer] {
+        let byCustom = Dictionary(grouping: alternatives, by: \.customID)
+        var seen = Set<String>()
+        return alternatives.filter { seen.insert($0.customID).inserted }.compactMap { alternative in
+            let replacements = Dictionary(
+                byCustom[alternative.customID, default: []].map { ($0.ordinal, $0.start) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let updated = boundaries.map { boundary in
+                AliyahBoundary(
+                    ordinal: boundary.ordinal, role: boundary.role, label: boundary.label,
+                    start: replacements[boundary.ordinal] ?? boundary.start
+                )
+            }
+            guard updated != boundaries else { return nil }
+            return base.layer(boundaries: updated, joinedLabel: joinedLabel, customID: alternative.customID)
+        }
     }
 
     private func readingRangeRowsByUnit(_ rows: [SQLiteRow]) -> [Int: [ReadingRangeRow]] {
@@ -137,6 +292,7 @@ extension PerekCatalogService {
     private func readingUnit(
         from row: SQLiteRow,
         rangeRows: [ReadingRangeRow],
+        aliyahLayers: [AliyahLayer],
         divisionID: ReadingDivisionID
     ) -> ReadingUnit? {
         guard let unitID = sqliteIntegerValue(row["unit_id"]),
@@ -163,7 +319,8 @@ extension PerekCatalogService {
             heading: heading,
             closingBreak: sqliteStringValue(row["closing_break"]).flatMap(ReadingClosingBreak.init(rawValue:)),
             ranges: parts.primaryRanges,
-            auxiliaryReadings: parts.auxiliaryReadings
+            auxiliaryReadings: parts.auxiliaryReadings,
+            aliyahLayers: aliyahLayers
         )
     }
 

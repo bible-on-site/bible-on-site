@@ -30,6 +30,25 @@ final class ReadingUnitCatalogServiceTests: XCTestCase {
             ]
         )
         XCTAssertEqual(catalog.unit(2)?.heading, "נח")
+        XCTAssertTrue(first.aliyahLayers.isEmpty)
+    }
+
+    func testParashaCatalogLoadsBaseAndMovingAlternativesForJoinedReadings() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        try await fixture.writeSQLitePackage(statements: readingDivisionFixtureStatements() + aliyahFixtureStatements())
+        let service = try makeCatalogService(fixture: fixture)
+
+        let catalog = try await service.readingDivisionCatalog(divisionID: .parasha)
+        let layers = try XCTUnwrap(catalog.unit(1)).aliyahLayers
+
+        XCTAssertEqual(layers.map(\.customID), [nil, "חב\"ד"])
+        XCTAssertEqual(layers.map(\.joinedReadingLabel), ["בראשית-נח", "בראשית-נח"])
+        XCTAssertEqual(layers.map(\.applicability), ["ישראל", "ישראל"])
+        XCTAssertEqual(layers.map { $0.boundaries.map(\.ordinal) }, [[1, 2], [1, 2]])
+        XCTAssertEqual(layers.map { $0.boundaries.map(\.start.pasuk) }, [[1, 8], [1, 10]])
+        XCTAssertEqual(catalog.unit(2)?.aliyahLayers, layers)
+        let masora = try await service.readingDivisionCatalog(divisionID: .masora)
+        XCTAssertEqual(masora.unit(1)?.aliyahLayers, [])
     }
 
     func testUnitIDsRemainScopedToTheirDivision() async throws {
@@ -110,6 +129,26 @@ final class ReadingUnitCatalogServiceTests: XCTestCase {
             sourceVersion: BundledSQLiteTestData.version
         )
         return PerekCatalogService(bundledDatabase: contentDatabase)
+    }
+
+    private func aliyahFixtureStatements() -> [String] {
+        [
+            "CREATE TABLE tanah_parasha_reading (id TEXT, kind TEXT, applicability TEXT)",
+            "CREATE TABLE tanah_parasha_reading_unit "
+                + "(reading_id TEXT, division_id TEXT, unit_id INT, unit_position INT)",
+            "CREATE TABLE tanah_parasha_aliyah_scheme (id TEXT, label TEXT, scheme_order INT)",
+            "CREATE TABLE tanah_parasha_aliyah (reading_id TEXT, scheme_id TEXT, ordinal INT, role TEXT, label TEXT, "
+                + "start_perek_id INT, start_pasuk INT)",
+            "CREATE TABLE tanah_parasha_aliyah_alternative (reading_id TEXT, scheme_id TEXT, ordinal INT, "
+                + "alternative INT, custom TEXT, source TEXT, start_perek_id INT, start_pasuk INT)",
+            "INSERT INTO tanah_parasha_reading VALUES ('joined', 'joined', 'ישראל')",
+            "INSERT INTO tanah_parasha_reading_unit VALUES ('joined', 'parasha', 2, 2), ('joined', 'parasha', 1, 1)",
+            "INSERT INTO tanah_parasha_aliyah_scheme VALUES ('shabbat', 'שבת', 1)",
+            "INSERT INTO tanah_parasha_aliyah VALUES ('joined', 'shabbat', 2, 'regular', 'שני', 2, 8), "
+                + "('joined', 'shabbat', 1, 'regular', 'ראשון', 1, 1)",
+            "INSERT INTO tanah_parasha_aliyah_alternative VALUES ('joined', 'shabbat', 2, 1, 'חב\"ד', NULL, 2, 10), "
+                + "('joined', 'shabbat', 2, 2, NULL, 'source', 2, 8)"
+        ]
     }
 
     private func readingDivisionFixtureStatements() -> [String] {

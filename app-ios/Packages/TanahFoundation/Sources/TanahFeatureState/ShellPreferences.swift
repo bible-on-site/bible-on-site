@@ -32,7 +32,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         lastLearntPerek: Int? = nil,
         masoraMenuEnabled: Bool = false,
         haftaraCustom: String = ReadingHaftaraSelection.allCustoms,
-        aliyahCustom: String = "all",
+        aliyahCustom: String = ReadingAliyahSelection.allCustoms,
         taamimMode: Int = 0,
         fontFactor: Double = 1,
         pasukFontPercent: Double = 100,
@@ -104,7 +104,7 @@ public struct ShellPreferences: Sendable {
                 lastLearntPerek: lastLearnt,
                 masoraMenuEnabled: store.boolIfPresent(forKey: Self.masoraMenuEnabledKey) ?? false,
                 haftaraCustom: store.stringIfPresent(forKey: Self.haftaraCustomKey) ?? "all",
-                aliyahCustom: store.stringIfPresent(forKey: Self.aliyahCustomKey) ?? "all",
+                aliyahCustom: store.stringIfPresent(forKey: Self.aliyahCustomKey) ?? ReadingAliyahSelection.allCustoms,
                 taamimMode: store.integerIfPresent(forKey: Self.taamimModeKey) ?? 0,
                 fontFactor: store.doubleIfPresent(forKey: Self.fontFactorKey) ?? 1,
                 pasukFontPercent: store.doubleIfPresent(forKey: Self.pasukFontPercentKey) ?? 100,
@@ -149,7 +149,7 @@ public struct ShellPreferences: Sendable {
         var value = snapshot
         value.lastLearntPerek = value.lastLearntPerek.flatMap { (1...929).contains($0) ? $0 : nil }
         value.haftaraCustom = ReadingHaftaraSelection.normalizedCustom(value.haftaraCustom)
-        if !["all", "חב\"ד", "עדות המזרח", "אשכנז"].contains(value.aliyahCustom) { value.aliyahCustom = "all" }
+        value.aliyahCustom = ReadingAliyahSelection.normalizedCustom(value.aliyahCustom)
         if !(0...2).contains(value.taamimMode) { value.taamimMode = 0 }
         value.fontFactor = clamp(value.fontFactor, to: 0.5...2, fallback: 1)
         value.pasukFontPercent = clamp(value.pasukFontPercent, to: 50...200, fallback: 100)

@@ -4,6 +4,8 @@ import TanahFeatureState
 struct PreferencesView: View {
     @ObservedObject var viewModel: ShellViewModel
     private let taamimModes = ["משולב", "תחתון", "עליון"]
+    private let allCustomsLabel = "כל המנהגים"
+    private let haftaraCustomLabels = ["sefaradi": "ספרדים", "ashkenazi": "אשכנזים", "temani": "תימנים"]
 
     var body: some View {
         Form {
@@ -20,12 +22,6 @@ struct PreferencesView: View {
                 }
                 Toggle("מסורה על הפרק", isOn: preference(\.masoraMenuEnabled))
                     .accessibilityIdentifier("MasoraMenuEnabled")
-                Picker("מנהג הפטרה", selection: preference(\.haftaraCustom)) {
-                    Text("כל המנהגים").tag("all")
-                    Text("ספרדים").tag("sefaradi")
-                    Text("אשכנזים").tag("ashkenazi")
-                    Text("תימנים").tag("temani")
-                }
                 Picker("טעמים", selection: preference(\.taamimMode)) {
                     ForEach(taamimModes.indices, id: \.self) { mode in
                         Text(taamimModes[mode]).tag(mode)
@@ -35,6 +31,24 @@ struct PreferencesView: View {
                 .accessibilityIdentifier("TaamimModePicker")
                 Toggle("מיסוך שמות קודש", isOn: preference(\.divineNameMaskingEnabled))
                     .accessibilityIdentifier("DivineNameMaskingEnabled")
+            }
+            Section("מנהגי קריאה") {
+                Picker("מנהג חלוקת העליות", selection: preference(\.aliyahCustom)) {
+                    Text(allCustomsLabel).tag(ReadingAliyahSelection.allCustoms)
+                    ForEach(ReadingAliyahSelection.namedCustoms, id: \.self) { custom in
+                        Text(custom).tag(custom)
+                    }
+                }
+                .accessibilityValue(aliyahCustomLabel)
+                .accessibilityIdentifier("AliyahMinhagPicker")
+                Picker("מנהג קריאת ההפטרה", selection: preference(\.haftaraCustom)) {
+                    Text(allCustomsLabel).tag(ReadingHaftaraSelection.allCustoms)
+                    ForEach(["sefaradi", "ashkenazi", "temani"], id: \.self) { custom in
+                        Text(haftaraCustomLabels[custom] ?? allCustomsLabel).tag(custom)
+                    }
+                }
+                .accessibilityValue(haftaraCustomLabels[viewModel.preferencesSnapshot.haftaraCustom] ?? allCustomsLabel)
+                .accessibilityIdentifier("HaftaraMinhagPicker")
             }
             Section("תצוגה") {
                 slider("גודל גופן", \.fontFactor, in: 0.5...2, step: 0.05, multiplier: 100, suffix: "%")
@@ -76,6 +90,11 @@ struct PreferencesView: View {
                 .accessibilityIdentifier("RecitationVersePauseMs")
             }
         }
+    }
+
+    private var aliyahCustomLabel: String {
+        let custom = viewModel.preferencesSnapshot.aliyahCustom
+        return custom == ReadingAliyahSelection.allCustoms ? allCustomsLabel : custom
     }
 
     private func preference<Value>(_ key: WritableKeyPath<ShellPreferenceSnapshot, Value>) -> Binding<Value> {
