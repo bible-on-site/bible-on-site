@@ -5,14 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,7 +27,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,8 +38,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.catalog.PerekCatalog
+import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
+import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.tanahpedia.PediaLoad
 import com.tanah.daily929.dev.tanahpedia.TanahpediaRepository
@@ -67,6 +62,7 @@ internal fun GlobalSearchScreen(
     val focus = LocalFocusManager.current
     val index = rememberSearchIndex(catalog, starter)
     val repository = remember(context.applicationContext) { createTanahpediaRepository(context) }
+    val articleService = remember(context.applicationContext) { AndroidReaderGraphQLFactory.create(context) }
     val history = remember(context) { GlobalSearchHistory(AndroidPreferenceKeyValueStore(context)) }
     var recent by remember(history) { mutableStateOf(history.read()) }
     var phrase by rememberSaveable { mutableStateOf("") }
@@ -75,48 +71,48 @@ internal fun GlobalSearchScreen(
     val kinds = remember(enabled) { GlobalSearchKind.entries.filterTo(mutableSetOf()) { enabled and it.flag != 0 } }
     val matches = rememberSearchMatches(index, phrase, kinds)
     val remote = rememberTanahpediaMatches(repository, phrase, GlobalSearchKind.TANAHPEDIA in kinds)
+    val (articles, loadMoreArticles) = rememberArticleSearch(articleService, phrase, GlobalSearchKind.ARTICLE in kinds)
     val onQueryChanged: (String) -> Unit = { query ->
         phrase = query
         limit = PAGE_SIZE
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding()
-            .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(Modifier.widthIn(max = CONTENT_WIDTH_DP.dp).fillMaxWidth()) {
-            SearchField(phrase, onQueryChanged) {
-                recent = history.record(phrase)
-                focus.clearFocus()
+    GlobalSearchLayout(capsuleVisible) {
+        SearchField(phrase, onQueryChanged) {
+            recent = history.record(phrase)
+            focus.clearFocus()
+        }
+        SearchKinds(kinds) { enabled = enabled xor it.flag }
+        if (catalog == null && GlobalSearchKind.PEREK in kinds) SearchLabel("קטלוג הפרקים אינו זמין כרגע")
+        if (matches == null) {
+            SearchLabel("מחפש...", Modifier.automationResourceId("SearchStatus"))
+        } else {
+            val moreLocal = matches.size > limit && limit < MAX_RESULTS
+            val moreLabel = when {
+                moreLocal || (articles.canLoadMore && !articles.failed) -> "תוצאות נוספות"
+                articles.canLoadMore -> "נסה שוב"
+                else -> null
             }
-            SearchKinds(kinds) { enabled = enabled xor it.flag }
-            if (catalog == null && GlobalSearchKind.PEREK in kinds) {
-                SearchLabel("קטלוג הפרקים אינו זמין כרגע")
-            }
-            if (matches == null) {
-                SearchLabel("מחפש...", Modifier.automationResourceId("SearchStatus"))
-            } else {
-                key(phrase) {
-                    SearchResultList(
-                        localMatches = matches,
-                        tanahpediaMatches = (remote as? PediaLoad.Ready)?.value.orEmpty(),
-                        remoteStatus = remote.tanahpediaStatus(),
-                        kinds = kinds,
-                        limit = limit,
-                        recent = if (phrase.isBlank()) recent else emptyList(),
+            val visible = visibleGlobalSearchHits(matches, (remote as? PediaLoad.Ready)?.value.orEmpty(), limit, kinds)
+            key(phrase) {
+                SearchResultList(
+                    hits = mergeArticleSearchHits(visible, articles.hits, phrase),
+                    statuses = listOfNotNull(remote.tanahpediaStatus(), articles.status),
+                    recent = if (phrase.isBlank()) recent else emptyList(),
+                    moreLabel = moreLabel,
+                    actions = SearchResultActions(
                         onRecent = onQueryChanged,
-                        onMore = { limit = (limit + PAGE_SIZE).coerceAtMost(MAX_RESULTS) },
+                        onMore = {
+                            if (moreLocal) limit = (limit + PAGE_SIZE).coerceAtMost(MAX_RESULTS)
+                            loadMoreArticles()
+                        },
                         onHit = { hit ->
                             recent = history.record(phrase)
                             focus.clearFocus()
                             onOpenHit(hit)
                         },
-                    )
-                }
+                    ),
+                )
             }
         }
     }
@@ -175,9 +171,6 @@ private fun rememberSearchMatches(
 ): List<GlobalSearchHit>? {
     var matches by remember(index, phrase, kinds) { mutableStateOf<List<GlobalSearchHit>?>(null) }
     LaunchedEffect(index, phrase, kinds) {
-        if (phrase.isNotBlank()) {
-            delay(SEARCH_DEBOUNCE_MS)
-        }
         matches = index?.let { withContext(Dispatchers.Default) { it.find(phrase, kinds) } }
     }
     return matches
@@ -216,40 +209,42 @@ private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubm
     }
 }
 
+private class SearchResultActions(
+    val onRecent: (String) -> Unit,
+    val onMore: () -> Unit,
+    val onHit: (GlobalSearchHit) -> Unit,
+)
+
 @Composable
 private fun SearchResultList(
-    localMatches: List<GlobalSearchHit>,
-    tanahpediaMatches: List<GlobalSearchHit>,
-    remoteStatus: String?,
-    kinds: Set<GlobalSearchKind>,
-    limit: Int,
+    hits: List<GlobalSearchHit>,
+    statuses: List<String>,
     recent: List<String>,
-    onRecent: (String) -> Unit,
-    onMore: () -> Unit,
-    onHit: (GlobalSearchHit) -> Unit,
+    moreLabel: String?,
+    actions: SearchResultActions,
 ) {
     LazyColumn(Modifier.fillMaxWidth().automationResourceId("SearchResults")) {
         if (recent.isNotEmpty()) {
             item { SearchLabel("חיפושים אחרונים") }
             items(recent, key = { it }) { query ->
                 ListItem(
-                    modifier = Modifier.clickable(role = Role.Button) { onRecent(query) },
+                    modifier = Modifier.clickable(role = Role.Button) { actions.onRecent(query) },
                 ) {
                     Text(query, Modifier.automationResourceId("RecentSearchPhrase"))
                 }
             }
-            if (localMatches.isNotEmpty()) item { SearchLabel("מסכים מוצעים") }
+            if (hits.isNotEmpty()) item { SearchLabel("מסכים מוצעים") }
         }
-        val visibleHits = visibleGlobalSearchHits(localMatches, tanahpediaMatches, limit, kinds)
-        val status = remoteStatus ?: "לא נמצאו תוצאות".takeIf { visibleHits.isEmpty() }
+        val status = statuses.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            ?: "לא נמצאו תוצאות".takeIf { hits.isEmpty() }
         if (status != null) {
             item { SearchLabel(status, Modifier.automationResourceId("SearchStatus")) }
         }
-        items(visibleHits) { hit -> SearchResultRow(hit) { onHit(hit) } }
-        if (localMatches.size > limit && limit < MAX_RESULTS) {
+        items(hits) { hit -> SearchResultRow(hit) { actions.onHit(hit) } }
+        if (moreLabel != null) {
             item {
-                TextButton(onClick = onMore, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text("תוצאות נוספות")
+                TextButton(onClick = actions.onMore, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text(moreLabel)
                 }
             }
         }
@@ -258,10 +253,16 @@ private fun SearchResultList(
 
 @Composable
 private fun SearchResultRow(hit: GlobalSearchHit, onClick: () -> Unit) {
+    val readingTime = ReadingTimeFormatter.formatReadingTimeLabel(hit.readingMetric?.estimatedSeconds)
     ListItem(
         overlineContent = { Text(hit.kind.label, color = MaterialTheme.colorScheme.primary) },
-        supportingContent = if (hit.subtitle.isNotBlank()) {
-            { Text(hit.subtitle) }
+        supportingContent = if (hit.subtitle.isNotBlank() || readingTime != null) {
+            {
+                Column {
+                    if (hit.subtitle.isNotBlank()) Text(hit.subtitle)
+                    readingTime?.let { Text(it) }
+                }
+            }
         } else {
             null
         },
@@ -286,5 +287,3 @@ private fun SearchLabel(text: String, modifier: Modifier = Modifier) {
 private const val PAGE_SIZE = 10
 private const val MAX_RESULTS = 50
 private const val SEARCH_DEBOUNCE_MS = 250L
-private const val CAPSULE_CLEARANCE_DP = 64
-private const val CONTENT_WIDTH_DP = 680
