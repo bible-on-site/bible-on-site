@@ -39,6 +39,7 @@ import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -59,13 +60,14 @@ internal fun ParashaReaderContent(
     haftaraCustom: String,
     perekCatalog: PerekCatalog?,
     preferences: AppPreferences?,
+    taamimTable: TaamimVariantsTable?,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
     callbacks: ParashaReaderCallbacks,
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val displayInputs = remember(preferences) { parashaDisplayInputs(preferences) }
+    val displayInputs = remember(preferences, taamimTable) { parashaDisplayInputs(preferences, taamimTable) }
     val pasukFontSp = readerFontSp(preferences)
     val letterSpacingSp = readerLetterSpacingSp(preferences)
     val torahRangeLabel = remember(unit, perekCatalog) {

@@ -68,6 +68,7 @@ internal fun ParashaScreen(
                 haftaraCustom = uiState.haftaraCustom,
                 perekCatalog = perekCatalog,
                 preferences = preferences,
+                taamimTable = uiState.taamimTable,
                 capsuleVisible = capsuleVisible,
                 windowMetrics = windowMetrics,
                 callbacks = ParashaReaderCallbacks(

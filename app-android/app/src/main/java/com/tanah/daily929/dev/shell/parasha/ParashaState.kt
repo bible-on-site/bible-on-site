@@ -27,6 +27,7 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -79,13 +80,21 @@ internal class ParashaUiState(
     var haftaraCustom by mutableStateOf(customPreferences.haftaraCustom)
         private set
 
-    /** Starts loading the parasha catalog off the main thread. */
+    /** Bundled עשרת הדברות cantillation variants table for Tachton/Elyon modes. */
+    var taamimTable by mutableStateOf<TaamimVariantsTable?>(null)
+        private set
+
+    /** Starts loading the parasha catalog and taamim variants table off the main thread. */
     fun loadCatalog() {
         catalogLoading = true
         executor.execute {
             val loaded = openTanahDatabase { database -> ParashaCatalogLoader.load(database) }
+            val loadedTaamim = runCatching {
+                appContext.assets.open(TaamimVariantsTable.ASSET_NAME).use { TaamimVariantsTable.load(it) }
+            }.getOrNull()
             postIfAlive {
                 catalog = loaded
+                taamimTable = loadedTaamim
                 catalogLoading = false
             }
         }
@@ -191,8 +200,11 @@ internal class ParashaUiState(
     }
 }
 
-/** Builds a [PasukDisplayInputs] snapshot from durable [AppPreferences]. */
-internal fun parashaDisplayInputs(preferences: AppPreferences?): PasukDisplayInputs {
+/** Builds a [PasukDisplayInputs] snapshot from durable [AppPreferences] and [taamim]. */
+internal fun parashaDisplayInputs(
+    preferences: AppPreferences?,
+    taamim: TaamimVariantsTable? = null,
+): PasukDisplayInputs {
     if (preferences == null) {
         return PasukDisplayInputs(
             masking = DivineNameMaskingOptions(
@@ -202,7 +214,7 @@ internal fun parashaDisplayInputs(preferences: AppPreferences?): PasukDisplayInp
                 el = NameReplacement(DivineNameMaskOption.HYPHEN),
                 shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
             ),
-            taamim = null,
+            taamim = taamim,
             taamimMode = TaamimMode.MESHULAV,
         )
     }
@@ -225,7 +237,7 @@ internal fun parashaDisplayInputs(preferences: AppPreferences?): PasukDisplayInp
                 preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
             ),
         ),
-        taamim = null,
+        taamim = taamim,
         taamimMode = when (preferences.taamimMode) {
             AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
             AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
