@@ -31,6 +31,8 @@ internal class FocusedPasukPresenter(
             loadExecutor = background,
             mainHandler = handler,
             linkHandler = onLink,
+            onPlayPasuk = { surface.recitation.requests.playPasuk(it, downloadIfMissing = true) },
+            onPlayWord = { pasukNum, segment -> surface.recitation.requests.playWord(pasukNum, segment) },
         ),
     )
 
@@ -48,6 +50,27 @@ internal class FocusedPasukPresenter(
             pasukSource = "$perekSource ${Gematria.toLetters(pasuk.pasukNum)}",
             typography = currentTypography(),
         )
+        recitationChanged()
+        surface.recitation.requests.focusOpened(pasuk)
+    }
+
+    /** Re-renders the recitation affordances of the open overlay. */
+    fun recitationChanged() {
+        val pasuk = overlay.pasuk ?: return
+        overlay.renderRecitation(
+            FocusedRecitation(
+                canPlayPasuk = surface.recitation.requests.canPlayPasuk(pasuk),
+                canPlayWords = surface.recitation.requests.canPlayWords,
+                button = surface.recitation.requests.playState(pasuk),
+            ),
+        )
+        recitingChanged()
+    }
+
+    /** Moves the highlight inside the open overlay. */
+    fun recitingChanged() {
+        val pasuk = overlay.pasuk ?: return
+        overlay.showReciting(surface.recitation.recitingWord?.takeIf { it.pasuk == pasuk.pasukNum }?.segment)
     }
 
     /** Back consumption of the topmost focused surface. */
@@ -57,6 +80,7 @@ internal class FocusedPasukPresenter(
         }
         overlay.hide()
         surface.carousel.visibility = View.VISIBLE
+        surface.recitation.focusClosed()
         return true
     }
 

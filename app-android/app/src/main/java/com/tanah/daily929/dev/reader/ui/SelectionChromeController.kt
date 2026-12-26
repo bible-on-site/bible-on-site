@@ -42,7 +42,7 @@ internal class SelectionChromeController(
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { surface.controller.clearSelection() }
+            setOnClickListener { surface.clearAllSelections() }
         }
         bar.addView(
             back,
@@ -60,16 +60,32 @@ internal class SelectionChromeController(
             surface.selectionCountLabel,
             LinearLayout.LayoutParams(0, surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP), 1f),
         )
+        bar.addView(
+            surface.recitation.controls.selection,
+            LinearLayout.LayoutParams(
+                surface.dp(PerekReaderSurface.CHROME_ACTION_WIDTH_DP),
+                surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP),
+            ),
+        )
         bar.addView(selectionAction("העתק", R.id.SelectionCopyButton) { copySelection() })
         bar.addView(selectionAction("שתף", R.id.SelectionShareButton) { shareSelection() })
     }
 
     /** Reflects the selection state — the bar owns the top edge while selection lives. */
     fun refreshSelectionBar() {
-        if (surface.controller.selectionActive) {
+        val selecting = surface.controller.selectionActive
+        if (selecting || surface.recitation.ownsBar) {
             surface.selectionBarFrame.visibility = View.VISIBLE
             surface.topChrome.visibility = View.GONE
-            surface.selectionCountLabel.text = "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            surface.selectionCountLabel.text = if (selecting) {
+                "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            } else {
+                "קריינות"
+            }
+            for (id in listOf(R.id.SelectionCopyButton, R.id.SelectionShareButton)) {
+                surface.selectionBarFrame.findViewById<View>(id)?.visibility =
+                    if (selecting) View.VISIBLE else View.GONE
+            }
         } else {
             surface.selectionBarFrame.visibility = View.GONE
             if (surface.chromeVisible && !surface.fullscreen) {

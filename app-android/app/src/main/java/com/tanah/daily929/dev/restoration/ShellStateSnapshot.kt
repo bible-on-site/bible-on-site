@@ -83,6 +83,7 @@ object ShellStateSnapshot {
                 is ShellRoute.HomeSearch -> route.routeName
                 is ShellRoute.Scaffold -> route.routeName
                 is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
+                is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.PerekReader -> buildList {
                     add(route.routeName)
                     add(route.perekId?.toString().orEmpty())
@@ -140,6 +141,9 @@ object ShellStateSnapshot {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
             entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") -> parseParashaEntry(entry)
+            entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
+                entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
+                    ?.let { ShellRoute.MoedDetail(it) }
             else -> parseReaderEntry(entry)
         }
     }
