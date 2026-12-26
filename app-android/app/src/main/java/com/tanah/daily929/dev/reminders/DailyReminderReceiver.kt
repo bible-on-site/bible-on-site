@@ -15,6 +15,10 @@ class DailyReminderReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 scheduler.deliver(intent, readCatalog, pendingResult::finish)
             }
+            DailyReminderScheduler.ACTION_EXPIRE -> {
+                val pendingResult = goAsync()
+                scheduler.expire(intent, pendingResult::finish)
+            }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             -> {

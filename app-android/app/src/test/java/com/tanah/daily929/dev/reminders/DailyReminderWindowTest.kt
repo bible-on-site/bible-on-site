@@ -10,7 +10,9 @@ import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+/** Exercises reminder reconciliation against persisted records and simulated platform alarms. */
 class DailyReminderWindowTest {
+    /** Firing a one-shot alarm maintains a full rolling window. */
     @Test
     fun `delivery adds a reminder beyond the initial window without reopening the app`() {
         val fixture = Fixture()
@@ -21,8 +23,10 @@ class DailyReminderWindowTest {
 
         assertEquals(listOf(1), fixture.alarms.posted)
         assertEquals((2..49).toList(), fixture.alarms.pending.keys.toList())
+        assertEquals(emptyList<DailyReminder.Expiry>(), fixture.alarms.expiryAlarms)
     }
 
+    /** Reconciliation restores a lost alarm without duplicating a notification already shown. */
     @Test
     fun `refresh after reboot restores a due alarm without reposting a delivered reminder`() {
         val fixture = Fixture()
@@ -42,10 +46,30 @@ class DailyReminderWindowTest {
         assertEquals((2..49).toList(), fixture.alarms.pending.keys.toList())
     }
 
-    private class Fixture {
+    /** The pre-O fallback cancels the matching occurrence only after its learning day ends. */
+    @Test
+    fun `alarms expire only the associated notification at tzeit when native timeout is unavailable`() {
+        val fixture = Fixture(hasNotificationTimeout = false)
+        fixture.refresh()
+        val reminder = checkNotNull(fixture.alarms.pending[1])
+        fixture.fire(perekId = 1)
+
+        assertEquals(listOf(reminder.expiry), fixture.alarms.expiryAlarms)
+        val later = reminder.expiry.copy(expiresAt = reminder.expiresAt + 1)
+        fixture.alarms.visible.add(later)
+        fixture.now = reminder.expiresAt - 1
+        fixture.window.expire(reminder.expiry)
+        assertEquals(setOf(reminder.expiry, later), fixture.alarms.visible)
+
+        fixture.now = reminder.expiresAt
+        fixture.window.expire(reminder.expiry)
+        assertEquals(setOf(later), fixture.alarms.visible)
+    }
+
+    private class Fixture(hasNotificationTimeout: Boolean = true) {
         private val store = InMemoryPreferenceStore()
         val preferences = DailyReminderPreferences(store) { false }.apply { enabled = true }
-        val alarms = FakeAlarms()
+        val alarms = FakeAlarms(hasNotificationTimeout)
         val zone: TimeZone = TimeZone.getTimeZone("UTC")
         var now = Instant.parse("2026-12-24T09:00:00Z").toEpochMilli()
         val window = DailyReminderWindow(store, preferences, alarms) { now }
@@ -68,9 +92,11 @@ class DailyReminderWindowTest {
         }
     }
 
-    private class FakeAlarms : DailyReminderWindow.Alarms {
+    private class FakeAlarms(override val hasNotificationTimeout: Boolean) : DailyReminderWindow.Alarms {
         val pending = mutableMapOf<Int, DailyReminder>()
         val posted = mutableListOf<Int>()
+        val expiryAlarms = mutableListOf<DailyReminder.Expiry>()
+        val visible = mutableSetOf<DailyReminder.Expiry>()
 
         override fun canNotify() = true
 
@@ -84,8 +110,17 @@ class DailyReminderWindowTest {
 
         override fun post(reminder: DailyReminder, source: String, now: Long) {
             posted.add(reminder.perekId)
+            visible.add(reminder.expiry)
         }
 
-        override fun clearNotifications() = posted.clear()
+        override fun armExpiry(expiry: DailyReminder.Expiry) {
+            expiryAlarms.add(expiry)
+        }
+
+        override fun cancelNotification(expiry: DailyReminder.Expiry) {
+            visible.remove(expiry)
+        }
+
+        override fun clearNotifications() = visible.clear()
     }
 }

@@ -31,10 +31,27 @@ internal class DailyReminderScheduler(context: Context) {
 
     val preferences = DailyReminderPreferences(store) { store.contains(DailyReminderPreferences.DAILY_PEREK_KEY) }
     private val window = DailyReminderWindow(store, preferences, object : DailyReminderWindow.Alarms {
+        override val hasNotificationTimeout: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
         override fun canNotify() = this@DailyReminderScheduler.canNotify()
-        override fun arm(reminder: DailyReminder, source: String) = scheduleAlarm(reminder, source)
+        override fun arm(reminder: DailyReminder, source: String) {
+            val intent = alarmIntent
+                .putExtra(EXTRA_PEREK, reminder.perekId)
+                .putExtra(EXTRA_TIME, reminder.notifyAt)
+                .putExtra(EXTRA_SOURCE, source)
+            scheduleAlarm(intent, reminder.notificationId, reminder.notifyAt)
+        }
         override fun disarm(reminder: DailyReminder) = cancelAlarm(reminder)
         override fun post(reminder: DailyReminder, source: String, now: Long) = postNotification(reminder, source, now)
+        override fun armExpiry(expiry: DailyReminder.Expiry) {
+            val intent = Intent(app, DailyReminderReceiver::class.java)
+                .setAction(ACTION_EXPIRE)
+                .putExtra(EXTRA_ID, expiry.notificationId)
+                .putExtra(EXTRA_TIME, expiry.expiresAt)
+            scheduleAlarm(intent, expiry.notificationId, expiry.expiresAt)
+        }
+
+        override fun cancelNotification(expiry: DailyReminder.Expiry) =
+            notifications.cancel(expiry.tag, expiry.notificationId)
         override fun clearNotifications() = cancelNotifications()
     })
 
@@ -70,6 +87,10 @@ internal class DailyReminderScheduler(context: Context) {
         window.deliver(delivery, load, TimeZone.getDefault())
     }
 
+    fun expire(intent: Intent, finished: () -> Unit) = runInOrder(finished) {
+        window.expire(DailyReminder.Expiry(intent.getIntExtra(EXTRA_ID, 0), intent.getLongExtra(EXTRA_TIME, 0L)))
+    }
+
     private fun postNotification(reminder: DailyReminder, source: String, now: Long) {
         val open = Intent(
             Intent.ACTION_VIEW,
@@ -86,21 +107,22 @@ internal class DailyReminderScheduler(context: Context) {
             .setAutoCancel(true)
             .setContentIntent(tap)
             .build()
-        notifications.notify(reminder.notificationId, notification)
+        val tag = reminder.expiry.tag.takeIf { Build.VERSION.SDK_INT < Build.VERSION_CODES.O }
+        notifications.notify(tag, reminder.notificationId, notification)
     }
 
-    private fun scheduleAlarm(reminder: DailyReminder, source: String) {
-        val intent = alarmIntent
-            .putExtra(EXTRA_PEREK, reminder.perekId)
-            .putExtra(EXTRA_TIME, reminder.notifyAt)
-            .putExtra(EXTRA_SOURCE, source)
+    private fun scheduleAlarm(intent: Intent, id: Int, at: Long) {
         val pending = PendingIntent.getBroadcast(
             app,
-            reminder.notificationId,
+            id,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.notifyAt, pending)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && intent.action == ACTION_EXPIRE) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        } else {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        }
     }
 
     private fun cancelAlarm(reminder: DailyReminder) {
@@ -138,9 +160,11 @@ internal class DailyReminderScheduler(context: Context) {
 
     companion object {
         const val ACTION_DELIVER = "com.tanah.daily929.action.DELIVER_DAILY_PEREK"
+        const val ACTION_EXPIRE = "com.tanah.daily929.action.EXPIRE_DAILY_PEREK"
         private const val CHANNEL = "daily_perek_local"
         private const val TAG = "DailyPerekReminder"
         private const val EXTRA_PEREK = "perek"
+        private const val EXTRA_ID = "id"
         private const val EXTRA_TIME = "time"
         private const val EXTRA_SOURCE = "source"
         private val worker = Executors.newSingleThreadExecutor()

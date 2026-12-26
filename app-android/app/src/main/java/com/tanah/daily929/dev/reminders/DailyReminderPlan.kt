@@ -14,8 +14,13 @@ internal data class DailyReminder(
 ) {
     val notificationId: Int get() = NOTIFICATION_ID_BASE + perekId
     val path: String get() = "/929/$perekId"
+    val expiry: Expiry get() = Expiry(notificationId, expiresAt)
 
     fun isDue(now: Long): Boolean = now in notifyAt until expiresAt
+
+    data class Expiry(val notificationId: Int, val expiresAt: Long) {
+        val tag: String get() = expiresAt.toString()
+    }
 
     companion object {
         private const val NOTIFICATION_ID_BASE = 420_000

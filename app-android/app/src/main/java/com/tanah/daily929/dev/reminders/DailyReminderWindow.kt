@@ -12,10 +12,13 @@ internal class DailyReminderWindow(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     interface Alarms {
+        val hasNotificationTimeout: Boolean
         fun canNotify(): Boolean
         fun arm(reminder: DailyReminder, source: String)
         fun disarm(reminder: DailyReminder)
         fun post(reminder: DailyReminder, source: String, now: Long)
+        fun armExpiry(expiry: DailyReminder.Expiry)
+        fun cancelNotification(expiry: DailyReminder.Expiry)
         fun clearNotifications()
     }
 
@@ -61,11 +64,21 @@ internal class DailyReminderWindow(
         val canDeliver = preferences.enabled && preferences.canSchedule && alarms.canNotify()
         val due = match?.takeIf { it.reminder.isDue(now) }
         if (canDeliver && due != null && delivery.source != null) {
-            alarms.post(due.reminder, delivery.source, now)
+            val reminder = due.reminder
+            alarms.post(reminder, delivery.source, now)
+            if (!alarms.hasNotificationTimeout) {
+                alarms.armExpiry(reminder.expiry)
+            }
             writeRecords(records.map { if (it == due) it.copy(delivered = true) else it })
         }
         if (canDeliver && match != null && now >= match.reminder.notifyAt) {
             refresh(load, zone)
+        }
+    }
+
+    fun expire(expiry: DailyReminder.Expiry) {
+        if (clock() >= expiry.expiresAt && expiry.notificationId in DailyReminder.NOTIFICATION_IDS) {
+            alarms.cancelNotification(expiry)
         }
     }
 
