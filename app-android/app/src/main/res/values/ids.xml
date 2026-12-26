@@ -196,6 +196,18 @@
     <item name="ArticleDetailReadingTimeBadge" type="id" />
     <item name="ArticleDetailContent" type="id" />
     <item name="DailyPerekPushSwitch" type="id" />
+    <!-- Parasha division list and reader -->
+    <item name="ParashaListScreen" type="id" />
+    <item name="ParashaListItem" type="id" />
+    <item name="ParashaReaderScreen" type="id" />
+    <item name="ParashaUnavailableState" type="id" />
+    <item name="ParashaBackToListButton" type="id" />
+    <item name="ParashaPrevButton" type="id" />
+    <item name="ParashaNextButton" type="id" />
+    <item name="ParashaJumpHaftaraButton" type="id" />
+    <item name="ParashaAliyahCustomRow" type="id" />
+    <item name="ParashaHaftaraCustomRow" type="id" />
+    <!-- Recitation playback and preferences -->
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
     <item name="SelectionRecitationButton" type="id" />

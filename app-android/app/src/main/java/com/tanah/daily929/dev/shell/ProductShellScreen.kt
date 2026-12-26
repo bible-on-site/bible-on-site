@@ -41,10 +41,6 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.tanah.daily929.dev.BuildConfig
-import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
-import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
-import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
 import com.tanah.daily929.dev.moadim.createMoadimRepository
@@ -54,8 +50,6 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
-import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
-import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
@@ -313,23 +307,15 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
-    if ((route as? ShellRoute.Scaffold)?.destination == ShellRoute.ScaffoldDestination.MASORA) {
-        val context = LocalContext.current
-        val database = remember(context) {
-            AndroidContentDatabaseFactory.create(
-                context,
-                BundledContentDatabaseContracts.TANAH_VIEW,
-                "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
-            )
-        }
-        MasoraReaderScreen(database, state.preferences, capsuleVisible)
+    val scaffoldDestination = (route as? ShellRoute.Scaffold)?.destination
+    if (scaffoldDestination == ShellRoute.ScaffoldDestination.MASORA) {
+        MasoraDestinationContent(state, capsuleVisible)
         return
     }
-
-    val packInteraction = (route as? ShellRoute.Scaffold)
-        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
+    val packInteraction = scaffoldDestination
+        ?.takeIf { it == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
-    val infoDestination = (route as? ShellRoute.Scaffold)?.destination?.takeIf { it in INFO_DESTINATIONS }
+    val infoDestination = scaffoldDestination?.takeIf { it in INFO_DESTINATIONS }
     if (infoDestination != null) {
         InfoDestinationContent(infoDestination, capsuleVisible, windowMetrics, navigator)
     } else if (route is ShellRoute.ArticleList || route is ShellRoute.ArticleDetail) {
@@ -347,21 +333,17 @@ private fun ScaffoldDestinationContent(
             windowMetrics = windowMetrics,
         )
     } else if (route == LEARNING_CALENDAR_ROUTE) {
-        // Remembered so the exiting screen keeps its view while the holder is replaced.
-        val calendar = remember { state.learningCalendar }
-        LearningCalendarScreen(
-            calendar = calendar,
-            schedule = state.schedule,
-            catalog = state.catalog,
-            host = LearningCalendarHost(
-                capsuleVisible = capsuleVisible,
-                contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
-                onOpenPerek = { perekId ->
-                    navigator.pushUser(
-                        ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
-                    )
-                },
-            ),
+        LearningCalendarDestinationContent(state, capsuleVisible, windowMetrics, navigator)
+    } else if (
+        scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST ||
+        route is ShellRoute.ParashaReader
+    ) {
+        ParashaDestinationContent(
+            parashaRoute = route as? ShellRoute.ParashaReader,
+            state = state,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            navigator = navigator,
         )
     } else {
         ScaffoldScreen(

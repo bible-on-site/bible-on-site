@@ -11,11 +11,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
 import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
+import com.tanah.daily929.dev.shell.parasha.ParashaScreen
 
 @Composable
 internal fun InfoDestinationContent(
@@ -64,4 +71,74 @@ internal fun ArticleDestination(
         }
         else -> Unit
     }
+}
+
+@Composable
+internal fun LearningCalendarDestinationContent(
+    state: ShellState,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
+) {
+    // Remembered so the exiting screen keeps its view while the holder is replaced.
+    val calendar = remember { state.learningCalendar }
+    LearningCalendarScreen(
+        calendar = calendar,
+        schedule = state.schedule,
+        catalog = state.catalog,
+        host = LearningCalendarHost(
+            capsuleVisible = capsuleVisible,
+            contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
+            onOpenPerek = { perekId ->
+                navigator.pushUser(
+                    ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                )
+            },
+        ),
+    )
+}
+
+@Composable
+internal fun MasoraDestinationContent(
+    state: ShellState,
+    capsuleVisible: Boolean,
+) {
+    val context = LocalContext.current
+    val database = remember(context) {
+        AndroidContentDatabaseFactory.create(
+            context,
+            BundledContentDatabaseContracts.TANAH_VIEW,
+            "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
+        )
+    }
+    MasoraReaderScreen(database, state.preferences, capsuleVisible)
+}
+
+@Composable
+internal fun ParashaDestinationContent(
+    parashaRoute: ShellRoute.ParashaReader?,
+    state: ShellState,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    navigator: ShellNavigator,
+) {
+    ParashaScreen(
+        selectedUnitId = parashaRoute?.unitId,
+        perekCatalog = state.catalog,
+        preferences = state.preferences,
+        capsuleVisible = capsuleVisible,
+        windowMetrics = windowMetrics,
+        onSelectParasha = { unitId ->
+            if (parashaRoute != null) {
+                navigator.pop()
+            }
+            navigator.pushUser(ShellRoute.ParashaReader(unitId))
+        },
+        onBackToList = { navigator.pop() },
+        onOpenPerek = { perekId ->
+            navigator.pushUser(
+                ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+            )
+        },
+    )
 }

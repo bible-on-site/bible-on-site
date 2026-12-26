@@ -135,4 +135,18 @@ sealed interface ShellRoute {
     ) : ShellRoute {
         override val routeName: String = destination.routeName
     }
+
+    /** Native `פרשה על הפרק` reader route for a single weekly parasha unit. */
+    data class ParashaReader(
+        /** Canonical parasha unit id (1..54). */
+        val unitId: Int,
+    ) : ShellRoute {
+        override val routeName: String = ROUTE_NAME
+
+        /** Route-name constant shared with restoration snapshot codecs. */
+        companion object {
+            /** Stable restoration route name for parasha reader entries. */
+            const val ROUTE_NAME = "parashaReader"
+        }
+    }
 }
