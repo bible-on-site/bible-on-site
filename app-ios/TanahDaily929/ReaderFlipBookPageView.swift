@@ -107,7 +107,7 @@ struct ReaderFlipBookPageView: View {
                 DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
             }
             .onChange(of: recitationScrollTarget) { target in
-                guard let target else { return }
+                guard canTrackVisiblePasuk, let target else { return }
                 DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
             }
         }
@@ -154,7 +154,7 @@ struct ReaderFlipBookPageView: View {
             return
         }
         DispatchQueue.main.async {
-            if let target = recitationScrollTarget {
+            if highlightedPasukNumber != initialPasukNumber, let target = recitationScrollTarget {
                 proxy.scrollTo(target, anchor: .center)
             } else {
                 proxy.scrollTo(initialPasukNumber, anchor: .top)

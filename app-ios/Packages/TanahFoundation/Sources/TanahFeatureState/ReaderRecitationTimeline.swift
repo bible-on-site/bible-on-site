@@ -14,20 +14,14 @@ public enum ReaderRecitationMode: Equatable {
 struct ReaderRecitationClip {
     let startMs: Double
     let endMs: Double
-    let nextStartMs: Double?
     let wordIndices: Range<Int>
-
-    func playbackEnd(pauseMs: Int, mode: ReaderRecitationMode) -> Double {
-        if pauseMs == -1, mode == .chapter, let nextStartMs { return nextStartMs }
-        return endMs
-    }
 }
 
 extension RecitationTrack {
     func clips(for mode: ReaderRecitationMode) -> [ReaderRecitationClip] {
         guard !words.isEmpty else {
             return mode == .chapter
-                ? [ReaderRecitationClip(startMs: 0, endMs: durationMs, nextStartMs: nil, wordIndices: 0..<0)]
+                ? [ReaderRecitationClip(startMs: 0, endMs: durationMs, wordIndices: 0..<0)]
                 : []
         }
         var clips: [ReaderRecitationClip] = []
@@ -40,7 +34,6 @@ extension RecitationTrack {
                     ReaderRecitationClip(
                         startMs: mode == .chapter && start == 0 ? 0 : startMs,
                         endMs: mode == .chapter && end == words.endIndex ? durationMs : endMs,
-                        nextStartMs: end < words.endIndex ? words[end].startMs : nil,
                         wordIndices: start..<end
                     ))
             }

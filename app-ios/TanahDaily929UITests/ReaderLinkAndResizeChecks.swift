@@ -35,6 +35,21 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testPasukLinkTakesPrecedenceOverActiveRecitation() throws {
+        let url = try XCTUnwrap(URL(string: "tanah929://929/1?pasuk=12"))
+        let app = launchIsolatedApp(initialURL: url, recitationFixture: true)
+        let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
+        assertPasukAtReadingEdge(12, reader: reader)
+        app.buttons["ReaderRecitationPlayPause"].tap()
+        XCTAssertTrue(reader.staticTexts["ReaderFirstPasuk"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(reader.staticTexts["ReaderFirstPasuk"].firstMatch.isHittable)
+
+        app.open(url)
+        assertPasukAtReadingEdge(12, reader: reader)
+        XCTAssertFalse(reader.staticTexts["ReaderFirstPasuk"].firstMatch.isHittable)
+    }
+
+    @MainActor
     func testLiveResizePreservesScrolledPasuk() throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait

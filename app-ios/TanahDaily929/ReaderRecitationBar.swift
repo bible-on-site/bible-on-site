@@ -19,7 +19,10 @@ struct ReaderRecitationBar: View {
     }
 
     private var isControllingPlayback: Bool {
-        controller.activePerekID != nil
+        if isSelecting {
+            return controller.activePerekID == perekID && controller.mode == .selection(selectedPesukim)
+        }
+        return controller.activePerekID != nil
             && (controller.mode?.isPreview != true
                 || controller.activePerekID != perekID)
     }
@@ -66,6 +69,7 @@ struct ReaderRecitationBar: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
+                    .disabled(isSelecting && selectedPesukim.isEmpty && !isControllingPlayback)
                     .accessibilityLabel(playLabel)
                     .accessibilityIdentifier("ReaderRecitationPlayPause")
                 }
@@ -119,10 +123,11 @@ struct ReaderRecitationBar: View {
             } else if controller.state == .paused {
                 controller.resume()
             }
-        } else if selectedPesukim.isEmpty {
-            controller.startChapterFromPreview(perekID: perekID)
-        } else {
+        } else if isSelecting {
+            guard !selectedPesukim.isEmpty else { return }
             controller.start(perekID: perekID, mode: .selection(selectedPesukim))
+        } else {
+            controller.startChapterFromPreview(perekID: perekID)
         }
     }
 }

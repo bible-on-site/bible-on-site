@@ -35,6 +35,46 @@ final class ReaderRecitationControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testChapterWithOriginalPausesPlaysThroughPasukBoundaries() async throws {
+        var time = 0.0
+        let player = ClockRecitationAudioPlayer(now: { time })
+        let reader = makeController(track: try RecitationFixture.track(), player: player)
+        reader.start(perekID: 1)
+        await verify { reader.activeWordIndex == 0 }
+
+        time = 0.18
+        await verify { reader.activeWordIndex == nil }
+        XCTAssertEqual(reader.activePasukNumber, 1)
+        reader.applyPreferences(ShellPreferenceSnapshot(recitationVolume: 0.5))
+
+        time = 0.23
+        XCTAssertEqual(player.positionMs, 230, accuracy: 0.001)
+        await verify { reader.activeWordIndex == 2 }
+        XCTAssertEqual(reader.activePasukNumber, 2)
+        XCTAssertEqual(reader.playingAutoScrollTarget, 2)
+        XCTAssertEqual(player.positionMs, 230, accuracy: 0.001)
+
+        time = 0.31
+        await verify { reader.state == .idle }
+    }
+
+    @MainActor
+    func testChapterWithZeroCustomPauseSkipsTheRecordedGap() async throws {
+        var time = 0.0
+        let player = ClockRecitationAudioPlayer(now: { time })
+        let reader = makeController(track: try RecitationFixture.track(), player: player)
+        reader.applyPreferences(ShellPreferenceSnapshot(recitationVersePauseMs: 0))
+        reader.start(perekID: 1)
+        await verify { reader.state == .playing }
+
+        time = 0.18
+        XCTAssertEqual(player.positionMs, 160)
+        await verify { reader.activePasukNumber == 2 }
+        XCTAssertEqual(player.positionMs, 200)
+        reader.stop()
+    }
+
+    @MainActor
     func testAutoScrollOnlyOverridesReaderAnchorWhilePlaying() async throws {
         let reader = makeController(track: try RecitationFixture.track())
         XCTAssertNil(reader.playingAutoScrollTarget)

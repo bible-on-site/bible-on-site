@@ -68,7 +68,7 @@ public final class ReaderRecitationController: ObservableObject {
         player.speed = speed
         player.volume = preferences.recitationVolume
         if let mode, clips.indices.contains(clipIndex) {
-            player.limit(to: clips[clipIndex].playbackEnd(pauseMs: preferences.recitationVersePauseMs, mode: mode))
+            player.limit(to: playbackEnd(for: mode))
         }
         publishAutoScroll()
         if !preferences.qriynotEnabled { stop() }
@@ -187,8 +187,7 @@ public final class ReaderRecitationController: ObservableObject {
 
     private func positionClip(mode: ReaderRecitationMode, request: UUID) async -> Bool {
         let clip = clips[clipIndex]
-        let end = clip.playbackEnd(pauseMs: settings.recitationVersePauseMs, mode: mode)
-        let positioned = await player.position(at: clip.startMs, endMs: end)
+        let positioned = await player.position(at: clip.startMs, endMs: playbackEnd(for: mode))
         guard request == generation else { return false }
         guard positioned else {
             fail("לא ניתן להשמיע את ההקלטה")
@@ -216,9 +215,10 @@ public final class ReaderRecitationController: ObservableObject {
                 }
                 continue
             }
-            let clip = clips[clipIndex]
-            updateCursor(clip: clip)
-            if player.positionMs >= clip.playbackEnd(pauseMs: settings.recitationVersePauseMs, mode: mode) - 1 {
+            let position = player.positionMs
+            followPlaybackPosition(position, mode: mode)
+            updateCursor(clip: clips[clipIndex])
+            if position >= playbackEnd(for: mode) - 1 {
                 guard await advance(mode: mode, request: request) else { return }
             }
         }
@@ -264,6 +264,24 @@ public final class ReaderRecitationController: ObservableObject {
     private func fail(_ message: String) {
         stop()
         hint = message
+    }
+}
+
+extension ReaderRecitationController {
+    private func followPlaybackPosition(_ position: Double, mode: ReaderRecitationMode) {
+        guard playsContinuously(mode) else { return }
+        while clips.indices.contains(clipIndex + 1), position >= clips[clipIndex + 1].startMs {
+            clipIndex += 1
+        }
+    }
+
+    private func playsContinuously(_ mode: ReaderRecitationMode) -> Bool {
+        mode == .chapter && settings.recitationVersePauseMs < 0
+    }
+
+    private func playbackEnd(for mode: ReaderRecitationMode) -> Double {
+        if playsContinuously(mode), let last = clips.last { return last.endMs }
+        return clips[clipIndex].endMs
     }
 }
 

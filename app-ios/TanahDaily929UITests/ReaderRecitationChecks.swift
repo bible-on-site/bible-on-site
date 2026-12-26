@@ -63,6 +63,7 @@ extension TanahDaily929UITests {
         stop.tap()
 
         app.buttons["ReaderRecitationSelection"].tap()
+        XCTAssertFalse(playPause.isEnabled)
         second.tap()
         XCTAssertTrue(status.label.contains("1"))
         playPause.tap()
@@ -76,6 +77,14 @@ extension TanahDaily929UITests {
         app.buttons["ReaderRecitationSpeed-1.5"].tap()
         XCTAssertEqual(speed.value as? String, "×1.5")
         assertRecitationLabel("המשך", button: playPause)
+
+        second.tap()
+        XCTAssertFalse(playPause.isEnabled)
+        first.tap()
+        assertRecitationLabel("נגן", button: playPause)
+        playPause.tap()
+        assertRecitationLabel("השהיה", button: playPause)
+        XCTAssertTrue(status.label.contains("פסוק א"))
     }
 
     @MainActor
