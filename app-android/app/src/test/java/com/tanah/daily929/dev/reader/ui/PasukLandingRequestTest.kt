@@ -25,4 +25,18 @@ internal class PasukLandingRequestTest {
         assertEquals(11, request.takeIfReady(ready = true))
         assertNull(request.takeIfReady(ready = true))
     }
+
+    @Test
+    fun `layout clamping after changing Shnayim Mikra keeps a queued pasuk link`() {
+        val origin = ReaderScrollOrigin()
+        val request = PasukLandingRequest()
+        origin.during(userDriven = true) {
+            request.onScrollAnchor(origin.userDriven)
+        }
+        request.target = 11
+
+        request.onScrollAnchor(origin.userDriven)
+
+        assertEquals(11, request.takeIfReady(ready = true))
+    }
 }

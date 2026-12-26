@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
@@ -97,7 +96,7 @@ class PerekPageContentView(
     var perekId: Int = 0
         private set
 
-    private val scrollView = ScrollView(context)
+    private val scrollView = ReaderScrollView(context)
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
@@ -108,7 +107,6 @@ class PerekPageContentView(
         orientation = LinearLayout.VERTICAL
     }
     private val pasukLanding = PasukLandingController()
-    private var recyclingScrollReset = false
     private val loadingOverlay = FrameLayout(context)
     private val errorPanel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -139,16 +137,13 @@ class PerekPageContentView(
         addView(errorPanel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         loadingOverlay.visibility = View.GONE
         errorPanel.visibility = View.GONE
-        scrollView.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && pasukLanding.verifiedLandingActive) {
+        scrollView.onTouchStart = {
+            if (pasukLanding.verifiedLandingActive) {
                 pasukLanding.cancel()
             }
-            false
         }
-        scrollView.viewTreeObserver.addOnScrollChangedListener {
-            scrollProbe.publishScrollAnchor(
-                userDriven = !recyclingScrollReset && !pasukLanding.verifiedLandingActive,
-            )
+        scrollView.onAnchorScroll = { userDriven ->
+            scrollProbe.publishScrollAnchor(userDriven && !pasukLanding.verifiedLandingActive)
         }
         rowsColumn.viewTreeObserver.addOnGlobalLayoutListener {
             if (rowsColumn.isVisible) {
@@ -169,12 +164,7 @@ class PerekPageContentView(
         // A recycled page must never show or measure the previous perek's flow
         // while its own payload is still loading.
         removeTikkunView()
-        recyclingScrollReset = true
-        try {
-            scrollView.scrollTo(0, 0)
-        } finally {
-            recyclingScrollReset = false
-        }
+        scrollView.scrollTo(0, 0)
     }
 
     /** Loading/error state panels — the load lifecycle visuals of the page. */
@@ -615,7 +605,7 @@ class PerekPageContentView(
         fun scrollDirect(pasukNum: Int) {
             val row = pasukRow(pasukNum) ?: return
             row.post {
-                scrollView.smoothScrollTo(0, targetScroll(row))
+                scrollView.smoothScrollToPasuk(targetScroll(row))
                 completePasukLanding(row, pasukNum)
             }
         }
