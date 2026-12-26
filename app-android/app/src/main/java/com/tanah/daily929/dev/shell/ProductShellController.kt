@@ -20,9 +20,16 @@ import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.AndroidForegroundConnectivity
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
+import com.tanah.daily929.dev.sync.ReconnectSyncCoordinator
+import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
+import com.tanah.daily929.dev.sync.androidPreferencesSyncLane
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
  * The product shell's composition root — wires the startup pipeline, the
@@ -36,6 +43,26 @@ internal class ProductShellController(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
+    private val bookmarkNamesFile = File(activity.filesDir, BookmarkNameStore.FILE_NAME)
+    private val syncStore = SyncStampingPreferenceStore(
+        AndroidPreferenceKeyValueStore(activity),
+        bookmarkNamesFile = bookmarkNamesFile,
+        onLocalEdit = {
+            handler.post { if (!destroyed && state.startupComplete) preferenceSync.onLocalEdit() }
+        },
+    )
+    private val syncLane = androidPreferencesSyncLane(activity.applicationContext) { syncStore.deviceId }
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val preferenceSync: ShellPreferenceSync = ShellPreferenceSync(
+        syncScope,
+        ReconnectSyncCoordinator(
+            preferences = syncStore,
+            cloud = syncLane.cloud,
+            onPreferencesApplied = { handler.post { if (!destroyed) state.preferences?.notifyRemoteChanged() } },
+            authenticatedUid = syncLane.authenticatedUid,
+        ),
+        onFailure = { Log.w("ProductShell", "Preference sync failed; keeping local changes pending", it) },
+    )
     private val reminders = DailyReminderScheduler(activity)
     private val reminderCatalog get() = CatalogLanePayload(state.catalog, state.schedule)
     val connectivity = AndroidForegroundConnectivity(
@@ -43,6 +70,7 @@ internal class ProductShellController(
         handler,
     ) {
         refreshAppData()
+        preferenceSync.onReconnect()
         Log.i("ProductShell", "Connectivity restored; refreshing app data")
     }
 
@@ -155,6 +183,7 @@ internal class ProductShellController(
     /** Releases the background lanes and the featured card's dated refresh. */
     fun onDestroy() {
         destroyed = true
+        syncScope.cancel()
         navigator.featuredBinder?.close()
         state.readerSurface?.release()
         state.readerSurface = null
@@ -166,12 +195,11 @@ internal class ProductShellController(
     }
 
     private fun startStartupPipeline() {
-        val store = AndroidPreferenceKeyValueStore(activity)
         val lane = StartupPipeline.Lane { work -> background.execute(work) }
         val pipeline = StartupPipeline(catalogLane = lane, snapshotLane = lane)
         pipeline.start(
             catalogReads = listOf(ShellStartupBinder.catalogRead(activity)),
-            snapshotReads = ShellStartupBinder.snapshotReads(activity, store),
+            snapshotReads = ShellStartupBinder.snapshotReads(activity, syncStore),
             completionEdge = StartupPipeline.Lane { work -> handler.post(work) },
         ) { catalogOutcomes, snapshotOutcomes ->
             onStartupComplete(catalogOutcomes.firstOrNull(), snapshotOutcomes)
@@ -195,25 +223,20 @@ internal class ProductShellController(
         state.schedule = payload?.schedule
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
-            ?: AppPreferences(
-                AndroidPreferenceKeyValueStore(activity),
-                File(activity.filesDir, BookmarkNameStore.FILE_NAME),
-            )
+            ?: AppPreferences(syncStore, bookmarkNamesFile)
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
         // Preference changes are live shell input: the masora grid reflows and
         // the featured card re-reads the mode-dependent resolution copy.
         state.preferences?.addChangeListener {
             handler.post {
-                state.preferenceVersion++
-                if (state.navigationModel.currentRoute() is ShellRoute.Home) {
-                    navigator.featuredBinder?.bind()
-                }
+                if (!destroyed) state.refreshPreferences { navigator.featuredBinder?.bind() }
             }
         }
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
         connectivity.onStartupComplete()
+        preferenceSync.onStartupComplete()
         navigator.renderCurrentRoute()
         refreshAppData()
         if (coldStartLinkPending) {
