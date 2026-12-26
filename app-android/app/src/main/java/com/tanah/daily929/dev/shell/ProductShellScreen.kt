@@ -45,6 +45,8 @@ import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
@@ -255,7 +257,13 @@ private fun ShellAnimatedNavigationContent(
             )
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
                 MoadimListScreen(moadim, capsuleVisible) { slug -> navigator.pushUser(ShellRoute.MoedDetail(slug)) }
-            is ShellRoute.MoedDetail -> MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible)
+            is ShellRoute.MoedDetail -> {
+                val preferences = state.preferences
+                val masking = remember(preferences, state.preferenceVersion) {
+                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
+                }
+                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
+            }
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
     }

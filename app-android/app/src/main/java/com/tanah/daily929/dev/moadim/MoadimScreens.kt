@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.SqliteAccessException
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.shell.automationResourceId
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,7 @@ internal fun MoedDetailScreen(
     slug: String,
     catalog: PerekCatalog?,
     capsuleVisible: Boolean,
+    masking: DivineNameMaskingOptions,
 ) {
     var revision by remember(slug) { mutableIntStateOf(0) }
     val state = detailState(repository, slug, catalog, revision)
@@ -93,7 +95,7 @@ internal fun MoedDetailScreen(
             RefreshControls(state, "לא הצלחנו לטעון את פרטי המועד") { revision++ }
             MoedReadingStatus(state)
         }
-        items(state.content?.rows.orEmpty()) { row -> MoedRow(row) }
+        items(state.content?.rows.orEmpty()) { row -> MoedRow(row, masking) }
     }
 }
 
@@ -110,7 +112,7 @@ private fun MoedReadingStatus(state: MoadimState<MoedReading>) {
 }
 
 @Composable
-private fun MoedRow(row: MoedReadingRow) {
+private fun MoedRow(row: MoedReadingRow, masking: DivineNameMaskingOptions) {
     when (row) {
         is MoedReadingRow.Section -> Column {
             Heading(row.label, Modifier.automationResourceId("MoedSectionHeader"))
@@ -121,7 +123,7 @@ private fun MoedRow(row: MoedReadingRow) {
         is MoedReadingRow.Perek ->
             Heading(row.source, Modifier.automationResourceId("MoedPerekHeader"))
         is MoedReadingRow.Verse -> Text(
-            row.displayText(),
+            row.displayText(masking),
             Modifier.automationResourceId("PasukText"),
             style = MaterialTheme.typography.bodyLarge,
         )

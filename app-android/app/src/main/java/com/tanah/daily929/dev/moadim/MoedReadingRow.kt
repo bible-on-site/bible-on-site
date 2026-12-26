@@ -19,8 +19,8 @@ internal sealed interface MoedReadingRow {
     data class Section(val label: String, val references: String) : MoedReadingRow
     data class Perek(val source: String) : MoedReadingRow
     data class Verse(val pasuk: Pasuk) : MoedReadingRow {
-        fun displayText(): String {
-            val inputs = PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV)
+        fun displayText(masking: DivineNameMaskingOptions): String {
+            val inputs = PasukDisplayInputs(masking, null, TaamimMode.MESHULAV)
             val text = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
             return "${Gematria.toLetters(pasuk.pasukNum)}  $text"
         }

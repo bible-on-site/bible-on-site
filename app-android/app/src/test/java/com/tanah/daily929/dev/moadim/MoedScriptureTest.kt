@@ -1,7 +1,11 @@
 package com.tanah.daily929.dev.moadim
 
+import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,7 +83,29 @@ class MoedScriptureTest {
                 PasukSegment(PasukSegment.Type.QRI, "המשך", null),
             ),
         )
-        assertEquals("א  כתיב (קְרִי: קרי) המשך", MoedReadingRow.Verse(pasuk).displayText())
+        assertEquals(
+            "א  כתיב (קְרִי: קרי) המשך",
+            MoedReadingRow.Verse(pasuk).displayText(DivineNameMaskingOptions.DISABLED),
+        )
+    }
+
+    /** Both written and alternate forms follow the configured masking without changing the source pasuk. */
+    @Test
+    fun rendersDivineNamesUsingTheCurrentPreferences() {
+        val preferences = AppPreferences(InMemoryPreferenceStore())
+        preferences.putDivineNameMaskOption(AppPreferences.KEY_MASK_YHWH, "dalet")
+        val pasuk = Pasuk(
+            1, 1, "יהוה אלהים",
+            listOf(
+                PasukSegment(PasukSegment.Type.KTIV, "יהוה", 1),
+                PasukSegment(PasukSegment.Type.QRI, "אלהים", -1),
+            ),
+        )
+        val row = MoedReadingRow.Verse(pasuk)
+        assertEquals("א  ד' (קְרִי: א-להים)", row.displayText(preferences.divineNameMaskingOptions()))
+
+        preferences.divineNameMaskingEnabled = false
+        assertEquals("א  יהוה (קְרִי: אלהים)", row.displayText(preferences.divineNameMaskingOptions()))
     }
 
     private companion object {
