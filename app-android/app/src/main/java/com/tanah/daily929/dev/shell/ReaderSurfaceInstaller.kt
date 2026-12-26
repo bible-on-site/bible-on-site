@@ -39,8 +39,10 @@ internal class ReaderSurfaceInstaller(
     fun createSurface(route: ShellRoute.PerekReader): PerekReaderSurface? {
         val catalog = state.catalog
         val prefs = state.preferences
-        val perushimEnvironment = state.perushimEnvironment
-        if (catalog == null || prefs == null || perushimEnvironment == null) {
+        val environments = state.perushimEnvironment?.let { perushim ->
+            state.recitationEnvironment?.let { recitation -> perushim to recitation }
+        }
+        if (catalog == null || prefs == null || environments == null) {
             return null
         }
         val controller = PerekReaderController(activity, handler, background, prefs, catalog)
@@ -50,7 +52,8 @@ internal class ReaderSurfaceInstaller(
             preferences = prefs,
             handler = handler,
             background = background,
-            perushimEnvironment = perushimEnvironment,
+            perushimEnvironment = environments.first,
+            recitationEnvironment = environments.second,
         )
         val openPicker: () -> Unit = { onOpenPicker() }
         surface.callbacks = object : PerekReaderSurface.Callbacks {

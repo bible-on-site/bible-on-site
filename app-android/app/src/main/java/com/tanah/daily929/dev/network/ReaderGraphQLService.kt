@@ -51,7 +51,7 @@ class ReaderGraphQLService(
         operation = DedicationsOperation(context),
     ).dedications
 
-    private fun <Variables, ResponseData> execute(
+    internal fun <Variables, ResponseData> execute(
         action: String,
         operation: GraphQLOperation<Variables, ResponseData>,
     ): ResponseData {
