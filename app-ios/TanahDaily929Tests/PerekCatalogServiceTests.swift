@@ -6,6 +6,20 @@ import XCTest
 final class PerekCatalogServiceTests: XCTestCase {
     private static let today = 5_780_0101
 
+    func testHebrewPerekNumberMatchesTehillimPerekOneHundredWithinResultLimit() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        var statements = BundledSQLiteTestData.tanahSchemaStatements
+        statements.append("INSERT INTO tanah_sefer VALUES (27, 'תהילים', 'Psalms', 1, 150)")
+        statements += (1...150).map { "INSERT INTO tanah_perek VALUES (\($0), \($0), 'מזמור')" }
+        try await fixture.writeSQLitePackage(statements: statements)
+
+        let service = SearchService(catalogService: try makeCatalogService(fixture: fixture))
+        let result = try await service.search(
+            "תהילים ק", kinds: [.perek], authors: [], todayDateNumber: Self.today, limit: 50
+        )
+        XCTAssertEqual(result.hits.first?.destination, .route(.calendarReader(.calendar(perekID: 100))))
+    }
+
     func testSearchUsesBundledPerekAndPasukTextAndKeepsThePasukAnchor() async throws {
         let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
         try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))

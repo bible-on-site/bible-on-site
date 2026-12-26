@@ -179,7 +179,7 @@ public actor SearchService {
 
     private nonisolated static func perekHits(query: String, catalog: PerekCatalog) -> [SearchHit] {
         catalog.entries.filter { entry in
-            let text = "\(entry.source) \(entry.header) \(entry.seferName) פרק \(entry.perekNumber)"
+            let text = "\(entry.source) \(entry.header) \(entry.seferName) \(entry.perekNumber)"
             return matches(query, in: text) || query == String(entry.perekID)
         }.map {
             SearchHit(
