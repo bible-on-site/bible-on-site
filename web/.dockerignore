@@ -49,6 +49,9 @@ bulletin/.release
 bulletin/target
 bulletin/tests
 
+# Exclude standalone Rust artifacts under shared/
+shared/reading-metrics-rs/target
+
 # Common exclusions
 **/.DS_Store
 **/.classpath

@@ -82,9 +82,14 @@ enum EntityChange<'a> {
         #[serde(rename = "uniqueNames")]
         unique_names: &'a [String],
     },
-    /// One Tanahpedia entry whose rendered page/dependencies changed.
+    /// One Tanahpedia entry whose rendered page/dependencies changed. On a
+    /// unique-name write `old_unique_name` expires the pre-rename route too.
     #[serde(rename = "pedia-entry", rename_all = "camelCase")]
-    PediaEntry { unique_name: &'a str },
+    PediaEntry {
+        unique_name: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        old_unique_name: Option<&'a str>,
+    },
     /// One Tanahpedia entity whose linked entry pages changed.
     #[serde(rename = "pedia-entity", rename_all = "camelCase")]
     PediaEntity { entity_id: &'a str },
@@ -188,6 +193,20 @@ impl WebsiteRevalidator {
         .await
     }
 
+    /// Expires one committed entry write. Pass the pre-write unique name when
+    /// it changed so both the renamed route and the stale old route regenerate.
+    pub async fn invalidate_pedia_entry(
+        &self,
+        unique_name: &str,
+        old_unique_name: Option<&str>,
+    ) -> Revalidation {
+        self.post_changes(vec![EntityChange::PediaEntry {
+            unique_name,
+            old_unique_name,
+        }])
+        .await
+    }
+
     /// Expires the entry pages directly affected by a Tanahpedia asset write:
     /// `entry_unique_names` are entry-scoped owners, while `entity_ids` are
     /// entity-scoped owners whose linked entry pages the website resolves.
@@ -202,6 +221,7 @@ impl WebsiteRevalidator {
             .iter()
             .map(|name| EntityChange::PediaEntry {
                 unique_name: name.as_str(),
+                old_unique_name: None,
             })
             .chain(entity_ids.iter().map(|id| EntityChange::PediaEntity {
                 entity_id: id.as_str(),
@@ -333,11 +353,57 @@ fn non_empty<T>(items: &[T]) -> Option<&[T]> {
     (!items.is_empty()).then_some(items)
 }
 
+/// Test HTTP receiver shared by revalidation unit tests and post-commit write
+/// service tests: captures each request head + body, then replies with that
+/// batch's status.
+#[cfg(test)]
+pub(crate) fn serve_revalidation_requests(
+    statuses: &[&str],
+) -> (String, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let statuses = statuses
+        .iter()
+        .map(|status| status.to_string())
+        .collect::<Vec<_>>();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for status in statuses {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut request = String::new();
+            let mut content_length = 0usize;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                    content_length = value.trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            let mut body = vec![0u8; content_length];
+            std::io::Read::read_exact(&mut reader, &mut body).unwrap();
+            request.push_str(&String::from_utf8_lossy(&body));
+            let response = format!(
+                "HTTP/1.1 {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                status
+            );
+            reader.get_mut().write_all(response.as_bytes()).unwrap();
+            tx.send(request).unwrap();
+        }
+    });
+    (format!("http://127.0.0.1:{}", port), rx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
 
     #[test]
     fn revalidation_status_strings_are_stable() {
@@ -378,50 +444,9 @@ mod tests {
         );
     }
 
-    /// Serves the status sequence so the requests can be inspected: captures
-    /// each request head + body, then replies with that batch's status.
-    fn serve_requests(statuses: &[&str]) -> (String, std::sync::mpsc::Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let statuses = statuses
-            .iter()
-            .map(|status| status.to_string())
-            .collect::<Vec<_>>();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for status in statuses {
-                let (stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream);
-                let mut request = String::new();
-                let mut content_length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    reader.read_line(&mut line).unwrap();
-                    if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
-                        content_length = value.trim().parse().unwrap();
-                    }
-                    if line == "\r\n" {
-                        break;
-                    }
-                    request.push_str(&line);
-                }
-                let mut body = vec![0u8; content_length];
-                std::io::Read::read_exact(&mut reader, &mut body).unwrap();
-                request.push_str(&String::from_utf8_lossy(&body));
-                let response = format!(
-                    "HTTP/1.1 {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    status
-                );
-                reader.get_mut().write_all(response.as_bytes()).unwrap();
-                tx.send(request).unwrap();
-            }
-        });
-        (format!("http://127.0.0.1:{}", port), rx)
-    }
-
     /// Serves one HTTP response so the request can be inspected.
     fn serve_once(status: &str) -> (String, std::sync::mpsc::Receiver<String>) {
-        serve_requests(&[status])
+        serve_revalidation_requests(&[status])
     }
 
     #[tokio::test]
@@ -464,6 +489,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn posts_a_pedia_entry_rename_with_old_and_new_unique_names() {
+        let (base, rx) = serve_once("200 OK");
+        let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
+
+        let outcome = revalidator
+            .invalidate_pedia_entry("avraham-ben-terah", Some("avraham"))
+            .await;
+
+        assert_eq!(outcome, Revalidation::Applied);
+        let request = rx.recv().unwrap();
+        assert!(
+            request.contains(
+                r#"{"kind":"pedia-entry","uniqueName":"avraham-ben-terah","oldUniqueName":"avraham"}"#
+            ),
+            "{request}"
+        );
+    }
+
+    #[tokio::test]
     async fn empty_image_owner_invalidation_still_fails_closed() {
         let (base, _rx) = serve_once("400 Bad Request");
         let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
@@ -477,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn chunks_wide_image_owner_invalidation_to_the_receiver_limit() {
-        let (base, rx) = serve_requests(&["200 OK", "200 OK"]);
+        let (base, rx) = serve_revalidation_requests(&["200 OK", "200 OK"]);
         let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
         let entity_ids = (0..65)
             .map(|index| format!("entity-{index}"))
@@ -500,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn wide_image_owner_invalidation_attempts_every_batch_and_preserves_failure() {
-        let (base, rx) = serve_requests(&["500 Internal Server Error", "200 OK"]);
+        let (base, rx) = serve_revalidation_requests(&["500 Internal Server Error", "200 OK"]);
         let revalidator = WebsiteRevalidator::new(Some(base), Some("sekret".to_string()));
         let entity_ids = (0..65)
             .map(|index| format!("entity-{index}"))

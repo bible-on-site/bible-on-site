@@ -59,7 +59,7 @@ const M = {
 	putPerson: `mutation($input: PutTanahpediaPersonNodeInput!) { putTanahpediaPersonNode(input: $input) { entityId personId sexId } }`,
 	putLink: `mutation($input: PutTanahpediaEntryEntityLinkInput!) { putTanahpediaEntryEntityLink(input: $input) { id entryId entityId } }`,
 	submit: `mutation($input: SubmitEntryRevisionInput!) { submitEntryRevision(input: $input) { id } }`,
-	apply: `mutation($id: String!) { applyEntryRevision(id: $id) { id entryId status } }`,
+	apply: `mutation($id: String!) { applyEntryRevision(id: $id) { id entryId status revalidation } }`,
 	putParentChild: `mutation($input: PutTanahpediaParentChildInput!) { putTanahpediaParentChildLink(input: $input) { id } }`,
 	putUnion: `mutation($input: PutTanahpediaPersonUnionInput!) { putTanahpediaPersonUnion(input: $input) { id } }`,
 };
@@ -88,9 +88,15 @@ async function ensureEntry(entry) {
 		},
 	});
 	const applied = await graphql(M.apply, { id: submitted.data.submitEntryRevision.id });
-	entryId = applied.data.applyEntryRevision.entryId;
+	const appliedRevision = applied.data.applyEntryRevision;
+	entryId = appliedRevision.entryId;
 	await graphql(M.putLink, { input: linkInput });
-	return { uniqueName: entry.uniqueName, entryId, op: "created" };
+	return {
+		uniqueName: entry.uniqueName,
+		entryId,
+		op: "created",
+		revalidation: appliedRevision.revalidation,
+	};
 }
 
 const results = { endpoint, entries: [], personNodes: [], entryEntityLinks: [], parentChildLinks: [], unions: [] };

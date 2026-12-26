@@ -21,6 +21,12 @@ pub struct EntryRevision {
     /// The APPLIED head revision this change was based on (optimistic
     /// concurrency + restore audit); `None` when unknown or not yet applied.
     pub base_revision_id: Option<String>,
+    /// Post-commit website invalidation outcome for `applyEntryRevision`:
+    /// `APPLIED` when accepted/enqueued, `FAILED` when delivery failed after
+    /// the write committed, or `SKIPPED` when this API instance has no website
+    /// revalidation endpoint configured. `None` on submissions/history rows,
+    /// which perform no public-content write.
+    pub revalidation: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -37,6 +43,7 @@ impl From<Model> for EntryRevision {
             notes: value.notes,
             status: value.status,
             base_revision_id: value.base_revision_id,
+            revalidation: None,
             created_at: value.created_at.to_string(),
             updated_at: value.updated_at.to_string(),
         }

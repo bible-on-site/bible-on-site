@@ -77,7 +77,7 @@ Replace `<REVISION_ID>` with the `id` returned by step 1.
 ```bash
 cat > /tmp/apply_yaakov_revision.json <<'EOF'
 {
-  "query": "mutation Apply($id: String!) { applyEntryRevision(id: $id) { id entryId status updatedAt } }",
+  "query": "mutation Apply($id: String!) { applyEntryRevision(id: $id) { id entryId status revalidation updatedAt } }",
   "variables": {
 	"id": "<REVISION_ID>"
   }
@@ -90,7 +90,9 @@ curl -sS -X POST "https://api.xn--febl3a.com/" \
   --data-binary @/tmp/apply_yaakov_revision.json
 ```
 
-Expected: JSON containing `status: APPLIED` and the created/updated `entryId`.
+Expected: JSON containing `status: APPLIED`, the created/updated `entryId`, and the
+post-commit cache-invalidation outcome in `revalidation` (`APPLIED`, `FAILED`, or
+`SKIPPED`; see the canonical contract).
 
 ## Example 2: Rust client (reqwest + serde)
 
@@ -160,6 +162,7 @@ struct AppliedRow {
 	#[serde(rename = "entryId")]
 	entry_id: String,
 	status: String,
+	revalidation: Option<String>,
 	#[serde(rename = "updatedAt")]
 	updated_at: String,
 }
@@ -171,7 +174,7 @@ struct GraphQLResponse<T> {
 }
 
 const SUBMIT_QUERY: &str = "mutation Submit($input: SubmitEntryRevisionInput!) { submitEntryRevision(input: $input) { id status createdAt } }";
-const APPLY_QUERY: &str = "mutation Apply($id: String!) { applyEntryRevision(id: $id) { id entryId status updatedAt } }";
+const APPLY_QUERY: &str = "mutation Apply($id: String!) { applyEntryRevision(id: $id) { id entryId status revalidation updatedAt } }";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -232,7 +235,12 @@ async fn main() -> anyhow::Result<()> {
 		.data
 		.expect("apply data missing")
 		.apply_entry_revision;
-	println!("Applied revision {} to entry {}", applied.id, applied.entry_id);
+	println!(
+		"Applied revision {} to entry {} (revalidation: {})",
+		applied.id,
+		applied.entry_id,
+		applied.revalidation.as_deref().unwrap_or("not reported")
+	);
 	Ok(())
 }
 ```

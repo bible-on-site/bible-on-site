@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	READING_METRICS_CALC_VERSION,
-	READING_WORDS_PER_MINUTE,
 	countArticleHtmlBlocks,
 	countHtmlBlocks,
 	countTextWords,
@@ -11,6 +9,8 @@ import {
 	htmlToReadableSegments,
 	normalizeForCount,
 	pasukCountedText,
+	READING_METRICS_CALC_VERSION,
+	READING_WORDS_PER_MINUTE,
 	stripScriptsAndStyles,
 } from "../../../../shared/reading-metrics/index";
 
@@ -102,6 +102,7 @@ describe("htmlToPlainText", () => {
 
 	it("removes script and style blocks with their content", () => {
 		expect(htmlToPlainText("x<script>alert(1)</script>y")).toBe("xy");
+		expect(htmlToPlainText("x<SCRIPT>alert(1)</SCRIPT>y")).toBe("xy");
 		expect(htmlToPlainText("a<style>x{}</style>b")).toBe("ab");
 		expect(htmlToPlainText("a<scriptx>y</scriptx>b")).toBe("ayb");
 	});
@@ -142,6 +143,13 @@ describe("decodeEntities", () => {
 		expect(decodeEntities("&#39; &#x27;")).toBe("' '");
 	});
 
+	it("decodes surrogate code points as JavaScript strings do", () => {
+		// UTF-8 hashing replaces the lone surrogate with U+FFFD; the Rust port
+		// emits that scalar directly because Rust strings cannot carry it.
+		expect(decodeEntities("&#xD800;")).toBe(String.fromCodePoint(0xd800));
+		expect(decodeEntities("&#55296;")).toBe(String.fromCodePoint(0xd800));
+	});
+
 	it("leaves unknown, unterminated and out-of-range entities literal", () => {
 		expect(decodeEntities("&bogus;")).toBe("&bogus;");
 		expect(decodeEntities("&#x110000;")).toBe("&#x110000;");
@@ -152,6 +160,99 @@ describe("decodeEntities", () => {
 describe("stripScriptsAndStyles", () => {
 	it("is a no-op without '<'", () => {
 		expect(stripScriptsAndStyles("plain text")).toBe("plain text");
+	});
+
+	it("keeps positions after characters whose lowercase mapping expands", () => {
+		// U+0130 lowercases to a multi-code-unit sequence; positions in a
+		// lowercased copy would no longer be positions in the original string.
+		expect(stripScriptsAndStyles("İ<script>hidden</script> גלוי")).toBe(
+			"İ גלוי",
+		);
+		expect(htmlToPlainText("<p>İ</p><script>hidden</script><p>גלוי</p>")).toBe(
+			"İ גלוי",
+		);
+	});
+
+	it("skips closing-tag lookalikes followed by Unicode or identifier chars", () => {
+		expect(
+			stripScriptsAndStyles(
+				'<script>const s = "</scriptש";</script><p>גלוי</p>',
+			),
+		).toBe("<p>גלוי</p>");
+		expect(
+			htmlToPlainText('<script>const s = "</scriptש";</script><p>גלוי</p>'),
+		).toBe("גלוי");
+		expect(
+			stripScriptsAndStyles("<style>/* </stylex> */</style>גלוי"),
+		).toBe("גלוי");
+		expect(
+			stripScriptsAndStyles('keep<script>const s = "</scriptש";'),
+		).toBe('keep>const s = "</scriptש";');
+	});
+
+	it("consumes closing tags with trailing whitespace or slash through '>'", () => {
+		expect(stripScriptsAndStyles("<script>hidden</script  \n>גלוי")).toBe(
+			"גלוי",
+		);
+		expect(stripScriptsAndStyles("<style>hidden</style\t/>גלוי")).toBe("גלוי");
+		expect(stripScriptsAndStyles("keep<script>x</script  ")).toBe(
+			"keep>x</script  ",
+		);
+		expect(stripScriptsAndStyles("keep<script>x</script")).toBe(
+			"keep>x</script",
+		);
+	});
+
+	it("skips HTML comments so commented script tags do not hide following text", () => {
+		const commented = "<!-- <script>draft</script --><p>Visible words</p>";
+		expect(stripScriptsAndStyles(commented)).toBe(commented);
+		expect(htmlToPlainText(commented)).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<!-- <script>draft</script --><script>hidden</script><p>גלוי</p>",
+			),
+		).toBe("גלוי");
+		expect(
+			htmlToPlainText(
+				"<p>Before</p><!-- <script>draft</script> <p>Hidden</p>",
+			),
+		).toBe("Before");
+		expect(
+			htmlToPlainText("<script><!-- hidden // --></script><p>גלוי</p>"),
+		).toBe("גלוי");
+	});
+
+	it("ignores comment openers inside quoted tag attributes", () => {
+		expect(
+			htmlToPlainText(
+				'<p title="<!--">Visible words</p><style>.note { color: red }</style>',
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<p title='<!--'>Visible words</p><script>hidden()</script><!-- end -->",
+			),
+		).toBe("Visible words");
+		expect(
+			stripScriptsAndStyles(
+				'<p title="a>b<!--">Visible words</p><style>.note { color: red }</style>',
+			),
+		).toBe('<p title="a>b<!--">Visible words</p>');
+		expect(
+			htmlToPlainText(
+				"<p title=o'clock>Visible words</p><style>.note { color: red }</style>",
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<a href=https://example.org/?q='tis>Visible words</a><style>p { color: red }</style>",
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				'<a href=https://example.org/?q=\'tis title="<!--">Visible words</a><style>p { color: red }</style>',
+			),
+		).toBe("Visible words");
 	});
 });
 
@@ -188,7 +289,7 @@ describe("countArticleHtmlBlocks", () => {
 
 	it("excludes an unquoted English endnotes label exactly like the DOM parser", () => {
 		const html =
-			'<p>גוף</p><section aria-label=Endnotes><p>הערה ארוכה</p></section>';
+			"<p>גוף</p><section aria-label=Endnotes><p>הערה ארוכה</p></section>";
 		expect(countArticleHtmlBlocks(html)).toMatchObject({
 			wordCount: 1,
 			blocks: [1],
@@ -205,8 +306,7 @@ describe("countArticleHtmlBlocks", () => {
 	});
 
 	it("excludes role-only endnote lists", () => {
-		const html =
-			'<p>גוף</p><ol role="doc-endnotes"><li>הערה ארוכה</li></ol>';
+		const html = '<p>גוף</p><ol role="doc-endnotes"><li>הערה ארוכה</li></ol>';
 		expect(countArticleHtmlBlocks(html)).toMatchObject({
 			wordCount: 1,
 			blocks: [1],
@@ -217,8 +317,7 @@ describe("countArticleHtmlBlocks", () => {
 	});
 
 	it("excludes an unquoted doc-endnotes role exactly like the DOM parser", () => {
-		const html =
-			'<p>גוף</p><ol role=doc-endnotes><li>הערה ארוכה</li></ol>';
+		const html = "<p>גוף</p><ol role=doc-endnotes><li>הערה ארוכה</li></ol>";
 		expect(countArticleHtmlBlocks(html)).toMatchObject({
 			wordCount: 1,
 			blocks: [1],

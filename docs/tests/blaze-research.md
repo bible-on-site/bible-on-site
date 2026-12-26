@@ -104,8 +104,8 @@ cold/warm one-shot builds on ephemeral runners (no persistent daemon).
   the installer's HTTP/2 download failed under WSL1.
 - Sources: exact copies of `web/api` (+`entities`, `web/shared`, `data/mysql`
   for test `include_str!`), `web/bulletin`, `data` workspace, and a standalone
-  copy of `data/reading-metrics` (de-workspaced manifest) under the Linux
-  filesystem.
+  copy of the shared Rust reading-metrics crate (now `web/shared/reading-metrics-rs`)
+  under the Linux filesystem.
 
 ### Measured results — `web/api` (62 files, ~30k lines, ~350 crates)
 

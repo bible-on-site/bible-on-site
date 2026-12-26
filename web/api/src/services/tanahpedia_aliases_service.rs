@@ -35,7 +35,7 @@ use sea_orm::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-const PEDIA_NAME_MAX_LEN: usize = 255;
+pub(crate) const PEDIA_NAME_MAX_LEN: usize = 255;
 
 /// Category keys with the Hebrew route slug (`category-slug.ts` CATEGORY_SLUGS)
 /// and the admin label (CATEGORY_LABELS) — both resolve to a category route.
@@ -80,7 +80,7 @@ fn decode_uri_component(value: &str) -> String {
 /// up. URL-decodes pasted input defensively, then NFC + trim, matching the
 /// website's `normalizedUniqueNameFromParam` so existing names never
 /// double-encode.
-fn normalize_pedia_name(raw: &str) -> String {
+pub(crate) fn normalize_pedia_name(raw: &str) -> String {
     decode_uri_component(raw.trim())
         .nfc()
         .collect::<String>()
@@ -118,7 +118,7 @@ static RESERVED_SLUGS: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|
 
 /// The category label when the name collides with a category route (which wins
 /// over any entry/alias of the same name), else `None`.
-fn reserved_category_label_for(name: &str) -> Option<&'static str> {
+pub(crate) fn reserved_category_label_for(name: &str) -> Option<&'static str> {
     RESERVED_SLUGS
         .get(&normalize_slug_like_category(name))
         .copied()

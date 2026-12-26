@@ -251,17 +251,18 @@ repos:
         entry: node devops/precommit-rust.mjs
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^(web/(api|bulletin|qa-service)|data)/
+        files: ^(web/(api|bulletin|qa-service|shared/reading-metrics-rs)|data)/
         pass_filenames: false
         priority: 10
-      # Rust unit tests (#1229): `cargo make test-unit` on the modules that
-      # define it — data/ has no test-unit task and stays lint-only.
+      # Rust unit tests (#1229): `cargo make test-unit` on the workspace modules
+      # that define it — data/ stays lint-only in this hook because workspace
+      # tests include database/integration setup.
       - id: rust-unit-tests
         name: rust unit tests (per-module)
         entry: node devops/precommit-rust.mjs --tests
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^web/(api|bulletin|qa-service)/
+        files: ^web/(api|bulletin|qa-service|shared/reading-metrics-rs)/
         pass_filenames: false
         priority: 10
       # Local gate for recurring Codacy findings with no analyzer equivalent

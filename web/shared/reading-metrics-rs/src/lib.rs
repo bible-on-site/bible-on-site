@@ -1,11 +1,13 @@
 //! Shared reading-metrics counting contract (#2607) — the Rust port of
-//! `web/shared/reading-metrics`, used by the packaged-sqlite pipelines and
-//! perushim MySQL imports so both writers emit the exact same metric rows.
-//! `count_text_words`,
-//! `html_to_readable_segments`/`html_to_plain_text` and `pasuk_counted_text`
-//! are byte-for-byte ports of the TypeScript implementations; the counting
-//! policy is versioned (`READING_METRICS_CALC_VERSION`) and must only change
-//! together with the TS original.
+//! `web/shared/reading-metrics`, used by GraphQL revision writes, the
+//! packaged-sqlite pipelines and perushim MySQL imports so every Rust writer
+//! emits the exact same metric rows.
+//! `count_text_words`, `html_to_readable_segments`/`html_to_plain_text`
+//! and `pasuk_counted_text` port the TypeScript implementations. Rust strings
+//! cannot carry lone UTF-16 surrogates, so numeric surrogate entities use the
+//! same U+FFFD scalar TypeScript produces when its string is UTF-8 encoded or
+//! hashed. The counting policy is versioned (`READING_METRICS_CALC_VERSION`)
+//! and must only change together with the TS original.
 
 use sha2::{Digest, Sha256};
 use unicode_categories::UnicodeCategories;
@@ -242,7 +244,12 @@ pub fn decode_entities(text: &str) -> String {
             {
                 Some(cp) => match char::from_u32(cp) {
                     Some(ch) => out.push(ch),
-                    None => out.push_str(entity),
+                    // UTF-16 surrogates are valid arguments to JS
+                    // String.fromCodePoint and become U+FFFD when the
+                    // resulting string is hashed/encoded as UTF-8. Emit the
+                    // replacement directly so counting and source hashes stay
+                    // byte-compatible with the TypeScript contract.
+                    None => out.push('\u{fffd}'),
                 },
                 None => out.push_str(entity),
             }
@@ -257,61 +264,160 @@ pub fn decode_entities(text: &str) -> String {
     out
 }
 
-/// Locate the earliest `<script>`/`<style>` open tag. Returns
-/// `(start, after_end)` — the index just past the matching close tag, or just
-/// past the open tag when the close is missing.
-fn find_script_or_style(text: &str) -> Option<(usize, usize)> {
-    let lower = text.to_lowercase();
-    let mut best: Option<(usize, usize)> = None;
-    for name in ["script", "style"] {
-        let open = format!("<{name}");
-        let mut search = 0usize;
-        while let Some(offset) = lower[search..].find(&open) {
-            let pos = search + offset;
-            if best.is_some_and(|(best_pos, _)| pos >= best_pos) {
-                break;
+/// Finds an ASCII needle case-insensitively in the original UTF-8 text.
+/// Matching a lowercased copy would report positions in the wrong string:
+/// Unicode lowercase mappings can change byte length (for example U+0130),
+/// which can corrupt or panic the script/style scanner.
+fn find_ascii_case_insensitive(text: &str, needle: &str, from: usize) -> Option<usize> {
+    let haystack = text.as_bytes();
+    let needle = needle.as_bytes();
+    if from > haystack.len() || needle.len() > haystack.len().saturating_sub(from) {
+        return None;
+    }
+    haystack[from..]
+        .windows(needle.len())
+        .position(|window| window.eq_ignore_ascii_case(needle))
+        .map(|offset| from + offset)
+}
+
+/// Locate the index just past the `>` of a valid `</{name}...>` closing tag
+/// starting at or after `from`. A closing-tag prefix followed by a non-delimiter
+/// (such as `</scriptx` or `</scriptש`) is skipped so multibyte characters can
+/// never be split and lookalikes inside script/style text do not terminate the
+/// block early.
+fn find_closing_tag_end(text: &str, close_prefix: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut search = from;
+    while let Some(close_pos) = find_ascii_case_insensitive(text, close_prefix, search) {
+        let after_name = close_pos + close_prefix.len();
+        match bytes.get(after_name).copied() {
+            Some(b'>') => return Some(after_name + 1),
+            Some(b) if b.is_ascii_whitespace() || b == b'/' => {
+                let rel_gt = bytes[after_name..].iter().position(|&byte| byte == b'>')?;
+                return Some(after_name + rel_gt + 1);
             }
-            let at = pos + open.len();
-            // The tag name must end at a non-identifier char or EOF, so
-            // `<scriptx` never aliases a real script block.
-            let next = lower.as_bytes().get(at).map(|b| *b as char);
-            match next {
-                // Tag open dangling at EOF — treat everything past it as the
-                // block (no close tag to find).
-                None => {
-                    best = Some((pos, at.min(text.len())));
-                    break;
-                }
-                Some(c) if !is_tag_name_char(c) => {
-                    let close = format!("</{name}");
-                    let after = lower[at..]
-                        .find(&close)
-                        .map(|o| at + o + close.len() + 1)
-                        .unwrap_or(at);
-                    best = Some((pos, after.min(text.len())));
-                    break;
-                }
-                _ => {
-                    search = at;
-                }
+            None => return None,
+            Some(_) => {
+                search = after_name;
             }
         }
     }
-    best
+    None
 }
 
-/// Remove every `<script>…</script>` and `<style>…</style>` block.
+/// If `text[lt..]` starts a `<script` or `<style` open tag (case-insensitively,
+/// ending at EOF or a non-tag-name char), returns the matching lowercase tag
+/// name (`"script"` or `"style"`).
+fn match_script_or_style_open(text: &str, lt: usize) -> Option<&'static str> {
+    let bytes = text.as_bytes();
+    for name in ["script", "style"] {
+        let name_start = lt + 1;
+        let name_end = name_start + name.len();
+        if bytes
+            .get(name_start..name_end)
+            .is_some_and(|slice| slice.eq_ignore_ascii_case(name.as_bytes()))
+            && bytes
+                .get(name_end)
+                .is_none_or(|&b| !is_tag_name_char(b as char))
+        {
+            return Some(name);
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+enum TagScanState {
+    Normal,
+    BeforeAttrValue,
+    UnquotedAttrValue,
+    QuotedAttrValue(u8),
+}
+
+/// Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
+/// ignoring `>` and comment-like text inside quoted attribute values.
+fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
+    let mut j = lt + 2;
+    let mut state = TagScanState::Normal;
+    while j < bytes.len() {
+        let b = bytes[j];
+        state = match state {
+            TagScanState::QuotedAttrValue(q) if b == q => TagScanState::Normal,
+            TagScanState::QuotedAttrValue(q) => TagScanState::QuotedAttrValue(q),
+            TagScanState::Normal
+            | TagScanState::BeforeAttrValue
+            | TagScanState::UnquotedAttrValue
+                if b == b'>' =>
+            {
+                return j + 1;
+            }
+            TagScanState::Normal if b == b'=' => TagScanState::BeforeAttrValue,
+            TagScanState::Normal => TagScanState::Normal,
+            TagScanState::BeforeAttrValue if b.is_ascii_whitespace() => {
+                TagScanState::BeforeAttrValue
+            }
+            TagScanState::BeforeAttrValue if b == b'"' || b == b'\'' => {
+                TagScanState::QuotedAttrValue(b)
+            }
+            TagScanState::BeforeAttrValue => TagScanState::UnquotedAttrValue,
+            TagScanState::UnquotedAttrValue if b.is_ascii_whitespace() => TagScanState::Normal,
+            TagScanState::UnquotedAttrValue => TagScanState::UnquotedAttrValue,
+        };
+        j += 1;
+    }
+    bytes.len()
+}
+
+/// Remove every `<script>…</script>` and `<style>…</style>` block, skipping
+/// HTML comments (only outside tags and quoted attributes) so tag-like text
+/// inside `<!-- … -->` cannot consume `-->` and `<!--` inside attributes cannot
+/// suppress stripping of later blocks.
 pub fn strip_scripts_and_styles(text: &str) -> String {
     if !text.contains('<') {
         return text.to_string();
     }
-    let mut rest = text;
-    let mut out = String::new();
-    while let Some((start, end)) = find_script_or_style(rest) {
-        out.push_str(&rest[..start]);
-        rest = &rest[end..];
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(rel_lt) = bytes[i..].iter().position(|&b| b == b'<') else {
+            out.push_str(&text[i..]);
+            break;
+        };
+        let lt = i + rel_lt;
+        out.push_str(&text[i..lt]);
+        if text[lt..].starts_with("<!--") {
+            let Some(relative_end) = text[lt + 4..].find("-->") else {
+                out.push_str(&text[lt..]);
+                break;
+            };
+            let after_comment = lt + 4 + relative_end + 3;
+            out.push_str(&text[lt..after_comment]);
+            i = after_comment;
+            continue;
+        }
+        if let Some(name) = match_script_or_style_open(text, lt) {
+            let at = lt + 1 + name.len();
+            if at >= bytes.len() {
+                break;
+            }
+            let close = format!("</{name}");
+            let after = find_closing_tag_end(text, &close, at).unwrap_or(at);
+            i = after.min(bytes.len());
+            continue;
+        }
+        if bytes
+            .get(lt + 1)
+            .is_some_and(|&b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?'))
+        {
+            let tag_end = scan_tag_end(bytes, lt);
+            out.push_str(&text[lt..tag_end]);
+            i = tag_end;
+            continue;
+        }
+        out.push('<');
+        i = lt + 1;
     }
-    out.push_str(rest);
     out
 }
 
@@ -416,6 +522,29 @@ pub fn html_to_readable_segments(html: &str) -> Vec<String> {
 /// Flat readable text of an HTML fragment — the segments joined by spaces.
 pub fn html_to_plain_text(html: &str) -> String {
     html_to_readable_segments(html).join(" ")
+}
+
+/// Counted result for one HTML document, including only positive-count blocks.
+///
+/// This is the Rust counterpart of `countHtmlBlocks` in
+/// `web/shared/reading-metrics/index.ts`; `word_count` is the sum of `blocks`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HtmlBlockCounts {
+    pub word_count: i64,
+    pub blocks: Vec<i64>,
+}
+
+/// Count positive-count readable blocks in HTML in document order.
+pub fn count_html_blocks(html: &str) -> HtmlBlockCounts {
+    let blocks = html_to_readable_segments(html)
+        .iter()
+        .map(|segment| count_text_words(segment))
+        .filter(|count| *count > 0)
+        .collect::<Vec<_>>();
+    HtmlBlockCounts {
+        word_count: blocks.iter().sum(),
+        blocks,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -534,6 +663,7 @@ mod tests {
     #[test]
     fn html_to_plain_text_removes_script_and_style_bodies() {
         assert_eq!(html_to_plain_text("x<script>alert(1)</script>y"), "xy");
+        assert_eq!(html_to_plain_text("x<SCRIPT>alert(1)</SCRIPT>y"), "xy");
         assert_eq!(html_to_plain_text("a<style>x{}</style>b"), "ab");
         assert_eq!(html_to_plain_text("a<scriptx>y</scriptx>b"), "ayb");
     }
@@ -576,6 +706,46 @@ mod tests {
         assert_eq!(
             html_to_readable_segments("<p>a <b>bold</b> c</p>"),
             vec!["a bold c"]
+        );
+    }
+
+    #[test]
+    fn count_html_blocks_counts_positive_blocks_in_document_order() {
+        assert_eq!(
+            count_html_blocks("<p>one two</p><p>three</p>"),
+            HtmlBlockCounts {
+                word_count: 3,
+                blocks: vec![2, 1],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<p>one</p><br/><p>two</p>"),
+            HtmlBlockCounts {
+                word_count: 2,
+                blocks: vec![1, 1],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<script>ten words here</script><p>visible words</p>"),
+            HtmlBlockCounts {
+                word_count: 2,
+                blocks: vec![2],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<!-- only a hidden comment -->"),
+            HtmlBlockCounts {
+                word_count: 0,
+                blocks: vec![],
+            }
+        );
+        assert_eq!(
+            count_html_blocks("<p>!!!</p><p>שלום עולם</p><p>בית־לחם</p>"),
+            HtmlBlockCounts {
+                word_count: 3,
+                blocks: vec![2, 1],
+            },
+            "punctuation-only blocks are omitted and maqaf stays one word"
         );
     }
 
@@ -666,6 +836,20 @@ mod tests {
     }
 
     #[test]
+    fn strip_scripts_and_styles_keeps_positions_after_expanding_unicode_lowercase() {
+        // U+0130 lowercases to a multi-code-unit sequence. Matching positions
+        // in a lowercased copy would no longer be positions in this string.
+        assert_eq!(
+            strip_scripts_and_styles("İ<script>hidden</script> גלוי"),
+            "İ גלוי"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>İ</p><script>hidden</script><p>גלוי</p>"),
+            "İ גלוי"
+        );
+    }
+
+    #[test]
     fn strip_scripts_and_styles_keeps_the_earliest_block_boundary() {
         // A <style> opening after a <script> must not move the cut backwards.
         assert_eq!(
@@ -681,10 +865,122 @@ mod tests {
     }
 
     #[test]
-    fn decode_entities_keeps_surrogate_code_points_verbatim() {
-        // UTF-16 surrogates parse numerically but are not chars — the entity
-        // passes through undecoded rather than vanishing from the text.
-        assert_eq!(decode_entities("&#xD800;"), "&#xD800;");
-        assert_eq!(decode_entities("&#55296;"), "&#55296;");
+    fn strip_scripts_and_styles_skips_closing_lookalikes_including_multibyte_chars() {
+        // A closing-tag prefix followed by a multibyte Hebrew char must not
+        // split a UTF-8 boundary or end the script block early.
+        assert_eq!(
+            strip_scripts_and_styles(r#"<script>const s = "</scriptש";</script><p>גלוי</p>"#),
+            "<p>גלוי</p>"
+        );
+        assert_eq!(
+            html_to_plain_text(r#"<script>const s = "</scriptש";</script><p>גלוי</p>"#),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(r#"<style>/* </stylex> */</style>גלוי"#),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(r#"keep<script>const s = "</scriptש";"#),
+            r#"keep>const s = "</scriptש";"#
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_consumes_closing_tag_with_trailing_whitespace() {
+        assert_eq!(
+            strip_scripts_and_styles("<script>hidden</script  \n>גלוי"),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles("<style>hidden</style\t/>גלוי"),
+            "גלוי"
+        );
+        assert_eq!(
+            strip_scripts_and_styles("keep<script>x</script  "),
+            "keep>x</script  "
+        );
+        assert_eq!(
+            strip_scripts_and_styles("keep<script>x</script"),
+            "keep>x</script"
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_skips_html_comments() {
+        // A script/style lookalike inside an HTML comment must not consume the
+        // `>` from `-->` and leave an unmatched `<!--` that hides later text.
+        let commented = "<!-- <script>draft</script --><p>Visible words</p>";
+        assert_eq!(strip_scripts_and_styles(commented), commented);
+        assert_eq!(html_to_plain_text(commented), "Visible words");
+        assert_eq!(
+            html_to_plain_text("<!-- <script>draft</script --><script>hidden</script><p>גלוי</p>"),
+            "גלוי"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>Before</p><!-- <script>draft</script> <p>Hidden</p>"),
+            "Before"
+        );
+        // Legacy comments inside a real script block are still stripped with it.
+        assert_eq!(
+            html_to_plain_text("<script><!-- hidden // --></script><p>גלוי</p>"),
+            "גלוי"
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_ignores_comment_openers_inside_tag_attributes() {
+        // `<!--` inside a quoted attribute is attribute data, not a comment opener,
+        // so later `<style>`/`<script>` blocks must still be stripped.
+        assert_eq!(
+            html_to_plain_text(
+                r#"<p title="<!--">Visible words</p><style>.note { color: red }</style>"#
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<p title='<!--'>Visible words</p><script>hidden()</script><!-- end -->"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            strip_scripts_and_styles(
+                r#"<p title="a>b<!--">Visible words</p><style>.note { color: red }</style>"#
+            ),
+            r#"<p title="a>b<!--">Visible words</p>"#
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<p title=o'clock>Visible words</p><style>.note { color: red }</style>"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                "<a href=https://example.org/?q='tis>Visible words</a><style>p { color: red }</style>"
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                r#"<a href=https://example.org/?q='tis title="<!--">Visible words</a><style>p { color: red }</style>"#
+            ),
+            "Visible words"
+        );
+    }
+
+    #[test]
+    fn decode_entities_matches_typescript_surrogate_replacement() {
+        // String.fromCodePoint accepts UTF-16 surrogate code points. Rust
+        // strings cannot contain them, and UTF-8 encoding/hashing of the JS
+        // string uses U+FFFD — emit that scalar directly.
+        assert_eq!(decode_entities("&#xD800;"), "\u{fffd}");
+        assert_eq!(decode_entities("&#55296;"), "\u{fffd}");
+        assert_eq!(
+            metric_source_hash(&decode_entities("&#xD800;")),
+            "83d544ccc223c057d2bf80d3f2a32982c32c3c0db8e2674820da5064783fb097"
+        );
+        assert_eq!(count_text_words(&decode_entities("&#xD800;")), 0);
     }
 }

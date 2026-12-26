@@ -38,6 +38,9 @@ sea-orm = { version = "2.0.4", default-features = false, features = [
 # Use the same frozen binder as SeaORM for the retained retrain session.
 sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-mysql"] }
 entities = { path = "./entities" }
+# Shared Rust port of web/shared/reading-metrics; the Docker build copies it
+# from the web/ context beside article-relationships.
+reading-metrics = { path = "../shared/reading-metrics-rs" }
 uuid = { version = "1.26.1", features = ["v4"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 unicode-normalization = { version = "0.1.25", default-features = false, features = [
