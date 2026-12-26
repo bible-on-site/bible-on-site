@@ -45,6 +45,28 @@ adapters), and the reading-measurement helpers
 - Only the displayed carousel page belongs in the accessibility tree;
   off-screen carousel pages are excluded (`IsOffscreenCarouselPage`).
 
+### Native Android page identity
+
+The Kotlin reader uses the portable Android `FlipBook` pager from
+[doradsoft/flip-book](https://github.com/doradsoft/flip-book). Gradle resolves
+`io.github.doradsoft:flip-book:0.1.1` from Maven Central and checks its
+[signature](../android-dependency-verification.md). The [adaptive reading contract](adaptive-reading.md)
+defines the shared navigation and gesture rules.
+
+[`PerekReaderSurface`](../../../app-android/app/src/main/java/com/tanah/daily929/dev/reader/ui/PerekReaderSurface.kt)
+configures `pageRange = 1..LAST_PEREK_ID` and `ReadingDirection.RIGHT_TO_LEFT`.
+Each position is the perek ID itself. The first and last positions are 1 and
+929. The zero-based index above applies to the pinned MAUI carousel.
+
+The pager owns horizontal turns and keeps at most the current page and its
+two neighbors attached. The app's `FlipBook.PageAdapter` binds each position
+to a reusable `PerekPageContentView`. A completed turn calls
+`onPositionCommitted`, which resets recitation, updates navigation and loads
+the new perek's perushim. A cancelled drag leaves those states intact.
+`snapTo(perekId)` displays a programmatic target without issuing a second
+navigation callback. The reader reserves keyboard input while menus,
+selection or modal commentary controls are active.
+
 ## 2. Which perek opens first
 
 `GetInitialPerekId()` resolution order (first match wins):
