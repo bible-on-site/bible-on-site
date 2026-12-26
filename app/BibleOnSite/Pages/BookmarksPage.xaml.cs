@@ -10,7 +10,9 @@ namespace BibleOnSite.Pages;
 public partial class BookmarksPage : PreferencesPageBase, IWindowsDesktopSurface
 #pragma warning restore S2333
 {
+#if WINDOWS
     private Grid? _activeEditor;
+#endif
 
     public BookmarksPage()
     {
@@ -111,7 +113,8 @@ public partial class BookmarksPage : PreferencesPageBase, IWindowsDesktopSurface
 
     private void OnRenameEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (DeviceInfo.Platform != DevicePlatform.WinUI || e.PropertyName != nameof(IsVisible) ||
+#if WINDOWS
+        if (e.PropertyName != nameof(IsVisible) ||
             sender is not Grid editor || editor.BindingContext is not BookmarkRowViewModel row)
         {
             return;
@@ -149,5 +152,6 @@ public partial class BookmarksPage : PreferencesPageBase, IWindowsDesktopSurface
                     .FirstOrDefault(button => button.AutomationId == row.RenameAutomationId)?.Focus();
             }
         });
+#endif
     }
 }

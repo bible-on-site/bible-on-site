@@ -16,7 +16,7 @@ public sealed class MoadimCatalogueFixture : AppFixture, IAsyncLifetime
 
     public MoadimCatalogueFixture()
     {
-        var reserve = new TcpListener(IPAddress.Loopback, 0);
+        using var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
         var port = ((IPEndPoint)reserve.LocalEndpoint).Port;
         reserve.Stop();
