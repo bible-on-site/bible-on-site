@@ -333,7 +333,7 @@ class PerekReaderSurface(
             TaamimPassages.isPassagePerek(displayedPerekId) &&
             controller.modes.requireTaamimTable() == null &&
             !controller.modes.taamimTableLoadFailed
-        val ready = page.perekId == displayedPerekId && !taamimTablePending &&
+        val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
         if (ready) {
             pendingPasukLanding = null

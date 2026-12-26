@@ -117,6 +117,7 @@ class PerekPageContentView(
 
     /** The payload pesukim currently rendered — empty while loading. */
     private var pesukim: List<Pasuk> = emptyList()
+    internal val hasPasukRows: Boolean get() = pesukim.isNotEmpty()
     private var inlineRenderSerial = 0
     private var inlineBlocksPending = 0
 
