@@ -980,6 +980,7 @@ describe("detectChanges", () => {
 		const files = [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+			"data/recitation/recitation.sqlite",
 		];
 		for (const file of files) {
 			assert.deepEqual(detectChanges([file]).app_ios_swift, {

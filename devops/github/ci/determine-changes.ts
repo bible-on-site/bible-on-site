@@ -236,6 +236,7 @@ export const MODULES = {
 			// The scaffold copies these shared snapshots into the development bundle.
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+			"data/recitation/recitation.sqlite",
 		],
 		// The Swift rewrite scaffold is not delivered content yet. Every file in
 		// it requires validation but must never package, release, or bump a version.
