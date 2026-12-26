@@ -1,6 +1,6 @@
 package com.tanah.daily929.dev.sync
 
-import com.tanah.daily929.dev.content.AtomicFileRename
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY
 import com.tanah.daily929.dev.migration.LegacyAndroidSharedPreferences
 import com.tanah.daily929.dev.migration.LegacyReadingStateMigration
@@ -28,8 +28,7 @@ class OfflineDonorSyncConvergenceTest {
         val reading = LegacyReadingStateMigration.read(donor, null)
         val raw = InMemoryPreferenceStore()
         val namesFile = temporaryFolder.root.resolve("bookmarked-perek-names.json")
-        val rename = AtomicFileRename { source, destination -> check(source.renameTo(destination)) }
-        val store = SyncStampingPreferenceStore(raw, { 50 }, namesFile, rename)
+        val store = SyncStampingPreferenceStore(raw, { 50 }, namesFile, JavaAtomicFileRename)
         store.setWithoutSyncStamp {
             putInt(KEY_PEREK_TO_LOAD, reading.perekToLoad)
             putInt(LAST_LEARNT, requireNotNull(reading.lastLearntPerek))
@@ -38,15 +37,15 @@ class OfflineDonorSyncConvergenceTest {
             putString(MAUI_STAMPS, requireNotNull(donor.getString(MAUI_STAMPS)))
         }
 
-        val nativeStore = SyncStampingPreferenceStore(raw, { 50 }, namesFile, rename)
-        AppPreferences(raw, namesFile, rename)
-        val preferences = AppPreferences(nativeStore, namesFile, rename)
+        val nativeStore = SyncStampingPreferenceStore(raw, { 50 }, namesFile, JavaAtomicFileRename)
+        AppPreferences(raw, namesFile, JavaAtomicFileRename)
+        val preferences = AppPreferences(nativeStore, namesFile, JavaAtomicFileRename)
         assertEquals(mapOf(11 to "Donor"), preferences.bookmarkedPerekNames(setOf(11)))
         preferences.lastLearntPerek = null
         preferences.qriynotEnabled = false
         assertTrue(preferences.renameBookmark(11, "Offline native name"))
 
-        val restarted = SyncStampingPreferenceStore(raw, { 60 }, namesFile, rename)
+        val restarted = SyncStampingPreferenceStore(raw, { 60 }, namesFile, JavaAtomicFileRename)
         val unknown = cloudEntry(88, 500)
         val cloud = MemoryCloud(
             mapOf(

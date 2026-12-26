@@ -21,9 +21,9 @@ class PendingWriteQueue(private val store: PreferenceKeyValueStore) {
 
     /** Retires only the exact edits already resolved by the confirmed cloud document. */
     @Synchronized
-    internal fun acknowledge(snapshot: PreferencesCloudDocument) {
+    internal fun acknowledge(confirmed: PreferencesCloudDocument) {
         val current = snapshot()
-        val remaining = current.filter { (key, entry) -> snapshot[key] != entry }
+        val remaining = current.filter { (key, entry) -> confirmed[key] != entry }
         if (remaining != current) save(remaining)
     }
 
