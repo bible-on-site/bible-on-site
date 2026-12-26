@@ -45,5 +45,7 @@ public class PerushimSheetChromeTests
         Assert.Equal("סגירת פירושים", (string?)close.Attribute("SemanticProperties.Description"));
         Assert.Equal("סגירת פירושים", (string?)close.Attribute("ToolTipProperties.Text"));
         Assert.Equal("OnCloseClicked", (string?)close.Attribute("Clicked"));
+        Assert.Equal("×", (string?)close.Attribute("Text"));
+        Assert.Null(close.Attribute("FontFamily"));
     }
 }

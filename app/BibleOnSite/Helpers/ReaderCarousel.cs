@@ -151,6 +151,7 @@ public sealed class ReaderCarousel
     /// </summary>
     public void ScrollToUnit(int index)
     {
+        var wasInitializing = IsInitializing;
         IsInitializing = true;
         try
         {
@@ -167,7 +168,7 @@ public sealed class ReaderCarousel
         }
         finally
         {
-            IsInitializing = false;
+            IsInitializing = wasInitializing;
         }
     }
 

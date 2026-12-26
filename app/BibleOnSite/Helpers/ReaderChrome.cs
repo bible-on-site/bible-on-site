@@ -583,14 +583,10 @@ public sealed class ReaderChrome
                 _progressBaseMargin.Top,
                 readingInset + _progressBaseMargin.Right,
                 _progressBaseMargin.Bottom));
-            // MAUI subtracts horizontal margins even from a capped Fill width, so
-            // balanced opposing margins are the lane shift that does not shrink the
-            // dock. WinUI mirrors the logical shift beneath the scripture lane.
-            var bottomBarShift = readingInset / 2;
             SetMargin(_ui.BottomBar, new Thickness(
-                -bottomBarShift,
+                _bottomBarBaseMargin.Left,
                 _bottomBarBaseMargin.Top,
-                bottomBarShift,
+                readingInset + _bottomBarBaseMargin.Right,
                 _bottomBarBaseMargin.Bottom));
             _ui.FanMenu.SetContentRightInset(readingInset);
         }

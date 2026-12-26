@@ -6,10 +6,9 @@
       xmlns:fonts="clr-namespace:Fonts"
       x:Class="BibleOnSite.Controls.ReaderBottomBar"
       x:Name="Root"
-      AutomationId="ReaderBottomBarSurface"
       HeightRequest="90"
-      VerticalOptions="End"
-      BackgroundColor="Transparent">
+      VerticalOptions="End">
+    <Grid x:Name="ActionCapsule" AutomationId="ReaderBottomBarSurface" BackgroundColor="Transparent">
       <!-- Windows: the bar's actions sit at proportional offsets, so at full
            width they scatter to the window edges; cap + center keeps them
            clustered under the reading column (#2766). -->
@@ -97,4 +96,5 @@
                 AbsoluteLayout.LayoutFlags="PositionProportional"/>
 
     </AbsoluteLayout>
+    </Grid>
 </Grid>

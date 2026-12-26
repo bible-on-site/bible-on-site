@@ -126,16 +126,27 @@ public class ReaderCarouselTests
     }
 
     [Fact]
-    public void ScrollToUnit_releases_the_guard_even_when_the_scroll_throws()
+    public void ScrollToUnit_preserves_an_existing_initialization_guard()
     {
         var rig = new Rig();
         var carousel = rig.Create();
         carousel.IsInitializing = true;
 
-        // A negative index is out of the collection — the guard must still
-        // release so the reader is not stuck swallowing real swipes.
-        try { carousel.ScrollToUnit(-1); } catch { /* platform-dependent */ }
+        carousel.ScrollToUnit(3);
 
+        carousel.IsInitializing.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ScrollToUnit_releases_the_guard_even_when_the_scroll_throws()
+    {
+        var rig = new Rig();
+        var carousel = rig.Create();
+        rig.Carousel.ScrollToRequested += (_, _) => throw new InvalidOperationException("Scroll failed");
+
+        var scroll = () => carousel.ScrollToUnit(3);
+
+        scroll.Should().Throw<InvalidOperationException>();
         carousel.IsInitializing.Should().BeFalse();
     }
 

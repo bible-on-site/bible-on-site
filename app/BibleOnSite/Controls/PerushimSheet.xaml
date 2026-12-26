@@ -5,7 +5,6 @@
         xmlns:models="clr-namespace:BibleOnSite.Models"
         xmlns:converters="clr-namespace:BibleOnSite.Converters"
         xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
-        xmlns:fonts="clr-namespace:Fonts"
         x:Class="BibleOnSite.Controls.PerushimSheet"
         x:Name="SheetRoot"
         StrokeShape="RoundRectangle 16,16,0,0"
@@ -56,8 +55,8 @@
                 <Button x:Name="PerushimCloseButton" AutomationId="PerushimCloseButton"
                         Grid.Column="1" IsVisible="False" VerticalOptions="Center"
                         MinimumWidthRequest="44" MinimumHeightRequest="44"
-                        FontFamily="{x:Static fonts:FluentUI.FontFamily}" FontSize="20"
-                        Text="{x:Static fonts:FluentUI.dismiss_20_regular}"
+                        FontSize="20" FontAutoScalingEnabled="False" Padding="0"
+                        Text="×"
                         SemanticProperties.Description="סגירת פירושים" ToolTipProperties.Text="סגירת פירושים"
                         Clicked="OnCloseClicked">
                     <Button.Style>
