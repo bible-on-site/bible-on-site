@@ -91,9 +91,11 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "Occurrence taps open the referenced pasuk but do not forward segment start/end context into the reader.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"status": "verified",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4391",
+				"https://github.com/bible-on-site/bible-on-site/pull/4397"
+			],
 			"criteria": ["tanahpedia#AC-4"]
 		},
 		{
