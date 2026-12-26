@@ -135,7 +135,7 @@ struct ReaderFlipBookPageView: View {
 
     private var recitationScrollTarget: Int? {
         guard isVisible, pesukim != nil, recitation.activePerekID == perekID else { return nil }
-        return recitation.autoScrollTarget
+        return recitation.playingAutoScrollTarget
     }
 
     private func restoreInitialPasukIfNeeded(loaded: Bool, proxy: ScrollViewProxy) {

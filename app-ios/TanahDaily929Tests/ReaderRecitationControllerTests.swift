@@ -35,6 +35,20 @@ final class ReaderRecitationControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testAutoScrollOnlyOverridesReaderAnchorWhilePlaying() async throws {
+        let reader = makeController(track: try RecitationFixture.track())
+        XCTAssertNil(reader.playingAutoScrollTarget)
+        reader.start(perekID: 1, mode: .preview(2))
+        await verify { reader.playingAutoScrollTarget == 2 }
+        reader.pause()
+        XCTAssertEqual(reader.activePasukNumber, 2)
+        XCTAssertNil(reader.playingAutoScrollTarget)
+        reader.resume()
+        XCTAssertEqual(reader.playingAutoScrollTarget, 2)
+        reader.stop()
+    }
+
+    @MainActor
     func testPreviewAndSelectionOnlyPlayRequestedClips() async throws {
         let track = try RecitationFixture.track()
         var time = 0.0

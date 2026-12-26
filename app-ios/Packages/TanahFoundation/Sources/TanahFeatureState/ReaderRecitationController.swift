@@ -23,6 +23,7 @@ public final class ReaderRecitationController: ObservableObject {
     public private(set) var mode: ReaderRecitationMode?
 
     public var activeWord: RecitationWord? { activeWordIndex.flatMap { track?.words[$0] } }
+    public var playingAutoScrollTarget: Int? { state == .playing ? autoScrollTarget : nil }
 
     public func spokenWords(in pasuk: Int) -> [RecitationWord] {
         guard let track, clips.indices.contains(clipIndex) else { return [] }
