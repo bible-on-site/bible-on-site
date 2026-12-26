@@ -15,6 +15,12 @@ struct ShellDestinationView: View {
                 SearchView(viewModel: viewModel)
             } else if route == .calendar {
                 LearningCalendarView(viewModel: viewModel)
+            } else if route == .contact {
+                ContactView()
+            } else if route == .donations {
+                DonationsView(viewModel: viewModel)
+            } else if route == .terms {
+                TermsView()
             } else if route == .parashaList {
                 ParashaListView(viewModel: viewModel)
             } else if route == .masora {
