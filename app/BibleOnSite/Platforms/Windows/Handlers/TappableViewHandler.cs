@@ -251,8 +251,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	{
 		StopHoldTimer();
 		_holdPress.Cancel();
-		// A release that becomes Click is processed before this queued cleanup;
-		// defer consuming a completed long press so Click can still see it first.
+		// Defer consuming a completed long press until after release-time click dispatch.
 		if (sender is Microsoft.UI.Xaml.Controls.Button button)
 		{
 			button.DispatcherQueue.TryEnqueue(() => _holdPress.ConsumeLongPress());
