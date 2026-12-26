@@ -102,8 +102,14 @@ public final class DailyPerekNotificationCenterBridge: NSObject, UNUserNotificat
     public static let shared = DailyPerekNotificationCenterBridge()
 
     private let lock = NSLock()
+    private let now: @Sendable () -> Date
     private var pendingLaunchURL: URL?
     private var tapHandler: (@MainActor @Sendable (URL) -> Void)?
+
+    public init(now: @escaping @Sendable () -> Date = Date.init) {
+        self.now = now
+        super.init()
+    }
 
     public func install(on center: UNUserNotificationCenter = .current()) {
         center.delegate = self
@@ -128,6 +134,11 @@ public final class DailyPerekNotificationCenterBridge: NSObject, UNUserNotificat
         guard DailyPerekReminderPlanner.isDailyPerekNotificationIdentifier(identifier),
             let url = DailyPerekReminderPlanner.reminderURL(from: userInfo["url"] as? String)
         else {
+            return false
+        }
+        if let expiresAtSeconds = (userInfo["expiresAt"] as? NSNumber)?.doubleValue,
+            Date(timeIntervalSince1970: expiresAtSeconds) <= now()
+        {
             return false
         }
         let handler: (@MainActor @Sendable (URL) -> Void)?

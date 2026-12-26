@@ -253,9 +253,9 @@ final class DailyPerekReminderTests: XCTestCase {
         let gate = AsyncGate()
 
         let coordinator = DailyPerekReminderCoordinator(
+            scheduler: scheduler,
             preferences: fixture.preferences,
             stateStore: fixture.store,
-            scheduler: scheduler,
             catalogProvider: {
                 await gate.enterAndWait()
                 return catalog
@@ -271,18 +271,37 @@ final class DailyPerekReminderTests: XCTestCase {
         let disableResult = await coordinator.setEnabled(false)
         XCTAssertEqual(disableResult, .disabled)
         await gate.release()
-        await refreshTask.value
+        _ = await refreshTask.value
 
         let scheduledCount = await scheduler.scheduleCalls.count
         XCTAssertEqual(scheduledCount, 0)
         XCTAssertFalse(fixture.preferences.load().dailyPerekReminderEnabled)
     }
 
-    func testNotificationCenterBridgeBuffersColdStartTapAndIgnoresForeignNotifications() async {
-        let bridge = DailyPerekNotificationCenterBridge()
+    func testNotificationCenterBridgeBuffersColdStartTapAndIgnoresForeignAndExpiredNotifications() async {
+        let now = makeDate(year: 2026, month: 6, day: 15, hour: 21, minute: 0)
+        let bridge = DailyPerekNotificationCenterBridge(now: { now })
         let validID = DailyPerekReminderPlanner.notificationIdentifier(forPerekID: 42)
         XCTAssertFalse(bridge.handleNotificationTap(identifier: "other-id", userInfo: ["url": "/929/42"]))
-        XCTAssertTrue(bridge.handleNotificationTap(identifier: validID, userInfo: ["url": "/929/42"]))
+        // Expired reminder (expiresAt <= now) must be ignored so yesterday's perek is not opened.
+        XCTAssertFalse(
+            bridge.handleNotificationTap(
+                identifier: validID,
+                userInfo: [
+                    "url": "/929/41",
+                    "expiresAt": now.addingTimeInterval(-60).timeIntervalSince1970
+                ]
+            )
+        )
+        XCTAssertTrue(
+            bridge.handleNotificationTap(
+                identifier: validID,
+                userInfo: [
+                    "url": "/929/42",
+                    "expiresAt": now.addingTimeInterval(3600).timeIntervalSince1970
+                ]
+            )
+        )
 
         let expectation = XCTestExpectation(description: "Replays buffered daily-perek URL")
         let box = URLBox()
