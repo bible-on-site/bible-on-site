@@ -24,6 +24,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
     public var recitationAutoScroll: Bool
     public var recitationVolume: Double
     public var recitationVersePauseMs: Int
+    public var dailyPerekReminderEnabled: Bool
 
     public var pasukFontFactor: Double { fontFactor * pasukFontPercent / 100 }
 
@@ -44,7 +45,8 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         recitationSpeed: Double = 1,
         recitationAutoScroll: Bool = true,
         recitationVolume: Double = 1,
-        recitationVersePauseMs: Int = -1
+        recitationVersePauseMs: Int = -1,
+        dailyPerekReminderEnabled: Bool = false
     ) {
         self.perekToLoad = perekToLoad
         self.lastLearntPerek = lastLearntPerek
@@ -63,6 +65,7 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         self.recitationAutoScroll = recitationAutoScroll
         self.recitationVolume = recitationVolume
         self.recitationVersePauseMs = recitationVersePauseMs
+        self.dailyPerekReminderEnabled = dailyPerekReminderEnabled
     }
 }
 
@@ -85,6 +88,7 @@ public struct ShellPreferences: Sendable {
     public static let recitationAutoScrollKey = "recitationAutoScroll"
     public static let recitationVolumeKey = "recitationVolume"
     public static let recitationVersePauseMsKey = "recitationVersePauseMs"
+    public static let dailyPerekReminderEnabledKey = "dailyPerekPushEnabled"
 
     private let store: any KeyValuePreferenceStoring
     public var bookmarks: BookmarksStore { BookmarksStore(store: store) }
@@ -116,7 +120,8 @@ public struct ShellPreferences: Sendable {
                 recitationSpeed: store.doubleIfPresent(forKey: Self.recitationSpeedKey) ?? 1,
                 recitationAutoScroll: store.boolIfPresent(forKey: Self.recitationAutoScrollKey) ?? true,
                 recitationVolume: store.doubleIfPresent(forKey: Self.recitationVolumeKey) ?? 1,
-                recitationVersePauseMs: store.integerIfPresent(forKey: Self.recitationVersePauseMsKey) ?? -1
+                recitationVersePauseMs: store.integerIfPresent(forKey: Self.recitationVersePauseMsKey) ?? -1,
+                dailyPerekReminderEnabled: store.boolIfPresent(forKey: Self.dailyPerekReminderEnabledKey) ?? false
             ))
     }
 
@@ -140,6 +145,7 @@ public struct ShellPreferences: Sendable {
         store.setBool(value.recitationAutoScroll, forKey: Self.recitationAutoScrollKey)
         store.setDouble(value.recitationVolume, forKey: Self.recitationVolumeKey)
         store.setInteger(value.recitationVersePauseMs, forKey: Self.recitationVersePauseMsKey)
+        store.setBool(value.dailyPerekReminderEnabled, forKey: Self.dailyPerekReminderEnabledKey)
         return value
     }
 

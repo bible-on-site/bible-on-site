@@ -14,6 +14,9 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            DailyPerekNotificationCenterBridge.shared.attachHandler { url in
+                viewModel.handleOpenURL(url)
+            }
             viewModel.start()
         }
         .sheet(isPresented: $viewModel.indexPickerPresented) {
@@ -32,6 +35,12 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             viewModel.scenePhaseDidChange(isActive: phase == .active)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            viewModel.systemTimeDidChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            viewModel.systemTimeDidChange()
         }
     }
 }

@@ -14,6 +14,7 @@ public struct ShellServices: Sendable {
     public let connectivityMonitor: NetworkConnectivityMonitor
     public let hebrewClock: JerusalemHebrewClock
     public let preferences: ShellPreferences
+    public let dailyReminderCoordinator: DailyPerekReminderCoordinator?
 
     public init(
         startupCoordinator: StartupCoordinator,
@@ -27,7 +28,8 @@ public struct ShellServices: Sendable {
         recoveryCoordinator: ConnectivityRecoveryCoordinator,
         connectivityMonitor: NetworkConnectivityMonitor,
         hebrewClock: JerusalemHebrewClock,
-        preferences: ShellPreferences
+        preferences: ShellPreferences,
+        dailyReminderCoordinator: DailyPerekReminderCoordinator? = nil
     ) {
         self.startupCoordinator = startupCoordinator
         self.navigationCoordinator = navigationCoordinator
@@ -42,5 +44,6 @@ public struct ShellServices: Sendable {
         self.connectivityMonitor = connectivityMonitor
         self.hebrewClock = hebrewClock
         self.preferences = preferences
+        self.dailyReminderCoordinator = dailyReminderCoordinator
     }
 }
