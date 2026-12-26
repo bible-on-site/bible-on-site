@@ -111,7 +111,7 @@ platforms keep `Fill`):
 | `ReaderColumnMaxWidth` (920) | Scripture columns in Perek/Parasha/Masora carousel pages; expanded search results panel. |
 | `ReaderBarMaxWidth` (560) | Floating reader bottom bar (its actions were scattered to window edges). |
 | `ReaderSheetMaxWidth` (760) | Perushim bottom sheet. |
-| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
+| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card and settings forms; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
 | `NavPaneBreakpoint` (1008) | Window width at which the flyout locks into the persistent nav pane. |
 
 `PointerOver` in the shared Button/ImageButton styles now dims to 0.85 —
@@ -327,6 +327,15 @@ the search filter sheets:
   scope so a later sheet never restores a stale target.
   Back/Esc ordering, query text, filter state and result navigation are
   unchanged.
+
+## Settings accessibility and layout
+
+Settings forms use level-2 section headings and name preference controls
+with their Hebrew labels. The Perek startup choices keep native button
+activation and expose the current choice through Windows UIA `ItemStatus`
+(`נבחר`). Display, Perek, Recitation, Sound, Support and Extension Packs
+use the same centered 960-DIP Windows cap as the Settings overview;
+the cap does not apply on mobile.
 
 ## Desktop search and secondary pages
 

@@ -22,6 +22,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		new PropertyMapper<TappableView, TappableViewHandler>(ViewMapper)
 		{
 			[nameof(TappableView.Content)] = MapContent,
+			[nameof(TappableView.IsSelected)] = MapPresentation,
 			[SemanticProperties.DescriptionProperty.PropertyName] = MapPresentation,
 			[SemanticProperties.HintProperty.PropertyName] = MapPresentation,
 			[ToolTipProperties.TextProperty.PropertyName] = MapPresentation,
@@ -82,6 +83,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 			? description
 			: AccessibleContentText.ComposeName(view));
 		AutomationProperties.SetHelpText(button, SemanticProperties.GetHint(view) as string ?? string.Empty);
+		AutomationProperties.SetItemStatus(button, view.IsSelected ? "נבחר" : string.Empty);
 		ToolTipService.SetToolTip(button, ToolTipProperties.GetText(view));
 	}
 }
