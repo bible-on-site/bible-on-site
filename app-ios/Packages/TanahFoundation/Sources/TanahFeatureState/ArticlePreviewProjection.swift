@@ -8,38 +8,30 @@ public enum ArticlePreviewProjection {
         guard let abstract, !abstract.isEmpty else {
             return ""
         }
-        let source = leadingH1Content(in: abstract) ?? abstract
-        return normalizeWhitespace(decodeEntities(htmlToPlainText(source)))
+        return normalizeWhitespace(decodeEntities(htmlToPlainText(abstract)))
     }
 
-    private static func leadingH1Content(in html: String) -> String? {
-        let closedPattern = #"^\s*<h1\b[^>]*>([\s\S]*?)</h1\s*>"#
-        if let content = firstCapture(in: html, pattern: closedPattern) {
-            return content
+    // NSString ranges use UTF-16 offsets. Only an unquoted '>' terminates a tag.
+    private static func tagEnd(in source: NSString, after start: Int) -> Int? {
+        var quote: unichar?
+        for index in (start + 1)..<source.length {
+            let unit = source.character(at: index)
+            if let delimiter = quote {
+                if unit == delimiter {
+                    quote = nil
+                }
+            } else if unit == 0x22 || unit == 0x27 {
+                quote = unit
+            } else if unit == 0x3E {
+                return index + 1
+            }
         }
-        let openingPattern = #"^\s*<h1\b[^>]*>"#
-        guard let expression = try? NSRegularExpression(pattern: openingPattern, options: [.caseInsensitive]),
-            let match = expression.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-            let range = Range(match.range, in: html)
-        else {
-            return nil
-        }
-        return String(html[range.upperBound...])
-    }
-
-    private static func firstCapture(in html: String, pattern: String) -> String? {
-        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-            let match = expression.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-            match.numberOfRanges > 1,
-            let range = Range(match.range(at: 1), in: html)
-        else {
-            return nil
-        }
-        return String(html[range])
+        return nil
     }
 
     private static func htmlToPlainText(_ html: String) -> String {
-        let source = html as NSString
+        let source = String(html.drop(while: \.isWhitespace)) as NSString
+        var hasLeadingHeading = false
         var output = ""
         var position = 0
         while position < source.length {
@@ -55,12 +47,7 @@ public enum ArticlePreviewProjection {
             }
 
             if source.substringAt(position, length: 4, equals: "<!--") {
-                let commentContentStart = position + 4
-                let close = source.range(
-                    of: "-->",
-                    range: NSRange(location: commentContentStart, length: source.length - commentContentStart)
-                )
-                position = close.location == NSNotFound ? source.length : close.location + 3
+                position = commentEnd(in: source, after: position + 4)
                 continue
             }
 
@@ -69,27 +56,34 @@ public enum ArticlePreviewProjection {
                 position += 1
                 continue
             }
-            let tagClose = source.range(
-                of: ">",
-                range: NSRange(location: position + 1, length: source.length - position - 1)
-            )
-            guard tagClose.location != NSNotFound else {
+            guard let end = tagEnd(in: source, after: position) else {
                 output += source.substring(from: position)
                 break
             }
 
-            let tag = source.substring(with: NSRange(location: position, length: tagClose.location - position + 1))
+            let tag = source.substring(with: NSRange(location: position, length: end - position))
             let name = tagName(tag)
+            if position == 0 {
+                hasLeadingHeading = name == "h1" && !isClosingTag(tag)
+            }
+            if hasLeadingHeading, name == "h1", isClosingTag(tag) {
+                break
+            }
             if name == "script" || name == "style", !isClosingTag(tag) {
-                position = skippedScriptOrStyleEnd(in: source, tagName: name, after: tagClose.location + 1)
+                position = skippedScriptOrStyleEnd(in: source, tagName: name, after: end)
                 continue
             }
             if blockTags.contains(name), output.last?.isWhitespace != true {
                 output += " "
             }
-            position = tagClose.location + 1
+            position = end
         }
         return output
+    }
+
+    private static func commentEnd(in source: NSString, after start: Int) -> Int {
+        let close = source.range(of: "-->", range: NSRange(location: start, length: source.length - start))
+        return close.location == NSNotFound ? source.length : NSMaxRange(close)
     }
 
     private static func character(in source: NSString, at position: Int) -> String {
@@ -116,7 +110,7 @@ public enum ArticlePreviewProjection {
         var name = ""
         while index < tag.endIndex {
             let character = tag[index]
-            guard character.isLetter || character.isNumber else {
+            if character.isWhitespace || character == "/" || character == ">" {
                 break
             }
             name.append(character)

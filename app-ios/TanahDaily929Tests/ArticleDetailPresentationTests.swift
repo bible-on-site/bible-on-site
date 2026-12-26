@@ -178,6 +178,38 @@ final class ArticleDetailPresentationTests: XCTestCase {
         )
     }
 
+    func testArticlePreviewSkipsQuotedDelimitersOnTheLeadingHeading() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: #"  <H1 title="א > ב">פירוש</H1><p>המשך</p>"#
+            ),
+            "פירוש"
+        )
+    }
+
+    func testArticlePreviewIgnoresClosingTagsInAttributesAndComments() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(
+                abstract: #"<h1>א <span title='x > </h1>'>ב</span><!-- </h1> --> ג</h1><p>המשך</p>"#
+            ),
+            "א ב ג"
+        )
+    }
+
+    func testArticlePreviewPreservesComparisonsInTextOutsideAttributes() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(abstract: #"<p title="it's > 0">2 < 3 &amp; 4 > 1</p>"#),
+            "2 < 3 & 4 > 1"
+        )
+    }
+
+    func testArticlePreviewDoesNotTreatACustomElementAsAHeading() {
+        XCTAssertEqual(
+            ArticlePreviewProjection.previewText(abstract: "<h1-card>כותרת</h1-card><p>המשך</p>"),
+            "כותרת המשך"
+        )
+    }
+
     func testArticlePreviewHandlesMalformedLeadingH1AsLegacyText() {
         XCTAssertEqual(
             ArticlePreviewProjection.previewText(abstract: "<H1>פירוש ללא סגירה"),
