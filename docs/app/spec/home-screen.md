@@ -33,12 +33,13 @@ Evidence: [`Pages/HomePage.xaml`](../../../app/BibleOnSite/Pages/HomePage.xaml),
     action `לפרק של היום` with a ← arrow.
   - **Last learnt**: heading `הפרק האחרון שלמדתי`, caption hidden, action
     `המשך לימוד`.
-- The card shows a large decorative letter, the perek source
-  (`HomeDailySource` — `טוען את הפרק…` while loading), the perek title
+- The resolved card shows the perek number as a large decorative Hebrew
+  numeral that is not announced by accessibility services. The card also shows
+  the perek source (`HomeDailySource` — `טוען את הפרק…` while loading), the perek title
   (max 2 lines), pasuk count (`HomeVerseCount`), and article count
   (`HomeArticleCount` — labeled `מאמרים היום` for today's perek, `מאמרים`
   otherwise; counts refresh when the starter snapshot arrives).
-  The pinned MAUI card used Taamey D for the decorative letter; native
+  The pinned MAUI card used Taamey D for the decorative numeral; native
   Android and iOS use Al Heperek per [text-display.md](text-display.md).
 - The card is **disabled until the perek resolves** — tapping it before
   load does nothing; the accessibility announcement includes the resolved
