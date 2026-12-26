@@ -96,12 +96,12 @@ public sealed class WindowsDailyBulletinDesktopTests(OfflineReaderFixture fixtur
         var widthInPixels = fixture.MainWindow.BoundingRectangle.Width;
         fixture.MainWindow.Patterns.Transform.Pattern.Move(screen.Right - widthInPixels - 24, screen.Top + 8);
         var appBounds = fixture.MainWindow.BoundingRectangle;
-        foreach (var element in desktop.FindAllChildren())
+        foreach (var element in desktop.FindAllChildren().Where(element =>
+            element.Properties.ProcessId.ValueOrDefault != fixture.App.ProcessId &&
+            !element.Properties.IsOffscreen.ValueOrDefault &&
+            appBounds.IntersectsWith(element.Properties.BoundingRectangle.ValueOrDefault)))
         {
-            if (element.Patterns.Window.TryGetPattern(out var window) && window.CanMinimize.ValueOrDefault &&
-                element.Properties.ProcessId.ValueOrDefault != fixture.App.ProcessId &&
-                !element.Properties.IsOffscreen.ValueOrDefault &&
-                appBounds.IntersectsWith(element.Properties.BoundingRectangle.ValueOrDefault))
+            if (element.Patterns.Window.TryGetPattern(out var window) && window.CanMinimize.ValueOrDefault)
             {
                 var state = window.WindowVisualState.Value;
                 if (state != WindowVisualState.Minimized)
