@@ -40,6 +40,11 @@ data class RecitationControlInputs(
     val downloading: Boolean,
 )
 
+/** The toolbar button: always the whole chapter, which needs no word timings. */
+fun RecitationControlInputs.headerState(): RecitationControlState =
+    copy(chapterSelection = true).controlState()
+        .copy(pause = false, resume = false, hint = "השמעת קריאת הפרק")
+
 /** Derives the play button, including why it cannot act. */
 fun RecitationControlInputs.controlState(): RecitationControlState {
     val wordsBlocked = !chapterSelection && !ready && !playing

@@ -51,6 +51,16 @@ class RecitationControlStateTest {
         assertTrue(idle.copy(downloading = true).controlState().busy)
     }
 
+    /** The toolbar plays a recording still waiting for word timings. */
+    @Test
+    fun headerPlaysTheChapterWithoutAlignment() {
+        val pending = idle.copy(ready = false)
+
+        assertTrue(pending.headerState().enabled)
+        assertFalse(pending.copy(textMatches = false).headerState().enabled)
+        assertFalse(pending.copy(hasTrack = false).headerState().enabled)
+    }
+
     /** Chapter selection plays without alignment. */
     @Test
     fun chapterSelectionPlaysWithoutAlignment() {

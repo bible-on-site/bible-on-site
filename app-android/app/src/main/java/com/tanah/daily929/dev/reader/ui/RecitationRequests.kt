@@ -3,14 +3,12 @@ package com.tanah.daily929.dev.reader.ui
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.ui.perushim.FocusedPlayState
 import com.tanah.daily929.dev.recitation.RecitationControlInputs
-import com.tanah.daily929.dev.recitation.RecitationControlState
 import com.tanah.daily929.dev.recitation.RecitationEngine
 import com.tanah.daily929.dev.recitation.RecitationLibrary
 import com.tanah.daily929.dev.recitation.RecitationRange
 import com.tanah.daily929.dev.recitation.RecitationRequest
 import com.tanah.daily929.dev.recitation.RecitationState
 import com.tanah.daily929.dev.recitation.RecitationTrack
-import com.tanah.daily929.dev.recitation.controlState
 
 /** Which request each reader gesture issues against the displayed perek. */
 internal class RecitationRequests(
@@ -123,8 +121,8 @@ internal class RecitationRequests(
         }
     }
 
-    /** The toolbar and selection-bar button state. */
-    fun controlState(): RecitationControlState {
+    /** The facts behind the toolbar and selection-bar buttons. */
+    fun controlInputs(): RecitationControlInputs {
         val current = track
         return RecitationControlInputs(
             offered = enabled,
@@ -137,7 +135,7 @@ internal class RecitationRequests(
             barIssued = engine.cursor.barIssued,
             state = engine.state,
             downloading = engine.downloadingPerekId == surface.displayedPerekId,
-        ).controlState()
+        )
     }
 
     private fun toggleBarPlayback(): Boolean {

@@ -79,7 +79,7 @@ internal class RecitationSurfaceController(
 
     /** Re-renders every recitation control from the current state. */
     fun refresh() {
-        controls.render(requests.controlState())
+        controls.render(requests.controlInputs())
         surface.selectionChrome.refreshSelectionBar()
         surface.perushimChrome.focusedPasuk.recitationChanged()
     }

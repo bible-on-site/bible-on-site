@@ -8,7 +8,10 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.recitation.RecitationControlInputs
 import com.tanah.daily929.dev.recitation.RecitationControlState
+import com.tanah.daily929.dev.recitation.controlState
+import com.tanah.daily929.dev.recitation.headerState
 
 /** A play button with its download spinner in one slot. */
 internal class RecitationButton(
@@ -89,9 +92,9 @@ internal class RecitationControls(
         onClick = onSelection,
     )
 
-    /** Applies [state] to both buttons. */
-    fun render(state: RecitationControlState) {
-        header.render(state.copy(pause = false, resume = false, hint = "השמעת קריאת הפרק"))
-        selection.render(state)
+    /** Applies [inputs] to both buttons. */
+    fun render(inputs: RecitationControlInputs) {
+        header.render(inputs.headerState())
+        selection.render(inputs.controlState())
     }
 }
