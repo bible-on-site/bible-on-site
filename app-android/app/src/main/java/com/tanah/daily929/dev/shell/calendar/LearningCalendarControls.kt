@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.HebrewCalendar
 import com.tanah.daily929.dev.calendar.HebrewDateFormatting
+import com.tanah.daily929.dev.calendar.learning.CalendarMonth
 import com.tanah.daily929.dev.calendar.learning.CalendarSelection
 import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
 import com.tanah.daily929.dev.calendar.learning.LearningCalendarPolicy
@@ -50,9 +51,9 @@ import com.tanah.daily929.dev.calendar.learning.displayedCycle
 import com.tanah.daily929.dev.calendar.learning.goBack
 import com.tanah.daily929.dev.calendar.learning.goForward
 import com.tanah.daily929.dev.calendar.learning.goToToday
+import com.tanah.daily929.dev.calendar.learning.revealMonth
 import com.tanah.daily929.dev.calendar.learning.selectCycle
 import com.tanah.daily929.dev.calendar.learning.selectView
-import com.tanah.daily929.dev.calendar.learning.selectYear
 import com.tanah.daily929.dev.calendar.learning.yearLabel
 import com.tanah.daily929.dev.shell.automationResourceId
 
@@ -70,6 +71,7 @@ internal fun LearningCalendarControls(
     policy: LearningCalendarPolicy,
     selection: CalendarSelection,
     onSelect: (CalendarSelection) -> Unit,
+    onReveal: (CalendarSelection, Int?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -78,8 +80,13 @@ internal fun LearningCalendarControls(
             modifier = Modifier.semantics { heading() },
         )
         ViewSwitcher(selection.view) { onSelect(policy.selectView(selection, it)) }
-        PeriodNavigation(policy, selection, onSelect)
-        PeriodPickers(policy, selection, onSelect)
+        PeriodNavigation(policy, selection, onSelect) { onReveal(policy.goToToday(selection), policy.today) }
+        PeriodPickers(
+            policy = policy,
+            selection = selection,
+            onMonth = { onReveal(policy.revealMonth(selection, it), null) },
+            onCycle = { onReveal(it, null) },
+        )
     }
 }
 
@@ -105,6 +112,7 @@ private fun PeriodNavigation(
     policy: LearningCalendarPolicy,
     selection: CalendarSelection,
     onSelect: (CalendarSelection) -> Unit,
+    onToday: () -> Unit,
 ) {
     val cycle = policy.displayedCycle(selection)
     val month = selection.month
@@ -137,7 +145,7 @@ private fun PeriodNavigation(
             Icon(painterResource(R.drawable.ic_calendar_chevron_left), contentDescription = null)
         }
         TextButton(
-            onClick = { onSelect(policy.goToToday(selection)) },
+            onClick = onToday,
             modifier = Modifier.automationResourceId("CalendarToday", "חזרה לחודש הנוכחי"),
         ) {
             Text("היום")
@@ -149,7 +157,8 @@ private fun PeriodNavigation(
 private fun PeriodPickers(
     policy: LearningCalendarPolicy,
     selection: CalendarSelection,
-    onSelect: (CalendarSelection) -> Unit,
+    onMonth: (CalendarMonth) -> Unit,
+    onCycle: (CalendarSelection) -> Unit,
 ) {
     val month = selection.month
     val cycle = policy.displayedCycle(selection)
@@ -157,19 +166,19 @@ private fun PeriodPickers(
         CalendarPicker(
             label = monthName(month.year, month.month),
             options = policy.months(month.year).map { it.month to monthName(it.year, it.month) },
-            onPick = { onSelect(selection.copy(month = month.copy(month = it))) },
+            onPick = { onMonth(month.copy(month = it)) },
             modifier = Modifier.weight(1f).automationResourceId("CalendarMonthPicker"),
         )
         CalendarPicker(
             label = yearLabel(month.year),
             options = (policy.minMonth.year..policy.maxMonth.year).map { it to yearLabel(it) },
-            onPick = { onSelect(policy.selectYear(selection, it)) },
+            onPick = { onMonth(month.copy(year = it)) },
             modifier = Modifier.weight(1f).automationResourceId("CalendarYearPicker"),
         )
         CalendarPicker(
             label = cycle?.let(::cycleName) ?: "מחזור",
             options = (1..policy.nextCycle.number).map { it to cycleName(policy.schedule.cycle(it)) },
-            onPick = { onSelect(policy.selectCycle(selection, it)) },
+            onPick = { onCycle(policy.selectCycle(selection, it)) },
             modifier = Modifier.weight(1f).automationResourceId("CalendarCyclePicker"),
         )
     }
