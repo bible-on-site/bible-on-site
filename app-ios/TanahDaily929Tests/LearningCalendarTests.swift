@@ -101,6 +101,21 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(state.cycleNumber, 4)
     }
 
+    func testLeavingCycleModeResyncsPickerWithVisibleMonth() throws {
+        for mode in [LearningCalendarMode.month, .year] {
+            var state = try makeCalendar()
+            let visibleMonth = state.month
+            state.setMode(.cycle)
+            state.selectCycle(2)
+            XCTAssertEqual(state.cycleNumber, 2)
+            XCTAssertFalse(state.cycleMonths.contains(visibleMonth))
+
+            state.setMode(mode)
+            XCTAssertEqual(state.month, visibleMonth)
+            XCTAssertEqual(state.cycleNumber, 1)
+        }
+    }
+
     func testCycleThreePreviewOmitsCycleFourAssignmentsInSharedMonth() throws {
         let cycleThreeEnd = try HebrewDateCalendar.addingDays(
             2 * PerekSchedule.cycleSpanDays + PerekSchedule.cycleDays - 1, to: today

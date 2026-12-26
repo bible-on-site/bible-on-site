@@ -123,12 +123,17 @@ public struct LearningCalendarViewModel {
 
     public mutating func setMode(_ mode: LearningCalendarMode) {
         self.mode = mode
+        syncCycleWithVisibleMonth()
     }
 
     public mutating func selectMonth(_ month: LearningCalendarMonth, showMonth: Bool = false) {
         guard let index = months.firstIndex(of: month) else { return }
         monthIndex = index
         if showMonth { mode = .month }
+        syncCycleWithVisibleMonth()
+    }
+
+    private mutating func syncCycleWithVisibleMonth() {
         if mode != .cycle, !cycleMonths.contains(month),
             let containingCycle = try? catalog.schedule.cycleForDateOrUpcoming(month.firstDate)
         {
