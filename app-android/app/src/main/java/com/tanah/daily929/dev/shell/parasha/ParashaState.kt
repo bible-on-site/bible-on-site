@@ -1,0 +1,251 @@
+package com.tanah.daily929.dev.shell.parasha
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.tanah.daily929.dev.BuildConfig
+import com.tanah.daily929.dev.catalog.PerekCatalog
+import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.parasha.MinhagPreferences
+import com.tanah.daily929.dev.parasha.ParashaCatalog
+import com.tanah.daily929.dev.parasha.ParashaCatalogLoader
+import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
+import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
+import com.tanah.daily929.dev.parasha.ParashaDisplayRow
+import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
+import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.data.PesukimLoader
+import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.NameReplacement
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.reader.text.TaamimMode
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/** User actions emitted by [ParashaReaderContent]. */
+internal class ParashaReaderCallbacks(
+    val onBackToList: () -> Unit,
+    val onSelectParasha: (Int) -> Unit,
+    val onSelectAliyahCustom: (String) -> Unit,
+    val onSelectHaftaraCustom: (String) -> Unit,
+    val onOpenPerek: (Int) -> Unit,
+)
+
+/** Observable UI state and background loader for the native Parasha list and reader. */
+internal class ParashaUiState(
+    context: Context,
+    private val perekCatalog: PerekCatalog?,
+) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val customPreferences = ParashaCustomPreferences(AndroidPreferenceKeyValueStore(appContext))
+    private var loadGeneration = 0
+    private var disposed = false
+
+    /** Whether the initial parasha catalog load is still running. */
+    var catalogLoading by mutableStateOf(true)
+        private set
+
+    /** The loaded 54-unit parasha catalog, or null while loading or unavailable. */
+    var catalog by mutableStateOf<ParashaCatalog?>(null)
+        private set
+
+    /** Currently open parasha unit id, or null while showing the 54-unit list. */
+    var selectedUnitId by mutableStateOf<Int?>(null)
+        private set
+
+    /** Whether the active parasha's scripture rows are loading. */
+    var rowsLoading by mutableStateOf(false)
+        private set
+
+    /** Ordered display rows for the currently open parasha unit. */
+    var rows by mutableStateOf<List<ParashaDisplayRow>>(emptyList())
+        private set
+
+    /** Persisted aliyah custom selection. */
+    var aliyahCustom by mutableStateOf(customPreferences.aliyahCustom)
+        private set
+
+    /** Persisted Haftarah custom selection. */
+    var haftaraCustom by mutableStateOf(customPreferences.haftaraCustom)
+        private set
+
+    /** Starts loading the parasha catalog off the main thread. */
+    fun loadCatalog() {
+        catalogLoading = true
+        executor.execute {
+            val loaded = openTanahDatabase { database -> ParashaCatalogLoader.load(database) }
+            postIfAlive {
+                catalog = loaded
+                catalogLoading = false
+            }
+        }
+    }
+
+    /** Opens [unitId] in the parasha reader and loads its scripture rows. */
+    fun openParasha(unitId: Int) {
+        selectedUnitId = unitId
+        reloadSelectedUnitRows()
+    }
+
+    /** Returns from the parasha reader to the 54-unit list. */
+    fun closeParasha() {
+        loadGeneration += 1
+        selectedUnitId = null
+        rows = emptyList()
+        rowsLoading = false
+    }
+
+    /** Updates and persists the aliyah custom, rebuilding the open parasha rows if needed. */
+    fun selectAliyahCustom(custom: String) {
+        val normalized = MinhagPreferences.normalizeAliyahCustom(custom)
+        if (normalized == aliyahCustom) {
+            return
+        }
+        customPreferences.aliyahCustom = normalized
+        aliyahCustom = normalized
+        if (selectedUnitId != null) {
+            reloadSelectedUnitRows()
+        }
+    }
+
+    /** Updates and persists the Haftarah custom, rebuilding the open parasha rows if needed. */
+    fun selectHaftaraCustom(custom: String) {
+        val normalized = MinhagPreferences.normalizeHaftaraCustom(custom)
+        if (normalized == haftaraCustom) {
+            return
+        }
+        customPreferences.haftaraCustom = normalized
+        haftaraCustom = normalized
+        if (selectedUnitId != null) {
+            reloadSelectedUnitRows()
+        }
+    }
+
+    /** Releases the background loader thread. */
+    fun dispose() {
+        disposed = true
+        executor.shutdown()
+    }
+
+    private fun reloadSelectedUnitRows() {
+        val unit = selectedUnitId?.let { catalog?.getParasha(it) } ?: return
+        val generation = ++loadGeneration
+        val activeAliyah = aliyahCustom
+        val activeHaftara = haftaraCustom
+        rowsLoading = true
+        executor.execute {
+            val built = buildUnitRows(unit, activeAliyah, activeHaftara)
+            postIfAlive {
+                if (generation == loadGeneration) {
+                    rows = built
+                    rowsLoading = false
+                }
+            }
+        }
+    }
+
+    private fun buildUnitRows(
+        unit: ParashaUnit,
+        activeAliyah: String,
+        activeHaftara: String,
+    ): List<ParashaDisplayRow> = openTanahDatabase { database ->
+        val cache = mutableMapOf<Int, List<Pasuk>>()
+        ParashaDisplayBuilder.buildRows(
+            unit = unit,
+            catalog = perekCatalog,
+            aliyahCustom = activeAliyah,
+            haftaraCustom = activeHaftara,
+            loadPasukim = { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } },
+        )
+    }.orEmpty()
+
+    private fun <T> openTanahDatabase(block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T): T? {
+        val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+        val bundled = AndroidContentDatabaseFactory.create(
+            appContext,
+            BundledContentDatabaseContracts.TANAH_VIEW,
+            sourceVersion,
+        )
+        return when (val opened = bundled.open()) {
+            is ContentDatabaseOpenResult.Unavailable -> null
+            is ContentDatabaseOpenResult.Ready -> opened.database.use(block)
+        }
+    }
+
+    private fun postIfAlive(action: () -> Unit) {
+        mainHandler.post {
+            if (!disposed) {
+                action()
+            }
+        }
+    }
+}
+
+/** Builds a [PasukDisplayInputs] snapshot from durable [AppPreferences]. */
+internal fun parashaDisplayInputs(preferences: AppPreferences?): PasukDisplayInputs {
+    if (preferences == null) {
+        return PasukDisplayInputs(
+            masking = DivineNameMaskingOptions(
+                enabled = true,
+                elohim = NameReplacement(DivineNameMaskOption.HYPHEN),
+                yhwh = NameReplacement(DivineNameMaskOption.HEH),
+                el = NameReplacement(DivineNameMaskOption.HYPHEN),
+                shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
+            ),
+            taamim = null,
+            taamimMode = TaamimMode.MESHULAV,
+        )
+    }
+    return PasukDisplayInputs(
+        masking = DivineNameMaskingOptions(
+            enabled = preferences.divineNameMaskingEnabled,
+            elohim = NameReplacement(
+                parseMaskOption(preferences.divineNameMaskOption(AppPreferences.KEY_MASK_ELOHIM, MASK_HYPHEN)),
+                preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_ELOHIM_CUSTOM),
+            ),
+            yhwh = NameReplacement(
+                parseMaskOption(preferences.divineNameMaskOption(AppPreferences.KEY_MASK_YHWH, MASK_HEH)),
+                preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_YHWH_CUSTOM),
+            ),
+            el = NameReplacement(
+                parseMaskOption(preferences.divineNameMaskOption(AppPreferences.KEY_MASK_EL, MASK_HYPHEN)),
+            ),
+            shaddai = NameReplacement(
+                parseMaskOption(preferences.divineNameMaskOption(AppPreferences.KEY_MASK_SHADDAI, MASK_ASIS)),
+                preferences.divineNameMaskCustom(AppPreferences.KEY_MASK_SHADDAI_CUSTOM),
+            ),
+        ),
+        taamim = null,
+        taamimMode = when (preferences.taamimMode) {
+            AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
+            AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
+            else -> TaamimMode.MESHULAV
+        },
+    )
+}
+
+private fun parseMaskOption(raw: String): DivineNameMaskOption = when (raw) {
+    MASK_ELOKIM -> DivineNameMaskOption.ELOKIM
+    MASK_HYPHEN -> DivineNameMaskOption.HYPHEN
+    MASK_HEH -> DivineNameMaskOption.HEH
+    MASK_DALET -> DivineNameMaskOption.DALET
+    MASK_CUSTOM -> DivineNameMaskOption.CUSTOM
+    else -> DivineNameMaskOption.AS_IS
+}
+
+private const val MASK_ELOKIM = "elokim"
+private const val MASK_HYPHEN = "hyphen"
+private const val MASK_HEH = "heh"
+private const val MASK_DALET = "dalet"
+private const val MASK_CUSTOM = "custom"
+private const val MASK_ASIS = "asIs"

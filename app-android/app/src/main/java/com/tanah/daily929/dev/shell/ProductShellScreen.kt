@@ -44,6 +44,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
+import com.tanah.daily929.dev.shell.parasha.ParashaScreen
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 
 /**
@@ -263,8 +264,9 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
-    val packInteraction = (route as? ShellRoute.Scaffold)
-        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
+    val scaffoldDestination = (route as? ShellRoute.Scaffold)?.destination
+    val packInteraction = scaffoldDestination
+        ?.takeIf { it == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
     if (packInteraction != null) {
         PreferencesScreen(
@@ -277,6 +279,18 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+        )
+    } else if (scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST) {
+        ParashaScreen(
+            perekCatalog = state.catalog,
+            preferences = state.preferences,
+            capsuleVisible = capsuleVisible,
+            windowMetrics = windowMetrics,
+            onOpenPerek = { perekId ->
+                navigator.pushUser(
+                    ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                )
+            },
         )
     } else {
         ScaffoldScreen(
