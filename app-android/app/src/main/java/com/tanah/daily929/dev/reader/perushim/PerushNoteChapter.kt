@@ -55,7 +55,11 @@ class PerushNoteChapter(
         perushIdsByPasuk[pasukNum]?.contains(perushId) == true
 
     /** Note contents of one `(pasuk, perush)` block in strict note-index order. */
-    fun notesFor(pasukNum: Int, perushId: Int): List<String> {
+    fun notesFor(pasukNum: Int, perushId: Int): List<String> =
+        noteRecordsFor(pasukNum, perushId).map { it.content }
+
+    /** Complete note rows of one block — content plus the canonical note indexes exact search identity needs. */
+    fun noteRecordsFor(pasukNum: Int, perushId: Int): List<PerushNoteRecord> {
         val chunks = pasukChunks
         val slice = synchronized(cacheLock) {
             pasukCache[pasukNum] ?: PasukSlice(
@@ -93,7 +97,7 @@ class PerushNoteChapter(
             PerushNoteDisplay(
                 perushName = perush.name,
                 perushId = perush.id,
-                contentLoader = { notesFor(pasukNum, perush.id) },
+                contentLoader = { noteRecordsFor(pasukNum, perush.id) },
             )
         }
 
@@ -105,17 +109,17 @@ class PerushNoteChapter(
         chunks
     }
 
-    private fun decodePasuk(chunks: Lazy<Map<Int, ByteArray>>, pasukNum: Int): Map<Int, List<String>> {
+    private fun decodePasuk(chunks: Lazy<Map<Int, ByteArray>>, pasukNum: Int): Map<Int, List<PerushNoteRecord>> {
         val chunk = chunks.value[pasukNum] ?: return emptyMap()
         val grouped = PerushNoteBlobCodec.decode(chunk)
             .groupBy { it.perushId }
-            .mapValues { (_, notes) -> notes.sortedBy { it.noteIdx }.map { it.content } }
+            .mapValues { (_, notes) -> notes.sortedBy { it.noteIdx } }
         pasukDecodeScanCount.incrementAndGet()
         return grouped
     }
 
     private class PasukSlice(
-        val notes: Lazy<Map<Int, List<String>>>,
+        val notes: Lazy<Map<Int, List<PerushNoteRecord>>>,
     )
 
     private companion object {

@@ -43,17 +43,21 @@ data class Perush(
     fun withReadingMetric(metric: ReadingMetric?): Perush = copy(readingMetric = metric)
 }
 
-/** Perush name plus its lazily loaded note contents for one pasuk. */
+/** Perush name plus its lazily loaded note rows for one pasuk. */
 data class PerushNoteDisplay(
     /** Hebrew display name of the commentary. */
     val perushName: String,
     /** Catalog id retained for exact block measurement and selection identity. */
     val perushId: Int,
-    /** Already materialized note contents, or empty when [contentLoader] owns loading. */
-    val noteContents: List<String> = emptyList(),
+    /** Already materialized note rows, or empty when [contentLoader] owns loading. */
+    val noteRecords: List<PerushNoteRecord> = emptyList(),
     /** Blocking loader executed on the reader's background lane by the view layer. */
-    val contentLoader: (() -> List<String>)? = null,
+    val contentLoader: (() -> List<PerushNoteRecord>)? = null,
 ) {
+    /** Materialized HTML note contents in stored note order. */
+    val noteContents: List<String>
+        get() = noteRecords.map { it.content }
+
     /** Combined HTML content exactly like the reference display model. */
     val displayContent: String
         get() = noteContents.joinToString(" ")

@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.search.index
 
+import com.tanah.daily929.dev.search.SearchContentScope
 import com.tanah.daily929.dev.search.SearchOrdering
 import com.tanah.daily929.dev.search.SearchSort
 import com.tanah.daily929.dev.search.SearchText
@@ -133,11 +134,21 @@ object SearchIndexQueries {
         limit: Int,
         ordering: SearchOrdering,
         slimNotes: Boolean,
+        contentScope: SearchContentScope? = null,
     ): List<SearchIndexHitRow> {
         val bookIds = books.sorted()
         val placeholders = bookIds.joinToString(",") { "?" }
         val arguments = mutableListOf<Any?>(match)
         arguments.addAll(bookIds)
+        var scopeSql = ""
+        if (contentScope != null) {
+            scopeSql += " AND c.PerekId = ?"
+            arguments.add(contentScope.perekId)
+            contentScope.pasukNumber?.let { pasukNumber ->
+                scopeSql += " AND c.PasukNum = ?"
+                arguments.add(pasukNumber)
+            }
+        }
         var orderSql = "bm25($table), $table.rowid"
         if (ordering.sort == SearchSort.GENERATION) {
             val generationSql = generationCaseSql(table, ordering, arguments)
@@ -151,7 +162,7 @@ object SearchIndexQueries {
         }
         val sql = "SELECT $table.rowid AS RowId, c.PerekId, c.PasukNum, c.PerushId, $bodySql FROM $table " +
             "JOIN ${table}_documents c ON c.rowid = $table.rowid " +
-            "WHERE $table MATCH ? AND c.SeferId IN ($placeholders) " +
+            "WHERE $table MATCH ? AND c.SeferId IN ($placeholders)$scopeSql " +
             "ORDER BY $orderSql LIMIT ?"
         return connection.queryRows(sql, arguments).map(::mapHitRow)
     }

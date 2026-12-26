@@ -57,6 +57,9 @@ internal class ShellState {
     /** One-shot reader interaction restoration payload consumed by the next reader construction. */
     var readerInteractionRestore: ReaderInteractionRestore? = null
 
+    /** One-shot exact perush landing carried by a search-result push, consumed by the next reader construction. */
+    var pendingSearchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null
+
     /** The offline starter snapshot when a valid cache exists. */
     var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)
 

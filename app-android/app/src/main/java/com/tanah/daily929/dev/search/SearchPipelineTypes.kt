@@ -19,6 +19,16 @@ class SearchInput(
     val sort: SearchSort,
     /** Hit budget — clamped 1-50 inside the pipeline. */
     val limit: Int,
+    /** Reader content scope — null is the global corpus. */
+    val contentScope: SearchContentScope? = null,
+)
+
+/** Content corpus narrowing owned by a reader surface. */
+data class SearchContentScope(
+    /** Canonical perek the reader searches within. */
+    val perekId: Int,
+    /** Focused pasuk narrowing, or null for the whole chapter. */
+    val pasukNumber: Int? = null,
 )
 
 /** One progressive publication of the visible slice plus availability copy. */
@@ -102,7 +112,12 @@ interface SearchServices {
      * [completions]. Failures degrade to [RemoteSearchOutcome.Unavailable]
      * inside the merge, never throw here.
      */
-    fun startArticleSearch(phrase: String, limit: Int, completions: BlockingQueue<SearchRemoteMerge>): SearchRemoteMerge
+    fun startArticleSearch(
+        phrase: String,
+        limit: Int,
+        completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
+    ): SearchRemoteMerge
 
     /**
      * Starts the remote Tanahpedia entry search — same in-flight contract as
@@ -112,5 +127,6 @@ interface SearchServices {
         phrase: String,
         limit: Int,
         completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
     ): SearchRemoteMerge
 }

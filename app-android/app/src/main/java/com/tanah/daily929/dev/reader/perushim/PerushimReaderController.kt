@@ -87,6 +87,24 @@ class PerushimReaderController(
         notifyChanged()
     }
 
+    /** Reveals one search-hit perush, evicting selection tail entries when the cap is full. */
+    fun showPerushForSearch(perushId: Int) {
+        val next = PerushimSelectionPolicy.showForSearch(
+            sessionCheckedIds,
+            perushId,
+            preferences.inlineCommentaryLimit,
+        )
+        if (next == sessionCheckedIds) {
+            return
+        }
+        sessionCheckedIds = next
+        snapshot = snapshot.copy(
+            checkedPerushim = next,
+            progressProjection = PerushProgressProjection.HIDDEN,
+        )
+        notifyChanged()
+    }
+
     /** Restores session checked ids across process death; availability reconciliation still applies. */
     fun restoreCheckedPerushim(ids: List<Int>) {
         sessionCheckedIds = ids.distinct().take(preferences.inlineCommentaryLimit)

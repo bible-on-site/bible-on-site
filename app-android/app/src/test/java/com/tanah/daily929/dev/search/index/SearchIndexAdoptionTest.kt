@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.search.index
 
+import com.tanah.daily929.dev.reader.perushim.PerushNoteBlobCodec
+import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
+import com.tanah.daily929.dev.search.SearchContentScope
 import com.tanah.daily929.dev.search.SearchOrdering
 import com.tanah.daily929.dev.search.SearchSort
 import java.io.File
@@ -91,6 +94,65 @@ internal class SearchIndexAdoptionTest {
         assertTrue(hits[0].isCommentary)
         assertTrue(hits[0].body.contains("היטב"))
         assertEquals(7, hits[0].perushId)
+        engine.close()
+    }
+
+    /** Reader content scoping narrows slim note rows before body resolution and the hit cap. */
+    @Test
+    fun readerContentScopeNarrowsSlimNotes() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.UNUSED)
+        fixture.writeTanah()
+        fixture.writeNotes()
+        val versesFp = versesFingerprint()
+        val notesFp = notesFingerprint()
+        SearchIndexFixtures.createDeliveredIndex(
+            File(fixture.directory, SearchIndexTestText.DELIVERED_FILE),
+            versesFingerprint = versesFp,
+            notesFingerprint = notesFp,
+            slimNotes = true,
+            notesDocs = listOf(
+                FixtureIndexDoc(1, "", "באר", 1, 1, 7, 1, noteIdx = 0),
+                FixtureIndexDoc(2, "", "באר", 1, 2, 7, 1, noteIdx = 1),
+                FixtureIndexDoc(3, "", "באר", 2, 1, 7, 1, noteIdx = 0),
+            ),
+        )
+        fixture.sources.stagedPath = File(fixture.directory, SearchIndexTestText.DELIVERED_FILE).absolutePath
+        fixture.sources.blobs = mapOf(
+            1 to PerushNoteBlobCodec.encode(
+                listOf(
+                    PerushNoteRecord(perushId = 7, pasuk = 1, noteIdx = 0, content = "באר בפסוק א"),
+                    PerushNoteRecord(perushId = 7, pasuk = 2, noteIdx = 1, content = "באר בפסוק ב"),
+                ),
+            ),
+            2 to fixtureNoteBlob("באר בפרק אחר"),
+        )
+        val engine = fixture.engine()
+
+        val chapterHits = engine.search(
+            query = "באר",
+            searchPasuk = false,
+            searchPerush = true,
+            books = setOf(1),
+            limit = 10,
+            contentScope = SearchContentScope(perekId = 1),
+        )
+        val pasukHits = engine.search(
+            query = "באר",
+            searchPasuk = false,
+            searchPerush = true,
+            books = setOf(1),
+            limit = 10,
+            contentScope = SearchContentScope(perekId = 1, pasukNumber = 2),
+        )
+
+        assertEquals(
+            listOf(1 to 1, 1 to 2),
+            chapterHits.map { it.perekId to it.pasukNumber }
+                .sortedWith(compareBy({ it.first }, { it.second })),
+        )
+        assertEquals(listOf(1 to 2), pasukHits.map { it.perekId to it.pasukNumber })
+        assertEquals("באר בפסוק ב", pasukHits.single().body)
+        assertEquals(1, pasukHits.single().noteIdx)
         engine.close()
     }
 

@@ -96,6 +96,9 @@ internal object SearchIndexTestText {
     /** The opening word — the primary needle. */
     const val OPENING_WORD = "בראשית"
 
+    /** A mid-verse needle shared by regeneration and scoped-search cases. */
+    const val GOD_WORD = "אלהים"
+
     /** Placeholder verse text for cases where verses content is irrelevant. */
     const val UNUSED = "unused"
 

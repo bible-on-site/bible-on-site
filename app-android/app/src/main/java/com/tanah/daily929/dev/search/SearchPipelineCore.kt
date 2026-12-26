@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.calendar.Gematria
-import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.search.index.SearchIndexEngine
 
 /**
@@ -51,8 +50,12 @@ object SearchPipelineCore {
         private val isCancelled: () -> Boolean,
         private val publish: (SearchPublication) -> Unit,
     ) {
-        /** Normalized phrase with the honorific stripped — the reference's OptimizedSearchPhrase. */
-        private val phrase = SearchText.normalize(input.rawPhrase).removePrefix("הרב ")
+        /** Normalized content phrase — author titles alone tolerate dropping the optional honorific. */
+        private val phrase = SearchText.normalize(input.rawPhrase)
+
+        /** The reference's OptimizedSearchPhrase — only author identity strips the optional honorific. */
+        private val authorPhrase = phrase.removePrefix("הרב ")
+        private val hitLimit = input.limit.coerceIn(1, MAX_RESULTS_LIMIT)
         private val results = mutableListOf<SearchResult>()
         private val availability = mutableListOf<String>()
         private var showPerushimDownloadLink = false
@@ -66,9 +69,10 @@ object SearchPipelineCore {
 
         /** The whole version end-to-end: availability copy, remote start, local stages, remote merges. */
         fun execute() {
-            collectAvailabilityCopy()
-            startRemoteMerges()
             try {
+                throwIfCancelled(isCancelled)
+                collectAvailabilityCopy()
+                startRemoteMerges()
                 runLocalStages()
                 consumeRemoteMerges()
                 throwIfCancelled(isCancelled)
@@ -100,27 +104,30 @@ object SearchPipelineCore {
          */
         private fun startRemoteMerges() {
             if (SearchKind.ARTICLES in effectiveKinds) {
-                services.startArticleSearch(phrase, input.limit, completions)
+                services.startArticleSearch(phrase, hitLimit, completions, isCancelled)
                 pendingMerges += 1
             }
             if (SearchKind.TANAHPEDIA in effectiveKinds) {
-                services.startTanahpediaSearch(phrase, input.limit, completions)
+                services.startTanahpediaSearch(phrase, hitLimit, completions, isCancelled)
                 pendingMerges += 1
             }
         }
 
         /** The local progressive stages — authors, screens, perakim, then per-table content hits. */
         private fun runLocalStages() {
+            val localIndex = GlobalSearchIndex(services.catalog)
             if (SearchKind.AUTHOR in effectiveKinds) {
-                results += authorResults(input, phrase, services)
+                results += authorResults(hitLimit, authorPhrase, services)
             }
             if (SearchKind.SCREEN in effectiveKinds) {
-                results += NavigationSearchCatalog.find(phrase).map { ScreenSearchResult(it, phrase) }
+                results += localIndex.findScreens(phrase).map { hit ->
+                    ScreenSearchResult(hit.route, hit.title, hit.subtitle, phrase)
+                }
                 publishStage()
             }
             if (SearchKind.PEREK in effectiveKinds) {
                 throwIfCancelled(isCancelled)
-                results += perekResults(input, phrase, services.catalog, isCancelled)
+                results += perekResults(input, phrase, localIndex, isCancelled)
             }
             throwIfCancelled(isCancelled)
             publishStage()
@@ -144,8 +151,9 @@ object SearchPipelineCore {
                     searchPasuk = tableActive,
                     searchPerush = !tableActive,
                     books = input.enabledSefarim,
-                    limit = input.limit,
+                    limit = hitLimit,
                     ordering = ordering,
+                    contentScope = input.contentScope,
                     isCancelled = isCancelled,
                 )
                 for (hit in hits) {
@@ -194,7 +202,7 @@ object SearchPipelineCore {
             if (!isCurrent()) {
                 return
             }
-            val visible = visibleSlice(results, input.sort, input.limit)
+            val visible = visibleSlice(results, input.sort, hitLimit)
             publish(
                 SearchPublication(
                     results = visible,
@@ -227,7 +235,7 @@ object SearchPipelineCore {
     /** Upper results cap of the reference clamp. */
     const val MAX_RESULTS_LIMIT = 50
 
-    private fun authorResults(input: SearchInput, phrase: String, services: SearchServices): List<SearchResult> =
+    private fun authorResults(hitLimit: Int, phrase: String, services: SearchServices): List<SearchResult> =
         services.authors()
             .map { author -> author to SearchText.scoreNormalized(author.name, phrase) }
             .filter { (_, score) -> score > 0 }
@@ -243,57 +251,35 @@ object SearchPipelineCore {
                 }
             }
             .sortedByDescending { it.score }
-            .take(input.limit.coerceIn(1, MAX_RESULTS_LIMIT))
+            .take(hitLimit)
 
     /**
-     * The perek pipeline — exact reference semantics: numeric query words in
-     * 1-929 transform to Hebrew letters so they match the letter-rendered
-     * source; the score is the best of source-vs-reference and
-     * header-vs-phrase; generation ordering pins perakim before all content.
+     * Converts the shared index's scored perek hits into pipeline results.
+     * Filtering happens after matching because the index already ordered the
+     * full catalog with the reference spelling variants; disabled sefarim are
+     * a provider constraint, never a separate matching dialect.
      */
     internal fun perekResults(
         input: SearchInput,
         phrase: String,
-        catalog: PerekCatalog?,
+        localIndex: GlobalSearchIndex,
         isCancelled: () -> Boolean,
-    ): List<SearchResult> {
-        val referenceQuery = phrase.split(' ').joinToString(" ") { word ->
-            val number = word.toIntOrNull()
-            if (number != null && number in 1..LAST_PEREK_ID) Gematria.toLetters(number) else word
+    ): List<SearchResult> = localIndex.findPerakim(phrase)
+        .filter { hit ->
+            throwIfCancelled(isCancelled)
+            hit.seferId in input.enabledSefarim
         }
-        val normalizedReference = SearchText.normalize(referenceQuery)
-        return catalog?.perakim?.values.orEmpty()
-            .asSequence()
-            .filter { perek ->
-                throwIfCancelled(isCancelled)
-                perek.seferId in input.enabledSefarim
+        .map { hit ->
+            PerekSearchResult(
+                perekId = hit.perekId ?: 0,
+                seferId = hit.seferId ?: 0,
+                source = hit.title,
+                header = hit.subtitle,
+                searchPhrase = phrase,
+            ).apply {
+                score = hit.score
             }
-            .map { perek ->
-                val source = catalog?.perekSource(perek.perekId).orEmpty()
-                val score = maxOf(
-                    SearchText.scoreNormalized(source, normalizedReference),
-                    SearchText.scoreNormalized(perek.header, phrase),
-                )
-                Triple(perek, source, score)
-            }
-            .filter { (_, _, score) -> score > 0 }
-            .sortedWith(
-                compareByDescending<Triple<com.tanah.daily929.dev.catalog.CatalogPerek, String, Int>> { it.third }
-                    .thenBy { it.first.perekId },
-            )
-            .map { (perek, source, score) ->
-                PerekSearchResult(
-                    perekId = perek.perekId,
-                    seferId = perek.seferId,
-                    source = source,
-                    header = perek.header,
-                    searchPhrase = phrase,
-                ).apply {
-                    this.score = score
-                }
-            }
-            .toList()
-    }
+        }
 
     private fun contentResult(
         hit: com.tanah.daily929.dev.search.index.SearchIndexHit,
@@ -310,6 +296,7 @@ object SearchPipelineCore {
                 perushId = hit.perushId,
                 perekId = hit.perekId,
                 pasukNumber = hit.pasukNumber,
+                noteIdx = hit.noteIdx,
                 noteText = hit.body,
                 searchPhrase = phrase,
             ).apply {
@@ -330,9 +317,6 @@ object SearchPipelineCore {
             }
         }
     }
-
-    /** The last canonical perek id — the numeric-word transform bound. */
-    const val LAST_PEREK_ID = 929
 
     /** The completion-queue poll slice — short enough that cancellation stays responsive. */
     private const val COMPLETION_POLL_MILLIS = 50L

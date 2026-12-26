@@ -3,11 +3,14 @@ package com.tanah.daily929.dev.search.ui
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.search.AndroidSearchEnvironment
+import com.tanah.daily929.dev.search.SearchController
 import com.tanah.daily929.dev.search.SearchKind
 import com.tanah.daily929.dev.search.SearchResult
+import com.tanah.daily929.dev.search.SearchSort
 
 /**
  * The Compose-state bridge over the versioned [com.tanah.daily929.dev.search.SearchController]
@@ -24,25 +27,25 @@ import com.tanah.daily929.dev.search.SearchResult
  * - regained prerequisites (network, commentary pack) re-run an open search
  *   — the acceptance contract's availability state machine.
  */
-class SearchScreenState(
+internal class SearchScreenState(
     environment: AndroidSearchEnvironment,
     /** Result-tap navigation sink — the shell routes by result kind. */
     private val onNavigate: (SearchResult) -> Unit,
     /** The perushim-download navigation sink — the availability link row invokes it. */
     val onOpenPerushimDownload: () -> Unit,
     /** The controller instance — the global surface uses the environment's, the in-reader bar its own scoped one. */
-    private val controller: com.tanah.daily929.dev.search.SearchController = environment.controller,
+    internal val controller: SearchController = environment.controller,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val environment = environment
 
     /** The live query text. */
     var query by mutableStateOf("")
-        private set
+        internal set
 
     /** Visible results — empty while typing or when nothing matched. */
     var results by mutableStateOf<List<SearchResult>>(emptyList())
-        private set
+        internal set
 
     /** True while a search version executes. */
     var isLoading by mutableStateOf(false)
@@ -50,11 +53,11 @@ class SearchScreenState(
 
     /** Failure copy, empty when healthy. */
     var errorMessage by mutableStateOf("")
-        private set
+        internal set
 
     /** Availability explanation copy, empty when every selected kind can serve. */
     var availabilityMessage by mutableStateOf("")
-        private set
+        internal set
 
     /** True when the availability copy invites the perushim-pack download. */
     var showPerushimDownloadLink by mutableStateOf(false)
@@ -62,10 +65,18 @@ class SearchScreenState(
 
     /** Persisted recent searches — re-read whenever the query empties. */
     var recentSearches by mutableStateOf<List<String>>(emptyList())
-        private set
+        internal set
 
     /** Enabled kinds mirror — the filter sheet reads and writes through the controller. */
     val filters = controller.filters
+
+    /** Compose observation tick of imperative filter mutations. */
+    var filterVersion by mutableIntStateOf(0)
+        internal set
+
+    /** Compose observation tick of connectivity/pack prerequisite transitions. */
+    var prerequisiteVersion by mutableIntStateOf(0)
+        private set
 
     /** Catalog-backed sefer-name lookup — the composition installs it for the books sheet. */
     var seferNameLookup: ((Int) -> String?)? = null
@@ -78,8 +89,14 @@ class SearchScreenState(
     var placeholder by mutableStateOf(SearchCopy.PLACEHOLDER)
 
     private val debouncer = SearchDebouncer(mainHandler)
+    private var debounceWaiting = false
+    private var observedStarterSnapshot = environment.starterSnapshot
+    private val prerequisiteChangedListener: () -> Unit = {
+        mainHandler.post { onPrerequisiteRegained() }
+    }
 
     init {
+        environment.addPrerequisiteChangedListener(prerequisiteChangedListener)
         controller.publicationListener = { publication ->
             mainHandler.post {
                 results = publication.results
@@ -88,25 +105,35 @@ class SearchScreenState(
             }
         }
         controller.loadingListener = { loading ->
-            mainHandler.post { isLoading = loading }
+            mainHandler.post {
+                // A false publication belonging to the just-cancelled worker must
+                // not erase the visible searching state of the debounce window.
+                if (!debounceWaiting || loading) {
+                    isLoading = loading
+                }
+            }
         }
         controller.errorListener = { message ->
             mainHandler.post { errorMessage = message }
         }
-        recentSearches = controller.history.entries
+        recentSearches = controller.history.read()
     }
 
-    /** Opens the panel and focuses the input — the navigation-button contract. */
+    /** Opens the panel and focuses the input — a restored non-empty session searches again immediately. */
     fun open() {
         isPanelOpen = true
         environment.ensureAuthorsLoaded()
+        if (query.isNotBlank()) {
+            scheduleSearch(0)
+        }
     }
 
     /** Closes the panel — superseded searches never publish again. */
     fun close() {
         isPanelOpen = false
-        cancelDebounce()
-        controller.cancelInFlight()
+        debounceWaiting = false
+        debouncer.cancel()
+        controller.cancelSearch()
     }
 
     /** Every keystroke: update, clear, debounce — exactly the reference ordering. */
@@ -115,35 +142,50 @@ class SearchScreenState(
         results = emptyList()
         availabilityMessage = ""
         if (text.isBlank()) {
-            recentSearches = controller.history.entries
+            recentSearches = controller.history.read()
         }
         scheduleSearch(DEBOUNCE_MILLIS)
     }
 
-    /** Submit — remember in history and search immediately. */
-    fun submit() {
+    /** Submit — or load a tapped history phrase — remember it and search immediately. */
+    fun submit(phrase: String? = null) {
+        if (phrase != null) {
+            query = phrase
+        }
         if (query.isNotBlank()) {
             controller.history.record(query)
         }
         scheduleSearch(0)
     }
 
-    /** Filter toggles re-run the open search immediately. */
-    fun onFiltersChanged() {
+    /** Filter changes re-run immediately; [reset] first restores every filter and execution option. */
+    fun onFiltersChanged(reset: Boolean = false) {
+        if (reset) {
+            filters.resetKindsToDefaults()
+            filters.setAllSefarimEnabled(true)
+            controller.resultsLimit = SearchController.DEFAULT_RESULTS_LIMIT
+            controller.sorting = SearchSort.RELEVANCE
+        }
+        filterVersion++
         scheduleSearch(0)
     }
 
-    /** A regained prerequisite re-runs the open search — called when connectivity or pack state flips. */
+    /** A prerequisite/data transition refreshes sheet availability and re-runs whatever the transition can complete. */
     fun onPrerequisiteRegained() {
-        if (isPanelOpen && query.isNotBlank() && controller.hasRegainedAvailableKind()) {
+        // Connectivity regain is also the lazy authors retry signal; once the
+        // snapshot arrives its observer notification re-runs the open query.
+        environment.ensureAuthorsLoaded()
+        prerequisiteVersion++
+        val starterSnapshot = environment.starterSnapshot
+        val authorsArrived = starterSnapshot !== observedStarterSnapshot &&
+            starterSnapshot?.authors?.isNotEmpty() == true &&
+            filters.isKindEnabled(SearchKind.AUTHOR)
+        observedStarterSnapshot = starterSnapshot
+        val activeQuery = isPanelOpen && query.isNotBlank()
+        val rerunNeeded = controller.hasRegainedAvailableKind() || authorsArrived
+        if (activeQuery && rerunNeeded) {
             scheduleSearch(0)
         }
-    }
-
-    /** History-row tap — the phrase loads into the input and searches. */
-    fun selectRecent(phrase: String) {
-        query = phrase
-        scheduleSearch(0)
     }
 
     /** Result tap — remember, cancel in-flight, navigate. */
@@ -151,16 +193,18 @@ class SearchScreenState(
         if (query.isNotBlank()) {
             controller.history.record(query)
         }
-        cancelDebounce()
-        controller.cancelInFlight()
+        debounceWaiting = false
+        debouncer.cancel()
+        controller.cancelSearch()
         onNavigate(result)
     }
 
     /** Result ordering preference. */
-    var sorting: com.tanah.daily929.dev.search.SearchSort
+    var sorting: SearchSort
         get() = controller.sorting
         set(value) {
             controller.sorting = value
+            filterVersion++
             scheduleSearch(0)
         }
 
@@ -169,25 +213,35 @@ class SearchScreenState(
         get() = controller.resultsLimit
         set(value) {
             controller.resultsLimit = value
+            filterVersion++
             scheduleSearch(0)
         }
 
     private fun scheduleSearch(delayMillis: Long) {
         debouncer.cancel()
+        // Cancellation is versioned at keystroke time, not only when the
+        // debounce fires: an older worker must never republish into the
+        // freshly cleared result list during the 500 ms window.
+        controller.cancelSearch()
         if (!isPanelOpen || query.isBlank()) {
-            controller.cancelInFlight()
+            debounceWaiting = false
+            isLoading = false
             return
         }
+        debounceWaiting = true
+        isLoading = true
         debouncer.schedule(delayMillis) {
+            debounceWaiting = false
             controller.search(query)
         }
     }
 
-    private fun cancelDebounce() = debouncer.cancel()
-
     /** Detaches listeners — the composition disposes with the screen. */
     fun dispose() {
-        cancelDebounce()
+        debounceWaiting = false
+        debouncer.cancel()
+        controller.cancelSearch()
+        environment.removePrerequisiteChangedListener(prerequisiteChangedListener)
         controller.publicationListener = null
         controller.loadingListener = null
         controller.errorListener = null

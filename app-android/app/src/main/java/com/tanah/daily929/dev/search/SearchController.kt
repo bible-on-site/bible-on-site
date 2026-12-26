@@ -22,7 +22,7 @@ class SearchController(
     /** Factory of the pipeline service dependencies — invoked per search so catalog/probe snapshots stay fresh. */
     private val servicesFactory: () -> SearchServices,
     /** The durable recent-searches store. */
-    val history: SearchHistory,
+    val history: GlobalSearchHistory,
 ) {
     /** Filter state — selected kinds and sefarim with the availability probes applied. */
     val filters = SearchFilterState()
@@ -34,6 +34,10 @@ class SearchController(
     /** Hit budget per search — clamped inside the pipeline. */
     @Volatile
     var resultsLimit: Int = DEFAULT_RESULTS_LIMIT
+
+    /** Reader-owned corpus narrowing, null for the global corpus. */
+    @Volatile
+    var contentScope: SearchContentScope? = null
 
     private val searchVersion = AtomicInteger(0)
     private val cancelled = AtomicBoolean(false)
@@ -111,8 +115,13 @@ class SearchController(
         }
         setLoading(true, version)
         setError("", version)
+        val cancellation = AtomicBoolean(false)
+        // Cancellation identity exists before the queued worker body starts.
+        // Otherwise cancel-then-type could flip nothing and a stale queued
+        // version would still open remote requests before its version probe ran.
+        inFlightCancellation = cancellation
         worker.execute {
-            runVersion(version, phrase, isCancelled)
+            runVersion(version, phrase, isCancelled, cancellation)
         }
     }
 
@@ -146,9 +155,12 @@ class SearchController(
      * is the one control-flow exception rethrown through the boundary.
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun runVersion(version: Int, phrase: String, externalCancellation: AtomicBoolean) {
-        val cancellation = AtomicBoolean(false)
-        inFlightCancellation = cancellation
+    private fun runVersion(
+        version: Int,
+        phrase: String,
+        externalCancellation: AtomicBoolean,
+        cancellation: AtomicBoolean,
+    ) {
         val services = servicesFactory()
         val input = SearchInput(
             rawPhrase = phrase,
@@ -156,6 +168,7 @@ class SearchController(
             enabledSefarim = filters.enabledSefarim(),
             sort = sorting,
             limit = resultsLimit,
+            contentScope = contentScope,
         )
         val online = safeProbe(networkProbe)
         val pack = safeProbe(commentaryPackProbe)
@@ -171,10 +184,10 @@ class SearchController(
                 isCancelled = { cancellation.get() || externalCancellation.get() || searchVersion.get() != version },
                 publish = { publication -> publish(publication, version) },
             )
-        } catch (ex: Throwable) {
+        } catch (ex: Exception) {
             if (searchVersion.get() == version && ex !is SearchPipelineCancellation) {
+                System.err.println("Search version $version failed: ${ex.message}")
                 setError(SearchPipelineCore.ERROR_MESSAGE, version)
-                throw ex
             }
         } finally {
             setLoading(false, version)
@@ -213,15 +226,15 @@ class SearchController(
     companion object {
         /** The default hit budget of the reference surface. */
         const val DEFAULT_RESULTS_LIMIT = 10
-
-        /** Runs an availability probe defensively — failure assumes available, exactly the reference contract. */
-        @Suppress("TooGenericExceptionCaught")
-        fun safeProbe(probe: () -> Boolean): Boolean = try {
-            probe()
-        } catch (_: Throwable) {
-            true
-        }
     }
+}
+
+/** Runs an availability probe defensively — failure assumes available, exactly the reference contract. */
+@Suppress("TooGenericExceptionCaught")
+private fun safeProbe(probe: () -> Boolean): Boolean = try {
+    probe()
+} catch (_: Throwable) {
+    true
 }
 
 /** Wraps the factory services with the controller's defensive probes. */
@@ -230,7 +243,7 @@ private class ProbedSearchServices(
     private val networkProbe: () -> Boolean,
     private val commentaryPackProbe: () -> Boolean,
 ) : SearchServices by delegate {
-    override fun networkProbe(): Boolean = SearchController.safeProbe(networkProbe)
+    override fun networkProbe(): Boolean = safeProbe(networkProbe)
 
-    override fun commentaryPackProbe(): Boolean = SearchController.safeProbe(commentaryPackProbe)
+    override fun commentaryPackProbe(): Boolean = safeProbe(commentaryPackProbe)
 }

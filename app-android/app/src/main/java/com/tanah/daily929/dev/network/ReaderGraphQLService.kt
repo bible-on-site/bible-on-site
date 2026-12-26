@@ -52,23 +52,34 @@ class ReaderGraphQLService(
     ).dedications
 
     /** Runs the remote article-content search — the page, or null when the API served no data payload. */
-    fun searchArticles(phrase: String, limit: Int): SearchArticlesOperation.Page? = execute(
+    fun searchArticles(
+        phrase: String,
+        limit: Int,
+        isCancelled: () -> Boolean = { false },
+    ): SearchArticlesOperation.Page? = execute(
         action = ACTION_SEARCH_ARTICLES,
         operation = SearchArticlesOperation(phrase, limit),
+        isCancelled = isCancelled,
     ).searchArticles
 
     /** Runs the remote Tanahpedia entry search — ranked entries, empty when the API served none. */
-    fun searchTanahpediaEntries(phrase: String, limit: Int): List<SearchTanahpediaEntriesOperation.Hit> = execute(
+    fun searchTanahpediaEntries(
+        phrase: String,
+        limit: Int,
+        isCancelled: () -> Boolean = { false },
+    ): List<SearchTanahpediaEntriesOperation.Hit> = execute(
         action = ACTION_SEARCH_TANAHPEDIA,
         operation = SearchTanahpediaEntriesOperation(phrase, limit),
+        isCancelled = isCancelled,
     ).searchTanahpediaEntries.orEmpty()
 
     private fun <Variables, ResponseData> execute(
         action: String,
         operation: GraphQLOperation<Variables, ResponseData>,
+        isCancelled: () -> Boolean = { false },
     ): ResponseData {
         try {
-            return operationClient.execute(operation)
+            return operationClient.execute(operation, isCancelled)
         } catch (error: IOException) {
             logFailure(action, DETAIL_TRANSPORT_IO, DiagnosticSeverity.WARNING, error)
             throw error

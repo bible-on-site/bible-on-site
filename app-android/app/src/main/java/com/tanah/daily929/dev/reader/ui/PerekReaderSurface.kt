@@ -71,6 +71,13 @@ class PerekReaderSurface(
 
     /** A pending pasuk landing — scroll+highlight after the chapter loads. */
     var pendingPasukLanding: Int?
+        get() = pasukLandingRequest.target?.pasukNumber
+        set(value) {
+            pasukLandingRequest.target = value?.let(ReaderLandingTarget::Pasuk)
+        }
+
+    /** A pending exact search landing — scripture or commentary — after the chapter settles. */
+    var pendingReaderLanding: ReaderLandingTarget?
         get() = pasukLandingRequest.target
         set(value) {
             pasukLandingRequest.target = value
@@ -296,6 +303,7 @@ class PerekReaderSurface(
             return
         }
         released = true
+        searchOverlay?.close()
         perushimChrome.close()
         controller.close()
     }
@@ -346,7 +354,9 @@ class PerekReaderSurface(
             !controller.modes.taamimTableLoadFailed
         val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-        pasukLandingRequest.takeIfReady(ready)?.let(page::scrollToPasukAfterLayout)
+        pasukLandingRequest.takeIfReady(ready)?.let { target ->
+            page.pasukLanding.scrollAfterLayout(target)
+        }
     }
 
     // --- Page callbacks ---------------------------------------------------------
@@ -385,6 +395,15 @@ class PerekReaderSurface(
             val bottomChromeVisible = !fullscreen && bottomBar.isVisible
             return if (bottomChromeVisible) {
                 dp(BOTTOM_BAR_HEIGHT_DP)
+            } else {
+                0
+            }
+        }
+
+        override fun topChromeObstructionPx(): Int {
+            val topChromeVisible = !fullscreen && topChrome.isVisible
+            return if (topChromeVisible) {
+                dp(TOP_CHROME_HEIGHT_DP)
             } else {
                 0
             }

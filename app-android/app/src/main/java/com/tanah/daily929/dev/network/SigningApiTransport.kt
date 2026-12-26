@@ -19,8 +19,14 @@ class SigningApiTransport(
     private val nonceFactory: () -> String = { UUID.randomUUID().toString().replace("-", "") },
 ) : ApiTransport {
     /** Signs [request] when possible and executes it through the delegate transport. */
-    override fun execute(request: ApiHttpRequest): ApiHttpResponse {
-        val credential = credentialProvider.resolve() ?: return delegate.execute(request)
+    override fun execute(request: ApiHttpRequest): ApiHttpResponse = delegate.execute(signedRequest(request))
+
+    /** Cancellation-aware form used by typed operations that carry an end-to-end budget. */
+    override fun execute(request: ApiHttpRequest, isCancelled: () -> Boolean): ApiHttpResponse =
+        delegate.execute(signedRequest(request), isCancelled)
+
+    private fun signedRequest(request: ApiHttpRequest): ApiHttpRequest {
+        val credential = credentialProvider.resolve() ?: return request
         val path = request.uri.rawPath?.takeUnless(String::isEmpty) ?: "/"
         val input = ApiRequestSigner.SigningInput(
             method = request.method,
@@ -32,7 +38,7 @@ class SigningApiTransport(
         val signedHeaders = ApiRequestSigner.sign(credential, input).asHeaderMap()
         val signedHeaderNames = signedHeaders.keys.mapTo(mutableSetOf()) { name -> name.lowercase() }
         val preservedHeaders = request.headers.filterKeys { name -> name.lowercase() !in signedHeaderNames }
-        return delegate.execute(request.withHeaders(preservedHeaders + signedHeaders))
+        return request.withHeaders(preservedHeaders + signedHeaders)
     }
 
     private companion object {

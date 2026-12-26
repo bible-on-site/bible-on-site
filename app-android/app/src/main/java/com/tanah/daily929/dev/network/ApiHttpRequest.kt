@@ -13,6 +13,9 @@ import java.net.URI
  * they cannot participate in the signed API wire contract.
  * @property connectTimeoutMillis connect timeout in milliseconds; zero uses the platform infinite timeout.
  * @property readTimeoutMillis read timeout in milliseconds; zero uses the platform infinite timeout.
+ * @property totalTimeoutMillis end-to-end exchange budget in milliseconds; zero disables the total budget.
+ *   Unlike the inactivity-based connect/read timeouts, this covers connect, request upload,
+ *   response waiting and response-body download together.
  */
 class ApiHttpRequest(
     val method: String,
@@ -21,6 +24,7 @@ class ApiHttpRequest(
     headers: Map<String, String> = emptyMap(),
     val connectTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
     val readTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+    val totalTimeoutMillis: Int = 0,
 ) {
     private val bodyBytes = body.copyOf()
 
@@ -37,6 +41,7 @@ class ApiHttpRequest(
         validateHttpUri(uri)
         require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
         require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
+        require(totalTimeoutMillis >= 0) { "total timeout must not be negative" }
     }
 
     /** Returns the same request with [newHeaders], preserving every other wire input. */
@@ -47,6 +52,7 @@ class ApiHttpRequest(
         headers = newHeaders,
         connectTimeoutMillis = connectTimeoutMillis,
         readTimeoutMillis = readTimeoutMillis,
+        totalTimeoutMillis = totalTimeoutMillis,
     )
 
     /** Shared request-input constants. */

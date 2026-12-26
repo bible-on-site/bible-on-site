@@ -22,8 +22,14 @@ internal class ShellNavigator(
     var featuredBinder: FeaturedCardBinder? = null
 
     /** User-initiated push — absorbed while a transition is in flight. */
-    fun pushUser(route: ShellRoute) {
-        state.gate.runUserNavigation { performPush(route) }
+    fun pushUser(
+        route: ShellRoute,
+        searchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null,
+    ) {
+        state.gate.runUserNavigation {
+            state.pendingSearchReaderPerushLanding = searchReaderPerushLanding
+            performPush(route)
+        }
     }
 
     /** Dependent/programmatic push — queued behind any in-flight transition. */
@@ -125,6 +131,12 @@ internal class ShellNavigator(
         if (route !is ShellRoute.PerekReader) {
             state.readerSurface?.release()
             state.readerSurface = null
+            state.pendingSearchReaderPerushLanding = null
+        } else if (!readerSurfaceAvailable) {
+            // A one-shot landing belongs transactionally to its accepted push:
+            // when this render cannot construct a reader, it must not leak into
+            // an unrelated reader opened later.
+            state.pendingSearchReaderPerushLanding = null
         }
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()

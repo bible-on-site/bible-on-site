@@ -12,9 +12,10 @@ import kotlin.math.roundToInt
  * call onto the remote lane immediately (the in-flight contract) and posts
  * the merge into the pipeline's completion queue when done. Failures degrade
  * to availability notes inside the merge, never throw — exactly the
- * reference's failure boundary. The transport's bounded request timeout
- * stands in for the reference's explicit search timeout: an unreachable API
- * degrades instead of hanging.
+ * reference's failure boundary. The typed operations carry the contractual
+ * end-to-end timeout, while the caller's cancellation probe aborts superseded
+ * requests so a stalled response cannot retain sockets or worker capacity
+ * after its search version is dead.
  */
 object SearchRemoteServices {
     /** The article failure-copy variants — exact reference strings. */
@@ -36,11 +37,12 @@ object SearchRemoteServices {
         limit: Int,
         remoteLane: Executor,
         completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
     ): SearchRemoteMerge {
         val merge = QueuedMerge()
         remoteLane.execute {
             completions.put(merge.apply {
-                outcome = runArticleSearch(service, phrase, limit)
+                outcome = runArticleSearch(service, phrase, limit, isCancelled)
             })
         }
         return merge
@@ -53,11 +55,12 @@ object SearchRemoteServices {
         limit: Int,
         remoteLane: Executor,
         completions: BlockingQueue<SearchRemoteMerge>,
+        isCancelled: () -> Boolean,
     ): SearchRemoteMerge {
         val merge = QueuedMerge()
         remoteLane.execute {
             completions.put(merge.apply {
-                outcome = runTanahpediaSearch(executor, phrase, limit)
+                outcome = runTanahpediaSearch(executor, phrase, limit, isCancelled)
             })
         }
         return merge
@@ -69,12 +72,13 @@ object SearchRemoteServices {
         service: ReaderGraphQLService?,
         phrase: String,
         limit: Int,
+        isCancelled: () -> Boolean,
     ): RemoteSearchOutcome {
         if (service == null) {
             return RemoteSearchOutcome.Unavailable(ARTICLES_OFFLINE_MESSAGE)
         }
         return try {
-            val page = service.searchArticles(phrase, limit)
+            val page = service.searchArticles(phrase, limit, isCancelled)
             if (page == null) {
                 RemoteSearchOutcome.Unavailable(ARTICLES_OFFLINE_MESSAGE)
             } else {
@@ -106,12 +110,13 @@ object SearchRemoteServices {
         executor: TanahpediaSearchExecutor?,
         phrase: String,
         limit: Int,
+        isCancelled: () -> Boolean,
     ): RemoteSearchOutcome {
         if (executor == null) {
             return RemoteSearchOutcome.Unavailable(TANAHPEDIA_FAILURE_MESSAGE)
         }
         return try {
-            val hits = executor.search(phrase, limit).map { hit ->
+            val hits = executor.search(phrase, limit, isCancelled).map { hit ->
                 TanahpediaSearchResult(
                     entryId = hit.id.orEmpty(),
                     uniqueName = hit.uniqueName.orEmpty(),
@@ -145,5 +150,5 @@ object SearchRemoteServices {
  */
 fun interface TanahpediaSearchExecutor {
     /** Runs the bounded entry search — throws on failure, the caller degrades. */
-    fun search(phrase: String, limit: Int): List<SearchTanahpediaEntriesOperation.Hit>
+    fun search(phrase: String, limit: Int, isCancelled: () -> Boolean): List<SearchTanahpediaEntriesOperation.Hit>
 }
