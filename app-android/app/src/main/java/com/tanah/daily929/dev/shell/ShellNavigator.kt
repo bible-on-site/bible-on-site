@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.shell
 
 import android.app.Activity
 import android.os.Handler
+import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import java.util.concurrent.ExecutorService
@@ -31,6 +32,16 @@ internal class ShellNavigator(
         state.gate.runQueuedNavigation { performPush(route) }
     }
 
+    fun openContentTarget(target: AppLink.Target) {
+        state.gate.runQueuedNavigation {
+            if (state.linkChannel.pendingTarget() == target) state.linkChannel.consume()
+            state.readerArticlesOpen = false
+            state.navigationModel.openLinkedTarget(target)
+            renderCurrentRoute()
+            settleGate()
+        }
+    }
+
     /** Rail destination navigation — alternating top-level destinations replace rather than accumulate. */
     fun pushRailDestination(route: ShellRoute) {
         if (state.navigationModel.currentRoute() == route) {
@@ -48,6 +59,7 @@ internal class ShellNavigator(
     fun navigateHome() {
         state.gate.runUserNavigation {
             if (state.navigationModel.navigateHome()) {
+                state.readerArticlesOpen = false
                 renderCurrentRoute()
             }
             settleGate()
@@ -87,7 +99,9 @@ internal class ShellNavigator(
         }
         installer.onOpenPerekLink = { target ->
             val liveReader = state.readerSurface
-            if (liveReader != null) {
+            if (target.articleId != null) {
+                openContentTarget(target)
+            } else if (liveReader != null) {
                 state.navigationModel.updateCurrentReaderTarget(
                     perekId = target.perekId,
                     pasukNumber = target.pasukNumber,
@@ -109,6 +123,7 @@ internal class ShellNavigator(
         state.readerSurface?.release()
         val surface = installer.createSurface(route)
         state.readerSurface = surface
+        if (surface != null) state.articleFeature?.installReaderArticles(surface)
         return surface
     }
 
@@ -144,6 +159,7 @@ internal class ShellNavigator(
 
     /** The shared push body — every push renders synchronously then settles the gate. */
     private val performPush: (ShellRoute) -> Unit = { route ->
+        if (route is ShellRoute.PerekReader) state.readerArticlesOpen = false
         state.navigationModel.push(route)
         renderCurrentRoute()
         settleGate()

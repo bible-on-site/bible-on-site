@@ -58,6 +58,7 @@ internal class ProductShellController(
         }
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
+        state.articleFeature = ShellArticles(activity, state, handler, background, navigator, linkRouter)
         restoreInstanceState(savedInstanceState)
         if (savedInstanceState == null) {
             AppLink.parse(activity.intent?.dataString)?.let { target ->
@@ -178,6 +179,7 @@ internal class ProductShellController(
         // Startup always completes — even fully degraded — and swaps away from loading.
         state.startupComplete = true
         navigator.renderCurrentRoute()
+        state.articleFeature?.refresh()
         if (coldStartLinkPending) {
             coldStartLinkPending = false
             state.linkChannel.pendingTarget()?.let { linkRouter.route(it) }

@@ -39,6 +39,9 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
+import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
+import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
@@ -266,7 +269,9 @@ private fun ScaffoldDestinationContent(
     val packInteraction = (route as? ShellRoute.Scaffold)
         ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
-    if (packInteraction != null) {
+    if (route is ShellRoute.ArticleList || route is ShellRoute.ArticleDetail) {
+        ArticleDestination(route, state, navigator, capsuleVisible)
+    } else if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
             preferences = state.preferences,
@@ -289,6 +294,33 @@ private fun ScaffoldDestinationContent(
                 navigator = navigator,
             ),
         )
+    }
+}
+
+@Composable
+private fun ArticleDestination(
+    route: ShellRoute,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+) {
+    val feature = state.articleFeature ?: return
+    val context = LocalContext.current
+    val modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(bottom = if (capsuleVisible) 56.dp else 0.dp)
+    when (route) {
+        is ShellRoute.ArticleList -> ArticleListScreen(
+            route, state.starterSnapshot?.content, state.articleStarterLoading, emptyList(),
+            feature.listActions(navigator::pop), modifier,
+        )
+        is ShellRoute.ArticleDetail -> {
+            val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
+            ArticleDetailScreen(
+                route, state.starterSnapshot?.content, feature.articles, scale,
+                ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
+            )
+        }
+        else -> Unit
     }
 }
 

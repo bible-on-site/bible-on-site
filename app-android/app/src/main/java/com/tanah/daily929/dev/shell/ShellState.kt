@@ -56,6 +56,10 @@ internal class ShellState {
     /** The offline starter snapshot when a valid cache exists. */
     var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)
 
+    var articleStarterLoading by mutableStateOf(false)
+    var readerArticlesOpen = false
+    var articleFeature: ShellArticles? = null
+
     /** Whether startup completed — the shell renders loading until it does. */
     var startupComplete by mutableStateOf(false)
 

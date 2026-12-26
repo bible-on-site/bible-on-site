@@ -23,6 +23,14 @@ internal class DeepLinkRouter(
      * the queued navigation path.
      */
     fun route(target: AppLink.Target) {
+        if (target.articleId != null) {
+            navigator.openContentTarget(target)
+            return
+        }
+        if (state.navigationModel.currentRoute() is ShellRoute.ArticleDetail) {
+            navigator.openContentTarget(target)
+            return
+        }
         when (state.navigationModel.appLinkRouting()) {
             ShellNavigationModel.AppLinkRouting.PUSH_CALENDAR_READER -> pushReaderFor(target)
             ShellNavigationModel.AppLinkRouting.RETARGET_EXISTING_READER -> retargetLiveReader(target)

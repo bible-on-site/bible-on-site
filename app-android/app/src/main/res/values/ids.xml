@@ -122,4 +122,18 @@
     <item name="DownloadPerushimButton" type="id" />
     <item name="CancelPerushimDownloadButton" type="id" />
     <item name="RemovePerushimButton" type="id" />
+    <item name="ArticlesButton" type="id" />
+    <item name="ReaderArticlesView" type="id" />
+    <item name="ArticleReadingTimeBadge" type="id" />
+    <item name="ArticlesNavigationButton" type="id" />
+    <item name="ArticlesToolbarPill" type="id" />
+    <item name="ArticlesSearchInput" type="id" />
+    <item name="ClearArticlesSearchButton" type="id" />
+    <item name="ArticlesCollectionView" type="id" />
+    <item name="AuthorArticlePerekSource" type="id" />
+    <item name="AuthorArticlePreview" type="id" />
+    <item name="ArticleDetailMenuButton" type="id" />
+    <item name="ArticleReadingProgressBar" type="id" />
+    <item name="ArticleDetailReadingTimeBadge" type="id" />
+    <item name="ArticleDetailContent" type="id" />
 </resources>
