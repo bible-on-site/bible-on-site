@@ -49,7 +49,7 @@ adapters), and the reading-measurement helpers
 
 The Kotlin reader uses the portable Android `FlipBook` pager from
 [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Gradle resolves
-`io.github.doradsoft:flip-book:0.1.1` from Maven Central and checks its
+`io.github.doradsoft:flip-book:0.1.2` from Maven Central and checks its
 [signature](../android-dependency-verification.md). The [adaptive reading contract](adaptive-reading.md)
 defines the shared navigation and gesture rules.
 

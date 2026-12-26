@@ -512,7 +512,7 @@ The app owns the selected perek, visible pasuk, companion content,
 recitation and route persistence. Its integration tests exercise the
 library with Hebrew reader content and the shared matrix in §7.
 
-The Android dependency is [`io.github.doradsoft:flip-book:0.1.1`](https://repo.maven.apache.org/maven2/io/github/doradsoft/flip-book/0.1.1/).
+The Android dependency is [`io.github.doradsoft:flip-book:0.1.2`](https://repo.maven.apache.org/maven2/io/github/doradsoft/flip-book/0.1.2/).
 Only adopt a new version once Maven Central serves the signed files. Pin the
 version in [the Android version catalog](../../../app-android/gradle/libs.versions.toml)
 and verify the resolved artifacts against Gradle's lockfile and verification
