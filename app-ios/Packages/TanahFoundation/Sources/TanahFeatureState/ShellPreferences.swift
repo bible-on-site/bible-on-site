@@ -22,6 +22,8 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
     public var qriynotEnabled: Bool
     public var recitationSpeed: Double
     public var recitationAutoScroll: Bool
+    public var recitationVolume: Double
+    public var recitationVersePauseMs: Int
 
     public var pasukFontFactor: Double { fontFactor * pasukFontPercent / 100 }
 
@@ -40,7 +42,9 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         divineNameMaskingEnabled: Bool = true,
         qriynotEnabled: Bool = true,
         recitationSpeed: Double = 1,
-        recitationAutoScroll: Bool = true
+        recitationAutoScroll: Bool = true,
+        recitationVolume: Double = 1,
+        recitationVersePauseMs: Int = -1
     ) {
         self.perekToLoad = perekToLoad
         self.lastLearntPerek = lastLearntPerek
@@ -57,6 +61,8 @@ public struct ShellPreferenceSnapshot: Equatable, Sendable {
         self.qriynotEnabled = qriynotEnabled
         self.recitationSpeed = recitationSpeed
         self.recitationAutoScroll = recitationAutoScroll
+        self.recitationVolume = recitationVolume
+        self.recitationVersePauseMs = recitationVersePauseMs
     }
 }
 
@@ -77,6 +83,8 @@ public struct ShellPreferences: Sendable {
     public static let qriynotEnabledKey = "qriynotEnabled"
     public static let recitationSpeedKey = "recitationSpeed"
     public static let recitationAutoScrollKey = "recitationAutoScroll"
+    public static let recitationVolumeKey = "recitationVolume"
+    public static let recitationVersePauseMsKey = "recitationVersePauseMs"
 
     private let store: any KeyValuePreferenceStoring
 
@@ -105,7 +113,9 @@ public struct ShellPreferences: Sendable {
                 divineNameMaskingEnabled: store.boolIfPresent(forKey: Self.divineNameMaskingEnabledKey) ?? true,
                 qriynotEnabled: store.boolIfPresent(forKey: Self.qriynotEnabledKey) ?? true,
                 recitationSpeed: store.doubleIfPresent(forKey: Self.recitationSpeedKey) ?? 1,
-                recitationAutoScroll: store.boolIfPresent(forKey: Self.recitationAutoScrollKey) ?? true
+                recitationAutoScroll: store.boolIfPresent(forKey: Self.recitationAutoScrollKey) ?? true,
+                recitationVolume: store.doubleIfPresent(forKey: Self.recitationVolumeKey) ?? 1,
+                recitationVersePauseMs: store.integerIfPresent(forKey: Self.recitationVersePauseMsKey) ?? -1
             ))
     }
 
@@ -127,6 +137,8 @@ public struct ShellPreferences: Sendable {
         store.setBool(value.qriynotEnabled, forKey: Self.qriynotEnabledKey)
         store.setDouble(value.recitationSpeed, forKey: Self.recitationSpeedKey)
         store.setBool(value.recitationAutoScroll, forKey: Self.recitationAutoScrollKey)
+        store.setDouble(value.recitationVolume, forKey: Self.recitationVolumeKey)
+        store.setInteger(value.recitationVersePauseMs, forKey: Self.recitationVersePauseMsKey)
         return value
     }
 
@@ -144,6 +156,8 @@ public struct ShellPreferences: Sendable {
         value.articleFontPercent = clamp(value.articleFontPercent, to: 50...200, fallback: 100)
         value.readingLetterSpacing = clamp(value.readingLetterSpacing, to: 0...2, fallback: 0.65)
         value.recitationSpeed = clamp(value.recitationSpeed, to: 0.5...2, fallback: 1)
+        value.recitationVolume = clamp(value.recitationVolume, to: 0...1, fallback: 1)
+        value.recitationVersePauseMs = min(max(value.recitationVersePauseMs, -1), 5000)
         return value
     }
 

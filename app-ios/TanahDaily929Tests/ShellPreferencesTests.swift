@@ -16,7 +16,7 @@ final class ShellPreferencesTests: XCTestCase {
                 perushFontPercent: 210,
                 articleFontPercent: 125, readingLetterSpacing: -1, divineNameMaskingEnabled: false,
                 qriynotEnabled: false,
-                recitationSpeed: 3, recitationAutoScroll: false
+                recitationSpeed: 3, recitationAutoScroll: false, recitationVolume: -1, recitationVersePauseMs: 6000
             ))
         XCTAssertEqual(preferences.load(), saved)
         XCTAssertEqual(defaults.integer(forKey: "perekToLoad"), 1)
@@ -33,6 +33,10 @@ final class ShellPreferencesTests: XCTestCase {
         XCTAssertFalse(saved.qriynotEnabled)
         XCTAssertEqual(saved.recitationSpeed, 2)
         XCTAssertFalse(saved.recitationAutoScroll)
+        XCTAssertEqual(saved.recitationVolume, 0)
+        XCTAssertEqual(saved.recitationVersePauseMs, 5000)
+        XCTAssertEqual(defaults.double(forKey: ShellPreferences.recitationVolumeKey), 0)
+        XCTAssertEqual(defaults.integer(forKey: ShellPreferences.recitationVersePauseMsKey), 5000)
         preferences.save(ShellPreferenceSnapshot(lastLearntPerek: 930))
         XCTAssertNil(defaults.object(forKey: "lastLearntPerek"))
     }
@@ -51,6 +55,8 @@ final class ShellPreferencesTests: XCTestCase {
         XCTAssertEqual(snapshot.perekToLoad, .todays)
         XCTAssertNil(snapshot.lastLearntPerek)
         XCTAssertTrue(snapshot.masoraMenuEnabled)
+        XCTAssertEqual(snapshot.recitationVolume, 1)
+        XCTAssertEqual(snapshot.recitationVersePauseMs, -1)
     }
 
     func testHaftaraCustomPreferenceLoadsPublishedValueAndNormalizesInvalidValues() {

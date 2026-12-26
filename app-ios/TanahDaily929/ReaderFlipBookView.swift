@@ -11,6 +11,7 @@ private enum ReadingDivisionLoadState {
 }
 
 struct ReaderFlipBookView: View {
+    @StateObject private var recitationSelection = ReaderRecitationSelection()
     let target: ReaderTarget
     let readerKind: ReaderKind
     @ObservedObject var viewModel: ShellViewModel
@@ -98,6 +99,7 @@ struct ReaderFlipBookView: View {
                         .accessibilityIdentifier("FlipBookTurnCancelled")
                 }
 
+                recitationBar
                 Divider()
                 ReaderTurnControls(
                     readerKind: readerKind,
@@ -122,6 +124,18 @@ struct ReaderFlipBookView: View {
                 return
             }
             selectedUnitID = unitID
+        }
+        .onChange(of: selectedUnitID) { _ in recitationSelection.pesukim = nil }
+    }
+
+    @ViewBuilder private var recitationBar: some View {
+        if readerKind == .calendar && viewModel.preferencesSnapshot.qriynotEnabled {
+            ReaderRecitationBar(
+                controller: viewModel.recitation, perekID: selectedUnitID,
+                selectedPesukim: recitationSelection.pesukim ?? [], isSelecting: recitationSelection.pesukim != nil,
+                toggleSelection: { recitationSelection.pesukim = recitationSelection.pesukim == nil ? [] : nil },
+                setSpeed: { speed in viewModel.updatePreferences { $0.recitationSpeed = speed } }
+            )
         }
     }
 
@@ -251,6 +265,7 @@ extension ReaderFlipBookView {
                 && viewModel.navigationPath.last == .calendarReader(target),
             initialPasukNumber: initialAnchor(for: unitID),
             highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
+            recitationSelection: recitationSelection,
             onVisiblePasukChange: { pasukNumber in
                 viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
             },

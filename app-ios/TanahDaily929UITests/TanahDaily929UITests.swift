@@ -261,10 +261,11 @@ final class TanahDaily929UITests: XCTestCase {
 
     func launchIsolatedApp(
         homePerekID: Int? = nil, masoraMenuEnabled: Bool = false, starterSnapshot: String? = nil,
-        accessibilityTextSize: Bool = false, initialURL: URL? = nil
+        accessibilityTextSize: Bool = false, initialURL: URL? = nil, recitationFixture: Bool = false
     ) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
+        if recitationFixture { app.launchArguments.append("-UITestRecitationFixture") }
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
         app.launchEnvironment["TANAH_UI_TEST_STARTER_SNAPSHOT"] = starterSnapshot

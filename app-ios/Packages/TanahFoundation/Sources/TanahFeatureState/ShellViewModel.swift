@@ -10,9 +10,12 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
-    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
+    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
+        didSet { recitation.applyPreferences(preferencesSnapshot) }
+    }
     @Published public var indexPickerPresented = false
     public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
+    public let recitation: ReaderRecitationController
 
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
@@ -29,8 +32,9 @@ public final class ShellViewModel: ObservableObject {
     private var settleTask: Task<Void, Never>?
     private var systemBackBeginTask: Task<Void, Never>?
 
-    public init(services: ShellServices) {
+    public init(services: ShellServices, recitation: ReaderRecitationController? = nil) {
         self.services = services
+        self.recitation = recitation ?? .live(catalog: services.catalogService)
     }
 
     public func start() {
@@ -162,9 +166,9 @@ public final class ShellViewModel: ObservableObject {
         navigationInFlight = state.navigationInFlight
         if !state.stack.contains(where: \.isReader) {
             readerVisibleAnchorByReaderKind.removeAll()
+            if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
         }
     }
-
     public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
         updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
     }
