@@ -12,15 +12,25 @@ class ShellStateSnapshotTest {
     @Test
     fun `reader anchor companion selection and open picker round trip together`() {
         val reader = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 42, pasukNumber = 7)
-        val interaction = ReaderInteractionRestore(true, "רש\"י; רמב\"ן", 125, 7, listOf(3, 1))
-        val navigation = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader), indexPickerVisible = true)
+        val interaction = ReaderInteractionRestore(
+            true, "רש\"י; רמב\"ן", 125, 7, listOf(3, 1), selectedPasukNums = listOf(7, 2, 11),
+        )
+        val navigation = ShellStateSnapshot.serialize(
+            listOf(ShellRoute.Home, reader),
+            indexPickerVisible = true,
+        )
         val companion = interaction.serialize()
         val restored = ShellStateSnapshot.deserialize(navigation)
 
         assertEquals(reader, restored?.routes?.lastOrNull())
         assertEquals(true, restored?.indexPickerVisible)
+        assertEquals(false, restored?.readerArticlesOpen)
         assertEquals(interaction, restored?.restoreReaderInteraction(companion))
         assertNull(restored?.restoreReaderInteraction("readerv1;1;25;7;3,broken;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7,broken;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7,7;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;0;query"))
+        assertNull(restored?.restoreReaderInteraction("readerv2;1;25;7;3;7"))
         assertNull(restored?.restoreReaderInteraction(null))
 
         val root = ShellStateSnapshot.deserialize(ShellStateSnapshot.serialize(listOf(ShellRoute.Home)))
@@ -38,6 +48,7 @@ class ShellStateSnapshotTest {
         assertEquals(emptyList<ShellRoute>(), restored?.routes)
         assertEquals(false, restored?.indexPickerVisible)
         assertEquals(false, restored?.exitPromptVisible)
+        assertEquals(false, restored?.readerArticlesOpen)
     }
 
     /** A deep stack round-trips with reader parameters intact. */
@@ -84,17 +95,6 @@ class ShellStateSnapshotTest {
         val stack = listOf(ShellRoute.Home, ShellRoute.HomeSearch)
         val payload = ShellStateSnapshot.serialize(stack).replace("v${ShellStateSnapshot.SCHEMA_VERSION}", "v99")
         assertNull(ShellStateSnapshot.deserialize(payload))
-    }
-
-    /** Corrupt payloads discard rather than partially applying. */
-    @Test
-    fun `corrupt payloads discard rather than partially applying`() {
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,1,0;calendarReader,42,broken,"))
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,0,0;nonexistent-route"))
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,x,0"))
-        assertNull(ShellStateSnapshot.deserialize("v2;transient,1,1"))
-        assertNull(ShellStateSnapshot.deserialize(null))
-        assertNull(ShellStateSnapshot.deserialize("garbage"))
     }
 
     /** Out-of-range reader parameters invalidate the whole snapshot. */

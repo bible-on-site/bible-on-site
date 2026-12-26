@@ -83,7 +83,16 @@ internal class ProductShellController(
                 coldStartLinkPending = true
             }
         }
-        startStartupPipeline()
+        val store = AndroidPreferenceKeyValueStore(activity)
+        val lane = StartupPipeline.Lane { work -> background.execute(work) }
+        val pipeline = StartupPipeline(catalogLane = lane, snapshotLane = lane)
+        pipeline.start(
+            catalogReads = listOf(ShellStartupBinder.catalogRead(activity)),
+            snapshotReads = ShellStartupBinder.snapshotReads(activity, store),
+            completionEdge = StartupPipeline.Lane { work -> handler.post(work) },
+        ) { catalogOutcomes, snapshotOutcomes ->
+            onStartupComplete(catalogOutcomes.firstOrNull(), snapshotOutcomes)
+        }
     }
 
     /** The activity's platform Back callback funnels into the shell pipeline. */
@@ -128,6 +137,7 @@ internal class ProductShellController(
                 stack = state.navigationModel.stackSnapshot(),
                 indexPickerVisible = state.indexPickerVisible,
                 exitPromptVisible = state.exitPromptVisible,
+                readerArticlesOpen = state.readerArticlesOpen,
             ),
         )
         outState.putString(STATE_LEARNING_CALENDAR, state.learningCalendar.save())
@@ -142,6 +152,7 @@ internal class ProductShellController(
                 sheetScrollY = sheetScrollY,
                 focusedPasukNum = surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 },
                 checkedPerushim = surface.perushimFeature.currentSnapshot.checkedPerushim.toList(),
+                selectedPasukNums = surface.controller.selectedPasukNums.toList(),
             )
         } ?: state.readerInteractionRestore
         if (interaction != null) {
@@ -163,19 +174,6 @@ internal class ProductShellController(
         state.recitationEnvironment?.close()
         state.recitationEnvironment = null
         background.shutdown()
-    }
-
-    private fun startStartupPipeline() {
-        val store = AndroidPreferenceKeyValueStore(activity)
-        val lane = StartupPipeline.Lane { work -> background.execute(work) }
-        val pipeline = StartupPipeline(catalogLane = lane, snapshotLane = lane)
-        pipeline.start(
-            catalogReads = listOf(ShellStartupBinder.catalogRead(activity)),
-            snapshotReads = ShellStartupBinder.snapshotReads(activity, store),
-            completionEdge = StartupPipeline.Lane { work -> handler.post(work) },
-        ) { catalogOutcomes, snapshotOutcomes ->
-            onStartupComplete(catalogOutcomes.firstOrNull(), snapshotOutcomes)
-        }
     }
 
     private fun onStartupComplete(
@@ -232,6 +230,7 @@ internal class ProductShellController(
             }
             state.indexPickerVisible = navigationSnapshot.indexPickerVisible
             state.exitPromptVisible = navigationSnapshot.exitPromptVisible
+            state.readerArticlesOpen = navigationSnapshot.readerArticlesOpen
             backPipeline.restoreExitPromptIfVisible()
         }
         val target = ShellStateSnapshot.deserializePendingTarget(savedInstanceState?.getString(STATE_PENDING_LINK))
