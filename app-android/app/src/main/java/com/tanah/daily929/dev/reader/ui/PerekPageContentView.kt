@@ -658,7 +658,8 @@ class PerekPageContentView(
             row.post {
                 if (onlyIfHidden && !needsFollow(row)) return@post
                 scrollView.smoothScrollTo(0, targetScroll(row))
-                completePasukLanding(row, pasukNum)
+                // Following skips the landing flash, which would clear the row's selection tint.
+                if (!onlyIfHidden) completePasukLanding(row, pasukNum)
             }
         }
 
