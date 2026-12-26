@@ -49,11 +49,12 @@ public struct SearchResponse: Equatable, Sendable {
 public enum SearchText {
     public static func normalize(_ text: String) -> String {
         let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        let stripped = folded.unicodeScalars.filter {
+        let unquoted = folded.unicodeScalars.filter {
             !($0.properties.isDiacritic || "\"'׳״".unicodeScalars.contains($0))
         }
-        return String(String.UnicodeScalarView(stripped))
-            .replacingOccurrences(of: "־", with: " ")
+        let separated = unquoted.map { "־׀׃׆".unicodeScalars.contains($0) ? " " : String($0) }.joined()
+        return
+            separated
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
