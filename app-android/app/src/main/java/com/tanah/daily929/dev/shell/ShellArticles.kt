@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
 import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.startup.StarterSnapshotRepository
+import com.tanah.daily929.dev.tanahpedia.pediaSlug
 import java.util.TimeZone
 import java.util.concurrent.Executor
 
@@ -95,6 +96,8 @@ internal class ShellArticles(
     fun openLink(context: Context, href: String) {
         when (val link = ContentLinkClassifier.classify(href)) {
             is ContentLinkTarget.Perek -> router.route(link.target)
+            is ContentLinkTarget.PediaEntry -> pediaSlug(link.href)
+                ?.let { navigator.pushUser(ShellRoute.TanahpediaEntry(it)) }
             null -> Unit
             else -> try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.href)))
