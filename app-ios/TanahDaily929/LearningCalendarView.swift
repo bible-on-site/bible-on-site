@@ -251,10 +251,11 @@ private struct CalendarDayLabel: View {
     private var days: [LearningCalendarDay] { [day] + (second.map { [$0] } ?? []) }
     private var review: Bool { day.schedule.status == .review }
     private var estimated: Bool { day.schedule.projected }
+    private var source: String? { review ? day.reviewSummary : day.source }
 
     var spokenLabel: String {
         let dates = days.map { "\(HebrewDateCalendar.formattedDate($0.schedule.dateNumber)), \(gregorian($0))" }
-        let assignment = day.source.map { review ? "חזרה: \($0)" : $0 } ?? "לא משובץ"
+        let assignment = source.map { review ? "חזרה: \($0)" : $0 } ?? "לא משובץ"
         return (dates + [assignment] + (estimated ? ["משוער"] : []) + (days.contains(where: \.isToday) ? ["היום"] : []))
             .joined(separator: ", ")
     }
@@ -273,7 +274,7 @@ private struct CalendarDayLabel: View {
                 }
             }
             if review { Text("חזרה").fontWeight(.medium) }
-            if let source = day.source { Text(source).lineLimit(2) }
+            if let source { Text(source).lineLimit(review ? nil : 2) }
             if estimated { Text("משוער").foregroundStyle(HomeColors.blue) }
         }
         .font(compact ? .system(size: 9) : .caption2)

@@ -31,6 +31,16 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(shabbat.readerTarget, .calendar(perekID: 2, studyDateNumber: 5_784_0108))
     }
 
+    func testReviewDayFormatsEveryPerekStudiedThatWeek() throws {
+        let state = try makeCalendar()
+        let week = state.weeks(for: state.month)[1]
+        let sunday = try XCTUnwrap(week[0])
+        XCTAssertTrue(sunday.reviewSources.isEmpty)
+        let friday = try XCTUnwrap(week[5])
+        XCTAssertEqual(friday.reviewSources, ["בראשית א", "בראשית ב"])
+        XCTAssertEqual(friday.reviewSummary, "בראשית א, בראשית ב")
+    }
+
     func testLeapYearMiniMonthsAndCycleMonthsAreChronological() throws {
         var state = try makeCalendar()
         state.setMode(.year)

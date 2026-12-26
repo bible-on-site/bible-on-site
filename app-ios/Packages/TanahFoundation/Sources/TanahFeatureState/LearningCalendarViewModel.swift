@@ -38,7 +38,12 @@ public struct LearningCalendarDay {
     public let schedule: ScheduleCalendarDay
     public let gregorianDate: Date
     public let source: String?
+    public let reviewSources: [String]
     public let isToday: Bool
+
+    public var reviewSummary: String? {
+        reviewSources.isEmpty ? source : reviewSources.joined(separator: ", ")
+    }
 
     public var readerTarget: ReaderTarget? {
         schedule.perekID.map { .calendar(perekID: $0, studyDateNumber: schedule.dateNumber) }
@@ -107,6 +112,7 @@ public struct LearningCalendarViewModel {
                 LearningCalendarDay(
                     schedule: schedule, gregorianDate: gregorian,
                     source: schedule.perekID.flatMap { catalog.perek($0)?.source },
+                    reviewSources: (schedule.reviewPerekIDs ?? []).compactMap { catalog.perek($0)?.source },
                     isToday: dateNumber == today
                 )
             )
