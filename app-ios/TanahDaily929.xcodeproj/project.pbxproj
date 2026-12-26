@@ -80,6 +80,7 @@
 		CA1E12000000000000000001 /* LearningCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E12000000000000000002 /* LearningCalendarTests.swift */; };
 		57A71C210000000000000001 /* StaticInfoContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C210000000000000002 /* StaticInfoContentTests.swift */; };
 		57A71C510000000000000001 /* BookmarksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A71C510000000000000002 /* BookmarksTests.swift */; };
+		D411E0010000000000000001 /* DailyPerekReminderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D411E0010000000000000002 /* DailyPerekReminderTests.swift */; };
 		BC67A2F18A43E0E9116659E6 /* HomeOfflineShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */; };
 		A1B2C3D4E5F60718293A4B01 /* HomeLayoutPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */; };
 		3DE13822A7740DFEABE214E7 /* OfflineSnapshotServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */; };
@@ -184,6 +185,7 @@
 		CA1E12000000000000000002 /* LearningCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCalendarTests.swift; sourceTree = "<group>"; };
 		57A71C210000000000000002 /* StaticInfoContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaticInfoContentTests.swift; sourceTree = "<group>"; };
 		57A71C510000000000000002 /* BookmarksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarksTests.swift; sourceTree = "<group>"; };
+		D411E0010000000000000002 /* DailyPerekReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyPerekReminderTests.swift; sourceTree = "<group>"; };
 		1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeOfflineShellTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutPolicyTests.swift; sourceTree = "<group>"; };
 		08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSnapshotServiceTests.swift; sourceTree = "<group>"; };
@@ -303,6 +305,7 @@
 				CA1E12000000000000000002 /* LearningCalendarTests.swift */,
 				57A71C210000000000000002 /* StaticInfoContentTests.swift */,
 				57A71C510000000000000002 /* BookmarksTests.swift */,
+				D411E0010000000000000002 /* DailyPerekReminderTests.swift */,
 				1A875706E01420495ED89E4E /* HomeOfflineShellTests.swift */,
 				A1B2C3D4E5F60718293A4B02 /* HomeLayoutPolicyTests.swift */,
 				08EC53D62C09A202896AF97C /* OfflineSnapshotServiceTests.swift */,
@@ -562,6 +565,7 @@
 				CA1E12000000000000000001 /* LearningCalendarTests.swift in Sources */,
 				57A71C210000000000000001 /* StaticInfoContentTests.swift in Sources */,
 				57A71C510000000000000001 /* BookmarksTests.swift in Sources */,
+				D411E0010000000000000001 /* DailyPerekReminderTests.swift in Sources */,
 				BC67A2F18A43E0E9116659E6 /* HomeOfflineShellTests.swift in Sources */,
 				A1B2C3D4E5F60718293A4B01 /* HomeLayoutPolicyTests.swift in Sources */,
 				3DE13822A7740DFEABE214E7 /* OfflineSnapshotServiceTests.swift in Sources */,

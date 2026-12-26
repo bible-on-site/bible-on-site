@@ -49,6 +49,86 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testDailyNotificationPreferencesTogglePersistsAndHandlesDeniedPermission() {
+        let grantedApp = launchReminderApp(permission: "granted")
+        openDailyReminderSection(in: grantedApp)
+        let toggle = grantedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        captureScreenshot(name: "daily-reminders-off")
+
+        tapRTLSwitch(toggle)
+        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        captureScreenshot(name: "daily-reminders-on")
+
+        grantedApp.terminate()
+        grantedApp.launch()
+        openDailyReminderSection(in: grantedApp)
+        let reloadedToggle = grantedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(reloadedToggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(reloadedToggle.value as? String, "1")
+
+        tapRTLSwitch(reloadedToggle)
+        XCTAssertTrue(waitForSwitchValue("0", on: reloadedToggle))
+        grantedApp.terminate()
+
+        let deniedApp = launchReminderApp(permission: "denied")
+        openDailyReminderSection(in: deniedApp)
+        let deniedToggle = deniedApp.switches["DailyPerekPushSwitch"]
+        XCTAssertTrue(deniedToggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(deniedToggle.value as? String, "0")
+
+        tapRTLSwitch(deniedToggle)
+        let blockedAlert = deniedApp.alerts["התראות חסומות"]
+        XCTAssertTrue(blockedAlert.waitForExistence(timeout: 5))
+        XCTAssertTrue(blockedAlert.buttons["פתח הגדרות"].exists)
+        XCTAssertTrue(blockedAlert.buttons["ביטול"].exists)
+        captureScreenshot(name: "daily-reminders-denied-alert")
+
+        blockedAlert.buttons["ביטול"].tap()
+        XCTAssertTrue(waitForSwitchValue("0", on: deniedToggle))
+    }
+
+    @MainActor
+    private func launchReminderApp(permission: String) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        app.launchEnvironment["TANAH_UI_TEST_REMINDER_PERMISSION"] = permission
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func openDailyReminderSection(in app: XCUIApplication) {
+        openCustomPreferences(in: app)
+        let form =
+            app.collectionViews["PreferencesForm"].exists
+            ? app.collectionViews["PreferencesForm"]
+            : app.tables["PreferencesForm"]
+        let toggle = app.switches["DailyPerekPushSwitch"]
+        for _ in 0..<8 where !toggle.exists || !toggle.isHittable {
+            form.swipeUp()
+        }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func tapRTLSwitch(_ toggle: XCUIElement) {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 40, dy: 0))
+            .tap()
+    }
+
+    @MainActor
+    private func waitForSwitchValue(_ expected: String, on toggle: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", expected)
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: toggle)
+        return XCTWaiter().wait(for: [expectation], timeout: 5) == .completed
+    }
+
+    @MainActor
     private func openCustomPreferences(in app: XCUIApplication) {
         goToCustomsHome(in: app)
         app.buttons["HomePreferences"].tap()

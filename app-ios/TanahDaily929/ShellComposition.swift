@@ -23,6 +23,7 @@ private struct ShellCompositionRuntime {
     let applicationDataDirectory: URL
     let cachesDirectory: URL
     let catalogService: PerekCatalogService
+    let preferenceStore: UserDefaultsPreferenceStore
     let preferences: ShellPreferences
     let clock: JerusalemHebrewClock
     let connectivityMonitor: NetworkConnectivityMonitor
@@ -64,16 +65,19 @@ enum ShellComposition {
         let runtime = makeRuntime()
         let starterService = makeStarterService(runtime: runtime)
         let moadimService = makeMoadimService(runtime: runtime)
+        let dailyReminderCoordinator = makeDailyReminderCoordinator(runtime: runtime)
         let startupCoordinator = makeStartupCoordinator(
             runtime: runtime,
             starterService: starterService,
-            moadimService: moadimService
+            moadimService: moadimService,
+            dailyReminderCoordinator: dailyReminderCoordinator
         )
         let homeModel = makeHomeModel(runtime: runtime, starterService: starterService)
         let restorationController = makeRestorationController(runtime: runtime)
         let recoveryCoordinator = makeRecoveryCoordinator(
             starterService: starterService,
             moadimService: moadimService,
+            dailyReminderCoordinator: dailyReminderCoordinator,
             usesUITestOfflineMode: runtime.usesUITestOfflineMode,
             diagnosticLogger: runtime.diagnosticLogger
         )
@@ -89,7 +93,8 @@ enum ShellComposition {
             recoveryCoordinator: recoveryCoordinator,
             connectivityMonitor: runtime.connectivityMonitor,
             hebrewClock: runtime.clock,
-            preferences: runtime.preferences
+            preferences: runtime.preferences,
+            dailyReminderCoordinator: dailyReminderCoordinator
         )
     }
 }
@@ -133,6 +138,7 @@ extension ShellComposition {
             applicationDataDirectory: applicationDataDirectory,
             cachesDirectory: cachesDirectory,
             catalogService: PerekCatalogService(bundledDatabase: tanahDatabase),
+            preferenceStore: preferenceStore,
             preferences: ShellPreferences(store: preferenceStore),
             clock: JerusalemHebrewClock(),
             connectivityMonitor: NetworkConnectivityMonitor(),
@@ -202,10 +208,35 @@ extension ShellComposition {
         )
     }
 
+    private static func makeDailyReminderCoordinator(
+        runtime: ShellCompositionRuntime
+    ) -> DailyPerekReminderCoordinator {
+        let env = ProcessInfo.processInfo.environment
+        let scheduler: any DailyPerekReminderScheduling =
+            if env["TANAH_UI_TEST_STATE_ID"] != nil,
+                let mode = env["TANAH_UI_TEST_REMINDER_PERMISSION"].flatMap(StubDailyPerekReminderScheduler.Mode.init)
+            {
+                StubDailyPerekReminderScheduler(mode: mode)
+            } else {
+                UserNotificationDailyPerekScheduler()
+            }
+        return DailyPerekReminderCoordinator(
+            scheduler: scheduler,
+            preferences: runtime.preferences,
+            stateStore: runtime.preferenceStore,
+            catalogProvider: {
+                try await runtime.catalogService.loadCatalog(todayDateNumber: runtime.clock.todayDateNumber())
+            },
+            jerusalemClock: runtime.clock,
+            diagnosticLogger: runtime.diagnosticLogger
+        )
+    }
+
     private static func makeStartupCoordinator(
         runtime: ShellCompositionRuntime,
         starterService: StarterSnapshotService,
-        moadimService: MoadimCatalogService
+        moadimService: MoadimCatalogService,
+        dailyReminderCoordinator: DailyPerekReminderCoordinator
     ) -> StartupCoordinator {
         StartupCoordinator(
             dependencies: StartupBootstrapDependencies(
@@ -220,7 +251,9 @@ extension ShellComposition {
                 },
                 startCloudSync: {},
                 reapplyPushPreferences: {},
-                reapplyReminder: {},
+                reapplyReminder: {
+                    await dailyReminderCoordinator.applyEnabledPreference()
+                },
                 loadStarterCache: {
                     await starterService.loadCached()
                 },
@@ -297,6 +330,7 @@ extension ShellComposition {
     private static func makeRecoveryCoordinator(
         starterService: StarterSnapshotService,
         moadimService: MoadimCatalogService,
+        dailyReminderCoordinator: DailyPerekReminderCoordinator,
         usesUITestOfflineMode: Bool,
         diagnosticLogger: DiagnosticLogger
     ) -> ConnectivityRecoveryCoordinator {
@@ -315,7 +349,9 @@ extension ShellComposition {
                     _ = await moadimService.refresh()
                 },
                 pushPreferenceReapply: {},
-                reminderReapply: {}
+                reminderReapply: {
+                    await dailyReminderCoordinator.applyEnabledPreference()
+                }
             ),
             diagnosticLogger: diagnosticLogger
         )
