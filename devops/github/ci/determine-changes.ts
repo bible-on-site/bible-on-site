@@ -943,7 +943,7 @@ function splitWorkflowJobs(source: string): KeyedBlocks | null {
 		if (key) {
 			current = key;
 			blocks.set(key, `${line}\n`);
-			outline.push(`  <job:${key}>`);
+			outline.push(`  [job:${key}]`);
 		} else if (current && (line.trim() === "" || line.startsWith("    "))) {
 			blocks.set(current, `${blocks.get(current)}${line}\n`);
 		} else {
@@ -996,7 +996,7 @@ function splitModuleEntries(source: string): KeyedBlocks | null {
 		if (key) {
 			current = key;
 			blocks.set(key, `${line}\n`);
-			outline.push(`\t<module:${key}>`);
+			outline.push(`\t[module:${key}]`);
 		} else if (current && (line.trim() === "" || line.startsWith("\t\t"))) {
 			blocks.set(current, `${blocks.get(current)}${line}\n`);
 		} else {
