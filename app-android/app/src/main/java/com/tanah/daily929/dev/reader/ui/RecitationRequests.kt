@@ -60,7 +60,7 @@ internal class RecitationRequests(
         if (enabled) FocusedPlayState(engine.downloadingPerekId == pasuk.perekId) else null
 
     /** Plays exactly [pasuk]; only deliberate play buttons opt into a pack download. */
-    fun playPasuk(pasuk: Pasuk, downloadIfMissing: Boolean = false, focusStarted: Boolean = false) {
+    fun playPasuk(pasuk: Pasuk, downloadIfMissing: Boolean = false) {
         val range = readyTrack?.pasukRange(pasuk.pasukNum)
         if (range != null && canPlayPasuk(pasuk)) {
             play(
@@ -68,7 +68,6 @@ internal class RecitationRequests(
                 ranges = listOf(range),
                 resumeFromMs = range.startMs,
                 downloadIfMissing = downloadIfMissing,
-                focusStarted = focusStarted,
             )
         }
     }
@@ -91,7 +90,7 @@ internal class RecitationRequests(
     fun focusOpened(pasuk: Pasuk) {
         val key = engine.cursor.playingKey
         if (key == null) {
-            playPasuk(pasuk, focusStarted = true)
+            playPasuk(pasuk)
         } else if (engine.state == RecitationState.PAUSED &&
             key == "pasuk:${surface.displayedPerekId}:${pasuk.pasukNum}"
         ) {
@@ -152,14 +151,12 @@ internal class RecitationRequests(
         ranges: List<RecitationRange>? = null,
         resumeFromMs: Double? = null,
         downloadIfMissing: Boolean = false,
-        focusStarted: Boolean = false,
     ) {
         val text = pasukim
         if (text != null && enabled) {
             engine.play(
                 RecitationRequest(key, surface.displayedPerekId, text, ranges, resumeFromMs),
                 downloadIfMissing,
-                focusStarted,
             )
         }
     }

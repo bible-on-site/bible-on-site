@@ -100,12 +100,22 @@ class RecitationEngineTest : RecitationEngineHarness() {
         assertTrue(listener.failures.isEmpty())
     }
 
+    /** Dismissing focus drops the download its play button started. */
+    @Test
+    fun dismissingFocusDropsItsPasukDownload() {
+        engine.play(RecitationRequest("pasuk:1:1", 1, RecitationFixtures.pasukim), downloadIfMissing = true)
+        engine.cancelFocusDownload()
+        lane.drain()
+
+        assertNull(player.opened)
+        assertNull(engine.downloadingPerekId)
+    }
+
     /** Dismissing focus keeps a download the bar joined. */
     @Test
     fun dismissingFocusKeepsADownloadTheBarJoined() {
-        val request = RecitationRequest(CHAPTER, 1, RecitationFixtures.pasukim)
-        engine.play(request, downloadIfMissing = true, focusStarted = true)
-        engine.play(request, downloadIfMissing = true)
+        engine.play(RecitationRequest("pasuk:1:1", 1, RecitationFixtures.pasukim), downloadIfMissing = true)
+        engine.play(RecitationRequest(CHAPTER, 1, RecitationFixtures.pasukim), downloadIfMissing = true)
         engine.cancelFocusDownload()
         lane.drain()
 

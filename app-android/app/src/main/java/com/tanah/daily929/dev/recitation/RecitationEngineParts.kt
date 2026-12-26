@@ -169,7 +169,7 @@ internal class RecitationDownloads(
     private val background: Executor,
     private val main: Executor,
 ) {
-    private class Pending(var request: RecitationRequest, var focusStarted: Boolean) {
+    private class Pending(var request: RecitationRequest) {
         val cancelled = AtomicBoolean()
     }
 
@@ -179,15 +179,14 @@ internal class RecitationDownloads(
     val perekId: Int? get() = pending?.request?.perekId
 
     /** Installs the pack of [request]; [done] receives the latest request, or null on failure. */
-    fun install(request: RecitationRequest, focusStarted: Boolean, done: (RecitationRequest?) -> Unit) {
+    fun install(request: RecitationRequest, done: (RecitationRequest?) -> Unit) {
         val running = pending
         if (running != null && running.request.perekId == request.perekId) {
             running.request = request
-            running.focusStarted = running.focusStarted && focusStarted
             return
         }
         cancel()
-        val next = Pending(request, focusStarted)
+        val next = Pending(request)
         pending = next
         background.execute {
             val installed = runCatching { library.download(request.perekId, next.cancelled::get) }.isSuccess
@@ -206,10 +205,10 @@ internal class RecitationDownloads(
         pending = null
     }
 
-    /** Cancels only a download that focusing a pasuk started. */
-    fun cancelIfFocusStarted(): Boolean {
-        val focusStarted = pending?.focusStarted == true
-        if (focusStarted) cancel()
-        return focusStarted
+    /** Cancels a `pasuk:` request, which only the focused view downloads; the bar's requests stay. */
+    fun cancelIfSinglePasuk(): Boolean {
+        val focused = pending?.request?.key?.startsWith("pasuk:") == true
+        if (focused) cancel()
+        return focused
     }
 }

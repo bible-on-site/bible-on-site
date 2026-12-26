@@ -170,14 +170,14 @@ class RecitationEngine(
      * Plays [request], toggling pause when it is already the active one. With
      * [downloadIfMissing] an uninstalled recording is installed first.
      */
-    fun play(request: RecitationRequest, downloadIfMissing: Boolean = false, focusStarted: Boolean = false) {
+    fun play(request: RecitationRequest, downloadIfMissing: Boolean = false) {
         request.resumeFromMs?.let { cursor.markResume(request.perekId, it) }
         if (cursor.playingKey == request.key && state != RecitationState.IDLE) {
             toggle()
         } else if (library.isInstalled(request.perekId)) {
             start(request)
         } else if (downloadIfMissing && library.track(request.perekId) != null) {
-            downloads.install(request, focusStarted) { installed ->
+            downloads.install(request) { installed ->
                 if (installed != null) {
                     start(installed)
                 } else {
@@ -219,9 +219,9 @@ class RecitationEngine(
         listener?.onRecitationChanged()
     }
 
-    /** Cancels a download that focusing a pasuk started. */
+    /** Cancels a download the focused pasuk's play button started. */
     fun cancelFocusDownload() {
-        if (downloads.cancelIfFocusStarted()) {
+        if (downloads.cancelIfSinglePasuk()) {
             listener?.onRecitationChanged()
         }
     }
