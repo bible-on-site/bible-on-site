@@ -6,6 +6,47 @@ import XCTest
 final class PerekCatalogServiceTests: XCTestCase {
     private static let today = 5_780_0101
 
+    func testExactGenesisReferenceRanksAheadOfEarlierHeaderMatchesOnFirstPage() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        let service = try await makeGenesisSearchService(fixture: fixture)
+        for reference in ["בְּרֵאשִׁית מ׳", "בראשית 40", "40"] {
+            let result = try await service.search(reference, kinds: [.perek], authors: [], todayDateNumber: Self.today)
+            XCTAssertEqual(result.hits.first?.destination, .route(.calendarReader(.calendar(perekID: 40))))
+        }
+    }
+
+    func testMixedGenesisSearchIncludesPasukWhenPerakimFillThePage() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        let service = try await makeGenesisSearchService(fixture: fixture)
+        for limit in [10, 50] {
+            let result = try await service.search(
+                "בראשית", kinds: [.perek, .pasuk], authors: [], todayDateNumber: Self.today, limit: limit
+            )
+            XCTAssertEqual(result.hits.count, limit)
+            XCTAssertTrue(result.hits.contains { $0.kind == .perek })
+            let firstPasuk = SearchDestination.route(.calendarReader(.calendar(perekID: 1, pasukNumber: 1)))
+            XCTAssertEqual(result.hits.first(where: { $0.kind == .pasuk })?.destination, firstPasuk)
+            XCTAssertFalse(result.scriptureUnavailable)
+        }
+
+        let perekOnly = try await service.search(
+            "מעשה", kinds: [.perek, .pasuk], authors: [], todayDateNumber: Self.today
+        )
+        XCTAssertEqual(perekOnly.hits.map(\.kind), Array(repeating: .perek, count: 10))
+    }
+
+    private func makeGenesisSearchService(fixture: AdoptionFixture) async throws -> SearchService {
+        var statements = BundledSQLiteTestData.tanahSchemaStatements
+        statements.append("INSERT INTO tanah_sefer VALUES (1, 'בראשית', 'Genesis', 1, 50)")
+        statements += (1...50).map { "INSERT INTO tanah_perek VALUES (\($0), \($0), 'מעשה')" }
+        statements += [
+            "INSERT INTO tanah_pasuk_segment VALUES (11, 1, 1, 'qri')",
+            "INSERT INTO tanah_pasuk_segment_value VALUES (11, 'בְּרֵאשִׁית בָּרָא')"
+        ]
+        try await fixture.writeSQLitePackage(statements: statements)
+        return SearchService(catalogService: try makeCatalogService(fixture: fixture))
+    }
+
     func testHebrewPerekNumberMatchesTehillimPerekOneHundredWithinResultLimit() async throws {
         let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
         var statements = BundledSQLiteTestData.tanahSchemaStatements
