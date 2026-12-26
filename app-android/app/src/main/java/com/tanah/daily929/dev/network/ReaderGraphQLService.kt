@@ -41,6 +41,11 @@ class ReaderGraphQLService(
         operation = ArticlesByPerekIdOperation(perekId),
     ).articlesByPerekId
 
+    internal fun searchArticles(phrase: String, limit: Int, offset: Int): SearchArticlesOperation.Page = execute(
+        action = "search-articles",
+        operation = SearchArticlesOperation(phrase, limit, offset),
+    ).searchArticles
+
     /** Fetches one full article by [id], or null when the API has no such article. */
     @Synchronized
     fun getArticleById(id: Int): ArticleByIdOperation.ArticleDetail? {
