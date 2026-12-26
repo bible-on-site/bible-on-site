@@ -33,14 +33,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.shell.CatalogLanePayload
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
-internal fun DailyReminderSettings(catalog: CatalogLanePayload) {
+internal fun DailyReminderSettings(catalog: CatalogLanePayload, preferenceStore: PreferenceKeyValueStore) {
     val context = LocalContext.current
-    val scheduler = remember(context) { DailyReminderScheduler(context) }
+    val scheduler = remember(context, preferenceStore) { DailyReminderScheduler(context, preferenceStore) }
     val preferences = scheduler.preferences
     var enabled by remember(scheduler) { mutableStateOf(preferences.enabled) }
     var permissionDenied by remember { mutableStateOf(false) }

@@ -87,7 +87,7 @@ internal fun PreferencesScreen(
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(16.dp))
-            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule))
+            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule), state.preferenceStore)
             Spacer(modifier = Modifier.height(16.dp))
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
