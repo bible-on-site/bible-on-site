@@ -1,7 +1,10 @@
 package com.tanah.daily929.dev.shell.search
 
+import android.text.Html
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,23 +17,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,47 +45,36 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.catalog.PerekCatalog
-import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.tanahpedia.PediaLoad
 import com.tanah.daily929.dev.tanahpedia.TanahpediaRepository
 import com.tanah.daily929.dev.tanahpedia.createTanahpediaRepository
 import com.tanah.daily929.dev.tanahpedia.loadPedia
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-
-@Composable
-internal fun rememberGlobalSearchState(stack: List<ShellRoute>): SaveableStateHolder {
-    val holder = rememberSaveableStateHolder()
-    val retainedDepths = remember { mutableSetOf<Int>() }
-    val depths = stack.mapIndexedNotNull { index, route ->
-        if (route == ShellRoute.HomeSearch) index + 1 else null
-    }.toSet()
-    SideEffect {
-        (retainedDepths - depths).forEach(holder::removeState)
-        retainedDepths.clear()
-        retainedDepths.addAll(depths)
-    }
-    return holder
-}
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun GlobalSearchScreen(
     catalog: PerekCatalog?,
+    starter: GetStarterOperation.StarterSnapshot?,
     capsuleVisible: Boolean,
     onOpenHit: (GlobalSearchHit) -> Unit,
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
-    val index = remember(catalog) { GlobalSearchIndex(catalog) }
+    val index = rememberSearchIndex(catalog, starter)
     val repository = remember(context.applicationContext) { createTanahpediaRepository(context) }
     val history = remember(context) { GlobalSearchHistory(AndroidPreferenceKeyValueStore(context)) }
     var recent by remember(history) { mutableStateOf(history.read()) }
     var phrase by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableIntStateOf(PAGE_SIZE) }
-    var includeTanahpedia by rememberSaveable { mutableStateOf(true) }
-    val matches = rememberSearchMatches(index, phrase)
-    val remote = rememberTanahpediaMatches(repository, phrase, includeTanahpedia)
+    var enabled by rememberSaveable { mutableIntStateOf(GlobalSearchKind.entries.sumOf { it.flag }) }
+    val kinds = remember(enabled) { GlobalSearchKind.entries.filterTo(mutableSetOf()) { enabled and it.flag != 0 } }
+    val matches = rememberSearchMatches(index, phrase, kinds)
+    val remote = rememberTanahpediaMatches(repository, phrase, GlobalSearchKind.TANAHPEDIA in kinds)
     val onQueryChanged: (String) -> Unit = { query ->
         phrase = query
         limit = PAGE_SIZE
@@ -103,8 +93,8 @@ internal fun GlobalSearchScreen(
                 recent = history.record(phrase)
                 focus.clearFocus()
             }
-            TanahpediaSearchKind(includeTanahpedia) { includeTanahpedia = !includeTanahpedia }
-            if (catalog == null) {
+            SearchKinds(kinds) { enabled = enabled xor it.flag }
+            if (catalog == null && GlobalSearchKind.PEREK in kinds) {
                 SearchLabel("קטלוג הפרקים אינו זמין כרגע")
             }
             if (matches == null) {
@@ -115,6 +105,7 @@ internal fun GlobalSearchScreen(
                         localMatches = matches,
                         tanahpediaMatches = (remote as? PediaLoad.Ready)?.value.orEmpty(),
                         remoteStatus = remote.tanahpediaStatus(),
+                        kinds = kinds,
                         limit = limit,
                         recent = if (phrase.isBlank()) recent else emptyList(),
                         onRecent = onQueryChanged,
@@ -132,13 +123,26 @@ internal fun GlobalSearchScreen(
 }
 
 @Composable
-private fun TanahpediaSearchKind(selected: Boolean, toggle: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = toggle,
-        label = { Text("תנכפדיה", style = MaterialTheme.typography.labelLarge) },
-        modifier = Modifier.padding(horizontal = 20.dp),
-    )
+private fun rememberSearchIndex(
+    catalog: PerekCatalog?,
+    starter: GetStarterOperation.StarterSnapshot?,
+): GlobalSearchIndex? = produceState<GlobalSearchIndex?>(null, catalog, starter) {
+    value = withContext(Dispatchers.Default) {
+        GlobalSearchIndex(catalog, starter) { Html.fromHtml(it, Html.FROM_HTML_MODE_COMPACT).toString().trim() }
+    }
+}.value
+
+@Composable
+private fun SearchKinds(kinds: Set<GlobalSearchKind>, toggle: (GlobalSearchKind) -> Unit) {
+    FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlobalSearchKind.entries.forEach { kind ->
+            FilterChip(
+                selected = kind in kinds,
+                onClick = { toggle(kind) },
+                label = { Text(kind.label, style = MaterialTheme.typography.labelLarge) },
+            )
+        }
+    }
 }
 
 private fun PediaLoad<*>.tanahpediaStatus() = when (this) {
@@ -164,13 +168,17 @@ private fun rememberTanahpediaMatches(
 }
 
 @Composable
-private fun rememberSearchMatches(index: GlobalSearchIndex, phrase: String): List<GlobalSearchHit>? {
-    var matches by remember(index, phrase) { mutableStateOf<List<GlobalSearchHit>?>(null) }
-    LaunchedEffect(index, phrase) {
+private fun rememberSearchMatches(
+    index: GlobalSearchIndex?,
+    phrase: String,
+    kinds: Set<GlobalSearchKind>,
+): List<GlobalSearchHit>? {
+    var matches by remember(index, phrase, kinds) { mutableStateOf<List<GlobalSearchHit>?>(null) }
+    LaunchedEffect(index, phrase, kinds) {
         if (phrase.isNotBlank()) {
             delay(SEARCH_DEBOUNCE_MS)
         }
-        matches = index.find(phrase)
+        matches = index?.let { withContext(Dispatchers.Default) { it.find(phrase, kinds) } }
     }
     return matches
 }
@@ -179,14 +187,14 @@ private fun rememberSearchMatches(index: GlobalSearchIndex, phrase: String): Lis
 private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubmit: () -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(
-            text = "חיפוש מסכים ופרקים",
+            text = "חיפוש כללי",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.semantics { heading() },
         )
         OutlinedTextField(
             value = phrase,
             onValueChange = onQueryChanged,
-            label = { Text("שם מסך, מקור, כותרת פרק או ערך בתנכפדיה") },
+            label = { Text("מסך, פרק, רב, מאמר או תנכפדיה") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
@@ -213,6 +221,7 @@ private fun SearchResultList(
     localMatches: List<GlobalSearchHit>,
     tanahpediaMatches: List<GlobalSearchHit>,
     remoteStatus: String?,
+    kinds: Set<GlobalSearchKind>,
     limit: Int,
     recent: List<String>,
     onRecent: (String) -> Unit,
@@ -229,9 +238,9 @@ private fun SearchResultList(
                     Text(query, Modifier.automationResourceId("RecentSearchPhrase"))
                 }
             }
-            item { SearchLabel("מסכים מוצעים") }
+            if (localMatches.isNotEmpty()) item { SearchLabel("מסכים מוצעים") }
         }
-        val visibleHits = visibleGlobalSearchHits(localMatches, tanahpediaMatches, limit)
+        val visibleHits = visibleGlobalSearchHits(localMatches, tanahpediaMatches, limit, kinds)
         val status = remoteStatus ?: "לא נמצאו תוצאות".takeIf { visibleHits.isEmpty() }
         if (status != null) {
             item { SearchLabel(status, Modifier.automationResourceId("SearchStatus")) }
@@ -250,14 +259,7 @@ private fun SearchResultList(
 @Composable
 private fun SearchResultRow(hit: GlobalSearchHit, onClick: () -> Unit) {
     ListItem(
-        overlineContent = {
-            val kind = when {
-                hit.isPerek -> "פרק"
-                hit.isTanahpedia -> "תנכפדיה"
-                else -> "מסך"
-            }
-            Text(kind, color = MaterialTheme.colorScheme.primary)
-        },
+        overlineContent = { Text(hit.kind.label, color = MaterialTheme.colorScheme.primary) },
         supportingContent = if (hit.subtitle.isNotBlank()) {
             { Text(hit.subtitle) }
         } else {

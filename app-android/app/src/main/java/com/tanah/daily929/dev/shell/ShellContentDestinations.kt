@@ -15,6 +15,7 @@ import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
 import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
@@ -23,6 +24,7 @@ import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
 import com.tanah.daily929.dev.shell.parasha.ParashaScreen
+import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
 
 @Composable
 internal fun InfoDestinationContent(
@@ -38,6 +40,30 @@ internal fun InfoDestinationContent(
         onContact = {
             navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.CONTACT))
         },
+    )
+}
+
+@Composable
+internal fun GlobalSearchDestination(state: ShellState, navigator: ShellNavigator, capsuleVisible: Boolean) {
+    GlobalSearchScreen(state.catalog, state.starterSnapshot?.content, capsuleVisible) { hit ->
+        when (val destination = hit.route) {
+            null -> navigator.openIndexPicker()
+            ShellRoute.Home -> navigator.navigateHome()
+            else -> navigator.pushUser(destination)
+        }
+    }
+}
+
+@Composable
+internal fun AuthorsDestination(state: ShellState, capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
+    val feature = state.articleFeature ?: return
+    AuthorsScreen(
+        authors = state.starterSnapshot?.content?.authors,
+        loading = state.articleStarterLoading,
+        capsuleVisible = capsuleVisible,
+        contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
+        onRetry = feature::refresh,
+        onOpenAuthor = feature::openAuthor,
     )
 }
 
