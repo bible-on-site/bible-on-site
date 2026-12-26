@@ -64,7 +64,8 @@
                                 <Border.Shadow>
                                     <Shadow Brush="Black" Offset="0,2" Radius="8" Opacity="0.12"/>
                                 </Border.Shadow>
-                                <Grid RowDefinitions="Auto,*,Auto">
+                                <Grid RowDefinitions="Auto,*,Auto"
+                                      AutomationId="{Binding Key, StringFormat='DailyBulletinCard-{0}'}">
                                     <!-- Channel-branded band -->
                                     <Border Grid.Row="0"
                                             StrokeShape="RoundRectangle 12,12,0,0"
@@ -82,12 +83,12 @@
                                                          Padding="20"
                                                          Spacing="8"
                                                          VerticalOptions="Start">
-                                        <Label Text="{Binding Title}"
+                                        <Label x:Name="CardTitle" Text="{Binding Title}"
                                                FontSize="20"
                                                FontAttributes="Bold"
                                                HorizontalTextAlignment="Center"
                                                TextColor="#303030"/>
-                                        <Label Text="{Binding Description}"
+                                        <Label x:Name="CardDescription" Text="{Binding Description}"
                                                FontSize="15"
                                                HorizontalTextAlignment="Center"
                                                LineBreakMode="WordWrap"
@@ -95,9 +96,10 @@
                                     </VerticalStackLayout>
                                     <Button Style="{x:Static controls:AppButtonStyles.Primary}" Grid.Row="2"
                                             Text="{Binding JoinLabel}"
-                                            Command="{Binding BindingContext.JoinCommand, Source={x:Reference JoinCards}}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type viewmodels:DailyBulletinViewModel}}, Path=JoinCommand, x:DataType=viewmodels:DailyBulletinViewModel}"
                                             CommandParameter="{Binding .}"
-                                            AutomationId="{Binding AutomationId}"
+                                            BindingContextChanged="OnJoinButtonBindingContextChanged"
+                                            HandlerChanged="OnJoinButtonHandlerChanged"
                                             SemanticProperties.Description="{Binding SemanticDescription}"
                                             FontSize="16"
                                             FontAttributes="Bold"
