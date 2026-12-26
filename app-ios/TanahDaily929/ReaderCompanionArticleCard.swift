@@ -39,22 +39,22 @@ struct ReaderCompanionArticleCard: View {
     private var summary: some View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(article.name)
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .multilineTextAlignment(.trailing)
                 .foregroundStyle(HomeColors.primaryText)
             if let author {
                 Text(author.name)
-                    .font(.subheadline.weight(.medium))
+                    .font(AppTypography.font(.subheadline, weight: .semibold))
                     .foregroundStyle(HomeColors.blue)
             }
             if let readingTime = ArticleReadingTime.label(metric: article.readingMetric) {
                 Text(readingTime)
-                    .font(.caption)
+                    .font(AppTypography.font(.caption))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
             }
             if let abstract = article.abstract, !abstract.isEmpty {
                 Text(abstract)
-                    .font(.subheadline)
+                    .font(AppTypography.font(.subheadline))
                     .lineSpacing(5)
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))

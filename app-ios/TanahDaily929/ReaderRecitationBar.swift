@@ -60,7 +60,7 @@ struct ReaderRecitationBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(status)
-                .font(.footnote)
+                .font(AppTypography.font(.footnote))
                 .foregroundStyle(HomeColors.primaryText)
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("ReaderRecitationStatus")

@@ -102,7 +102,7 @@ struct ReadingUnitFlipBookPageView: View {
         VStack(alignment: .trailing, spacing: 5) {
             if let unit {
                 Text("פרשת \(unit.heading)")
-                    .font(.title2.weight(.bold))
+                    .font(AppTypography.font(.title2, weight: .bold))
                     .foregroundStyle(HomeColors.primaryText)
                     .accessibilityIdentifier(
                         pane == .primary ? "ReadingUnitHeading" : "ReadingUnitCompanionHeading"
@@ -110,13 +110,13 @@ struct ReadingUnitFlipBookPageView: View {
                 let reference = referenceResolver.reference(for: unit.ranges)
                 if !reference.isEmpty {
                     Text(reference)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                         .foregroundStyle(HomeColors.primaryText.opacity(0.68))
                         .accessibilityIdentifier("ReadingUnitReference")
                 }
             } else {
                 Text("יחידת הקריאה אינה זמינה")
-                    .font(.title3.weight(.semibold))
+                    .font(AppTypography.font(.title3, weight: .semibold))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
                     .accessibilityIdentifier("ReadingUnitUnavailable")
             }
@@ -138,7 +138,7 @@ struct ReadingUnitFlipBookPageView: View {
             }
         } else if loadFailed {
             Text("טעינת הפרשה נכשלה")
-                .font(.body)
+                .font(AppTypography.font(.body))
                 .foregroundStyle(HomeColors.primaryText.opacity(0.75))
                 .accessibilityIdentifier("ReadingUnitLoadFailure")
         } else {
@@ -161,12 +161,12 @@ struct ReadingUnitScriptureSection: View {
         VStack(alignment: .trailing, spacing: 10) {
             VStack(alignment: .trailing, spacing: 3) {
                 Text(section.title)
-                    .font(.title3.weight(.bold))
+                    .font(AppTypography.font(.title3, weight: .bold))
                     .foregroundStyle(HomeColors.blue)
                     .accessibilityIdentifier("\(automationPrefix)SectionTitle-\(section.key)")
                 if !section.reference.isEmpty {
                     Text(section.reference)
-                        .font(.footnote)
+                        .font(AppTypography.font(.footnote))
                         .foregroundStyle(HomeColors.primaryText.opacity(0.62))
                 }
             }
@@ -176,7 +176,7 @@ struct ReadingUnitScriptureSection: View {
                 VStack(alignment: .trailing, spacing: 9) {
                     if section.showsPerekLabels, !block.source.isEmpty {
                         Text(block.source)
-                            .font(.subheadline.weight(.semibold))
+                            .font(AppTypography.font(.subheadline, weight: .semibold))
                             .foregroundStyle(HomeColors.primaryText.opacity(0.7))
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.top, 3)
@@ -184,7 +184,7 @@ struct ReadingUnitScriptureSection: View {
                     ForEach(block.rows) { row in
                         ForEach(row.aliyahMarkers, id: \.self) { marker in
                             Text(marker)
-                                .font(.subheadline.weight(.semibold))
+                                .font(AppTypography.font(.subheadline, weight: .semibold))
                                 .foregroundStyle(HomeColors.blue)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .accessibilityIdentifier("ReadingUnitAliyahMarker-\(row.perekID)-\(row.number)")
@@ -202,7 +202,7 @@ struct ReadingUnitScriptureSection: View {
     private func pasukRow(_ row: ReadingUnitPasukRow) -> some View {
         let text = row.displayText(preferences: preferences)
         return Text("\(HebrewNumerals.letters(for: row.number))  \(text)")
-            .font(.system(size: scriptureFontSize * preferences.pasukFontFactor))
+            .font(AppTypography.font(size: scriptureFontSize * preferences.pasukFontFactor))
             .tracking(preferences.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)
@@ -239,11 +239,11 @@ extension ReadingUnitFlipBookPageView {
     private var companionContent: some View {
         VStack(alignment: .trailing, spacing: 14) {
             Text("לימוד נלווה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
             if companionArticles.isEmpty {
                 Text("אין מאמרים זמינים כרגע לפרקים הכלולים בפרשה.")
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .lineSpacing(6)
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))

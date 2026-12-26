@@ -77,13 +77,13 @@ struct ArticleDetailView: View {
         case .unavailable:
             VStack(alignment: .leading, spacing: 3) {
                 Text("הטקסט המלא אינו זמין כרגע")
-                    .font(.subheadline)
+                    .font(AppTypography.font(.subheadline))
                     .accessibilityIdentifier("ArticleDetailLoadFailure")
                 Button("נסה שוב") {
                     result = nil
                     loadAttempt += 1
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(AppTypography.font(.subheadline, weight: .semibold))
                 .accessibilityIdentifier("ArticleDetailRetry")
             }
             .padding(.vertical, 8)

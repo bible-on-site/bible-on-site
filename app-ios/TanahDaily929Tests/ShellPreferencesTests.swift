@@ -4,6 +4,28 @@ import TanahPlatform
 import XCTest
 
 final class ShellPreferencesTests: XCTestCase {
+    func testLegacyFontKeysNormalizeWhileMissingKeysStayAbsent() throws {
+        let suite = "ios-font-preferences-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ShellPreferences(store: UserDefaultsPreferenceStore(defaults: defaults))
+        let keys = ["FontName", "fontName", "fontFamily"]
+        let baseline = preferences.load()
+        for key in keys {
+            XCTAssertNil(defaults.object(forKey: key))
+            defaults.set("AlternativeFont", forKey: key)
+        }
+        XCTAssertEqual(preferences.load(), baseline)
+        for key in keys {
+            XCTAssertEqual(defaults.string(forKey: key), "AlHeperekUI")
+            defaults.set("", forKey: key)
+        }
+        XCTAssertEqual(preferences.save(baseline), baseline)
+        for key in keys {
+            XCTAssertEqual(defaults.string(forKey: key), "AlHeperekUI")
+        }
+    }
+
     func testSavePersistsCanonicalKeysAndNormalizesNewValues() throws {
         let suite = "shell-preferences-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

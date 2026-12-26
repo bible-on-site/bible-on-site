@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A43840000000000000000001 /* AppTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000002 /* AppTypography.swift */; };
+		A43840000000000000000003 /* AppTypographyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000004 /* AppTypographyTests.swift */; };
+		A43840000000000000000006 /* AlHeperekUI-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000007 /* AlHeperekUI-Regular.ttf */; };
+		A43840000000000000000008 /* AlHeperekUI-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A43840000000000000000009 /* AlHeperekUI-SemiBold.ttf */; };
+		A4384000000000000000000A /* AlHeperekUI-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A4384000000000000000000B /* AlHeperekUI-Bold.ttf */; };
+		A4384000000000000000000C /* AlHeperek-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = A4384000000000000000000D /* AlHeperek-license.txt */; };
 		AA4327990000000000000001 /* ReaderRecitationBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000002 /* ReaderRecitationBar.swift */; };
 		AA4327990000000000000003 /* RecitationModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000004 /* RecitationModelTests.swift */; };
 		AA4327990000000000000005 /* PlaybackAudioOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000006 /* PlaybackAudioOwnershipTests.swift */; };
@@ -116,6 +122,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A43840000000000000000002 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypography.swift; sourceTree = "<group>"; };
+		A43840000000000000000004 /* AppTypographyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypographyTests.swift; sourceTree = "<group>"; };
+		A43840000000000000000007 /* AlHeperekUI-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-Regular.ttf; sourceTree = "<group>"; };
+		A43840000000000000000009 /* AlHeperekUI-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-SemiBold.ttf; sourceTree = "<group>"; };
+		A4384000000000000000000B /* AlHeperekUI-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-Bold.ttf; sourceTree = "<group>"; };
+		A4384000000000000000000D /* AlHeperek-license.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = AlHeperek-license.txt; sourceTree = "<group>"; };
 		AA4327990000000000000002 /* ReaderRecitationBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationBar.swift; sourceTree = "<group>"; };
 		AA4327990000000000000004 /* RecitationModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecitationModelTests.swift; sourceTree = "<group>"; };
 		AA4327990000000000000006 /* PlaybackAudioOwnershipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackAudioOwnershipTests.swift; sourceTree = "<group>"; };
@@ -235,6 +247,18 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A43840000000000000000005 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A43840000000000000000007 /* AlHeperekUI-Regular.ttf */,
+				A43840000000000000000009 /* AlHeperekUI-SemiBold.ttf */,
+				A4384000000000000000000B /* AlHeperekUI-Bold.ttf */,
+				A4384000000000000000000D /* AlHeperek-license.txt */,
+			);
+			name = Fonts;
+			path = Resources/Fonts;
+			sourceTree = "<group>";
+		};
 		538211CEC0971B9785AAB39C = {
 			isa = PBXGroup;
 			children = (
@@ -274,6 +298,8 @@
 				AA432700000000000000001A /* MoedUnitFlipBookPageView.swift */,
 				AA432700000000000000001E /* ArticleDetailView.swift */,
 				AA4327000000000000000020 /* ArticleHTMLView.swift */,
+				A43840000000000000000002 /* AppTypography.swift */,
+				A43840000000000000000005 /* Fonts */,
 				AA4327000000000000000022 /* AuthorsListView.swift */,
 				AA4327000000000000000024 /* AuthorDetailView.swift */,
 				AA4327000000000000000028 /* PreferencesView.swift */,
@@ -326,6 +352,7 @@
 				AA4327000000000000000014 /* MasoraReadingTests.swift */,
 				AA432700000000000000001C /* MoedReadingPresentationTests.swift */,
 				AA4327000000000000000026 /* ArticleDetailPresentationTests.swift */,
+				A43840000000000000000004 /* AppTypographyTests.swift */,
 				AA432700000000000000002C /* SearchServiceTests.swift */,
 				AA4327000000000000000016 /* MasoraCatalogServiceTests.swift */,
 			);
@@ -483,6 +510,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				7C91B742C54D2216A577F84B /* Assets.xcassets in Resources */,
+				A43840000000000000000006 /* AlHeperekUI-Regular.ttf in Resources */,
+				A43840000000000000000008 /* AlHeperekUI-SemiBold.ttf in Resources */,
+				A4384000000000000000000A /* AlHeperekUI-Bold.ttf in Resources */,
+				A4384000000000000000000C /* AlHeperek-license.txt in Resources */,
 				2A73DE29D07948A5BBC3A125 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite in Resources */,
 				103B0D375566423C81059365 /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite in Resources */,
 				AA432799000000000000000B /* recitation.sqlite in Resources */,
@@ -535,6 +566,7 @@
 				AA4327000000000000000019 /* MoedUnitFlipBookPageView.swift in Sources */,
 				AA432700000000000000001D /* ArticleDetailView.swift in Sources */,
 				AA432700000000000000001F /* ArticleHTMLView.swift in Sources */,
+				A43840000000000000000001 /* AppTypography.swift in Sources */,
 				AA4327000000000000000021 /* AuthorsListView.swift in Sources */,
 				AA4327000000000000000023 /* AuthorDetailView.swift in Sources */,
 				AA4327000000000000000027 /* PreferencesView.swift in Sources */,
@@ -586,6 +618,7 @@
 				AA4327000000000000000013 /* MasoraReadingTests.swift in Sources */,
 				AA432700000000000000001B /* MoedReadingPresentationTests.swift in Sources */,
 				AA4327000000000000000025 /* ArticleDetailPresentationTests.swift in Sources */,
+				A43840000000000000000003 /* AppTypographyTests.swift in Sources */,
 				AA432700000000000000002B /* SearchServiceTests.swift in Sources */,
 				AA4327000000000000000015 /* MasoraCatalogServiceTests.swift in Sources */,
 			);
@@ -813,6 +846,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -832,6 +866,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TanahDaily929.app/TanahDaily929";
 			};
 			name = Debug;
 		};
@@ -839,6 +874,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -858,6 +894,7 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TanahDaily929.app/TanahDaily929";
 			};
 			name = Release;
 		};

@@ -81,7 +81,7 @@ struct MasoraUnitFlipBookPageView: View {
         VStack(alignment: .trailing, spacing: 5) {
             if let unit {
                 Text(unit.heading)
-                    .font(.title2.weight(.bold))
+                    .font(AppTypography.font(.title2, weight: .bold))
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText)
                     .accessibilityIdentifier(
@@ -89,7 +89,7 @@ struct MasoraUnitFlipBookPageView: View {
                     )
                 if let closingBreak = unit.closingBreak {
                     Text(closingBreak.displayLabel)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                         .foregroundStyle(HomeColors.primaryText.opacity(0.68))
                         .accessibilityIdentifier(
                             pane == .primary ? "MasoraClosingBreak" : "MasoraCompanionClosingBreak"
@@ -97,7 +97,7 @@ struct MasoraUnitFlipBookPageView: View {
                 }
             } else {
                 Text("יחידת המסורה אינה זמינה")
-                    .font(.title3.weight(.semibold))
+                    .font(AppTypography.font(.title3, weight: .semibold))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
                     .accessibilityIdentifier("MasoraUnitUnavailable")
             }
@@ -112,7 +112,7 @@ struct MasoraUnitFlipBookPageView: View {
         } else if let rows {
             if rows.isEmpty {
                 Text("אין טקסט זמין ליחידה זו בחבילת התוכן המקומית")
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.75))
                     .accessibilityIdentifier("MasoraUnitEmpty")
@@ -125,7 +125,7 @@ struct MasoraUnitFlipBookPageView: View {
             }
         } else if loadFailed {
             Text("טעינת יחידת המסורה נכשלה")
-                .font(.body)
+                .font(AppTypography.font(.body))
                 .foregroundStyle(HomeColors.primaryText.opacity(0.75))
                 .accessibilityIdentifier("MasoraUnitLoadFailure")
         } else {
@@ -139,7 +139,7 @@ struct MasoraUnitFlipBookPageView: View {
     private func pasukRow(_ row: MasoraPasukRow) -> some View {
         let text = row.displayText(preferences: viewModel.preferencesSnapshot)
         return Text("\(row.positionMarker)  \(text)")
-            .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
+            .font(AppTypography.font(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)
@@ -172,11 +172,11 @@ struct MasoraUnitFlipBookPageView: View {
     private var companionContent: some View {
         VStack(alignment: .trailing, spacing: 14) {
             Text("לימוד נלווה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
             if companionArticles.isEmpty {
                 Text("אין מאמרים זמינים כרגע לפרקים הכלולים ביחידה זו.")
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .lineSpacing(6)
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))

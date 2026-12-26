@@ -125,8 +125,8 @@ struct ReaderFlipBookPageView: View {
         }
         .sheet(item: $focusedPasuk) { pasuk in
             VStack(alignment: .trailing, spacing: 16) {
-                scriptureText(pasuk)
-                    .font(.title2)
+                scriptureText(pasuk, highlightFont: AppTypography.font(.title2, weight: .bold))
+                    .font(AppTypography.font(.title2))
                     .multilineTextAlignment(.trailing)
                 Button("נגן פסוק") { playPreview(pasuk) }
                 Button("סגירה") { focusedPasuk = nil }
@@ -166,13 +166,13 @@ struct ReaderFlipBookPageView: View {
     private var header: some View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(source)
-                .font(.title2.weight(.bold))
+                .font(AppTypography.font(.title2, weight: .bold))
                 .foregroundStyle(HomeColors.primaryText)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(pane == .primary ? "ReaderPerekSource" : "ReaderCompanionPerekSource")
             if let hebrewDate = entry?.hebrewDate, !hebrewDate.isEmpty {
                 Text(hebrewDate)
-                    .font(.subheadline)
+                    .font(AppTypography.font(.subheadline))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.68))
             }
         }
@@ -189,7 +189,7 @@ struct ReaderFlipBookPageView: View {
             }
         } else if loadFailed {
             Text("טעינת הפרק נכשלה")
-                .font(.body)
+                .font(AppTypography.font(.body))
                 .foregroundStyle(HomeColors.primaryText.opacity(0.75))
                 .accessibilityIdentifier("ReaderPerekLoadFailure")
         } else {
@@ -206,8 +206,9 @@ extension ReaderFlipBookPageView {
     private func scriptureRow(_ pasuk: PerekPasuk) -> some View {
         let spoken = recitation.activePerekID == perekID && recitation.activePasukNumber == pasuk.number
         let selected = isVisible && recitationSelection.pesukim?.contains(pasuk.number) == true
-        return scriptureText(pasuk)
-            .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
+        let fontSize = scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor
+        return scriptureText(pasuk, highlightFont: AppTypography.font(size: fontSize, weight: .bold))
+            .font(AppTypography.font(size: fontSize))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)
@@ -270,7 +271,7 @@ extension ReaderFlipBookPageView {
         recitation.start(perekID: perekID, mode: .preview(pasuk.number))
     }
 
-    private func scriptureText(_ pasuk: PerekPasuk) -> Text {
+    private func scriptureText(_ pasuk: PerekPasuk, highlightFont: Font) -> Text {
         let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot, perekID: perekID)
         let number = "\(HebrewNumerals.letters(for: pasuk.number))  "
         guard recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number,
@@ -278,7 +279,7 @@ extension ReaderFlipBookPageView {
         else { return Text(number + text) }
         var highlighted = AttributedString(String(text[range]))
         highlighted.foregroundColor = HomeColors.blue
-        highlighted.inlinePresentationIntent = .stronglyEmphasized
+        highlighted.font = highlightFont
         var result = AttributedString(number + text[..<range.lowerBound])
         result += highlighted
         result += AttributedString(String(text[range.upperBound...]))
@@ -318,17 +319,17 @@ extension ReaderFlipBookPageView {
     private var companionContent: some View {
         VStack(alignment: .trailing, spacing: 14) {
             Text("לימוד נלווה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
             if companionArticles.isEmpty {
                 Text("הפירושים והמאמרים של הפרק נשארים מזווגים לדף הקריאה בחלון רחב.")
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .lineSpacing(6)
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))
                 if let header = entry?.header, !header.isEmpty {
                     Text(header)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(HomeColors.primaryText.opacity(0.66))
                 }

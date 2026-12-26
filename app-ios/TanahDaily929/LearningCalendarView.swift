@@ -66,7 +66,7 @@ struct LearningCalendarView: View {
                 arrow(state, direction: -1)
                 Spacer(minLength: 0)
                 Text(state.heading)
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("CalendarPeriod")
@@ -142,7 +142,7 @@ struct LearningCalendarView: View {
             let start = HebrewDateCalendar.formattedDate(state.cycle.startDate)
             let end = HebrewDateCalendar.formattedDate(state.cycle.endDate)
             Text("\(start) - \(end)")
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
                 .multilineTextAlignment(.center)
             miniMonths(state, months: state.cycleMonths, width: width, identifier: "CalendarCycleMonth")
         }
@@ -159,7 +159,7 @@ struct LearningCalendarView: View {
                     calendar?.selectMonth(month, showMonth: true)
                 } label: {
                     VStack(spacing: 6) {
-                        Text(state.mode == .cycle ? month.fullTitle : month.title).font(.headline)
+                        Text(state.mode == .cycle ? month.fullTitle : month.title).font(AppTypography.font(.headline))
                         grid(
                             state, month: month, width: monthWidth, compact: true,
                             inCycle: state.mode == .cycle ? state.cycleNumber : nil
@@ -184,7 +184,7 @@ struct LearningCalendarView: View {
         return VStack(spacing: 2) {
             HStack(spacing: 2) {
                 ForEach(Array("אבגדהוש"), id: \.self) { weekday in
-                    Text(String(weekday)).font(.caption).frame(width: cellWidth)
+                    Text(String(weekday)).font(AppTypography.font(.caption)).frame(width: cellWidth)
                 }
             }
             ForEach(weeks.indices, id: \.self) { week in
@@ -269,7 +269,8 @@ private struct CalendarDayLabel: View {
             HStack(spacing: 2) {
                 ForEach(days, id: \.schedule.dateNumber) { date in
                     VStack(spacing: 0) {
-                        Text(HebrewNumerals.letters(for: date.schedule.dayOfMonth)).fontWeight(.semibold)
+                        Text(HebrewNumerals.letters(for: date.schedule.dayOfMonth))
+                            .font(calendarFont(weight: .semibold))
                         Text(gregorian(date)).environment(\.layoutDirection, .leftToRight)
                     }
                     .frame(maxWidth: .infinity)
@@ -277,16 +278,22 @@ private struct CalendarDayLabel: View {
                     .background(date.isToday ? HomeColors.blue : Color.clear, in: RoundedRectangle(cornerRadius: 4))
                 }
             }
-            if review { Text("חזרה").fontWeight(.medium) }
+            if review { Text("חזרה").font(calendarFont(weight: .semibold)) }
             if let source { Text(source).lineLimit(review ? nil : 2) }
             if estimated { Text("משוער").foregroundStyle(HomeColors.blue) }
         }
-        .font(compact ? .system(size: 9) : .caption2)
+        .font(calendarFont())
         .minimumScaleFactor(0.65)
         .multilineTextAlignment(.center)
         .padding(2)
         .frame(maxWidth: .infinity, minHeight: compact ? 57 : 76, alignment: .top)
         .background(HomeColors.cardSurface, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    private func calendarFont(weight: AppTypography.Weight = .regular) -> Font {
+        compact
+            ? AppTypography.font(size: 9, relativeTo: .caption2, weight: weight)
+            : AppTypography.font(.caption2, weight: weight)
     }
 
     private func gregorian(_ day: LearningCalendarDay) -> String {
@@ -315,10 +322,13 @@ private struct CalendarPicker: View {
         Menu {
             options
         } label: {
-            Label(value, systemImage: "chevron.down")
-                .font(.subheadline)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
+            Label {
+                Text(value).font(AppTypography.font(.subheadline))
+            } icon: {
+                Image(systemName: "chevron.down").font(.subheadline)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
         }
         .accessibilityLabel(title)
         .accessibilityValue(value)

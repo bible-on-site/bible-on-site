@@ -78,6 +78,7 @@ public struct ShellPreferences: Sendable {
     public static let aliyahCustomKey = "aliyahCustom"
     public static let taamimModeKey = "taamimMode"
     public static let fontFactorKey = "fontFactor"
+    private static let legacyFontKeys = ["FontName", "fontName", "fontFamily"]
     public static let pasukFontPercentKey = "pasukFontPercent"
     public static let perushFontPercentKey = "perushFontPercent"
     public static let articleFontPercentKey = "articleFontPercent"
@@ -98,6 +99,7 @@ public struct ShellPreferences: Sendable {
     }
 
     public func load() -> ShellPreferenceSnapshot {
+        migrateLegacyFontPreferences()
         let rawMode = store.integerIfPresent(forKey: Self.perekToLoadKey) ?? PerekToLoadPreference.todays.rawValue
         let mode = PerekToLoadPreference(rawValue: rawMode) ?? .todays
         let rawLastLearnt = store.integerIfPresent(forKey: Self.lastLearntPerekKey)
@@ -132,6 +134,7 @@ public struct ShellPreferences: Sendable {
 
     @discardableResult
     func save(_ snapshot: ShellPreferenceSnapshot, preserveDailyReminder: Bool) -> ShellPreferenceSnapshot {
+        migrateLegacyFontPreferences()
         let value = normalized(snapshot)
         store.setInteger(value.perekToLoad.rawValue, forKey: Self.perekToLoadKey)
         store.setInteger(value.lastLearntPerek, forKey: Self.lastLearntPerekKey)
@@ -152,6 +155,14 @@ public struct ShellPreferences: Sendable {
         store.setInteger(value.recitationVersePauseMs, forKey: Self.recitationVersePauseMsKey)
         if !preserveDailyReminder { setDailyPerekReminderEnabled(value.dailyPerekReminderEnabled) }
         return value
+    }
+
+    private func migrateLegacyFontPreferences() {
+        for key in Self.legacyFontKeys {
+            if let value = store.stringIfPresent(forKey: key), value != "AlHeperekUI" {
+                store.setString("AlHeperekUI", forKey: key)
+            }
+        }
     }
 
     func setDailyPerekReminderEnabled(_ enabled: Bool) {
