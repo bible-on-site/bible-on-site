@@ -34,6 +34,17 @@
     <item name="HomeDonations" type="id" />
     <item name="HomeTerms" type="id" />
     <item name="HomeIndexPicker" type="id" />
+    <!-- Moadim catalogue and reading -->
+    <item name="MoedName" type="id" />
+    <item name="MoadimEmptyLabel" type="id" />
+    <item name="MoedHeading" type="id" />
+    <item name="MoedContext" type="id" />
+    <item name="MoedSummary" type="id" />
+    <item name="MoedRowsCollection" type="id" />
+    <item name="MoedSectionHeader" type="id" />
+    <item name="MoedSectionRefs" type="id" />
+    <item name="MoedPerekHeader" type="id" />
+    <item name="MoedEmptyLabel" type="id" />
     <!-- Cascading 929 index picker -->
     <item name="PerekPickerPopup" type="id" />
     <item name="PerekPickerCard" type="id" />
