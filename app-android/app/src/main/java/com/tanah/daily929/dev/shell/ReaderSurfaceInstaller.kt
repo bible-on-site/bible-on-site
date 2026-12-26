@@ -72,19 +72,20 @@ internal class ReaderSurfaceInstaller(
         if (interaction != null) {
             surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
             surface.pendingFocusedPasuk = interaction.focusedPasukNum
+            surface.perushimChrome.restoreSheet(
+                PerushimSheetInteraction(
+                    open = interaction.sheetOpen,
+                    query = interaction.sheetQuery,
+                    listScrollY = interaction.sheetScrollY,
+                ),
+            )
         }
+        state.navigationModel.updateCurrentReaderTarget(
+            perekId = resolution.perekId,
+            pasukNumber = resolution.pasukNumber,
+            articleId = resolution.articleId,
+        )
         surface.openAt(resolution.perekId, userInitiated = false)
-        if (interaction != null) {
-            surface.post {
-                surface.perushimChrome.restoreSheet(
-                    PerushimSheetInteraction(
-                        open = interaction.sheetOpen,
-                        query = interaction.sheetQuery,
-                        listScrollY = interaction.sheetScrollY,
-                    ),
-                )
-            }
-        }
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -234,6 +235,33 @@ class ReaderPerushimUiAutomatorTest {
         )
     }
 
+    /** Physical page keys retarget the live reader in Hebrew reading order. */
+    @Test
+    fun eHardwarePageKeysRetargetTheReader() {
+        assertTrue(
+            device.wait(
+                Until.hasObject(By.res(AUTOMATION_PACKAGE, ID_PEREK_SOURCE).text("בראשית יא")),
+                CONTENT_TIMEOUT_MS,
+            ),
+        )
+        ui.objectForResource(ID_PASUK_TEXT).click()
+        for ((key, expectedTitle) in listOf(
+            KeyEvent.KEYCODE_DPAD_LEFT to "בראשית יב",
+            KeyEvent.KEYCODE_PAGE_DOWN to "בראשית יג",
+            KeyEvent.KEYCODE_DPAD_RIGHT to "בראשית יב",
+            KeyEvent.KEYCODE_PAGE_UP to "בראשית יא",
+        )) {
+            assertTrue("could not inject key $key", device.pressKeyCode(key))
+            assertTrue(
+                "key $key did not open $expectedTitle",
+                device.wait(
+                    Until.hasObject(By.res(AUTOMATION_PACKAGE, ID_PEREK_SOURCE).text(expectedTitle)),
+                    CONTENT_TIMEOUT_MS,
+                ),
+            )
+        }
+    }
+
     /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
     private fun selectFirstPerushFromOpenSheet() {
         val checkbox = ui.objectForResource("PerushCheckBox")
@@ -340,6 +368,7 @@ class ReaderPerushimUiAutomatorTest {
     private companion object {
         private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
         private const val ID_READER_SURFACE = "PerekReaderSurface"
+        private const val ID_PEREK_SOURCE = "PerekSource"
         private const val ID_PASUK_TEXT = "PasukText"
         private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
         private const val ID_PERUSHIM_CHEVRON = "PerushimChevronButton"

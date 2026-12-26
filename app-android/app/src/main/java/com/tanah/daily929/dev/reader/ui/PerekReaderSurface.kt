@@ -96,6 +96,7 @@ class PerekReaderSurface(
     internal var chromeVisible = true
     internal var fullscreen = false
     private var lastAnchorPasuk = 1
+    private val resizeAnchor = ReaderPasukAnchor()
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
@@ -153,6 +154,11 @@ class PerekReaderSurface(
             }
         }
         controller.listener = this
+        carousel.keyboardTurnsAllowed = {
+            !menuOverlayFrame.isVisible && !controller.selectionActive &&
+                !perushimChrome.focusedPasuk.overlay.isShowing &&
+                (!perushimChrome.sheetOpen || perushimChrome.companionPaneActive)
+        }
         carousel.adapter = object : PerekCarousel.PageAdapter {
             override fun bindPage(perekId: Int, recycled: View?): View {
                 val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
@@ -280,6 +286,17 @@ class PerekReaderSurface(
         navigation.refreshChrome()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val wasLaidOut = oldw > 0 && oldh > 0
+        val hasViewport = w > 0 && h > 0
+        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { pendingPasukLanding == null }
+        if (wasLaidOut && hasViewport && anchor != null) {
+            val topInsetPx = if (topChrome.isVisible) topChrome.height else 0
+            (carousel.currentPage() as? PerekPageContentView)?.scrollToPasukAfterLayout(anchor, topInsetPx)
+        }
+    }
+
     /** True when a foreground reader surface consumes the Back press first. */
     fun backConsumed(): Boolean {
         // Foreground-first: exit fullscreen and menu keep their prior ownership;
@@ -300,18 +317,11 @@ class PerekReaderSurface(
                 true
             }
             controller.selectionActive || recitation.ownsBar -> {
-                clearAllSelections()
+                navigation.clearAllSelections()
                 true
             }
             else -> false
         }
-    }
-
-    /** Drops the selection together with the recitation session it anchors. */
-    internal fun clearAllSelections() {
-        recitation.reset()
-        controller.clearSelection()
-        recitation.refresh()
     }
 
     /**
@@ -393,7 +403,10 @@ class PerekReaderSurface(
             !controller.modes.taamimTableLoadFailed
         val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-        pasukLandingRequest.takeIfReady(ready)?.let(page::scrollToPasukAfterLayout)
+        pasukLandingRequest.takeIfReady(ready)?.let { landing ->
+            resizeAnchor.update(displayedPerekId, landing, intentional = true)
+            page.scrollToPasukAfterLayout(landing)
+        }
     }
 
     // --- Page callbacks ---------------------------------------------------------
@@ -449,10 +462,13 @@ class PerekReaderSurface(
             if (perekId != displayedPerekId) {
                 return
             }
-            pasukLandingRequest.positionToSave(anchorPasukNum, change)?.let { position ->
+            val durableAnchor = resizeAnchor.forPerek(perekId)
+            pasukLandingRequest.positionToSave(anchorPasukNum, change, durableAnchor)?.let { position ->
                 onPasukPositionChanged?.invoke(perekId, position)
             }
             lastAnchorPasuk = anchorPasukNum
+            val intentional = change == ReaderAnchorChange.MOVEMENT || change == ReaderAnchorChange.LANDING
+            resizeAnchor.update(perekId, anchorPasukNum, intentional)
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
             refreshProgress()
@@ -644,6 +660,13 @@ class PerekReaderSurface(
 
     /** Navigation actions and chrome visibility — the surface's motion layer. */
     inner class ReaderNavigation {
+        /** Drops the selection together with the recitation session it anchors. */
+        internal fun clearAllSelections() {
+            recitation.reset()
+            controller.clearSelection()
+            recitation.refresh()
+        }
+
         /** Re-measures the current page after floating chrome changes the unobstructed viewport. */
         private fun republishCurrentScrollAnchor() {
             (carousel.currentPage() as? PerekPageContentView)?.scrollProbe?.publishScrollAnchor()

@@ -42,10 +42,11 @@ import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.bookmarks.BookmarksEntry
 
 /**
  * The native preferences screen — the perushim pack lifecycle controls, the
- * durable inline-commentary cap, recitation, daily perek reminders and the
+ * durable inline-commentary cap, bookmarks, recitation, daily perek reminders and the
  * על הפרק and תצוגה settings the native surfaces consume. Other preference
  * families remain outside this native slice rather than rendering dead
  * scaffold rows. Pack behavior lives in [PerushimPackInteraction] and reading
@@ -56,8 +57,7 @@ internal fun PreferencesScreen(
     interaction: PerushimPackInteraction,
     state: ShellState,
     consumeDownloadRequest: () -> Boolean,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    host: PreferencesHost,
 ) {
     LaunchedEffect(Unit) {
         interaction.refresh()
@@ -72,11 +72,11 @@ internal fun PreferencesScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else 20.dp, bottom = 20.dp),
+            .padding(top = if (host.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else 20.dp, bottom = 20.dp),
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics).dp)
+                .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(host.windowMetrics).dp)
                 .fillMaxWidth()
                 .align(Alignment.CenterHorizontally),
         ) {
@@ -94,6 +94,8 @@ internal fun PreferencesScreen(
             val preferences = state.preferences
             val recitation = state.recitationEnvironment
             InlineLimitCard(preferences)
+            Spacer(modifier = Modifier.height(16.dp))
+            BookmarksEntry(host.onOpenBookmarks)
             if (preferences != null && recitation != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 RecitationPreferencesSection(preferences, recitation)
@@ -112,6 +114,12 @@ internal fun PreferencesScreen(
         ErrorDialog(message, interaction::dismissError)
     }
 }
+
+internal data class PreferencesHost(
+    val capsuleVisible: Boolean,
+    val windowMetrics: ShellWindowMetrics,
+    val onOpenBookmarks: () -> Unit,
+)
 
 @Composable
 private fun PackCard(interaction: PerushimPackInteraction) {

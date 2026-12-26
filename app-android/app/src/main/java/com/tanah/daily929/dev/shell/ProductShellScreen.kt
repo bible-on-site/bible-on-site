@@ -54,6 +54,7 @@ import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
+import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
 import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
@@ -273,6 +274,8 @@ private fun ShellAnimatedNavigationContent(
                 MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
                     navigator.pushUser(ShellRoute.MoedDetail(slug))
                 }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
+                BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
             is ShellRoute.MoedDetail -> {
                 val preferences = state.preferences
                 val masking = remember(preferences, state.preferenceVersion) {
@@ -329,8 +332,13 @@ private fun ScaffoldDestinationContent(
                 state.perushimDownloadRequested = false
                 requested
             },
-            capsuleVisible = capsuleVisible,
-            windowMetrics = windowMetrics,
+            host = PreferencesHost(
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                onOpenBookmarks = {
+                    navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS))
+                },
+            ),
         )
     } else if (route == LEARNING_CALENDAR_ROUTE) {
         LearningCalendarDestinationContent(state, capsuleVisible, windowMetrics, navigator)

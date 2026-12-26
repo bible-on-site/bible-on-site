@@ -45,7 +45,7 @@ internal class SelectionChromeController(
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { surface.clearAllSelections() }
+            setOnClickListener { surface.navigation.clearAllSelections() }
         }
         bar.addView(
             back,

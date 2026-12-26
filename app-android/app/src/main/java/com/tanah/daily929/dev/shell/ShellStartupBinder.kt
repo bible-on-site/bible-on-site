@@ -10,6 +10,7 @@ import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
@@ -76,7 +77,9 @@ internal object ShellStartupBinder {
     fun snapshotReads(context: Context, store: PreferenceKeyValueStore): List<StartupPipeline.LocalRead<Any?>> {
         val filesDir = context.applicationContext.filesDir
         return listOf(
-            StartupPipeline.LocalRead("preferences") { AppPreferences(store) },
+            StartupPipeline.LocalRead("preferences") {
+                AppPreferences(store, File(filesDir, BookmarkNameStore.FILE_NAME))
+            },
             StartupPipeline.LocalRead("starter-cache") { readStarterSnapshot(filesDir) },
             StartupPipeline.LocalRead("moadim-cache") { readMoadimPresence(filesDir) },
         )

@@ -9,6 +9,7 @@ import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
@@ -16,6 +17,7 @@ import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import com.tanah.daily929.dev.startup.StartupPipeline
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -118,15 +120,20 @@ internal class ProductShellController(
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
-        state.readerSurface?.let { surface ->
+        val interaction = state.readerSurface?.let { surface ->
             val (sheetOpen, sheetQuery, sheetScrollY) = surface.perushimChrome.sheetInteractionState()
-            outState.putBoolean(STATE_PERUSHIM_SHEET_OPEN, sheetOpen)
-            outState.putString(STATE_PERUSHIM_SHEET_QUERY, sheetQuery)
-            outState.putInt(STATE_PERUSHIM_SHEET_SCROLL, sheetScrollY)
-            outState.putInt(STATE_FOCUSED_PASUK, surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum)
+            ReaderInteractionRestore(
+                sheetOpen = sheetOpen,
+                sheetQuery = sheetQuery,
+                sheetScrollY = sheetScrollY,
+                focusedPasukNum = surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 },
+                checkedPerushim = surface.perushimFeature.currentSnapshot.checkedPerushim.toList(),
+            )
+        } ?: state.readerInteractionRestore
+        if (interaction != null) {
             outState.putString(
-                STATE_CHECKED_PERUSHIM,
-                surface.perushimFeature.currentSnapshot.checkedPerushim.joinToString(","),
+                STATE_READER_INTERACTION,
+                interaction.serialize(),
             )
         }
     }
@@ -174,7 +181,10 @@ internal class ProductShellController(
         state.schedule = payload?.schedule
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
-            ?: AppPreferences(AndroidPreferenceKeyValueStore(activity))
+            ?: AppPreferences(
+                AndroidPreferenceKeyValueStore(activity),
+                File(activity.filesDir, BookmarkNameStore.FILE_NAME),
+            )
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
         // Preference changes are live shell input: the masora grid reflows and
@@ -215,28 +225,15 @@ internal class ProductShellController(
             state.linkChannel.store(target)
             coldStartLinkPending = true
         }
-        if (savedInstanceState?.containsKey(STATE_PERUSHIM_SHEET_OPEN) == true) {
-            state.readerInteractionRestore = ReaderInteractionRestore(
-                sheetOpen = savedInstanceState.getBoolean(STATE_PERUSHIM_SHEET_OPEN),
-                sheetQuery = savedInstanceState.getString(STATE_PERUSHIM_SHEET_QUERY).orEmpty(),
-                sheetScrollY = savedInstanceState.getInt(STATE_PERUSHIM_SHEET_SCROLL),
-                focusedPasukNum = savedInstanceState.getInt(STATE_FOCUSED_PASUK).takeIf { it > 0 },
-                checkedPerushim = savedInstanceState.getString(STATE_CHECKED_PERUSHIM).orEmpty()
-                    .split(',')
-                    .mapNotNull { it.toIntOrNull() },
-            )
-        }
+        state.readerInteractionRestore =
+            navigationSnapshot?.restoreReaderInteraction(savedInstanceState?.getString(STATE_READER_INTERACTION))
     }
 
     private companion object {
         private const val STATE_NAV_STACK = "shell.navStack"
         private const val STATE_LEARNING_CALENDAR = "shell.learningCalendar"
         private const val STATE_PENDING_LINK = "shell.pendingLink"
-        private const val STATE_PERUSHIM_SHEET_OPEN = "reader.perushimSheetOpen"
-        private const val STATE_PERUSHIM_SHEET_QUERY = "reader.perushimSheetQuery"
-        private const val STATE_PERUSHIM_SHEET_SCROLL = "reader.perushimSheetScroll"
-        private const val STATE_FOCUSED_PASUK = "reader.focusedPasuk"
-        private const val STATE_CHECKED_PERUSHIM = "reader.checkedPerushim"
+        private const val STATE_READER_INTERACTION = "reader.interaction"
         private const val BACKGROUND_THREADS = 2
     }
 }

@@ -36,6 +36,19 @@ internal class PasukLandingRequestTest {
     }
 
     @Test
+    fun `layout keeps an intentional anchor but can save a position when none exists`() {
+        val request = PasukLandingRequest()
+
+        assertEquals(2, request.positionToSave(1, ReaderAnchorChange.LAYOUT, durableAnchor = 2))
+        assertEquals(1, request.positionToSave(1, ReaderAnchorChange.LAYOUT))
+        assertEquals(3, request.positionToSave(3, ReaderAnchorChange.MOVEMENT, durableAnchor = 2))
+
+        request.target = 11
+        assertNull(request.positionToSave(1, ReaderAnchorChange.LAYOUT, durableAnchor = 2))
+        assertEquals(11, request.takeIfReady(ready = true))
+    }
+
+    @Test
     fun `scroll to beginning saves the new position after the menu moves the viewport`() {
         val request = PasukLandingRequest()
         assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
