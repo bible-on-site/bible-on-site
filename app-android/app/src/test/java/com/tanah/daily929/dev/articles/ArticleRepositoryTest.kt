@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.articles
 
 import com.tanah.daily929.dev.network.ArticleByIdOperation.ArticleDetail
 import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.network.GraphQLOperationException
 import com.tanah.daily929.dev.network.ReaderArticleCoveringSource
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -36,19 +37,40 @@ class ArticleRepositoryTest {
         assertEquals(setOf(1, 2), store.rows.keys)
     }
 
-    /** Verifies opening offline hits exact revision while a search landing asks the server. */
+    /** Verifies a search landing still prefers fresh content when the server returns it. */
     @Test
     fun `opening offline hits exact revision while a search landing asks the server`() {
         cache.write(detail(), 4)
         var fetched = 0
+        val fresh = detail().copy(articleContent = "fresh body")
         val repo = ArticleRepository(cache) {
             fetched++
-            throw IOException("offline")
+            fresh
         }
         assertEquals(detail(), repo.open(1, 4, searchLanding = false))
         assertEquals(0, fetched)
-        assertThrows(IOException::class.java) { repo.open(1, 4, searchLanding = true) }
+        assertEquals(fresh, repo.open(1, 4, searchLanding = true))
         assertEquals(1, fetched)
+    }
+
+    /** Search results can open the full cached article offline, using the same revision checks as browsing. */
+    @Test
+    fun `offline search landing falls back to cached article content`() {
+        cache.write(detail(), 4)
+        val repo = ArticleRepository(cache) { throw IOException("offline") }
+        assertEquals(detail(), repo.open(1, 4, searchLanding = true))
+        assertThrows(IOException::class.java) { repo.open(1, 5, searchLanding = true) }
+    }
+
+    /** Server errors and absent detail both fall back to the exact cached article, never another article. */
+    @Test
+    fun `search landing falls back when GraphQL fails or returns no detail`() {
+        cache.write(detail(), 4)
+        val serverError = ArticleRepository(cache) { throw GraphQLOperationException.MissingData() }
+        val noDetail = ArticleRepository(cache) { null }
+        assertEquals(detail(), serverError.open(1, 4, searchLanding = true))
+        assertEquals(detail(), noDetail.open(1, 4, searchLanding = true))
+        assertNull(noDetail.open(2, 4, searchLanding = true))
     }
 
     /** Verifies missing revisions and stale responses never enter the cache. */
