@@ -31,6 +31,16 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(shabbat.readerTarget, .calendar(perekID: 2, studyDateNumber: 5_784_0108))
     }
 
+    func testReviewDayFormatsEveryPerekStudiedThatWeek() throws {
+        let state = try makeCalendar()
+        let week = state.weeks(for: state.month)[1]
+        let sunday = try XCTUnwrap(week[0])
+        XCTAssertTrue(sunday.reviewSources.isEmpty)
+        let friday = try XCTUnwrap(week[5])
+        XCTAssertEqual(friday.reviewSources, ["בראשית א", "בראשית ב"])
+        XCTAssertEqual(friday.reviewSummary, "בראשית א, בראשית ב")
+    }
+
     func testLeapYearMiniMonthsAndCycleMonthsAreChronological() throws {
         var state = try makeCalendar()
         state.setMode(.year)
@@ -74,6 +84,91 @@ final class LearningCalendarTests: XCTestCase {
         XCTAssertEqual(state.month.month, 1)
     }
 
+    func testDrillingIntoSharedBoundaryMonthKeepsSelectedCycle() throws {
+        let cycleThreeEnd = try HebrewDateCalendar.addingDays(
+            2 * PerekSchedule.cycleSpanDays + PerekSchedule.cycleDays - 1, to: today
+        )
+        var state = try makeCalendar(viewingDate: cycleThreeEnd)
+        XCTAssertEqual(state.cycleNumber, 3)
+        let boundaryMonth = try XCTUnwrap(state.cycleMonths.last)
+        state.setMode(.cycle)
+        state.selectCycle(4)
+        XCTAssertEqual(state.cycleMonths.first, boundaryMonth)
+        state.selectMonth(boundaryMonth, showMonth: true)
+        XCTAssertEqual(state.mode, .month)
+        XCTAssertEqual(state.month, boundaryMonth)
+        state.setMode(.cycle)
+        XCTAssertEqual(state.cycleNumber, 4)
+    }
+
+    func testLeavingCycleModeResyncsPickerWithVisibleMonth() throws {
+        for mode in [LearningCalendarMode.month, .year] {
+            var state = try makeCalendar()
+            let visibleMonth = state.month
+            state.setMode(.cycle)
+            state.selectCycle(2)
+            XCTAssertEqual(state.cycleNumber, 2)
+            XCTAssertFalse(state.cycleMonths.contains(visibleMonth))
+
+            state.setMode(mode)
+            XCTAssertEqual(state.month, visibleMonth)
+            XCTAssertEqual(state.cycleNumber, 1)
+        }
+    }
+
+    func testCycleThreePreviewOmitsCycleFourAssignmentsInSharedMonth() throws {
+        let cycleThreeEnd = try HebrewDateCalendar.addingDays(
+            2 * PerekSchedule.cycleSpanDays + PerekSchedule.cycleDays - 1, to: today
+        )
+        var state = try makeCalendar(viewingDate: cycleThreeEnd)
+        state.setMode(.cycle)
+        XCTAssertEqual(state.cycleNumber, 3)
+        let boundaryMonth = try XCTUnwrap(state.cycleMonths.last)
+        let unscoped = state.weeks(for: boundaryMonth).flatMap { $0 }.compactMap { $0 }
+        let preview = state.weeks(for: boundaryMonth, inCycle: state.cycleNumber).flatMap { $0 }.compactMap { $0 }
+        let neighbors = unscoped.filter { $0.schedule.cycle == 4 }
+        XCTAssertTrue(neighbors.contains { $0.schedule.status == .study })
+        XCTAssertTrue(neighbors.contains { $0.schedule.status == .review })
+        XCTAssertEqual(preview.map(\.schedule.dateNumber), unscoped.map(\.schedule.dateNumber))
+        for neighbor in neighbors {
+            let day = try XCTUnwrap(preview.first { $0.schedule.dateNumber == neighbor.schedule.dateNumber })
+            XCTAssertEqual(day.schedule.status, ScheduleDayStatus.none)
+            XCTAssertNil(day.schedule.cycle)
+            XCTAssertFalse(day.schedule.projected)
+            XCTAssertNil(day.readerTarget)
+            XCTAssertNil(day.source)
+            XCTAssertTrue(day.reviewSources.isEmpty)
+        }
+        XCTAssertFalse(preview.filter { $0.schedule.cycle == 3 }.isEmpty)
+        XCTAssertEqual(
+            preview.filter { $0.schedule.cycle == 3 }.map(\.schedule),
+            unscoped.filter { $0.schedule.cycle == 3 }.map(\.schedule)
+        )
+    }
+
+    func testSelectingFinalYearClampsAMonthPastTheCutoffInsteadOfJumpingToAdar() throws {
+        let cycleTwoStart = try HebrewDateCalendar.addingDays(PerekSchedule.cycleSpanDays, to: today)
+        var state = try makeCalendar(viewingDate: cycleTwoStart)
+        let last = try XCTUnwrap(state.months.last)
+        let elul = try XCTUnwrap(state.months.first { $0.year == last.year - 1 && $0.month == 12 })
+        XCTAssertFalse(state.months.contains { $0.year == last.year && $0.month == elul.month })
+        XCTAssertTrue(state.months.contains { $0.year == last.year && [6, 14].contains($0.month) })
+
+        state.selectMonth(elul)
+        state.selectYear(last.year)
+        XCTAssertEqual(state.month, last)
+    }
+
+    func testSelectingYearTranslatesAdarBetweenLeapAndOrdinaryYears() throws {
+        var state = try makeCalendar()
+        let adarI = try XCTUnwrap(state.months.first { $0.year == 5_784 && $0.month == 13 })
+        state.selectMonth(adarI)
+        state.selectYear(5_785)
+        XCTAssertEqual(state.month, LearningCalendarMonth(dateNumber: 5_785_0601))
+        state.selectYear(5_784)
+        XCTAssertEqual(state.month, LearningCalendarMonth(dateNumber: 5_784_1401))
+    }
+
     func testEmptyScheduleCannotLoadCalendar() {
         let catalog = PerekCatalog(entries: [], schedule: PerekSchedule(entries: []), displayCycle: 1)
         XCTAssertThrowsError(try LearningCalendarViewModel(catalog: catalog, today: today))
@@ -104,7 +199,7 @@ final class LearningCalendarTests: XCTestCase {
         }
     }
 
-    private func makeCalendar() throws -> LearningCalendarViewModel {
+    private func makeCalendar(viewingDate: Int? = nil) throws -> LearningCalendarViewModel {
         let entries = try [today, today + 4].enumerated().map { index, date in
             try XCTUnwrap(PerekScheduleEntry(perekID: index + 1, cycle: 1, dateText: String(date)))
         }
@@ -117,7 +212,7 @@ final class LearningCalendarTests: XCTestCase {
         }
         return try LearningCalendarViewModel(
             catalog: PerekCatalog(entries: perakim, schedule: PerekSchedule(entries: entries), displayCycle: 1),
-            today: today
+            today: viewingDate ?? today
         )
     }
 }
