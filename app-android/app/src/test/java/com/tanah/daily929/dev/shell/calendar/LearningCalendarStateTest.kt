@@ -68,6 +68,20 @@ class LearningCalendarStateTest {
         assertEquals(0, state.listState.firstVisibleItemIndex)
     }
 
+    /** Revealing the period already shown scrolls back to the row, as Today does. */
+    @Test
+    fun `reveal scrolls again within the same period`() {
+        val state = LearningCalendarState()
+        state.reveal(SELECTION, 9)
+        val first = state.listState
+
+        state.reveal(SELECTION, 9)
+        state.show(SELECTION)
+
+        assertNotSame(first, state.listState)
+        assertEquals(9, state.listState.firstVisibleItemIndex)
+    }
+
     /** Moving the controls in or out of the list keeps the same date row on top. */
     @Test
     fun `layout changes keep the top date row`() {

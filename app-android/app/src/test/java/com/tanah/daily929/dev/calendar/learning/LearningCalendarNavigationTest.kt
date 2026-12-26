@@ -73,7 +73,8 @@ class LearningCalendarNavigationTest {
         val next = policy.goForward(cycle)
         assertEquals(2, next.cycle)
         assertFalse(policy.canGoForward(next))
-        assertEquals(cycle, policy.goBack(next))
+        val firstMonth = CalendarMonth.of(policy.schedule.cycle(1).startDate)
+        assertEquals(cycle.copy(month = firstMonth), policy.goBack(next))
         assertEquals(2, policy.selectCycle(cycle, 9).cycle)
         assertTrue(policy.displayedCycle(next)!!.projected)
     }

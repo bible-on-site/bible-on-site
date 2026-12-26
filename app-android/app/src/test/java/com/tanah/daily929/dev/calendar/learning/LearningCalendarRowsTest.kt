@@ -63,6 +63,18 @@ class LearningCalendarRowsTest {
         assertEquals(0, policy.rows(revealed).revealIndex(revealed.month))
     }
 
+    /** A new cycle opens at its start, even when the viewed month is also its last. */
+    @Test
+    fun `picked cycle opens at its first month`() {
+        val lastMonth = CalendarMonth.of(policy.schedule.cycle(1).endDate)
+        val later = policy.selectCycle(cycle, 2).copy(month = lastMonth)
+
+        val picked = policy.selectCycle(later, 1)
+
+        assertEquals(CalendarMonth.of(policy.schedule.cycle(1).startDate), picked.month)
+        assertEquals(0, policy.rows(picked).revealIndex(picked.month))
+    }
+
     /** Today lands just above its week in every view. */
     @Test
     fun `today reveals its week`() {

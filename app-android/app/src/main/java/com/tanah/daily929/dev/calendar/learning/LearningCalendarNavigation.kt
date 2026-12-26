@@ -55,14 +55,11 @@ fun LearningCalendarPolicy.selectView(selection: CalendarSelection, view: Calend
 fun LearningCalendarPolicy.selectYear(selection: CalendarSelection, year: Int) =
     selection.copy(month = clamp(CalendarMonth(year, selection.month.month)))
 
-/** Picks a cycle: shown directly in the full-cycle view, otherwise jumps to its first month. */
+/** Picks a cycle and jumps to its first month; only the full-cycle view keeps the choice. */
 fun LearningCalendarPolicy.selectCycle(selection: CalendarSelection, number: Int): CalendarSelection {
     val cycle = number.coerceIn(1, nextCycle.number)
-    return if (selection.view == CalendarViewMode.CYCLE) {
-        selection.copy(cycle = cycle)
-    } else {
-        selection.copy(month = clamp(CalendarMonth.of(schedule.cycle(cycle).startDate)))
-    }
+    val start = selection.copy(month = clamp(CalendarMonth.of(schedule.cycle(cycle).startDate)))
+    return if (selection.view == CalendarViewMode.CYCLE) start.copy(cycle = cycle) else start
 }
 
 /** Returns to today's month and cycle in the active view. */
