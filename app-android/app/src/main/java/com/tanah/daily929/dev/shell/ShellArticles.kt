@@ -6,12 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.util.Log
+import androidx.compose.runtime.CompositionLocalProvider
 import com.tanah.daily929.dev.articles.ArticleContentCache
 import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.articles.ArticleRepository
 import com.tanah.daily929.dev.articles.SqliteArticleContentStore
+import com.tanah.daily929.dev.articles.createAuthorPortraitLoader
 import com.tanah.daily929.dev.articles.ui.ArticleListActions
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -35,6 +38,7 @@ internal class ShellArticles(
     private val service = AndroidReaderGraphQLFactory.create(context)
     private val cache = ArticleContentCache(SqliteArticleContentStore(directory))
     val articles = ArticleRepository(cache, service::getArticleById)
+    val portraits = createAuthorPortraitLoader(context)
     private val starter = StarterSnapshotRepository(
         background, service::getStarterRevision, service::getStarter,
         { StarterSnapshotRepository.persist(directory, it) },
@@ -86,10 +90,13 @@ internal class ShellArticles(
             changed = { state.readerArticlesOpen = it },
             count = { state.starterSnapshot?.articleCount(it) },
         ) { perek ->
-            ArticleListScreen(
-                ShellRoute.ArticleList(perekId = perek), state.starterSnapshot?.content, state.articleStarterLoading,
-                learningDates(), listActions(back = null),
-            )
+            CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
+                ArticleListScreen(
+                    ShellRoute.ArticleList(perekId = perek),
+                    state.starterSnapshot?.content, state.articleStarterLoading,
+                    learningDates(), listActions(back = null),
+                )
+            }
         }
     }
 

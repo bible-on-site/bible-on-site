@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoadimRepository
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
@@ -240,9 +242,11 @@ private fun ShellAnimatedNavigationContent(
     val pediaState = rememberTanahpediaState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
-    ShellAnimatedDestinations(
-        frame, state, navigator, capsuleVisible, windowMetrics, discoveryState, pediaState, moadim,
-    )
+    CompositionLocalProvider(LocalAuthorPortraitLoader provides state.articleFeature?.portraits) {
+        ShellAnimatedDestinations(
+            frame, state, navigator, capsuleVisible, windowMetrics, discoveryState, pediaState, moadim,
+        )
+    }
 }
 
 @Composable
