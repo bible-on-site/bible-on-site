@@ -139,6 +139,15 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     tests or CI runs the module's checks but must not ship a release
     (#2210/#2132 — e.g. `web/bible-on-site/tests/**`,
     `app/BibleOnSite.Tests*/**`, `app/mobile-e2e/**`).
+  - `.github/workflows/ci.yml` and `devops/github/ci/determine-changes.ts`
+    normally behave as shared CI inputs and conservatively select every module.
+    When their diff is wholly inside one job block or one module-routing entry,
+    the router attributes it to that job's/entry's owning module instead; job
+    ownership must be the same before and after the edit, and every ambiguous
+    or structural edit remains shared. In merge-queue validation, ambiguous
+    edits to these two orchestration files do not repeat every module lane that
+    each queued pull request already ran; an exactly owned lane still runs so
+    its required check exists. This scoping never changes `module_changed`.
   - `app_ios_swift` is a CI-only migration module: every `app-ios/**` path
     matches its `ciOnlyPattern`, so scaffold work runs the native Swift lane
     while `app_ios_swift_module_changed` remains false. It has no packaging,

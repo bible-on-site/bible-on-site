@@ -18,6 +18,8 @@ import {
 	isPublishDocstringOnlyChange,
 } from "./publish-docstring.mts";
 
+export type ModuleCiFileScopes = ReadonlyMap<string, readonly ModuleKey[]>;
+
 interface ModuleRule {
 	directory: string;
 	/**
@@ -615,7 +617,10 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	);
 }
 
-export function detectChanges(changedFiles: string[]): ModuleChanges {
+export function detectChanges(
+	changedFiles: string[],
+	ciFileScopes?: ModuleCiFileScopes,
+): ModuleChanges {
 	const rules: Record<ModuleKey, ModuleRule> = MODULES;
 	return Object.fromEntries(
 		Object.entries(rules).map(([key, rule]) => [
@@ -629,12 +634,15 @@ export function detectChanges(changedFiles: string[]): ModuleChanges {
 						(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
 						(rule.extraModulePattern?.test(file) ?? false),
 				),
-				ci_changed: changedFiles.some(
-					(file) =>
+				ci_changed: changedFiles.some((file) => {
+					const matches =
 						rule.ciPaths.some((path) => isAt(file, path)) ||
 						(rule.extraCiPattern?.test(file) ?? false) ||
-						(rule.ciOnlyPattern?.test(file) ?? false),
-				),
+						(rule.ciOnlyPattern?.test(file) ?? false);
+					if (!matches) return false;
+					const scope = ciFileScopes?.get(file);
+					return scope ? scope.includes(key) : true;
+				}),
 			},
 		]),
 	) as ModuleChanges;
@@ -790,6 +798,205 @@ export function listChangedFiles(base: BaseRevision, cwd?: string): string[] {
 	return changedFilesContext(base, cwd).files;
 }
 
+interface KeyedBlocks {
+	blocks: Map<string, string>;
+	outline: string;
+}
+
+/**
+ * Splits the `jobs:` section into top-level job blocks. The outline keeps a
+ * placeholder for each job key, so adding, removing or reordering jobs is not
+ * misread as an edit inside an existing job.
+ */
+function splitWorkflowJobs(source: string): KeyedBlocks | null {
+	const lines = source.split("\n");
+	const blocks = new Map<string, string>();
+	const outline: string[] = [];
+	let inJobs = false;
+	let current: string | null = null;
+	for (const line of lines) {
+		if (!inJobs) {
+			outline.push(line);
+			if (/^jobs:\s*$/.test(line)) inJobs = true;
+			continue;
+		}
+		if (/^\S/.test(line)) {
+			inJobs = false;
+			current = null;
+			outline.push(line);
+			continue;
+		}
+		const key = /^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line)?.[1];
+		if (key) {
+			current = key;
+			blocks.set(key, `${line}\n`);
+			outline.push(`  <job:${key}>`);
+		} else if (current && (line.trim() === "" || line.startsWith("    "))) {
+			blocks.set(current, `${blocks.get(current)}${line}\n`);
+		} else {
+			current = null;
+			outline.push(line);
+		}
+	}
+	return blocks.size > 0 ? { blocks, outline: outline.join("\n") } : null;
+}
+
+/**
+ * Returns job keys whose internal blocks differ, or null when anything outside
+ * those blocks changed (or the YAML shape is unrecognized). This intentionally
+ * recognizes only exact job-internal attribution; unknown edits stay shared.
+ */
+export function internallyChangedWorkflowJobs(
+	baseSource: string,
+	headSource: string,
+): Set<string> | null {
+	const base = splitWorkflowJobs(baseSource);
+	const head = splitWorkflowJobs(headSource);
+	if (!base || !head || base.outline !== head.outline) return null;
+	const changed = new Set<string>();
+	for (const key of base.blocks.keys()) {
+		if (base.blocks.get(key) !== head.blocks.get(key)) changed.add(key);
+	}
+	return changed;
+}
+
+/** Splits the MODULES object into top-level module-entry blocks. */
+function splitModuleEntries(source: string): KeyedBlocks | null {
+	const lines = source.split("\n");
+	const blocks = new Map<string, string>();
+	const outline: string[] = [];
+	let inModules = false;
+	let current: string | null = null;
+	for (const line of lines) {
+		if (!inModules) {
+			outline.push(line);
+			if (/^export const MODULES = \{\s*$/.test(line)) inModules = true;
+			continue;
+		}
+		if (/^} satisfies Record/.test(line)) {
+			inModules = false;
+			current = null;
+			outline.push(line);
+			continue;
+		}
+		const key = /^\t([a-z0-9_]+): \{\s*$/.exec(line)?.[1];
+		if (key) {
+			current = key;
+			blocks.set(key, `${line}\n`);
+			outline.push(`\t<module:${key}>`);
+		} else if (current && (line.trim() === "" || line.startsWith("\t\t"))) {
+			blocks.set(current, `${blocks.get(current)}${line}\n`);
+		} else {
+			current = null;
+			outline.push(line);
+		}
+	}
+	return blocks.size > 0 ? { blocks, outline: outline.join("\n") } : null;
+}
+
+/**
+ * Returns module keys whose internal entries differ, or null when shared
+ * constants/helpers or the object shape itself changed.
+ */
+export function internallyChangedModuleEntries(
+	baseSource: string,
+	headSource: string,
+): Set<string> | null {
+	const base = splitModuleEntries(baseSource);
+	const head = splitModuleEntries(headSource);
+	if (!base || !head || base.outline !== head.outline) return null;
+	const changed = new Set<string>();
+	for (const key of base.blocks.keys()) {
+		if (base.blocks.get(key) !== head.blocks.get(key)) changed.add(key);
+	}
+	return changed;
+}
+
+function gitFileAtRevision(
+	cwd: string | undefined,
+	revision: string,
+	file: string,
+): string | undefined {
+	try {
+		return execFileSync("git", ["show", `${revision}:${file}`], {
+			cwd,
+			encoding: "utf8",
+		});
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Infers the single module whose change-detection outputs gate a workflow job.
+ * Jobs with no direct module gate, or with gates for several modules, return
+ * no owner and keep the conservative shared routing.
+ */
+export function workflowJobModuleOwner(
+	source: string,
+	job: string,
+): ModuleKey | undefined {
+	const block = splitWorkflowJobs(source)?.blocks.get(job);
+	if (!block) return undefined;
+	const modules = new Set<string>();
+	for (const match of block.matchAll(
+		/needs\.determine_changes\.outputs\.([a-z0-9_]+)_(?:module|ci)_changed/g,
+	))
+		modules.add(match[1]);
+	if (modules.size !== 1) return undefined;
+	const [module] = modules;
+	return module in MODULES ? (module as ModuleKey) : undefined;
+}
+
+/**
+ * Attributes a shared routing file to one module only when the whole edit is
+ * provably inside a job/entry owned by that module. Every ambiguity remains
+ * shared; in merge-queue validation an ambiguous orchestration-only edit is
+ * ignored rather than repeated after its PR-scoped validation.
+ */
+function scopedSharedCiFiles(
+	context: ChangeContext,
+	cwd: string | undefined,
+	ignoreUnscoped: boolean,
+): ModuleCiFileScopes {
+	const scopes = new Map<string, readonly ModuleKey[]>();
+	for (const file of [
+		".github/workflows/ci.yml",
+		"devops/github/ci/determine-changes.ts",
+	]) {
+		if (!context.files.includes(file)) continue;
+		const baseSource = gitFileAtRevision(cwd, context.baseSha, file);
+		const headSource = gitFileAtRevision(cwd, context.headSha, file);
+		if (baseSource === undefined || headSource === undefined) continue;
+		const changed =
+			file === ".github/workflows/ci.yml"
+				? internallyChangedWorkflowJobs(baseSource, headSource)
+				: internallyChangedModuleEntries(baseSource, headSource);
+		let owner: ModuleKey | undefined;
+		if (changed?.size === 1) {
+			const [section] = changed;
+			if (file === ".github/workflows/ci.yml") {
+				const headOwner = workflowJobModuleOwner(headSource, section);
+				owner =
+					headOwner === workflowJobModuleOwner(baseSource, section)
+						? headOwner
+						: undefined;
+			} else {
+				owner = section in MODULES ? (section as ModuleKey) : undefined;
+			}
+		}
+		if (owner) {
+			scopes.set(file, [owner]);
+		} else if (ignoreUnscoped) {
+			// Queue validation reruns module code interactions, not orchestration-only
+			// edits each entry already validated on its pull request. An exact owner
+			// above still selects that module so its required check exists.
+			scopes.set(file, []);
+		}
+	}
+	return scopes;
+}
+
 export function main(env = process.env, cwd?: string): ModuleChanges {
 	const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT } = env;
 	if (!GITHUB_EVENT_NAME || !GITHUB_EVENT_PATH || !GITHUB_OUTPUT) {
@@ -816,8 +1023,12 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 	const deliveryFiles = docOnly
 		? files.filter((file) => file !== PUBLISH_SOURCE_PATH)
 		: files;
+	const mergeGroup = GITHUB_EVENT_NAME === "merge_group";
 	const changes = applyReleaseRecovery(
-		detectChanges(deliveryFiles),
+		detectChanges(
+			deliveryFiles,
+			scopedSharedCiFiles(context, cwd, mergeGroup),
+		),
 		recoveryModules,
 	);
 	if (docOnly) {
@@ -826,7 +1037,6 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 			"Audited publisher docstring-only change: data checks required, no delivery.",
 		);
 	}
-	const mergeGroup = GITHUB_EVENT_NAME === "merge_group";
 	// Inert documentation requests no automatic validation when every
 	// touched path (rename sources included) falls within a documentation
 	// boundary and nothing routed any module's checks (#3621).
