@@ -13,6 +13,8 @@ struct ReaderTurnControls: View {
     let lastUnitID: Int?
     let turnController: FlipBookTurnController
     let companionAction: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     var body: some View {
         HStack(spacing: 14) {
@@ -22,7 +24,7 @@ struct ReaderTurnControls: View {
                 keyboardShortcut: .rightArrow,
                 enabled: selectedUnitID != firstUnitID
             ) {
-                turnController.turnBackward()
+                turnController.turnBackward(animated: !accessibilityReduceMotion)
             }
             if let companionAction {
                 companionButton(action: companionAction)
@@ -33,7 +35,7 @@ struct ReaderTurnControls: View {
                 keyboardShortcut: .leftArrow,
                 enabled: selectedUnitID != lastUnitID
             ) {
-                turnController.turnForward()
+                turnController.turnForward(animated: !accessibilityReduceMotion)
             }
         }
         .padding(.horizontal, 18)
@@ -86,6 +88,7 @@ struct ReaderTurnControls: View {
             ? "chevron.right" : "chevron.left"
         return Button(action: action) {
             Label(title, systemImage: systemImage)
+                .labelStyle(ReaderTurnLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
                 .font(.body.weight(.semibold))
                 .foregroundStyle(enabled ? HomeColors.blue : HomeColors.primaryText.opacity(0.42))
                 .frame(maxWidth: .infinity)
@@ -96,7 +99,22 @@ struct ReaderTurnControls: View {
         .hoverEffect(.highlight)
         .keyboardShortcut(keyboardShortcut, modifiers: [])
         .disabled(!enabled)
+        .accessibilityLabel(title)
         .accessibilityIdentifier(automationID)
+    }
+}
+
+private struct ReaderTurnLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            configuration.icon
+        } else {
+            Label(configuration)
+                .labelStyle(.titleAndIcon)
+        }
     }
 }
 

@@ -25,6 +25,11 @@ struct ContentView: View {
         .onOpenURL { url in
             viewModel.handleOpenURL(url)
         }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL {
+                viewModel.handleOpenURL(url)
+            }
+        }
         .onChange(of: scenePhase) { phase in
             viewModel.scenePhaseDidChange(isActive: phase == .active)
         }
@@ -164,6 +169,7 @@ struct RegularSplitShellView: View {
                 rootContent: AnyView(HomeView(viewModel: viewModel))
             )
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("AdaptiveSplitShell")
     }
 }

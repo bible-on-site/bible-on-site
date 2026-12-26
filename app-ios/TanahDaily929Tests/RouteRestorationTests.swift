@@ -2,7 +2,67 @@ import Foundation
 import TanahFeatureState
 import XCTest
 
+final class ExternalLinkRestorationTests: XCTestCase {
+    func testWarmArticleLinkKeepsTheSamePereksAnchoredReader() async {
+        let coordinator = ShellNavigationCoordinator()
+        let generation = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: generation))
+
+        let scripture = await coordinator.receiveAppLink(AppLinkTarget(perekID: 1, pasukNumber: 19))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: scripture.generation))
+        _ = await coordinator.receiveAppLink(AppLinkTarget(perekID: 1, articleID: 7))
+
+        let state = await coordinator.state()
+        XCTAssertEqual(
+            state.stack,
+            [
+                .calendarReader(.calendar(perekID: 1, pasukNumber: 19)),
+                .articleDetail(articleID: 7, perekID: 1, searchPhrase: nil)
+            ]
+        )
+    }
+
+    func testColdArticleLinkOverridesRestorationRegardlessOfArrivalOrder() async {
+        let restoredStack: [ShellRoute] = [.search]
+        let restoredLink = AppLinkTarget(perekID: 1, pasukNumber: 4)
+        let externalLink = AppLinkTarget(perekID: 154, articleID: 456)
+        for restoreFirst in [false, true] {
+            let coordinator = ShellNavigationCoordinator()
+            if restoreFirst {
+                await coordinator.restore(stack: restoredStack, pendingAppLink: restoredLink)
+            }
+            _ = await coordinator.receiveAppLink(externalLink)
+            if !restoreFirst {
+                await coordinator.restore(stack: restoredStack, pendingAppLink: restoredLink)
+            }
+            let generation = await coordinator.completeStartup()
+            await coordinator.navigationDidSettle(expectedGeneration: generation)
+            let state = await coordinator.state()
+            XCTAssertEqual(
+                state.stack,
+                [
+                    .calendarReader(.calendar(perekID: 154)),
+                    .articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)
+                ]
+            )
+            XCTAssertNil(state.pendingAppLink)
+        }
+    }
+}
+
 final class RouteRestorationTests: XCTestCase {
+    func testRestoresAnArticleWithItsAnchoredReaderUnderneath() async {
+        let controller = RouteRestorationController(store: MemoryRouteSnapshotStore())
+        let stack: [ShellRoute] = [
+            .calendarReader(.calendar(perekID: 154, pasukNumber: 3)),
+            .articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)
+        ]
+        await controller.save(state: makeShellState(stack: stack))
+        let restored = await controller.restore()
+        XCTAssertEqual(restored?.stack, stack)
+        XCTAssertNil(restored?.pendingAppLink)
+    }
+
     func testDetailRoutesRoundTripAndRejectInvalidIdentifiers() throws {
         let state = RestorableNavigationState(
             schema: RouteRestorationPolicy.schema,

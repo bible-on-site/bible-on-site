@@ -17,6 +17,7 @@ struct ReaderFlipBookPageView: View {
     let pane: FlipBookPane
     let catalog: PerekCatalog?
     let showsSpineEdge: Bool
+    let isVisible: Bool
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
     let onVisiblePasukChange: (Int) -> Void
@@ -31,6 +32,7 @@ struct ReaderFlipBookPageView: View {
         pane: FlipBookPane,
         catalog: PerekCatalog?,
         showsSpineEdge: Bool,
+        isVisible: Bool,
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
         onVisiblePasukChange: @escaping (Int) -> Void,
@@ -40,11 +42,13 @@ struct ReaderFlipBookPageView: View {
         self.pane = pane
         self.catalog = catalog
         self.showsSpineEdge = showsSpineEdge
+        self.isVisible = isVisible
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
-        _canTrackVisiblePasuk = State(initialValue: initialPasukNumber == nil)
+        _canTrackVisiblePasuk = State(
+            initialValue: initialPasukNumber == nil || initialPasukNumber == ReaderScrollAnchorPolicy.headingAnchor)
     }
 
     private var entry: PerekCatalogEntry? {
@@ -76,16 +80,16 @@ struct ReaderFlipBookPageView: View {
             }
             .coordinateSpace(name: "ReaderPasukScroll")
             .onPreferenceChange(ReaderPasukFramePreferenceKey.self) { frames in
-                guard pane == .primary,
+                guard isVisible,
                     canTrackVisiblePasuk,
-                    let currentPasuk = ReaderScrollAnchorPolicy.currentPasuk(frames: frames)
+                    let currentPasuk = ReaderScrollAnchorPolicy.calendarAnchor(frames: frames)
                 else {
                     return
                 }
                 onVisiblePasukChange(currentPasuk)
             }
-            .onChange(of: pesukim != nil) { loaded in
-                restoreInitialPasukIfNeeded(loaded: loaded, proxy: proxy)
+            .onChange(of: isVisible && pesukim != nil) { ready in
+                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
             }
         }
         .background(HomeColors.cardSurface)
@@ -125,6 +129,7 @@ struct ReaderFlipBookPageView: View {
             Text(source)
                 .font(.title2.weight(.bold))
                 .foregroundStyle(HomeColors.primaryText)
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(pane == .primary ? "ReaderPerekSource" : "ReaderCompanionPerekSource")
             if let hebrewDate = entry?.hebrewDate, !hebrewDate.isEmpty {
                 Text(hebrewDate)
@@ -149,7 +154,7 @@ struct ReaderFlipBookPageView: View {
                         .foregroundStyle(HomeColors.primaryText)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .background(pasuk.number == highlightedPasukNumber ? HomeColors.blue.opacity(0.14) : .clear)
-                        .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk")
+                        .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk-\(pasuk.number)")
                         .id(pasuk.number)
                         .background(
                             GeometryReader { geometry in
