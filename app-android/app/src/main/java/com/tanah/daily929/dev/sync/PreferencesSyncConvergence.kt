@@ -13,22 +13,29 @@ internal object PreferencesSyncConvergence {
     ): PreferencesCloudDocument {
         val merged = remote.toMutableMap()
         for ((key, preference) in syncedPreferences) {
-            val cloud = remote[key]
             val candidate = local[key]
-            val winner = when {
-                cloud == null -> candidate
-                candidate == null || cloud.updatedAtMs >= candidate.updatedAtMs -> cloud
-                else -> candidate
-            } ?: continue
-            merged[key] = if (winner.tombstone || preference.valid(winner.value)) {
-                winner
-            } else {
-                val canonical = preference.canonical(candidate?.takeUnless { it.tombstone }?.value)
-                winner.copy(value = canonical, deviceId = deviceId, tombstone = canonical == JsonNull)
-            }
+            val winner = latest(candidate, remote[key]) ?: continue
+            merged[key] = healRejectedValue(winner, candidate, preference, deviceId)
         }
         reconcileBookmarkNames(merged, remote, deviceId, repairTimestamp)
         return merged
+    }
+
+    private fun latest(local: CloudPreferenceEntry?, remote: CloudPreferenceEntry?): CloudPreferenceEntry? = when {
+        remote == null -> local
+        local == null || remote.updatedAtMs >= local.updatedAtMs -> remote
+        else -> local
+    }
+
+    private fun healRejectedValue(
+        winner: CloudPreferenceEntry,
+        local: CloudPreferenceEntry?,
+        preference: SyncedPreference,
+        deviceId: String,
+    ): CloudPreferenceEntry {
+        if (winner.tombstone || preference.valid(winner.value)) return winner
+        val canonical = preference.canonical(local?.takeUnless { it.tombstone }?.value)
+        return winner.copy(value = canonical, deviceId = deviceId, tombstone = canonical == JsonNull)
     }
 
     private fun reconcileBookmarkNames(
@@ -43,9 +50,7 @@ internal object PreferencesSyncConvergence {
         val ids = idsEntry?.let { parseBookmarkIds(it.value) }.orEmpty()
         val retained = names.filterKeys(ids::contains)
         if (retained != names) {
-            val rejected = remote[BOOKMARKED_PEREK_NAMES_KEY]?.let {
-                it.updatedAtMs == namesEntry.updatedAtMs && !it.tombstone && parseBookmarkNames(it.value) == null
-            } == true
+            val rejected = wasRejectedNamesWinner(remote[BOOKMARKED_PEREK_NAMES_KEY], namesEntry.updatedAtMs)
             merged[BOOKMARKED_PEREK_NAMES_KEY] = CloudPreferenceEntry(
                 value = encodeBookmarkNames(retained),
                 updatedAtMs = if (rejected) namesEntry.updatedAtMs else repairTimestamp,
@@ -53,4 +58,8 @@ internal object PreferencesSyncConvergence {
             )
         }
     }
+
+    private fun wasRejectedNamesWinner(remote: CloudPreferenceEntry?, timestamp: Long): Boolean =
+        remote != null && remote.updatedAtMs == timestamp &&
+            !remote.tombstone && parseBookmarkNames(remote.value) == null
 }

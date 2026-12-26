@@ -35,7 +35,7 @@ class SyncStampingPreferenceStore(
     }
 
     override fun putString(key: String, value: String) = record(key, {
-        JsonPrimitive(if (key == BOOKMARKED_PEREK_NAMES_KEY) readNames() ?: value else value)
+        JsonPrimitive(if (key == BOOKMARKED_PEREK_NAMES_KEY) readNames(store, bookmarkNamesFile) ?: value else value)
     }) { putString(key, value) }
 
     override fun putDouble(key: String, value: Double) = record(key, { JsonPrimitive(value) }) {
@@ -53,7 +53,7 @@ class SyncStampingPreferenceStore(
     fun stampsSnapshot(): Map<String, PreferenceStamp> = metadata.stamps.toMap()
 
     internal fun read(key: String): JsonElement? = if (key == BOOKMARKED_PEREK_NAMES_KEY) {
-        readNames()?.let(::JsonPrimitive)
+        readNames(store, bookmarkNamesFile)?.let(::JsonPrimitive)
     } else {
         syncedPreferences.getValue(key).read(store, key)
     }
@@ -69,12 +69,6 @@ class SyncStampingPreferenceStore(
             }
         }
         metadata.stamp(key, entry)
-    }
-
-    private fun readNames(): String? = if (bookmarkNamesFile?.exists() == true) {
-        bookmarkNamesFile.readText()
-    } else {
-        store.getString(BOOKMARKED_PEREK_NAMES_KEY, "").takeIf(String::isNotEmpty)
     }
 
     @Synchronized
@@ -93,4 +87,10 @@ class SyncStampingPreferenceStore(
     private companion object {
         const val DEVICE_ID_KEY = "cloudSyncDeviceId"
     }
+}
+
+private fun readNames(store: PreferenceKeyValueStore, file: File?): String? = if (file?.exists() == true) {
+    file.readText()
+} else {
+    store.getString(BOOKMARKED_PEREK_NAMES_KEY, "").takeIf(String::isNotEmpty)
 }
