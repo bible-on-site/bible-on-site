@@ -68,23 +68,39 @@ public enum DivineNameMasking {
         return forms
     }()
 
-    public static func maskText(_ text: String, enabled: Bool, options: Options = .default) -> String {
+    public static func maskText(
+        _ text: String, enabled: Bool, options: Options = .default, verse: (perekID: Int, pasukNumber: Int)? = nil
+    ) -> String {
         guard enabled, !text.isEmpty else {
             return text
         }
+        let demonstrative = verse.flatMap { demonstrativeEl(perekID: $0.perekID, pasukNumber: $0.pasukNumber) }
         var result = ""
         var start = text.unicodeScalars.startIndex
         for index in text.unicodeScalars.indices
         where text.unicodeScalars[index] == " " || text.unicodeScalars[index] == "־" {
-            result += maskWord(text.unicodeScalars[start..<index], options: options)
+            result += maskWord(text.unicodeScalars[start..<index], options: options, demonstrative: demonstrative)
             result.unicodeScalars.append(text.unicodeScalars[index])
             start = text.unicodeScalars.index(after: index)
         }
-        result += maskWord(text.unicodeScalars[start...], options: options)
+        result += maskWord(text.unicodeScalars[start...], options: options, demonstrative: demonstrative)
         return result
     }
 
-    private static func maskWord(_ word: String.UnicodeScalarView.SubSequence, options: Options) -> String {
+    private static func demonstrativeEl(perekID: Int, pasukNumber: Int) -> String? {
+        switch (perekID, pasukNumber) {
+        case (19, 8), (19, 25), (26, 3), (26, 4), (108, 27), (157, 42), (160, 22), (172, 11):
+            return "האל"
+        case (846, 15), (884, 8):
+            return "אל"
+        default:
+            return nil
+        }
+    }
+
+    private static func maskWord(
+        _ word: String.UnicodeScalarView.SubSequence, options: Options, demonstrative: String?
+    ) -> String {
         var end = word.endIndex
         while end > word.startIndex {
             let last = word[word.index(before: end)]
@@ -110,7 +126,8 @@ public enum DivineNameMasking {
                 return String(word)
             }
         }
-        guard let form = forms[String(letters)],
+        let token = String(letters)
+        guard token != demonstrative, let form = forms[token],
             let replacement = replacement(form, marks: marks, options: options)
         else {
             return String(word)
