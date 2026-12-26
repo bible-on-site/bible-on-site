@@ -1,6 +1,6 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 private struct ReadingUnitSectionRequest: Equatable {
     let unitID: Int?
@@ -16,7 +16,6 @@ struct ReadingUnitFlipBookPageView: View {
     let unit: ReadingUnit?
     let pane: FlipBookPane
     let catalog: PerekCatalog?
-    let showsSpineEdge: Bool
     let initialAnchor: Int?
     let onVisibleAnchorChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
@@ -28,7 +27,6 @@ struct ReadingUnitFlipBookPageView: View {
         unit: ReadingUnit?,
         pane: FlipBookPane,
         catalog: PerekCatalog?,
-        showsSpineEdge: Bool,
         initialAnchor: Int?,
         onVisibleAnchorChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
@@ -36,7 +34,6 @@ struct ReadingUnitFlipBookPageView: View {
         self.unit = unit
         self.pane = pane
         self.catalog = catalog
-        self.showsSpineEdge = showsSpineEdge
         self.initialAnchor = initialAnchor
         self.onVisibleAnchorChange = onVisibleAnchorChange
         self.viewModel = viewModel
@@ -85,11 +82,6 @@ struct ReadingUnitFlipBookPageView: View {
             }
         }
         .background(HomeColors.cardSurface)
-        .overlay(alignment: pane == .primary ? .leading : .trailing) {
-            Rectangle()
-                .fill(HomeColors.primaryText.opacity(showsSpineEdge ? 0.12 : 0))
-                .frame(width: 1)
-        }
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(pane == .primary ? "ReadingUnitPrimaryPane" : "ReadingUnitCompanionPane")

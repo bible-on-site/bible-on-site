@@ -1,6 +1,6 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 /// Shared bottom turn controls for perek and division readers. The identifiers
 /// keep the calendar reader's existing UI-test contract while division readers
@@ -15,7 +15,7 @@ struct ReaderTurnControls: View {
     let isBookmarked: Bool
     let toggleBookmark: () -> Void
     let companionAction: (() -> Void)?
-    let reduceMotion: Bool
+    let direction: FlipBookLayoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -23,10 +23,10 @@ struct ReaderTurnControls: View {
             turnButton(
                 title: previousUnitTitle,
                 automationID: readerKind == .calendar ? "ReaderPreviousPerek" : "ReaderPreviousUnit",
-                keyboardShortcut: .rightArrow,
+                keyboardShortcut: direction.backwardKey,
                 enabled: selectedUnitID != firstUnitID
             ) {
-                turnController.turnBackward(animated: !reduceMotion)
+                turnController.turnBackward()
             }
             if let companionAction {
                 companionButton(action: companionAction)
@@ -37,10 +37,10 @@ struct ReaderTurnControls: View {
             turnButton(
                 title: nextUnitTitle,
                 automationID: readerKind == .calendar ? "ReaderNextPerek" : "ReaderNextUnit",
-                keyboardShortcut: .leftArrow,
+                keyboardShortcut: direction.forwardKey,
                 enabled: selectedUnitID != lastUnitID
             ) {
-                turnController.turnForward(animated: !reduceMotion)
+                turnController.turnForward()
             }
         }
         .padding(.horizontal, 18)

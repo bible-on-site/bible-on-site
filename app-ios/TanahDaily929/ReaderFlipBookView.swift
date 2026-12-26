@@ -1,6 +1,6 @@
+import FlipBook
 import SwiftUI
 import TanahFeatureState
-import TanahFlipBook
 
 private enum ReadingDivisionLoadState {
     case idle
@@ -82,9 +82,7 @@ struct ReaderFlipBookView: View {
             if pages.isEmpty {
                 readerStatusView
             } else {
-                flipBookReader(usesSpread: usesSpread)
-                    .id(availableWidth.rounded())
-                    .id(pasukLinkReplayRevision)
+                flipBookReader(usesSpread: usesSpread, availableWidth: availableWidth)
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
@@ -107,7 +105,7 @@ struct ReaderFlipBookView: View {
                     isBookmarked: viewModel.isBookmarked(selectedUnitID),
                     toggleBookmark: { viewModel.toggleBookmark(selectedUnitID) },
                     companionAction: compactCompanionAction(usesSpread: usesSpread),
-                    reduceMotion: accessibilityReduceMotion
+                    direction: .rightToLeft
                 )
             }
         }
@@ -128,12 +126,10 @@ struct ReaderFlipBookView: View {
         .onChange(of: selectedUnitID) { _ in recitationSelection.pesukim = nil }
     }
 
-    private func flipBookReader(usesSpread: Bool) -> some View {
-        var configuration = FlipBookConfiguration.hebrew(usesSpread: usesSpread)
-        if accessibilityReduceMotion {
-            configuration.transitionStyle = .scroll
-        }
-        let identifier = configuration.transitionStyle == .scroll ? "ReaderFlipBookScroll" : "ReaderFlipBook"
+    private func flipBookReader(usesSpread: Bool, availableWidth: CGFloat) -> some View {
+        let configuration = FlipBookConfiguration.hebrew(
+            usesSpread: usesSpread, reduceMotion: accessibilityReduceMotion)
+        let identifier = accessibilityReduceMotion ? "ReaderFlipBookScroll" : "ReaderFlipBook"
         return FlipBookReader(
             pages: pages,
             selection: $selectedUnitID,
@@ -143,19 +139,29 @@ struct ReaderFlipBookView: View {
                 pageIndex: restorationPageIndex,
                 usesSpread: usesSpread
             ),
-            accessibilityIdentifier: identifier,
-            onTurnCompleted: { event in
-                cancelledTurnVisible = false
-                viewModel.readerDidTurn(toUnit: unitID(atPageIndex: event.targetIndex))
-            },
-            onTurnCancelled: { _ in
-                cancelledTurnVisible = true
-            },
-            onStateRestored: { _ in
-                cancelledTurnVisible = false
-            },
+            appearance: FlipBookAppearance(
+                accessibilityIdentifier: identifier,
+                spineEdgeColor: HomeColors.primaryText.opacity(0.12)
+            ),
+            callbacks: FlipBookCallbacks(
+                onTurnCompleted: { event in
+                    cancelledTurnVisible = false
+                    if let unitID = event.pageID.base as? Int {
+                        viewModel.readerDidTurn(toUnit: unitID)
+                    }
+                },
+                onTurnCancelled: { _ in
+                    cancelledTurnVisible = true
+                },
+                onStateRestored: { _ in
+                    cancelledTurnVisible = false
+                }
+            ),
             content: { unitID, pane in
-                readerPage(unitID: unitID, pane: pane, usesSpread: usesSpread)
+                // Reapply the reading anchor after reflow without replacing the page-turn coordinator.
+                readerPage(unitID: unitID, pane: pane)
+                    .id(availableWidth.rounded())
+                    .id(pasukLinkReplayRevision)
             }
         )
     }
@@ -173,7 +179,7 @@ struct ReaderFlipBookView: View {
 
     private var compactCompanionSheet: some View {
         NavigationView {
-            readerPage(unitID: selectedUnitID, pane: .companion, usesSpread: false)
+            readerPage(unitID: selectedUnitID, pane: .companion)
                 .navigationTitle("לימוד נלווה")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -185,6 +191,7 @@ struct ReaderFlipBookView: View {
                     }
                 }
         }
+        .navigationViewStyle(.stack)
         .environment(\.openReaderArticle) { route in
             pendingCompanionRoute = route
             companionPresented = false
@@ -205,16 +212,15 @@ struct ReaderFlipBookView: View {
 
 extension ReaderFlipBookView {
     @ViewBuilder
-    private func readerPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
+    private func readerPage(unitID: Int, pane: FlipBookPane) -> some View {
         switch readerKind {
         case .calendar:
-            calendarPage(unitID: unitID, pane: pane, usesSpread: usesSpread)
+            calendarPage(unitID: unitID, pane: pane)
         case .parasha:
             ReadingUnitFlipBookPageView(
                 unit: divisionCatalog?.unit(unitID),
                 pane: pane,
                 catalog: catalog,
-                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
                 initialAnchor: initialAnchor(for: unitID),
                 onVisibleAnchorChange: { anchor in
                     viewModel.updateReaderVisibleAnchor(anchor, forUnit: unitID, readerKind: readerKind)
@@ -225,7 +231,6 @@ extension ReaderFlipBookView {
             MasoraUnitFlipBookPageView(
                 unit: divisionCatalog?.unit(unitID),
                 pane: pane,
-                showsSpineEdge: usesSpread && !accessibilityReduceMotion,
                 initialAnchor: initialAnchor(for: unitID),
                 onVisibleAnchorChange: { anchor in
                     viewModel.updateReaderVisibleAnchor(anchor, forUnit: unitID, readerKind: readerKind)
@@ -238,7 +243,6 @@ extension ReaderFlipBookView {
                     unit: unit,
                     pane: pane,
                     catalog: catalog,
-                    showsSpineEdge: usesSpread && !accessibilityReduceMotion,
                     initialAnchor: initialAnchor(for: unitID),
                     viewModel: viewModel
                 )
@@ -247,12 +251,11 @@ extension ReaderFlipBookView {
         }
     }
 
-    private func calendarPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
+    private func calendarPage(unitID: Int, pane: FlipBookPane) -> some View {
         ReaderFlipBookPageView(
             perekID: unitID,
             pane: pane,
             catalog: catalog,
-            showsSpineEdge: usesSpread && !accessibilityReduceMotion,
             isVisible: pane == .primary && unitID == selectedUnitID
                 && viewModel.navigationPath.last == .calendarReader(target),
             initialPasukNumber: initialAnchor(for: unitID),
@@ -269,7 +272,7 @@ extension ReaderFlipBookView {
 
 extension ReaderFlipBookView {
     private var restorationPageIndex: Int {
-        pages.firstIndex { $0.id == target.unitID } ?? 0
+        pages.firstIndex { $0.id == selectedUnitID } ?? 0
     }
 
     private var pasukLinkReplayRevision: Int? {
@@ -277,14 +280,6 @@ extension ReaderFlipBookView {
             return nil
         }
         return replay.revision
-    }
-
-    private func unitID(atPageIndex pageIndex: Int) -> Int {
-        guard !pages.isEmpty else {
-            return target.unitID
-        }
-        let boundedIndex = min(max(pageIndex, 0), pages.count - 1)
-        return pages[boundedIndex].id
     }
 
     private func initialAnchor(for unitID: Int) -> Int? {

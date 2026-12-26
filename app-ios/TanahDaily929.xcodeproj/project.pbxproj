@@ -45,8 +45,7 @@
 		974B08EED96D406D9997305B /* TanahPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 23367BB202D58EE02568C439 /* TanahPlatform */; };
 		B99A0C6EDA1C6448C29CA67F /* TanahFeatureState in Frameworks */ = {isa = PBXBuildFile; productRef = 772756F55E1DCABC7B44B8E7 /* TanahFeatureState */; };
 		8F1D661D074486B47418EC95 /* TanahFeatureState in Frameworks */ = {isa = PBXBuildFile; productRef = AFAD36EF6A22F713EB5552AE /* TanahFeatureState */; };
-		AABBCC000000000000000001 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000002 /* TanahFlipBook */; };
-		AABBCC000000000000000003 /* TanahFlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000004 /* TanahFlipBook */; };
+		AABBCC000000000000000001 /* FlipBook in Frameworks */ = {isa = PBXBuildFile; productRef = AABBCC000000000000000002 /* FlipBook */; };
 		AABBCC000000000000000010 /* ReaderFlipBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000011 /* ReaderFlipBookView.swift */; };
 		AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */; };
 		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
@@ -211,7 +210,7 @@
 			files = (
 				B6F1D6CB79A040A69D6189D4 /* TanahPlatform in Frameworks */,
 				B99A0C6EDA1C6448C29CA67F /* TanahFeatureState in Frameworks */,
-				AABBCC000000000000000001 /* TanahFlipBook in Frameworks */,
+				AABBCC000000000000000001 /* FlipBook in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -221,7 +220,6 @@
 			files = (
 				974B08EED96D406D9997305B /* TanahPlatform in Frameworks */,
 				8F1D661D074486B47418EC95 /* TanahFeatureState in Frameworks */,
-				AABBCC000000000000000003 /* TanahFlipBook in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -386,7 +384,7 @@
 			packageProductDependencies = (
 				0FD34EF8F3684338ABFEB626 /* TanahPlatform */,
 				772756F55E1DCABC7B44B8E7 /* TanahFeatureState */,
-				AABBCC000000000000000002 /* TanahFlipBook */,
+				AABBCC000000000000000002 /* FlipBook */,
 			);
 			productName = TanahDaily929;
 			productReference = C884BB9F734130949B9EE273 /* TanahDaily929.app */;
@@ -409,7 +407,6 @@
 			packageProductDependencies = (
 				23367BB202D58EE02568C439 /* TanahPlatform */,
 				AFAD36EF6A22F713EB5552AE /* TanahFeatureState */,
-				AABBCC000000000000000004 /* TanahFlipBook */,
 			);
 			productName = TanahDaily929Tests;
 			productReference = 98C82C8384E03AD933729C3B /* TanahDaily929Tests.xctest */;
@@ -464,6 +461,7 @@
 			);
 			mainGroup = 538211CEC0971B9785AAB39C;
 			packageReferences = (
+				FB4290000000000000000001 /* XCRemoteSwiftPackageReference "flip-book" */,
 				BC8F579781CE4598A044F464 /* XCLocalSwiftPackageReference "Packages/TanahFoundation" */,
 			);
 			productRefGroup = 63AD4F5895EF73531AFD255B /* Products */;
@@ -963,6 +961,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		FB4290000000000000000001 /* XCRemoteSwiftPackageReference "flip-book" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/doradsoft/flip-book.git";
+			requirement = {
+				kind = revision;
+				revision = 10c59fb4b0f849ea2987c57c2d15591a8a57cdaf;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		0FD34EF8F3684338ABFEB626 /* TanahPlatform */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -980,13 +989,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = TanahFeatureState;
 		};
-		AABBCC000000000000000002 /* TanahFlipBook */ = {
+		AABBCC000000000000000002 /* FlipBook */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = TanahFlipBook;
-		};
-		AABBCC000000000000000004 /* TanahFlipBook */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = TanahFlipBook;
+			package = FB4290000000000000000001 /* XCRemoteSwiftPackageReference "flip-book" */;
+			productName = FlipBook;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
