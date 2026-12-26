@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -12,6 +13,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.widget.TextViewCompat
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.preferences.AppPreferences
@@ -30,10 +32,13 @@ import io.github.doradsoft.flipbook.FlipBook
 import io.github.doradsoft.flipbook.ReadingDirection
 import java.util.concurrent.ExecutorService
 
+internal fun canStepPerek(range: IntRange, perekId: Int, delta: Int): Boolean =
+    perekId in range && perekId + delta in range
+
 /**
  * The complete perek reader surface — carousel plus the overlay chrome the
  * spec pins: the floating toolbar (title opens the perek picker, ⋮ opens the
- * reader menu), the floating bottom bar (prev/today/next, fullscreen, the
+ * reader menu), the floating bottom bar (perek navigation and reader modes, the
  * word-weighted progress hairline), the selection bar that replaces the
  * toolbar in selection mode, and the menu overlay itself. Chrome overlays the
  * viewport and auto-hides on scroll exactly like the reference floating
@@ -94,6 +99,10 @@ class PerekReaderSurface(
     private val titleButton = alHeperekTextView(context, AlHeperekFace.Bold)
     private val menuButton = TextView(context).apply { typeface = Typeface.SANS_SERIF }
     internal val bottomBar = LinearLayout(context)
+    private val previousPerekButton = ImageButton(context)
+    private val nextPerekButton = ImageButton(context)
+    private val readingTab = alHeperekTextView(context)
+    internal var onOpenPreferences: (() -> Unit)? = null
     internal val progressTrack = FrameLayout(context)
     internal val progressFill = HairlineProgressBar(context)
     internal val menuOverlayFrame = FrameLayout(context)
@@ -111,6 +120,7 @@ class PerekReaderSurface(
         carousel.visibility = if (open) View.INVISIBLE else View.VISIBLE
         progressTrack.visibility = if (open) View.INVISIBLE else View.VISIBLE
         perushimButton.isEnabled = !open
+        updateDockMode(open)
         if (open) {
             perushimChrome.focusedPasuk.close()
             perushimChrome.selector.close()
@@ -123,6 +133,16 @@ class PerekReaderSurface(
 
     internal val menu = ReaderMenuController(this)
     internal val selectionChrome = SelectionChromeController(this)
+
+    private fun updateDockMode(articlesOpen: Boolean) {
+        readingTab.isSelected = !articlesOpen
+        val highlight = ReaderTheme.primaryInk(ReaderTheme.isDark(context))
+        readingTab.setBackgroundColor(if (articlesOpen) Color.TRANSPARENT else highlight)
+        articleMode.button?.setBackgroundColor(if (articlesOpen) highlight else Color.TRANSPARENT)
+        val selectedInk = if (ReaderTheme.isDark(context)) Color.BLACK else Color.WHITE
+        readingTab.setTextColor(if (articlesOpen) Color.WHITE else selectedInk)
+        articleMode.button?.setTextColor(if (articlesOpen) selectedInk else Color.WHITE)
+    }
     internal val navigation = ReaderNavigation()
     internal val pageRenderer = PageRenderer()
     internal val perushimFeature = PerushimReaderController(
@@ -255,6 +275,7 @@ class PerekReaderSurface(
             val chrome = ReaderTheme.chromeBackground(dark)
             topChrome.setBackgroundColor(chrome)
             bottomBar.setBackgroundColor(chrome)
+            updateDockMode(articleMode.open)
             selectionBarFrame.setBackgroundColor(ReaderTheme.selectionBackground(dark))
             progressFill.setFillColor(ReaderTheme.primaryInk(dark))
             perushimChrome.progressHairline.view.setFillColor(ReaderTheme.commentaryInk(dark))
@@ -561,45 +582,92 @@ class PerekReaderSurface(
         }
 
         private fun buildBottomBar() {
-            // Bottom bar: prev / today / next + fullscreen — Hebrew flow puts next at the start edge.
             bottomBar.id = R.id.ReaderBottomBarSurface
             ProductionAutomation.apply(bottomBar, "ReaderBottomBarSurface")
-            bottomBar.orientation = LinearLayout.HORIZONTAL
+            bottomBar.orientation = LinearLayout.VERTICAL
             bottomBar.setBackgroundColor(ReaderTheme.chromeBackground(ReaderTheme.isDark(context)))
-            bottomBar.gravity = Gravity.CENTER
+            val steps = dockRow()
+            steps.addView(
+                stepButton(
+                    previousPerekButton,
+                    R.id.PrevPerekButton,
+                    R.drawable.ic_calendar_chevron_right,
+                    "הפרק הקודם",
+                    -1,
+                ),
+            )
+            steps.addView(barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() })
+            steps.addView(barButton("⛶", R.id.FullScreenButton, description = "מסך מלא") {
+                navigation.setFullscreen(!fullscreen)
+            })
+            steps.addView(
+                stepButton(nextPerekButton, R.id.NextPerekButton, R.drawable.ic_calendar_chevron_left, "הפרק הבא", 1),
+            )
+
+            val dock = dockRow()
+            val picker = barButton("ניווט בתנ\"ך", View.NO_ID, description = "ניווט בתנ\"ך ובחירת ספר ופרק") {
+                callbacks?.onOpenPicker()
+            }
+            dock.addView(picker)
+            fitDockLabel(picker)
+            val modes = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            dock.addView(modes, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, DOCK_MODE_WEIGHT))
+            configureBarText(readingTab, "הפרק ומפרשיו", "הפרק ומפרשיו", 1f) {
+                if (articleMode.open) articleMode.show(false)
+            }
+            modes.addView(readingTab)
+            fitDockLabel(readingTab)
+            articleMode.button = barButton(
+                ReaderArticleMode.LABEL, R.id.ArticlesButton, description = ReaderArticleMode.LABEL,
+            ) {
+                if (!articleMode.open) articleMode.show(true)
+            }.also(modes::addView)
             perushimButton.id = R.id.PerushimChevronButton
             ProductionAutomation.apply(perushimButton, "PerushimChevronButton")
             perushimButton.setImageResource(R.drawable.ic_perushim_chevron_up)
-            perushimButton.contentDescription = "פירושים"
+            perushimButton.contentDescription = "בחירת פירושים"
             perushimButton.scaleType = ImageView.ScaleType.CENTER
             perushimButton.setBackgroundColor(Color.TRANSPARENT)
             perushimButton.setOnClickListener { perushimChrome.selector.toggle() }
-            bottomBar.addView(
+            dock.addView(
                 perushimButton,
                 LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, EDGE_BAR_BUTTON_WEIGHT),
             )
-            bottomBar.addView(
-                barButton("‹", R.id.NextPerekButton, description = "הפרק הבא") { navigation.stepPerek(1) },
-            )
-            bottomBar.addView(
-                barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() },
-            )
-            articleMode.button = barButton(
-                ReaderArticleMode.LABEL, R.id.ArticlesButton, ARTICLES_BAR_BUTTON_WEIGHT, ReaderArticleMode.LABEL,
-            ) {
-                articleMode.show(!articleMode.open)
-            }.also(bottomBar::addView)
-            bottomBar.addView(
-                barButton("›", R.id.PrevPerekButton, description = "הפרק הקודם") {
-                    navigation.stepPerek(-1)
-                },
-            )
-            bottomBar.addView(
-                barButton("⛶", R.id.FullScreenButton, EDGE_BAR_BUTTON_WEIGHT, "מסך מלא") {
-                    navigation.setFullscreen(!fullscreen)
-                },
+            updateDockMode(articleMode.open)
+        }
+
+        private fun fitDockLabel(button: TextView) {
+            button.maxLines = 2
+            button.includeFontPadding = false
+            button.setPadding(dp(DOCK_LABEL_PADDING_DP), 0, dp(DOCK_LABEL_PADDING_DP), 0)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                button, DOCK_LABEL_MIN_SP, DOCK_LABEL_MAX_SP, 1, TypedValue.COMPLEX_UNIT_SP,
             )
         }
+
+        private fun dockRow(): LinearLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            bottomBar.addView(this, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        private fun stepButton(button: ImageButton, id: Int, icon: Int, label: String, delta: Int): ImageButton =
+            button.apply {
+                this.id = id
+                ProductionAutomation.apply(this, resources.getResourceEntryName(id))
+                contentDescription = label
+                setImageResource(icon)
+                setColorFilter(Color.WHITE)
+                setBackgroundColor(Color.TRANSPARENT)
+                scaleType = ImageView.ScaleType.CENTER
+                isEnabled = false
+                alpha = DISABLED_BUTTON_ALPHA
+                setOnClickListener { navigation.stepPerek(delta) }
+                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            }
 
         private fun buildProgressHairline() {
             // The migrated ProgressBar control fills its track even at zero progress;
@@ -626,12 +694,23 @@ class PerekReaderSurface(
             action: () -> Unit,
         ): TextView {
             val button = when (viewId) {
-                R.id.NextPerekButton, R.id.PrevPerekButton, R.id.FullScreenButton ->
+                R.id.FullScreenButton ->
                     TextView(context).apply { typeface = Typeface.SANS_SERIF }
                 else -> alHeperekTextView(context)
             }
             button.id = viewId
-            ProductionAutomation.apply(button, resources.getResourceEntryName(viewId))
+            if (viewId != View.NO_ID) ProductionAutomation.apply(button, resources.getResourceEntryName(viewId))
+            configureBarText(button, label, description, weight, action)
+            return button
+        }
+
+        private fun configureBarText(
+            button: TextView,
+            label: String,
+            description: String,
+            weight: Float,
+            action: () -> Unit,
+        ) {
             button.text = label
             button.contentDescription = description
             button.textSize = BOTTOM_BAR_BUTTON_TEXT_SIZE_SP
@@ -639,7 +718,6 @@ class PerekReaderSurface(
             button.gravity = Gravity.CENTER
             button.setOnClickListener { action() }
             button.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight)
-            return button
         }
     }
 
@@ -659,8 +737,7 @@ class PerekReaderSurface(
 
         /** Steps by [delta] perakim — the bottom bar arrows. */
         fun stepPerek(delta: Int) {
-            val target = (displayedPerekId + delta).coerceIn(carousel.pageRange)
-            navigateTarget(target)
+            if (canStepPerek(carousel.pageRange, displayedPerekId, delta)) navigateTarget(displayedPerekId + delta)
         }
 
         /** Jumps to today's scheduled perek. */
@@ -718,6 +795,10 @@ class PerekReaderSurface(
         /** Refreshes title and progress after navigation. */
         fun refreshChrome() {
             articleMode.refreshCount()
+            previousPerekButton.isEnabled = canStepPerek(carousel.pageRange, displayedPerekId, -1)
+            nextPerekButton.isEnabled = canStepPerek(carousel.pageRange, displayedPerekId, 1)
+            previousPerekButton.alpha = if (previousPerekButton.isEnabled) 1f else DISABLED_BUTTON_ALPHA
+            nextPerekButton.alpha = if (nextPerekButton.isEnabled) 1f else DISABLED_BUTTON_ALPHA
             titleButton.text = controller.perekSource(displayedPerekId)
             refreshProgress()
         }
@@ -829,7 +910,7 @@ class PerekReaderSurface(
     /** Surface-wide constants. */
     companion object {
         internal const val TOP_CHROME_HEIGHT_DP = 48f
-        internal const val BOTTOM_BAR_HEIGHT_DP = 52f
+        internal const val BOTTOM_BAR_HEIGHT_DP = 96f
 
         /** Docked geometry of the draggable exit-fullscreen circle from the reference reader. */
         private const val EXIT_FULLSCREEN_BUTTON_SIZE_DP = 48f
@@ -856,7 +937,11 @@ class PerekReaderSurface(
 
         /** Narrow proportional edge slots approximating the reference 8%/92% action centers. */
         private const val EDGE_BAR_BUTTON_WEIGHT = 0.706f
-        private const val ARTICLES_BAR_BUTTON_WEIGHT = 1.55f
+        private const val DISABLED_BUTTON_ALPHA = 0.38f
+        private const val DOCK_MODE_WEIGHT = 3.1f
+        private const val DOCK_LABEL_MIN_SP = 12
+        private const val DOCK_LABEL_MAX_SP = 16
+        private const val DOCK_LABEL_PADDING_DP = 6f
 
         /** The resting track ink beneath the progress hairline. */
         private const val PROGRESS_TRACK_BACKGROUND = 0x33000000

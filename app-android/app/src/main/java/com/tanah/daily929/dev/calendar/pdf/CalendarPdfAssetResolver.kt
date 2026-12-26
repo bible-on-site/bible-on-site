@@ -1,13 +1,38 @@
 package com.tanah.daily929.dev.calendar.pdf
 
+import com.tanah.daily929.dev.calendar.learning.CalendarSelection
+import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
 import com.tanah.daily929.dev.network.ApiHttpRequest
 import com.tanah.daily929.dev.network.ApiTransport
 import java.io.IOException
 import java.net.URI
+import java.util.Locale
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+internal class CalendarPdfRequest(selection: CalendarSelection) {
+    private val month = selection.month.year * 100 + selection.month.month
+    private val cycle = (selection.cycle ?: 1).coerceAtLeast(1)
+    private val view = selection.view.name.lowercase(Locale.ROOT)
+    private val artifactKey = when (selection.view) {
+        CalendarViewMode.MONTH -> "month:$month"
+        CalendarViewMode.YEAR -> "year:${selection.month.year}"
+        CalendarViewMode.CYCLE -> "cycle:$cycle"
+    }
+
+    fun resolve(resolver: CalendarPdfAssetResolver, website: String): String {
+        val asset = try {
+            resolver.tryResolve(artifactKey)
+        } catch (error: ExecutionException) {
+            System.err.println("Calendar PDF asset resolution failed: ${error.cause?.javaClass?.simpleName}")
+            null
+        }
+        return asset?.toString() ?: "${website.trimEnd('/')}/api/calendar-pdf?month=$month&view=$view&cycle=$cycle"
+    }
+}
 
 /**
  * Resolves published calendar PDFs against the shared assets base URL.

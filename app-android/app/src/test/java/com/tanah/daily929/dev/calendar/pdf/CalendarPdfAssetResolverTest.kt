@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.calendar.pdf
 
+import com.tanah.daily929.dev.calendar.learning.CalendarMonth
+import com.tanah.daily929.dev.calendar.learning.CalendarSelection
+import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
 import com.tanah.daily929.dev.network.ApiHttpRequest
 import com.tanah.daily929.dev.network.ApiHttpResponse
 import com.tanah.daily929.dev.network.ApiTransport
@@ -16,6 +19,34 @@ import org.junit.Test
 
 /** Verifies the manifest wire contract and the resolver's cache and failure boundaries. */
 class CalendarPdfAssetResolverTest {
+    /** Each view picks the corresponding manifest key from the captured selection. */
+    @Test
+    fun `prefers the published artifact for each selected view`() {
+        val resolver = CalendarPdfAssetResolver(ApiTransport { json(MANIFEST) }, BASE)
+        val month = CalendarMonth(5785, 12)
+        mapOf(
+            CalendarViewMode.MONTH to "month578512.pdf",
+            CalendarViewMode.YEAR to "year%205785.pdf",
+            CalendarViewMode.CYCLE to "cycle4.pdf",
+        ).forEach { (view, file) ->
+            val request = CalendarPdfRequest(CalendarSelection(view, month, 4))
+            assertEquals("$BASE/objects/$file", request.resolve(resolver, "https://www.example.com"))
+        }
+    }
+
+    /** Every resolution failure preserves the selected period in the website URL. */
+    @Test
+    fun `falls back to the website when the artifact is missing or the manifest fails`() {
+        val request = CalendarPdfRequest(CalendarSelection(CalendarViewMode.CYCLE, CalendarMonth(5785, 12), 5))
+        val missing = CalendarPdfAssetResolver(ApiTransport { json(MANIFEST) }, BASE)
+        val failed = CalendarPdfAssetResolver(ApiTransport { throw IOException("offline") }, BASE)
+        val unexpectedFailure = CalendarPdfAssetResolver(ApiTransport { error("transport failed") }, BASE)
+        val website = "https://www.example.com"
+        val expected = "$website/api/calendar-pdf?month=578512&view=cycle&cycle=5"
+        assertEquals(expected, request.resolve(missing, "$website/"))
+        assertEquals(expected, request.resolve(failed, website))
+        assertEquals(expected, request.resolve(unexpectedFailure, website))
+    }
     /** One lazy GET serves all three period kinds and absent keys. */
     @Test
     fun `fetches the manifest lazily and maps calendar period keys under the assets prefix`() {

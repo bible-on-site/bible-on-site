@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,7 +100,11 @@ private fun PediaEntryContent(
         ReadingTimeFormatter.formatReadingTimeLabel(detail.readingMetric?.estimatedSeconds)?.let {
             PediaText(it, Modifier.automationResourceId("TanahpediaReadingTimeBadge"))
         }
-        detail.orderedImages.forEach { PediaImageCard(it.image) }
+        detail.orderedImages.forEach { link ->
+            key(link.image.imageId) { PediaImageCard(link.image, openLink) }
+        }
+        if (detail.entities.any { it.entityType == "PLACE" }) TanahpediaPlaceMapSection(repository, detail.id)
+        PediaEntryFamily(repository, detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId, openEntry)
         detail.content?.takeIf { it.isNotBlank() }?.let { html ->
             PediaHtml(html, openLink, fontScale, Modifier.onGloballyPositioned {
                 progress.bodyTop = it.positionInRoot().y - progress.top + scroll.value
@@ -110,8 +115,6 @@ private fun PediaEntryContent(
             PediaHeading("ישויות מקושרות")
             detail.entities.forEach { PediaText(it.entityName) }
         }
-        PediaEntryFamily(repository, detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId, openEntry)
-        if (detail.entities.any { it.entityType == "PLACE" }) TanahpediaPlaceMapSection(repository, detail.id)
         PediaOccurrences(detail.occurrences, source, openOccurrence)
     }
 }

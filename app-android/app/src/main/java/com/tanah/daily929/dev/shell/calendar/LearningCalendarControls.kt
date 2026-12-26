@@ -71,6 +71,7 @@ internal fun LearningCalendarControls(
     policy: LearningCalendarPolicy,
     selection: CalendarSelection,
     onSelect: (CalendarSelection) -> Unit,
+    onExport: () -> Unit,
     onReveal: (CalendarSelection, Int?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -87,6 +88,18 @@ internal fun LearningCalendarControls(
             onMonth = { onReveal(policy.revealMonth(selection, it), null) },
             onCycle = { onReveal(it, null) },
         )
+        val canExport = policy.canExport(selection)
+        TextButton(
+            onClick = onExport,
+            enabled = canExport,
+            modifier = Modifier.automationResourceId("CalendarDownloadPdf", "הורדת לוח הלימוד כ-PDF"),
+        ) { Text("הורדת PDF") }
+        if (!canExport) {
+            Text(
+                "ייצוא PDF זמין למחזור הנוכחי ולמחזור הבא החל משנה לפני תחילתו",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

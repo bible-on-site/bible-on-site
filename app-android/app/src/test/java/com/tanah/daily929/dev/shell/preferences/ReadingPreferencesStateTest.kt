@@ -11,6 +11,23 @@ class ReadingPreferencesStateTest {
     private val store = InMemoryPreferenceStore()
     private val preferences = AppPreferences(store)
 
+    /** Article size is persisted separately while its effective size follows the master. */
+    @Test
+    fun `article sizing persists scales with the master and resets independently`() {
+        val state = ReadingPreferencesState(preferences)
+        assertEquals(100, state.articlePercent)
+        state.masterPercent = 150
+        state.articlePercent = 125
+        assertEquals(125, ReadingPreferencesState(preferences).articlePercent)
+        assertEquals(1.875, preferences.articleFontFactor, 0.0)
+        assertEquals(30.0, state.articleEffectiveSize, 0.0)
+        state.articlePercent = AppPreferences.FONT_PERCENT_DEFAULT.toInt()
+        assertEquals(24.0, state.articleEffectiveSize, 0.0)
+        assertEquals(150, state.masterPercent)
+        state.articlePercent = 0
+        assertEquals(50.0, preferences.articleFontPercent, 0.0)
+    }
+
     /** Out-of-range input lands on the bound, not the store default. */
     @Test
     fun `font percentages clamp to the range instead of resetting to the default`() {

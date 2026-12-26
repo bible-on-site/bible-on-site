@@ -78,6 +78,7 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
     private var masterState by mutableIntStateOf(masterPercentOf(preferences.fontFactor))
     private var pasukState by mutableIntStateOf(preferences.pasukFontPercent.roundToInt())
     private var perushState by mutableIntStateOf(preferences.perushFontPercent.roundToInt())
+    private var articleState by mutableIntStateOf(preferences.articleFontPercent.roundToInt())
     private var spacingState by mutableDoubleStateOf(preferences.readingLetterSpacing)
     private var taamimState by mutableIntStateOf(preferences.taamimMode)
     private var maskingState by mutableStateOf(preferences.divineNameMaskingEnabled)
@@ -115,6 +116,16 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
     /** Effective perush text size in scaled points — master × perush percent. */
     val perushEffectiveSize: Double
         get() = BASE_TEXT_SIZE * masterState / PERCENT * perushState / PERCENT
+
+    var articlePercent: Int
+        get() = articleState
+        set(value) {
+            articleState = clampPercent(value)
+            preferences.articleFontPercent = articleState.toDouble()
+        }
+
+    val articleEffectiveSize: Double
+        get() = ARTICLE_BASE_TEXT_SIZE * masterState / PERCENT * articleState / PERCENT
 
     var letterSpacing: Double
         get() = spacingState
@@ -193,5 +204,6 @@ internal class ReadingPreferencesState(private val preferences: AppPreferences) 
         val MAX_PERCENT = AppPreferences.FONT_PERCENT_MAX.toInt()
         private const val PERCENT = 100.0
         private const val BASE_TEXT_SIZE = 18.0
+        private const val ARTICLE_BASE_TEXT_SIZE = 16.0
     }
 }
