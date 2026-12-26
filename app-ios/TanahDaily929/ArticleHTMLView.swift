@@ -32,7 +32,7 @@ struct ArticleHTMLView: UIViewRepresentable {
         if html != coordinator.html {
             coordinator.html = html
             coordinator.allowsDocumentLoad = true
-            webView.loadHTMLString(html, baseURL: nil)
+            webView.loadHTMLString(html, baseURL: ArticleHTMLDocument.baseURL)
         }
     }
 
@@ -48,7 +48,6 @@ struct ArticleHTMLView: UIViewRepresentable {
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
                 img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
                 base-uri https://xn--febl3a.co.il; form-action 'none'">
-            <base href="https://xn--febl3a.co.il/">
             <style>
             :root { color-scheme: light dark; font: \(fontSize)px -apple-system, sans-serif; }
             body {
@@ -85,14 +84,21 @@ struct ArticleHTMLView: UIViewRepresentable {
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
             if allowsDocumentLoad, action.navigationType == .other,
-                action.request.url?.absoluteString == "about:blank"
+                action.request.url == ArticleHTMLDocument.baseURL
             {
                 allowsDocumentLoad = false
                 decisionHandler(.allow)
                 return
             }
+            guard action.navigationType == .linkActivated, let url = action.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            if ArticleHTMLDocument.isSameDocumentFragment(url) {
+                decisionHandler(.allow)
+                return
+            }
             decisionHandler(.cancel)
-            guard action.navigationType == .linkActivated, let url = action.request.url else { return }
             if url.absoluteString == "tanah-author:open" {
                 onAuthor?()
             } else {

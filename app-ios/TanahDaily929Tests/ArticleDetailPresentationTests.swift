@@ -3,6 +3,17 @@ import TanahFeatureState
 import XCTest
 
 final class ArticleDetailPresentationTests: XCTestCase {
+    func testOnlyFragmentsOfTheArticleDocumentStayInTheWebView() throws {
+        let footnote = try XCTUnwrap(URL(string: "#footnote-1", relativeTo: ArticleHTMLDocument.baseURL))
+        let otherPage = try XCTUnwrap(URL(string: "https://xn--febl3a.co.il/929/1#footnote-1"))
+        let external = try XCTUnwrap(URL(string: "https://example.com/#footnote-1"))
+
+        XCTAssertTrue(ArticleHTMLDocument.isSameDocumentFragment(footnote))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(ArticleHTMLDocument.baseURL))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(otherPage))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(external))
+    }
+
     func testLoadsRequestedArticleBodyAndUsesSnapshotAuthor() async throws {
         let response = try makeResponse(body: "<h2>בראשית</h2>")
         let loader = ArticleDetailLoader { operation in

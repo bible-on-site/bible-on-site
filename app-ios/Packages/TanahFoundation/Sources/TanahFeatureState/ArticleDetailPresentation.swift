@@ -26,6 +26,17 @@ public struct ArticleDetailPresentation: Equatable, Sendable {
     }
 }
 
+public enum ArticleHTMLDocument {
+    public static let baseURL = URL(string: "https://xn--febl3a.co.il/")!
+
+    public static func isSameDocumentFragment(_ url: URL) -> Bool {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true), components.fragment != nil
+        else { return false }
+        components.fragment = nil
+        return components.url == baseURL
+    }
+}
+
 public enum ArticleReadingTime {
     public static func label(metric: ReaderReadingMetric?) -> String? {
         guard let seconds = metric?.estimatedSeconds, seconds > 0 else { return nil }
