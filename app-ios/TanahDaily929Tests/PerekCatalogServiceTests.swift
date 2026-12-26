@@ -6,6 +6,50 @@ import XCTest
 final class PerekCatalogServiceTests: XCTestCase {
     private static let today = 5_780_0101
 
+    func testHebrewPerekNumberMatchesTehillimPerekOneHundredWithinResultLimit() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        var statements = BundledSQLiteTestData.tanahSchemaStatements
+        statements.append("INSERT INTO tanah_sefer VALUES (27, 'תהילים', 'Psalms', 1, 150)")
+        statements += (1...150).map { "INSERT INTO tanah_perek VALUES (\($0), \($0), 'מזמור')" }
+        try await fixture.writeSQLitePackage(statements: statements)
+
+        let service = SearchService(catalogService: try makeCatalogService(fixture: fixture))
+        let result = try await service.search(
+            "תהילים ק", kinds: [.perek], authors: [], todayDateNumber: Self.today, limit: 50
+        )
+        XCTAssertEqual(result.hits.first?.destination, .route(.calendarReader(.calendar(perekID: 100))))
+    }
+
+    func testSearchUsesBundledPerekAndPasukTextAndKeepsThePasukAnchor() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        try await fixture.writeSQLitePackage(statements: catalogFixtureStatements(includeScheduleRows: true))
+        let service = SearchService(catalogService: try makeCatalogService(fixture: fixture))
+        let perek = try await service.search("שְׁמוּאֵל ב א", kinds: [.perek], authors: [], todayDateNumber: Self.today)
+        XCTAssertTrue(perek.hits.contains { $0.destination == .route(.calendarReader(.calendar(perekID: 5))) })
+        let pasuk = try await service.search("על אלהים", kinds: [.pasuk], authors: [], todayDateNumber: Self.today)
+        XCTAssertEqual(pasuk.hits.map(\.destination), [.route(.calendarReader(.calendar(perekID: 1, pasukNumber: 1)))])
+        XCTAssertFalse(pasuk.scriptureUnavailable)
+    }
+
+    func testPasukEndingInSofPasukRanksAsAnExactPhraseMatch() async throws {
+        let fixture = try AdoptionFixture(fileName: BundledContentDatabaseContracts.tanahView.fileName)
+        let statements =
+            catalogFixtureStatements(includeScheduleRows: true) + [
+                "INSERT INTO tanah_pasuk_segment VALUES (16, 1, 16, 'qri')",
+                "INSERT INTO tanah_pasuk_segment VALUES (17, 1, 17, 'qri')",
+                "INSERT INTO tanah_pasuk_segment_value VALUES (16, 'הָאָרֶץ עַל')",
+                "INSERT INTO tanah_pasuk_segment_value VALUES (17, 'לְהָאִיר עַל־הָאָרֶץ׃')"
+            ]
+        try await fixture.writeSQLitePackage(statements: statements)
+
+        let service = SearchService(catalogService: try makeCatalogService(fixture: fixture))
+        let result = try await service.search(
+            "על הארץ", kinds: [.pasuk], authors: [], todayDateNumber: Self.today, limit: 1
+        )
+        XCTAssertEqual(result.hits.map(\.title), ["בראשית א יז"])
+        XCTAssertEqual(SearchText.normalize("עַל׀הָאָרֶץ׃"), "על הארץ")
+    }
+
     func testAdoptedBundledDatabaseProducesCatalogScheduleAdditionalsAndPasukCounts() async throws {
         let contract = BundledContentDatabaseContracts.tanahView
         let fixture = try AdoptionFixture(fileName: contract.fileName)

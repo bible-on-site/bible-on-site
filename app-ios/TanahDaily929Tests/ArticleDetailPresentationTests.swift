@@ -1,0 +1,101 @@
+import Foundation
+import TanahFeatureState
+import XCTest
+
+final class ArticleDetailPresentationTests: XCTestCase {
+    func testOnlyFragmentsOfTheArticleDocumentStayInTheWebView() throws {
+        let footnote = try XCTUnwrap(URL(string: "#footnote-1", relativeTo: ArticleHTMLDocument.baseURL))
+        let otherPage = try XCTUnwrap(URL(string: "https://xn--febl3a.co.il/929/1#footnote-1"))
+        let external = try XCTUnwrap(URL(string: "https://example.com/#footnote-1"))
+
+        XCTAssertTrue(ArticleHTMLDocument.isSameDocumentFragment(footnote))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(ArticleHTMLDocument.baseURL))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(otherPage))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(external))
+    }
+
+    func testArticleDocumentRendersAbstractAsHTML() throws {
+        let abstract = "<p>Read <em>this</em> &amp; more.</p>"
+        let article = try makeResponse(body: "<p>Body</p>", lead: abstract).articleById
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: nil, article: article)
+        let html = ArticleHTMLDocument.render(detail: detail, fontSize: 17)
+        XCTAssertTrue(html.contains("<div class='lead'>\(abstract)</div>"))
+        XCTAssertTrue(html.contains("<article id=\"article-content\"><p>Body</p></article>"))
+        let empty = ArticleDetailPresentation(articleID: 7, snapshot: nil)
+        XCTAssertFalse(ArticleHTMLDocument.render(detail: empty, fontSize: 17).contains("class='lead'"))
+    }
+
+    func testLoadsRequestedArticleBodyAndUsesSnapshotAuthor() async throws {
+        let response = try makeResponse(body: "<h2>בראשית</h2>")
+        let loader = ArticleDetailLoader { operation in
+            XCTAssertEqual(operation.variables, ArticleByIdOperation(id: 7).variables)
+            return response
+        }
+        guard case .loaded(let article) = await loader.load(articleID: 7) else {
+            return XCTFail("Expected a loaded body")
+        }
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: try makeSnapshot(), article: article)
+        XCTAssertEqual(detail.title, "Full title")
+        XCTAssertEqual(detail.bodyHTML, "<h2>בראשית</h2>")
+        XCTAssertEqual(detail.author?.name, "הרב הראשון")
+    }
+
+    func testOfflineFailureKeepsStarterMetadataAndMissingArticleHasNoFallback() async throws {
+        let loader = ArticleDetailLoader { _ in throw URLError(.notConnectedToInternet) }
+        let result = await loader.load(articleID: 7)
+        XCTAssertEqual(result, .unavailable(nil))
+        let snapshot = try makeSnapshot()
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: snapshot)
+        XCTAssertEqual(detail.title, "Cached title")
+        XCTAssertEqual(detail.author?.name, "הרב הראשון")
+        XCTAssertEqual(detail.abstract, "Cached lead")
+        XCTAssertEqual(detail.readingTime, "זמן קריאה משוער: 2 דקות")
+        XCTAssertEqual(detail.perekID, 1)
+        XCTAssertNil(detail.bodyHTML)
+        XCTAssertNil(ArticleDetailPresentation(articleID: 99, snapshot: snapshot).title)
+    }
+
+    func testMissingBodyIsRetryableAndRemoteMetadataIsRetained() async throws {
+        let response = try makeResponse(body: " ")
+        let loader = ArticleDetailLoader { _ in response }
+        let empty = await loader.load(articleID: 7)
+        let mismatched = await loader.load(articleID: 9)
+        XCTAssertEqual(empty, .unavailable(response.articleById))
+        XCTAssertEqual(mismatched, .unavailable(nil))
+    }
+
+    func testFiltersAuthorsAndScopesArticles() throws {
+        let snapshot = try makeSnapshot()
+        XCTAssertEqual(AuthorArticlesPresentation.authors(in: snapshot, matching: "   ").map(\.id), [1, 2])
+        XCTAssertEqual(AuthorArticlesPresentation.authors(in: snapshot, matching: " ראשון ").map(\.id), [1])
+        XCTAssertEqual(AuthorArticlesPresentation.authors(in: snapshot, matching: "TEACHER").map(\.id), [2])
+        XCTAssertTrue(AuthorArticlesPresentation.authors(in: snapshot, matching: "שלישי").isEmpty)
+        XCTAssertTrue(AuthorArticlesPresentation.authors(in: nil, matching: "").isEmpty)
+        XCTAssertEqual(AuthorArticlesPresentation.articles(in: snapshot, authorID: 1).map(\.id), [9, 7])
+        XCTAssertTrue(AuthorArticlesPresentation.articles(in: snapshot, authorID: 3).isEmpty)
+    }
+
+    private func makeResponse(body: String, lead: String = "Lead") throws -> ArticleByIdOperation.ResponseData {
+        let json = """
+            {"articleById":{"id":7,"perekId":1,"authorId":1,"abstract":"\(lead)",
+            "articleContent":"\(body)","name":"Full title","priority":1,"progressUnits":[]}}
+            """
+        return try JSONDecoder().decode(ArticleByIdOperation.ResponseData.self, from: Data(json.utf8))
+    }
+
+    private func makeSnapshot() throws -> GetStarterOperation.StarterSnapshot {
+        let json = """
+            {"authors":[{"id":1,"articlesCount":2,"details":"","name":"הרב הראשון"},
+            {"id":2,"articlesCount":1,"details":"Teacher","name":"הרב השני"}],
+            "articles":[
+            {"id":7,"perekId":1,"authorId":1,"abstract":"Cached lead","name":"Cached title","priority":2,
+            "coverageVerified":false,"coveringSources":[],"readingMetric":{
+            "estimatedSeconds":78,"wordsPerMinute":200,"calcVersion":1,"sourceHash":"fixture"}},
+            {"id":8,"perekId":1,"authorId":2,"name":"Elsewhere","priority":1,
+            "coverageVerified":false,"coveringSources":[]},
+            {"id":9,"perekId":2,"authorId":1,"name":"Earlier","priority":1,
+            "coverageVerified":false,"coveringSources":[]}],"perekArticlesCounters":[]}
+            """
+        return try JSONDecoder().decode(GetStarterOperation.StarterSnapshot.self, from: Data(json.utf8))
+    }
+}

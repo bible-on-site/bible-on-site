@@ -117,7 +117,9 @@ struct ReadingUnitFlipBookPageView: View {
         } else if let sections {
             LazyVStack(alignment: .trailing, spacing: 18) {
                 ForEach(sections) { section in
-                    scriptureSection(section)
+                    ReadingUnitScriptureSection(
+                        section: section, automationPrefix: "ReadingUnit", preferences: viewModel.preferencesSnapshot
+                    )
                 }
             }
         } else if loadFailed {
@@ -133,7 +135,15 @@ struct ReadingUnitFlipBookPageView: View {
         }
     }
 
-    private func scriptureSection(_ section: ReadingUnitTextSection) -> some View {
+}
+
+struct ReadingUnitScriptureSection: View {
+    let section: ReadingUnitTextSection
+    let automationPrefix: String
+    let preferences: ShellPreferenceSnapshot
+    @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
+
+    var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
             VStack(alignment: .trailing, spacing: 3) {
                 Text(section.title)
@@ -164,17 +174,18 @@ struct ReadingUnitFlipBookPageView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("ReadingUnitTextSection")
+        .accessibilityIdentifier("\(automationPrefix)TextSection")
     }
 
     private func pasukRow(_ row: ReadingUnitPasukRow) -> some View {
         Text("\(HebrewNumerals.letters(for: row.number))  \(row.text)")
-            .font(.body)
+            .font(.system(size: scriptureFontSize * preferences.pasukFontFactor))
+            .tracking(preferences.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)
             .foregroundStyle(HomeColors.primaryText)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityIdentifier(row.anchor == 1 ? "ReadingUnitFirstPasuk" : "ReadingUnitPasuk")
+            .accessibilityIdentifier("\(automationPrefix)\(row.anchor == 1 ? "FirstPasuk" : "Pasuk")")
             .id(row.anchor)
             .background(
                 GeometryReader { geometry in
@@ -188,6 +199,9 @@ struct ReadingUnitFlipBookPageView: View {
             )
     }
 
+}
+
+extension ReadingUnitFlipBookPageView {
     private var companionArticles: [GetStarterOperation.StarterArticle] {
         guard let unit else {
             return []
@@ -212,10 +226,7 @@ struct ReadingUnitFlipBookPageView: View {
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))
             } else {
                 ForEach(companionArticles, id: \.id) { article in
-                    ReaderCompanionArticleCard(
-                        article: article,
-                        authors: viewModel.starterSnapshot?.authors ?? []
-                    )
+                    ReaderCompanionArticleCard(article: article, viewModel: viewModel)
                 }
             }
         }

@@ -42,6 +42,14 @@ public enum RouteRestorationPolicy {
     }
 
     private static func isValid(route: ShellRoute) -> Bool {
+        switch route {
+        case .articleDetail(let articleID, let perekID, _):
+            return articleID > 0 && (perekID.map { (1...929).contains($0) } ?? true)
+        case .authorDetail(let authorID, _):
+            return authorID > 0
+        default:
+            break
+        }
         guard let target = route.readerTarget else {
             return true
         }

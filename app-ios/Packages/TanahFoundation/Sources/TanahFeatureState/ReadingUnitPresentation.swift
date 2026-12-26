@@ -264,7 +264,7 @@ public struct ReadingUnitTextSection: Equatable, Identifiable, Sendable {
     }
 }
 
-private struct ReadingUnitSectionSpec {
+struct ReadingUnitSectionSpec {
     let key: String
     let title: String
     let ranges: [ScriptureRange]
@@ -320,7 +320,7 @@ public enum ReadingUnitTextFactory {
         return sections
     }
 
-    private static func makeSection(
+    static func makeSection(
         spec: ReadingUnitSectionSpec,
         pesukimByPerek: [Int: [PerekPasuk]],
         referenceResolver: ReadingReferenceResolver,

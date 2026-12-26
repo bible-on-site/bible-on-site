@@ -89,10 +89,8 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         }
 
         // Replacing the system delegate to re-enable the custom-back-button pop
-        // drops UIKit's built-in coexistence with scroll views. Search is a
-        // full-screen SwiftUI scroll container, so without this the trailing-edge
-        // drag is claimed as vertical scrolling and never reaches the pop
-        // transition. Scope coexistence to Search itself: reader scroll surfaces
+        // drops UIKit's built-in coexistence with scroll views; allow it for
+        // scrollable destinations without page turns. Reader scroll surfaces
         // use the same class but must not invite a shell pop during a page turn.
         func gestureRecognizer(
             _ gestureRecognizer: UIGestureRecognizer,
@@ -100,12 +98,16 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         ) -> Bool {
             guard let interactivePop = navigationController?.interactivePopGestureRecognizer,
                 gestureRecognizer == interactivePop,
-                otherGestureRecognizer.view is UIScrollView,
-                model.navigationPath.last == .search
+                otherGestureRecognizer.view is UIScrollView
             else {
                 return false
             }
-            return true
+            switch model.navigationPath.last {
+            case .search, .authors, .authorDetail, .articleDetail:
+                return true
+            default:
+                return false
+            }
         }
 
         func synchronize(navigationController: UINavigationController, allowsAnimatedTransitions: Bool = true) {

@@ -42,11 +42,21 @@ struct ReaderTurnControls: View {
     }
 
     private var previousUnitTitle: String {
-        readerKind == .calendar ? "הפרק הקודם" : "הפרשה הקודמת"
+        switch readerKind {
+        case .calendar: return "הפרק הקודם"
+        case .parasha: return "הפרשה הקודמת"
+        case .masora: return "היחידה הקודמת"
+        case .moed: return "המועד הקודם"
+        }
     }
 
     private var nextUnitTitle: String {
-        readerKind == .calendar ? "הפרק הבא" : "הפרשה הבאה"
+        switch readerKind {
+        case .calendar: return "הפרק הבא"
+        case .parasha: return "הפרשה הבאה"
+        case .masora: return "היחידה הבאה"
+        case .moed: return "המועד הבא"
+        }
     }
 
     private func companionButton(action: @escaping () -> Void) -> some View {
@@ -71,7 +81,9 @@ struct ReaderTurnControls: View {
         enabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let systemImage = keyboardShortcut == .rightArrow ? "chevron.right" : "chevron.left"
+        let systemImage =
+            keyboardShortcut.character == KeyEquivalent.rightArrow.character
+            ? "chevron.right" : "chevron.left"
         return Button(action: action) {
             Label(title, systemImage: systemImage)
                 .font(.body.weight(.semibold))

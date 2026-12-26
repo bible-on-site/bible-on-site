@@ -17,6 +17,8 @@ public enum ShellRoute: Codable, Equatable, Sendable {
     case moadim
     case tanahpedia
     case authors
+    case authorDetail(authorID: Int, authorName: String?)
+    case articleDetail(articleID: Int, perekID: Int?, searchPhrase: String?)
     case dailyBulletin
     case contact
     case donations
@@ -46,6 +48,8 @@ public enum ShellRoute: Codable, Equatable, Sendable {
         case .moadim: return "moadim"
         case .tanahpedia: return "tanahpedia"
         case .authors: return "authors"
+        case .authorDetail: return "authorDetail"
+        case .articleDetail: return "articleDetail"
         case .dailyBulletin: return "dailyBulletin"
         case .contact: return "contact"
         case .donations: return "donations"
@@ -94,6 +98,8 @@ public enum ShellRoute: Codable, Equatable, Sendable {
         case .moadim: return "מועדים על הפרק"
         case .tanahpedia: return "תנכפדיה"
         case .authors: return "הרבנים הכותבים"
+        case .authorDetail(_, let authorName): return authorName ?? "מאמרי הרב"
+        case .articleDetail: return "מאמר"
         case .dailyBulletin: return "עלון יומי"
         case .contact: return "יצירת קשר"
         case .donations: return "תרומות"

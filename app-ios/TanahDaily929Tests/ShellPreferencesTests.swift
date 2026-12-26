@@ -1,8 +1,41 @@
 import Foundation
 import TanahFeatureState
+import TanahPlatform
 import XCTest
 
 final class ShellPreferencesTests: XCTestCase {
+    func testSavePersistsCanonicalKeysAndNormalizesNewValues() throws {
+        let suite = "shell-preferences-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ShellPreferences(store: UserDefaultsPreferenceStore(defaults: defaults))
+        let saved = preferences.save(
+            ShellPreferenceSnapshot(
+                perekToLoad: .lastLearnt, lastLearntPerek: 300, masoraMenuEnabled: true, haftaraCustom: "temani",
+                aliyahCustom: "invalid", taamimMode: 3, fontFactor: .infinity, pasukFontPercent: 40,
+                perushFontPercent: 210,
+                articleFontPercent: 125, readingLetterSpacing: -1, divineNameMaskingEnabled: false,
+                qriynotEnabled: false,
+                recitationSpeed: 3, recitationAutoScroll: false
+            ))
+        XCTAssertEqual(preferences.load(), saved)
+        XCTAssertEqual(defaults.integer(forKey: "perekToLoad"), 1)
+        XCTAssertEqual(defaults.integer(forKey: "lastLearntPerek"), 300)
+        XCTAssertEqual(defaults.string(forKey: "haftaraCustom"), "temani")
+        XCTAssertEqual(saved.aliyahCustom, "all")
+        XCTAssertEqual(saved.taamimMode, 0)
+        XCTAssertEqual(saved.fontFactor, 1)
+        XCTAssertEqual(saved.pasukFontPercent, 50)
+        XCTAssertEqual(saved.perushFontPercent, 200)
+        XCTAssertEqual(saved.articleFontPercent, 125)
+        XCTAssertEqual(saved.readingLetterSpacing, 0)
+        XCTAssertFalse(saved.divineNameMaskingEnabled)
+        XCTAssertFalse(saved.qriynotEnabled)
+        XCTAssertEqual(saved.recitationSpeed, 2)
+        XCTAssertFalse(saved.recitationAutoScroll)
+        preferences.save(ShellPreferenceSnapshot(lastLearntPerek: 930))
+        XCTAssertNil(defaults.object(forKey: "lastLearntPerek"))
+    }
     func testPreferencesNormalizeInvalidValuesAtTheBoundary() {
         let preferences = ShellPreferences(
             store: StaticPreferenceStore(

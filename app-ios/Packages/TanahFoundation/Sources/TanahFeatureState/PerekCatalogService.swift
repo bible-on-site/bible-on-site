@@ -286,3 +286,32 @@ public actor PerekCatalogService {
         return (try? JSONDecoder().decode([String: String].self, from: data))?.values.sorted().first ?? value
     }
 }
+
+extension PerekCatalogService {
+    func searchableVerses() async throws -> [(perekID: Int, verse: PerekPasuk)] {
+        let database = try await requiredDatabase()
+        let rows = try await database.query(
+            """
+            SELECT perek_id, pasuk_id, COALESCE(
+                group_concat(CASE WHEN segment_type = 'qri' THEN value END, ' '),
+                group_concat(CASE WHEN segment_type = 'ktiv' THEN value END, ' ')
+            ) AS text
+            FROM (
+                SELECT s.perek_id, s.pasuk_id, s.segment_type, v.value
+                FROM tanah_pasuk_segment s JOIN tanah_pasuk_segment_value v ON v.id = s.id
+                WHERE s.segment_type IN ('qri', 'ktiv')
+                ORDER BY s.id
+            )
+            GROUP BY perek_id, pasuk_id
+            ORDER BY perek_id, pasuk_id
+            """
+        )
+        return rows.compactMap { row in
+            guard let perek = sqliteIntegerValue(row["perek_id"]),
+                let number = sqliteIntegerValue(row["pasuk_id"]),
+                let text = sqliteStringValue(row["text"])
+            else { return nil }
+            return (perek, PerekPasuk(number: number, text: text))
+        }
+    }
+}
