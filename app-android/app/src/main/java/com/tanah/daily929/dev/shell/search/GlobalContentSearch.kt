@@ -5,6 +5,8 @@ import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.data.PasukSegment
+import com.tanah.daily929.dev.reader.data.PesukimLoader
 import com.tanah.daily929.dev.reader.perushim.InvalidPerushNoteBlobException
 import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
@@ -35,14 +37,14 @@ internal class GlobalContentSearch(private val catalog: PerekCatalog) {
                 verses ?: buildList {
                     readChapters(perekIds) { chapter ->
                         context.ensureActive()
-                        chapter.forEach { add(SearchDocument(it.perekId, it.pasukNum, SearchText.normalize(it.text))) }
+                        chapter.forEach { add(it.toSearchDocument()) }
                     }
                 }.also { verses = it }
             }
             val best = RankedContentHits()
             for (document in documents) {
                 context.ensureActive()
-                query.match(document.text)?.let { best.add(document, it) }
+                best.addVerse(document, query)
             }
             ContentSearchResult(best.hits(::toHit))
         }
@@ -114,7 +116,23 @@ private data class SearchDocument(
     val text: String,
     val commentator: Perush? = null,
     val noteIndex: Int = 0,
+    val qriText: String? = null,
 )
+
+private fun Pasuk.toSearchDocument(): SearchDocument {
+    val hasVariants = segments.any { it.type == PasukSegment.Type.KTIV || it.isQriDifferentThanKtiv }
+    if (!hasVariants) return SearchDocument(perekId, pasukNum, SearchText.normalize(text))
+    return SearchDocument(
+        perekId, pasukNum, variantText { !it.isQriDifferentThanKtiv },
+        qriText = variantText { it.type != PasukSegment.Type.KTIV },
+    )
+}
+
+private fun Pasuk.variantText(include: (PasukSegment) -> Boolean): String = SearchText.normalize(buildString {
+    for (segment in segments) {
+        if (include(segment)) PesukimLoader.appendSegmentText(this, segment.type, segment.value)
+    }
+})
 
 private class RankedContentHits {
     private data class Candidate(val document: SearchDocument, val match: ContentMatch)
@@ -125,13 +143,24 @@ private class RankedContentHits {
     )
     private val best = PriorityQueue(order.reversed())
 
-    fun add(document: SearchDocument, match: ContentMatch) {
+    private fun add(document: SearchDocument, match: ContentMatch) {
         val candidate = Candidate(document, match)
         if (best.size < MAX_LOCAL_SEARCH_RESULTS) {
             best.add(candidate)
         } else if (order.compare(candidate, best.element()) < 0) {
             best.poll()
             best.add(candidate)
+        }
+    }
+
+    fun addVerse(document: SearchDocument, query: ContentQuery) {
+        val written = query.match(document.text)
+        val readText = document.qriText
+        val read = readText?.let(query::match)?.takeIf { written == null || it.rank < written.rank }
+        if (readText != null && read != null) {
+            add(document.copy(text = readText), read)
+        } else if (written != null) {
+            add(document, written)
         }
     }
 

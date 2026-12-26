@@ -6,6 +6,7 @@ import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.SearchArticlesOperation
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.perushim.InvalidPerushNoteBlobException
 import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
@@ -47,6 +48,33 @@ internal class GlobalContentSearchTest {
         val failed = search.findPesukim(OR) { _, _ -> throw SqliteAccessException("Unusable", IllegalStateException()) }
         assertTrue(failed.hits.isEmpty())
         assertNotNull(failed.status)
+    }
+
+    @Test
+    fun `matches real phrases across either spelling but never mixes spellings`() = runBlocking {
+        val segments = listOf(
+            PasukSegment(PasukSegment.Type.QRI, "וַיֹּאמֶר", null),
+            PasukSegment(PasukSegment.Type.KTIV, "הוצא", 1),
+            PasukSegment(PasukSegment.Type.QRI, "הַיְצֵא", -1),
+            PasukSegment(PasukSegment.Type.QRI, "אֶת", null),
+        )
+        val writtenPhrase = "ויאמר הוצא את"
+        val readPhrase = "ויאמר היצא את"
+        val crossSpelling = search.findPesukim("הוצא היצא") { _, visit ->
+            visit(listOf(
+                Pasuk(1, 1, "את הוצא ויאמר", emptyList()),
+                Pasuk(1, 2, "את היצא ויאמר", emptyList()),
+                Pasuk(1, 3, "ויאמר הוצא היצא את", segments),
+            ))
+        }
+
+        assertTrue(crossSpelling.hits.isEmpty())
+        for (phrase in listOf(writtenPhrase, readPhrase)) {
+            val hits = search.findPesukim(phrase) { _, _ -> error("Verses were already indexed") }.hits
+            assertEquals(2, hits.size)
+            assertEquals(reader(1, 3), hits.first().route)
+            assertEquals(phrase, hits.first().subtitle.substring(checkNotNull(hits.first().snippetMatch)))
+        }
     }
 
     @Test
