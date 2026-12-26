@@ -25,7 +25,7 @@ commit hash is the evidence source even if the open branch later advances.
 | Merged Android rewrite-shell behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4312 and the perushim reader slice #4335 | Current Android rewrite-shell reference behavior |
 | Proposed iOS behavior | #4290 head `3bd72942538fbc6da200d3e49314c52ed0026363` | Prototype evidence only; not merged and not a shipping baseline |
 | Proposed Windows behavior | #4311 head `6d1af378bbd1bda56a63bc6e521b99632fbf338b` | Prototype evidence only; not merged and not a shipping baseline |
-| Browser library | `doradsoft/html-flip-book` master `a95f046fe889a6864f24d4356d55fb900d7c1baf`; npm latest `0.0.0-alpha.132`; bible-on-site consumer pin `0.0.0-alpha.130` | Current upstream capability and release constraint |
+| Browser library | [`doradsoft/flip-book` tag `v0.0.0-alpha.133`](https://github.com/doradsoft/flip-book/tree/v0.0.0-alpha.133) at `10c59fb4b0f849ea2987c57c2d15591a8a57cdaf` | Published React and vanilla packages pinned by the website |
 
 Terms:
 
@@ -88,7 +88,7 @@ contract, recommendation and option.
 | D-4 Direction | Keyboard and sliding-pager input follow Hebrew logical flow: Left is next and Right is previous. Direct manipulation of a physical RTL page leaf follows the leaf itself: next is a left-edge drag toward the right. |
 | D-5 Reduced motion | Reduced-motion users must not receive a page-curl or rotating-fold animation. Use instant relocation or the platform's simple scroll/slide transition. |
 | D-6 Native engines | Port the page-turn **behavioral contract**, not the browser TypeScript/DOM engine. iOS uses a reusable Swift wrapper around `UIPageViewController`; Android extends its native pager; Windows keeps MAUI/WinUI carousel infrastructure. High-fidelity curl/fold polish on Android and Windows is optional and separable. |
-| D-7 Reusable code placement | Keep thin native adapters in the app implementations for now. Do not rename `doradsoft/html-flip-book` or create separate platform repositories yet. Re-evaluate extraction only after a second consumer or a stable cross-platform API exists. |
+| D-7 Reusable code placement | Keep the web packages and Swift `FlipBook` library together in [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Each platform has its own build, tests and releases. The apps own content and reading state. |
 
 ## 2. Single-pane versus spread rule
 
@@ -272,7 +272,7 @@ met.
 - In a realistic RTL page-leaf interaction, direct manipulation follows the
   leaf: grabbing the left free edge and dragging toward the right turns to
   the next unit, while the reverse edge/drag returns. This is the website
-  html-flip-book behavior and the expected `UIPageViewController` physical
+  flip-book behavior and the expected `UIPageViewController` physical
   metaphor. The leaf rule does not invert the keyboard/button rule.
 - Implementations must not confuse these two metaphors. A sliding pager must
   not use the leaf direction merely because a page-turn animation exists
@@ -333,14 +333,14 @@ met.
   a zero animator-duration scale, but the perek pager itself still needs the
   same explicit contract. The consumed upstream browser library already makes
   autonomous page-turn settle duration zero under `prefers-reduced-motion` in
-  [`leaf.ts`](https://github.com/doradsoft/html-flip-book/blob/a95f046fe889a6864f24d4356d55fb900d7c1baf/base/src/leaf.ts#L275-L291),
+  [`leaf.ts`](https://github.com/doradsoft/flip-book/blob/a95f046fe889a6864f24d4356d55fb900d7c1baf/base/src/leaf.ts#L275-L291),
   but its manual drag path still renders the fold while the finger moves.
   Remaining web/upstream work is the interactive substitution plus regression
   evidence for programmatic, button, interactive and cancelled turns.
 
 ## 5. Page-turn engine evaluation
 
-### 5.1 What the website actually uses from html-flip-book
+### 5.1 What the website actually uses from flip-book
 
 The website's `/929` Sefer view uses this subset of the upstream library:
 RTL direction; fixed cover/leaf geometry; a two-page spread; initial turned
@@ -408,26 +408,31 @@ into required assertions instead of treating any prototype as complete.
 
 | Platform | Decision | Evidence and rationale |
 | --- | --- | --- |
-| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/html-flip-book`. | The library is already integrated, has RTL/touch/mouse/keyboard/velocity/progress flipping, bounded leaves and bookmarks. The consumer pins `0.0.0-alpha.130` while npm latest is `0.0.0-alpha.132`; the alpha.131/alpha.132 commits are dependency/workflow updates rather than runtime library changes. bible-on-site CI depends on published npm artifacts, not a local checkout. |
-| iOS/iPadOS | Use the reusable Swift `TanahFlipBook` wrapper around UIKit `UIPageViewController`. Keep it in the iOS package tree until a second consumer exists. | #4290 provides prototype evidence for the preferred architecture: `.pageCurl`, RTL, spine `.maximum` single page and `.midpoint` spread, double-sided spread, programmatic turns, completion/cancellation tracking, reduced-motion `.scroll`, keyboard/pointer controls and restoration state. Exact-head simulator validation remains a lane gap. |
+| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. Both the website and CI use the published `0.0.0-alpha.133` pair. |
+| iOS/iPadOS | Consume the `FlipBook` Swift package from `doradsoft/flip-book`. | The #4290 prototype establishes that UIKit can handle page curl, centered spreads and reduced-motion scrolling. The library owns controller configuration, RTL navigation, paired panes, programmatic turns and completion or cancellation. The reader supplies SwiftUI content and observes the selected unit. |
 | Android | Extend the merged native pager and shell adapters. Do not port the TypeScript engine. | `PerekCarousel` already implements continuous drag, Hebrew sliding direction, velocity/quarter-width settle, edge resistance, horizontal dominance, mid-flight re-drag, a commit notification and at most three realized pages. It lacks an explicit cancellation/turn-outcome API plus some input/reduced-motion surfaces, but those are smaller native additions than a browser-engine port. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
 
-The npm release evidence was captured on 2026-12-25 UTC. Both registry
-documents report `0.0.0-alpha.132` as `latest`: the
+Both [React](https://registry.npmjs.org/html-flip-book-react/0.0.0-alpha.133)
+and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.0.0-alpha.133)
+identify the shared `doradsoft/flip-book` repository and the same tagged commit.
+The [comparison with the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.133)
+shows no changes under `base/src` or `react/src`.
+
+At the original assessment on 2026-12-25 UTC, the website pinned
+`0.0.0-alpha.130` and both npm packages had `0.0.0-alpha.132` as `latest`. The
 [React package registry document](https://registry.npmjs.org/html-flip-book-react)
 records alpha.132 at 2026-12-24T12:15:12.740Z and alpha.131 at
 2026-12-24T10:46:47.880Z, while the
 [vanilla package registry document](https://registry.npmjs.org/html-flip-book-vanilla)
 records alpha.132 at 2026-12-24T12:15:07.590Z and alpha.131 at
 2026-12-24T10:48:04.498Z. The upstream
-[`v0.0.0-alpha.130...v0.0.0-alpha.132` compare](https://github.com/doradsoft/html-flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.132)
+[`v0.0.0-alpha.130...v0.0.0-alpha.132` compare](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.132)
 contains four commits and touches only `.github/workflows/ci.yml`,
 `package.json`, `base/package.json`, `react/package.json`,
 `react/example/package.json` and `bun.lock`; it contains no runtime source
-file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` is the
-post-release alpha.133 preparation commit, which is why it is ahead of the
-published alpha.132 artifacts without itself being a newer npm runtime.
+file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` at that
+assessment was the alpha.133 preparation commit.
 
 The Android choice is not a claim that the existing pager is complete. Its
 native gesture core already solves the hardest platform-specific conflicts,
@@ -481,81 +486,36 @@ not justify porting browser rendering code to iOS.
 
 ### 6.1 Decision
 
-The placement comparison is explicit:
+[doradsoft/flip-book](https://github.com/doradsoft/flip-book) is the upstream
+repository for reusable browser and Swift page turns. One issue tracker keeps
+direction, spread and cancellation behavior comparable. Each implementation
+uses its platform's rendering stack. Separate builds and release paths let
+the Swift package ship independently of the npm packages.
 
-| Option | Benefit | Cost and risk | Outcome |
-| --- | --- | --- | --- |
-| Extend `doradsoft/html-flip-book` with native Kotlin/Swift/WinUI code | One repository and one issue history for turn behavior. | Mixes a browser npm package with unrelated native toolchains, release cadences, signing/package systems and test infrastructure. The name would imply a cross-platform engine even though the native implementations are not ports of it. | Rejected. |
-| Create separate platform repositories now | Versioned reuse if independent consumers appear. | One consumer exists per platform and the APIs are still moving. Each repository would need its own CI, release, package namespace, compatibility policy, issue routing and ownership before reuse pays for that overhead. | Rejected for now. |
-| Keep thin native adapters in the app implementations and the shared matrix in bible-on-site | Uses the native platform controls directly, keeps product Hebrew-content tests beside the apps and avoids premature API freezing. | Some behavioral logic is duplicated and must be kept aligned through §7. | Accepted. |
+| Placement | Trade-off | Decision |
+| --- | --- | --- |
+| One repository with platform packages | Shared maintenance and issue history require CI to identify which toolchains to run. | Use for the browser and Swift libraries. |
+| Separate platform repositories | Independent permissions and tooling would duplicate release and issue management. | Keep a single upstream repository. |
+| App-local adapters | Easy to evolve with app code, but reusable page-turn behavior becomes coupled to an app release. | Keep the Android pager and Windows carousel in their app trees. Keep content and reading state in each app. |
 
-Keep the existing repository structure:
+The website consumes `html-flip-book-react` and `html-flip-book-vanilla`
+through npm. Their names, imports and version relationship stay stable. The
+[web integration guide](../../../.github/instructions/flipbook-integration.instructions.md)
+covers local builds and registry pins. Use the
+[demo](https://doradsoft.github.io/flip-book/) and configure both npm trusted
+publishers for `doradsoft/flip-book` and its `cd.yml` workflow. GitHub
+[redirects Git traffic but excludes project sites](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
 
-1. `doradsoft/html-flip-book` remains the browser TypeScript library and the
-   source of the published `html-flip-book-vanilla` and
-   `html-flip-book-react` packages.
-2. The iOS wrapper remains the `TanahFlipBook` library product in the local
-   iOS package tree for now, with the app supplying content and consuming its
-   navigation API.
-3. Android pager behavior remains in the Android app tree.
-4. Windows carousel/spread behavior remains in the MAUI app tree.
-5. The shared behavioral contract lives here. Executable tests live beside
-   each implementation in its own unit/e2e harness, using this file as the
-   shared matrix.
+Xcode consumes the `FlipBook` product from the repository's root
+`Package.swift` at a verified commit. Swift release tags use the
+`swift-v0.1.N` series. The package implements `UIPageViewController` data
+source and delegate behavior. Its simulator tests cover both reading
+directions, spread pairing, reduced motion, cancellation and restoration.
+The app owns the selected perek, visible pasuk, companion content,
+recitation and route persistence. Its integration tests exercise the
+library with Hebrew reader content and the shared matrix in §7.
 
-Do not create separate Kotlin, Swift or WinUI flip-book repositories yet.
-There is one consumer per platform, the public API is still moving, and a new
-repository would add release, signing, package-namespace, CI and issue-routing
-cost before it buys reuse. Thin adapters in the apps keep migration cheap if
-extraction later becomes justified.
-
-Do not rename `doradsoft/html-flip-book` to a generic `flip-book` name. The
-evidence does not warrant the cost:
-
-- npm package names do not follow GitHub redirects. Renaming
-  `html-flip-book-vanilla` or `html-flip-book-react` would break lockfiles and
-  imports unless both old names keep publishing compatibility shims. The
-  packages are public and are not bible-on-site-private implementation
-  details: npm reported 9,621
-  [React-package downloads](https://api.npmjs.org/downloads/point/2026-11-24:2026-12-23/html-flip-book-react)
-  and 9,921
-  [vanilla-package downloads](https://api.npmjs.org/downloads/point/2026-11-24:2026-12-23/html-flip-book-vanilla)
-  for 2026-11-24 through 2026-12-23. Even the smaller snapshot is large enough
-  that a hard rename would be externally disruptive.
-- The React package depends on the vanilla package, so package renaming is a
-  coordinated two-package migration, not a repository-label edit.
-- GitHub redirects cover web, issue and git traffic, but the
-  [repository-rename documentation](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
-  excepts project-site URLs and warns that Actions references to a renamed
-  repository are not redirected. The library's public demo is a project site.
-- Repository renames now move GitHub Actions OIDC subject claims to the
-  immutable subject format according to the
-  [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc).
-  The npm trusted-publishing configuration and the automated release workflow
-  would need deliberate revalidation before any rename. Upstream master
-  automation creates the release, the
-  [CD workflow](https://github.com/doradsoft/html-flip-book/blob/a95f046fe889a6864f24d4356d55fb900d7c1baf/.github/workflows/cd.yml)
-  publishes both packages through OIDC, and release automation then prepares
-  the next version bump, so a publishing break is immediately user-visible.
-- Existing issues, pull requests, badges, local clones, documentation links,
-  package metadata, npm metadata and bible-on-site integration scripts all
-  carry the current name. Redirects reduce but do not remove the cost.
-- Most importantly, the native adapters are not ports of the browser engine.
-  Renaming the browser repository to imply a cross-platform `flip-book`
-  product would make the name less accurate, not more accurate.
-
-If extraction later becomes justified, use a platform-specific or
-product-scoped name rather than repurposing the browser repository name.
-Reassess only when at least one of these is true: a second app consumes the
-same native API, the API has stayed source-compatible across two releases, or
-an external consumer asks for a supported package. At that point the
-language-neutral shared matrix may move with the extracted package, while
-product-specific Hebrew content tests remain here.
-
-### 6.2 Concrete upstream work needed before or alongside implementation
-
-These are upstream or consumer-alignment items, not reasons to create or
-rename repositories:
+### 6.2 Upstream and consumer work
 
 1. **Turn outcome API**: the browser callbacks expose flipping/flipped events
    but do not expose a clear committed-versus-cancelled outcome. The consumer
@@ -570,7 +530,7 @@ rename repositories:
    document it for consumers, and add direct upstream/bible-on-site coverage
    for programmatic, button, interactive and cancelled turns.
 3. **Initial spread mount**: finish the open upstream work in
-   [draft PR doradsoft/html-flip-book#438](https://github.com/doradsoft/html-flip-book/pull/438)
+   [draft PR doradsoft/flip-book#438](https://github.com/doradsoft/flip-book/pull/438)
    before treating initial-spread rendering for bible-on-site deep links that
    must open already inside the Sefer as closed. That draft is a preserved,
    unvalidated work-in-progress state, not evidence that the behavior is
@@ -676,9 +636,9 @@ semantics are shared.
 - AC-11: iOS uses a reusable Swift wrapper around `UIPageViewController`;
   Android and Windows use native paging infrastructure rather than a port of
   the browser TypeScript/DOM engine.
-- AC-12: `doradsoft/html-flip-book` keeps its name and npm package identity;
-  no native platform repository is created until the extraction triggers in
-  §6.1 are met.
+- AC-12: The web packages keep their npm identities. The Swift reader
+  consumes the upstream `FlipBook` product through its public API.
+  Platform-specific changes run the corresponding tests and release jobs.
 
 ## Test mapping
 
@@ -690,7 +650,7 @@ Existing evidence suites:
   `tests/e2e/929/sefer-view/recitation.test.ts` pins playback through
   split-window, rotation and hinge transitions;
   `tests/perf/sefer-consecutive-turns.test.ts` pins first-turn and consecutive
-  turn frame gaps; upstream `html-flip-book`
+  turn frame gaps; upstream `flip-book`
   direction/touch/keyboard-command/mouse-mode/native-content/retained-layout
   suites pin the browser engine primitives.
 - Android, merged: `app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellAdaptiveTest.kt`
@@ -700,13 +660,11 @@ Existing evidence suites:
   validation; and the `reader/perushim` host tests pin pure selection,
   compatibility, payload and progress logic. No persistent automated test yet
   pins the process-death restoration of perushim sheet interaction state.
-- iOS, PR branch only: `TanahFlipBook` unit tests pin configuration,
-  logical navigation direction, scroll-edge mapping, cancellation/completion
-  and restoration validation; `HomeLayoutPolicyTests` pins the accessibility
-  width policy. The consolidated reader XCUITest pins reader-content
-  rendering, physical spread placement/pair consistency, interactive
-  cancellation and relaunch restoration. It does not yet exercise keyboard
-  shortcuts, reduced motion or accessibility Dynamic Type at runtime.
+- iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`
+  in the upstream checkout for library behavior. The app's
+  `HomeLayoutPolicyTests` and reader tests cover usable width and accessibility
+  layout. Exercise Hebrew content, physical pane placement, cancellation,
+  Dynamic Type, reduced motion, resizing and relaunch in app XCUITests.
 - Windows, PR branch only: `DesktopLayoutTests` and `ReaderChromeTests` pin
   the pure spread geometry and resize recomputation; FlaUI
   `WindowsDesktopLayoutTests` pin physical companion-left/scripture-right
