@@ -37,14 +37,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
+import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.bookmarks.BookmarksEntry
 
 /**
- * The native preferences screen — the perushim pack lifecycle controls and
- * the durable inline-commentary cap. Other preference families remain outside
+ * The native preferences screen — the perushim pack lifecycle controls, the
+ * durable inline-commentary cap and the recitation section. Other preference families remain outside
  * this native slice rather than rendering dead scaffold rows. All interaction
  * behavior lives in [PerushimPackInteraction]; the composable only mirrors its
  * observable state and forwards user input.
@@ -56,6 +57,7 @@ internal fun PreferencesScreen(
     consumeDownloadRequest: () -> Boolean,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    recitation: AndroidRecitationEnvironment?,
     onOpenBookmarks: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
@@ -90,6 +92,10 @@ internal fun PreferencesScreen(
             InlineLimitCard(preferences)
             Spacer(modifier = Modifier.height(16.dp))
             BookmarksEntry(onOpenBookmarks)
+            if (preferences != null && recitation != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                RecitationPreferencesSection(preferences, recitation)
+            }
         }
     }
     if (interaction.removalConfirmationVisible) {

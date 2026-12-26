@@ -54,6 +54,26 @@ sealed interface ShellRoute {
         override val routeName: String = "homeSearch"
     }
 
+    /** The published moed identified by its canonical catalogue slug. */
+    data class MoedDetail(val slug: String) : ShellRoute {
+        init {
+            require(isValidSlug(slug))
+        }
+
+        override val routeName: String = ROUTE_NAME
+
+        /** Persisted route identity and canonical slug validation. */
+        companion object {
+            /** Stable snapshot route name. */
+            const val ROUTE_NAME = "moadimDetail"
+            private val slugPattern = Regex("[a-zA-Z0-9\u0590-\u05ff]+(?:-[a-zA-Z0-9\u0590-\u05ff]+)*")
+            private const val MAX_SLUG_LENGTH = 191
+
+            /** Returns whether [slug] can be used as a canonical route target. */
+            fun isValidSlug(slug: String): Boolean = slug.length <= MAX_SLUG_LENGTH && slugPattern.matches(slug)
+        }
+    }
+
     /** Scaffold tile destinations — content arrives with their feature slices. */
     enum class ScaffoldDestination(
         /** Stable route identity used in restoration snapshots. */
