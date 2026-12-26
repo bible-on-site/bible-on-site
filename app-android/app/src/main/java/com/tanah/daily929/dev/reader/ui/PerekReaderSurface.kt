@@ -85,6 +85,7 @@ class PerekReaderSurface(
     internal var chromeVisible = true
     internal var fullscreen = false
     private var lastAnchorPasuk = 1
+    private var lastAnchorPerekId = 0
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
@@ -133,6 +134,11 @@ class PerekReaderSurface(
             }
         }
         controller.listener = this
+        carousel.keyboardTurnsAllowed = {
+            !menuOverlayFrame.isVisible && !controller.selectionActive &&
+                !perushimChrome.focusedPasuk.overlay.isShowing &&
+                (!perushimChrome.sheetOpen || perushimChrome.companionPaneActive)
+        }
         carousel.adapter = object : PerekCarousel.PageAdapter {
             override fun bindPage(perekId: Int, recycled: View?): View {
                 val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
@@ -250,6 +256,16 @@ class PerekReaderSurface(
         perushimChrome.loadPerek(perekId)
         carousel.snapTo(perekId)
         navigation.refreshChrome()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val wasLaidOut = oldw > 0 && oldh > 0
+        val hasViewport = w > 0 && h > 0
+        val hasAnchor = lastAnchorPerekId == displayedPerekId && pendingPasukLanding == null
+        if (wasLaidOut && hasViewport && hasAnchor) {
+            (carousel.currentPage() as? PerekPageContentView)?.restoreAnchorAfterResize(lastAnchorPasuk)
+        }
     }
 
     /** True when a foreground reader surface consumes the Back press first. */
@@ -392,6 +408,7 @@ class PerekReaderSurface(
                 return
             }
             lastAnchorPasuk = anchorPasukNum
+            lastAnchorPerekId = perekId
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
             refreshProgress()

@@ -575,6 +575,12 @@ class PerekPageContentView(
      */
     fun scrollToPasukAfterLayout(pasukNum: Int) = pasukLanding.scrollAfterLayout(pasukNum)
 
+    internal fun restoreAnchorAfterResize(pasukNum: Int) {
+        if (!pasukLanding.verifiedLandingActive) {
+            scrollToPasukAfterLayout(pasukNum)
+        }
+    }
+
     /** Scrolls so [pasukNum] lands near the viewport top — the reader menu's direct jump. */
     fun scrollToPasuk(pasukNum: Int) = pasukLanding.scrollDirect(pasukNum)
 

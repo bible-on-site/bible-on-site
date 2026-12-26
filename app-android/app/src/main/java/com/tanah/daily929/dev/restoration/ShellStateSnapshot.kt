@@ -2,13 +2,18 @@ package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.ReaderInteractionRestore
 
 /** Validated shell navigation and transient-surface state restored as one atomic snapshot. */
 data class ShellNavigationSnapshot(
     val routes: List<ShellRoute>,
     val indexPickerVisible: Boolean,
     val exitPromptVisible: Boolean,
-)
+) {
+    internal fun restoreReaderInteraction(payload: String?): ReaderInteractionRestore? =
+        if (routes.lastOrNull() is ShellRoute.PerekReader) ReaderInteractionRestore.deserialize(payload)
+        else null
+}
 
 /** Codec of the transient-surface control entry embedded in the navigation payload. */
 private object TransientVisibilityCodec {
@@ -150,9 +155,9 @@ object ShellStateSnapshot {
     }
 
     private fun buildReaderRoute(kind: ShellRoute.PerekReader.Kind, fields: List<String>): ShellRoute? {
-        val perekId = fields[1].toIntOrNull()
-        val pasuk = fields[2].toIntOrNull()
-        val article = fields[3].toIntOrNull()
+        val perekId = fields[1].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
+        val pasuk = fields[2].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
+        val article = fields[3].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
         val validPerek = perekId == null || perekId in 1..AppLink.LAST_PEREK_ID
         val validPasuk = pasuk == null || pasuk >= 1
         val validArticle = article == null || article >= 1

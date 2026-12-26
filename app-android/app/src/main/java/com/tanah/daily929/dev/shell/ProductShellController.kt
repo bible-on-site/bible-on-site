@@ -108,15 +108,20 @@ internal class ProductShellController(
         state.linkChannel.pendingTarget()?.let { target ->
             outState.putString(STATE_PENDING_LINK, ShellStateSnapshot.serializePendingTarget(target))
         }
-        state.readerSurface?.let { surface ->
+        val interaction = state.readerSurface?.let { surface ->
             val (sheetOpen, sheetQuery, sheetScrollY) = surface.perushimChrome.sheetInteractionState()
-            outState.putBoolean(STATE_PERUSHIM_SHEET_OPEN, sheetOpen)
-            outState.putString(STATE_PERUSHIM_SHEET_QUERY, sheetQuery)
-            outState.putInt(STATE_PERUSHIM_SHEET_SCROLL, sheetScrollY)
-            outState.putInt(STATE_FOCUSED_PASUK, surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum)
+            ReaderInteractionRestore(
+                sheetOpen = sheetOpen,
+                sheetQuery = sheetQuery,
+                sheetScrollY = sheetScrollY,
+                focusedPasukNum = surface.perushimChrome.focusedPasuk.overlay.focusedPasukNum.takeIf { it > 0 },
+                checkedPerushim = surface.perushimFeature.currentSnapshot.checkedPerushim.toList(),
+            )
+        } ?: state.readerInteractionRestore
+        if (interaction != null) {
             outState.putString(
-                STATE_CHECKED_PERUSHIM,
-                surface.perushimFeature.currentSnapshot.checkedPerushim.joinToString(","),
+                STATE_READER_INTERACTION,
+                interaction.serialize(),
             )
         }
     }
@@ -200,27 +205,14 @@ internal class ProductShellController(
             state.linkChannel.store(target)
             coldStartLinkPending = true
         }
-        if (savedInstanceState?.containsKey(STATE_PERUSHIM_SHEET_OPEN) == true) {
-            state.readerInteractionRestore = ReaderInteractionRestore(
-                sheetOpen = savedInstanceState.getBoolean(STATE_PERUSHIM_SHEET_OPEN),
-                sheetQuery = savedInstanceState.getString(STATE_PERUSHIM_SHEET_QUERY).orEmpty(),
-                sheetScrollY = savedInstanceState.getInt(STATE_PERUSHIM_SHEET_SCROLL),
-                focusedPasukNum = savedInstanceState.getInt(STATE_FOCUSED_PASUK).takeIf { it > 0 },
-                checkedPerushim = savedInstanceState.getString(STATE_CHECKED_PERUSHIM).orEmpty()
-                    .split(',')
-                    .mapNotNull { it.toIntOrNull() },
-            )
-        }
+        state.readerInteractionRestore =
+            navigationSnapshot?.restoreReaderInteraction(savedInstanceState?.getString(STATE_READER_INTERACTION))
     }
 
     private companion object {
         private const val STATE_NAV_STACK = "shell.navStack"
         private const val STATE_PENDING_LINK = "shell.pendingLink"
-        private const val STATE_PERUSHIM_SHEET_OPEN = "reader.perushimSheetOpen"
-        private const val STATE_PERUSHIM_SHEET_QUERY = "reader.perushimSheetQuery"
-        private const val STATE_PERUSHIM_SHEET_SCROLL = "reader.perushimSheetScroll"
-        private const val STATE_FOCUSED_PASUK = "reader.focusedPasuk"
-        private const val STATE_CHECKED_PERUSHIM = "reader.checkedPerushim"
+        private const val STATE_READER_INTERACTION = "reader.interaction"
         private const val BACKGROUND_THREADS = 2
     }
 }

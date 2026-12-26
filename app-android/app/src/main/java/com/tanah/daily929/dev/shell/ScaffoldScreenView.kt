@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +117,13 @@ private fun ReaderScaffoldScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .absolutePadding(
+                    left = layout.singlePaneInsets.leftDp.dp,
+                    top = layout.singlePaneInsets.topDp.dp,
+                    right = layout.singlePaneInsets.rightDp.dp,
+                    bottom = layout.singlePaneInsets.bottomDp.dp,
+                ),
         ) {
             readerPaneContent(Modifier.fillMaxSize())
         }

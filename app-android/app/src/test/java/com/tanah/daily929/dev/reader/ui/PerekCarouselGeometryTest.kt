@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.reader.ui
 
+import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -9,6 +10,41 @@ private const val DRAG = 250f
 
 /** The physical slot projection behind the RTL perek swipe preview. */
 class PerekCarouselGeometryTest {
+    /** Lost capture never commits a gesture, even when its release would have turned. */
+    @Test
+    fun `cancelled releases always settle to the current page`() {
+        for (delta in listOf(-1, 0, 1)) {
+            assertEquals(POSITION, PerekCarouselGeometry.settleTarget(POSITION, delta, cancelled = true))
+            assertEquals(POSITION + delta, PerekCarouselGeometry.settleTarget(POSITION, delta, cancelled = false))
+        }
+    }
+
+    /** A zero-duration settle bypasses the scroller. */
+    @Test
+    fun `reduced motion uses instant settling`() {
+        assertEquals(0, PerekCarouselGeometry.settleDurationMillis(reducedMotion = true))
+        assertEquals(220, PerekCarouselGeometry.settleDurationMillis(reducedMotion = false))
+    }
+
+    /** Physical keys follow Hebrew reading order and stay within the corpus. */
+    @Test
+    fun `RTL keys advance left or down and clamp at corpus edges`() {
+        val deltas = listOf(
+            KeyEvent.KEYCODE_DPAD_LEFT to 1,
+            KeyEvent.KEYCODE_PAGE_DOWN to 1,
+            KeyEvent.KEYCODE_DPAD_RIGHT to -1,
+            KeyEvent.KEYCODE_PAGE_UP to -1,
+            KeyEvent.KEYCODE_ENTER to 0,
+        )
+        for ((key, delta) in deltas) {
+            val actual = PerekCarouselGeometry.keyboardDelta(key)
+            assertEquals(delta, actual)
+            assertEquals(POSITION + delta, PerekCarouselGeometry.turnTarget(POSITION, actual))
+            assertEquals((1 + delta).coerceAtLeast(1), PerekCarouselGeometry.turnTarget(1, actual))
+            assertEquals((929 + delta).coerceAtMost(929), PerekCarouselGeometry.turnTarget(929, actual))
+        }
+        assertEquals(0, PerekCarouselGeometry.turnTarget(0, 1))
+    }
 
     /** A leftward drag brings the next perek toward the viewport and pushes the previous away. */
     @Test

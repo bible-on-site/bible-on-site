@@ -5,6 +5,41 @@ import org.junit.Test
 
 /** Host coverage for reader spread activation after rail subtraction and text magnification. */
 class ShellAdaptiveReaderWidthTest {
+    /** A wide window cannot override a separating hinge with an undersized segment. */
+    @Test
+    fun `a wide window with an undersized hinge segment uses only the larger segment`() {
+        val book = adaptiveTestHinge(leftDp = 220f, rightDp = 230f, orientation = ShellHingeOrientation.VERTICAL)
+        val tabletop = adaptiveTestHinge(topDp = 140f, bottomDp = 150f, orientation = ShellHingeOrientation.HORIZONTAL)
+        val window = adaptiveTestWindow(width = 900f, heightDp = 700f)
+
+        val bookLayout = ShellAdaptive.readerLayout(window.copy(hinge = book))
+        assertEquals(ReaderPaneArrangement.SINGLE, bookLayout.arrangement)
+        assertEquals(ReaderPaneInsets(leftDp = 230f), bookLayout.singlePaneInsets)
+
+        val tabletopLayout = ShellAdaptive.readerLayout(window.copy(hinge = tabletop))
+        assertEquals(ReaderPaneArrangement.SINGLE, tabletopLayout.arrangement)
+        assertEquals(ReaderPaneInsets(topDp = 150f), tabletopLayout.singlePaneInsets)
+    }
+
+    /** Larger text can invalidate each arrangement that fits at the reference scale. */
+    @Test
+    fun `large text collapses flat book and tabletop spreads`() {
+        val window = adaptiveTestWindow(width = 900f, heightDp = 700f)
+        val book = adaptiveTestHinge(leftDp = 300f, rightDp = 310f, orientation = ShellHingeOrientation.VERTICAL)
+        val tabletop = adaptiveTestHinge(topDp = 200f, bottomDp = 210f, orientation = ShellHingeOrientation.HORIZONTAL)
+        assertEquals(
+            ReaderPaneArrangement.SINGLE,
+            ShellAdaptive.readerLayout(window.copy(fontScale = 1.5f)).arrangement,
+        )
+        assertEquals(
+            ReaderPaneArrangement.SINGLE,
+            ShellAdaptive.readerLayout(window.copy(hinge = book, fontScale = 1.5f)).arrangement,
+        )
+        assertEquals(
+            ReaderPaneArrangement.SINGLE,
+            ShellAdaptive.readerLayout(window.copy(hinge = tabletop, fontScale = 2f)).arrangement,
+        )
+    }
 
     /** Spread activation measures the reader content width after the persistent physical-right rail. */
     @Test

@@ -94,6 +94,14 @@ internal data class ReaderAdaptiveLayout(
 
     /** Hinge or visual gutter lane in density-independent pixels. */
     val gapDp: Float,
+    val singlePaneInsets: ReaderPaneInsets = ReaderPaneInsets(),
+)
+
+internal data class ReaderPaneInsets(
+    val leftDp: Float = 0f,
+    val topDp: Float = 0f,
+    val rightDp: Float = 0f,
+    val bottomDp: Float = 0f,
 )
 
 /** Pure adaptive-layout policy shared by Compose surfaces and host tests. */
@@ -198,6 +206,7 @@ internal object ShellAdaptive {
      */
     fun readerLayout(window: ShellWindowMetrics): ReaderAdaptiveLayout {
         val hinge = window.hinge
+        val single = ReaderAdaptiveLayout(ReaderPaneArrangement.SINGLE, 1f, 0f, 0f)
         val hingeLayout = when {
             hinge?.separating == true && hinge.orientation == ShellHingeOrientation.VERTICAL ->
                 verticalHingeLayout(window, hinge)
@@ -207,20 +216,30 @@ internal object ShellAdaptive {
         }
         return when {
             hingeLayout != null -> hingeLayout
+            hinge != null && (hinge.separating || hinge.occluding) ->
+                single.copy(singlePaneInsets = singlePaneInsets(window, hinge))
             window.widthDp >= TWO_PANE_READER_WIDTH_DP * window.fontScale -> ReaderAdaptiveLayout(
                 arrangement = ReaderPaneArrangement.VERTICAL_SPREAD,
                 primaryWeight = 1f,
                 secondaryWeight = 1f,
                 gapDp = COMFORTABLE_PANE_GUTTER_DP,
             )
-            else -> ReaderAdaptiveLayout(
-                arrangement = ReaderPaneArrangement.SINGLE,
-                primaryWeight = 1f,
-                secondaryWeight = 0f,
-                gapDp = 0f,
-            )
+            else -> single
         }
     }
+
+    private fun singlePaneInsets(window: ShellWindowMetrics, hinge: ShellHingeMetrics): ReaderPaneInsets =
+        if (hinge.orientation == ShellHingeOrientation.VERTICAL) {
+            val left = hinge.leftDp.coerceIn(0f, window.widthDp)
+            val right = hinge.rightDp.coerceIn(left, window.widthDp)
+            if (window.widthDp - right >= left) ReaderPaneInsets(leftDp = right)
+            else ReaderPaneInsets(rightDp = window.widthDp - left)
+        } else {
+            val top = hinge.topDp.coerceIn(0f, window.heightDp)
+            val bottom = hinge.bottomDp.coerceIn(top, window.heightDp)
+            if (top >= window.heightDp - bottom) ReaderPaneInsets(bottomDp = window.heightDp - top)
+            else ReaderPaneInsets(topDp = bottom)
+        }
 
     private fun verticalHingeLayout(
         window: ShellWindowMetrics,

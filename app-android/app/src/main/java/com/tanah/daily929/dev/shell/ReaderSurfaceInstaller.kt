@@ -69,19 +69,20 @@ internal class ReaderSurfaceInstaller(
         if (interaction != null) {
             surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
             surface.pendingFocusedPasuk = interaction.focusedPasukNum
+            surface.perushimChrome.restoreSheet(
+                PerushimSheetInteraction(
+                    open = interaction.sheetOpen,
+                    query = interaction.sheetQuery,
+                    listScrollY = interaction.sheetScrollY,
+                ),
+            )
         }
+        state.navigationModel.updateCurrentReaderTarget(
+            perekId = resolution.perekId,
+            pasukNumber = resolution.pasukNumber,
+            articleId = resolution.articleId,
+        )
         surface.openAt(resolution.perekId, userInitiated = false)
-        if (interaction != null) {
-            surface.post {
-                surface.perushimChrome.restoreSheet(
-                    PerushimSheetInteraction(
-                        open = interaction.sheetOpen,
-                        query = interaction.sheetQuery,
-                        listScrollY = interaction.sheetScrollY,
-                    ),
-                )
-            }
-        }
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
@@ -102,11 +103,12 @@ internal class ReaderSurfaceInstaller(
     /** The launch-chain input assembly — pending links consume exactly once, here. */
     private fun resolveReaderLaunch(route: ShellRoute.PerekReader): ReaderLaunchResolution.Resolution {
         val prefs = state.preferences
+        val isSearch = route.kind == ShellRoute.PerekReader.Kind.SEARCH
         val routedTarget = routedReaderTarget(route)
         val input = ReaderLaunchResolution.Input(
-            navigationPerekId = if (routedTarget == null) route.perekId else null,
-            searchLandingPerekId = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.perekId else null,
-            searchLandingPasuk = if (route.kind == ShellRoute.PerekReader.Kind.SEARCH) route.pasukNumber else null,
+            navigationPerekId = route.perekId.takeUnless { isSearch || routedTarget != null },
+            searchLandingPerekId = route.perekId.takeIf { isSearch },
+            searchLandingPasuk = route.pasukNumber.takeIf { isSearch },
             pendingLinkTarget = state.linkChannel.consume(),
             routedReaderTarget = routedTarget,
             perekToLoadMode = prefs?.perekToLoad ?: 0,
