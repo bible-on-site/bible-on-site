@@ -101,4 +101,34 @@ class SupportDiagnosticsCollectorTest {
             SupportDiagnosticsCollector.environment(configuration(LayeredAppConfiguration.PRODUCTION_API_URL)),
         )
     }
+
+    /** Configuration lookup can emit diagnostics without changing the current export's event history. */
+    @Test
+    fun snapshotsEventsBeforeConfigurationLookup() {
+        val buffer = SupportLogBuffer(capacity = 1)
+        buffer.append("prior runtime event", 0)
+        val beforeExport = buffer.snapshot()
+        val configuration = LayeredAppConfiguration(
+            AppBuildConfiguration.DEBUG,
+            AppDeviceKind.VIRTUAL,
+            packagedValueReader = {
+                buffer.append("packaged-config.read-trimmed detail=asset-unreadable", 0)
+                null
+            },
+            environment = { null },
+        )
+        val report = SupportDiagnosticsCollector.collect(configuration, buffer) { environment, events ->
+            assertEquals(beforeExport, events)
+            SupportDiagnosticsCollector.render(
+                mapOf("environment" to environment),
+                emptyMap(),
+                emptyMap(),
+                emptyMap(),
+                events,
+            )
+        }
+        assertTrue(report.contains("prior runtime event"))
+        assertFalse(report.contains("asset-unreadable"))
+        assertTrue(buffer.snapshot().single().contains("asset-unreadable"))
+    }
 }

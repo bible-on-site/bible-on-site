@@ -23,14 +23,28 @@ internal fun supportUtcFormat(pattern: String): SimpleDateFormat = SimpleDateFor
 }
 
 internal object SupportDiagnosticsCollector {
-    fun collect(context: Context, configuration: LayeredAppConfiguration): String {
+    fun collect(context: Context, configuration: LayeredAppConfiguration): String =
+        collect(configuration, SupportLogBuffer.runtime) { environment, events ->
+            collectPlatformReport(context, environment, events)
+        }
+
+    fun collect(
+        configuration: LayeredAppConfiguration,
+        buffer: SupportLogBuffer,
+        collectReport: (String, List<String>) -> String,
+    ): String {
+        val events = buffer.snapshot()
+        return collectReport(environment(configuration), events)
+    }
+
+    private fun collectPlatformReport(context: Context, environment: String, events: List<String>): String {
         val resources = context.resources.configuration
         val app = mapOf(
             "package" to context.packageName,
             "versionName" to BuildConfig.VERSION_NAME,
             "versionCode" to BuildConfig.VERSION_CODE,
             "lane" to BuildConfig.BUILD_TYPE,
-            "environment" to environment(configuration),
+            "environment" to environment,
         )
         val device = mapOf(
             "sdk" to Build.VERSION.SDK_INT,
@@ -46,7 +60,7 @@ internal object SupportDiagnosticsCollector {
             device,
             storage(context.filesDir, context.cacheDir),
             preferences(AndroidPreferenceKeyValueStore(context)),
-            SupportLogBuffer.runtime.snapshot(),
+            events,
         )
     }
 
