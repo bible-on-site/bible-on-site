@@ -77,6 +77,9 @@
     <item name="HomeMasora" type="id" />
     <item name="HomeMoadim" type="id" />
     <item name="HomeAuthors" type="id" />
+    <item name="AuthorsSearchInput" type="id" />
+    <item name="ClearAuthorsSearchButton" type="id" />
+    <item name="AuthorsCollectionView" type="id" />
     <item name="HomeBulletin" type="id" />
     <item name="HomeContact" type="id" />
     <item name="HomeDonations" type="id" />

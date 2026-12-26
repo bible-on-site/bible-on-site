@@ -71,6 +71,34 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
+			"note": "The reconnect listener and refresh trigger are implemented; the full offline-start article-count verification remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4392"],
+			"criteria": ["startup-and-connectivity#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented with unit coverage and API 35 emulator smoke evidence; full UX parity reassessment remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"criteria": [
+				"tanahpedia#AC-1",
+				"tanahpedia#AC-2",
+				"tanahpedia#AC-3",
+				"tanahpedia#AC-5",
+				"tanahpedia#AC-6",
+				"tanahpedia#AC-7"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "Occurrence taps open the referenced pasuk but do not forward segment start/end context into the reader.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"criteria": ["tanahpedia#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
 			"criteria": [
 				"home-screen#AC-2",
@@ -108,6 +136,34 @@
 				"sharing#AC-7",
 				"text-display#AC-1"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Authors browsing with counts, offline exact-revision article bodies, retryable detail failures, and author-to-scoped-list navigation are implemented. Emulator evidence used synthetic cached data; the full offline matrix remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4395"],
+			"criteria": ["articles#AC-1", "articles#AC-6"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "All three Al Heperek faces are bundled and wired through Compose, View, canvas, and rich-text rendering with offline phone/tablet evidence; mixed Latin fallback capture remains part of #4390.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4387"],
+			"criteria": ["text-display#AC-8"]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"blocker": "The Al Heperek implementation is merged only into the stacked #4290 branch, not yet into master.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4386"],
+			"criteria": ["text-display#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "The tested pending-write/LWW/tombstone convergence layer is on master, but production wiring through the shared preference store, Firestore adapter, donor floor import, and reconnect invocation is still missing.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4394"],
+			"criteria": ["durable-state#AC-4"]
 		},
 		{
 			"platforms": ["android"],

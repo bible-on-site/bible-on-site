@@ -7,7 +7,9 @@ internal data class PediaOccurrenceTarget(
     val readerRoute: ShellRoute.PerekReader,
     val segmentStart: Int?,
     val segmentEnd: Int?,
-)
+) {
+    fun toReaderRoute(): ShellRoute.PerekReader = readerRoute.copy(segmentStart = segmentStart, segmentEnd = segmentEnd)
+}
 
 internal fun PediaOccurrence.toTarget(): PediaOccurrenceTarget? =
     if (perekId in 1..AppLink.LAST_PEREK_ID && pasukNumber > 0) {

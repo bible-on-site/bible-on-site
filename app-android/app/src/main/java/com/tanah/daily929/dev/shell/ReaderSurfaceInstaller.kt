@@ -66,7 +66,6 @@ internal class ReaderSurfaceInstaller(
                 this@ReaderSurfaceInstaller.onOpenPerekLink(target)
         }
         val resolution = resolveReaderLaunch(route)
-        surface.pendingPasukLanding = resolution.pasukNumber
         val interaction = state.readerInteractionRestore
         state.readerInteractionRestore = null
         if (interaction != null) {
@@ -84,8 +83,9 @@ internal class ReaderSurfaceInstaller(
             perekId = resolution.perekId,
             pasukNumber = resolution.pasukNumber,
             articleId = resolution.articleId,
+            preserveSegment = true,
         )
-        surface.openAt(resolution.perekId, userInitiated = false)
+        surface.openLandingAt(resolution.perekId, resolution.pasukNumber, resolution.segmentRange)
         // Initial navigation intentionally clears selection like any perek change;
         // the restored logical selection belongs to the resolved perek and is applied after it.
         controller.restoreSelection(interaction?.selectedPasukNums.orEmpty())
@@ -101,6 +101,7 @@ internal class ReaderSurfaceInstaller(
                 perekId = perekId,
                 pasukNumber = pasukNum,
                 articleId = null,
+                preserveSegment = true,
             )
         }
         return surface
