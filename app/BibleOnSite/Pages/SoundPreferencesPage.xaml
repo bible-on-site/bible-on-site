@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <controls:PreferencesPageBase xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
              xmlns:fonts="clr-namespace:Fonts"
@@ -13,7 +14,12 @@
              BackgroundColor="{AppThemeBinding Light={StaticResource Gray50}, Dark={StaticResource SurfaceDark}}">
 
     <ScrollView x:Name="SoundScroll" Padding="16,12">
-        <VerticalStackLayout Spacing="16">
+        <VerticalStackLayout Spacing="16" AutomationId="SoundPreferencesContentColumn">
+            <VerticalStackLayout.MaximumWidthRequest>
+                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                </OnPlatform>
+            </VerticalStackLayout.MaximumWidthRequest>
 
             <!-- ═══ קריינות ═══ -->
             <Border x:Name="RecitationChannelCard"
@@ -32,6 +38,7 @@
                                Margin="0,0,10,0"/>
                         <Label Grid.Column="1"
                                Text="קריינות"
+                               SemanticProperties.HeadingLevel="Level2"
                                FontSize="16"
                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                VerticalOptions="Center"/>
@@ -67,6 +74,7 @@
                                Margin="0,0,10,0"/>
                         <Label Grid.Column="1"
                                Text="שיעורים מוקלטים"
+                               SemanticProperties.HeadingLevel="Level2"
                                FontSize="16"
                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"
                                VerticalOptions="Center"/>

@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              xmlns:fonts="clr-namespace:Fonts"
              x:Class="BibleOnSite.Pages.PerekPreferencesPage"
              x:DataType="viewmodels:PerekPreferencesViewModel"
@@ -13,11 +14,17 @@
              BackgroundColor="{AppThemeBinding Light={StaticResource Gray50}, Dark={StaticResource SurfaceDark}}">
 
     <ScrollView Padding="16,12">
-        <VerticalStackLayout Spacing="24">
+        <VerticalStackLayout Spacing="24" AutomationId="PerekPreferencesContentColumn">
+            <VerticalStackLayout.MaximumWidthRequest>
+                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                </OnPlatform>
+            </VerticalStackLayout.MaximumWidthRequest>
 
             <!-- ═══ הפרק שיוצג בעת הפעלת היישומון ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="הפרק שיוצג בעת הפעלת היישומון"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -29,6 +36,7 @@
 
                     <controls:TappableView AutomationId="PerekTodaysOption"
                                            SemanticProperties.Description="הפרק של היום"
+                                           IsSelected="{Binding IsPerekToLoadTodays}"
                                            Command="{Binding SelectTodaysPerekCommand}">
                     <Border Padding="14,12"
                             StrokeShape="RoundRectangle 10"
@@ -75,6 +83,7 @@
 
                     <controls:TappableView AutomationId="PerekLastLearntOption"
                                            SemanticProperties.Description="האחרון שלמדתי"
+                                           IsSelected="{Binding IsPerekToLoadLastLearnt}"
                                            Command="{Binding SelectLastLearntPerekCommand}">
                     <Border Padding="14,12"
                             StrokeShape="RoundRectangle 10"
@@ -124,6 +133,7 @@
             <!-- ═══ מנהגי קריאה ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="מנהגי קריאה" FontSize="14" FontAttributes="Bold"
+                       SemanticProperties.HeadingLevel="Level2"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}" Padding="4,0,0,0"/>
                 <Border Padding="16" StrokeShape="RoundRectangle 12"
                         Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray700}}" StrokeThickness="1"
@@ -151,6 +161,7 @@
             <!-- ═══ קריינות ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="קריינות"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -182,6 +193,7 @@
             <!-- ═══ מסורה על הפרק ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="מסורה על הפרק"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -199,13 +211,15 @@
                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
                         <Switch Grid.Column="1"
                                 IsToggled="{Binding MasoraMenuEnabled}"
-                                AutomationId="MasoraMenuEnabledSwitch"/>
+                                AutomationId="MasoraMenuEnabledSwitch"
+                                SemanticProperties.Description="הצגת מסורה על הפרק"/>
                     </Grid>
                 </Border>
             </VerticalStackLayout>
             <!-- ═══ התראות (#1097) — only where the platform can push ═══ -->
             <VerticalStackLayout Spacing="8" IsVisible="{Binding DailyRemindersSupported}">
                 <Label Text="התראות"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -259,6 +273,7 @@
             <!-- ═══ פירושים על הפרק ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="פירושים על הפרק"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -274,7 +289,8 @@
                             <Label Grid.Column="1" Text="{Binding InlineCommentaryLimit}" FontAttributes="Bold" VerticalOptions="Center"/>
                         </Grid>
                         <controls:NumberPicker Minimum="1" Maximum="100" Increment="1" Value="{Binding InlineCommentaryLimit}"
-                                               AutomationId="InlineCommentaryLimitPicker" HorizontalOptions="Start"/>
+                                               AutomationId="InlineCommentaryLimitPicker" HorizontalOptions="Start"
+                                               ValueDescription="מספר פירושים בו זמנית על הפרק"/>
                         <Label Text="ברירת המחדל היא 5. הגדלת המספר עלולה להאט את הקריאה ולהגדיל את השימוש בזיכרון, במיוחד בפרקים ארוכים."
                                FontSize="13" LineBreakMode="WordWrap"
                                TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}"/>

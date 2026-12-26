@@ -6,6 +6,21 @@ namespace BibleOnSite.Tests.Controls;
 
 public class NumberPickerTests
 {
+    [Theory]
+    [InlineData("גודל גופן", "גודל גופן", "הקטנת הערך: גודל גופן", "הגדלת הערך: גודל גופן")]
+    [InlineData("", "ערך מספרי", "הקטנת הערך", "הגדלת הערך")]
+    [InlineData(" ", "ערך מספרי", "הקטנת הערך", "הגדלת הערך")]
+    public void ValueDescription_NamesTheFocusableParts(string description, string entry, string decrement, string increment)
+    {
+        var picker = new NumberPicker { ValueDescription = "ריווח בין אותיות" };
+
+        picker.ValueDescription = description;
+
+        SemanticProperties.GetDescription(picker.ValueEntry).Should().Be(entry);
+        SemanticProperties.GetDescription(picker.DecrementButton).Should().Be(decrement);
+        SemanticProperties.GetDescription(picker.IncrementButton).Should().Be(increment);
+    }
+
     [Fact]
     public void Value_ClampsToRange()
     {
