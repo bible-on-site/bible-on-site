@@ -1,5 +1,22 @@
 package com.tanah.daily929.dev.preferences
 
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
+import com.tanah.daily929.dev.content.AtomicFileRename
+import com.tanah.daily929.dev.recitation.RecitationSettings
+import java.io.File
+import java.io.IOException
+
+private const val ORIGINAL_PAUSES = -1.0
+private const val MAX_VERSE_PAUSE_MS = 5000.0
+private val RECITATION_SPEED_RANGE = 0.5..2.0
+private val RECITATION_VOLUME_RANGE = 0.0..1.0
+
+private fun normalizeAudio(value: Double, fallback: Double, range: ClosedFloatingPointRange<Double>): Double =
+    if (value.isFinite()) value.coerceIn(range) else fallback
+
+private fun normalizeVersePause(value: Double): Int =
+    normalizeAudio(value, ORIGINAL_PAUSES, ORIGINAL_PAUSES..MAX_VERSE_PAUSE_MS).toInt()
+
 /**
  * Platform key/value edge for application preferences — the runtime shape of
  * what MAUI Essentials writes. Implemented on Android by the application's
@@ -44,7 +61,11 @@ interface PreferenceKeyValueStore {
  */
 class AppPreferences(
     private val store: PreferenceKeyValueStore,
-) {
+    bookmarkNamesFile: File? = null,
+    atomicRename: AtomicFileRename = AndroidAtomicFileRename,
+) : RecitationSettings {
+    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile, atomicRename).apply { migrateLegacy() }
+
     /** Which perek the reader and featured card resolve: today's (0) or last learnt (1). */
     var perekToLoad: Int
         get() = normalizePerekToLoad(store.getInt(KEY_PEREK_TO_LOAD, PEREK_TO_LOAD_DEFAULT))
@@ -118,6 +139,16 @@ class AppPreferences(
     val perushFontFactor: Double
         get() = fontFactor * perushFontPercent / 100.0
 
+    var articleFontPercent: Double
+        get() = normalizeFontPercent(store.getDouble(KEY_ARTICLE_FONT_PERCENT, FONT_PERCENT_DEFAULT))
+        set(value) {
+            store.putDouble(KEY_ARTICLE_FONT_PERCENT, normalizeFontPercent(value))
+            notifyChanged()
+        }
+
+    val articleFontFactor: Double
+        get() = fontFactor * articleFontPercent / 100.0
+
     /** Maximum commentary sources shown across a chapter — normalized to the reference 1–100 cap. */
     var inlineCommentaryLimit: Int
         get() = store.getInt(KEY_INLINE_COMMENTARY_LIMIT, INLINE_COMMENTARY_LIMIT_DEFAULT)
@@ -157,6 +188,44 @@ class AppPreferences(
             notifyChanged()
         }
 
+    /** Global קריינות switch — an unset preference resolves to enabled. */
+    var qriynotEnabled: Boolean
+        get() = store.getBoolean(KEY_QRIYNOT_ENABLED, true)
+        set(value) {
+            store.putBoolean(KEY_QRIYNOT_ENABLED, value)
+            notifyChanged()
+        }
+
+    override var recitationSpeed: Double
+        get() = normalizeAudio(store.getDouble(KEY_RECITATION_SPEED, 1.0), 1.0, RECITATION_SPEED_RANGE)
+        set(value) {
+            store.putDouble(KEY_RECITATION_SPEED, normalizeAudio(value, 1.0, RECITATION_SPEED_RANGE))
+            notifyChanged()
+        }
+
+    override var recitationVolume: Double
+        get() = normalizeAudio(store.getDouble(KEY_RECITATION_VOLUME, 1.0), 1.0, RECITATION_VOLUME_RANGE)
+        set(value) {
+            store.putDouble(KEY_RECITATION_VOLUME, normalizeAudio(value, 1.0, RECITATION_VOLUME_RANGE))
+            notifyChanged()
+        }
+
+    /** MAUI stores the pause as a double; the engine works in whole milliseconds. */
+    override var recitationVersePauseMs: Int
+        get() = normalizeVersePause(store.getDouble(KEY_RECITATION_VERSE_PAUSE_MS, ORIGINAL_PAUSES))
+        set(value) {
+            store.putDouble(KEY_RECITATION_VERSE_PAUSE_MS, normalizeVersePause(value.toDouble()).toDouble())
+            notifyChanged()
+        }
+
+    /** Whether the reader follows the sounding pasuk. */
+    var recitationAutoScroll: Boolean
+        get() = store.getBoolean(KEY_RECITATION_AUTO_SCROLL, true)
+        set(value) {
+            store.putBoolean(KEY_RECITATION_AUTO_SCROLL, value)
+            notifyChanged()
+        }
+
     /** Reads one divine-name replacement option string into the typed option. */
     fun divineNameMaskOption(key: String, defaultValue: String): String = store.getString(key, defaultValue)
 
@@ -171,42 +240,54 @@ class AppPreferences(
 
     /** The bookmarked perakim id set — stored as the sorted JSON array of the reference. */
     var bookmarkedPerakim: Set<Int>
-        get() = parseBookmarks(store.getString(KEY_BOOKMARKED_PERAKIM, ""))
+        get() = bookmarkNames.readIds()
         set(value) {
-            store.putString(KEY_BOOKMARKED_PERAKIM, serializeBookmarks(value))
+            bookmarkNames.writeIds(value)
             notifyChanged()
         }
 
+    internal fun bookmarkedPerekNames(ids: Set<Int>): Map<Int, String> = try {
+        bookmarkNames.read(ids)
+    } catch (_: IOException) {
+        emptyMap()
+    }
+
+    internal fun renameBookmark(perekId: Int, input: String): Boolean {
+        val ids = bookmarkedPerakim
+        if (perekId !in ids) return false
+        return try {
+            val names = bookmarkNames.read(ids)
+            val name = input.trim()
+            if (name != names[perekId].orEmpty()) {
+                bookmarkNames.write(if (name.isEmpty()) names - perekId else names + (perekId to name))
+                notifyChanged()
+            }
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    internal fun removeBookmark(perekId: Int): Boolean = try {
+        val ids = bookmarkedPerakim
+        if (perekId in ids) bookmarkedPerakim = ids - perekId
+        true
+    } catch (_: IOException) {
+        false
+    }
+
     /** Toggles one perek bookmark; returns the new bookmarked state. */
     fun toggleBookmark(perekId: Int): Boolean {
-        val current = bookmarkedPerakim.toMutableSet()
-        val added = current.add(perekId)
-        if (!added) {
-            current.remove(perekId)
-        }
-        bookmarkedPerakim = current
-        return added
+        val current = bookmarkedPerakim
+        if (perekId in current) return !removeBookmark(perekId)
+        bookmarkedPerakim = current + perekId
+        return true
     }
 
-    private fun normalizeFontPercent(value: Double): Double =
-        if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
-
-    private fun normalizeReadingLetterSpacing(value: Double): Double =
-        if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT
-
-    private fun parseBookmarks(json: String): Set<Int> {
-        if (json.isEmpty()) {
-            return emptySet()
-        }
-        val ids = mutableSetOf<Int>()
-        for (match in Regex("-?\\d+").findAll(json)) {
-            match.value.toIntOrNull()?.takeIf { it in MIN_PEREK_ID..MAX_PEREK_ID }?.let { ids.add(it) }
-        }
-        return ids
+    /** Removes a listener registered with [addChangeListener]. */
+    fun removeChangeListener(listener: () -> Unit) {
+        changeListeners.remove(listener)
     }
-
-    private fun serializeBookmarks(ids: Set<Int>): String =
-        ids.sorted().joinToString(",", "[", "]")
 
     /** Listener registration for the single preferences-changed event shape. */
     fun addChangeListener(listener: () -> Unit) {
@@ -244,6 +325,7 @@ class AppPreferences(
 
         /** Normative key for the perush font percent. */
         const val KEY_PERUSH_FONT_PERCENT = "perushFontPercent"
+        const val KEY_ARTICLE_FONT_PERCENT = "articleFontPercent"
 
         /** Normative key for the inline commentary cap. */
         const val KEY_INLINE_COMMENTARY_LIMIT = "inlineCommentaryLimit"
@@ -259,6 +341,21 @@ class AppPreferences(
 
         /** Normative key for the bookmarked perakim JSON array. */
         const val KEY_BOOKMARKED_PERAKIM = "bookmarkedPerakim"
+
+        /** Normative key for the קריינות switch. */
+        const val KEY_QRIYNOT_ENABLED = "qriynotEnabled"
+
+        /** Normative key for the recitation speed. */
+        const val KEY_RECITATION_SPEED = "recitationSpeed"
+
+        /** Normative key for the recitation volume. */
+        const val KEY_RECITATION_VOLUME = "recitationVolume"
+
+        /** Normative key for the pause between pesukim. */
+        const val KEY_RECITATION_VERSE_PAUSE_MS = "recitationVersePauseMs"
+
+        /** Normative key for following the sounding pasuk. */
+        const val KEY_RECITATION_AUTO_SCROLL = "recitationAutoScroll"
 
         /** Normative keys for the per-name masking options. */
         const val KEY_MASK_ELOHIM = "divineNameMaskElohim"
@@ -331,10 +428,16 @@ class AppPreferences(
 
         private const val PEREK_TO_LOAD_LAST_LEARNT = 1
         private const val ABSENT_SENTINEL = -1
-        private const val MIN_PEREK_ID = 1
-        private const val MAX_PEREK_ID = 929
+        internal const val MIN_PEREK_ID = 1
+        internal const val MAX_PEREK_ID = 929
 
         private fun normalizePerekToLoad(value: Int): Int =
             if (value == PEREK_TO_LOAD_LAST_LEARNT) PEREK_TO_LOAD_LAST_LEARNT else PEREK_TO_LOAD_DEFAULT
+
+        private fun normalizeFontPercent(value: Double): Double =
+            if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
+
+        private fun normalizeReadingLetterSpacing(value: Double): Double =
+            if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT
     }
 }

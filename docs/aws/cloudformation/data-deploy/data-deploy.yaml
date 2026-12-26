@@ -16,11 +16,11 @@ Metadata:
     This Lambda runs in the VPC and can access the RDS MySQL instance.
     It is invoked by GitHub Actions CD workflow to populate the database.
 
-    The production handler accepts db_url from the deployer. If omitted,
-    it checks DB_URL and then SSM. Legacy recovery requests use that fallback.
-    Retain the SSM role grant, SSM_PREFIX and endpoint for this path.
-    ECS also uses the endpoint for task startup while private DNS is enabled.
-    See devops/deploy/README.md for migration checks and rollback.
+    The deployer and manual recovery clients read the database URL from
+    Parameter Store and send db_url in memory with each invocation. This
+    VPC Lambda reaches S3 via the gateway and requires no SSM endpoint.
+    ECS uses the regional SSM API for startup secrets.
+    See devops/deploy/README.md for connection checks and rollback.
 
     Lambda code: See data-deploy-lambda.py in this directory.
 
@@ -119,7 +119,7 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              # Keep this live runtime grant throughout the transition.
+              # Existing grant for the legacy lookup. IAM alone does not provide connectivity.
               - Sid: SSMParameterStoreRead
                 Effect: Allow
                 Action:
@@ -162,14 +162,8 @@ Resources:
       Environment:
         Variables:
           S3_BUCKET: !Ref DataDeployBucket
-          # Legacy-caller credential fallback ({prefix}-{host,port,name,
-          # username,url} SecureStrings), used only when the invoke payload
-          # omits db_url. Keep until the approved SSM endpoint migration
-          # proves no consumer remains.
+          # Retained runtime setting. Production callers must pass db_url.
           SSM_PREFIX: bible-on-site-tanah-db
-          # The handler accepts db_url in the invoke payload, a
-          # DB_URL env fallback, and the SSM lookup above. Never commit or
-          # deploy a secret here.
       Code:
         # Deploy using: See data-deploy-lambda.py docstring for instructions
         S3Bucket: bible-on-site-data-deploy
@@ -200,15 +194,7 @@ Resources:
   # =============================================================================
   # Lambda runs in a private VPC with no NAT Gateway. The S3 gateway endpoint
   # (free, route-table based) lets the Lambda download the uploaded SQL files.
-  #
-  # KEEP the SSM interface endpoint: vpce-0dd7903d30e03208c is available
-  # with PrivateDnsEnabled=true and allows HTTPS from the entire VPC.
-  # Legacy recovery still uses it. ECS startup secret resolution and
-  # other VPC clients must also be inventoried; listing endpoint ENIs does
-  # not identify its consumers. Do not delete it based on #2579 alone.
-  # See ../../cost-risk-audit-2026-10-23.md for migration/rollback gates.
 
-  # S3 Gateway Endpoint (free, uses route tables)
   S3GatewayEndpoint:
     Type: AWS::EC2::VPCEndpoint
     Properties:
@@ -228,21 +214,8 @@ Resources:
             Resource:
               - !Sub "arn:aws:s3:::${DataDeployBucket}/*"
 
-  # Existing endpoint reference only; never create a duplicate from this file.
-  SSMInterfaceEndpoint:
-    Type: AWS::EC2::VPCEndpoint
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      VpcId: !Ref VpcId
-      ServiceName: !Sub "com.amazonaws.${AWS::Region}.ssm"
-      VpcEndpointType: Interface
-      SubnetIds: !Ref SubnetIds
-      SecurityGroupIds:
-        - !Ref LambdaSecurityGroup
-      PrivateDnsEnabled: true
-
-  # Matches the live endpoint's shared security group; preserve during audit.
+  # Existing shared security group rule. Endpoint retirement does not
+  # modify ingress or remove the security group used by the Lambda.
   LambdaSecurityGroupHTTPSIngress:
     Type: AWS::EC2::SecurityGroupIngress
     Properties:
@@ -326,12 +299,10 @@ Outputs:
 #      (already present live). No new Lambda configuration permissions needed.
 #
 # =============================================================================
-# DEPLOYED RESOURCES (as of January 2026)
+# DEPLOYED RESOURCES
 # =============================================================================
 # - S3 Bucket: bible-on-site-data-deploy
 # - Lambda: bible-on-site-db-populator
 # - Lambda SG: sg-0cdca171d4f33dd34 (data-deploy-lambda-sg)
 # - S3 Gateway Endpoint: vpce-0388b3ea36b6a3214
-# - SSM Interface Endpoint vpce-0dd7903d30e03208c
-#   Private DNS enabled for legacy recovery and ECS startup.
 # =============================================================================

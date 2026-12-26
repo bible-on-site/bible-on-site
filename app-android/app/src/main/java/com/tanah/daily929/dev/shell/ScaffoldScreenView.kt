@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,8 +58,7 @@ internal fun ScaffoldScreen(
     } else {
         SingleScaffoldColumn(
             title = when (route) {
-                is ShellRoute.HomeSearch -> ShellCopy.SEARCH_PLACEHOLDER
-                is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
+                is ShellRoute.Scaffold -> route.destination.scaffoldTitle
                 else -> ShellCopy.LOADING_TITLE
             },
             resolutionSummary = inputs.resolutionSummary,
@@ -116,7 +116,13 @@ private fun ReaderScaffoldScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .absolutePadding(
+                    left = layout.singlePaneInsets.leftDp.dp,
+                    top = layout.singlePaneInsets.topDp.dp,
+                    right = layout.singlePaneInsets.rightDp.dp,
+                    bottom = layout.singlePaneInsets.bottomDp.dp,
+                ),
         ) {
             readerPaneContent(Modifier.fillMaxSize())
         }
@@ -336,6 +342,9 @@ private fun ReaderCompanionPane(
         }
     }
 }
+
+internal val ShellRoute.ScaffoldDestination.scaffoldTitle: String
+    get() = DESTINATION_TITLES[this] ?: routeName
 
 private val DESTINATION_TITLES = mapOf(
     ShellRoute.ScaffoldDestination.LEARNING_CALENDAR to "לוח שנה",

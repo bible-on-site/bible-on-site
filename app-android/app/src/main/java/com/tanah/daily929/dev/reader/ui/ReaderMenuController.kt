@@ -9,6 +9,7 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
@@ -63,20 +64,22 @@ internal class ReaderMenuController(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setOnClickListener { /* consume — taps inside the panel never dismiss */ }
         }
-        panel.addView(
-            menuToggle(
-                "שניים מקרא ואחד תרגום",
-                R.id.ShnayimMikraCheckBox,
-                surface.controller.modes.shnayimMikraEnabled,
-            ) { surface.controller.modes.toggleShnayimMikra() },
-        )
-        panel.addView(
-            menuToggle(
-                "תיקון קוראים",
-                R.id.TikkunKorimCheckBox,
-                surface.controller.modes.tikkunKorimEnabled,
-            ) { surface.controller.modes.toggleTikkunKorim() },
-        )
+        if (!surface.articleMode.open) {
+            panel.addView(
+                menuToggle(
+                    "שניים מקרא ואחד תרגום",
+                    R.id.ShnayimMikraCheckBox,
+                    surface.controller.modes.shnayimMikraEnabled,
+                ) { surface.controller.modes.toggleShnayimMikra() },
+            )
+            panel.addView(
+                menuToggle(
+                    "תיקון קוראים",
+                    R.id.TikkunKorimCheckBox,
+                    surface.controller.modes.tikkunKorimEnabled,
+                ) { surface.controller.modes.toggleTikkunKorim() },
+            )
+        }
         panel.addView(
             menuToggle(
                 "הסתר שם השם",
@@ -84,6 +87,13 @@ internal class ReaderMenuController(
                 surface.preferences.divineNameMaskingEnabled,
             ) { surface.controller.modes.toggleMasking() },
         )
+        if (!surface.articleMode.open) {
+            addScriptureActions(panel)
+        }
+        return panel
+    }
+
+    private fun addScriptureActions(panel: LinearLayout) {
         if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
             panel.addView(
                 menuAction(taamimLabel()) {
@@ -106,7 +116,6 @@ internal class ReaderMenuController(
                 hideMenu()
             },
         )
-        return panel
     }
 
     /** Dismisses the overlay — Back and scrim taps land here. */
@@ -132,7 +141,7 @@ internal class ReaderMenuController(
     }
 
     private fun menuRow(label: String): TextView {
-        val row = TextView(context)
+        val row = alHeperekTextView(context)
         row.text = label
         row.textSize = MENU_ROW_TEXT_SIZE_SP
         row.setTextColor(ReaderTheme.bodyInk(ReaderTheme.isDark(context)))

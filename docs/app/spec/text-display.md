@@ -6,9 +6,20 @@
 Scripture typography is a core product feature of this app: the text carries
 full niqqud and taamim, is justified, RTL, and user-scalable. This spec is
 normative for every surface that renders scripture, commentary, or article
-text.
+text, and defines the typeface for native app UI.
 
 ## 1. Fonts
+
+### Native Android and iOS
+
+Bundle Al Heperek Regular, SemiBold, and Bold from
+`web/shared/branding/fonts` for offline use. Use Al Heperek for all app UI
+and reading text, including scripture, commentary, articles, drawn text,
+and decorative letters. Use the matching face for emphasis, retain text
+scaling, and do not select Taamey D or another text family based on a
+legacy preference. Icon glyphs and assets are separate from text.
+
+### Historical MAUI reference
 
 Evidence: [`Helpers/ScriptureFonts.cs`](../../../app/BibleOnSite/Helpers/ScriptureFonts.cs),
 [`MauiProgram.cs`](../../../app/BibleOnSite/MauiProgram.cs) font registration.
@@ -171,6 +182,10 @@ Evidence: [`Controls/HtmlView.cs`](../../../app/BibleOnSite/Controls/HtmlView.cs
   descriptions and never exposes off-screen carousel pages.
 - AC-7: Links inside rendered commentary/article HTML obey the content-link
   classification (native navigation vs browser vs ignored).
+- AC-8: Native Android and iOS use only the bundled Al Heperek Regular,
+  SemiBold, and Bold for app UI and reading text, online or offline and
+  after upgrade. Legacy MAUI font choices do not select an alternative
+  native text face. Icon rendering is unchanged.
 
 ## Test mapping
 

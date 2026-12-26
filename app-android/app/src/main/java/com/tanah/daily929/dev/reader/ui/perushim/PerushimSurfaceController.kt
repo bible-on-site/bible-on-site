@@ -80,9 +80,13 @@ class PerushimSurfaceController(
     /** Selector interactions shared by the compact sheet and docked companion pane. */
     val selector = Selector()
 
-    private val linkRouter = PerushimLinkRouter(surface.context) { target ->
-        callbacks?.onOpenPerekLink(target)
-    }
+    internal var onOpenPediaLink: (String) -> Unit = {}
+
+    private val linkRouter = PerushimLinkRouter(
+        surface.context,
+        onOpenPerek = { callbacks?.onOpenPerekLink(it) },
+        onOpenPedia = { onOpenPediaLink(it) },
+    )
     private val diagnosticsExporter = PerushimDiagnosticsExporter(notesService)
 
     /** The focused-pasuk deep-reading presenter and its overlay. */
@@ -145,7 +149,7 @@ class PerushimSurfaceController(
     fun sheetInteractionState(): PerushimSheetInteraction = PerushimSheetInteraction(
         open = sheetOpen,
         query = sheetQuery,
-        listScrollY = sheetScrollState.value,
+        listScrollY = pendingSheetScrollRestore.takeIf { it >= 0 } ?: sheetScrollState.value,
     )
 
     /** Releases feature listeners and retires generation-stamped publication. */

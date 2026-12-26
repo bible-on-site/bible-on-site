@@ -95,9 +95,8 @@ qualification gates:
    canonical-data load that caused the 2026-10-06 handover stalls
    ([record](deployment-readiness-2026-10-06.md)).
 2. SSM `Secrets:` resolution at task start (`DB_URL`, `REVALIDATE_SECRET`,
-   `INDEXNOW_KEY`) and networking via the live private-DNS SSM endpoint -
-   unchanged in principle (secret injection is execution-role + endpoint
-   work, not ISA work) but must be observed on the candidate task.
+   `INDEXNOW_KEY`). Verify that the execution role can retrieve parameters
+   over the regional SSM API on the candidate task's network.
 3. DB/API behavior: GraphQL queries against `tanah-mysql`, website dynamic
    pages/ISR, admin session/auth flow.
 4. sharp transcode correctness on the bulletin-export path, plus successful
@@ -953,7 +952,7 @@ Before **each service**:
 | Fargate ARM64 / admin Spot | Published support/rates do not prove placement at the required region/subnets/provider |
 | Rollback retention | Saved digest/revision alone is insufficient; live lifecycle preview and retrievable known-good image required |
 | Probe host / DB_URL | Stage matching tools/data/dependencies and a separate read-only probe-process connection; no secrets in logs/Git |
-| Private-DNS SSM endpoint | Keep it; qualified candidate must resolve current task secrets without networking changes |
+| SSM access | Each candidate must resolve current task secrets over the regional SSM API using its assigned network. |
 | Public assets / URLs | Preserve legacy public S3 paths, MIME/Range/CORS and canonical/legacy redirects; no policy change to accommodate a private-IP probe |
 
 ## Read-only / candidate command reference

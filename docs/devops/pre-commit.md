@@ -58,9 +58,10 @@ When you commit, the `pre-commit` git hook runs the framework, which:
    `vitest related --run` via `test:unit:related`), and falls back to the
    full-suite argv before `::` when a staged path can invalidate the whole
    suite or no related tests match.
-4. **Post-commit**: `flip-book-local-restore` restores the local
-   `html-flip-book-react` dependency when the pre-commit guard switched it to
-   npm for the commit.
+4. After a successful commit, `flip-book-local-restore` reinstalls the exact
+   `file:` reference recorded by the guard. Retrying a failed commit preserves
+   that reference even when both sibling checkouts exist. An explicit
+   `bun run flip-book:npm` cancels any pending restoration.
 
 ## Cross-Module Checks
 
@@ -133,7 +134,7 @@ clones stay fast while CI remains authoritative.
 | `swiftlint-strict` | same Swift trigger set | `swiftlint lint --strict --no-cache --config .swiftlint.yml` on staged files | Native iOS lint parity via the same wrapper; requires exactly SwiftLint 0.65.1 (CI's pin) and skips when absent or version-mismatched. On Windows the wrapper discovers the standard Swift toolchain/runtime pair so `sourcekitdInProc.dll` can load |
 | `codacy-detekt-parity` | Kotlin `.kt`/`.kts`, `devops/codacy-detekt.yml`, wrapper | targeted detekt 1.23.8 CLI scan | Codacy Kotlin parity via [devops/precommit-detekt.mjs](../../devops/precommit-detekt.mjs) and [devops/codacy-detekt.yml](../../devops/codacy-detekt.yml); scans one staged file in about two seconds and the full 99-file tree in about three seconds when the verified optional CLI jar is cached, skips cleanly when Java or the jar is absent, and scans all tracked Kotlin after contract/wrapper changes |
 | `codacy-corrupt-fixture-sync` | every pre-commit invocation (scoped to that stage) | `node devops/codacy-fixture-sync.mjs` | Keeps deliberately corrupt JSON fixtures two-way synchronized with `engines.jacksonlinter.exclude_paths` (#4288): fixtures must be invalid and covered, exact exclusions must be live and must not hide valid JSON. It runs unconditionally because pre-commit/prek omit deleted paths from filename filters, so deletion-only fixture removal would otherwise leave stale exclusions behind. The ignored legacy key is `jackson`; the honored key is `jacksonlinter` |
-| `flip-book-npm-dep` | `web/bible-on-site` | `bun run flip-book:check` → `flip-book:npm` + stage | Keeps `html-flip-book-react` on the npm version in commits ([devops/flip-book-dep.mjs](../../devops/flip-book-dep.mjs)) |
+| `flip-book-npm-dep` | `web/bible-on-site` | Record local reference, install npm pin and stage | Keeps `html-flip-book-react` on the npm version in commits ([devops/flip-book-dep.mjs](../../devops/flip-book-dep.mjs)) |
 | `web-unit-tests` | `web/bible-on-site` | `bun run test:unit --findRelatedTests <staged files>` | Website unit tests (Jest) — related-tests mode: runs only tests covering the staged files; suite-wide paths (config/dotfiles/setup, `public/`, `scripts/`) or a zero-match related run fall back to `bun run test:unit` |
 | `admin-unit-tests` | `web/admin` | `bun run test:unit:related <staged files>` | Admin unit tests (vitest) — same related/fallback semantics via `vitest related --run` |
 | `app-unit-tests` | `app/` | `dotnet test` per touched test project | App unit tests via `devops/precommit-dotnet.mjs --tests` — `BibleOnSite.Tests` runs on `app/BibleOnSite*` changes and `devops.Tests` on `app/devops*` changes; `dotnet test` compiles so the tests exercise the staged source, and the same restored-assets gate as `dotnet-analyzers` keeps it offline-safe |
@@ -145,7 +146,7 @@ clones stay fast while CI remains authoritative.
 | `setup-node-cache` | `.github/workflows/**`, `.github/actions/**` | `node devops/github/ci/setup-node-cache.mjs` | Rejects `actions/setup-node` `cache:` values outside `npm`/`yarn`/`pnpm` and dangling `cache-dependency-path` inputs at commit time — the failing jobs are master/release-only so workflow lint never executes them (#2643) ([devops/github/ci/setup-node-cache.mjs](../../devops/github/ci/setup-node-cache.mjs)) |
 | `parasha-aliyot-drift` | aliyah importer / vendored source / generated JSON | `node devops/import-parasha-aliyot.mjs --check` | Fails when the generated `parasha-aliyot.json` drifts from the vendored hebcal source or importer ([devops/import-parasha-aliyot.mjs](../../devops/import-parasha-aliyot.mjs)); runs everywhere — trees without the generated `sefaria-dump-*.tanah_view.json` corpus use the importer's embedded Torah perek-length table, which a present corpus cross-validates |
 | `cargo-make-zip-guard` | `Makefile.toml`, `Cargo.toml`, `*.ds`, `.github/workflows/*.yml`, `renovate.json`, the guard itself | `node devops/github/ci/cargo-make-zip-guard.mjs` | cargo-make ZIP gate (#2826): fails unassessed SDK archive commands (`unzip`/`zip`) in duckscript task scripts, split CLI pins, lost Renovate tracking, or a `cargo-make` Cargo.toml dependency — the audit always runs repo-wide; assessments live in [devops/github/ci/cargo-make-archive-allowlist.json](../../devops/github/ci/cargo-make-archive-allowlist.json) ([devops/github/ci/cargo-make-zip-guard.mjs](../../devops/github/ci/cargo-make-zip-guard.mjs)) |
-| `flip-book-local-restore` | post-commit | `bun run flip-book:local` | Restores local flip-book dep when the guard switched it |
+| `flip-book-local-restore` | post-commit | Restore recorded path and run `bun install` | Reinstalls the same local checkout |
 
 ## Codacy Parity
 

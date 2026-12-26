@@ -76,7 +76,7 @@ function httpError(status) {
 }
 const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
   "getPullRequest", "getRef", "getQueue", "cancelRun", "listJobs",
-  "getCheckRunAnnotations", "rerunFailedJobs", "listPullRequestsForCommit",
+  "getCheckRunAnnotations", "rerunWorkflow", "listPullRequestsForCommit",
   "getPullRequestTimeline", "listMergeGroupRunsSince", "enqueuePullRequest"];
 function meteredApi(api) {
   let logicalRequests = 0;
@@ -526,6 +526,10 @@ async function reenqueuePullRequest(client, run, proof, evaluation, action, jour
 /**
  * Bounded recovery for the narrow hosted xcode-27 acquisition cancellation.
  * It performs at most one rerun or enqueue POST for a completed CI run.
+ * The rerun is deliberately the whole workflow: GitHub's failed-jobs-only
+ * rerun materializes a nested reusable-workflow caller twice, one carried
+ * row and one runnerless pending placeholder whose downstream jobs never
+ * schedule. A full-run rerun starts one coherent attempt instead.
  */
 export async function recoverAcquisitionCancellations({ payload, api, dryRun = true, journal }) {
   const report = { mode: dryRun ? "dry-run" : "apply", complete: false,
@@ -578,7 +582,7 @@ export async function recoverAcquisitionCancellations({ payload, api, dryRun = t
       report.complete = true; return report;
     }
     if (dryRun) {
-      action.outcome = "would-rerun-failed-jobs";
+      action.outcome = "would-rerun-workflow";
       report.complete = true; return report;
     }
     requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
@@ -587,7 +591,7 @@ export async function recoverAcquisitionCancellations({ payload, api, dryRun = t
       evidence: evaluation.leaves, proof: proof.kind });
     let requestError;
     try {
-      const status = await client.rerunFailedJobs(run.id);
+      const status = await client.rerunWorkflow(run.id);
       requireValue(status === 201, "RERUN_NOT_ACCEPTED");
     } catch (error) {
       requestError = error;
@@ -866,10 +870,10 @@ export class GitHubApi {
     requireValue(Array.isArray(r.data) && !r.hasNextPage, "ANNOTATION_INVENTORY");
     return r.data;
   }
-  async rerunFailedJobs(runId) {
+  async rerunWorkflow(runId) {
     requireValue(positive(runId), "RUN_ID");
     return (await this.request("/repos/" + POLICY.repository + "/actions/runs/" + runId
-      + "/rerun-failed-jobs", { method: "POST" })).status;
+      + "/rerun", { method: "POST" })).status;
   }
   async getPullRequestTimeline(number) {
     requireValue(positive(number), "PR_NUMBER");

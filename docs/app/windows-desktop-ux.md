@@ -337,10 +337,19 @@ activation and expose the current choice through Windows UIA `ItemStatus`
 use the same centered 960-DIP Windows cap as the Settings overview;
 the cap does not apply on mobile.
 
+## Desktop search and secondary pages
+
+On Windows, corpus results and recent searches and Tanahpedia results use
+two columns at 680 DIP of search panel width and one below that threshold.
+Both search content panels cap at 920 DIP; their headers span the available
+width. The Tanahpedia filter sheet has a labelled dismiss button like the
+corpus filter sheet. In corpus results, arrow keys move focus without
+navigating; Enter opens the focused result. Contact, Donations, and Terms
+content cap at 960 DIP on Windows without changing the shared toolbar width.
+
 ## Deferred
 
-- Per-page layout beyond column caps (corpus search grids and the remaining
-  uncapped list/secondary pages), and the bottom-bar's absolute layout redesign.
+- Per-page layout beyond column caps, and the bottom-bar's absolute layout redesign.
 - `Ctrl+F` on the remaining non-reader surfaces and finer arrow-key pasuk
   navigation within a unit.
 - Full Narrator/Accessibility Insights pass (increments 2–3 fixed the

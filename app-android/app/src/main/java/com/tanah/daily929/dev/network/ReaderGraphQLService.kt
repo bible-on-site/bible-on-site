@@ -21,6 +21,8 @@ class ReaderGraphQLService(
     private val operationClient: GraphQLOperationClient,
     private val diagnosticLogger: DiagnosticLogger = DiagnosticLogger.NO_OP,
 ) {
+    private var articleRevisionUnsupported = false
+
     /** Fetches the durable starter input revision, or null when the pre-revision API cannot provide one. */
     fun getStarterRevision(): String? = execute(
         action = ACTION_GET_STARTER_REVISION,
@@ -40,10 +42,19 @@ class ReaderGraphQLService(
     ).articlesByPerekId
 
     /** Fetches one full article by [id], or null when the API has no such article. */
-    fun getArticleById(id: Int): ArticleByIdOperation.ArticleDetail? = execute(
-        action = ACTION_ARTICLE_BY_ID,
-        operation = ArticleByIdOperation(id),
-    ).articleById
+    @Synchronized
+    fun getArticleById(id: Int): ArticleByIdOperation.ArticleDetail? {
+        val includeRevision = !articleRevisionUnsupported
+        return try {
+            execute(ACTION_ARTICLE_BY_ID, ArticleByIdOperation(id, includeRevision)).articleById
+        } catch (error: GraphQLOperationException.GraphQLErrors) {
+            if (!includeRevision || !error.errors.all { UNKNOWN_REVISION.containsMatchIn(it.message) }) {
+                throw error
+            }
+            articleRevisionUnsupported = true
+            execute(ACTION_ARTICLE_BY_ID, ArticleByIdOperation(id, includeRevision = false)).articleById
+        }
+    }
 
     /** Fetches active dedications applicable to [context]. */
     fun getDedications(context: DedicationContextInput): List<DedicationsOperation.Dedication> = execute(
@@ -51,7 +62,7 @@ class ReaderGraphQLService(
         operation = DedicationsOperation(context),
     ).dedications
 
-    private fun <Variables, ResponseData> execute(
+    internal fun <Variables, ResponseData> execute(
         action: String,
         operation: GraphQLOperation<Variables, ResponseData>,
     ): ResponseData {
@@ -98,6 +109,10 @@ class ReaderGraphQLService(
     }
 
     private companion object {
+        private val UNKNOWN_REVISION = Regex(
+            """(?:unknown field|cannot query field)\s+['"]?revision\b""",
+            RegexOption.IGNORE_CASE,
+        )
         private const val COMPONENT = "reader-graphql"
         private const val ACTION_GET_STARTER_REVISION = "get-starter-revision"
         private const val ACTION_GET_STARTER = "get-starter"

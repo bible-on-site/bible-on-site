@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -13,6 +14,7 @@ import android.widget.Toast
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.model.ShareCopyComposition
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The selection chrome — the bar that replaces the floating toolbar in
@@ -35,6 +37,7 @@ internal class SelectionChromeController(
         bar.setBackgroundColor(ReaderTheme.selectionBackground(ReaderTheme.isDark(context)))
         bar.gravity = Gravity.CENTER_VERTICAL
         val back = TextView(context).apply {
+            typeface = Typeface.SANS_SERIF
             id = R.id.SelectionBackButton
             ProductionAutomation.apply(this, "SelectionBackButton")
             text = "←"
@@ -42,7 +45,7 @@ internal class SelectionChromeController(
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { surface.controller.clearSelection() }
+            setOnClickListener { surface.navigation.clearAllSelections() }
         }
         bar.addView(
             back,
@@ -60,16 +63,32 @@ internal class SelectionChromeController(
             surface.selectionCountLabel,
             LinearLayout.LayoutParams(0, surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP), 1f),
         )
+        bar.addView(
+            surface.recitation.controls.selection,
+            LinearLayout.LayoutParams(
+                surface.dp(PerekReaderSurface.CHROME_ACTION_WIDTH_DP),
+                surface.dp(PerekReaderSurface.TOP_CHROME_HEIGHT_DP),
+            ),
+        )
         bar.addView(selectionAction("העתק", R.id.SelectionCopyButton) { copySelection() })
         bar.addView(selectionAction("שתף", R.id.SelectionShareButton) { shareSelection() })
     }
 
     /** Reflects the selection state — the bar owns the top edge while selection lives. */
     fun refreshSelectionBar() {
-        if (surface.controller.selectionActive) {
+        val selecting = surface.controller.selectionActive
+        if (selecting || surface.recitation.ownsBar) {
             surface.selectionBarFrame.visibility = View.VISIBLE
             surface.topChrome.visibility = View.GONE
-            surface.selectionCountLabel.text = "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            surface.selectionCountLabel.text = if (selecting) {
+                "${surface.controller.selectedPasukNums.size} פסוקים נבחרו"
+            } else {
+                "קריינות"
+            }
+            for (id in listOf(R.id.SelectionCopyButton, R.id.SelectionShareButton)) {
+                surface.selectionBarFrame.findViewById<View>(id)?.visibility =
+                    if (selecting) View.VISIBLE else View.GONE
+            }
         } else {
             surface.selectionBarFrame.visibility = View.GONE
             if (surface.chromeVisible && !surface.fullscreen) {
@@ -80,7 +99,7 @@ internal class SelectionChromeController(
     }
 
     private fun selectionAction(label: String, viewId: Int, action: () -> Unit): TextView {
-        val button = TextView(context)
+        val button = alHeperekTextView(context)
         button.id = viewId
         ProductionAutomation.apply(button, context.resources.getResourceEntryName(viewId))
         button.text = label

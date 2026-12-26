@@ -134,7 +134,7 @@ execution was requested by this agent.
 Read-only lifecycle recording also identifies a separate React scheduling race:
 an optional covered chapter can commit after a new turn starts because cancelling
 its animation frame does not cancel an already queued transition. The repair in
-[flip-book #393](https://github.com/doradsoft/html-flip-book/pull/393) cancels that
+[flip-book #393](https://github.com/doradsoft/flip-book/pull/393) cancels that
 queued plan and releases its preparation hold. Four regression cases cover
 mounting and retirement interrupted by pointer or animation input. The actual
 built-source consumer passes all 37 performance checks and 57 functional checks
@@ -149,7 +149,7 @@ delivery and hosted acceptance remain separate requirements.
 The lifecycle records contain no cold mount or preparation inside the 24 measured
 completion tasks, so the scheduling race does not establish the cause of those
 completion stalls. The paper endpoint experiment in
-[flip-book #392](https://github.com/doradsoft/html-flip-book/pull/392) was closed
+[flip-book #392](https://github.com/doradsoft/flip-book/pull/392) was closed
 without merging: the stronger 36-case source-build comparison had only about 1.3%
 aggregate CPU benefit and mixed response results. The original failures remain
 preserved, and three complete passing hosted executions at a repaired head are
@@ -180,7 +180,7 @@ live verification remain pending before delivery.
 
 The following records retain the earlier oblique-only candidate and its results.
 
-The follow-up [engine marker](https://github.com/doradsoft/html-flip-book/pull/390)
+The follow-up [engine marker](https://github.com/doradsoft/flip-book/pull/390)
 identifies an oblique reflected paper face directly from its geometry. Sefer
 uses a separate content layer only for that face, so the crease can move while
 the text rendering is reused. Straight and resting faces retain their original
@@ -239,7 +239,7 @@ fails all twelve reader cases in a fresh original desktop profile; the
 250ms deliberate-stall control passes. These results remain separate from
 local candidate passes.
 
-The [follow-up engine repair](https://github.com/doradsoft/html-flip-book/pull/381)
+The [follow-up engine repair](https://github.com/doradsoft/flip-book/pull/381)
 stops reconciling every page holder when one mounted chapter changes. After
 initialization it visits the previous and next visibility windows, cover boards,
 moving faces and underlays, and explicitly refreshed slots. A before-failing
@@ -248,7 +248,7 @@ must touch the same number and fewer than 64. The cheap leaf-state scan remains.
 Compatibility checks preserve complete visibility and accessibility behavior
 through distant forward/backward jumps, fractional buffers and replaced slots.
 
-The subsequent [bookmark repair](https://github.com/doradsoft/html-flip-book/pull/383)
+The subsequent [bookmark repair](https://github.com/doradsoft/flip-book/pull/383)
 targets moving bookmarks independently of the pause after a preceding turn.
 It reads a moving button's computed style once per capture instead of three
 times, without retaining that style across captures. For an adjacent turn with
@@ -273,7 +273,7 @@ After the user closed unused applications, it failed 4/13 Windows checks and
 4/35 Linux checks. Memory pressure was observed but does not establish the sole
 cause or excuse a failed sample. All raw measurements remain intact.
 
-The follow-up [optional-mount lifecycle repair](https://github.com/doradsoft/html-flip-book/pull/386)
+The follow-up [optional-mount lifecycle repair](https://github.com/doradsoft/flip-book/pull/386)
 pauses optional React page mounts throughout active turns, including overlapping
 leaves and pointer release during animation. Required moving faces and underlays
 remain available. This holds optional content work while preserving live page
@@ -320,7 +320,7 @@ this result does not establish a runtime speedup. Revised Linux and hosted
 qualification remain required.
 
 This branch pins published `0.0.0-alpha.111`. Its earlier
-[bookmark setup repair](https://github.com/doradsoft/html-flip-book/pull/379)
+[bookmark setup repair](https://github.com/doradsoft/flip-book/pull/379)
 assembles the first moving surface before inserting it into the live book.
 Before-failing LTR/RTL operation guards require zero changed style writes on
 connected material during that setup. The actual copied-source reader preserves
@@ -329,7 +329,7 @@ operations; paired timing differences were mixed and do not establish a
 consistent millisecond gain. Published-package and hosted timing gates remain
 independent requirements.
 
-The earlier [retained-layout repair](https://github.com/doradsoft/html-flip-book/pull/376)
+The earlier [retained-layout repair](https://github.com/doradsoft/flip-book/pull/376)
 keeps the engine's bounded layout window aligned with the chapters React still
 mounts through a turn and its staged retirement. Previously the engine discarded
 that layout at completion. Moving bookmarks also capture their host coordinate
@@ -469,11 +469,11 @@ shadow gradient; the previous opacity transition still started two invisible
 each six-turn diagnostic sequence. The paper renderer now keeps its material
 classification through settlement and disables those fades. Rigid covers keep
 their existing 120ms shading transition. The library's
-[browser regression](https://github.com/doradsoft/html-flip-book/blob/dd02ed799f405840d155594d7a471023fcdee720/e2e/cover-shadow.spec.ts)
+[browser regression](https://github.com/doradsoft/flip-book/blob/dd02ed799f405840d155594d7a471023fcdee720/e2e/cover-shadow.spec.ts)
 checks both reading directions, zero-duration paper shading and unchanged cover
 shading. Its material tests also cover invalid/restored dimensions and cover
 reclassification without redundant class writes. The
-[actual old/new reader captures](https://github.com/doradsoft/html-flip-book/blob/dd02ed799f405840d155594d7a471023fcdee720/docs/images/sefer-shadow-comparison.json)
+[actual old/new reader captures](https://github.com/doradsoft/flip-book/blob/dd02ed799f405840d155594d7a471023fcdee720/docs/images/sefer-shadow-comparison.json)
 preserve every pixel across 18 page poses and every recorded character rectangle.
 
 Commentary panels also keep stable chapter navigation callbacks and reuse their

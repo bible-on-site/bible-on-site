@@ -39,8 +39,77 @@ export interface StoredPerushNoteMetric {
 }
 
 export interface StoredPerushTotalMetric {
+	wordCount: number | null;
+	wordsPerMinute: number;
 	calcVersion: number;
 	sourceHash: string;
+}
+
+export interface StoredAggregateMetricRow {
+	word_count: number | null;
+	words_per_minute: number;
+	calc_version: number;
+	source_hash: string;
+}
+
+export function metricRowRateDrifted(
+	row: StoredAggregateMetricRow,
+	hash: string,
+): boolean {
+	return (
+		row.source_hash === hash &&
+		row.calc_version === READING_METRICS_CALC_VERSION &&
+		row.words_per_minute !== READING_WORDS_PER_MINUTE
+	);
+}
+
+export function estimateStoredMetricSeconds(
+	wordCount: number | null,
+): number | null {
+	return wordCount === null ? null : estimateReadingSeconds(wordCount);
+}
+
+export type RateRefreshMetricKind = "perek" | "article" | "entry";
+
+/** Refresh only the rate-derived aggregate fields; positional unit rows stay untouched. */
+export async function refreshMetricRowRate(
+	db: Executor,
+	kind: RateRefreshMetricKind,
+	key: number | string,
+	row: StoredAggregateMetricRow,
+): Promise<void> {
+	const params = [
+		estimateStoredMetricSeconds(row.word_count),
+		READING_WORDS_PER_MINUTE,
+		key,
+		row.calc_version,
+		row.source_hash,
+		row.words_per_minute,
+	];
+	if (kind === "perek") {
+		await db.execute(
+			`UPDATE tanah_perek_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE perek_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+			params,
+		);
+		return;
+	}
+	if (kind === "article") {
+		await db.execute(
+			`UPDATE tanah_article_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE article_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+			params,
+		);
+		return;
+	}
+	await db.execute(
+		`UPDATE tanahpedia_entry_metric
+			SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+			WHERE entry_id = ? AND calc_version = ? AND source_hash = ? AND words_per_minute = ?`,
+		params,
+	);
 }
 
 export interface PlannedPerushNoteMetric {
@@ -55,12 +124,13 @@ export interface PlannedPerushNoteMetric {
 }
 
 export interface PlannedPerushTotalMetric {
-	wordCount: number;
-	estimatedSeconds: number;
+	wordCount: number | null;
+	estimatedSeconds: number | null;
 	wordsPerMinute: number;
 	calcVersion: number;
 	sourceHash: string;
 	write: boolean;
+	rateOnly: boolean;
 }
 
 export interface PerushGroupMetricPlan {
@@ -138,20 +208,28 @@ export function planPerushGroupMetrics(
 	}
 
 	const totalHash = sha256(noteHashes.join("\n"));
-	const totalWrite =
-		force ||
-		storedTotal === undefined ||
-		storedTotal.calcVersion !== READING_METRICS_CALC_VERSION ||
-		storedTotal.sourceHash !== totalHash;
+	const contentFresh =
+		storedTotal !== undefined &&
+		storedTotal.calcVersion === READING_METRICS_CALC_VERSION &&
+		storedTotal.sourceHash === totalHash;
+	const rateDriftOnly =
+		!force &&
+		storedTotal !== undefined &&
+		contentFresh &&
+		storedTotal.wordsPerMinute !== READING_WORDS_PER_MINUTE;
+	const totalWrite = force || !contentFresh || rateDriftOnly;
+	const totalWordCount =
+		rateDriftOnly && storedTotal ? storedTotal.wordCount : cumulativeWords;
 	return {
 		noteRows,
 		total: {
-			wordCount: cumulativeWords,
-			estimatedSeconds: estimateReadingSeconds(cumulativeWords),
+			wordCount: totalWordCount,
+			estimatedSeconds: estimateStoredMetricSeconds(totalWordCount),
 			wordsPerMinute: READING_WORDS_PER_MINUTE,
 			calcVersion: READING_METRICS_CALC_VERSION,
 			sourceHash: totalHash,
 			write: totalWrite,
+			rateOnly: rateDriftOnly,
 		},
 	};
 }
@@ -200,6 +278,29 @@ export async function executePerushGroupPlan(
 	const first = plan.noteRows[0];
 	if (!first) {
 		throw new Error("cannot write an empty perush×perek group");
+	}
+	if (plan.total.rateOnly) {
+		// A rate-only repair must not overwrite an import that committed after
+		// the group was read; the hash/version guard turns that race into a no-op.
+		const [result] = await db.execute(
+			`UPDATE tanah_perush_metric
+				SET estimated_seconds = ?, words_per_minute = ?, computed_at = CURRENT_TIMESTAMP
+				WHERE perush_id = ? AND perek_id = ? AND calc_version = ? AND source_hash = ?
+					AND words_per_minute <> ?`,
+			[
+				plan.total.estimatedSeconds,
+				plan.total.wordsPerMinute,
+				first.perushId,
+				first.perekId,
+				plan.total.calcVersion,
+				plan.total.sourceHash,
+				plan.total.wordsPerMinute,
+			],
+		);
+		return {
+			notesWritten,
+			totalWritten: (result as ResultSetHeader).affectedRows > 0,
+		};
 	}
 	await db.execute(
 		`INSERT INTO tanah_perush_metric

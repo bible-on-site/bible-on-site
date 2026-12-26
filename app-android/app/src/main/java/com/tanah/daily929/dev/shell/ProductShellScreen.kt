@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.shell
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +27,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,13 +42,28 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.moadim.MoadimListScreen
+import com.tanah.daily929.dev.moadim.MoadimRepository
+import com.tanah.daily929.dev.moadim.MoedDetailScreen
+import com.tanah.daily929.dev.moadim.createMoadimRepository
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
+import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
+import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
+import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
+import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
+import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
+import com.tanah.daily929.dev.tanahpedia.TanahpediaState
+import com.tanah.daily929.dev.tanahpedia.isTanahpedia
+import com.tanah.daily929.dev.tanahpedia.rememberTanahpediaState
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator
@@ -85,7 +104,7 @@ internal fun ProductShellScreen(
             if (!state.startupComplete) {
                 LoadingScreen()
             } else {
-                val capsuleVisible = state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                val capsuleVisible = isBackCapsuleVisible(state)
                 val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
                     navigationHistoryPresent = state.navigationModel.canPop,
@@ -120,6 +139,12 @@ internal fun ProductShellScreen(
         }
     }
 }
+
+@Composable
+private fun isBackCapsuleVisible(state: ShellState): Boolean =
+    remember(state.preferences, state.preferenceVersion) {
+        state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+    }
 
 @Composable
 private fun ShellCapsuleOverlay(
@@ -162,6 +187,11 @@ private fun ShellNavigationContent(
         version = navigationVersion,
         depth = state.navigationModel.stackSnapshot().size,
     )
+    LaunchedEffect(navigationVersion) {
+        if (LEARNING_CALENDAR_ROUTE !in state.navigationModel.stackSnapshot()) {
+            state.learningCalendar = LearningCalendarState()
+        }
+    }
     val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
     val contentWindowMetrics = ShellAdaptive.windowInsideNavigationRail(windowMetrics, railVisible)
     Row(modifier = Modifier.fillMaxSize()) {
@@ -208,7 +238,26 @@ private fun ShellAnimatedNavigationContent(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
+    val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
+    val pediaState = rememberTanahpediaState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
+    val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
+    ShellAnimatedDestinations(frame, state, navigator, capsuleVisible, windowMetrics, searchState, pediaState, moadim)
+}
+
+@Composable
+private fun ShellAnimatedDestinations(
+    frame: ShellNavigationFrame,
+    state: ShellState,
+    navigator: ShellNavigator,
+    capsuleVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    searchState: SaveableStateHolder,
+    pediaState: TanahpediaState,
+    moadim: MoadimRepository,
+) {
+    val context = LocalContext.current
+    val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
         Settings.Global.getFloat(
             context.contentResolver,
@@ -220,25 +269,10 @@ private fun ShellAnimatedNavigationContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            if (!animationsEnabled) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else if (targetState.depth > initialState.depth) {
-                // Hebrew RTL forward motion mirrors Android's LTR push choreography.
-                (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else if (targetState.depth < initialState.depth) {
-                (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                    .togetherWith(
-                        slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut(),
-                    )
-            } else {
-                fadeIn() togetherWith fadeOut()
-            }
+            shellNavigationTransition(animationsEnabled, initialState.depth, targetState.depth)
         },
         label = "ShellNavigation",
-        contentKey = { it.version },
+        contentKey = { if (it.route == ShellRoute.HomeSearch) -it.depth else it.version },
     ) { target ->
         when (val route = target.route) {
             is ShellRoute.Home -> HomeScreen(
@@ -249,12 +283,51 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
-            else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
+            ShellRoute.HomeSearch -> searchState.SaveableStateProvider(target.depth) {
+                GlobalSearchScreen(state.catalog, capsuleVisible) { hit ->
+                    when (val destination = hit.route) {
+                        null -> navigator.openIndexPicker()
+                        ShellRoute.Home -> navigator.navigateHome()
+                        else -> navigator.pushUser(destination)
+                    }
+                }
+            }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
+                MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
+                    navigator.pushUser(ShellRoute.MoedDetail(slug))
+                }
+            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
+                BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
+            is ShellRoute.MoedDetail -> {
+                val preferences = state.preferences
+                val masking = remember(preferences, state.preferenceVersion) {
+                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
+                }
+                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
+            }
+            else -> if (route.isTanahpedia()) {
+                TanahpediaDestination(route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics)
+            } else {
+                ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
+            }
         }
     }
 }
 
-/** The non-home content — the real preferences screen when its slice renders, the scaffold otherwise. */
+private fun shellNavigationTransition(animationsEnabled: Boolean, fromDepth: Int, toDepth: Int): ContentTransform =
+    when {
+        !animationsEnabled -> EnterTransition.None togetherWith ExitTransition.None
+        toDepth > fromDepth ->
+            // Hebrew RTL forward motion mirrors Android's LTR push choreography.
+            (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        toDepth < fromDepth ->
+            (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+                .togetherWith(slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+        else -> fadeIn() togetherWith fadeOut()
+    }
+
+/** Renders implemented non-home destinations and the remaining scaffold surfaces. */
 @Composable
 private fun ScaffoldDestinationContent(
     route: ShellRoute,
@@ -263,20 +336,48 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
-    val packInteraction = (route as? ShellRoute.Scaffold)
-        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
+    val scaffoldDestination = (route as? ShellRoute.Scaffold)?.destination
+    if (scaffoldDestination == ShellRoute.ScaffoldDestination.MASORA) {
+        MasoraDestinationContent(state, capsuleVisible)
+        return
+    }
+    val packInteraction = scaffoldDestination
+        ?.takeIf { it == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
-    if (packInteraction != null) {
+    val infoDestination = scaffoldDestination?.takeIf { it in INFO_DESTINATIONS }
+    if (infoDestination != null) {
+        InfoDestinationContent(infoDestination, capsuleVisible, windowMetrics, navigator)
+    } else if (route is ShellRoute.ArticleList || route is ShellRoute.ArticleDetail) {
+        ArticleDestination(route, state, navigator, capsuleVisible)
+    } else if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
-            preferences = state.preferences,
+            state = state,
             consumeDownloadRequest = {
                 val requested = state.perushimDownloadRequested
                 state.perushimDownloadRequested = false
                 requested
             },
+            host = PreferencesHost(
+                capsuleVisible = capsuleVisible,
+                windowMetrics = windowMetrics,
+                onOpenBookmarks = {
+                    navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS))
+                },
+            ),
+        )
+    } else if (route == LEARNING_CALENDAR_ROUTE) {
+        LearningCalendarDestinationContent(state, capsuleVisible, windowMetrics, navigator)
+    } else if (
+        scaffoldDestination == ShellRoute.ScaffoldDestination.PARASHA_LIST ||
+        route is ShellRoute.ParashaReader
+    ) {
+        ParashaDestinationContent(
+            parashaRoute = route as? ShellRoute.ParashaReader,
+            state = state,
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            navigator = navigator,
         )
     } else {
         ScaffoldScreen(
@@ -382,6 +483,7 @@ private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
     )
 }
 
+private val LEARNING_CALENDAR_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.LEARNING_CALENDAR)
 private const val PREDICTIVE_BACK_TRANSLATION = 48
 private const val NAVIGATION_PARALLAX_DIVISOR = 4
 private const val EXIT_DIALOG_MAX_WIDTH = 400

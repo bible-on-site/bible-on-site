@@ -49,7 +49,7 @@ informational.
 | ECS log retention | website 180d, API/admin 365d | Unbounded log storage growth; "never expire" was the pre-audit state |
 | ECS capacity | website `FARGATE` scaling bounds 1-3, API `FARGATE` desired 1, both public running counts equal desired, admin `FARGATE_SPOT` desired 1 | Losing the admin Spot rollout (~$8/mo) or silently scaling public services |
 | nginx router | `i-0d811651c11294634` running `t3.small` | Router down = site down; unapproved resize/AMI churn |
-| VPC endpoints | SSM `vpce-0dd7903d30e03208c` + S3 `vpce-0388b3ea36b6a3214` available | Deleting them is gated; interface endpoints are also an hourly cost |
+| S3 gateway | `vpce-0388b3ea36b6a3214` available for regional S3 with a route table | The database Lambda needs this path to download SQL files. See [SSM connectivity and rollback](../../devops/deploy/README.md#ssm-connectivity-and-rollback). |
 | Asset CDN | `E1WMX9UV9D2726` enabled with `Managed-CachingDisabled` | Edge caching is a gated behavior change, not an accepted state |
 | Spend spike | The [CloudFront Pro](assets-cdn-pro-migration.md) flat-rate group may cost up to $15 per month. Other groups trigger at 2x the same days last month with $10+ excess | An undetected billing regression like the October 2026 S3 egress jump ($0.04 to $65.72); skipped entirely under `--skip-spend` |
 

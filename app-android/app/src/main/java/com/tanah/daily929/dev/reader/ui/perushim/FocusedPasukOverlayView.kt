@@ -1,21 +1,30 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
 import android.content.Context
-import android.graphics.Typeface
 import android.os.Handler
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
+import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
+import com.tanah.daily929.dev.reader.ui.RecitationButton
+import com.tanah.daily929.dev.recitation.RecitationControlState
 import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.util.concurrent.Executor
 
 /** One-time runtime edge wiring of the focused overlay — injected while the surface lives. */
@@ -31,6 +40,30 @@ class FocusedPasukRuntime(
 
     /** Conservative commentary-link router. */
     val linkHandler: (String) -> Unit,
+
+    /** The focused play button. */
+    val onPlayPasuk: (Pasuk) -> Unit,
+
+    /** A tapped word, by pasuk and canonical segment. */
+    val onPlayWord: (Int, Int) -> Unit,
+)
+
+/** The recitation affordances of the focused pasuk. */
+class FocusedRecitation(
+    /** Whether the whole pasuk can play. */
+    val canPlayPasuk: Boolean,
+
+    /** Whether words are tap targets. */
+    val canPlayWords: Boolean,
+
+    /** The play button, null while recitation is not offered. */
+    val button: FocusedPlayState?,
+)
+
+/** The focused play button's state. */
+class FocusedPlayState(
+    /** Whether a pack download replaces the button. */
+    val busy: Boolean,
 )
 
 /** Live typography inputs of the focused surface — re-applied on every display-input change. */
@@ -51,18 +84,28 @@ class FocusedPasukTypography(
 /**
  * Full-screen deep-reading surface of one pasuk. It intentionally lists every
  * commentary available for the pasuk, independent of inline checkbox state.
- * Native recitation controls are omitted because the Android recitation slice
- * does not exist yet; fabricating disabled playback affordances would be less
- * honest than limiting this overlay to the implemented reading surfaces.
  */
 class FocusedPasukOverlayView(
     context: Context,
     private val runtime: FocusedPasukRuntime,
 ) : ScrollView(context) {
     private val contentColumn = LinearLayout(context)
-    private val sourceView = TextView(context)
-    private val pasukView = TextView(context)
-    private var pasuk: Pasuk? = null
+    private val sourceView = alHeperekTextView(context, AlHeperekFace.Bold)
+    private val pasukView = alHeperekTextView(context)
+    /** The pasuk on screen, null while hidden. */
+    var pasuk: Pasuk? = null
+        private set
+
+    private val playButton = RecitationButton(
+        context,
+        R.id.FocusedPlayButton,
+        R.id.FocusedPlaySpinner,
+        ink = ReaderTheme.primaryInk(ReaderTheme.isDark(context)),
+        onClick = { pasuk?.let(runtime.onPlayPasuk) },
+    )
+    private val hintView = alHeperekTextView(context)
+    private var recitingSegment: Int? = null
+    private var wordsPlayable = false
     private var sourceText = ""
     private var typography: FocusedPasukTypography? = null
 
@@ -131,11 +174,37 @@ class FocusedPasukOverlayView(
         isShowing = false
         focusedPasukNum = 0
         pasuk = null
+        recitingSegment = null
+    }
+
+    /** Applies the recitation affordances. */
+    fun renderRecitation(recitation: FocusedRecitation) {
+        val button = recitation.button
+        playButton.render(
+            RecitationControlState(
+                visible = button != null,
+                enabled = recitation.canPlayPasuk && button?.busy == false,
+                busy = button?.busy == true,
+                pause = false,
+                hint = "השמעת הפסוק",
+            ),
+        )
+        wordsPlayable = recitation.canPlayWords
+        hintView.visibility = if (wordsPlayable || button?.busy == true) View.VISIBLE else View.GONE
+        hintView.text = if (button?.busy == true) "מוריד את הקלטות הספר..." else "הקישו על מילה כדי לשמוע אותה."
+        renderPasuk()
+    }
+
+    /** Highlights the sounding segment. */
+    fun showReciting(segment: Int?) {
+        if (segment != recitingSegment) {
+            recitingSegment = segment
+            renderPasuk()
+        }
     }
 
     private fun buildHeader() {
         sourceView.textSize = SOURCE_TEXT_SIZE_SP
-        sourceView.typeface = Typeface.DEFAULT_BOLD
         sourceView.setTextColor(CommentaryHtmlRenderer.PERUSH_NAME_LIGHT)
         sourceView.textDirection = View.TEXT_DIRECTION_RTL
         contentColumn.addView(sourceView)
@@ -149,6 +218,13 @@ class FocusedPasukOverlayView(
             bottomMargin = dp(PASUK_BOTTOM_MARGIN_DP)
         }
         contentColumn.addView(pasukView, pasukParams)
+        hintView.id = R.id.FocusedRecitationHint
+        ProductionAutomation.apply(hintView, "FocusedRecitationHint")
+        hintView.textDirection = View.TEXT_DIRECTION_RTL
+        hintView.textSize = HINT_TEXT_SIZE_SP
+        hintView.visibility = View.GONE
+        contentColumn.addView(hintView)
+        contentColumn.addView(playButton, LinearLayout.LayoutParams(dp(PLAY_BUTTON_SIZE_DP), dp(PLAY_BUTTON_SIZE_DP)))
     }
 
     private fun renderPasuk() {
@@ -165,7 +241,8 @@ class FocusedPasukOverlayView(
             currentTypography.readingLetterSpacing,
             bodyInk,
         )
-        pasukView.text = PasukTextRenderer.render(
+        val rendered = PasukTextRenderer.render(
+            context = context,
             pasuk = currentPasuk,
             inputs = currentTypography.displayInputs,
             style = PasukRenderStyle(
@@ -175,13 +252,33 @@ class FocusedPasukOverlayView(
                 selected = false,
                 dark = dark,
                 bodyInk = bodyInk,
+                recitingSegment = recitingSegment,
             ),
         )
+        if (wordsPlayable) {
+            linkWords(rendered, currentPasuk, currentTypography.displayInputs)
+        }
+        pasukView.text = rendered
+        pasukView.movementMethod = if (wordsPlayable) LinkMovementMethod.getInstance() else null
+    }
+
+    private fun linkWords(text: SpannableStringBuilder, shown: Pasuk, inputs: PasukDisplayInputs) {
+        val afterMarker = Gematria.toLetters(shown.pasukNum).length
+        for ((segment, range) in PasukDisplaySpans.qriRanges(shown, inputs, text.toString(), afterMarker)) {
+            val span = object : ClickableSpan() {
+                override fun onClick(widget: View) = runtime.onPlayWord(shown.pasukNum, segment)
+
+                // Scripture ink, not link styling.
+                override fun updateDrawState(ds: TextPaint) = Unit
+            }
+            text.setSpan(span, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     private fun applyTheme() {
         val dark = ReaderTheme.isDark(context)
         setBackgroundColor(ReaderTheme.pageBackground(dark))
+        hintView.setTextColor(ReaderTheme.bodyInk(dark))
         sourceView.setTextColor(
             if (dark) CommentaryHtmlRenderer.PERUSH_NAME_DARK else CommentaryHtmlRenderer.PERUSH_NAME_LIGHT,
         )
@@ -207,7 +304,7 @@ class FocusedPasukOverlayView(
     }
 
     private companion object {
-        private const val HEADER_CHILD_COUNT = 2
+        private const val HEADER_CHILD_COUNT = 4
         private const val PASUK_BASE_SP = 18.0
         private const val MARKER_SIZE_RATIO = 16f / 18f
         private const val PASUK_LINE_HEIGHT_MULTIPLIER = 1.4f
@@ -218,5 +315,7 @@ class FocusedPasukOverlayView(
         private const val PASUK_TOP_MARGIN_DP = 12f
         private const val PASUK_BOTTOM_MARGIN_DP = 8f
         private const val BLOCK_VERTICAL_PADDING_DP = 8f
+        private const val HINT_TEXT_SIZE_SP = 13f
+        private const val PLAY_BUTTON_SIZE_DP = 48f
     }
 }

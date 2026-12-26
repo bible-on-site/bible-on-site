@@ -18,7 +18,7 @@ on:
     workflows: [Continuous Integration]
     # Starts reconcile the active inventory. Completions are the earliest safe
     # recovery point for acquisition-only cancellations: GitHub rejects a
-    # failed-job rerun while any part of the workflow is still active.
+    # full-run rerun while any part of the workflow is still active.
     types: [in_progress, completed]
   delete:
 permissions:

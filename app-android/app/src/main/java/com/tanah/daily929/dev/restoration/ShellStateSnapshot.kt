@@ -2,13 +2,22 @@ package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.ReaderInteractionRestore
+import com.tanah.daily929.dev.tanahpedia.TanahpediaTaxonomy
+import com.tanah.daily929.dev.tanahpedia.validPediaSlug
+import java.net.URLDecoder
+import java.net.URLEncoder
 
 /** Validated shell navigation and transient-surface state restored as one atomic snapshot. */
 data class ShellNavigationSnapshot(
     val routes: List<ShellRoute>,
     val indexPickerVisible: Boolean,
     val exitPromptVisible: Boolean,
-)
+) {
+    internal fun restoreReaderInteraction(payload: String?): ReaderInteractionRestore? =
+        if (routes.lastOrNull() is ShellRoute.PerekReader) ReaderInteractionRestore.deserialize(payload)
+        else null
+}
 
 /** Codec of the transient-surface control entry embedded in the navigation payload. */
 private object TransientVisibilityCodec {
@@ -46,7 +55,6 @@ private object TransientVisibilityCodec {
 
     private const val ENTRY_NAME = "transient"
     private const val FIELD_COUNT = 3
-    private const val FIELD_SEPARATOR = ","
 }
 
 /**
@@ -64,7 +72,6 @@ object ShellStateSnapshot {
     const val MAX_DEPTH = 16
 
     private const val ENTRY_SEPARATOR = ";"
-    private const val FIELD_SEPARATOR = ","
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
     /**
@@ -82,6 +89,22 @@ object ShellStateSnapshot {
                 is ShellRoute.Home -> error("home is filtered above")
                 is ShellRoute.HomeSearch -> route.routeName
                 is ShellRoute.Scaffold -> route.routeName
+                is ShellRoute.TanahpediaCategory -> listOf(route.routeName, route.entityType, route.sub.orEmpty())
+                    .joinToString(FIELD_SEPARATOR)
+                is ShellRoute.TanahpediaEntry -> listOf(
+                    route.routeName, URLEncoder.encode(route.uniqueName, TEXT_ENCODING),
+                ).joinToString(FIELD_SEPARATOR)
+                is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
+                is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
+                    .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
+                is ShellRoute.ArticleDetail -> listOf(
+                    route.routeName,
+                    route.perekId.toString(),
+                    route.articleId.toString(),
+                    URLEncoder.encode(route.searchExcerpt.orEmpty(), TEXT_ENCODING),
+                    URLEncoder.encode(route.searchPhrase.orEmpty(), TEXT_ENCODING),
+                ).joinToString(FIELD_SEPARATOR)
+                is ShellRoute.MoedDetail -> listOf(route.routeName, route.slug).joinToString(FIELD_SEPARATOR)
                 is ShellRoute.PerekReader -> buildList {
                     add(route.routeName)
                     add(route.perekId?.toString().orEmpty())
@@ -138,7 +161,26 @@ object ShellStateSnapshot {
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
-            else -> parseReaderEntry(entry)
+            entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") -> parseParashaEntry(entry)
+            entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
+                entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
+                    ?.let { ShellRoute.MoedDetail(it) }
+            else -> parsePediaEntry(entry) ?: parseArticleEntry(entry) ?: parseReaderEntry(entry)
+        }
+    }
+
+    private fun parsePediaEntry(entry: String): ShellRoute? {
+        val fields = entry.split(FIELD_SEPARATOR)
+        return when {
+            fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
+                val sub = fields[2].ifEmpty { null }
+                fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
+                    ?.let { ShellRoute.TanahpediaCategory(it, sub) }
+            }
+            fields.size == 2 && fields[0] == "tanahpediaEntry" ->
+                runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
+                    ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
+            else -> null
         }
     }
 
@@ -150,9 +192,9 @@ object ShellStateSnapshot {
     }
 
     private fun buildReaderRoute(kind: ShellRoute.PerekReader.Kind, fields: List<String>): ShellRoute? {
-        val perekId = fields[1].toIntOrNull()
-        val pasuk = fields[2].toIntOrNull()
-        val article = fields[3].toIntOrNull()
+        val perekId = fields[1].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
+        val pasuk = fields[2].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
+        val article = fields[3].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
         val validPerek = perekId == null || perekId in 1..AppLink.LAST_PEREK_ID
         val validPasuk = pasuk == null || pasuk >= 1
         val validArticle = article == null || article >= 1
@@ -206,3 +248,36 @@ object ShellStateSnapshot {
     private const val PENDING_LINK_FIELD_COUNT = 3
     private const val INVALID_OPTIONAL_FIELD = -1
 }
+
+private fun parseArticleEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    val perek = fields.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..AppLink.LAST_PEREK_ID }
+    val id = fields.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }
+    return when {
+        fields.first() == "articles" && fields.size == ARTICLE_LIST_FIELDS &&
+            (fields[1].isEmpty() || perek != null) && (fields[2].isEmpty() || id != null) ->
+            ShellRoute.ArticleList(perekId = perek, authorId = id)
+        fields.first() == "articleDetail" && fields.size == ARTICLE_DETAIL_FIELDS &&
+            perek != null && id != null -> try {
+            fun decode(index: Int) = URLDecoder.decode(fields[index], TEXT_ENCODING).ifEmpty { null }
+            ShellRoute.ArticleDetail(id, perek, decode(SEARCH_EXCERPT_FIELD), decode(SEARCH_PHRASE_FIELD))
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        else -> null
+    }
+}
+
+private fun parseParashaEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    val unitId = fields.takeIf { it.size == 2 }?.get(1)?.toIntOrNull()
+    return unitId?.takeIf { it >= 1 }?.let { ShellRoute.ParashaReader(it) }
+}
+
+private const val FIELD_SEPARATOR = ","
+private const val PEDIA_CATEGORY_FIELD_COUNT = 3
+private const val ARTICLE_LIST_FIELDS = 3
+private const val ARTICLE_DETAIL_FIELDS = 5
+private const val SEARCH_EXCERPT_FIELD = 3
+private const val SEARCH_PHRASE_FIELD = 4
+private const val TEXT_ENCODING = "UTF-8"

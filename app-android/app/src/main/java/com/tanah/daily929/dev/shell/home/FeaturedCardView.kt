@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.shell.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,15 +14,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.shell.ShellAutomation
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.ShellCopy
+import com.tanah.daily929.dev.shell.theme.ShellFontFamily
+
+private const val FEATURED_GLYPH_ROTATION = -12f
+private const val FEATURED_GLYPH_ALPHA = 0.13f
 
 /** The mode-dependent copy set of the featured card. */
 internal data class FeaturedCardCopy(
@@ -49,6 +63,9 @@ internal data class FeaturedCardResolvedModel(
     /** The perek source line (`בראשית א` style). */
     val source: String,
 
+    /** Display ordinal of the perek within its sefer or split. */
+    val perekNumber: Int,
+
     /** The perek title, empty when the catalog carries none. */
     val title: String,
 
@@ -60,7 +77,10 @@ internal data class FeaturedCardResolvedModel(
 
     /** Preformatted action-button label including its arrow affordance. */
     val actionLabel: String,
-)
+) {
+    /** The resolved perek's Hebrew numeral, used as a decorative glyph. */
+    val decorativeGlyph: String get() = Gematria.toLetters(perekNumber)
+}
 
 /** The contractual loading/resolved/error state of the featured perek card. */
 internal sealed interface FeaturedCardUiState {
@@ -116,6 +136,16 @@ internal fun FeaturedCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp,
     ) {
+        FeaturedCardContent(state, onRetry)
+    }
+}
+
+@Composable
+private fun FeaturedCardContent(state: FeaturedCardUiState, onRetry: () -> Unit) {
+    Box {
+        if (state is FeaturedCardUiState.Resolved && state.model.decorativeGlyph.isNotEmpty()) {
+            FeaturedCardGlyph(state.model.decorativeGlyph, Modifier.matchParentSize())
+        }
         Column(modifier = Modifier.padding(18.dp)) {
             when (state) {
                 FeaturedCardUiState.Loading -> FeaturedCardMessage(ShellCopy.FEATURED_LOADING)
@@ -134,6 +164,22 @@ internal fun FeaturedCard(
                 is FeaturedCardUiState.Resolved -> ResolvedFeaturedCard(state.model)
             }
         }
+    }
+}
+
+@Composable
+private fun FeaturedCardGlyph(glyph: String, modifier: Modifier) {
+    Box(modifier.padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
+        Text(
+            text = glyph,
+            modifier = Modifier
+                .rotate(FEATURED_GLYPH_ROTATION)
+                .clearAndSetSemantics { hideFromAccessibility() },
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = FEATURED_GLYPH_ALPHA),
+            fontFamily = ShellFontFamily,
+            fontSize = 100.sp,
+            maxLines = 1,
+        )
     }
 }
 
@@ -201,11 +247,18 @@ private fun ResolvedFeaturedCard(model: FeaturedCardResolvedModel) {
         color = MaterialTheme.colorScheme.primary,
     ) {
         Text(
-            text = model.actionLabel,
+            text = featuredActionText(model.actionLabel),
             modifier = Modifier.padding(vertical = 10.dp),
             color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+private fun featuredActionText(label: String) = buildAnnotatedString {
+    append(label)
+    if (label.endsWith('←')) {
+        addStyle(SpanStyle(fontFamily = FontFamily.Default), length - 1, length)
     }
 }

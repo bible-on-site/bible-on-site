@@ -54,6 +54,51 @@ sealed interface ShellRoute {
         override val routeName: String = "homeSearch"
     }
 
+    /** Encyclopedia category with an optional entity subtype. */
+    data class TanahpediaCategory(val entityType: String, val sub: String? = null) : ShellRoute {
+        override val routeName: String = "tanahpediaCategory"
+    }
+
+    /** Encyclopedia entry whose slug may resolve through an alias. */
+    data class TanahpediaEntry(val uniqueName: String) : ShellRoute {
+        override val routeName: String = "tanahpediaEntry"
+    }
+
+    /** Browse all articles, or restrict by canonical perek and/or author. */
+    data class ArticleList(val perekId: Int? = null, val authorId: Int? = null) : ShellRoute {
+        override val routeName: String = "articles"
+    }
+
+    /** Read one article, optionally landing at a match from search. */
+    data class ArticleDetail(
+        val articleId: Int,
+        val perekId: Int,
+        val searchExcerpt: String? = null,
+        val searchPhrase: String? = null,
+    ) : ShellRoute {
+        override val routeName: String = "articleDetail"
+    }
+
+    /** The published moed identified by its canonical catalogue slug. */
+    data class MoedDetail(val slug: String) : ShellRoute {
+        init {
+            require(isValidSlug(slug))
+        }
+
+        override val routeName: String = ROUTE_NAME
+
+        /** Persisted route identity and canonical slug validation. */
+        companion object {
+            /** Stable snapshot route name. */
+            const val ROUTE_NAME = "moadimDetail"
+            private val slugPattern = Regex("[a-zA-Z0-9\u0590-\u05ff]+(?:-[a-zA-Z0-9\u0590-\u05ff]+)*")
+            private const val MAX_SLUG_LENGTH = 191
+
+            /** Returns whether [slug] can be used as a canonical route target. */
+            fun isValidSlug(slug: String): Boolean = slug.length <= MAX_SLUG_LENGTH && slugPattern.matches(slug)
+        }
+    }
+
     /** Scaffold tile destinations — content arrives with their feature slices. */
     enum class ScaffoldDestination(
         /** Stable route identity used in restoration snapshots. */
@@ -91,6 +136,9 @@ sealed interface ShellRoute {
 
         /** העדפות — the preferences overview. */
         PREFERENCES("preferences"),
+
+        /** סימניות — saved perakim management. */
+        BOOKMARKS("bookmarks"),
     }
 
     /** A scaffold destination instance. */
@@ -99,5 +147,19 @@ sealed interface ShellRoute {
         val destination: ScaffoldDestination,
     ) : ShellRoute {
         override val routeName: String = destination.routeName
+    }
+
+    /** Native `פרשה על הפרק` reader route for a single weekly parasha unit. */
+    data class ParashaReader(
+        /** Canonical parasha unit id (1..54). */
+        val unitId: Int,
+    ) : ShellRoute {
+        override val routeName: String = ROUTE_NAME
+
+        /** Route-name constant shared with restoration snapshot codecs. */
+        companion object {
+            /** Stable restoration route name for parasha reader entries. */
+            const val ROUTE_NAME = "parashaReader"
+        }
     }
 }

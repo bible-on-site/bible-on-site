@@ -24,7 +24,7 @@ internal class ShellBackPipeline(
     fun handleBackPress() {
         // The reader's foreground surfaces arbitrate first — fullscreen exit,
         // menu overlay, and selection mode all consume Back ahead of shell navigation.
-        if (state.readerSurface?.backConsumed() == true) {
+        if (state.readerSurface?.backConsumed() == true || state.dismissTanahpediaSearch?.invoke() == true) {
             return
         }
         val decision = BackNavigationPolicy.resolve(

@@ -8,13 +8,14 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.perushim.InvalidPerushNoteBlobException
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * One inline commentary block. The fixed-height loading slot holds the row
@@ -26,8 +27,8 @@ class InlinePerushimBlockView(
 ) : LinearLayout(context) {
     private val loadingSlot = FrameLayout(context)
     private val contentColumn = LinearLayout(context)
-    private val nameView = TextView(context)
-    private val contentView = TextView(context)
+    private val nameView = alHeperekTextView(context, AlHeperekFace.Bold)
+    private val contentView = alHeperekTextView(context)
     private var loadSerial = 0
 
     /** Perush identity used by the commentary progress measurement. */
@@ -62,7 +63,6 @@ class InlinePerushimBlockView(
         contentColumn.visibility = View.GONE
         applyNameAutomation()
         applyTheme()
-        nameView.typeface = android.graphics.Typeface.DEFAULT_BOLD
         nameView.textDirection = View.TEXT_DIRECTION_RTL
         contentView.textDirection = View.TEXT_DIRECTION_RTL
         contentView.movementMethod = LinkMovementMethod.getInstance()
@@ -147,7 +147,7 @@ class InlinePerushimBlockView(
         }
         val dark = ReaderTheme.isDark(context)
         applyTheme()
-        contentView.text = CommentaryHtmlRenderer.render(contents.joinToString(" "), onLink, dark)
+        contentView.text = CommentaryHtmlRenderer.render(context, contents.joinToString(" "), onLink, dark)
         loadingSlot.visibility = View.GONE
         contentColumn.visibility = View.VISIBLE
         contentReady = true
