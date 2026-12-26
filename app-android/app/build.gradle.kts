@@ -92,23 +92,33 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
     }
     into(generatedAssetsDirectory)
 }
-// The Al Heperek scripture face — the shared brand asset the website and MAUI
-// use, bundled so scripture renders in the correct face fully offline.
-val scriptureFontAssetsDirectory = layout.buildDirectory.dir("generated/scripture-font-assets")
-val scriptureFontSource = rootProject.layout.projectDirectory.file(
-    "../web/shared/branding/fonts/AlHeperekUI-Regular.ttf",
+val sharedFonts = rootProject.layout.projectDirectory.dir("../web/shared/branding/fonts")
+val alHeperekFonts = mapOf(
+    "AlHeperekUI-Regular.ttf" to "al_heperek_regular.ttf",
+    "AlHeperekUI-SemiBold.ttf" to "al_heperek_semibold.ttf",
+    "AlHeperekUI-Bold.ttf" to "al_heperek_bold.ttf",
 )
-val copyScriptureFontAsset = tasks.register<Copy>("copyScriptureFontAsset") {
-    doFirst {
-        check(scriptureFontSource.asFile.isFile) {
-            "Missing shared scripture font: $scriptureFontSource"
-        }
+
+private fun Sync.copyAlHeperekFonts(subdirectory: String, resourceNames: Boolean) {
+    for (name in alHeperekFonts.keys) {
+        val source = sharedFonts.file(name).asFile
+        check(source.isFile) { "Missing shared Al Heperek font: $source" }
     }
-    from(scriptureFontSource.asFile.parent) {
-        include(scriptureFontSource.asFile.name)
-        into("fonts")
+    from(sharedFonts) {
+        include(alHeperekFonts.keys)
+        if (resourceNames) rename { alHeperekFonts.getValue(it) }
+        into(subdirectory)
     }
-    into(scriptureFontAssetsDirectory)
+}
+
+val copyAlHeperekFontAssets = tasks.register<Sync>("copyAlHeperekFontAssets") {
+    copyAlHeperekFonts("fonts", resourceNames = false)
+    into(layout.buildDirectory.dir("generated/al-heperek-font-assets"))
+}
+
+val copyAlHeperekFontResources = tasks.register<Sync>("copyAlHeperekFontResources") {
+    copyAlHeperekFonts("font", resourceNames = true)
+    into(layout.buildDirectory.dir("generated/al-heperek-font-resources"))
 }
 // The internal/debug validation lanes carry the notes payload compressed. Store
 // PAD delivery remains outside this native slice, but explicit download must
@@ -259,7 +269,10 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
             task.destinationDirectory
         }
-        variant.sources.assets?.addGeneratedSourceDirectory(copyScriptureFontAsset) { task ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyAlHeperekFontAssets) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(copyAlHeperekFontResources) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationCatalogAsset) { task ->

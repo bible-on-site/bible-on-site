@@ -9,7 +9,6 @@ import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
@@ -20,6 +19,8 @@ import com.tanah.daily929.dev.reader.text.PasukDisplaySpan
 import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 import com.tanah.daily929.dev.reader.text.PasukSpanBackground
 import com.tanah.daily929.dev.reader.text.PasukSpanColor
+import com.tanah.daily929.dev.shell.theme.AlHeperekEmphasisSpan
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 
 /**
  * The grouped render-style inputs of one pasuk row — sizes, marker visibility,
@@ -87,18 +88,6 @@ object PasukTextRenderer {
     const val BODY_LIGHT = 0xFF1A1A1A.toInt()
     const val BODY_DARK = 0xFFE8E6E3.toInt()
 
-    private var scriptureTypeface: Typeface? = null
-
-    /** The Al Heperek scripture face, loaded once from the bundled assets. */
-    fun scriptureFont(context: Context): Typeface {
-        scriptureTypeface?.let { return it }
-        val typeface = runCatching {
-            Typeface.createFromAsset(context.assets, "fonts/AlHeperekUI-Regular.ttf")
-        }.getOrNull() ?: Typeface.DEFAULT
-        scriptureTypeface = typeface
-        return typeface
-    }
-
     /**
      * The themed ink of a span color role. [dark] follows the app theme; the
      * reader re-renders on theme change exactly like the reference cache
@@ -123,18 +112,20 @@ object PasukTextRenderer {
      * size (base × font factor); the marker renders at its own resolved size.
      */
     fun render(
+        context: Context,
         pasuk: Pasuk,
         inputs: PasukDisplayInputs,
         style: PasukRenderStyle,
     ): SpannableStringBuilder {
         val dark = style.dark
         val bodyInk = style.bodyInk
+        val boldFace = AlHeperekFace.Bold.load(context)
         val builder = SpannableStringBuilder()
         if (style.showMarker) {
             val marker = Gematria.toLetters(pasuk.pasukNum) + " "
             val start = builder.length
             builder.append(marker)
-            builder.setSpan(StyleSpan(Typeface.BOLD), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            builder.setSpan(AlHeperekEmphasisSpan(boldFace), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             builder.setSpan(
                 ForegroundColorSpan(if (dark) ACCENT_ON_DARK else PRIMARY_LIGHT),
                 start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -151,7 +142,7 @@ object PasukTextRenderer {
             selected = style.selected,
         )
         for (span in spans) {
-            appendSpan(builder, span, dark, bodyInk)
+            appendSpan(builder, span, dark, bodyInk, boldFace)
         }
         return builder
     }
@@ -162,6 +153,7 @@ object PasukTextRenderer {
         span: PasukDisplaySpan,
         dark: Boolean,
         bodyInk: Int,
+        boldFace: Typeface,
     ) {
         val start = builder.length
         builder.append(span.text)
@@ -180,7 +172,7 @@ object PasukTextRenderer {
             builder.setSpan(AbsoluteSizeSpan(size, true), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (span.bold) {
-            builder.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            builder.setSpan(AlHeperekEmphasisSpan(boldFace), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
@@ -196,7 +188,7 @@ object PasukTextRenderer {
         letterSpacingDip: Double,
         bodyInk: Int = BODY_LIGHT,
     ) {
-        view.typeface = scriptureFont(view.context)
+        view.typeface = AlHeperekFace.Regular.load(view.context)
         view.textDirection = View.TEXT_DIRECTION_RTL
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
         view.textSize = fontSizeSp

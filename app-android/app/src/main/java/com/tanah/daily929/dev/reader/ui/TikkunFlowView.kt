@@ -3,11 +3,11 @@ package com.tanah.daily929.dev.reader.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.view.View
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import kotlin.math.floor
 
 /**
@@ -40,7 +40,9 @@ class TikkunFlowView(
     )
 
     private val lines = mutableListOf<Line>()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val regularFace = AlHeperekFace.Regular.load(context)
+    private val boldFace = AlHeperekFace.Bold.load(context)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularFace }
     private var contentWidth = 0
     private var totalHeight = 0
     private var baseTextSizePx = 0f
@@ -59,7 +61,6 @@ class TikkunFlowView(
         )
         baseTextSizePx = BASE_TIKKUN_SIZE_SP * fontFactor.toFloat() * spUnit
         lineHeightPx = baseTextSizePx * LINE_HEIGHT_SCALE
-        paint.typeface = PasukTextRenderer.scriptureFont(context)
 
         // Resolve display text once — the marks toggle is a paint-time input.
         rawWords = words.map { word ->
@@ -71,6 +72,7 @@ class TikkunFlowView(
             PositionedWord(word, text, widthOf(word, text))
         }
         // The stuma gap measures nine typical letters at the base size.
+        paint.typeface = regularFace
         paint.textSize = baseTextSizePx
         stumaGapPx = paint.measureText(SAMPLE_NINE_LETTERS)
         linesDirty = true
@@ -125,10 +127,8 @@ class TikkunFlowView(
             return 0f
         }
         paint.textSize = baseTextSizePx * word.fontSizeScale
-        paint.setFakeBoldText(word.bold)
-        val width = paint.measureText(text)
-        paint.setFakeBoldText(false)
-        return width
+        paint.typeface = if (word.bold) boldFace else regularFace
+        return paint.measureText(text)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -205,6 +205,7 @@ class TikkunFlowView(
     }
 
     private fun spaceWidth(): Float {
+        paint.typeface = regularFace
         paint.textSize = baseTextSizePx
         return paint.measureText(" ")
     }
@@ -215,7 +216,6 @@ class TikkunFlowView(
             return
         }
         val width = contentWidth
-        paint.typeface = PasukTextRenderer.scriptureFont(context)
         for ((lineIndex, line) in lines.withIndex()) {
             val baseline = paddingTop + (lineIndex + 1) * lineHeightPx - lineHeightPx * 0.25f
             if (line.words.isEmpty()) {
@@ -235,9 +235,8 @@ class TikkunFlowView(
                 val drawX = paddingLeft + width - positioned.x - positioned.width - shift
                 paint.textSize = baseTextSizePx * positioned.word.fontSizeScale
                 paint.color = inkOf(positioned.word)
-                paint.setFakeBoldText(positioned.word.bold)
+                paint.typeface = if (positioned.word.bold) boldFace else regularFace
                 canvas.drawText(positioned.renderedText, drawX, baseline, paint)
-                paint.setFakeBoldText(false)
             }
         }
     }

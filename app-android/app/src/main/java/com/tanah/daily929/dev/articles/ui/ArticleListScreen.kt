@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.navigation.ShellRoute
@@ -61,7 +62,9 @@ internal fun ArticleListScreen(
                     .automationResourceId("ArticlesSearchInput"),
                 textStyle = MaterialTheme.typography.bodyLarge,
                 label = { Text("חיפוש מאמרים") },
-                leadingIcon = { Text("⌕", Modifier.automationResourceId("ArticlesToolbarPill")) },
+                leadingIcon = {
+                    Text("⌕", Modifier.automationResourceId("ArticlesToolbarPill"), fontFamily = FontFamily.Default)
+                },
                 trailingIcon = {
                     if (query.isNotEmpty()) TextButton(
                         onClick = { query = "" },
@@ -136,7 +139,9 @@ private val LEADING_HEADING = Regex(
 @Composable
 internal fun ArticleTopBar(title: String, automationId: String, back: () -> Unit, share: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = back, modifier = Modifier.automationResourceId(automationId, "חזרה")) { Text("→") }
+        TextButton(onClick = back, modifier = Modifier.automationResourceId(automationId, "חזרה")) {
+            Text("→", fontFamily = FontFamily.Default)
+        }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
         if (share != null) TextButton(onClick = share) { Text("שתף") }
     }

@@ -10,7 +10,6 @@ import android.text.style.BackgroundColorSpan
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +50,7 @@ import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.perushim.CommentaryHtmlRenderer
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -256,11 +256,12 @@ private class ArticleReadingView(
     private fun bodyTop(): Int = bodyView.top + bodyView.totalPaddingTop
 
     private fun render(html: String): CharSequence = CommentaryHtmlRenderer.render(
+        context,
         UNSUPPORTED_HTML.replace(html, ""),
         onLink,
     )
 
-    private fun textView() = TextView(context).apply {
+    private fun textView() = alHeperekTextView(context).apply {
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         textDirection = View.TEXT_DIRECTION_RTL
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START

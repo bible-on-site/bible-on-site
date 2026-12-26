@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -201,11 +204,18 @@ private fun ResolvedFeaturedCard(model: FeaturedCardResolvedModel) {
         color = MaterialTheme.colorScheme.primary,
     ) {
         Text(
-            text = model.actionLabel,
+            text = featuredActionText(model.actionLabel),
             modifier = Modifier.padding(vertical = 10.dp),
             color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+private fun featuredActionText(label: String) = buildAnnotatedString {
+    append(label)
+    if (label.endsWith('←')) {
+        addStyle(SpanStyle(fontFamily = FontFamily.Default), length - 1, length)
     }
 }

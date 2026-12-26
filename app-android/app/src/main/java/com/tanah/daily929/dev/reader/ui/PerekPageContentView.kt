@@ -22,6 +22,7 @@ import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBindInputs
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimRenderContext
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The grouped render inputs of the pasuk rows — display transforms, resolved
@@ -184,7 +185,7 @@ class PerekPageContentView(
                     gravity = Gravity.CENTER
                 },
             )
-            val label = TextView(context).apply {
+            val label = alHeperekTextView(context).apply {
                 id = R.id.PerekLoadingLabel
                 ProductionAutomation.apply(this, "PerekLoadingLabel")
                 text = "טוען את הפרק…"
@@ -205,7 +206,7 @@ class PerekPageContentView(
             loadingOverlay.visibility = View.GONE
             errorPanel.visibility = View.VISIBLE
             errorPanel.removeAllViews()
-            val label = TextView(context).apply {
+            val label = alHeperekTextView(context).apply {
                 text = message
                 textSize = 16f
                 gravity = Gravity.CENTER
@@ -219,7 +220,7 @@ class PerekPageContentView(
                     topMargin = dp(ERROR_PANEL_TOP_MARGIN_DP)
                 },
             )
-            val retry = TextView(context).apply {
+            val retry = alHeperekTextView(context).apply {
                 text = "נסה שוב"
                 textSize = 17f
                 setTextColor(ReaderTheme.primaryInk(ReaderTheme.isDark(context)))
@@ -242,12 +243,11 @@ class PerekPageContentView(
     /** The scrolling header — source line, Hebrew date, reading-time badge. */
     fun renderHeader(source: String, hebrewDate: String, estimatedSeconds: Int?) {
         headerBlock.removeAllViews()
-        val sourceLabel = TextView(context).apply {
+        val sourceLabel = alHeperekTextView(context).apply {
             id = R.id.PerekHeader
             ProductionAutomation.apply(this, "PerekHeader")
             text = source
             textSize = 22f
-            typeface = PasukTextRenderer.scriptureFont(context)
             setTextColor(ReaderTheme.bodyInk(ReaderTheme.isDark(context)))
             textDirection = View.TEXT_DIRECTION_RTL
             val pad = dp(16f)
@@ -255,7 +255,7 @@ class PerekPageContentView(
         }
         headerBlock.addView(sourceLabel)
         if (hebrewDate.isNotEmpty()) {
-            val dateLabel = TextView(context).apply {
+            val dateLabel = alHeperekTextView(context).apply {
                 text = hebrewDate
                 textSize = 14f
                 setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
@@ -267,7 +267,7 @@ class PerekPageContentView(
         // A missing or verified-empty metric hides the badge — never fabricated.
         if (estimatedSeconds != null && estimatedSeconds > 0) {
             val minutes = (estimatedSeconds + 30) / 60
-            val badge = TextView(context).apply {
+            val badge = alHeperekTextView(context).apply {
                 id = R.id.PerekReadingTimeBadge
                 ProductionAutomation.apply(this, "PerekReadingTimeBadge")
                 text = "זמן קריאה משוער: $minutes דקות"
@@ -491,6 +491,7 @@ class PerekPageContentView(
             val markerSizeSp = PasukDisplayItems.PASUK_MARKER_FONT_SIZE_BASE * params.fontFactor.toFloat()
             val dark = ReaderTheme.isDark(context)
             return PasukTextRenderer.render(
+                context = context,
                 pasuk = pasuk,
                 inputs = params.inputs,
                 style = PasukRenderStyle(

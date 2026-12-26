@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
 import android.content.Context
-import android.graphics.Typeface
 import android.os.Handler
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -11,7 +10,6 @@ import android.text.style.ClickableSpan
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -25,6 +23,8 @@ import com.tanah.daily929.dev.reader.ui.RecitationButton
 import com.tanah.daily929.dev.recitation.RecitationControlState
 import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.util.concurrent.Executor
 
 /** One-time runtime edge wiring of the focused overlay — injected while the surface lives. */
@@ -90,8 +90,8 @@ class FocusedPasukOverlayView(
     private val runtime: FocusedPasukRuntime,
 ) : ScrollView(context) {
     private val contentColumn = LinearLayout(context)
-    private val sourceView = TextView(context)
-    private val pasukView = TextView(context)
+    private val sourceView = alHeperekTextView(context, AlHeperekFace.Bold)
+    private val pasukView = alHeperekTextView(context)
     /** The pasuk on screen, null while hidden. */
     var pasuk: Pasuk? = null
         private set
@@ -103,7 +103,7 @@ class FocusedPasukOverlayView(
         ink = ReaderTheme.primaryInk(ReaderTheme.isDark(context)),
         onClick = { pasuk?.let(runtime.onPlayPasuk) },
     )
-    private val hintView = TextView(context)
+    private val hintView = alHeperekTextView(context)
     private var recitingSegment: Int? = null
     private var wordsPlayable = false
     private var sourceText = ""
@@ -205,7 +205,6 @@ class FocusedPasukOverlayView(
 
     private fun buildHeader() {
         sourceView.textSize = SOURCE_TEXT_SIZE_SP
-        sourceView.typeface = Typeface.DEFAULT_BOLD
         sourceView.setTextColor(CommentaryHtmlRenderer.PERUSH_NAME_LIGHT)
         sourceView.textDirection = View.TEXT_DIRECTION_RTL
         contentColumn.addView(sourceView)
@@ -243,6 +242,7 @@ class FocusedPasukOverlayView(
             bodyInk,
         )
         val rendered = PasukTextRenderer.render(
+            context = context,
             pasuk = currentPasuk,
             inputs = currentTypography.displayInputs,
             style = PasukRenderStyle(

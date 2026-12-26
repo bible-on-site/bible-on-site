@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.masora.ui
 
-import android.widget.TextView
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +63,7 @@ import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
 import com.tanah.daily929.dev.reader.ui.scriptureTaamimMode
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.coroutines.Dispatchers
@@ -222,13 +222,13 @@ private fun MasoraUnitReading(
 private fun MasoraPasukText(row: MasoraPasukRow, presentation: MasoraPresentation) {
     AndroidView(
         modifier = Modifier.fillMaxWidth(),
-        factory = { TextView(it) },
+        factory = { alHeperekTextView(it) },
         update = { view ->
             val style = presentation.style
             PasukTextRenderer.applyScriptureTypography(
                 view, style.fontSizeSp, presentation.letterSpacing, style.bodyInk,
             )
-            view.text = PasukTextRenderer.render(row.pasuk, presentation.inputs, style)
+            view.text = PasukTextRenderer.render(view.context, row.pasuk, presentation.inputs, style)
         },
     )
 }

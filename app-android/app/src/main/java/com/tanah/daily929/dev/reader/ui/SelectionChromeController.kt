@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -13,6 +14,7 @@ import android.widget.Toast
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.model.ShareCopyComposition
+import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The selection chrome — the bar that replaces the floating toolbar in
@@ -35,6 +37,7 @@ internal class SelectionChromeController(
         bar.setBackgroundColor(ReaderTheme.selectionBackground(ReaderTheme.isDark(context)))
         bar.gravity = Gravity.CENTER_VERTICAL
         val back = TextView(context).apply {
+            typeface = Typeface.SANS_SERIF
             id = R.id.SelectionBackButton
             ProductionAutomation.apply(this, "SelectionBackButton")
             text = "←"
@@ -96,7 +99,7 @@ internal class SelectionChromeController(
     }
 
     private fun selectionAction(label: String, viewId: Int, action: () -> Unit): TextView {
-        val button = TextView(context)
+        val button = alHeperekTextView(context)
         button.id = viewId
         ProductionAutomation.apply(button, context.resources.getResourceEntryName(viewId))
         button.text = label

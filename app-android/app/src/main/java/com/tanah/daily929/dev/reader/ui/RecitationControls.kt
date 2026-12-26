@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -21,7 +22,7 @@ internal class RecitationButton(
     ink: Int = Color.WHITE,
     onClick: () -> Unit,
 ) : FrameLayout(context) {
-    private val button = TextView(context)
+    private val button = TextView(context).apply { typeface = Typeface.SANS_SERIF }
     private val spinner = ProgressBar(context)
     private val headphones = context.getDrawable(R.drawable.ic_headphones)?.mutate()?.apply { setTint(ink) }
 

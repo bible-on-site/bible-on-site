@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 /**
@@ -79,6 +80,7 @@ private fun CapsuleButton(
         Text(
             text = glyph,
             color = MaterialTheme.colorScheme.onPrimary,
+            fontFamily = FontFamily.Default,
             style = MaterialTheme.typography.titleMedium,
         )
     }
