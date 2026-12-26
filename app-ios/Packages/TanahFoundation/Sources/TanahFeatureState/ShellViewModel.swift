@@ -2,46 +2,6 @@ import Combine
 import Foundation
 import TanahPlatform
 
-public struct ShellServices: Sendable {
-    public let startupCoordinator: StartupCoordinator
-    public let navigationCoordinator: ShellNavigationCoordinator
-    public let homeModel: HomeModel
-    public let starterService: StarterSnapshotService
-    public let moadimService: MoadimCatalogService
-    public let catalogService: PerekCatalogService
-    public let restorationController: RouteRestorationController
-    public let recoveryCoordinator: ConnectivityRecoveryCoordinator
-    public let connectivityMonitor: NetworkConnectivityMonitor
-    public let hebrewClock: JerusalemHebrewClock
-    public let preferences: ShellPreferences
-
-    public init(
-        startupCoordinator: StartupCoordinator,
-        navigationCoordinator: ShellNavigationCoordinator,
-        homeModel: HomeModel,
-        starterService: StarterSnapshotService,
-        moadimService: MoadimCatalogService,
-        catalogService: PerekCatalogService,
-        restorationController: RouteRestorationController,
-        recoveryCoordinator: ConnectivityRecoveryCoordinator,
-        connectivityMonitor: NetworkConnectivityMonitor,
-        hebrewClock: JerusalemHebrewClock,
-        preferences: ShellPreferences
-    ) {
-        self.startupCoordinator = startupCoordinator
-        self.navigationCoordinator = navigationCoordinator
-        self.homeModel = homeModel
-        self.starterService = starterService
-        self.moadimService = moadimService
-        self.catalogService = catalogService
-        self.restorationController = restorationController
-        self.recoveryCoordinator = recoveryCoordinator
-        self.connectivityMonitor = connectivityMonitor
-        self.hebrewClock = hebrewClock
-        self.preferences = preferences
-    }
-}
-
 @MainActor
 public final class ShellViewModel: ObservableObject {
     @Published public private(set) var startupComplete = false
@@ -49,6 +9,7 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var navigationInFlight = false
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
+    @Published public private(set) var moadimCatalog = MoadimCatalogState()
     @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
     @Published public var indexPickerPresented = false
     public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
@@ -202,6 +163,7 @@ public final class ShellViewModel: ObservableObject {
 
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
+        recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
         if !state.stack.contains(where: \.isReader) {
@@ -328,6 +290,12 @@ public final class ShellViewModel: ObservableObject {
             }
         }
     }
+
+    public func observeMoadimCatalog() async {
+        for await state in services.moadimService.states() {
+            moadimCatalog = state
+        }
+    }
 }
 
 extension ShellViewModel {
@@ -384,6 +352,42 @@ extension ShellViewModel {
         let state = await services.navigationCoordinator.state()
         if state.navigationInFlight, let generation = state.currentGeneration {
             scheduleSettle(generation: generation)
+        }
+    }
+}
+
+extension ShellViewModel {
+    private func recordLastLearntPerek(from route: ShellRoute?) {
+        guard case .calendarReader(let target) = route, target.unitID != preferencesSnapshot.lastLearntPerek else {
+            return
+        }
+        updatePreferences { $0.lastLearntPerek = target.unitID }
+    }
+
+    public func openSearchDestination(_ destination: SearchDestination) {
+        switch destination {
+        case .home:
+            goHome()
+        case .index:
+            indexPickerPresented = true
+        case .route(let route):
+            if let target = route.readerTarget, let anchor = target.pasukNumber {
+                updateReaderVisiblePasuk(anchor, forPerek: target.unitID)
+            }
+            activate(route: route)
+        }
+    }
+
+    public func updatePreferences(_ update: (inout ShellPreferenceSnapshot) -> Void) {
+        let previous = preferencesSnapshot
+        var updated = previous
+        update(&updated)
+        preferencesSnapshot = services.preferences.save(updated)
+        if previous.perekToLoad != preferencesSnapshot.perekToLoad
+            || (preferencesSnapshot.perekToLoad == .lastLearnt
+                && previous.lastLearntPerek != preferencesSnapshot.lastLearntPerek)
+        {
+            Task { _ = await services.homeModel.loadFeatured() }
         }
     }
 }

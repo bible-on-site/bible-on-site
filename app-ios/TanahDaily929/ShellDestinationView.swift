@@ -9,10 +9,27 @@ struct ShellDestinationView: View {
         Group {
             if let target = route.readerTarget, let readerKind = route.readerKind {
                 ReaderFlipBookView(target: target, readerKind: readerKind, viewModel: viewModel)
+            } else if route == .preferences {
+                PreferencesView(viewModel: viewModel)
+            } else if route == .search {
+                SearchView(viewModel: viewModel)
             } else if route == .parashaList {
                 ParashaListView(viewModel: viewModel)
             } else if route == .masora {
                 MasoraListView(viewModel: viewModel)
+            } else if route == .moadim {
+                MoadimListView(viewModel: viewModel)
+            } else if route == .authors {
+                AuthorsListView(viewModel: viewModel)
+            } else if case .authorDetail(let authorID, let authorName) = route {
+                AuthorDetailView(authorID: authorID, authorName: authorName, viewModel: viewModel)
+            } else if case .articleDetail(let articleID, let perekID, let searchPhrase) = route {
+                ArticleDetailView(
+                    articleID: articleID,
+                    perekID: perekID,
+                    searchPhrase: searchPhrase,
+                    viewModel: viewModel
+                )
             } else {
                 scaffold
             }

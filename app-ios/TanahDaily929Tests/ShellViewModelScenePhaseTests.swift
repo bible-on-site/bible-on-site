@@ -8,6 +8,32 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
     nonisolated private static let firstDay = 5_780_0101
     nonisolated private static let secondDay = 5_780_0102
 
+    func testPreferenceMutationPublishesAndUpdatesHomeTilesImmediately() throws {
+        let suite = "shell-live-preferences-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ShellPreferences(store: UserDefaultsPreferenceStore(defaults: defaults))
+        let catalog = makeLearningDayCatalog()
+        let home = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { preferences.load() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            ))
+        let model = ShellViewModel(services: makeServices(homeModel: home, catalog: catalog, preferences: preferences))
+        XCTAssertFalse(
+            HomeTileCatalog.tiles(masoraMenuEnabled: model.preferencesSnapshot.masoraMenuEnabled)
+                .contains { $0.action == .route(.masora) })
+        model.updatePreferences { $0.masoraMenuEnabled = true }
+        XCTAssertTrue(
+            HomeTileCatalog.tiles(masoraMenuEnabled: model.preferencesSnapshot.masoraMenuEnabled)
+                .contains { $0.action == .route(.masora) })
+        XCTAssertTrue(preferences.load().masoraMenuEnabled)
+    }
+
     func testBackgroundToActiveAfterTheLearningDayChangesReloadsFeaturedPerek() async throws {
         let todayBox = MutableDateNumberBox(initial: Self.firstDay)
         let catalog = makeLearningDayCatalog()
@@ -71,6 +97,7 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         viewModel.activate(route: .calendarReader(.calendar(perekID: 1)))
         let readerPresented = await waitForShellCondition { viewModel.navigationPath.count == 1 }
         XCTAssertTrue(readerPresented)
+        XCTAssertEqual(viewModel.preferencesSnapshot.lastLearntPerek, 1)
         viewModel.navigationPresentationDidSettle()
         let readerSettled = await waitForShellCondition { !viewModel.navigationInFlight }
         XCTAssertTrue(readerSettled)
@@ -121,7 +148,11 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         )
     }
 
-    private func makeServices(homeModel: HomeModel, catalog: PerekCatalog) -> ShellServices {
+    private func makeServices(
+        homeModel: HomeModel,
+        catalog: PerekCatalog,
+        preferences: ShellPreferences = ShellPreferences(store: StaticPreferenceStore())
+    ) -> ShellServices {
         let starterService = StarterSnapshotService(
             cacheStore: MemoryJSONSnapshotStore(),
             revisionProbe: { nil },
@@ -151,6 +182,7 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
             homeModel: homeModel,
             starterService: starterService,
             moadimService: moadimService,
+            articleDetailLoader: ArticleDetailLoader { _ in throw URLError(.notConnectedToInternet) },
             catalogService: PerekCatalogService(openDatabase: {
                 .unavailable(reason: .packagedSourceUnavailable, detail: "unused scene-phase fixture")
             }),
@@ -165,7 +197,7 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
             ),
             connectivityMonitor: NetworkConnectivityMonitor(),
             hebrewClock: JerusalemHebrewClock(),
-            preferences: ShellPreferences(store: StaticPreferenceStore())
+            preferences: preferences
         )
     }
 

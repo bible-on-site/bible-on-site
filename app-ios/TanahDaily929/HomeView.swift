@@ -42,9 +42,6 @@ struct HomeView: View {
         .onAppear {
             viewModel.refreshHome()
         }
-        .sheet(isPresented: $viewModel.indexPickerPresented) {
-            IndexPickerView(viewModel: viewModel)
-        }
     }
 
     @ViewBuilder

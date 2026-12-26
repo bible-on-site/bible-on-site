@@ -7,8 +7,11 @@ public protocol KeyValuePreferenceStoring: Sendable {
     func integerIfPresent(forKey key: String) -> Int?
     func boolIfPresent(forKey key: String) -> Bool?
     func stringIfPresent(forKey key: String) -> String?
+    func doubleIfPresent(forKey key: String) -> Double?
     func setInteger(_ value: Int?, forKey key: String)
     func setBool(_ value: Bool?, forKey key: String)
+    func setString(_ value: String?, forKey key: String)
+    func setDouble(_ value: Double?, forKey key: String)
 }
 
 /// UserDefaults is thread-safe at the platform edge. The wrapper is immutable
@@ -40,6 +43,19 @@ public final class UserDefaultsPreferenceStore: KeyValuePreferenceStoring, @unch
 
     public func stringIfPresent(forKey key: String) -> String? {
         defaults.object(forKey: key) as? String
+    }
+
+    public func doubleIfPresent(forKey key: String) -> Double? {
+        guard boolIfPresent(forKey: key) == nil else { return nil }
+        return (defaults.object(forKey: key) as? NSNumber)?.doubleValue
+    }
+
+    public func setString(_ value: String?, forKey key: String) {
+        defaults.set(value, forKey: key)
+    }
+
+    public func setDouble(_ value: Double?, forKey key: String) {
+        defaults.set(value, forKey: key)
     }
 
     public func setInteger(_ value: Int?, forKey key: String) {

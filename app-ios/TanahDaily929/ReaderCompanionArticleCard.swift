@@ -1,18 +1,42 @@
 import SwiftUI
 import TanahFeatureState
 
-/// Shared companion-pane article summary. The card intentionally remains a
-/// summary rather than a navigation placeholder until the article-detail
-/// surface and HTML-rendering boundary are designed.
+private struct OpenReaderArticleKey: EnvironmentKey {
+    static let defaultValue: ((ShellRoute) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openReaderArticle: ((ShellRoute) -> Void)? {
+        get { self[OpenReaderArticleKey.self] }
+        set { self[OpenReaderArticleKey.self] = newValue }
+    }
+}
+
 struct ReaderCompanionArticleCard: View {
     let article: GetStarterOperation.StarterArticle
-    let authors: [ReaderAuthor]
+    @ObservedObject var viewModel: ShellViewModel
+    @Environment(\.openReaderArticle) private var openReaderArticle
 
     private var author: ReaderAuthor? {
-        authors.first { $0.id == article.authorId }
+        viewModel.starterSnapshot?.authors.first { $0.id == article.authorId }
     }
 
     var body: some View {
+        Button {
+            let route = ShellRoute.articleDetail(articleID: article.id, perekID: article.perekId, searchPhrase: nil)
+            if let openReaderArticle {
+                openReaderArticle(route)
+            } else {
+                viewModel.activate(route: route)
+            }
+        } label: {
+            summary
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ReaderCompanionArticle")
+    }
+
+    private var summary: some View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(article.name)
                 .font(.headline)
@@ -22,6 +46,11 @@ struct ReaderCompanionArticleCard: View {
                 Text(author.name)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(HomeColors.blue)
+            }
+            if let readingTime = ArticleReadingTime.label(metric: article.readingMetric) {
+                Text(readingTime)
+                    .font(.caption)
+                    .foregroundStyle(HomeColors.primaryText.opacity(0.72))
             }
             if let abstract = article.abstract, !abstract.isEmpty {
                 Text(abstract)
@@ -36,6 +65,5 @@ struct ReaderCompanionArticleCard: View {
         .padding(12)
         .background(HomeColors.background)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityIdentifier("ReaderCompanionArticle")
     }
 }

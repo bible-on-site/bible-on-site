@@ -91,6 +91,12 @@ struct StaticPreferenceStore: KeyValuePreferenceStoring {
     func setInteger(_ value: Int?, forKey key: String) {}
 
     func setBool(_ value: Bool?, forKey key: String) {}
+
+    func doubleIfPresent(forKey key: String) -> Double? { nil }
+
+    func setString(_ value: String?, forKey key: String) {}
+
+    func setDouble(_ value: Double?, forKey key: String) {}
 }
 
 actor MemoryJSONSnapshotStore: JSONSnapshotCacheStoring {

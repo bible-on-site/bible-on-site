@@ -24,6 +24,7 @@ struct ReaderFlipBookView: View {
     @State private var turnController = FlipBookTurnController()
     @State private var cancelledTurnVisible = false
     @State private var companionPresented = false
+    @State private var pendingCompanionRoute: ShellRoute?
 
     init(target: ReaderTarget, readerKind: ReaderKind, viewModel: ShellViewModel) {
         self.target = target
@@ -58,7 +59,11 @@ struct ReaderFlipBookView: View {
         case .parasha, .masora:
             return (divisionCatalog?.units ?? []).map { FlipBookPageDescriptor(id: $0.unitID, hasCompanion: true) }
         case .moed:
-            return []
+            let units = viewModel.moadimCatalog.moadim
+            guard units.contains(where: { $0.id == selectedUnitID }) else {
+                return []
+            }
+            return units.map { FlipBookPageDescriptor(id: $0.id, hasCompanion: true) }
         }
     }
 
@@ -105,7 +110,7 @@ struct ReaderFlipBookView: View {
         }
         .background(HomeColors.background.ignoresSafeArea())
         .environment(\.layoutDirection, .rightToLeft)
-        .sheet(isPresented: $companionPresented) {
+        .sheet(isPresented: $companionPresented, onDismiss: openPendingCompanionRoute) {
             compactCompanionSheet
         }
         .task {
@@ -175,10 +180,24 @@ struct ReaderFlipBookView: View {
                     }
                 }
         }
+        .environment(\.openReaderArticle) { route in
+            pendingCompanionRoute = route
+            companionPresented = false
+        }
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityIdentifier("ReaderCompanionSheet")
     }
 
+    private func openPendingCompanionRoute() {
+        if let pendingCompanionRoute {
+            self.pendingCompanionRoute = nil
+            viewModel.activate(route: pendingCompanionRoute)
+        }
+    }
+
+}
+
+extension ReaderFlipBookView {
     @ViewBuilder
     private func readerPage(unitID: Int, pane: FlipBookPane, usesSpread: Bool) -> some View {
         switch readerKind {
@@ -189,6 +208,7 @@ struct ReaderFlipBookView: View {
                 catalog: catalog,
                 showsSpineEdge: usesSpread && !accessibilityReduceMotion,
                 initialPasukNumber: initialAnchor(for: unitID),
+                highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
                 onVisiblePasukChange: { pasukNumber in
                     viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
                 },
@@ -218,11 +238,22 @@ struct ReaderFlipBookView: View {
                 viewModel: viewModel
             )
         case .moed:
-            Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")
-                .foregroundStyle(HomeColors.primaryText)
+            if let unit = viewModel.moadimCatalog.moadim.first(where: { $0.id == unitID }) {
+                MoedUnitFlipBookPageView(
+                    unit: unit,
+                    pane: pane,
+                    catalog: catalog,
+                    showsSpineEdge: usesSpread && !accessibilityReduceMotion,
+                    initialAnchor: initialAnchor(for: unitID),
+                    viewModel: viewModel
+                )
+                .id(viewModel.moadimCatalog.revision)
+            }
         }
     }
+}
 
+extension ReaderFlipBookView {
     private var restorationPageIndex: Int {
         pages.firstIndex { $0.id == target.unitID } ?? 0
     }
@@ -334,12 +365,12 @@ extension ReaderFlipBookView {
                         .foregroundStyle(HomeColors.primaryText)
                         .accessibilityIdentifier(copy.unavailableID)
                 }
-            } else {
-                Text("חלוקת קריאה זו עדיין אינה זמינה ביישום")
+            } else if readerKind == .moed {
+                Text("המועד אינו זמין בקטלוג")
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(HomeColors.primaryText)
-                    .accessibilityIdentifier("ReadingDivisionUnsupported")
+                    .accessibilityIdentifier("MoedUnitUnavailable")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

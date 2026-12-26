@@ -18,11 +18,13 @@ struct ReaderFlipBookPageView: View {
     let catalog: PerekCatalog?
     let showsSpineEdge: Bool
     let initialPasukNumber: Int?
+    let highlightedPasukNumber: Int?
     let onVisiblePasukChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
     @State private var pesukim: [PerekPasuk]?
     @State private var loadFailed = false
     @State private var canTrackVisiblePasuk: Bool
+    @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
 
     init(
         perekID: Int,
@@ -30,6 +32,7 @@ struct ReaderFlipBookPageView: View {
         catalog: PerekCatalog?,
         showsSpineEdge: Bool,
         initialPasukNumber: Int?,
+        highlightedPasukNumber: Int?,
         onVisiblePasukChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
     ) {
@@ -38,6 +41,7 @@ struct ReaderFlipBookPageView: View {
         self.catalog = catalog
         self.showsSpineEdge = showsSpineEdge
         self.initialPasukNumber = initialPasukNumber
+        self.highlightedPasukNumber = highlightedPasukNumber
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
         _canTrackVisiblePasuk = State(initialValue: initialPasukNumber == nil)
@@ -137,11 +141,13 @@ struct ReaderFlipBookPageView: View {
             LazyVStack(alignment: .trailing, spacing: 11) {
                 ForEach(pesukim) { pasuk in
                     Text("\(HebrewNumerals.letters(for: pasuk.number))  \(pasuk.text)")
-                        .font(.body)
+                        .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
+                        .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
                         .lineSpacing(7)
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(HomeColors.primaryText)
                         .frame(maxWidth: .infinity, alignment: .trailing)
+                        .background(pasuk.number == highlightedPasukNumber ? HomeColors.blue.opacity(0.14) : .clear)
                         .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk")
                         .id(pasuk.number)
                         .background(
@@ -199,7 +205,7 @@ struct ReaderFlipBookPageView: View {
                 }
             } else {
                 ForEach(companionArticles.prefix(4), id: \.id) { article in
-                    ReaderCompanionArticleCard(article: article, authors: starterSnapshot?.authors ?? [])
+                    ReaderCompanionArticleCard(article: article, viewModel: viewModel)
                 }
             }
         }

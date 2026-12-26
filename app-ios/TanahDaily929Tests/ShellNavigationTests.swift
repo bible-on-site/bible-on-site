@@ -149,6 +149,29 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: secondTarget)), .terms])
     }
 
+    func testPerekLinkFromArticlePushesAboveItAndBackPreservesOriginalReader() async {
+        let original = ShellRoute.calendarReader(.calendar(perekID: 1))
+        let article = ShellRoute.articleDetail(articleID: 7, perekID: 1, searchPhrase: nil)
+        let coordinator = ShellNavigationCoordinator()
+        let rootGeneration = await coordinator.completeStartup()
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: rootGeneration))
+        let readerPush = await coordinator.performUser(.push(original))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: readerPush.generation))
+        let articlePush = await coordinator.performUser(.push(article))
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: articlePush.generation))
+
+        let target = AppLinkTarget(perekID: 154, pasukNumber: 3)
+        let link = await coordinator.receiveAppLink(target)
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: link.generation))
+        let linked = await coordinator.state()
+        XCTAssertEqual(linked.stack, [original, article, .calendarReader(ReaderTarget(appLinkTarget: target))])
+
+        let back = await coordinator.performUser(.pop)
+        await xctAssertTrueAsync(await coordinator.navigationDidSettle(expectedGeneration: back.generation))
+        let returned = await coordinator.state()
+        XCTAssertEqual(returned.stack, [original, article])
+    }
+
     func testAppLinkDoesNotRetargetForeignDivisionReaders() async {
         let coordinator = ShellNavigationCoordinator()
         let rootGeneration = await coordinator.completeStartup()
@@ -180,7 +203,7 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(duplicate.action, .completedWithoutTransition)
         let state = await coordinator.state()
         XCTAssertFalse(state.navigationInFlight)
-        XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: target))])
+        XCTAssertEqual(state.stack, [.articleDetail(articleID: 456, perekID: 154, searchPhrase: nil)])
     }
 
     func testRestorationBeforeStartupIsReplacedWithoutTransition() async {

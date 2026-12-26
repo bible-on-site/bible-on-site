@@ -6,36 +6,13 @@ enum ShellCompositionError: Error {
     case invalidAPIEndpoint(String)
 }
 
-/// XCUITest launch arguments enter UserDefaults as strings, so this typed
-/// in-memory override keeps the hidden-menu preference test deterministic.
-private final class UITestMasoraMenuPreferenceStore: KeyValuePreferenceStoring, @unchecked Sendable {
-    private let base: any KeyValuePreferenceStoring
+private struct UITestStarterSnapshotStore: JSONSnapshotCacheStoring {
+    let data: Data
 
-    init(base: any KeyValuePreferenceStoring) {
-        self.base = base
-    }
+    func read() async throws -> Data? { data }
 
-    func integerIfPresent(forKey key: String) -> Int? {
-        base.integerIfPresent(forKey: key)
-    }
-
-    func boolIfPresent(forKey key: String) -> Bool? {
-        if key == ShellPreferences.masoraMenuEnabledKey {
-            return true
-        }
-        return base.boolIfPresent(forKey: key)
-    }
-
-    func stringIfPresent(forKey key: String) -> String? {
-        base.stringIfPresent(forKey: key)
-    }
-
-    func setInteger(_ value: Int?, forKey key: String) {
-        base.setInteger(value, forKey: key)
-    }
-
-    func setBool(_ value: Bool?, forKey key: String) {
-        base.setBool(value, forKey: key)
+    func write(_ data: Data) async throws {
+        throw CocoaError(.fileWriteNoPermission)
     }
 }
 
@@ -106,6 +83,7 @@ enum ShellComposition {
             homeModel: homeModel,
             starterService: starterService,
             moadimService: moadimService,
+            articleDetailLoader: makeArticleDetailLoader(runtime: runtime),
             catalogService: runtime.catalogService,
             restorationController: restorationController,
             recoveryCoordinator: recoveryCoordinator,
@@ -113,6 +91,16 @@ enum ShellComposition {
             hebrewClock: runtime.clock,
             preferences: runtime.preferences
         )
+    }
+}
+
+extension ShellComposition {
+    private static func makeArticleDetailLoader(runtime: ShellCompositionRuntime) -> ArticleDetailLoader {
+        ArticleDetailLoader { operation in
+            guard !runtime.usesUITestOfflineMode else { throw URLError(.notConnectedToInternet) }
+            let client = try await runtime.graphQLClients.client(timeout: 5)
+            return try await client.execute(operation)
+        }
     }
 
     private static func makeRuntime() -> ShellCompositionRuntime {
@@ -137,11 +125,7 @@ enum ShellComposition {
         let uiTestHomePerekID = ProcessInfo.processInfo.environment["TANAH_UI_TEST_HOME_PEREK_ID"]
             .flatMap(Int.init)
             .flatMap { (1...929).contains($0) ? $0 : nil }
-        let userDefaultsStore = UserDefaultsPreferenceStore()
-        let preferenceStore: any KeyValuePreferenceStoring =
-            ProcessInfo.processInfo.environment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] == "1"
-            ? UITestMasoraMenuPreferenceStore(base: userDefaultsStore)
-            : userDefaultsStore
+        let preferenceStore = makePreferenceStore()
         return ShellCompositionRuntime(
             diagnosticLogger: diagnosticLogger,
             configuration: configuration,
@@ -157,14 +141,34 @@ enum ShellComposition {
         )
     }
 
+    private static func makePreferenceStore() -> UserDefaultsPreferenceStore {
+        let environment = ProcessInfo.processInfo.environment
+        guard let testStateID = environment["TANAH_UI_TEST_STATE_ID"],
+            let defaults = UserDefaults(suiteName: "TanahDaily929UITests.\(testStateID)")
+        else {
+            return UserDefaultsPreferenceStore()
+        }
+        let store = UserDefaultsPreferenceStore(defaults: defaults)
+        let masoraKey = ShellPreferences.masoraMenuEnabledKey
+        if environment["TANAH_UI_TEST_MASORA_MENU_ENABLED"] == "1", store.boolIfPresent(forKey: masoraKey) == nil {
+            store.setBool(true, forKey: masoraKey)
+        }
+        return store
+    }
+
     private static func makeStarterService(runtime: ShellCompositionRuntime) -> StarterSnapshotService {
-        StarterSnapshotService(
-            cacheStore: FileJSONSnapshotCacheStore(
-                fileURL: runtime.applicationDataDirectory.appendingPathComponent(
-                    "starter_cache.json",
-                    isDirectory: false
-                )
-            ),
+        let cacheStore: any JSONSnapshotCacheStoring
+        if runtime.usesUITestOfflineMode,
+            let fixture = ProcessInfo.processInfo.environment["TANAH_UI_TEST_STARTER_SNAPSHOT"]
+        {
+            cacheStore = UITestStarterSnapshotStore(data: Data(fixture.utf8))
+        } else {
+            cacheStore = FileJSONSnapshotCacheStore(
+                fileURL: runtime.applicationDataDirectory.appendingPathComponent("starter_cache.json")
+            )
+        }
+        return StarterSnapshotService(
+            cacheStore: cacheStore,
             revisionProbe: {
                 let client = try await runtime.graphQLClients.client(timeout: 2)
                 return try await client.execute(GetStarterRevisionOperation()).starterRevision

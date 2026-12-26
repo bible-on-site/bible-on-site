@@ -6,6 +6,7 @@ import TanahFlipBook
 /// chapter apparatus: no perek headings or chapter pasuk numbers, only the
 /// continuous unit ordinal and mid-verse position marker when one applies.
 struct MasoraUnitFlipBookPageView: View {
+    @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
     let unit: ReadingUnit?
     let pane: FlipBookPane
     let showsSpineEdge: Bool
@@ -137,7 +138,8 @@ struct MasoraUnitFlipBookPageView: View {
 
     private func pasukRow(_ row: MasoraPasukRow) -> some View {
         Text("\(row.positionMarker)  \(row.text)")
-            .font(.body)
+            .font(.system(size: scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor))
+            .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)
             .foregroundStyle(HomeColors.primaryText)
@@ -179,10 +181,7 @@ struct MasoraUnitFlipBookPageView: View {
                     .foregroundStyle(HomeColors.primaryText.opacity(0.78))
             } else {
                 ForEach(companionArticles.prefix(4), id: \.id) { article in
-                    ReaderCompanionArticleCard(
-                        article: article,
-                        authors: viewModel.starterSnapshot?.authors ?? []
-                    )
+                    ReaderCompanionArticleCard(article: article, viewModel: viewModel)
                 }
             }
         }
