@@ -12,17 +12,20 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Device regression for global search and reader navigation on adaptive windows. */
 @RunWith(AndroidJUnit4::class)
 class GlobalSearchReadingPositionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
+    /** Returning from rail Preferences restores a pasuk reached by scrolling from a search result. */
     @Test
     fun backFromRailPreferencesRestoresTheSearchReaderPasuk() {
         val context = instrumentation.targetContext
         val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
         context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        val search = checkNotNull(device.wait(Until.findObject(By.res(AUTOMATION_PACKAGE, "HomeGlobalSearch")), WAIT_MS))
+        val searchButton = By.res(AUTOMATION_PACKAGE, "HomeGlobalSearch")
+        val search = checkNotNull(device.wait(Until.findObject(searchButton), WAIT_MS))
         assumeTrue("Requires a window with the adaptive rail", device.hasObject(By.res(AUTOMATION_PACKAGE, RAIL_PREFS)))
         search.click()
         val input = checkNotNull(device.wait(Until.findObject(By.res(AUTOMATION_PACKAGE, "PerekSearchInput")), WAIT_MS))

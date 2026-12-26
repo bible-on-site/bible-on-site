@@ -66,8 +66,14 @@ class PerekReaderSurface(
     /** Reports the visible pasuk after user-driven or intentional reading movement. */
     internal var onUserPasukAnchor: ((perekId: Int, pasukNum: Int) -> Unit)? = null
 
+    private val pasukLandingRequest = PasukLandingRequest()
+
     /** A pending pasuk landing — scroll+highlight after the chapter loads. */
-    var pendingPasukLanding: Int? = null
+    var pendingPasukLanding: Int?
+        get() = pasukLandingRequest.target
+        set(value) {
+            pasukLandingRequest.target = value
+        }
 
     /** A process-death focused-pasuk restoration target consumed by the first real payload render. */
     var pendingFocusedPasuk: Int? = null
@@ -327,7 +333,7 @@ class PerekReaderSurface(
      * would let commentary above the target push the landing away.
      */
     private fun consumePendingPasukLandingIfReady() {
-        val landing = pendingPasukLanding ?: return
+        if (pendingPasukLanding == null) return
         val page = carousel.currentPage() as? PerekPageContentView ?: return
         val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
             TaamimPassages.isPassagePerek(displayedPerekId) &&
@@ -335,10 +341,7 @@ class PerekReaderSurface(
             !controller.modes.taamimTableLoadFailed
         val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
             perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-        if (ready) {
-            pendingPasukLanding = null
-            page.scrollToPasukAfterLayout(landing)
-        }
+        pasukLandingRequest.takeIfReady(ready)?.let(page::scrollToPasukAfterLayout)
     }
 
     // --- Page callbacks ---------------------------------------------------------
@@ -391,6 +394,7 @@ class PerekReaderSurface(
             if (perekId != displayedPerekId) {
                 return
             }
+            pasukLandingRequest.onScrollAnchor(userDriven)
             lastAnchorPasuk = anchorPasukNum
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
