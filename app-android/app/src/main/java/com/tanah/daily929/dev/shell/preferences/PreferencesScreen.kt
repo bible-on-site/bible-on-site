@@ -40,6 +40,7 @@ import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.bookmarks.BookmarksEntry
 
 /**
  * The native preferences screen — the perushim pack lifecycle controls and
@@ -55,6 +56,7 @@ internal fun PreferencesScreen(
     consumeDownloadRequest: () -> Boolean,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
+    onOpenBookmarks: () -> Unit,
 ) {
     LaunchedEffect(Unit) {
         interaction.refresh()
@@ -86,6 +88,8 @@ internal fun PreferencesScreen(
             PackCard(interaction)
             Spacer(modifier = Modifier.height(16.dp))
             InlineLimitCard(preferences)
+            Spacer(modifier = Modifier.height(16.dp))
+            BookmarksEntry(onOpenBookmarks)
         }
     }
     if (interaction.removalConfirmationVisible) {

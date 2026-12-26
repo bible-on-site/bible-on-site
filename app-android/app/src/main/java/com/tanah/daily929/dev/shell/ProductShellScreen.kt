@@ -42,6 +42,8 @@ import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.shell.bookmarks.BookmarksManager
+import com.tanah.daily929.dev.shell.bookmarks.BookmarksScreen
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
@@ -263,9 +265,22 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
-    val packInteraction = (route as? ShellRoute.Scaffold)
-        ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
-        ?.let { state.perushimPackInteraction }
+    val destination = (route as? ShellRoute.Scaffold)?.destination
+    if (destination == ShellRoute.ScaffoldDestination.BOOKMARKS) {
+        state.preferences?.let { preferences ->
+            val manager = remember(preferences) { BookmarksManager(preferences) }
+            val rows = remember(manager, state.preferenceVersion, state.catalog) {
+                manager.rows { state.catalog?.perekSource(it) }
+            }
+            BookmarksScreen(manager, rows, capsuleVisible, windowMetrics) { perekId ->
+                navigator.pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId))
+            }
+        }
+        return
+    }
+    val packInteraction = state.perushimPackInteraction.takeIf {
+        destination == ShellRoute.ScaffoldDestination.PREFERENCES
+    }
     if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
@@ -277,6 +292,9 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
+            onOpenBookmarks = {
+                navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS))
+            },
         )
     } else {
         ScaffoldScreen(

@@ -91,6 +91,9 @@ sealed interface ShellRoute {
 
         /** העדפות — the preferences overview. */
         PREFERENCES("preferences"),
+
+        /** סימניות — saved perakim management. */
+        BOOKMARKS("bookmarks"),
     }
 
     /** A scaffold destination instance. */

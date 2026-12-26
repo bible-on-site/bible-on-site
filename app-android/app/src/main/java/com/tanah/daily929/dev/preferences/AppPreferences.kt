@@ -1,5 +1,8 @@
 package com.tanah.daily929.dev.preferences
 
+import java.io.File
+import java.io.IOException
+
 /**
  * Platform key/value edge for application preferences — the runtime shape of
  * what MAUI Essentials writes. Implemented on Android by the application's
@@ -44,7 +47,9 @@ interface PreferenceKeyValueStore {
  */
 class AppPreferences(
     private val store: PreferenceKeyValueStore,
+    bookmarkNamesFile: File? = null,
 ) {
+    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile).apply { migrateLegacy() }
     /** Which perek the reader and featured card resolve: today's (0) or last learnt (1). */
     var perekToLoad: Int
         get() = normalizePerekToLoad(store.getInt(KEY_PEREK_TO_LOAD, PEREK_TO_LOAD_DEFAULT))
@@ -171,21 +176,48 @@ class AppPreferences(
 
     /** The bookmarked perakim id set — stored as the sorted JSON array of the reference. */
     var bookmarkedPerakim: Set<Int>
-        get() = parseBookmarks(store.getString(KEY_BOOKMARKED_PERAKIM, ""))
+        get() = bookmarkNames.readIds()
         set(value) {
-            store.putString(KEY_BOOKMARKED_PERAKIM, serializeBookmarks(value))
+            bookmarkNames.writeIds(value)
             notifyChanged()
         }
 
+    internal fun bookmarkedPerekNames(ids: Set<Int>): Map<Int, String> = try {
+        bookmarkNames.read(ids)
+    } catch (_: IOException) {
+        emptyMap()
+    }
+
+    internal fun renameBookmark(perekId: Int, input: String): Boolean {
+        val ids = bookmarkedPerakim
+        if (perekId !in ids) return false
+        return try {
+            val names = bookmarkNames.read(ids)
+            val name = input.trim()
+            if (name != names[perekId].orEmpty()) {
+                bookmarkNames.write(if (name.isEmpty()) names - perekId else names + (perekId to name))
+                notifyChanged()
+            }
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    internal fun removeBookmark(perekId: Int): Boolean = try {
+        val ids = bookmarkedPerakim
+        if (perekId in ids) bookmarkedPerakim = ids - perekId
+        true
+    } catch (_: IOException) {
+        false
+    }
+
     /** Toggles one perek bookmark; returns the new bookmarked state. */
     fun toggleBookmark(perekId: Int): Boolean {
-        val current = bookmarkedPerakim.toMutableSet()
-        val added = current.add(perekId)
-        if (!added) {
-            current.remove(perekId)
-        }
-        bookmarkedPerakim = current
-        return added
+        val current = bookmarkedPerakim
+        if (perekId in current) return !removeBookmark(perekId)
+        bookmarkedPerakim = current + perekId
+        return true
     }
 
     private fun normalizeFontPercent(value: Double): Double =
@@ -193,20 +225,6 @@ class AppPreferences(
 
     private fun normalizeReadingLetterSpacing(value: Double): Double =
         if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT
-
-    private fun parseBookmarks(json: String): Set<Int> {
-        if (json.isEmpty()) {
-            return emptySet()
-        }
-        val ids = mutableSetOf<Int>()
-        for (match in Regex("-?\\d+").findAll(json)) {
-            match.value.toIntOrNull()?.takeIf { it in MIN_PEREK_ID..MAX_PEREK_ID }?.let { ids.add(it) }
-        }
-        return ids
-    }
-
-    private fun serializeBookmarks(ids: Set<Int>): String =
-        ids.sorted().joinToString(",", "[", "]")
 
     /** Listener registration for the single preferences-changed event shape. */
     fun addChangeListener(listener: () -> Unit) {
@@ -331,8 +349,8 @@ class AppPreferences(
 
         private const val PEREK_TO_LOAD_LAST_LEARNT = 1
         private const val ABSENT_SENTINEL = -1
-        private const val MIN_PEREK_ID = 1
-        private const val MAX_PEREK_ID = 929
+        internal const val MIN_PEREK_ID = 1
+        internal const val MAX_PEREK_ID = 929
 
         private fun normalizePerekToLoad(value: Int): Int =
             if (value == PEREK_TO_LOAD_LAST_LEARNT) PEREK_TO_LOAD_LAST_LEARNT else PEREK_TO_LOAD_DEFAULT
