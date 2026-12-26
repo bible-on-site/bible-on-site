@@ -9,13 +9,14 @@ import UIKit
 struct ShellNavigationController: UIViewControllerRepresentable {
     let model: ShellViewModel
     let rootContent: AnyView
+    @Environment(\.sizeCategory) private var sizeCategory
 
     func makeCoordinator() -> Coordinator {
         Coordinator(model: model)
     }
 
     func makeUIViewController(context: Context) -> UINavigationController {
-        let rootController = UIHostingController(rootView: rootContent)
+        let rootController = UIHostingController(rootView: rootContent.environment(\.font, AppTypography.font(.body)))
         rootController.view.backgroundColor = .clear
         Self.configureRootNavigationItem(rootController, coordinator: context.coordinator)
 
@@ -33,11 +34,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             blue: 231 / 255,
             alpha: 1
         )
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithDefaultBackground()
-        navigationController.navigationBar.standardAppearance = appearance
-        navigationController.navigationBar.compactAppearance = appearance
-        navigationController.navigationBar.scrollEdgeAppearance = appearance
+        context.coordinator.updateTypography(on: navigationController.navigationBar, sizeCategory: sizeCategory)
         // Restored routes already exist when this controller is first created.
         // Install them before UIKit's initial didShow so that presentation is
         // not mistaken for a system Back pop of every restored destination.
@@ -46,10 +43,13 @@ struct ShellNavigationController: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ navigationController: UINavigationController, context: Context) {
+        context.coordinator.updateTypography(on: navigationController.navigationBar, sizeCategory: sizeCategory)
         context.coordinator.synchronize(navigationController: navigationController)
     }
 
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+        private var navigationSizeCategory: ContentSizeCategory?
+
         private let model: ShellViewModel
         private weak var navigationController: UINavigationController?
         private var routes: [ShellRoute] = []
@@ -139,7 +139,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
             if canApplyRetargetInPlace {
                 for index in changedRetargetIndexes {
                     let controller = navigationController.viewControllers[index + 1] as? UIHostingController<AnyView>
-                    controller?.rootView = AnyView(ShellDestinationView(route: desiredRoutes[index], viewModel: model))
+                    controller?.rootView = destinationView(for: desiredRoutes[index])
                     if let controller {
                         ShellNavigationController.configureDestinationNavigationItem(
                             controller,
@@ -258,9 +258,7 @@ struct ShellNavigationController: UIViewControllerRepresentable {
         }
 
         private func makeController(route: ShellRoute) -> UIViewController {
-            let controller = UIHostingController(
-                rootView: AnyView(ShellDestinationView(route: route, viewModel: model))
-            )
+            let controller = UIHostingController(rootView: destinationView(for: route))
             controller.view.backgroundColor = .systemBackground
             ShellNavigationController.configureDestinationNavigationItem(controller, route: route, coordinator: self)
             return controller
@@ -345,5 +343,18 @@ extension ShellNavigationController {
         back.accessibilityLabel = "חזרה"
         back.accessibilityIdentifier = "TopBarBackButton"
         return back
+    }
+}
+
+extension ShellNavigationController.Coordinator {
+    fileprivate func updateTypography(on bar: UINavigationBar, sizeCategory: ContentSizeCategory) {
+        guard navigationSizeCategory != sizeCategory else { return }
+        navigationSizeCategory = sizeCategory
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(sizeCategory))
+        AppTypography.applyNavigationAppearance(to: bar, compatibleWith: traits)
+    }
+
+    fileprivate func destinationView(for route: ShellRoute) -> AnyView {
+        AnyView(ShellDestinationView(route: route, viewModel: model).environment(\.font, AppTypography.font(.body)))
     }
 }

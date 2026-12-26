@@ -29,11 +29,27 @@ public struct ArticleDetailPresentation: Equatable, Sendable {
 public enum ArticleHTMLDocument {
     public static let baseURL = URL(string: "https://xn--febl3a.co.il/")!
 
-    public static func isSameDocumentFragment(_ url: URL) -> Bool {
+    public static func isSameDocumentFragment(_ url: URL, documentURL: URL = baseURL) -> Bool {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true), components.fragment != nil
         else { return false }
         components.fragment = nil
-        return components.url == baseURL
+        return components.url == documentURL
+    }
+
+    public static func linkDestination(_ url: URL, documentURL: URL) -> URL? {
+        guard url.isFileURL else { return url }
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+            let document = URLComponents(url: documentURL, resolvingAgainstBaseURL: true)
+        else { return nil }
+        let directory = document.percentEncodedPath
+        if components.percentEncodedPath.hasPrefix(directory) {
+            components.percentEncodedPath = "/" + components.percentEncodedPath.dropFirst(directory.count)
+        }
+        var destination = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        destination?.percentEncodedPath = components.percentEncodedPath
+        destination?.percentEncodedQuery = components.percentEncodedQuery
+        destination?.percentEncodedFragment = components.percentEncodedFragment
+        return destination?.url
     }
 
     public static func render(detail: ArticleDetailPresentation, fontSize: Double) -> String {
@@ -44,13 +60,22 @@ public enum ArticleHTMLDocument {
             <!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';
+                font-src file:;
                 img-src https://bible-on-site-assets.s3.il-central-1.amazonaws.com;
                 base-uri https://xn--febl3a.co.il; form-action 'none'">
             <style>
-            :root { color-scheme: light dark; font: \(fontSize)px -apple-system, sans-serif; }
+            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-Regular.ttf'); font-weight: 400; }
+            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-SemiBold.ttf'); font-weight: 600; }
+            @font-face { font-family: 'Al Heperek UI'; src: url('AlHeperekUI-Bold.ttf'); font-weight: 700; }
+            :root {
+                color-scheme: light dark;
+                font-size: \(fontSize)px;
+                font-family: 'Al Heperek UI', 'AlHeperekUI', sans-serif;
+            }
             body {
                 max-width: 760px; margin: auto; padding: 16px 24px 32px; line-height: 1.65; overflow-wrap: anywhere;
             }
+            body * { font-family: inherit !important; }
             h1 { line-height: 1.25; margin: 0 0 .4em; font-size: 1.65em; }
             a { color: LinkText; }
             .badge { font-size: .85em; }

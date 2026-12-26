@@ -3,6 +3,30 @@ import TanahFeatureState
 import XCTest
 
 final class ArticleDetailPresentationTests: XCTestCase {
+    func testArticleDocumentUsesOnlyTheBundledFontFamily() {
+        let detail = ArticleDetailPresentation(articleID: 7, snapshot: nil)
+        let html = ArticleHTMLDocument.render(detail: detail, fontSize: 17)
+        for (weight, face) in [(400, "Regular"), (600, "SemiBold"), (700, "Bold")] {
+            XCTAssertTrue(html.contains("src: url('AlHeperekUI-\(face).ttf'); font-weight: \(weight);"))
+        }
+        XCTAssertEqual(html.components(separatedBy: "@font-face").count - 1, 3)
+        XCTAssertTrue(html.contains("font-family: 'Al Heperek UI', 'AlHeperekUI', sans-serif;"))
+        XCTAssertFalse(html.contains("-apple-system"))
+    }
+
+    func testBundledDocumentKeepsFootnotesLocalAndRoutesRelativeLinksToTheWebsite() throws {
+        let document = URL(fileURLWithPath: "/app-directory/", isDirectory: true)
+        let footnote = try XCTUnwrap(URL(string: "#note", relativeTo: document))
+        let relative = try XCTUnwrap(URL(string: "929/1?query=two%20words#pasuk", relativeTo: document))
+        let site = try XCTUnwrap(URL(string: "https://xn--febl3a.co.il/929/1?query=two%20words#pasuk"))
+        let external = try XCTUnwrap(URL(string: "https://example.com/path"))
+
+        XCTAssertTrue(ArticleHTMLDocument.isSameDocumentFragment(footnote, documentURL: document))
+        XCTAssertFalse(ArticleHTMLDocument.isSameDocumentFragment(relative, documentURL: document))
+        XCTAssertEqual(ArticleHTMLDocument.linkDestination(relative, documentURL: document), site)
+        XCTAssertEqual(ArticleHTMLDocument.linkDestination(external, documentURL: document), external)
+    }
+
     func testOnlyFragmentsOfTheArticleDocumentStayInTheWebView() throws {
         let footnote = try XCTUnwrap(URL(string: "#footnote-1", relativeTo: ArticleHTMLDocument.baseURL))
         let otherPage = try XCTUnwrap(URL(string: "https://xn--febl3a.co.il/929/1#footnote-1"))

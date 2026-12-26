@@ -86,7 +86,7 @@ struct ReaderFlipBookView: View {
 
                 if cancelledTurnVisible {
                     Text("ההיפוך בוטל")
-                        .font(.footnote.weight(.semibold))
+                        .font(AppTypography.font(.footnote, weight: .semibold))
                         .foregroundStyle(HomeColors.blue)
                         .padding(.vertical, 4)
                         .accessibilityIdentifier("FlipBookTurnCancelled")
@@ -364,7 +364,7 @@ extension ReaderFlipBookView {
                         .accessibilityIdentifier(copy.loadingID)
                 case .failed:
                     Text(copy.failure)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .foregroundStyle(HomeColors.primaryText)
                     Button("נסה שוב") {
                         divisionLoadState = .loading
@@ -376,14 +376,14 @@ extension ReaderFlipBookView {
                     .accessibilityIdentifier(copy.retryID)
                 case .loaded, .unavailable:
                     Text(copy.unavailable)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(HomeColors.primaryText)
                         .accessibilityIdentifier(copy.unavailableID)
                 }
             } else if readerKind == .moed {
                 Text("המועד אינו זמין בקטלוג")
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(HomeColors.primaryText)
                     .accessibilityIdentifier("MoedUnitUnavailable")

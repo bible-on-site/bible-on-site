@@ -81,13 +81,13 @@ struct AuthorProfileRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(author.name)
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                 if !author.details.isEmpty {
                     Text(author.details)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                 }
                 Text("\(author.articlesCount) מאמרים")
-                    .font(.caption.weight(.semibold))
+                    .font(AppTypography.font(.caption, weight: .semibold))
                     .foregroundStyle(HomeColors.blue)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

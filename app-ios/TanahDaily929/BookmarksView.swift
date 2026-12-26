@@ -11,7 +11,7 @@ struct BookmarksView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("הקישו על סימניה כדי לפתוח את הפרק. אפשר לתת שם משלכם או להשאיר את מקור הפרק.")
-                    .font(.footnote)
+                    .font(AppTypography.font(.footnote))
                     .foregroundStyle(.secondary)
                 if viewModel.bookmarkRows.isEmpty {
                     emptyState
@@ -45,10 +45,10 @@ struct BookmarksView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text("אין סימניות עדיין")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .accessibilityIdentifier("BookmarksEmptyLabel")
             Text("שמרו סימניה בסרגל הקריאה כדי לחזור לפרק בקלות")
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
                 .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -85,9 +85,9 @@ struct BookmarksView: View {
             viewModel.activate(route: .calendarReader(.calendar(perekID: row.perekID)))
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.displayTitle).font(.headline)
+                Text(row.displayTitle).font(AppTypography.font(.headline))
                 if row.hasCustomName {
-                    Text(row.source).font(.footnote).foregroundStyle(.secondary)
+                    Text(row.source).font(AppTypography.font(.footnote)).foregroundStyle(.secondary)
                 }
             }
             .multilineTextAlignment(.leading)

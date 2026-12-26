@@ -32,13 +32,13 @@ struct HomeTileButton: View {
                 .accessibilityHidden(true)
             Spacer(minLength: 8)
             Text(tile.title)
-                .font(tile.title.count > 14 ? Font.title3.weight(.bold) : Font.title2.weight(.bold))
+                .font(AppTypography.font(tile.title.count > 14 ? .title3 : .title2, weight: .bold))
                 .foregroundStyle(titleColor)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !tile.subtitle.isEmpty {
                 Text(tile.subtitle)
-                    .font(.footnote)
+                    .font(AppTypography.font(.footnote))
                     .foregroundStyle(titleColor.opacity(0.72))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,7 +58,7 @@ struct HomeTileButton: View {
                     .font(.system(size: 145))
                 if tile.automationID == "HomeMoadim" {
                     Text("ט\"ו")
-                        .font(.system(size: 38, weight: .bold))
+                        .font(AppTypography.font(size: 38, relativeTo: .largeTitle, weight: .bold))
                         .offset(y: 13)
                 }
             }
@@ -69,18 +69,18 @@ struct HomeTileButton: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 Text(heroEyebrow)
-                    .font(.subheadline.weight(.bold))
+                    .font(AppTypography.font(.subheadline, weight: .bold))
                     .foregroundStyle(Color.white)
                 Text(tile.title)
-                    .font(.title.weight(.bold))
+                    .font(AppTypography.font(.title, weight: .bold))
                     .foregroundStyle(Color.white)
                 Text(tile.subtitle)
-                    .font(.subheadline)
+                    .font(AppTypography.font(.subheadline))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 18) {
                     Text(heroActionTitle)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                     Image(systemName: "arrow.left")
                         .font(.headline)
                         .accessibilityHidden(true)

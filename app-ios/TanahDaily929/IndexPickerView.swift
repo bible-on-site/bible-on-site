@@ -132,7 +132,7 @@ struct IndexPickerView: View {
 
     private func columnHeader(_ title: String) -> some View {
         Text(title)
-            .font(.caption)
+            .font(AppTypography.font(.caption))
             .foregroundStyle(Color.secondary)
             .frame(maxWidth: .infinity)
     }
@@ -198,7 +198,7 @@ struct IndexPickerView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
                 .foregroundStyle(selected ? Color.white : HomeColors.primaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 8)

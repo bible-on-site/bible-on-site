@@ -5,12 +5,12 @@ struct TermsView: View {
     var body: some View {
         StaticInfoScreen {
             Text(StaticInfoContent.termsTitle)
-                .font(.title2.bold())
+                .font(AppTypography.font(.title2, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             ForEach(StaticInfoContent.termsSections) { section in
                 VStack(alignment: .leading, spacing: 12) {
                     Text(section.title)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .accessibilityAddTraits(.isHeader)
                     ForEach(section.blocks.indices, id: \.self) { index in
                         blockView(section.blocks[index])
@@ -26,7 +26,7 @@ struct TermsView: View {
         switch block {
         case .heading(let title):
             Text(title)
-                .font(.subheadline.bold())
+                .font(AppTypography.font(.subheadline, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
             Text(text)

@@ -85,7 +85,7 @@ struct HomeView: View {
                     .foregroundStyle(HomeColors.blue)
                     .accessibilityHidden(true)
                 Text("חיפוש בתנ\"ך ובאפליקציה")
-                    .font(.body)
+                    .font(AppTypography.font(.body))
                     .foregroundStyle(HomeColors.primaryText)
                 Spacer()
             }
@@ -112,7 +112,7 @@ struct HomeView: View {
     private var hero: some View {
         HStack(alignment: .bottom) {
             Text("פרק אחד.\nעולם שלם.")
-                .font(.largeTitle.weight(.bold))
+                .font(AppTypography.font(.largeTitle, weight: .bold))
                 .foregroundStyle(HomeColors.primaryText)
                 .lineSpacing(2)
             Spacer()
@@ -121,7 +121,7 @@ struct HomeView: View {
                     .fill(HomeColors.blue)
                     .frame(width: 35, height: 5)
                 Text(viewModel.services.hebrewClock.learningWeekdayName())
-                    .font(.footnote)
+                    .font(AppTypography.font(.footnote))
                     .foregroundStyle(HomeColors.primaryText)
             }
             .padding(.bottom, 7)
@@ -133,12 +133,12 @@ struct HomeView: View {
             featuredCard(layoutPolicy: layoutPolicy)
             if case .failed = viewModel.homeState {
                 Text("לא ניתן לטעון את הפרק כרגע")
-                    .font(.footnote)
+                    .font(AppTypography.font(.footnote))
                     .foregroundStyle(HomeColors.primaryText.opacity(0.72))
                 Button("ניסיון נוסף") {
                     viewModel.retryFeaturedPerek()
                 }
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 17)
                 .padding(.vertical, 13)
@@ -189,10 +189,10 @@ struct HomeView: View {
     private var verse: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("גַּל עֵינַי וְאַבִּיטָה נִפְלָאוֹת מִתּוֹרָתֶךָ")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .foregroundStyle(HomeColors.primaryText)
             Text("תהלים קיט יח")
-                .font(.footnote)
+                .font(AppTypography.font(.footnote))
                 .foregroundStyle(HomeColors.primaryText.opacity(0.72))
         }
     }
@@ -213,7 +213,7 @@ struct FeaturedPerekCardContent: View {
     var body: some View {
         ZStack {
             Text(glyph)
-                .font(.system(size: 150, weight: .bold))
+                .font(AppTypography.font(size: 150, relativeTo: .largeTitle, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.13))
                 .rotationEffect(.degrees(-12))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -222,20 +222,20 @@ struct FeaturedPerekCardContent: View {
             VStack(spacing: 12) {
                 HStack {
                     Text(heading)
-                        .font(.subheadline.weight(.bold))
+                        .font(AppTypography.font(.subheadline, weight: .bold))
                     Spacer()
                     if let caption {
                         Text(caption)
-                            .font(.caption)
+                            .font(AppTypography.font(.caption))
                     }
                 }
                 Text(source)
-                    .font(.title.weight(.bold))
+                    .font(AppTypography.font(.title, weight: .bold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("HomeDailySource")
                 if !title.isEmpty {
                     Text(title)
-                        .font(.subheadline)
+                        .font(AppTypography.font(.subheadline))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Group {
@@ -265,10 +265,10 @@ struct FeaturedPerekCardContent: View {
     private var counts: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verseCountText)
-                .font(.footnote)
+                .font(AppTypography.font(.footnote))
                 .accessibilityIdentifier("HomeVerseCount")
             Text(articleCountText)
-                .font(.footnote)
+                .font(AppTypography.font(.footnote))
                 .accessibilityIdentifier("HomeArticleCount")
         }
     }
@@ -276,7 +276,7 @@ struct FeaturedPerekCardContent: View {
     private var actionContent: some View {
         HStack(spacing: 16) {
             Text(actionTitle)
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "arrow.left")

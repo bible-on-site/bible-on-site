@@ -107,13 +107,16 @@ struct ReaderTurnControls: View {
             keyboardShortcut.character == KeyEquivalent.rightArrow.character
             ? "chevron.right" : "chevron.left"
         return Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .labelStyle(ReaderTurnLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
-                .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? HomeColors.readerControlTint : HomeColors.primaryText.opacity(0.72))
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 44)
-                .background(HomeColors.blue.opacity(enabled ? 0.14 : 0.07), in: Capsule())
+            Label {
+                Text(title).font(AppTypography.font(.body, weight: .semibold))
+            } icon: {
+                Image(systemName: systemImage).font(.body.weight(.semibold))
+            }
+            .labelStyle(ReaderTurnLabelStyle(iconOnly: dynamicTypeSize.isAccessibilitySize))
+            .foregroundStyle(enabled ? HomeColors.readerControlTint : HomeColors.primaryText.opacity(0.72))
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+            .background(HomeColors.blue.opacity(enabled ? 0.14 : 0.07), in: Capsule())
         }
         .buttonStyle(ReaderTurnButtonStyle())
         .hoverEffect(.highlight)

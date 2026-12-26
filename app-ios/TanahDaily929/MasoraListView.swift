@@ -48,13 +48,13 @@ struct MasoraListView: View {
     private var introduction: some View {
         VStack(alignment: .trailing, spacing: 7) {
             Text("חלוקת המסורה לקריאה רצופה")
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.primaryText)
             Text(
                 "בחירת ספר מציגה את פרשות המסורה שלו לפי הסדר הקנוני, "
                     + "כולל גבולות בתוך פסוק במקומות שבהם המסורה מחלקת אותו."
             )
-            .font(.subheadline)
+            .font(AppTypography.font(.subheadline))
             .lineSpacing(4)
             .multilineTextAlignment(.trailing)
             .foregroundStyle(HomeColors.primaryText.opacity(0.7))
@@ -101,7 +101,7 @@ struct MasoraListView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(selectedSection?.seferName ?? "בחירת ספר")
-                    .font(.headline)
+                    .font(AppTypography.font(.headline))
                     .foregroundStyle(HomeColors.blue)
                 Spacer(minLength: 12)
                 Image(systemName: "chevron.down")
@@ -121,7 +121,7 @@ struct MasoraListView: View {
 
     private var unavailableContent: some View {
         Text("חלוקת המסורה אינה זמינה בחבילת התוכן המקומית")
-            .font(.headline)
+            .font(AppTypography.font(.headline))
             .multilineTextAlignment(.trailing)
             .foregroundStyle(HomeColors.primaryText.opacity(0.76))
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -132,7 +132,7 @@ struct MasoraListView: View {
     private var failureContent: some View {
         VStack(spacing: 12) {
             Text("טעינת חלוקת המסורה נכשלה")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .foregroundStyle(HomeColors.primaryText)
             Button("נסה שוב") {
                 loadState = .loading
@@ -151,7 +151,7 @@ struct MasoraListView: View {
     private func seferSection(_ section: ReadingUnitListSection) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
             Text(section.seferName)
-                .font(.title3.weight(.bold))
+                .font(AppTypography.font(.title3, weight: .bold))
                 .foregroundStyle(HomeColors.blue)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 4)
@@ -177,12 +177,12 @@ struct MasoraListView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(unit.heading)
-                        .font(.headline)
+                        .font(AppTypography.font(.headline))
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(HomeColors.primaryText)
                     if let closingBreak = unit.closingBreak {
                         Text(closingBreak.displayLabel)
-                            .font(.subheadline)
+                            .font(AppTypography.font(.subheadline))
                             .multilineTextAlignment(.trailing)
                             .foregroundStyle(HomeColors.primaryText.opacity(0.64))
                     }
