@@ -18,6 +18,12 @@
     <item name="HomeScrollView" type="id" />
     <item name="HomePreferences" type="id" />
     <item name="HomeGlobalSearch" type="id" />
+    <item name="PerekSearchInput" type="id" />
+    <item name="ClearSearchButton" type="id" />
+    <item name="SearchResults" type="id" />
+    <item name="SearchResultTitle" type="id" />
+    <item name="SearchStatus" type="id" />
+    <item name="RecentSearchPhrase" type="id" />
     <item name="HomeDailyPerek" type="id" />
     <item name="HomeDailySource" type="id" />
     <item name="HomeVerseCount" type="id" />

@@ -45,6 +45,8 @@ import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
+import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
+import com.tanah.daily929.dev.shell.search.rememberGlobalSearchState
 
 /**
  * The declarative product shell. Compose observes [ShellState]; the navigator
@@ -208,6 +210,7 @@ private fun ShellAnimatedNavigationContent(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
+    val searchState = rememberGlobalSearchState(state.navigationModel.stackSnapshot())
     val context = LocalContext.current
     val animationsEnabled = remember {
         Settings.Global.getFloat(
@@ -238,7 +241,7 @@ private fun ShellAnimatedNavigationContent(
             }
         },
         label = "ShellNavigation",
-        contentKey = { it.version },
+        contentKey = { if (it.route == ShellRoute.HomeSearch) -it.depth else it.version },
     ) { target ->
         when (val route = target.route) {
             is ShellRoute.Home -> HomeScreen(
@@ -249,6 +252,15 @@ private fun ShellAnimatedNavigationContent(
                 windowMetrics = windowMetrics,
                 callbacks = homeCallbacks(navigator),
             )
+            ShellRoute.HomeSearch -> searchState.SaveableStateProvider(target.depth) {
+                GlobalSearchScreen(state.catalog, capsuleVisible) { hit ->
+                    when (val destination = hit.route) {
+                        null -> navigator.openIndexPicker()
+                        ShellRoute.Home -> navigator.navigateHome()
+                        else -> navigator.pushUser(destination)
+                    }
+                }
+            }
             else -> ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
         }
     }

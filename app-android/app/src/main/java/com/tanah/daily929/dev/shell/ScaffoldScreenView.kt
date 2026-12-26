@@ -57,7 +57,6 @@ internal fun ScaffoldScreen(
     } else {
         SingleScaffoldColumn(
             title = when (route) {
-                is ShellRoute.HomeSearch -> ShellCopy.SEARCH_PLACEHOLDER
                 is ShellRoute.Scaffold -> DESTINATION_TITLES[route.destination] ?: route.destination.routeName
                 else -> ShellCopy.LOADING_TITLE
             },
