@@ -1,7 +1,8 @@
 import Foundation
-import TanahFeatureState
 import TanahPlatform
 import XCTest
+
+@testable import TanahFeatureState
 
 @MainActor
 final class ShellViewModelScenePhaseTests: XCTestCase {
@@ -87,9 +88,13 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
                 startupSettled: {}
             )
         )
-        let viewModel = ShellViewModel(
-            services: makeServices(homeModel: homeModel, catalog: catalog)
+        let track = try RecitationFixture.track()
+        let recitation = ReaderRecitationController(
+            source: { _, _ in track }, pesukim: { _ in RecitationFixture.pesukim },
+            player: ClockRecitationAudioPlayer(now: { 0 }), ownership: nil
         )
+        let viewModel = ShellViewModel(
+            services: makeServices(homeModel: homeModel, catalog: catalog), recitation: recitation)
 
         viewModel.start()
         let startupFinished = await waitForShellCondition { viewModel.startupComplete }
@@ -104,6 +109,7 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
 
         viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
         XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        await verifyArticleStopsRecitationAndPreservesAnchor(viewModel, recitation: recitation)
         viewModel.goHome()
         let homePresented = await waitForShellCondition { viewModel.navigationPath.isEmpty }
         XCTAssertTrue(homePresented)
@@ -249,6 +255,32 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
         return condition()
+    }
+}
+
+extension ShellViewModelScenePhaseTests {
+    private func verifyArticleStopsRecitationAndPreservesAnchor(
+        _ viewModel: ShellViewModel, recitation: ReaderRecitationController
+    ) async {
+        recitation.start(perekID: 1)
+        let playing = await waitForShellCondition { recitation.state == .playing }
+        XCTAssertTrue(playing)
+        let article = ShellRoute.articleDetail(articleID: 1, perekID: 1, searchPhrase: nil)
+        viewModel.activate(route: article)
+        let articlePresented = await waitForShellCondition { viewModel.navigationPath.last == article }
+        XCTAssertTrue(articlePresented)
+        XCTAssertEqual(recitation.state, .idle)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        viewModel.navigationPresentationDidSettle()
+        let articleSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(articleSettled)
+        viewModel.goBack()
+        let readerRestored = await waitForShellCondition { viewModel.navigationPath.last?.isReader == true }
+        XCTAssertTrue(readerRestored)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+        viewModel.navigationPresentationDidSettle()
+        let restoredReaderSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(restoredReaderSettled)
     }
 }
 

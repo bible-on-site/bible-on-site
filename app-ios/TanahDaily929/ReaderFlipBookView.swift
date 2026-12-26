@@ -11,6 +11,7 @@ private enum ReadingDivisionLoadState {
 }
 
 struct ReaderFlipBookView: View {
+    @StateObject private var recitationSelection = ReaderRecitationSelection()
     let target: ReaderTarget
     let readerKind: ReaderKind
     @ObservedObject var viewModel: ShellViewModel
@@ -99,6 +100,9 @@ struct ReaderFlipBookView: View {
                         .accessibilityIdentifier("FlipBookTurnCancelled")
                 }
 
+                if readerKind == .calendar && viewModel.preferencesSnapshot.qriynotEnabled {
+                    ReaderRecitationBar(viewModel: viewModel, perekID: selectedUnitID, selection: recitationSelection)
+                }
                 Divider()
                 ReaderTurnControls(
                     readerKind: readerKind,
@@ -106,6 +110,8 @@ struct ReaderFlipBookView: View {
                     firstUnitID: pages.first?.id,
                     lastUnitID: pages.last?.id,
                     turnController: turnController,
+                    isBookmarked: viewModel.isBookmarked(selectedUnitID),
+                    toggleBookmark: { viewModel.toggleBookmark(selectedUnitID) },
                     companionAction: compactCompanionAction(usesSpread: usesSpread)
                 )
             }
@@ -124,6 +130,7 @@ struct ReaderFlipBookView: View {
             }
             selectedUnitID = unitID
         }
+        .onChange(of: selectedUnitID) { _ in recitationSelection.pesukim = nil }
     }
 
     private func flipBookReader(usesSpread: Bool) -> some View {
@@ -158,9 +165,7 @@ struct ReaderFlipBookView: View {
     }
 
     private func compactCompanionAction(usesSpread: Bool) -> (() -> Void)? {
-        guard showsCompactCompanionAccess(usesSpread: usesSpread) else {
-            return nil
-        }
+        guard showsCompactCompanionAccess(usesSpread: usesSpread) else { return nil }
         return {
             companionPresented = true
         }
@@ -252,6 +257,8 @@ extension ReaderFlipBookView {
                 && viewModel.navigationPath.last == .calendarReader(target),
             initialPasukNumber: initialAnchor(for: unitID),
             highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
+            studyDateNumber: target.studyDateNumber,
+            recitationSelection: recitationSelection,
             onVisiblePasukChange: { pasukNumber in
                 viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
             },

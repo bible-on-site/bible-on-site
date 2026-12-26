@@ -11,16 +11,17 @@ public final class ShellViewModel: ObservableObject {
     @Published public private(set) var homeState: HomeFeaturedState = .idle
     @Published public private(set) var starterSnapshot: GetStarterOperation.StarterSnapshot?
     @Published public private(set) var moadimCatalog = MoadimCatalogState()
-    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot()
+    @Published var bookmarkState: ShellBookmarkState
+    @Published public private(set) var preferencesSnapshot = ShellPreferenceSnapshot() {
+        didSet { recitation.applyPreferences(preferencesSnapshot) }
+    }
     @Published public var indexPickerPresented = false
     public private(set) var readerVisibleAnchorByReaderKind: [ReaderKind: [Int: Int]] = [:]
-
+    public let recitation: ReaderRecitationController
     /// Compatibility projection for the original calendar-reader contract.
     /// Division readers use the same in-memory mechanism keyed by their own
     /// unit IDs, so overlapping numeric IDs never collide across reader kinds.
-    public var readerVisiblePasukByPerek: [Int: Int] {
-        readerVisibleAnchorByReaderKind[.calendar] ?? [:]
-    }
+    public var readerVisiblePasukByPerek: [Int: Int] { readerVisibleAnchorByReaderKind[.calendar] ?? [:] }
 
     public let services: ShellServices
     private var startupTask: Task<Void, Never>?
@@ -29,9 +30,10 @@ public final class ShellViewModel: ObservableObject {
     private var starterObservationTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var systemBackBeginTask: Task<Void, Never>?
-
-    public init(services: ShellServices) {
+    public init(services: ShellServices, recitation: ReaderRecitationController? = nil) {
         self.services = services
+        self.recitation = recitation ?? .live(catalog: services.catalogService)
+        bookmarkState = ShellBookmarkState(entries: services.preferences.bookmarks.load())
     }
 
     public func start() {
@@ -161,11 +163,10 @@ public final class ShellViewModel: ObservableObject {
         recordLastLearntPerek(from: state.stack.last)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
-        if !state.stack.contains(where: \.isReader) {
-            readerVisibleAnchorByReaderKind.removeAll()
-        }
+        if !state.stack.contains(where: \.isReader) { readerVisibleAnchorByReaderKind.removeAll() }
+        guard state.stack.last?.isReader != true else { return }
+        if recitation.state != .idle || recitation.hint != nil { recitation.stop() }
     }
-
     public func updateReaderVisiblePasuk(_ pasukNumber: Int, forPerek perekID: Int) {
         updateReaderVisibleAnchor(pasukNumber, forUnit: perekID, readerKind: .calendar)
     }
@@ -213,7 +214,7 @@ public final class ShellViewModel: ObservableObject {
     public func readerDidTurn(toUnit unitID: Int) {
         Task {
             let changed = await services.navigationCoordinator.updateCurrentReaderTarget(
-                ReaderTarget(unitID: unitID)
+                ReaderTarget(unitID: unitID, studyDateNumber: navigationPath.last?.readerTarget?.studyDateNumber)
             )
             guard changed else {
                 return

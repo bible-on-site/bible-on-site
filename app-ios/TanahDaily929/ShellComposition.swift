@@ -352,6 +352,13 @@ extension ShellComposition {
 
 extension ShellViewModel {
     static func production() -> ShellViewModel {
-        ShellViewModel(services: ShellComposition.makeServices())
+        let services = ShellComposition.makeServices()
+        #if DEBUG
+        let useFixture = ProcessInfo.processInfo.arguments.contains("-UITestRecitationFixture")
+        #else
+        let useFixture = false
+        #endif
+        return ShellViewModel(
+            services: services, recitation: .live(catalog: services.catalogService, useFixture: useFixture))
     }
 }
