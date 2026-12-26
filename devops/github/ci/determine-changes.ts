@@ -990,8 +990,10 @@ function scopedSharedCiFiles(
 		} else if (ignoreUnscoped) {
 			// Queue validation reruns module code interactions, not orchestration-only
 			// edits each entry already validated on its pull request. An exact owner
-			// above still selects that module so its required check exists.
-			scopes.set(file, []);
+			// above still selects that module so its required check exists. Perushim
+			// generation is the inverse case: ci-only inputs are deliberately
+			// queue-only, so this is their one validation stage.
+			scopes.set(file, ["perushim_pipeline"]);
 		}
 	}
 	return scopes;

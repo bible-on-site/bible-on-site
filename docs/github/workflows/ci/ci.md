@@ -147,7 +147,9 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     or structural edit remains shared. In merge-queue validation, ambiguous
     edits to these two orchestration files do not repeat every module lane that
     each queued pull request already ran; an exactly owned lane still runs so
-    its required check exists. This scoping never changes `module_changed`.
+    its required check exists. Perushim generation remains selected because
+    CI-only Perushim inputs are deliberately queue-only. This scoping never
+    changes `module_changed`.
   - `app_ios_swift` is a CI-only migration module: every `app-ios/**` path
     matches its `ciOnlyPattern`, so scaffold work runs the native Swift lane
     while `app_ios_swift_module_changed` remains false. It has no packaging,

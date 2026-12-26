@@ -134,18 +134,22 @@ describe("detectChanges", () => {
 			);
 	});
 
-	test("empty merge-queue orchestration scopes select no unrelated module", () => {
+	test("merge-queue orchestration scopes select only queue-only Perushim validation", () => {
 		const files = [
 			".github/workflows/ci.yml",
 			"devops/github/ci/determine-changes.ts",
 			"app-ios/TanahDaily929/ContentView.swift",
 		];
 		const scopes = new Map([
-			[".github/workflows/ci.yml", []],
-			["devops/github/ci/determine-changes.ts", []],
+			[".github/workflows/ci.yml", ["perushim_pipeline"]],
+			["devops/github/ci/determine-changes.ts", ["perushim_pipeline"]],
 		] as const);
 		const changes = detectChanges(files, scopes);
 		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		assert.deepEqual(changes.perushim_pipeline, {
 			module_changed: false,
 			ci_changed: true,
 		});
