@@ -30,6 +30,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 	private Microsoft.UI.Xaml.DispatcherTimer? _holdTimer;
 	private EventHandler<object>? _holdTimerTickHandler;
 	private bool _penBarrelPress;
+	private bool _swiped;
+	private Windows.Foundation.Point _pressOrigin;
 	private int _pendingPointerPressCount;
 	private PointerEventHandler? _pointerPressedHandler;
 
@@ -106,7 +108,7 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		{
 			_pendingPointerPressCount--;
 		}
-		if (_holdPress.ConsumeLongPress())
+		if (_holdPress.ConsumeLongPress() || (pointerDriven && _swiped))
 		{
 			return;
 		}
@@ -158,6 +160,8 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 		}
 
 		_pendingPointerPressCount++;
+		_swiped = false;
+		_pressOrigin = point.Position;
 		// WinUI's touch/pen press-and-hold gesture is not reliable through the
 		// input-injection path used by desktop automation, so every device uses
 		// the same movement-cancelling hold timer. Native touch/pen RightTapped
@@ -171,13 +175,22 @@ public sealed class TappableViewHandler : ViewHandler<TappableView, Microsoft.UI
 
 	private void OnButtonPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
 	{
-		if (!_holdPress.IsPressed ||
-			sender is not Microsoft.UI.Xaml.UIElement element)
+		if (sender is not Microsoft.UI.Xaml.UIElement element)
 		{
 			return;
 		}
 
 		var point = e.GetCurrentPoint(element).Position;
+		// A wide row is still under the pointer when a page swipe ends, so
+		// WinUI would click it.
+		_swiped |= e.Pointer.IsInContact && ReaderPointerNavigation.SwipeDirection(
+			e.Pointer.PointerDeviceType,
+			new Windows.Foundation.Point(point.X - _pressOrigin.X, point.Y - _pressOrigin.Y)) is not null;
+		if (!_holdPress.IsPressed)
+		{
+			return;
+		}
+
 		_holdPress.Move(point.X, point.Y, isScrolling: false);
 		if (!_holdPress.IsPressed)
 		{

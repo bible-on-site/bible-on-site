@@ -295,6 +295,7 @@ public sealed class ReaderCarousel
     private bool _postLoadResnapPending;
     private bool _readerNavigated;
     private Microsoft.UI.Xaml.Controls.ListViewBase? _resnapList;
+    private Microsoft.UI.Xaml.Controls.ScrollViewer? _watchedScrollViewer;
     private bool _nativeRealizationAllowed;
     private object? _resnapRealizationEntry;
     private bool _resnapEvaluationQueued;
@@ -326,6 +327,7 @@ public sealed class ReaderCarousel
             list.SizeChanged -= OnWindowsListSizeChanged;
             _windowsResizeList = null;
         }
+        UnwatchWindowsScroll();
     }
 
     private void OnWindowsListSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
@@ -463,31 +465,57 @@ public sealed class ReaderCarousel
         {
             return;
         }
-        var visualX = container.TransformToVisual(scrollViewer).TransformPoint(new Windows.Foundation.Point()).X;
-        var expectedX = (scrollViewer.ViewportWidth - container.ActualWidth) / 2;
-        if (Math.Abs(visualX - expectedX) <= 1)
+        WatchWindowsScroll(scrollViewer);
+        // The layout slot and HorizontalOffset share the panel's logical (RTL)
+        // axis. A container's visual transform lags behind a just-requested
+        // offset, so scrolling relative to it can undo the jump.
+        var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(container);
+        var target = slot.X - ((scrollViewer.ViewportWidth - container.ActualWidth) / 2);
+        if (Math.Abs(scrollViewer.HorizontalOffset - target) <= 1)
         {
             _postLoadResnapPending = false;
             DetachResnapLayout();
             return;
         }
 
-        // The item is realized, correctly measured and visibly off-center. The
-        // managed Center scroll reads the live container transform and adjusts
-        // the offset itself, which keeps RTL arithmetic inside WinUI/MAUI
-        // instead of manual content coordinates (#3923). Stay subscribed: if a
-        // later virtualization pass re-misaligns the item, the next
-        // LayoutUpdated re-centers it until the alignment gate passes.
-        var wasInitializing = IsInitializing;
-        IsInitializing = true;
-        try
+        // Stay subscribed: if a later virtualization pass re-misaligns the
+        // item, the next LayoutUpdated re-centers it until the gate passes.
+        scrollViewer.ChangeView(target, null, null, disableAnimation: true);
+    }
+
+    private void WatchWindowsScroll(Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer)
+    {
+        if (ReferenceEquals(_watchedScrollViewer, scrollViewer))
         {
-            _ui.Carousel.ScrollTo(position, position: ScrollToPosition.Center, animate: false);
+            return;
         }
-        finally
+
+        UnwatchWindowsScroll();
+        _watchedScrollViewer = scrollViewer;
+        scrollViewer.ViewChanged += OnWindowsViewChanged;
+    }
+
+    private void UnwatchWindowsScroll()
+    {
+        if (_watchedScrollViewer is { } scrollViewer)
         {
-            IsInitializing = wasInitializing;
+            scrollViewer.ViewChanged -= OnWindowsViewChanged;
+            _watchedScrollViewer = null;
         }
+    }
+
+    // MAUI completes its own CurrentItem scroll asynchronously and can move the
+    // viewport after the alignment gate has passed. Users cannot pan this
+    // carousel on Windows, so every settled view must rest on the current item.
+    private void OnWindowsViewChanged(object? sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs e)
+    {
+        if (e.IsIntermediate || !_readerNavigated)
+        {
+            return;
+        }
+
+        _postLoadResnapPending = true;
+        _windowsResizeList?.DispatcherQueue.TryEnqueue(TryResnapAfterLoad);
     }
 
     /// <summary>
