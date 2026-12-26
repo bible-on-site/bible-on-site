@@ -469,9 +469,6 @@ class PerekReaderSurface(
             }
             val durableAnchor = resizeAnchor.forPerek(perekId)
             pasukLandingRequest.positionToSave(anchorPasukNum, change, durableAnchor)?.let { position ->
-                if (change == ReaderAnchorChange.MOVEMENT && segmentLanding?.pasuk != position) {
-                    pageRenderer.clearLanding()
-                }
                 onPasukPositionChanged?.invoke(perekId, position)
             }
             lastAnchorPasuk = anchorPasukNum
