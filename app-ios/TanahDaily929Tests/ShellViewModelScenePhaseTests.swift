@@ -1,7 +1,8 @@
 import Foundation
-import TanahFeatureState
 import TanahPlatform
 import XCTest
+
+@testable import TanahFeatureState
 
 @MainActor
 final class ShellViewModelScenePhaseTests: XCTestCase {

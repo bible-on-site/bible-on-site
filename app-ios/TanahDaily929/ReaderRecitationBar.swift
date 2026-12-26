@@ -123,8 +123,10 @@ struct ReaderRecitationBar: View {
             } else if controller.state == .paused {
                 controller.resume()
             }
+        } else if selectedPesukim.isEmpty {
+            controller.startChapterFromPreview(perekID: perekID)
         } else {
-            controller.start(perekID: perekID, mode: selectedPesukim.isEmpty ? .chapter : .selection(selectedPesukim))
+            controller.start(perekID: perekID, mode: .selection(selectedPesukim))
         }
     }
 }

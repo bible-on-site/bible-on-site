@@ -75,13 +75,24 @@ public final class ReaderRecitationController: ObservableObject {
     }
 
     public func start(perekID: Int, mode: ReaderRecitationMode = .chapter) {
+        start(perekID: perekID, mode: mode, firstPasuk: nil)
+    }
+
+    public func startChapterFromPreview(perekID: Int) {
+        let firstPasuk = activePerekID == perekID && mode?.isPreview == true ? activePasukNumber : nil
+        start(perekID: perekID, mode: .chapter, firstPasuk: firstPasuk)
+    }
+
+    private func start(perekID: Int, mode: ReaderRecitationMode, firstPasuk: Int?) {
         guard settings.qriynotEnabled else { return }
         stop()
         activePerekID = perekID
         self.mode = mode
         state = .loading
         let request = generation
-        work = Task { [weak self] in await self?.prepare(perekID: perekID, mode: mode, request: request) }
+        work = Task { [weak self] in
+            await self?.prepare(perekID: perekID, mode: mode, firstPasuk: firstPasuk, request: request)
+        }
     }
 
     public func pause() {
@@ -128,7 +139,7 @@ public final class ReaderRecitationController: ObservableObject {
         hint = nil
     }
 
-    private func prepare(perekID: Int, mode: ReaderRecitationMode, request: UUID) async {
+    private func prepare(perekID: Int, mode: ReaderRecitationMode, firstPasuk: Int?, request: UUID) async {
         do {
             let text = try await pesukim(perekID)
             let recording = try await source(perekID, text)
@@ -152,6 +163,10 @@ public final class ReaderRecitationController: ObservableObject {
             try claimAudio()
             track = recording
             clips = prepared
+            clipIndex =
+                firstPasuk.flatMap { pasuk in
+                    prepared.firstIndex { $0.wordIndices.first.map { recording.words[$0].pasuk } == pasuk }
+                } ?? 0
             player.load(url)
             guard await positionClip(mode: mode, request: request) else { return }
             state = .playing

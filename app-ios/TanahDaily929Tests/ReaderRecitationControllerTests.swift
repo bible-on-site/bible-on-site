@@ -49,6 +49,31 @@ final class ReaderRecitationControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testChapterKeepsTheActivePreviewPasukRatherThanRestartingAtTheTop() async throws {
+        let track = try RecitationFixture.track()
+        var time = 0.0
+        let player = ClockRecitationAudioPlayer(now: { time })
+        let reader = makeController(track: track, player: player)
+        reader.start(perekID: 1, mode: .preview(2))
+        await verify { reader.state == .playing }
+
+        reader.startChapterFromPreview(perekID: 1)
+        await verify { reader.state == .playing }
+        XCTAssertEqual(reader.mode, .chapter)
+        XCTAssertEqual(reader.activePasukNumber, 2)
+        XCTAssertEqual(player.positionMs, 200)
+        time = 0.08
+        await verify { player.positionMs >= 279 }
+        XCTAssertEqual(reader.state, .playing)
+        reader.stop()
+
+        reader.startChapterFromPreview(perekID: 1)
+        await verify { reader.state == .playing }
+        XCTAssertEqual(reader.activePasukNumber, 1)
+        reader.stop()
+    }
+
+    @MainActor
     func testPreviewAndSelectionOnlyPlayRequestedClips() async throws {
         let track = try RecitationFixture.track()
         var time = 0.0
