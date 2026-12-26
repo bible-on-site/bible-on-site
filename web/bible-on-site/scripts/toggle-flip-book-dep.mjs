@@ -12,7 +12,7 @@ const projectDirectory = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",
 );
-export const NPM_VERSION = "0.0.0-alpha.130"; // Update this when upgrading
+export const NPM_VERSION = "0.0.0-alpha.133"; // Update this when upgrading
 
 export function restorationMarker(projectRoot) {
 	return path.join(projectRoot, ".flip-book-was-local");

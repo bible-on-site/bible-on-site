@@ -25,7 +25,7 @@ commit hash is the evidence source even if the open branch later advances.
 | Merged Android rewrite-shell behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4312 and the perushim reader slice #4335 | Current Android rewrite-shell reference behavior |
 | Proposed iOS behavior | #4290 head `3bd72942538fbc6da200d3e49314c52ed0026363` | Prototype evidence only; not merged and not a shipping baseline |
 | Proposed Windows behavior | #4311 head `6d1af378bbd1bda56a63bc6e521b99632fbf338b` | Prototype evidence only; not merged and not a shipping baseline |
-| Browser library | `doradsoft/flip-book` master `a95f046fe889a6864f24d4356d55fb900d7c1baf`; npm latest `0.0.0-alpha.132`; bible-on-site consumer pin `0.0.0-alpha.130` | Current upstream capability and release constraint |
+| Browser library | [`doradsoft/flip-book` tag `v0.0.0-alpha.133`](https://github.com/doradsoft/flip-book/tree/v0.0.0-alpha.133) at `10c59fb4b0f849ea2987c57c2d15591a8a57cdaf` | Published React and vanilla packages pinned by the website |
 
 Terms:
 
@@ -408,13 +408,19 @@ into required assertions instead of treating any prototype as complete.
 
 | Platform | Decision | Evidence and rationale |
 | --- | --- | --- |
-| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library is already integrated, has RTL/touch/mouse/keyboard/velocity/progress flipping, bounded leaves and bookmarks. The consumer pins `0.0.0-alpha.130` while npm latest is `0.0.0-alpha.132`; the alpha.131/alpha.132 commits are dependency/workflow updates rather than runtime library changes. bible-on-site CI depends on published npm artifacts, not a local checkout. |
+| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. Both the website and CI use the published `0.0.0-alpha.133` pair. |
 | iOS/iPadOS | Consume the `FlipBook` Swift package from `doradsoft/flip-book`. | The #4290 prototype establishes that UIKit can handle page curl, centered spreads and reduced-motion scrolling. The library owns controller configuration, RTL navigation, paired panes, programmatic turns and completion or cancellation. The reader supplies SwiftUI content and observes the selected unit. |
 | Android | Extend the merged native pager and shell adapters. Do not port the TypeScript engine. | `PerekCarousel` already implements continuous drag, Hebrew sliding direction, velocity/quarter-width settle, edge resistance, horizontal dominance, mid-flight re-drag, a commit notification and at most three realized pages. It lacks an explicit cancellation/turn-outcome API plus some input/reduced-motion surfaces, but those are smaller native additions than a browser-engine port. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
 
-The npm release evidence was captured on 2026-12-25 UTC. Both registry
-documents report `0.0.0-alpha.132` as `latest`: the
+Both [React](https://registry.npmjs.org/html-flip-book-react/0.0.0-alpha.133)
+and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.0.0-alpha.133)
+identify the shared `doradsoft/flip-book` repository and the same tagged commit.
+The [comparison with the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.133)
+shows no changes under `base/src` or `react/src`.
+
+At the original assessment on 2026-12-25 UTC, the website pinned
+`0.0.0-alpha.130` and both npm packages had `0.0.0-alpha.132` as `latest`. The
 [React package registry document](https://registry.npmjs.org/html-flip-book-react)
 records alpha.132 at 2026-12-24T12:15:12.740Z and alpha.131 at
 2026-12-24T10:46:47.880Z, while the
@@ -425,9 +431,8 @@ records alpha.132 at 2026-12-24T12:15:07.590Z and alpha.131 at
 contains four commits and touches only `.github/workflows/ci.yml`,
 `package.json`, `base/package.json`, `react/package.json`,
 `react/example/package.json` and `bun.lock`; it contains no runtime source
-file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` is the
-post-release alpha.133 preparation commit, which is why it is ahead of the
-published alpha.132 artifacts without itself being a newer npm runtime.
+file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` at that
+assessment was the alpha.133 preparation commit.
 
 The Android choice is not a claim that the existing pager is complete. Its
 native gesture core already solves the hardest platform-specific conflicts,
