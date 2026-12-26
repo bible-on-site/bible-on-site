@@ -80,11 +80,11 @@ class PerekReaderSurface(
     private val pasukLandingRequest = PasukLandingRequest()
 
     /** A pending pasuk landing — scroll+highlight after the chapter loads. */
-    var pendingPasukLanding: Int?
-        get() = pasukLandingRequest.target
-        set(value) {
-            pasukLandingRequest.target = value
-        }
+    private val pendingPasukLanding: Int? get() = pasukLandingRequest.target
+
+    private data class SegmentLanding(val perekId: Int, val pasuk: Int, val segments: IntRange)
+
+    private var segmentLanding: SegmentLanding? = null
 
     /** A process-death focused-pasuk restoration target consumed by the first real payload render. */
     var pendingFocusedPasuk: Int? = null
@@ -180,7 +180,7 @@ class PerekReaderSurface(
             override fun onPositionCommitted(position: Int) {
                 // User navigation supersedes a still-settling link anchor; the
                 // navigation model consumes that anchor in the same way.
-                pendingPasukLanding = null
+                pageRenderer.clearLanding()
                 recitation.reset()
                 controller.navigateTo(position)
                 displayedPerekId = position
@@ -267,8 +267,13 @@ class PerekReaderSurface(
     // --- Navigation entry ----------------------------------------------------
 
     /** Opens the reader at [perekId] — the shell's initial resolution or a link retarget. */
-    fun openAt(perekId: Int, userInitiated: Boolean = true) {
+    internal fun openLandingAt(perekId: Int, pasuk: Int?, segments: IntRange? = null) {
         if (perekId !in carousel.pageRange) return
+        pageRenderer.clearLanding()
+        pasukLandingRequest.target = pasuk
+        if (pasuk != null && segments != null) {
+            segmentLanding = SegmentLanding(perekId, pasuk, segments)
+        }
         if (perekId == displayedPerekId) {
             // Re-rendering is deliberate: the landing remains pending while the
             // chapter or commentary generation is still settling, then the real
@@ -284,7 +289,7 @@ class PerekReaderSurface(
         }
         displayedPerekId = perekId
         recitation.reset()
-        controller.navigateTo(perekId, userInitiated = userInitiated)
+        controller.navigateTo(perekId, userInitiated = false)
         // Reset the commentary generation before the snap can render a memoized
         // payload. Otherwise a preloaded adjacent perek would momentarily consume
         // its landing against the previous perek's settled chapter snapshot.
@@ -669,7 +674,7 @@ class PerekReaderSurface(
                 // Bottom-bar navigation is user movement: it supersedes any
                 // still-settling link anchor and starts the target commentary
                 // generation before a memoized payload can render.
-                pendingPasukLanding = null
+                pageRenderer.clearLanding()
                 recitation.reset()
                 displayedPerekId = target
                 controller.navigateTo(target)
@@ -763,11 +768,21 @@ class PerekReaderSurface(
             letterSpacing = preferences.readingLetterSpacing,
             selection = controller.selectedPasukNums,
             reciting = recitation.recitingWord?.takeIf { perekId == displayedPerekId },
+            segmentLanding = segmentLanding?.takeIf { it.perekId == perekId }?.let { it.pasuk to it.segments },
         )
 
         /** Moves the reciting highlight of [perekId] without rebuilding the page. */
         fun showReciting(page: PerekPageContentView, perekId: Int, previous: Int?) {
             page.rowFactory.showReciting(rowParams(perekId), previous)
+        }
+
+        internal fun clearLanding() {
+            pasukLandingRequest.target = null
+            val previous = segmentLanding ?: return
+            segmentLanding = null
+            (carousel.pageAt(previous.perekId) as? PerekPageContentView)?.let { page ->
+                page.rowFactory.refreshRows(rowParams(previous.perekId), setOf(previous.pasuk))
+            }
         }
 
         private fun renderLoaded(page: PerekPageContentView, payload: PerekReaderController.PerekPayload) {

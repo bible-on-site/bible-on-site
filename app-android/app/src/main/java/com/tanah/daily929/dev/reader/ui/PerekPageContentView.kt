@@ -44,6 +44,7 @@ class PasukRowRenderParams(
 
     /** The sounding recitation word of this perek. */
     val reciting: RecitationWord? = null,
+    val segmentLanding: Pair<Int, IntRange>? = null,
 )
 
 /**
@@ -460,8 +461,11 @@ class PerekPageContentView(
     inner class RowFactory {
         /** Moves the reciting highlight in place; only the rows it left or entered re-render. */
         fun showReciting(params: PasukRowRenderParams, previous: Int?) {
+            refreshRows(params, setOfNotNull(previous, params.reciting?.pasuk))
+        }
+
+        internal fun refreshRows(params: PasukRowRenderParams, changed: Set<Int>) {
             val seen = mutableSetOf<Int>()
-            val changed = setOfNotNull(previous, params.reciting?.pasuk)
             for (i in 0 until rowsColumn.childCount) {
                 val cell = rowsColumn.getChildAt(i) as? LinearLayout
                 val pasukNum = cell?.tag as? Int
@@ -513,6 +517,7 @@ class PerekPageContentView(
                     dark = dark,
                     bodyInk = ReaderTheme.bodyInk(dark),
                     recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
+                    highlightedSegments = params.segmentLanding?.takeIf { it.first == pasuk.pasukNum }?.second,
                 ),
             )
         }

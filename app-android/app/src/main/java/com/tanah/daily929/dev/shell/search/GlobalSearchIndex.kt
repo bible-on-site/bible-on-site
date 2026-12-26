@@ -1,34 +1,59 @@
 package com.tanah.daily929.dev.shell.search
 
+import com.tanah.daily929.dev.articles.AuthorsPolicy
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
+import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.reader.perushim.SearchText
 import com.tanah.daily929.dev.shell.scaffoldTitle
 import com.tanah.daily929.dev.tanahpedia.PediaSearchHit
 import com.tanah.daily929.dev.tanahpedia.validPediaSlug
 import kotlin.math.abs
 
+internal enum class GlobalSearchKind(val label: String) {
+    SCREEN("מסך"),
+    PEREK("פרק"),
+    AUTHOR("רב"),
+    ARTICLE("תוכן מאמרים"),
+    TANAHPEDIA("תנכפדיה"),
+    ;
+
+    val flag: Int get() = 1 shl ordinal
+}
+
 internal data class GlobalSearchHit(
     val title: String,
     val subtitle: String,
     val route: ShellRoute?,
 ) {
-    val isPerek: Boolean get() = route is ShellRoute.PerekReader
-    val isTanahpedia: Boolean get() = route is ShellRoute.TanahpediaEntry
+    val kind: GlobalSearchKind
+        get() = when (route) {
+            is ShellRoute.PerekReader -> GlobalSearchKind.PEREK
+            is ShellRoute.ArticleList -> GlobalSearchKind.AUTHOR
+            is ShellRoute.ArticleDetail -> GlobalSearchKind.ARTICLE
+            is ShellRoute.TanahpediaEntry -> GlobalSearchKind.TANAHPEDIA
+            else -> GlobalSearchKind.SCREEN
+        }
 }
 
 internal fun visibleGlobalSearchHits(
     local: List<GlobalSearchHit>,
     tanahpedia: List<GlobalSearchHit>,
     localLimit: Int,
-): List<GlobalSearchHit> = local.take(localLimit) + tanahpedia
+    kinds: Set<GlobalSearchKind> = GlobalSearchKind.entries.toSet(),
+): List<GlobalSearchHit> = local.filter { it.kind in kinds }.take(localLimit) + tanahpedia.filter { it.kind in kinds }
 
 internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
     .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
 
-internal class GlobalSearchIndex(catalog: PerekCatalog?) {
+internal class GlobalSearchIndex(
+    catalog: PerekCatalog?,
+    starter: GetStarterOperation.StarterSnapshot? = null,
+    abstractText: (String) -> String = { it },
+) {
+    private val starterEntries = StarterSearchEntries(starter, abstractText)
     private val perakim = catalog?.let {
         it.perakim.values.sortedBy { perek -> perek.perekId }.map { perek ->
             PerekEntry(
@@ -41,25 +66,33 @@ internal class GlobalSearchIndex(catalog: PerekCatalog?) {
         }
     }.orEmpty()
 
-    fun find(phrase: String): List<GlobalSearchHit> {
+    fun find(phrase: String, kinds: Set<GlobalSearchKind> = GlobalSearchKind.entries.toSet()): List<GlobalSearchHit> {
         val query = SearchText.normalize(phrase)
         if (query.isEmpty()) {
-            return screens.take(SUGGESTION_COUNT).map { it.hit }
+            return if (GlobalSearchKind.SCREEN in kinds) screens.take(SUGGESTION_COUNT).map { it.hit } else emptyList()
         }
         val tokens = query.split(' ')
+        val screenHits = if (GlobalSearchKind.SCREEN in kinds) {
+            screens.filter { screen -> tokens.all { it in screen.haystack } }.map { it.hit }
+        } else {
+            emptyList()
+        }
+        val perekHits = if (GlobalSearchKind.PEREK in kinds) findPerakim(query, tokens) else emptyList()
+        return screenHits + perekHits + starterEntries.find(phrase, query, kinds)
+    }
+
+    private fun findPerakim(query: String, tokens: List<String>): List<GlobalSearchHit> {
         val referenceTokens = tokens.map { token ->
             token.toIntOrNull()?.takeIf { it in 1..MAX_PEREK_NUMBER }?.let(Gematria::toLetters) ?: token
         }
         val textQuery = MatchQuery(query, tokens)
         val referenceQuery = MatchQuery(referenceTokens.joinToString(" "), referenceTokens)
-        val screenHits = screens.filter { screen -> tokens.all { it in screen.haystack } }.map { it.hit }
-        val perekHits = perakim.asSequence()
+        return perakim.asSequence()
             .map { entry -> entry.hit to maxOf(referenceQuery.match(entry.source), textQuery.match(entry.header)) }
             .filter { (_, rank) -> rank != Match.NONE }
             .sortedByDescending { (_, rank) -> rank }
             .map { (hit, _) -> hit }
             .toList()
-        return screenHits + perekHits
     }
 
     private class PerekEntry(val hit: GlobalSearchHit) {
@@ -158,4 +191,49 @@ internal class GlobalSearchIndex(catalog: PerekCatalog?) {
         fun screen(subtitle: String, terms: String, destination: ScaffoldDestination) =
             ScreenEntry(GlobalSearchHit(destination.scaffoldTitle, subtitle, ShellRoute.Scaffold(destination)), terms)
     }
+}
+
+private class StarterSearchEntries(
+    starter: GetStarterOperation.StarterSnapshot?,
+    abstractText: (String) -> String,
+) {
+    private val authorNames = starter?.authors.orEmpty().associate { it.id to it.name }
+    private val authors = AuthorsPolicy.sorted(starter?.authors.orEmpty()).map { author ->
+        SearchEntry(
+            GlobalSearchHit(author.name, author.details, ShellRoute.ArticleList(authorId = author.id)),
+            AuthorsPolicy.searchableText(author),
+        )
+    }
+    private val articles = starter?.articles.orEmpty().map { article ->
+        val author = authorNames[article.authorId].orEmpty()
+        val preview = article.abstract?.let(abstractText).orEmpty()
+        ArticleEntry(
+            title = article.name,
+            subtitle = author.ifBlank { preview },
+            route = ShellRoute.ArticleDetail(article.id, article.perekId),
+            haystack = SearchText.normalize("${article.name} $preview $author"),
+        )
+    }
+
+    fun find(phrase: String, query: String, kinds: Set<GlobalSearchKind>): List<GlobalSearchHit> = buildList {
+        if (GlobalSearchKind.AUTHOR in kinds) {
+            val authorQuery = AuthorsPolicy.query(phrase)
+            authors.filter { authorQuery in it.haystack }.mapTo(this) { it.hit }
+        }
+        if (GlobalSearchKind.ARTICLE in kinds) {
+            val searchPhrase = phrase.trim().takeIf { it.isNotEmpty() }
+            articles.filter { query in it.haystack }.mapTo(this) { entry ->
+                GlobalSearchHit(entry.title, entry.subtitle, entry.route.copy(searchPhrase = searchPhrase))
+            }
+        }
+    }
+
+    private data class SearchEntry(val hit: GlobalSearchHit, val haystack: String)
+
+    private data class ArticleEntry(
+        val title: String,
+        val subtitle: String,
+        val route: ShellRoute.ArticleDetail,
+        val haystack: String,
+    )
 }

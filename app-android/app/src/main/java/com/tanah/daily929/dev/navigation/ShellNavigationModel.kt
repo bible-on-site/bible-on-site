@@ -94,7 +94,7 @@ class ShellNavigationModel {
             push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, target.perekId, anchor))
         } else {
             val reader = entries[index] as ShellRoute.PerekReader
-            replaceAt(index, reader.copy(perekId = target.perekId, pasukNumber = anchor, articleId = null))
+            replaceAt(index, reader.retarget(target.perekId, anchor, articleId = null))
             while (entries.lastIndex > index) pop()
         }
         target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
@@ -107,9 +107,20 @@ class ShellNavigationModel {
      * Null anchors deliberately consume a stale link/search landing after
      * user-driven carousel or chrome navigation.
      */
-    fun updateCurrentReaderTarget(perekId: Int, pasukNumber: Int?, articleId: Int?): Boolean {
+    fun updateCurrentReaderTarget(
+        perekId: Int,
+        pasukNumber: Int?,
+        articleId: Int?,
+        preserveSegment: Boolean = false,
+    ): Boolean {
         val current = currentRoute() as? ShellRoute.PerekReader
-        val updated = current?.copy(perekId = perekId, pasukNumber = pasukNumber, articleId = articleId)
+        val sameTarget = current?.perekId == perekId &&
+            current.pasukNumber == pasukNumber && current.articleId == articleId
+        val updated = if (preserveSegment && sameTarget) {
+            current
+        } else {
+            current?.retarget(perekId, pasukNumber, articleId)
+        }
         val changed = updated != null && updated != current
         if (changed) {
             entries[entries.lastIndex] = updated
@@ -140,6 +151,9 @@ class ShellNavigationModel {
         RETARGET_EXISTING_READER,
     }
 }
+
+internal fun ShellRoute.PerekReader.retarget(perekId: Int, pasukNumber: Int?, articleId: Int?) =
+    copy(perekId = perekId, pasukNumber = pasukNumber, articleId = articleId, segmentStart = null, segmentEnd = null)
 
 /** Search and preferences are the rail's push-capable top-level destinations. */
 private fun isRailDestination(route: ShellRoute): Boolean =

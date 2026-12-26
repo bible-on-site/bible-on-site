@@ -111,6 +111,7 @@ private fun PediaEntryContent(
             detail.entities.forEach { PediaText(it.entityName) }
         }
         PediaEntryFamily(repository, detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId, openEntry)
+        if (detail.entities.any { it.entityType == "PLACE" }) TanahpediaPlaceMapSection(repository, detail.id)
         PediaOccurrences(detail.occurrences, source, openOccurrence)
     }
 }

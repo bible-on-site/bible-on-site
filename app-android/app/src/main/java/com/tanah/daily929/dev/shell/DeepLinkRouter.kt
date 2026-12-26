@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.shell
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.navigation.retarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 
 /**
@@ -60,7 +61,7 @@ internal class DeepLinkRouter(
             if (reader != null && index >= 0) {
                 state.navigationModel.replaceAt(
                     index,
-                    reader.copy(
+                    reader.retarget(
                         perekId = target.perekId,
                         pasukNumber = target.pasukNumber,
                         articleId = target.articleId,
@@ -82,8 +83,7 @@ internal class DeepLinkRouter(
 
 internal fun PerekReaderSurface.openScriptureLink(target: AppLink.Target) {
     deliverScriptureLink(target, leaveArticles = { if (articleMode.open) articleMode.show(false) }) { perek, pasuk ->
-        pendingPasukLanding = pasuk
-        openAt(perek, userInitiated = false)
+        openLandingAt(perek, pasuk)
     }
 }
 

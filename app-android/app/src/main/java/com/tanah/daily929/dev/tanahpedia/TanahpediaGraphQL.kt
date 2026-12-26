@@ -80,6 +80,16 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaPersonFamily
 
+    fun placeGeometries(entryId: String?): List<PediaPlaceGeometry> = execute(
+        Operation(
+            "TanahpediaPlaceGeometries",
+            "query TanahpediaPlaceGeometries(\$entryId: String)",
+            "tanahpediaPlaceGeometries(entryId: \$entryId) " +
+                "{ placeId placeName modernName lat lng entryUniqueName polygon { type coordinates } }",
+            PlaceEntry(entryId), PlaceEntry.serializer(), TanahpediaPlaceGeometryData.serializer(),
+        ),
+    ).tanahpediaPlaceGeometries
+
     fun search(phrase: String, limit: Int, categories: List<String>?): List<PediaSearchHit> = execute(
         Operation(
             "SearchTanahpediaEntries",
@@ -100,6 +110,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
     @Serializable private data class Slug(val uniqueName: String)
     @Serializable private data class Name(val name: String)
     @Serializable private data class Person(val entityId: String)
+    @Serializable private data class PlaceEntry(val entryId: String?)
     @Serializable private data class Search(val phrase: String, val limit: Int, val categories: List<String>?)
     @Serializable private data class Recent(val limit: Int)
 
@@ -126,6 +137,9 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
 
     @Serializable
     private data class TanahpediaPersonFamilyData(val tanahpediaPersonFamily: PediaFamily?)
+
+    @Serializable
+    private data class TanahpediaPlaceGeometryData(val tanahpediaPlaceGeometries: List<PediaPlaceGeometry>)
 
     @Serializable
     private data class SearchTanahpediaEntriesData(val searchTanahpediaEntries: List<PediaSearchHit>)

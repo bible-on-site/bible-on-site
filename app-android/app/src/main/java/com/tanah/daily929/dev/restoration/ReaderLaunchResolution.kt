@@ -22,7 +22,16 @@ object ReaderLaunchResolution {
         val articleId: Int?,
         /** Which precedence tier produced the resolution — diagnostics and tests pin the chain. */
         val source: Source,
-    )
+        val segmentStart: Int? = null,
+        val segmentEnd: Int? = null,
+    ) {
+        internal val segmentRange: IntRange?
+            get() {
+                val start = segmentStart ?: return null
+                val end = segmentEnd ?: return null
+                return (start..end).takeIf { start >= 0 && !it.isEmpty() }
+            }
+    }
 
     /** The precedence tiers of the resolution chain. */
     enum class Source {
@@ -77,7 +86,7 @@ object ReaderLaunchResolution {
     internal fun resolveRoute(route: ShellRoute.PerekReader, input: Input): Resolution {
         val routedTarget = routedReaderTarget(route)
         val isSearch = route.kind == ShellRoute.PerekReader.Kind.SEARCH
-        return resolve(
+        val resolution = resolve(
             input.copy(
                 navigationPerekId = if (!isSearch && routedTarget == null) route.perekId else null,
                 searchLandingPerekId = if (isSearch) route.perekId else null,
@@ -85,6 +94,11 @@ object ReaderLaunchResolution {
                 routedReaderTarget = routedTarget,
             ),
         )
+        return if (resolution.source == Source.SEARCH_LANDING && resolution.pasukNumber != null) {
+            resolution.copy(segmentStart = route.segmentStart, segmentEnd = route.segmentEnd)
+        } else {
+            resolution
+        }
     }
 
     /**
