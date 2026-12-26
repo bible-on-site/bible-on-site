@@ -152,8 +152,7 @@ internal fun ParashaDestinationContent(
 ) {
     ParashaScreen(
         selectedUnitId = parashaRoute?.unitId,
-        perekCatalog = state.catalog,
-        preferences = state.preferences,
+        state = state,
         capsuleVisible = capsuleVisible,
         windowMetrics = windowMetrics,
         onSelectParasha = { unitId ->

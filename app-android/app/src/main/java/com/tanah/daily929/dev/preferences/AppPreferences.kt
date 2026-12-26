@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.preferences
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.recitation.RecitationSettings
+import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
 import java.io.File
 import java.io.IOException
 
@@ -64,7 +65,17 @@ class AppPreferences(
     bookmarkNamesFile: File? = null,
     atomicRename: AtomicFileRename = AndroidAtomicFileRename,
 ) : RecitationSettings {
-    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile, atomicRename).apply { migrateLegacy() }
+    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile, atomicRename)
+
+    init {
+        if (store is SyncStampingPreferenceStore) {
+            store.setWithoutSyncStamp {
+                BookmarkNameStore(this, bookmarkNamesFile, atomicRename).migrateLegacy()
+            }
+        } else {
+            bookmarkNames.migrateLegacy()
+        }
+    }
 
     /** Which perek the reader and featured card resolve: today's (0) or last learnt (1). */
     var perekToLoad: Int
@@ -293,6 +304,8 @@ class AppPreferences(
     fun addChangeListener(listener: () -> Unit) {
         changeListeners.add(listener)
     }
+
+    internal fun notifyRemoteChanged() = notifyChanged()
 
     /** Raises the preferences-changed event every write funnels through. */
     private fun notifyChanged() {

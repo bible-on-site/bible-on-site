@@ -37,6 +37,7 @@ except for these, which have an independent published reference:
 | --- | --- | --- |
 | `EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796` | Google (AGP, `aapt2`, parts of AndroidX) | [Google Linux package signing keys](https://www.google.com/linuxrepositories/) |
 | `E2879931BCA1A42E55F2D64DD9B2DFBD9F3298BA` | Gradle (dependency graph plugin) | [`gradle/actions` dependency verification](https://github.com/gradle/actions/blob/main/docs/setup-gradle.md#dependency-verification) |
+| `57527E3F3147878F2E45803E53DDC53A45CFDF8C` | DoradSoft (`io.github.doradsoft:flip-book` only) | [Flip Book signing key](https://github.com/doradsoft/flip-book/tree/kotlin-v0.1.0#android-installation) |
 
 All other keys are trust-on-first-use. Unsigned checksums were compared at
 bootstrap with a fresh download from Google Maven, a Maven Central mirror or the

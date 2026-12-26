@@ -490,6 +490,7 @@ dependencies {
     implementation(libs.androidx.compose.material3.window.size)
     implementation(libs.androidx.window)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.flip.book)
     implementation(libs.kotlinx.serialization.json)
     // The continuity-verification wiring is debug-lane-only on purpose: the
     // pins reproduce the production Firebase closure exactly so the debug

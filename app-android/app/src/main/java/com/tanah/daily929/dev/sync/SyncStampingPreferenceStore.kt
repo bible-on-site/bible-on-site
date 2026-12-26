@@ -17,6 +17,7 @@ class SyncStampingPreferenceStore(
     nowMs: () -> Long = System::currentTimeMillis,
     private val bookmarkNamesFile: File? = null,
     atomicRename: AtomicFileRename = AndroidAtomicFileRename,
+    private val onLocalEdit: () -> Unit = {},
 ) : PreferenceKeyValueStore by store {
     internal val pending = PendingWriteQueue(store)
     internal val metadata = SyncStampMetadata(store, pending, nowMs)
@@ -35,7 +36,8 @@ class SyncStampingPreferenceStore(
     }
 
     override fun putString(key: String, value: String) = record(key, {
-        JsonPrimitive(if (key == BOOKMARKED_PEREK_NAMES_KEY) readNames(store, bookmarkNamesFile) ?: value else value)
+        val fileValue = bookmarkNamesFile?.takeIf { key == BOOKMARKED_PEREK_NAMES_KEY && it.exists() }?.readText()
+        JsonPrimitive(fileValue ?: value)
     }) { putString(key, value) }
 
     override fun putDouble(key: String, value: Double) = record(key, { JsonPrimitive(value) }) {
@@ -79,6 +81,7 @@ class SyncStampingPreferenceStore(
             pending.enqueue(key, entry)
             store.write()
             metadata.stamp(key, entry)
+            onLocalEdit()
         } else {
             store.write()
         }
