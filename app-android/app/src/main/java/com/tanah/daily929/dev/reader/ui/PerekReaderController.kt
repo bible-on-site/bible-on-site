@@ -115,6 +115,16 @@ class PerekReaderController(
         }
     }
 
+    /** Replaces the selection with a validated recreation payload. */
+    internal fun restoreSelection(pasukNums: List<Int>) {
+        if (pasukNums.isEmpty() && selectedPasukNums.isEmpty()) {
+            return
+        }
+        selectedPasukNums.clear()
+        selectedPasukNums.addAll(pasukNums)
+        listener?.onSelectionChanged()
+    }
+
     // --- Navigation and loading --------------------------------------------------
 
     /** The currently displayed perek — the navigation-owned target. */

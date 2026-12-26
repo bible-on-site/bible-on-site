@@ -656,8 +656,12 @@ Existing evidence suites:
 - Android, merged: `app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellAdaptiveTest.kt`
   and related adaptive host tests pin width/hinge outcomes;
   `reader/ui/PerekCarouselGeometryTest.kt` pins pager geometry;
-  `restoration/ShellStateSnapshotTest.kt` pins navigation/deep-link snapshot
-  validation; and the `reader/perushim` host tests pin pure selection,
+  `restoration/ShellStateSnapshotTest.kt` and
+  `restoration/ReaderRecreationSnapshotTest.kt` pin navigation/deep-link
+  snapshot validation, legacy recreation payload compatibility, logical-selection
+  encoding, and reader-article ownership; `DeepLinkContinuityUiAutomatorTest.kt`
+  pins explicit-activity-recreation restoration of logical selection and reader
+  article mode; and the `reader/perushim` host tests pin pure selection,
   compatibility, payload and progress logic. No persistent automated test yet
   pins the process-death restoration of perushim sheet interaction state.
 - iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`

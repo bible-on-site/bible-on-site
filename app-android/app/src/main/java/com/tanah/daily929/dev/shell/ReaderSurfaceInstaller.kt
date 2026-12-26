@@ -86,6 +86,9 @@ internal class ReaderSurfaceInstaller(
             articleId = resolution.articleId,
         )
         surface.openAt(resolution.perekId, userInitiated = false)
+        // Initial navigation intentionally clears selection like any perek change;
+        // the restored logical selection belongs to the resolved perek and is applied after it.
+        controller.restoreSelection(interaction?.selectedPasukNums.orEmpty())
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
