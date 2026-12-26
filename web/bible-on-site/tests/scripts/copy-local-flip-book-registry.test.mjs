@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
+import { runFlipBookHook } from "../../../../devops/flip-book-dep.mjs";
 import { resolveLocalFlipBook } from "../../scripts/copy-local-flip-book.mjs";
 import { prepareDevDependencies } from "../../scripts/predev-deps.mjs";
 import { fixture } from "../../scripts/test-support/flip-book-fixture.mjs";
@@ -26,6 +27,79 @@ test("both local modes prefer flip-book when both checkouts exist", (t) => {
 	assert.equal(resolveLocalFlipBook(f.project, {}, true).repoRoot, f.repo);
 	assert.equal(localRef(f), "file:../../../flip-book/react");
 	assert.equal(resolveLocalFlipBook(f.project, {}).reactSrc, f.react);
+});
+
+test("automatic discovery falls through a stale checkout without affecting explicit opt-in", (t) => {
+	const f = fixture(t, { checkout: "html-flip-book" });
+	const preferred = path.resolve(f.repo, "..", "flip-book");
+	f.json(path.join(preferred, "react", "package.json"), {
+		name: "html-flip-book-react",
+		version: "0.0.0-alpha.51",
+	});
+	f.json(path.join(preferred, "base", "package.json"), {});
+	t.mock.method(console, "warn", () => {});
+	assert.equal(resolveLocalFlipBook(f.project, {}, true).repoRoot, f.repo);
+	assert.equal(
+		resolveLocalFlipBook(f.project, { USE_LOCAL_FLIP_BOOK: "1" }, true)
+			.repoRoot,
+		preferred,
+	);
+});
+
+test("commit hooks restore the exact local ref despite a second checkout and a retried commit", (t) => {
+	const f = fixture(t, { checkout: "html-flip-book" });
+	const selected = localRef(f);
+	f.json(path.resolve(f.repo, "..", "flip-book", "react", "package.json"), {
+		name: "html-flip-book-react",
+		version: "0.0.0-alpha.99",
+	});
+	const current = () =>
+		JSON.parse(f.read(path.join(f.project, "package.json"), "utf8"))
+			.dependencies["html-flip-book-react"];
+	const commands = [];
+	const run = (_command, args, { cwd }) => {
+		assert.equal(cwd, f.project);
+		commands.push(args);
+		if (args[1] === "flip-book:npm") {
+			toggleFlipBookDependency("npm", { projectRoot: cwd, run: f.run });
+		}
+	};
+	runFlipBookHook("pre", f.project, run);
+	assert.equal(current(), NPM_VERSION);
+	runFlipBookHook("pre", f.project, run);
+	assert.throws(
+		() =>
+			runFlipBookHook("post", f.project, () => {
+				throw new Error("install failed");
+			}),
+		/install failed/,
+	);
+	assert.equal(current(), selected);
+	runFlipBookHook("post", f.project, run);
+	assert.equal(current(), selected);
+	assert.equal(resolveLocalFlipBook(f.project, {}).repoRoot, f.repo);
+	runFlipBookHook("post", f.project, run);
+	assert.deepEqual(commands, [
+		["run", "flip-book:npm"],
+		["add", "package.json", "bun.lock"],
+		["install"],
+	]);
+});
+
+test("commit hooks reject invalid markers and support empty legacy markers", (t) => {
+	const f = fixture(t);
+	const marker = path.join(f.project, ".flip-book-was-local");
+	f.write(marker, "invalid");
+	assert.throws(
+		() => runFlipBookHook("post", f.project, () => assert.fail()),
+		/Invalid local flip-book restoration marker/,
+	);
+	f.write(marker, "");
+	runFlipBookHook("post", f.project, (_command, args) =>
+		assert.deepEqual(args, ["install"]),
+	);
+	assert.equal(resolveLocalFlipBook(f.project, {}).repoRoot, f.repo);
+	assert.equal(f.exists(marker), false);
 });
 
 test("existing html-flip-book worktrees and package folders remain usable", (t) => {

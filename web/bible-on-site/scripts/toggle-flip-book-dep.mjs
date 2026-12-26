@@ -22,7 +22,12 @@ function localReactRef(projectRoot) {
 
 export function toggleFlipBookDependency(
 	mode,
-	{ projectRoot = projectDirectory, env = process.env, run } = {},
+	{
+		projectRoot = projectDirectory,
+		env = process.env,
+		run,
+		fileReference,
+	} = {},
 ) {
 	if (!["local", "npm", "check"].includes(mode)) {
 		throw new Error("Usage: node toggle-flip-book-dep.mjs <local|npm|check>");
@@ -38,7 +43,10 @@ export function toggleFlipBookDependency(
 		}
 		return;
 	}
-	const target = mode === "local" ? localReactRef(projectRoot) : NPM_VERSION;
+	const selected =
+		fileReference ?? (current?.startsWith("file:") ? current : null);
+	const target =
+		mode === "local" ? (selected ?? localReactRef(projectRoot)) : NPM_VERSION;
 	if (current !== target) {
 		pkg.dependencies["html-flip-book-react"] = target;
 		fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, "\t")}\n`);

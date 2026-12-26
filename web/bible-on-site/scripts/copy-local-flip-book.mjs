@@ -52,7 +52,11 @@ function activeLocalRepository(projectRoot, env) {
 
 // A recorded worktree wins over discovery. For a fresh checkout prefer the
 // current repository name, while keeping existing local clones working.
-export function findLocalReactPackage(projectRoot, activeRepo = null) {
+export function findLocalReactPackage(
+	projectRoot,
+	activeRepo = null,
+	minimumVersion = null,
+) {
 	const roots = activeRepo
 		? [activeRepo]
 		: ["flip-book", "html-flip-book"].map((name) =>
@@ -62,11 +66,14 @@ export function findLocalReactPackage(projectRoot, activeRepo = null) {
 		for (const dir of ["react", "html-flip-book-react"]) {
 			const candidate = path.join(root, dir);
 			// predev runs the sibling's build automatically. Check its identity.
-			if (
-				fs.existsSync(path.join(candidate, "package.json")) &&
-				readPackage(candidate).name === "html-flip-book-react"
-			)
+			if (!fs.existsSync(path.join(candidate, "package.json"))) continue;
+			const { name, version } = readPackage(candidate);
+			if (name !== "html-flip-book-react") continue;
+			if (minimumVersion === null || atLeastVersion(version, minimumVersion))
 				return candidate;
+			console.warn(
+				`predev-deps: skipping local ${version} at ${candidate} because it is older than ${minimumVersion} or cannot be compared. Set USE_LOCAL_FLIP_BOOK=1 to use the preferred checkout intentionally.`,
+			);
 		}
 	}
 	return null;
@@ -87,7 +94,11 @@ export function resolveLocalFlipBook(
 	if (!explicit && (!automatic || env.USE_LOCAL_FLIP_BOOK === "0")) return null;
 	const reactSrc = fileDependency
 		? path.resolve(projectRoot, dep.slice("file:".length))
-		: findLocalReactPackage(projectRoot, activeRepo);
+		: findLocalReactPackage(
+				projectRoot,
+				activeRepo,
+				explicit ? null : (dep ?? ""),
+			);
 	if (!reactSrc || !fs.existsSync(path.join(reactSrc, "package.json"))) {
 		if (explicit)
 			throw new Error(
@@ -96,12 +107,6 @@ export function resolveLocalFlipBook(
 		return null;
 	}
 	const version = readPackage(reactSrc).version;
-	if (!explicit && !atLeastVersion(version, dep)) {
-		console.warn(
-			`predev-deps: keeping published flip-book ${dep}; local ${version} at ${reactSrc} is older or cannot be compared. Set USE_LOCAL_FLIP_BOOK=1 to use that checkout intentionally.`,
-		);
-		return null;
-	}
 	const repoRoot = path.dirname(reactSrc);
 	const baseSrc = ["base", "html-flip-book-base", "vanilla"]
 		.map((name) => path.join(repoRoot, name))

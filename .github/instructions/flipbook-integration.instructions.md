@@ -11,8 +11,9 @@ Build the web packages with `bun run build` in
 [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Then run
 `USE_LOCAL_FLIP_BOOK=1 bun run postinstall` from `web/bible-on-site`.
 A fresh override looks for the sibling `flip-book` checkout first, then
-`html-flip-book` for existing clones. A `file:` dependency selects its own
-checkout. Subsequent builds refresh a copied override from the recorded
+`html-flip-book` for existing clones. Automatic startup tries each in order
+until a version meets the registry pin. Explicit opt-in can use an older
+checkout. A `file:` dependency selects its own checkout across commits. Subsequent builds refresh a copied override from the recorded
 worktree. Use `USE_LOCAL_FLIP_BOOK=0` to disable automatic refresh and
 `bun run flip-book:npm` to restore the registry files.
 
