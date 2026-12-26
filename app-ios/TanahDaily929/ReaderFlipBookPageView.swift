@@ -207,8 +207,8 @@ extension ReaderFlipBookPageView {
         let spoken = recitation.activePerekID == perekID && recitation.activePasukNumber == pasuk.number
         let selected = isVisible && recitationSelection.pesukim?.contains(pasuk.number) == true
         let fontSize = scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor
-        return scriptureText(pasuk, highlightFont: AppTypography.font(size: fontSize, weight: .bold))
-            .font(AppTypography.font(size: fontSize))
+        return scriptureText(pasuk, highlightFont: AppTypography.fixedFont(size: fontSize, weight: .bold))
+            .font(AppTypography.fixedFont(size: fontSize))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
             .multilineTextAlignment(.trailing)

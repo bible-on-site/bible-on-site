@@ -51,6 +51,10 @@ enum AppTypography {
         .custom((weight ?? style.defaultWeight).postScriptName, size: size, relativeTo: style.metrics.swiftUI)
     }
 
+    static func fixedFont(size: CGFloat, weight: Weight = .regular) -> Font {
+        .custom(weight.postScriptName, fixedSize: size)
+    }
+
     static func uiFont(
         _ style: Style,
         weight: Weight? = nil,

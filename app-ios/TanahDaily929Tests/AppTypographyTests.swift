@@ -40,6 +40,16 @@ final class AppTypographyTests: XCTestCase {
     }
 
     @MainActor
+    func testFixedTypographyPreservesAnAlreadyScaledPointSize() {
+        let scaledSize: CGFloat = 37
+        for (weight, name) in faces {
+            let font = AppTypography.fixedFont(size: scaledSize, weight: weight)
+            XCTAssertEqual(font, .custom(name, fixedSize: scaledSize))
+            XCTAssertNotEqual(font, AppTypography.font(size: scaledSize, weight: weight))
+        }
+    }
+
+    @MainActor
     func testWebKitLoadsAllThreeArticleFacesFromTheBundle() async throws {
         let webView = WKWebView()
         let loaded = expectation(description: "Article document loaded")
