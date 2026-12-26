@@ -2,4 +2,14 @@
 <resources>
     <string name="app_name">929 Dev - תנ\"ך על הפרק</string>
     <string name="scaffold_message">תנ\"ך על הפרק - שלד Android מקורי</string>
+    <string name="daily_reminder_section">התראות</string>
+    <string name="daily_reminder_label">התראה על הפרק היומי</string>
+    <string name="daily_reminder_description">בכל יום לימוד, בבוקר</string>
+    <string name="daily_reminder_title">הפרק היומי - תנ\"ך על הפרק</string>
+    <string name="daily_reminder_body">הפרק של היום: %1$s</string>
+    <string name="daily_reminder_permission_title">הרשאת התראות</string>
+    <string name="daily_reminder_permission_body">כדי לקבל תזכורת על הפרק היומי, יש לאפשר התראות בהגדרות המכשיר.</string>
+    <string name="daily_reminder_open_settings">פתיחת הגדרות</string>
+    <string name="daily_reminder_cancel">ביטול</string>
+    <string name="daily_reminder_upgrade_pending">התזכורת תהיה זמינה לאחר השלמת המעבר מההתראות הקודמות.</string>
 </resources>

@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,10 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.tanah.daily929.dev.BuildConfig
+import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
 import com.tanah.daily929.dev.moadim.createMoadimRepository
@@ -49,6 +54,9 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.HomeScreen
 import com.tanah.daily929.dev.shell.home.HomeScreenCallbacks
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
@@ -171,6 +179,11 @@ private fun ShellNavigationContent(
         version = navigationVersion,
         depth = state.navigationModel.stackSnapshot().size,
     )
+    LaunchedEffect(navigationVersion) {
+        if (LEARNING_CALENDAR_ROUTE !in state.navigationModel.stackSnapshot()) {
+            state.learningCalendar = LearningCalendarState()
+        }
+    }
     val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
     val contentWindowMetrics = ShellAdaptive.windowInsideNavigationRail(windowMetrics, railVisible)
     Row(modifier = Modifier.fillMaxSize()) {
@@ -284,7 +297,7 @@ private fun shellNavigationTransition(animationsEnabled: Boolean, fromDepth: Int
         else -> fadeIn() togetherWith fadeOut()
     }
 
-/** The non-home content — the real preferences screen when its slice renders, the scaffold otherwise. */
+/** Renders implemented non-home destinations and the remaining scaffold surfaces. */
 @Composable
 private fun ScaffoldDestinationContent(
     route: ShellRoute,
@@ -293,13 +306,26 @@ private fun ScaffoldDestinationContent(
     windowMetrics: ShellWindowMetrics,
     navigator: ShellNavigator,
 ) {
+    if ((route as? ShellRoute.Scaffold)?.destination == ShellRoute.ScaffoldDestination.MASORA) {
+        val context = LocalContext.current
+        val database = remember(context) {
+            AndroidContentDatabaseFactory.create(
+                context,
+                BundledContentDatabaseContracts.TANAH_VIEW,
+                "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
+            )
+        }
+        MasoraReaderScreen(database, state.preferences, capsuleVisible)
+        return
+    }
+
     val packInteraction = (route as? ShellRoute.Scaffold)
         ?.takeIf { it.destination == ShellRoute.ScaffoldDestination.PREFERENCES }
         ?.let { state.perushimPackInteraction }
     if (packInteraction != null) {
         PreferencesScreen(
             interaction = packInteraction,
-            preferences = state.preferences,
+            state = state,
             consumeDownloadRequest = {
                 val requested = state.perushimDownloadRequested
                 state.perushimDownloadRequested = false
@@ -307,7 +333,23 @@ private fun ScaffoldDestinationContent(
             },
             capsuleVisible = capsuleVisible,
             windowMetrics = windowMetrics,
-            recitation = state.recitationEnvironment,
+        )
+    } else if (route == LEARNING_CALENDAR_ROUTE) {
+        // Remembered so the exiting screen keeps its view while the holder is replaced.
+        val calendar = remember { state.learningCalendar }
+        LearningCalendarScreen(
+            calendar = calendar,
+            schedule = state.schedule,
+            catalog = state.catalog,
+            host = LearningCalendarHost(
+                capsuleVisible = capsuleVisible,
+                contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
+                onOpenPerek = { perekId ->
+                    navigator.pushUser(
+                        ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                    )
+                },
+            ),
         )
     } else {
         ScaffoldScreen(
@@ -413,6 +455,7 @@ private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
     )
 }
 
+private val LEARNING_CALENDAR_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.LEARNING_CALENDAR)
 private const val PREDICTIVE_BACK_TRANSLATION = 48
 private const val NAVIGATION_PARALLAX_DIVISOR = 4
 private const val EXIT_DIALOG_MAX_WIDTH = 400

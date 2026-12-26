@@ -53,11 +53,7 @@ class ReaderDisplayState(
     )
 
     /** The active taamim display mode. */
-    fun taamimMode(): TaamimMode = when (preferences.taamimMode) {
-        AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
-        AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
-        else -> TaamimMode.MESHULAV
-    }
+    fun taamimMode(): TaamimMode = preferences.scriptureTaamimMode()
 
     /** The עשרת הדברות variant table, loaded once on first use. */
     fun requireTaamimTable(): TaamimVariantsTable? {
@@ -121,4 +117,10 @@ class ReaderDisplayState(
         preferences.divineNameMaskingEnabled = !preferences.divineNameMaskingEnabled
         invalidate()
     }
+}
+
+internal fun AppPreferences?.scriptureTaamimMode(): TaamimMode = when (this?.taamimMode) {
+    AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
+    AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
+    else -> TaamimMode.MESHULAV
 }
