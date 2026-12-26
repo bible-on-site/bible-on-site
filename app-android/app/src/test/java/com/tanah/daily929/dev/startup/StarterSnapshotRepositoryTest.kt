@@ -13,6 +13,7 @@ class StarterSnapshotRepositoryTest {
     private val cached = StarterSnapshotCache.StarterSnapshot(listOf(1), snapshot("old"), currentGeneration = true)
     private val background = ArrayDeque<Runnable>()
     private val executor = Executor { background.add(it) }
+    private val refreshEvents = listOf("persist", "prune")
 
     /** Verifies unchanged current generation skips full fetch. */
     @Test
@@ -31,13 +32,13 @@ class StarterSnapshotRepositoryTest {
         val events = mutableListOf<String>()
         val repository = StarterSnapshotRepository(
             executor, { throw IOException("offline probe") }, { snapshot("new") },
-            { events.add("persist") }, { events.add("prune") },
+            { events.add(refreshEvents[0]) }, { events.add(refreshEvents[1]) },
         )
         repository.refresh(cached) { events.add(checkNotNull(it?.content?.revision)) }
         repository.refresh(cached) { events.add("second") }
         assertEquals(1, background.size)
         background.removeFirst().run()
-        assertEquals(listOf("persist", "prune", "new", "second"), events)
+        assertEquals(refreshEvents + listOf("new", "second"), events)
     }
 
     /** Verifies failed fetch publishes no replacement. */
@@ -48,6 +49,27 @@ class StarterSnapshotRepositoryTest {
         )
         repository.refresh(null) { assertNull(it) }
         background.removeFirst().run()
+    }
+
+    /** Ensures the next foreground refresh can prune stale revisions after an offline refresh. */
+    @Test
+    fun `retry after offline refresh publishes changed revision after pruning`() {
+        val events = mutableListOf<String>()
+        var online = false
+        fun getRevision() = if (online) "new" else throw IOException("offline")
+        val repository = StarterSnapshotRepository(
+            executor, ::getRevision, { snapshot(getRevision()) },
+            { events.add(refreshEvents[0]) }, { events.add(refreshEvents[1]) },
+        )
+        repository.refresh(cached) { assertNull(it) }
+        background.removeFirst().run()
+        assertEquals(emptyList<String>(), events)
+
+        online = true
+        repository.refresh(cached) { events.add(checkNotNull(it?.content?.revision)) }
+        assertEquals(emptyList<String>(), events)
+        background.removeFirst().run()
+        assertEquals(refreshEvents + "new", events)
     }
 
     private fun snapshot(revision: String) = GetStarterOperation.StarterSnapshot(

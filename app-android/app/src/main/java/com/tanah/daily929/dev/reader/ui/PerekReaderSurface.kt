@@ -536,7 +536,7 @@ class PerekReaderSurface(
                 barButton("היום", R.id.TodayButton, description = "הפרק של היום") { navigation.goToday() },
             )
             articleMode.button = barButton(
-                ReaderArticleMode.LABEL, R.id.ArticlesButton, description = ReaderArticleMode.LABEL,
+                ReaderArticleMode.LABEL, R.id.ArticlesButton, ARTICLES_BAR_BUTTON_WEIGHT, ReaderArticleMode.LABEL,
             ) {
                 articleMode.show(!articleMode.open)
             }.also(bottomBar::addView)
@@ -752,6 +752,7 @@ class PerekReaderSurface(
 
         /** Narrow proportional edge slots approximating the reference 8%/92% action centers. */
         private const val EDGE_BAR_BUTTON_WEIGHT = 0.706f
+        private const val ARTICLES_BAR_BUTTON_WEIGHT = 1.55f
 
         /** The resting track ink beneath the progress hairline. */
         private const val PROGRESS_TRACK_BACKGROUND = 0x33000000

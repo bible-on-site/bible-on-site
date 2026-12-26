@@ -12,8 +12,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -306,7 +308,12 @@ private fun ArticleDestination(
 ) {
     val feature = state.articleFeature ?: return
     val context = LocalContext.current
-    val modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+    val safeInsets = if (route is ShellRoute.ArticleDetail) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.safeDrawing
+    }
+    val modifier = Modifier.windowInsetsPadding(safeInsets)
         .padding(bottom = if (capsuleVisible) 56.dp else 0.dp)
     when (route) {
         is ShellRoute.ArticleList -> ArticleListScreen(

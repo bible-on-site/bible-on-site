@@ -107,8 +107,7 @@ internal class ShellNavigator(
                     pasukNumber = target.pasukNumber,
                     articleId = target.articleId,
                 )
-                liveReader.pendingPasukLanding = target.pasukNumber
-                liveReader.openAt(target.perekId, userInitiated = false)
+                liveReader.openScriptureLink(target)
             } else {
                 pushUser(
                     ShellRoute.PerekReader(

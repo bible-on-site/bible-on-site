@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.reader.ui
 
 import android.content.Context
+import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.core.widget.TextViewCompat
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 
 internal class ReaderArticleMode(
@@ -23,6 +25,15 @@ internal class ReaderArticleMode(
 ) {
     val view = ComposeView(context).apply { visibility = View.GONE }
     var button: TextView? = null
+        set(value) {
+            field = value
+            value?.let {
+                it.maxLines = 1
+                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                    it, MIN_BUTTON_TEXT_SP, MAX_BUTTON_TEXT_SP, 1, TypedValue.COMPLEX_UNIT_SP,
+                )
+            }
+        }
     var open by mutableStateOf(false)
         private set
     private var perek by mutableIntStateOf(0)
@@ -66,5 +77,7 @@ internal class ReaderArticleMode(
 
     companion object {
         const val LABEL = "מאמרים"
+        private const val MIN_BUTTON_TEXT_SP = 12
+        private const val MAX_BUTTON_TEXT_SP = 16
     }
 }

@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.articles.ArticleRepository
+import com.tanah.daily929.dev.articles.readableBlockEnds
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.ArticleByIdOperation.ArticleDetail
 import com.tanah.daily929.dev.network.GetStarterOperation
@@ -156,7 +158,10 @@ private fun ArticleBody(
     val progress by rememberUpdatedState(onProgress)
     key(lead, detail, searchPhrase) {
         AndroidView(
-            modifier = Modifier.fillMaxWidth().automationResourceId("ArticleDetailContent"),
+            modifier = Modifier.fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp)
+                .automationResourceId("ArticleDetailContent"),
             factory = { ArticleReadingView(it, { href -> link(href) }, { fraction -> progress(fraction) }) },
             update = { view ->
                 view.display(
@@ -184,6 +189,7 @@ private class ArticleReadingView(
 
     init {
         id = R.id.ArticleDetailContent
+        clipToOutline = true
         ProductionAutomation.apply(this, "ArticleDetailContent")
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -214,8 +220,7 @@ private class ArticleReadingView(
             val html = detail?.articleContent.orEmpty()
             val rendered = SpannableString(render(html))
             val counted = render(FOOTNOTE_CONTAINER.find(html)?.let { html.take(it.range.first) } ?: html)
-            blockEnds = PARAGRAPH_END.findAll(counted).map { it.range.first }.toList() +
-                counted.trimEnd().length
+            blockEnds = readableBlockEnds(counted)
             matchOffset = phrase?.takeIf { it.isNotBlank() }?.let { rendered.indexOf(it, ignoreCase = true) } ?: -1
             if (matchOffset >= 0 && phrase != null) {
                 rendered.setSpan(BackgroundColorSpan(highlight), matchOffset, matchOffset + phrase.length, 0)
@@ -268,7 +273,6 @@ private class ArticleReadingView(
     private companion object {
         private const val LEAD_SIZE_SP = 19f
         private const val BODY_SIZE_SP = 17f
-        private val PARAGRAPH_END = Regex("\\n{2,}")
         private val FOOTNOTE_CONTAINER = Regex(
             """<(?:section|div|[ou]l|aside)\b[^>]*(?:doc-endnotes|doc-footnotes|""" +
                 """class=['"][^'"]*\b(?:footnotes|endnotes)\b|""" +

@@ -2,12 +2,25 @@ package com.tanah.daily929.dev.navigation
 
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
+import com.tanah.daily929.dev.shell.deliverScriptureLink
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Regression coverage for article link routing. */
 class ArticleLinkRoutingTest {
+    /** Verifies the open article panel is dismissed before moving to the linked pasuk. */
+    @Test
+    fun `scripture link leaves articles before opening the perek and pasuk`() {
+        val target = checkNotNull(AppLink.parse("https://xn--febl3a.co.il/929/9?pasuk=3"))
+        var articlesOpen = true
+        deliverScriptureLink(target, leaveArticles = { articlesOpen = false }) { perek, pasuk ->
+            assertFalse(articlesOpen)
+            assertEquals(9 to 3, perek to pasuk)
+        }
+    }
+
     /** Verifies cold article link places its reader under detail and drops the pasuk. */
     @Test
     fun `cold article link places its reader under detail and drops the pasuk`() {

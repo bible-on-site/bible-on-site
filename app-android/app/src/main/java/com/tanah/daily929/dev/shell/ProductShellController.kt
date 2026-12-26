@@ -78,9 +78,11 @@ internal class ProductShellController(
         state.predictiveBackEdgeDirection = edgeDirection
     }
 
-    /** Home re-resolves its dated card whenever the activity returns to the foreground. */
+    /** Rechecks starter revisions and updates home's dated card on foreground entry. */
     fun onResume() {
-        if (state.startupComplete && state.navigationModel.currentRoute() is ShellRoute.Home) {
+        if (!state.startupComplete) return
+        state.articleFeature?.refresh()
+        if (state.navigationModel.currentRoute() is ShellRoute.Home) {
             navigator.featuredBinder?.bind()
         }
     }

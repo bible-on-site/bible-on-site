@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.shell
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 
 /**
  * Shell-side deep-link routing exactly as the home-navigation model specifies:
@@ -71,12 +72,26 @@ internal class DeepLinkRouter(
                 // direct delivery is also the only path that can move the visible
                 // creation-edge AndroidView. The model copy still preserves the anchor
                 // for process-death or back-stack reconstruction.
-                state.readerSurface?.let { surface ->
-                    surface.pendingPasukLanding = target.pasukNumber
-                    surface.openAt(target.perekId, userInitiated = false)
-                }
+                state.readerArticlesOpen = false
+                state.readerSurface?.openScriptureLink(target)
             }
             navigator.settleGate()
         }
     }
+}
+
+internal fun PerekReaderSurface.openScriptureLink(target: AppLink.Target) {
+    deliverScriptureLink(target, leaveArticles = { if (articleMode.open) articleMode.show(false) }) { perek, pasuk ->
+        pendingPasukLanding = pasuk
+        openAt(perek, userInitiated = false)
+    }
+}
+
+internal fun deliverScriptureLink(
+    target: AppLink.Target,
+    leaveArticles: () -> Unit,
+    openScripture: (Int, Int?) -> Unit,
+) {
+    leaveArticles()
+    openScripture(target.perekId, target.pasukNumber)
 }
