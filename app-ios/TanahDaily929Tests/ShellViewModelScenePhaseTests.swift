@@ -110,6 +110,54 @@ final class ShellViewModelScenePhaseTests: XCTestCase {
         XCTAssertTrue(viewModel.readerVisiblePasukByPerek.isEmpty)
     }
 
+    func testArticlePasukLinkOverridesRememberedPositionWithoutResettingSubsequentScroll() async throws {
+        let catalog = makeLearningDayCatalog()
+        let homeModel = HomeModel(
+            dependencies: HomeModelDependencies(
+                catalogProvider: { catalog },
+                preferencesProvider: { ShellPreferenceSnapshot() },
+                pasukCountProvider: { _ in 26 },
+                starterStateProvider: { StarterSnapshotState() },
+                todayDateNumberProvider: { Self.firstDay },
+                startupSettled: {}
+            )
+        )
+        let viewModel = ShellViewModel(services: makeServices(homeModel: homeModel, catalog: catalog))
+        viewModel.start()
+        let homeSettled = await waitForShellCondition { viewModel.startupComplete && !viewModel.navigationInFlight }
+        XCTAssertTrue(homeSettled)
+
+        let reader = ShellRoute.calendarReader(.calendar(perekID: 1))
+        viewModel.activate(route: reader)
+        let readerPresented = await waitForShellCondition { viewModel.navigationPath == [reader] }
+        XCTAssertTrue(readerPresented)
+        viewModel.navigationPresentationDidSettle()
+        let readerSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(readerSettled)
+        viewModel.updateReaderVisiblePasuk(8, forPerek: 1)
+
+        let article = ShellRoute.articleDetail(articleID: 42, perekID: 1, searchPhrase: nil)
+        viewModel.activate(route: article)
+        let articlePresented = await waitForShellCondition { viewModel.navigationPath.last == article }
+        XCTAssertTrue(articlePresented)
+        viewModel.navigationPresentationDidSettle()
+        let articleSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(articleSettled)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 8)
+
+        viewModel.handleOpenURL(try XCTUnwrap(URL(string: "https://xn--febl3a.co.il/929/1?pasuk=3")))
+        let linkedReader = ShellRoute.calendarReader(.calendar(perekID: 1, pasukNumber: 3))
+        let linkPresented = await waitForShellCondition { viewModel.navigationPath == [reader, article, linkedReader] }
+        XCTAssertTrue(linkPresented)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 3)
+
+        viewModel.updateReaderVisiblePasuk(9, forPerek: 1)
+        viewModel.navigationPresentationDidSettle()
+        let linkSettled = await waitForShellCondition { !viewModel.navigationInFlight }
+        XCTAssertTrue(linkSettled)
+        XCTAssertEqual(viewModel.readerVisiblePasukByPerek[1], 9)
+    }
+
     func testReaderVisibleAnchorsAreScopedByReaderKind() {
         let catalog = makeLearningDayCatalog()
         let homeModel = HomeModel(

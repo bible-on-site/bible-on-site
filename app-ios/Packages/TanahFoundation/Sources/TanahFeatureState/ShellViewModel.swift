@@ -164,6 +164,7 @@ public final class ShellViewModel: ObservableObject {
     private func synchronizeNavigation() async {
         let state = await services.navigationCoordinator.state()
         recordLastLearntPerek(from: state.stack.last)
+        applyExplicitPasukAnchors(in: state.stack)
         navigationPath = state.stack
         navigationInFlight = state.navigationInFlight
         if !state.stack.contains(where: \.isReader) {
@@ -357,6 +358,15 @@ extension ShellViewModel {
 }
 
 extension ShellViewModel {
+    private func applyExplicitPasukAnchors(in stack: [ShellRoute]) {
+        for (index, route) in stack.enumerated() where route != navigationPath.dropFirst(index).first {
+            guard case .calendarReader(let target) = route, let pasukNumber = target.pasukNumber else { continue }
+            if readerVisiblePasukByPerek[target.unitID] != nil {
+                updateReaderVisiblePasuk(pasukNumber, forPerek: target.unitID)
+            }
+        }
+    }
+
     private func recordLastLearntPerek(from route: ShellRoute?) {
         guard case .calendarReader(let target) = route, target.unitID != preferencesSnapshot.lastLearntPerek else {
             return
@@ -371,9 +381,6 @@ extension ShellViewModel {
         case .index:
             indexPickerPresented = true
         case .route(let route):
-            if let target = route.readerTarget, let anchor = target.pasukNumber {
-                updateReaderVisiblePasuk(anchor, forPerek: target.unitID)
-            }
             activate(route: route)
         }
     }

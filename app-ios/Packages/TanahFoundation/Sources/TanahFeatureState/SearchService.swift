@@ -92,25 +92,37 @@ public actor SearchService {
             return response
         }
         guard kinds.contains(.perek) || kinds.contains(.pasuk) else { return response }
+        let remaining = limit - response.hits.count
+        var perakim: [SearchHit] = []
+        var pesukim: [SearchHit] = []
         do {
             let catalog = try await catalogService.loadCatalog(todayDateNumber: todayDateNumber)
             if kinds.contains(.perek) {
-                response.hits.append(contentsOf: Self.perekHits(query: query, catalog: catalog))
+                perakim = Self.perekHits(query: query, catalog: catalog)
             }
-            let remaining = limit - response.hits.count
-            if kinds.contains(.pasuk), remaining > 0 {
+            if kinds.contains(.pasuk) {
                 let verses = try await verses()
-                response.hits.append(
-                    contentsOf: try Self.verseHits(query: query, catalog: catalog, verses: verses, limit: remaining)
-                )
+                pesukim = try Self.verseHits(query: query, catalog: catalog, verses: verses, limit: remaining)
             }
         } catch {
             try Task.checkCancellation()
             response.scriptureUnavailable = true
         }
         try Task.checkCancellation()
-        response.hits = Array(response.hits.prefix(limit))
+        response.hits.append(contentsOf: Self.interleavedHits(perakim: perakim, pesukim: pesukim, limit: remaining))
         return response
+    }
+
+    private nonisolated static func interleavedHits(
+        perakim: [SearchHit], pesukim: [SearchHit], limit: Int
+    ) -> [SearchHit] {
+        var hits: [SearchHit] = []
+        for index in 0..<min(limit, max(perakim.count, pesukim.count)) {
+            if index < perakim.count { hits.append(perakim[index]) }
+            if index < pesukim.count, hits.count < limit { hits.append(pesukim[index]) }
+            if hits.count == limit { break }
+        }
+        return hits
     }
 
     private func verses() async throws -> [IndexedVerse] {
@@ -179,10 +191,19 @@ public actor SearchService {
     }
 
     private nonisolated static func perekHits(query: String, catalog: PerekCatalog) -> [SearchHit] {
-        catalog.entries.filter { entry in
-            let text = "\(entry.source) \(entry.header) \(entry.seferName) \(entry.perekNumber)"
-            return matches(query, in: text) || query == String(entry.perekID)
-        }.map {
+        var exact: [PerekCatalogEntry] = []
+        var broad: [PerekCatalogEntry] = []
+        for entry in catalog.entries {
+            let source = SearchText.normalize(entry.source)
+            let additional = entry.additional.map { HebrewNumerals.letters(for: $0) + " " } ?? ""
+            let numericSource = SearchText.normalize("\(entry.seferName) \(additional)\(entry.perekNumber)")
+            if query == String(entry.perekID) || query == source || query == numericSource {
+                exact.append(entry)
+            } else if matches(query, in: "\(source) \(entry.header) \(entry.perekNumber)") {
+                broad.append(entry)
+            }
+        }
+        return (exact + broad).map {
             SearchHit(
                 id: "perek-\($0.perekID)", kind: .perek, title: $0.source, snippet: $0.header,
                 destination: .route(.calendarReader(.calendar(perekID: $0.perekID)))
