@@ -1,8 +1,9 @@
 /**
  * Testable units behind scripts/backfill-reading-metrics.mts. The script owns
  * process arguments, connection pooling and batching; this module owns the
- * deterministic perush row decisions, orphan pruning statements and website
- * invalidation request contract.
+ * deterministic perush row decisions, dry-run readiness classification,
+ * orphan inspection/pruning statements and website invalidation request
+ * contract.
  */
 import { createHash } from "node:crypto";
 import type { ResultSetHeader } from "mysql2";
@@ -52,15 +53,91 @@ export interface StoredAggregateMetricRow {
 	source_hash: string;
 }
 
+/** Readiness state of one metric row compared with its current source text. */
+export type MetricRowReadiness = "missing" | "stale" | "fresh";
+
+export interface MetricReadinessCounts {
+	missing: number;
+	stale: number;
+	fresh: number;
+	orphaned: number;
+}
+
+export function emptyMetricReadinessCounts(): MetricReadinessCounts {
+	return { missing: 0, stale: 0, fresh: 0, orphaned: 0 };
+}
+
+export function recordMetricRowReadiness(
+	counts: MetricReadinessCounts,
+	state: MetricRowReadiness,
+): void {
+	counts[state] += 1;
+}
+
+export function mergeMetricReadinessCounts(
+	target: MetricReadinessCounts,
+	source: MetricReadinessCounts,
+): void {
+	target.missing += source.missing;
+	target.stale += source.stale;
+	target.fresh += source.fresh;
+	target.orphaned += source.orphaned;
+}
+
+export function formatMetricReadinessCounts(
+	counts: MetricReadinessCounts,
+): string {
+	return `${counts.missing} missing, ${counts.stale} stale, ${counts.fresh} fresh, ${counts.orphaned} orphaned`;
+}
+
+/** Count stored metric keys that no longer have a source row. */
+export function countOrphanedMetricKeys(
+	storedKeys: Iterable<string>,
+	sourceKeys: ReadonlySet<string>,
+): number {
+	let orphaned = 0;
+	for (const key of storedKeys) {
+		if (!sourceKeys.has(key)) orphaned += 1;
+	}
+	return orphaned;
+}
+
+export interface AggregateMetricReadiness {
+	state: MetricRowReadiness;
+	/** Hash and counting policy match, ignoring rate-only drift. */
+	contentFresh: boolean;
+	/** Content is current, but the stored reading-rate baseline is not. */
+	rateDrifted: boolean;
+}
+
+/**
+ * Classify an aggregate metric row exactly as the write path does: a no-op
+ * row needs the current source hash, calculation version and reading rate.
+ */
+export function classifyAggregateMetricRow(
+	row: StoredAggregateMetricRow | undefined,
+	hash: string,
+): AggregateMetricReadiness {
+	if (row === undefined) {
+		return { state: "missing", contentFresh: false, rateDrifted: false };
+	}
+	const contentFresh =
+		row.source_hash === hash &&
+		row.calc_version === READING_METRICS_CALC_VERSION;
+	const rateDrifted =
+		contentFresh && row.words_per_minute !== READING_WORDS_PER_MINUTE;
+	return {
+		state: contentFresh && !rateDrifted ? "fresh" : "stale",
+		contentFresh,
+		rateDrifted,
+	};
+}
+
 export function metricRowRateDrifted(
 	row: StoredAggregateMetricRow,
 	hash: string,
 ): boolean {
-	return (
-		row.source_hash === hash &&
-		row.calc_version === READING_METRICS_CALC_VERSION &&
-		row.words_per_minute !== READING_WORDS_PER_MINUTE
-	);
+	return classifyAggregateMetricRow(row, hash).rateDrifted;
 }
 
 export function estimateStoredMetricSeconds(
@@ -145,6 +222,54 @@ export function perushNoteMetricStorageKey(
 	return `${pasuk}:${noteIdx}`;
 }
 
+export interface PerushNoteMetricExpectation {
+	wordCount: number;
+	cumulativeWords: number;
+	sourceHash: string;
+}
+
+/** Classify one stored note row against its positional recalculation. */
+export function classifyPerushNoteMetric(
+	stored: StoredPerushNoteMetric | undefined,
+	expected: PerushNoteMetricExpectation,
+): MetricRowReadiness {
+	if (stored === undefined) return "missing";
+	return stored.calcVersion === READING_METRICS_CALC_VERSION &&
+		stored.wordCount === expected.wordCount &&
+		stored.cumulativeWords === expected.cumulativeWords &&
+		stored.sourceHash === expected.sourceHash
+		? "fresh"
+		: "stale";
+}
+
+export interface PerushTotalMetricReadiness {
+	state: MetricRowReadiness;
+	/** Ordered member-note hash and counting policy match. */
+	contentFresh: boolean;
+	/** Content is current, but the stored reading-rate baseline is not. */
+	rateDrifted: boolean;
+}
+
+/** Classify one perush×perek aggregate with the write path's freshness inputs. */
+export function classifyPerushTotalMetric(
+	stored: StoredPerushTotalMetric | undefined,
+	totalHash: string,
+): PerushTotalMetricReadiness {
+	if (stored === undefined) {
+		return { state: "missing", contentFresh: false, rateDrifted: false };
+	}
+	const contentFresh =
+		stored.calcVersion === READING_METRICS_CALC_VERSION &&
+		stored.sourceHash === totalHash;
+	const rateDrifted =
+		contentFresh && stored.wordsPerMinute !== READING_WORDS_PER_MINUTE;
+	return {
+		state: contentFresh && !rateDrifted ? "fresh" : "stale",
+		contentFresh,
+		rateDrifted,
+	};
+}
+
 /**
  * Compute one canonical-order perush×perek group and decide exactly which
  * rows need writes. Idempotence is a full-value comparison for note rows:
@@ -188,13 +313,12 @@ export function planPerushGroupMetrics(
 		const stored = storedNotes.get(
 			perushNoteMetricStorageKey(note.pasuk, note.noteIdx),
 		);
-		const write =
-			force ||
-			stored === undefined ||
-			stored.calcVersion !== READING_METRICS_CALC_VERSION ||
-			stored.wordCount !== wordCount ||
-			stored.cumulativeWords !== cumulativeWords ||
-			stored.sourceHash !== sourceHash;
+		const noteReadiness = classifyPerushNoteMetric(stored, {
+			wordCount,
+			cumulativeWords,
+			sourceHash,
+		});
+		const write = force || noteReadiness !== "fresh";
 		noteRows.push({
 			perushId: note.perushId,
 			perekId: note.perekId,
@@ -208,16 +332,9 @@ export function planPerushGroupMetrics(
 	}
 
 	const totalHash = sha256(noteHashes.join("\n"));
-	const contentFresh =
-		storedTotal !== undefined &&
-		storedTotal.calcVersion === READING_METRICS_CALC_VERSION &&
-		storedTotal.sourceHash === totalHash;
-	const rateDriftOnly =
-		!force &&
-		storedTotal !== undefined &&
-		contentFresh &&
-		storedTotal.wordsPerMinute !== READING_WORDS_PER_MINUTE;
-	const totalWrite = force || !contentFresh || rateDriftOnly;
+	const totalReadiness = classifyPerushTotalMetric(storedTotal, totalHash);
+	const rateDriftOnly = !force && totalReadiness.rateDrifted;
+	const totalWrite = force || totalReadiness.state !== "fresh";
 	const totalWordCount =
 		rateDriftOnly && storedTotal ? storedTotal.wordCount : cumulativeWords;
 	return {
@@ -231,6 +348,40 @@ export function planPerushGroupMetrics(
 			write: totalWrite,
 			rateOnly: rateDriftOnly,
 		},
+	};
+}
+
+export interface PerushGroupMetricDiff {
+	plan: PerushGroupMetricPlan;
+	noteStates: MetricRowReadiness[];
+	totalState: MetricRowReadiness;
+}
+
+/**
+ * Recalculate one group and expose both the write plan and the dry-run
+ * readiness state of every row the write path diffes.
+ */
+export function diffPerushGroupMetrics(
+	notes: PerushNoteMetricSource[],
+	storedNotes: ReadonlyMap<string, StoredPerushNoteMetric>,
+	storedTotal: StoredPerushTotalMetric | undefined,
+	force = false,
+): PerushGroupMetricDiff {
+	const plan = planPerushGroupMetrics(notes, storedNotes, storedTotal, force);
+	return {
+		plan,
+		noteStates: plan.noteRows.map((row) =>
+			classifyPerushNoteMetric(
+				storedNotes.get(perushNoteMetricStorageKey(row.pasuk, row.noteIdx)),
+				{
+					wordCount: row.wordCount,
+					cumulativeWords: row.cumulativeWords,
+					sourceHash: row.sourceHash,
+				},
+			),
+		),
+		totalState: classifyPerushTotalMetric(storedTotal, plan.total.sourceHash)
+			.state,
 	};
 }
 
@@ -323,6 +474,42 @@ export async function executePerushGroupPlan(
 	return { notesWritten, totalWritten: true };
 }
 
+const ORPHANED_PERUSH_NOTE_ROWS = `FROM tanah_note_metric m
+	LEFT JOIN note n
+	  ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
+	 AND n.pasuk = m.pasuk AND n.note_idx = m.note_idx
+	WHERE n.perush_id IS NULL`;
+
+const ORPHANED_PERUSH_TOTAL_ROWS = `FROM tanah_perush_metric m
+	LEFT JOIN (SELECT DISTINCT perush_id, perek_id FROM note) n
+	  ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
+	WHERE n.perush_id IS NULL`;
+
+export interface PerushOrphanMetricCounts {
+	notes: number;
+	totals: number;
+}
+
+function orphanCount(rows: unknown): number {
+	const first = (rows as { orphaned_count?: number | string | bigint }[])[0];
+	return Number(first?.orphaned_count ?? 0);
+}
+
+/** Count the same orphaned perush metric rows the write path would prune. */
+export async function countOrphanedPerushMetrics(
+	db: Executor,
+): Promise<PerushOrphanMetricCounts> {
+	const [noteRows] = await db.execute(
+		`SELECT COUNT(*) AS orphaned_count ${ORPHANED_PERUSH_NOTE_ROWS}`,
+		[],
+	);
+	const [totalRows] = await db.execute(
+		`SELECT COUNT(*) AS orphaned_count ${ORPHANED_PERUSH_TOTAL_ROWS}`,
+		[],
+	);
+	return { notes: orphanCount(noteRows), totals: orphanCount(totalRows) };
+}
+
 /**
  * Remove metric rows whose source notes or groups vanished. These coordinate
  * tables deliberately carry no FK, so this repair cannot be delegated to the
@@ -336,18 +523,11 @@ export async function pruneOrphanedPerushMetrics(
 	db: Executor,
 ): Promise<number> {
 	const [prunedNotes] = await db.execute(
-		`DELETE m FROM tanah_note_metric m
-		 LEFT JOIN note n
-		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
-		  AND n.pasuk = m.pasuk AND n.note_idx = m.note_idx
-		 WHERE n.perush_id IS NULL`,
+		`DELETE m ${ORPHANED_PERUSH_NOTE_ROWS}`,
 		[],
 	);
 	const [prunedTotals] = await db.execute(
-		`DELETE m FROM tanah_perush_metric m
-		 LEFT JOIN (SELECT DISTINCT perush_id, perek_id FROM note) n
-		   ON n.perush_id = m.perush_id AND n.perek_id = m.perek_id
-		 WHERE n.perush_id IS NULL`,
+		`DELETE m ${ORPHANED_PERUSH_TOTAL_ROWS}`,
 		[],
 	);
 	return (
