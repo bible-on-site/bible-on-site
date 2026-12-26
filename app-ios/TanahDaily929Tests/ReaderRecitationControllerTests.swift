@@ -93,6 +93,31 @@ final class ReaderRecitationControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testExitingSelectionStopsOnlySelectionPlayback() async throws {
+        let reader = makeController(track: try RecitationFixture.track())
+        let selection = ReaderRecitationSelection()
+        reader.start(perekID: 1, mode: .preview(2))
+        await verify { reader.state == .playing }
+
+        selection.toggle(recitation: reader)
+        XCTAssertEqual(selection.pesukim, [])
+        XCTAssertEqual(reader.mode, .preview(2))
+        XCTAssertEqual(reader.state, .playing)
+        selection.toggle(recitation: reader)
+        XCTAssertNil(selection.pesukim)
+        XCTAssertEqual(reader.state, .playing)
+
+        selection.toggle(recitation: reader)
+        selection.pesukim = [2]
+        reader.start(perekID: 1, mode: .selection([2]))
+        await verify { reader.state == .playing }
+        selection.toggle(recitation: reader)
+        XCTAssertNil(selection.pesukim)
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertNil(reader.mode)
+    }
+
+    @MainActor
     func testReportsMissingMismatchAndPendingPreviewWithoutPlaying() async throws {
         let track = try RecitationFixture.track()
         let missing = makeController(track: nil)

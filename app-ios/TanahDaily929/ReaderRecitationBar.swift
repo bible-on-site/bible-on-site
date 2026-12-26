@@ -1,10 +1,6 @@
 import SwiftUI
 import TanahFeatureState
 
-final class ReaderRecitationSelection: ObservableObject {
-    @Published var pesukim: Set<Int>?
-}
-
 struct ReaderRecitationBar: View {
     @ObservedObject var controller: ReaderRecitationController
     let perekID: Int
@@ -18,7 +14,7 @@ struct ReaderRecitationBar: View {
         self.perekID = perekID
         selectedPesukim = selection.pesukim ?? []
         isSelecting = selection.pesukim != nil
-        toggleSelection = { selection.pesukim = selection.pesukim == nil ? [] : nil }
+        toggleSelection = { selection.toggle(recitation: viewModel.recitation) }
         setSpeed = { speed in viewModel.updatePreferences { $0.recitationSpeed = speed } }
     }
 
