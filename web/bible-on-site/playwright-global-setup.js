@@ -19,6 +19,9 @@ const WARMUP_ROUTES = [
 	// The home page fetches push capabilities while navigating to the reader.
 	// Finish cold API compilation before it can block that browser navigation.
 	"api/push/subscription",
+	// Search results are loaded by a separate route handler after the page's
+	// first interaction. Compile that handler before the search tests submit.
+	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
 	"929",
 	"929/1",
 	"929/188",
@@ -32,9 +35,14 @@ const WARMUP_ROUTES = [
 	// pedia/[slug]
 	`pedia/${encodeURIComponent("יעקב")}`,
 	// Search and multi-unit reader navigation compile their own dev bundles.
-	"search",
+	"search?type=perek",
 	`${encodeURIComponent("מסורה")}/1`,
 	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
+	// The moadim detail's first dev-server hit resolves generateStaticParams
+	// and reads the catalogue before rendering. Resolve both before parallel
+	// workers instead of letting that first hit queue behind their work.
+	encodeURIComponent("מועדים"),
+	`${encodeURIComponent("מועדים")}/${encodeURIComponent("פסח")}`,
 	// [section]
 	"tos",
 ];
