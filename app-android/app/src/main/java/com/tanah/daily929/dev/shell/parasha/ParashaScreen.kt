@@ -60,23 +60,28 @@ internal fun ParashaScreen(
         when {
             uiState.catalogLoading -> ParashaLoadingState()
             loadedCatalog == null || !loadedCatalog.isAvailable -> ParashaUnavailableState()
-            activeUnit != null -> ParashaReaderContent(
-                unit = activeUnit,
-                listState = remember(scroll, activeUnit.unitId) { scroll.readerFor(activeUnit.unitId) },
-                data = ParashaReaderData(
-                    adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId),
-                    rows = uiState.rows,
-                    rowsLoading = uiState.selectedUnitId != activeUnit.unitId || uiState.rowsLoading,
-                    aliyahCustom = uiState.aliyahCustom,
-                    haftaraCustom = uiState.haftaraCustom,
-                ),
-                display = ParashaDisplay(perekCatalog, state.preferences, uiState.taamimTable, layout),
-                callbacks = ParashaReaderCallbacks(
-                    navigation = navigation,
-                    onSelectAliyahCustom = uiState::selectAliyahCustom,
-                    onSelectHaftaraCustom = uiState::selectHaftaraCustom,
-                ),
-            )
+            activeUnit != null -> {
+                val adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId)
+                ParashaReaderContent(
+                    unit = activeUnit,
+                    listState = remember(scroll, activeUnit.unitId) { scroll.readerFor(activeUnit.unitId) },
+                    data = ParashaReaderData(
+                        adjacent = adjacent,
+                        rows = uiState.rows,
+                        rowsLoading = uiState.selectedUnitId != activeUnit.unitId || uiState.rowsLoading,
+                        aliyahCustom = uiState.aliyahCustom,
+                        haftaraCustom = uiState.haftaraCustom,
+                    ),
+                    display = ParashaDisplay(perekCatalog, state.preferences, uiState.taamimTable, layout),
+                    callbacks = ParashaReaderCallbacks(
+                        onBackToList = navigation.onBackToList,
+                        onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },
+                        unitActions = parashaReaderActions(adjacent, navigation.onSelectParasha),
+                        onSelectAliyahCustom = uiState::selectAliyahCustom,
+                        onSelectHaftaraCustom = uiState::selectHaftaraCustom,
+                    ),
+                )
+            }
             else -> ParashaListContent(
                 catalog = loadedCatalog,
                 listState = scroll.catalog,
