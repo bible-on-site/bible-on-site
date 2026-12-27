@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.sp
 /** The result-limit sheet — the reference's 5..50 stepper in increments of five. */
 @Composable
 internal fun OptionsSheet(state: SearchScreenState, onTouched: () -> Unit) {
+    // Subscribe to the imperative filter controller's mutation tick.
+    state.filterVersion
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
