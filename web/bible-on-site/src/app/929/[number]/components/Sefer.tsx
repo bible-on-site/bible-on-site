@@ -928,7 +928,9 @@ const Sefer = (props: {
 						historyMapper={historyMapper}
 						initialTurnedLeaves={initialTurnedLeaves}
 						enableBookmarks={bookmarkSettings.enabled}
-						bookmarkProvider={bookmarkProvider}
+						bookmarkProvider={
+							bookmarkSettings.enabled ? bookmarkProvider : undefined
+						}
 						downloadConfig={{
 							entireBookFilename: perekObj.sefer,
 							rangeFilename: perekObj.sefer,

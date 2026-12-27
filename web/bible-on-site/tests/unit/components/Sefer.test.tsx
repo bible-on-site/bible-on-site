@@ -1190,6 +1190,7 @@ describe("Sefer component", () => {
 				/>,
 			);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(false);
+			expect(provider()).toBeUndefined();
 		});
 
 		it("toggles the tabs from the toolbar through the shared persisted state", () => {
@@ -1222,6 +1223,7 @@ describe("Sefer component", () => {
 			fireEvent.click(show);
 			expect(getSeferBookmarkSettings().enabled).toBe(true);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(true);
+			expect(provider().attachment).toBe("pinned");
 		});
 
 		it("mirrors an external סימניות preference change in the toolbar control", () => {
