@@ -53,6 +53,21 @@ class PasukDisplaySpan(
     val bold: Boolean = false,
 )
 
+/** One canonical spoken segment's UTF-16 range inside a rendered pasuk row. */
+internal data class PasukCanonicalSegmentRange(
+    /** The 1-based canonical segment index, including any clipped-pasuk offset. */
+    val canonicalIndex: Int,
+
+    /** Inclusive UTF-16 start offset in the rendered row text. */
+    val start: Int,
+
+    /** Exclusive UTF-16 end offset in the rendered row text. */
+    val end: Int,
+
+    /** The canonical segment role; fixtures that do not exercise qri/ktiv default to qri. */
+    val segmentType: PasukSegment.Type = PasukSegment.Type.QRI,
+)
+
 /**
  * The segment-walking display projection of the reference `Pasuk.BuildFormattedText`,
  * ported exactly: ktiv always shows the written text; a divergent qri renders
@@ -107,29 +122,71 @@ object PasukDisplaySpans {
         inputs: PasukDisplayInputs,
         rendered: String,
         from: Int = 0,
-    ): Map<Int, IntRange> {
+    ): Map<Int, IntRange> = canonicalSegmentRanges(pasuk, inputs, rendered, from)
+        .filter { it.segmentType == PasukSegment.Type.QRI }
+        .associate { it.canonicalIndex to (it.start until it.end) }
+
+    /**
+     * The ordered character ranges of every visible spoken canonical segment inside
+     * [rendered]. The ranges walk the exact display-composition structure instead of
+     * searching for substrings, so parsha furniture, repeated words, masking and qri
+     * brackets can never relocate a segment into neighboring non-scripture text.
+     */
+    internal fun canonicalSegmentRanges(
+        pasuk: Pasuk,
+        inputs: PasukDisplayInputs,
+        rendered: String,
+        from: Int = 0,
+    ): List<PasukCanonicalSegmentRange> {
         var cursor = from
-        val ranges = linkedMapOf<Int, IntRange>()
+        val ranges = mutableListOf<PasukCanonicalSegmentRange>()
         for ((index, segment) in pasuk.segments.withIndex()) {
-            val spoken = segment.type == PasukSegment.Type.KTIV || segment.type == PasukSegment.Type.QRI
-            val text = if (spoken) {
-                DivineNameMasking.maskText(
-                    displayValueOf(pasuk, segment, index, inputs.taamim, inputs.taamimMode),
-                    inputs.masking,
-                )
-            } else {
-                ""
-            }
-            val start = if (text.isEmpty()) -1 else rendered.indexOf(text, cursor)
-            if (start >= 0) {
-                cursor = start + text.length
-                if (segment.type == PasukSegment.Type.QRI) {
-                    ranges[pasuk.canonicalSegmentIndex(index)] = start until cursor
+            val displayValue = displayValueOf(pasuk, segment, index, inputs.taamim, inputs.taamimMode)
+            val canonicalIndex = pasuk.canonicalSegmentIndex(index)
+            when (segment.type) {
+                PasukSegment.Type.KTIV -> if (segment.value.isNotEmpty()) {
+                    val start = cursor
+                    cursor += DivineNameMasking.maskText(displayValue, inputs.masking).length
+                    ranges += PasukCanonicalSegmentRange(canonicalIndex, start, cursor, segment.type)
                 }
+                PasukSegment.Type.QRI -> if (segment.isQriDifferentThanKtiv) {
+                    cursor += QRI_OPEN.length
+                    if (segment.value.isNotEmpty()) {
+                        val start = cursor
+                        cursor += DivineNameMasking.maskText(displayValue, inputs.masking).length
+                        ranges += PasukCanonicalSegmentRange(canonicalIndex, start, cursor, segment.type)
+                    }
+                    cursor += QRI_CLOSE.length
+                } else if (segment.value.isNotEmpty()) {
+                    val start = cursor
+                    cursor += DivineNameMasking.maskText(displayValue, inputs.masking).length
+                    ranges += PasukCanonicalSegmentRange(canonicalIndex, start, cursor, segment.type)
+                }
+                PasukSegment.Type.PTUHA -> cursor += " {פ} ".length
+                PasukSegment.Type.STUMA -> cursor += " {ס} ".length
+            }
+            val isLast = index == pasuk.segments.size - 1
+            if (requiresJoinSpace(segment, displayValue, isLast)) {
+                cursor++
             }
         }
-        return ranges
+        // The renderer concatenates the same span model byte-for-byte. If the structural
+        // walk ever diverges from the actual row, no anchor is better than a false one.
+        return ranges.takeIf { cursor == rendered.length } ?: emptyList()
     }
+
+    private fun requiresJoinSpace(
+        segment: PasukSegment,
+        displayValue: String,
+        isLast: Boolean,
+    ): Boolean = when {
+        isLast -> false
+        carriesOwnSpacing(segment.type) -> false
+        else -> segment.value.isNotEmpty() && !displayValue.endsWith(DivineNameForms.MAQAF)
+    }
+
+    private fun carriesOwnSpacing(type: PasukSegment.Type): Boolean =
+        type == PasukSegment.Type.PTUHA || type == PasukSegment.Type.STUMA
 
     private class SpanAccumulator(
         private val inputs: PasukDisplayInputs,
@@ -254,16 +311,6 @@ object PasukDisplaySpans {
                     bold = true,
                 ),
             )
-        }
-
-        private fun requiresJoinSpace(
-            segment: PasukSegment,
-            displayValue: String,
-            isLast: Boolean,
-        ): Boolean = when {
-            isLast -> false
-            segment.type == PasukSegment.Type.PTUHA || segment.type == PasukSegment.Type.STUMA -> false
-            else -> segment.value.isNotEmpty() && !displayValue.endsWith(DivineNameForms.MAQAF)
         }
 
         private fun flushPlain() {

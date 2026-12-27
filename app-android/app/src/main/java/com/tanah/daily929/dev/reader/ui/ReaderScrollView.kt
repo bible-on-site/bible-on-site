@@ -6,6 +6,7 @@ import android.widget.ScrollView
 
 internal class ReaderScrollView(context: Context) : ScrollView(context) {
     private var layingOut = false
+    private var programmaticScrollDepth = 0
     var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
     var onTouchStart: (() -> Unit)? = null
 
@@ -25,6 +26,16 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
         !holdScroll && super.onInterceptTouchEvent(event)
+
+    /** Scrolls as owned chrome machinery rather than user movement, synchronously classifying the callback. */
+    fun scrollProgrammaticallyTo(x: Int, y: Int) {
+        programmaticScrollDepth++
+        try {
+            scrollTo(x, y)
+        } finally {
+            programmaticScrollDepth--
+        }
+    }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         duringLayout { super.onLayout(changed, l, t, r, b) }
@@ -47,7 +58,12 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
         if (top != oldTop) {
-            onAnchorScroll?.invoke(if (layingOut) ReaderAnchorChange.LAYOUT else ReaderAnchorChange.MOVEMENT)
+            val change = when {
+                layingOut -> ReaderAnchorChange.LAYOUT
+                programmaticScrollDepth > 0 -> ReaderAnchorChange.MEASUREMENT
+                else -> ReaderAnchorChange.MOVEMENT
+            }
+            onAnchorScroll?.invoke(change)
         }
     }
 }

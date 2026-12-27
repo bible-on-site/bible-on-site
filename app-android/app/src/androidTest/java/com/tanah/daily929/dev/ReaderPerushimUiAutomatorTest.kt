@@ -18,6 +18,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
+import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
 import io.github.doradsoft.flipbook.FlipBook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,6 +41,7 @@ class ReaderPerushimUiAutomatorTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val ui = ReaderUiPrimitives(device, AUTOMATION_PACKAGE)
+    private val visiblePasukProbe = VisiblePasukProbe()
     private val targetContext = instrumentation.targetContext
     private val targetPackage = targetContext.packageName
 
@@ -216,10 +218,13 @@ class ReaderPerushimUiAutomatorTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         targetContext.startActivity(retarget)
 
-        val samePerekLanded = waitForTopVisiblePasukPrefix(DEEP_LINKED_PASUK_20_PREFIX, CONTENT_TIMEOUT_MS)
+        val samePerekLanded = visiblePasukProbe.waitForTopVisiblePrefix(
+            DEEP_LINKED_PASUK_20_PREFIX,
+            CONTENT_TIMEOUT_MS,
+        )
         assertTrue(
             "the same-perek deep-linked pasuk did not land at the viewport top after inline commentary settled; " +
-                visiblePasukDescription(),
+                visiblePasukProbe.description(),
             samePerekLanded,
         )
         assertTrue(
@@ -232,10 +237,13 @@ class ReaderPerushimUiAutomatorTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         targetContext.startActivity(crossPerekRetarget)
 
-        val crossPerekLanded = waitForTopVisiblePasukPrefix(DEEP_LINKED_PASUK_10_PREFIX, CONTENT_TIMEOUT_MS)
+        val crossPerekLanded = visiblePasukProbe.waitForTopVisiblePrefix(
+            DEEP_LINKED_PASUK_10_PREFIX,
+            CONTENT_TIMEOUT_MS,
+        )
         assertTrue(
             "the cross-perek deep-linked pasuk did not land at the viewport top after inline commentary settled; " +
-                visiblePasukDescription(),
+                visiblePasukProbe.description(),
             crossPerekLanded,
         )
         assertTrue(
@@ -294,6 +302,40 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
     }
 
+    /** Exact commentary landings expose inline rows even when the chapter is in the continuous tikkun flow. */
+    @Test
+    fun gExactPerushLandingLeavesTikkunFlow() {
+        val surface = instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS)
+            ?: error("the native reader surface did not attach")
+        instrumentation.runOnMainSync {
+            if (!surface.controller.modes.tikkunKorimEnabled) {
+                surface.controller.modes.toggleTikkunKorim()
+            }
+        }
+        assertTrue("the continuous tikkun flow did not render", ui.waitForResource("TikkunText", CONTENT_TIMEOUT_MS))
+
+        instrumentation.runOnMainSync {
+            surface.openLandingOnCurrentPage(
+                ReaderLandingTarget.Perush(
+                    pasukNumber = 1,
+                    perushId = 1,
+                    noteText = "landing-mode-probe",
+                    noteIdx = 0,
+                    searchPhrase = "landing-mode-probe",
+                ),
+            )
+        }
+
+        assertTrue(
+            "an exact perush landing did not leave the continuous tikkun flow",
+            ui.waitUntilGone("TikkunText", INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "pesukim rows did not return for the exact perush landing",
+            ui.waitForResource(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
+        )
+    }
+
     /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
     private fun selectFirstPerushFromOpenSheet() {
         val checkbox = ui.objectForResource("PerushCheckBox")
@@ -311,36 +353,42 @@ class ReaderPerushimUiAutomatorTest {
         )
     }
 
-    /** Describes the currently visible pasuk rows for landing-failure evidence. */
-    private fun visiblePasukDescription(): String {
-        val rows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
-            .filter { it.visibleBounds.width() > 0 && it.visibleBounds.height() > 0 }
-            .sortedBy { it.visibleBounds.top }
-        if (rows.isEmpty()) {
-            return "no visible pasuk rows"
-        }
-        return rows.take(VISIBLE_ROW_DIAGNOSTIC_LIMIT).joinToString(
-            prefix = "visible rows top-to-bottom: ",
-            separator = "; ",
-        ) { row ->
-            "${row.visibleBounds.toShortString()}:${row.text?.take(VISIBLE_TEXT_DIAGNOSTIC_CHARS).orEmpty()}"
-        }
-    }
-
-    /** Waits until the row whose marker starts with [prefix] is the topmost visible pasuk row. */
-    private fun waitForTopVisiblePasukPrefix(prefix: String, timeoutMs: Long): Boolean {
-        val deadline = SystemClock.uptimeMillis() + timeoutMs
-        while (SystemClock.uptimeMillis() < deadline) {
-            val visibleRows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
+    /** UiAutomator probe for rows visible beneath the floating title chrome. */
+    private inner class VisiblePasukProbe {
+        /** Describes the currently visible pasuk rows for landing-failure evidence. */
+        fun description(): String {
+            val rows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
                 .filter { it.visibleBounds.width() > 0 && it.visibleBounds.height() > 0 }
-            val target = visibleRows.firstOrNull { it.text?.startsWith(prefix) == true }
-            val topmost = visibleRows.minByOrNull { it.visibleBounds.top }
-            if (target != null && topmost != null && target.visibleBounds.top == topmost.visibleBounds.top) {
-                return true
+                .sortedBy { it.visibleBounds.top }
+            if (rows.isEmpty()) {
+                return "no visible pasuk rows"
             }
-            SystemClock.sleep(VISIBLE_POLL_MS)
+            return rows.take(VISIBLE_ROW_DIAGNOSTIC_LIMIT).joinToString(
+                prefix = "visible rows top-to-bottom: ",
+                separator = "; ",
+            ) { row ->
+                "${row.visibleBounds.toShortString()}:${row.text?.take(VISIBLE_TEXT_DIAGNOSTIC_CHARS).orEmpty()}"
+            }
         }
-        return false
+
+        /** Waits until [prefix] owns the first row visible beneath the floating title chrome. */
+        fun waitForTopVisiblePrefix(prefix: String, timeoutMs: Long): Boolean {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
+            while (SystemClock.uptimeMillis() < deadline) {
+                val chromeBottom = device.findObject(By.res(AUTOMATION_PACKAGE, ID_PEREK_SOURCE))
+                    ?.visibleBounds?.bottom ?: 0
+                val visibleRows = device.findObjects(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT))
+                    .filter { it.visibleBounds.width() > 0 && it.visibleBounds.height() > 0 }
+                    .filter { it.visibleBounds.bottom > chromeBottom }
+                val target = visibleRows.firstOrNull { it.text?.startsWith(prefix) == true }
+                val topmost = visibleRows.minByOrNull { it.visibleBounds.top }
+                if (target != null && topmost != null && target.visibleBounds.top == topmost.visibleBounds.top) {
+                    return true
+                }
+                SystemClock.sleep(VISIBLE_POLL_MS)
+            }
+            return false
+        }
     }
 
     private data class ScrollOffsets(val previous: Int, val visible: Int, val previousAttached: Boolean)

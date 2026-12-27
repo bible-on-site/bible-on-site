@@ -5,6 +5,7 @@ import android.os.Handler
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.openLinkedTarget
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.search.ui.SearchResultNavigator
 import java.util.concurrent.ExecutorService
@@ -117,7 +118,7 @@ internal class ShellNavigator(
                 } else if (liveReader != null) {
                     state.navigationModel.updateCurrentReaderTarget(
                         perekId = target.perekId,
-                        pasukNumber = target.pasukNumber,
+                        pasukAnchor = target.pasukNumber?.let(::PasukViewportAnchor),
                         articleId = target.articleId,
                     )
                     liveReader.openScriptureLink(target)
@@ -154,9 +155,8 @@ internal class ShellNavigator(
     }
 
     /**
-     * Captures the current route's render snapshot. Resolution evidence is
-     * computed here, not during recomposition, so the pending-link channel is
-     * consumed exactly once for each rendered reader surface.
+     * Captures the current route's render snapshot. Reader-launch side effects
+     * stay in the surface installer, so recomposition evidence remains pure.
      */
     fun renderCurrentRoute() {
         if (!state.startupComplete) {
@@ -176,7 +176,7 @@ internal class ShellNavigator(
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()
         } else {
-            resolutionSummary(route, state, consumePending = !readerSurfaceAvailable)
+            resolutionSummary(route, state)
         }
         state.navigationVersion++
         if (route is ShellRoute.Home) {
@@ -198,16 +198,10 @@ internal class ShellNavigator(
     }
 }
 
-/**
- * The scaffold surface's resolution evidence — a pure projection of the route
- * plus the one channel side effect the reader's initial load owns: a pending
- * deep-link target is consumed exactly once, during the first render, and the
- * scaffold surfaces the consumption as channel evidence.
- */
+/** The scaffold surface's resolution evidence — a pure projection of the route and catalog. */
 private fun resolutionSummary(
     route: ShellRoute,
     state: ShellState,
-    consumePending: Boolean,
 ): List<Pair<String, String>> {
     if (route !is ShellRoute.PerekReader) {
         return listOf("route" to route.routeName)
@@ -216,11 +210,6 @@ private fun resolutionSummary(
     route.perekId?.let { summary.add("perekId" to it.toString()) }
     route.pasukNumber?.let { summary.add("pasuk" to it.toString()) }
     route.articleId?.let { summary.add("articleId" to it.toString()) }
-    if (consumePending) {
-        state.linkChannel.consume()?.let { pending ->
-            summary.add("consumedPendingPerek" to pending.perekId.toString())
-        }
-    }
     val catalog = state.catalog
     if (catalog != null) {
         route.perekId?.let { perekId ->

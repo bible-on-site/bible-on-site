@@ -17,7 +17,7 @@ class ReaderRecreationSnapshotTest {
         )
 
         assertEquals(
-            "v3;transient,0,0,1;calendarReader,42,7,",
+            "v4;transient,0,0,1;calendarReader,42,7,,,",
             ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader), readerArticlesOpen = true),
         )
         assertEquals("readerv2;1;125;7;3,1;7,2,11;רש\"י; רמב\"ן", interaction.serialize())
@@ -46,6 +46,66 @@ class ReaderRecreationSnapshotTest {
         )
         assertEquals(true, restored?.indexPickerVisible)
         assertEquals(false, restored?.readerArticlesOpen)
+    }
+
+    /** Schema v3 reader payloads remain readable and simply carry no intra-pasuk progression. */
+    @Test
+    fun `schema v3 reader payloads restore without intra pasuk progression`() {
+        val restored = ShellStateSnapshot.deserialize("v3;transient,1,0,1;calendarReader,42,7,")
+
+        assertEquals(
+            ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = 42, pasukNumber = 7),
+            restored?.routes?.singleOrNull(),
+        )
+        assertEquals(true, restored?.readerArticlesOpen)
+    }
+
+    /** The current schema carries the durable reading position inside a pasuk atomically with its route. */
+    @Test
+    fun `intra pasuk progression round trips with the reader route`() {
+        val reader = ShellRoute.PerekReader(
+            ShellRoute.PerekReader.Kind.CALENDAR,
+            perekId = 42,
+            pasukNumber = 7,
+            pasukAnchorFractionMilli = 517,
+        )
+
+        val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
+        val restored = ShellStateSnapshot.deserialize(payload)
+
+        assertEquals("v4;transient,0,0,0;calendarReader,42,7,,517,", payload)
+        assertEquals(reader, restored?.routes?.singleOrNull())
+    }
+
+    /** Malformed, out-of-range, or pasuk-less progression invalidates the whole navigation snapshot. */
+    @Test
+    fun `corrupt intra pasuk progression discards the whole navigation snapshot`() {
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,broken,"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,-1,"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,1000,"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,,,517,"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;homeSearch;calendarReader,42,7,,broken,"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,"))
+    }
+
+    /** Copy identity round trips only when it belongs to a measured intra-pasuk progression. */
+    @Test
+    fun `shnayim mikra copy identity round trips and corrupt copies discard atomically`() {
+        val reader = ShellRoute.PerekReader(
+            ShellRoute.PerekReader.Kind.CALENDAR,
+            perekId = 42,
+            pasukNumber = 7,
+            pasukAnchorFractionMilli = 517,
+            pasukAnchorCopyIndex = 1,
+        )
+
+        val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
+
+        assertEquals("v4;transient,0,0,0;calendarReader,42,7,,517,1", payload)
+        assertEquals(reader, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,-1"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,broken"))
+        assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,,1"))
     }
 
     /** Reader article mode restores beneath an article detail exactly where the user already was. */
