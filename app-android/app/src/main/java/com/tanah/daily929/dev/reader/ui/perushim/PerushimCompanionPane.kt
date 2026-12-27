@@ -34,22 +34,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.perushim.PerushNoteChapter
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
-import com.tanah.daily929.dev.reader.ui.retainAcrossRecreation
 import com.tanah.daily929.dev.shell.automationResourceId
-import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
-
-private val companionMemories = WeakHashMap<PerushimSurfaceController, PerushimCompanionMemory>()
-
-/** The lane memory of one reader, saved with the activity even while the lane shows articles. */
-private fun companionMemory(controller: PerushimSurfaceController): PerushimCompanionMemory =
-    companionMemories.getOrPut(controller) {
-        var memory: PerushimCompanionMemory? = null
-        val restored = controller.sheetHost.context
-            .retainAcrossRecreation("ReaderCompanionPerushim") { checkNotNull(memory).save() }
-        PerushimCompanionMemory.restore(restored).also { memory = it }
-    }
 
 /**
  * The docked companion lane beside scripture: articles while the reader dock
@@ -85,7 +72,7 @@ private fun DockedPerushim(
     surface: PerekReaderSurface,
 ) {
     val snapshot = controller.sheetSnapshot
-    val memory = remember(controller) { companionMemory(controller) }
+    val memory = surface.articleMode.companionMemory
     val rows = remember(snapshot) { companionRows(snapshot) }
     val view = companionView(snapshot, memory.choosing, rows.isNotEmpty())
     Column(modifier = Modifier.fillMaxSize().automationResourceId("PerushimContentViewport")) {

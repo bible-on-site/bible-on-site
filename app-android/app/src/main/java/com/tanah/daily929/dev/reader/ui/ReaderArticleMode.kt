@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.widget.TextViewCompat
+import com.tanah.daily929.dev.reader.ui.perushim.PerushimCompanionMemory
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 
 internal class ReaderArticleMode(
@@ -49,9 +50,15 @@ internal class ReaderArticleMode(
     private val movableContent = movableContentOf<Int> { content(it) }
     private val contentState = ArticleContentState()
 
+    /** The perushim lane's state, held here so every new reader claims what was saved for it. */
+    val companionMemory: PerushimCompanionMemory
+
     init {
-        context.retainAcrossRecreation("ReaderArticleContent", contentState::save)
+        view.retainAcrossRecreation("ReaderArticleContent", contentState::save)
             ?.let(contentState::restore)
+        companionMemory = PerushimCompanionMemory.restore(
+            view.retainAcrossRecreation("ReaderCompanionPerushim") { companionMemory.save() },
+        )
     }
 
     /** Whether the adaptive companion lane, rather than the scripture overlay, hosts articles. */
