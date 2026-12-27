@@ -62,6 +62,20 @@ class TransientRecreationUiAutomatorTest {
         instrumentation.runOnMainSync { assertEquals(ADAPTIVE_TEST_PEREK_ID, surface.displayedPerekId) }
     }
 
+    /** The search filter's Escape closes only the modal window, not the reader search. */
+    @Test
+    fun escapeClosesReaderSearchFilterWithoutClosingSearch() {
+        harness.assumeProductShellLane()
+        harness.launchReader()
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        instrumentation.runOnMainSync { checkNotNull(surface.searchOverlay).open() }
+        harness.clickResource("SearchKindsTab")
+        assertTrue(harness.waitForResource("SearchSheet"))
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue("Escape did not close the search filter", harness.waitUntilGone("SearchSheet"))
+        assertTrue("Escape closed the parent search", harness.waitForResource("SearchPanel"))
+    }
+
     private fun recreate() {
         val original = checkNotNull(instrumentation.resumedActivity())
         val recreated = checkNotNull(instrumentation.recreateAndAwaitResumed(original, ADAPTIVE_STARTUP_TIMEOUT_MS))
