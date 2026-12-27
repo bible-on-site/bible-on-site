@@ -64,12 +64,24 @@ internal class PasukLandingRequestTest {
     }
 
     @Test
-    fun `completed landings save their measured intra pasuk position`() {
+    fun `completed landings save measured positions without advancing past their target`() {
         val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11, 625) }
         val landed = anchor(11, 620)
+        val target = ReaderLandingTarget.Pasuk(11, 625, 1)
+        val measuredInsideTarget = PasukViewportAnchor(11, 620, 1)
+        val perushTarget = ReaderLandingTarget.Perush(
+            pasukNumber = 11,
+            perushId = 1,
+            noteText = "הערה",
+            noteIdx = 0,
+            searchPhrase = "הערה",
+        )
 
         assertEquals(landed, request.positionToSave(landed, ReaderAnchorChange.LANDING))
         assertNull(request.takeIfReady(ready = true))
+        assertEquals(target.anchor, landingCompletionAnchor(target, anchor(10, 900)))
+        assertEquals(measuredInsideTarget, landingCompletionAnchor(target, measuredInsideTarget))
+        assertEquals(PasukViewportAnchor(11), landingCompletionAnchor(perushTarget, anchor(12, 0)))
     }
 
     @Test

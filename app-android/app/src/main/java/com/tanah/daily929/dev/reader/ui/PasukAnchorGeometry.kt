@@ -6,7 +6,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
 import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 /** One rendered copy of a pasuk row, including a שניים מקרא repetition. */
 internal data class PasukRowOccurrence(
@@ -73,12 +73,24 @@ internal class PasukRowAnchorGeometry(
     }
 
 
-    /** Measures the first scripture line at the unobstructed reading edge. */
-    fun measureAnchor(scrollY: Int, readingTopPx: Int): PasukViewportAnchor? {
+    /**
+     * Measures the scripture line at the unobstructed reading edge. When inline
+     * commentary fills the viewport between two pesukim, the hosting cell remains
+     * the reading position instead of skipping ahead to offscreen scripture.
+     */
+    fun measureAnchor(scrollY: Int, readingTopPx: Int, readingBottomPx: Int): PasukViewportAnchor? {
         val rowsTop = rowsColumn.top + column.top - scrollY
+        val readingBottom = readingBottomPx.coerceAtLeast(readingTopPx)
         val cells = scriptureCells()
-        val anchorCell = cells.firstOrNull { cell ->
-            rowsTop + cell.cell.top + cell.scripture.bottom > readingTopPx
+        val intersectingScripture = cells.firstOrNull { cell ->
+            val scriptureTop = rowsTop + cell.cell.top + cell.scripture.top
+            val scriptureBottom = rowsTop + cell.cell.top + cell.scripture.bottom
+            scriptureBottom > readingTopPx && scriptureTop < readingBottom
+        }
+        val anchorCell = intersectingScripture ?: cells.firstOrNull { cell ->
+            val cellTop = rowsTop + cell.cell.top
+            val cellBottom = rowsTop + cell.cell.bottom
+            cellBottom > readingTopPx && cellTop < readingBottom
         } ?: cells.lastOrNull()
         return anchorCell?.let { cell ->
             val pasukNum = cell.cell.tag as Int
@@ -203,7 +215,7 @@ internal class PasukLandingTargetResolver(
         anchor.copyIndex,
     )?.let { target ->
         val flowTop = flow.top + column.top
-        val targetOffset = target.topPx.roundToInt()
+        val targetOffset = ceil(target.topPx).toInt()
         PasukLandingTarget(
             row = null,
             scrollY = PasukAnchorProgression.clampedScrollTarget(

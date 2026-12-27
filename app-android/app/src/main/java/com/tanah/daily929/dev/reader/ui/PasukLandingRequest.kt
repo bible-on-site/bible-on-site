@@ -39,6 +39,15 @@ sealed class ReaderLandingTarget {
     ) : ReaderLandingTarget()
 }
 
+/** Publishes the visible position after a completed landing without advancing past its intentional target. */
+internal fun landingCompletionAnchor(
+    target: ReaderLandingTarget,
+    measured: PasukViewportAnchor?,
+): PasukViewportAnchor = measured?.takeIf { it.pasukNum == target.pasukNumber } ?: when (target) {
+    is ReaderLandingTarget.Pasuk -> target.anchor
+    is ReaderLandingTarget.Perush -> PasukViewportAnchor(target.pasukNumber)
+}
+
 /**
  * Ownership state of an intentional pasuk landing. Movement or a completed
  * landing publishes the anchor once; layout/measurement echoes never rewrite

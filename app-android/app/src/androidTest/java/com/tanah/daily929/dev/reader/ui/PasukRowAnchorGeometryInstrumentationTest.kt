@@ -46,7 +46,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
                 harness.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli, anchor.copyIndex),
             )
             val targetScrollY = harness.scrollForTarget(target, anchor.intraPasukFractionMilli)
-            val restored = checkNotNull(harness.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
+            val restored = checkNotNull(harness.measureAtScroll(targetScrollY))
             assertEquals(PASUK_NUM, restored.pasukNum)
             assertEquals(anchor.copyIndex, restored.copyIndex)
             assertEquals(
@@ -73,7 +73,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
         )
         assertSame(harness.copyText(1), target.occurrence.scripture)
         val targetScrollY = harness.scrollForTarget(target, anchor.intraPasukFractionMilli)
-        val restored = checkNotNull(harness.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
+        val restored = checkNotNull(harness.measureAtScroll(targetScrollY))
         assertEquals(PASUK_NUM, restored.pasukNum)
         assertEquals(1, restored.copyIndex)
         assertEquals(anchor.intraPasukFractionMilli, restored.intraPasukFractionMilli)
@@ -94,11 +94,37 @@ class PasukRowAnchorGeometryInstrumentationTest {
         )
         assertSame(single.copyText(0), target.occurrence.scripture)
         val targetScrollY = single.scrollForTarget(target, anchor.intraPasukFractionMilli)
-        val restored = checkNotNull(single.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
+        val restored = checkNotNull(single.measureAtScroll(targetScrollY))
 
         assertEquals(PASUK_NUM, restored.pasukNum)
         assertEquals(0, restored.copyIndex)
         assertEquals(anchor.intraPasukFractionMilli, restored.intraPasukFractionMilli)
+    }
+
+    /** Inline commentary taller than the viewport keeps its host instead of skipping to the next pasuk. */
+    @Test
+    fun inlineCommentaryViewportKeepsHostingPasuk() = onMain {
+        val harness = RowHarness(
+            instrumentation.targetContext,
+            copyCount = 1,
+            commentaryHeightPx = TALL_COMMENTARY_HEIGHT_PX,
+            appendFollowingPasuk = true,
+        )
+        harness.layout(WIDE_WIDTH_PX)
+        val hostCell = harness.copyText(0).parent as View
+        val scriptureContentBottom = hostCell.top + harness.copyText(0).bottom
+        val scrollY = scriptureContentBottom + COMMENTARY_SCROLL_OFFSET_PX
+
+        val anchor = checkNotNull(
+            harness.geometry.measureAnchor(
+                scrollY,
+                readingTopPx = 0,
+                readingBottomPx = READING_VIEWPORT_HEIGHT_PX,
+            ),
+        )
+
+        assertEquals(PASUK_NUM, anchor.pasukNum)
+        assertEquals(0, anchor.copyIndex)
     }
 
     /** A row whose canonical metadata cannot be trusted publishes no anchor rather than resetting progression. */
@@ -108,7 +134,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
         PasukAnchorTextMetadata.attachRanges(harness.copyText(0), emptyList())
         harness.layout(WIDE_WIDTH_PX)
 
-        assertNull(harness.geometry.measureAnchor(scrollY = 0, readingTopPx = 0))
+        assertNull(harness.measureAtScroll(scrollY = 0))
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -122,6 +148,8 @@ class PasukRowAnchorGeometryInstrumentationTest {
     private class RowHarness(
         context: Context,
         copyCount: Int,
+        commentaryHeightPx: Int = 0,
+        appendFollowingPasuk: Boolean = false,
     ) {
         private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         private val rowsColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -150,6 +178,27 @@ class PasukRowAnchorGeometryInstrumentationTest {
                 )
                 copies += PasukRowOccurrence(cell, text)
             }
+            if (commentaryHeightPx > 0) {
+                (copies.first().cell as LinearLayout).addView(
+                    View(context),
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, commentaryHeightPx),
+                )
+            }
+            if (appendFollowingPasuk) {
+                val cell = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    tag = FOLLOWING_PASUK_NUM
+                }
+                cell.addView(
+                    TextView(context).apply { text = "פסוק הבא" },
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+                )
+                rowsColumn.addView(
+                    cell,
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
+                )
+            }
         }
 
         fun layout(widthPx: Int) {
@@ -161,9 +210,15 @@ class PasukRowAnchorGeometryInstrumentationTest {
 
         fun copyText(copyIndex: Int): TextView = copies[copyIndex].scripture
 
+        fun measureAtScroll(scrollY: Int): PasukViewportAnchor? = geometry.measureAnchor(
+            scrollY,
+            readingTopPx = 0,
+            readingBottomPx = READING_VIEWPORT_HEIGHT_PX,
+        )
+
         fun measureAtLine(copyIndex: Int, line: Int): PasukViewportAnchor {
             val scrollY = scrollForLine(copyIndex, line)
-            return checkNotNull(geometry.measureAnchor(scrollY, readingTopPx = 0))
+            return checkNotNull(measureAtScroll(scrollY))
         }
 
         fun expectedFraction(copyIndex: Int, line: Int): Int {
@@ -202,6 +257,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
 
     private companion object {
         private const val PASUK_NUM = 1
+        private const val FOLLOWING_PASUK_NUM = 2
         private const val WIDE_WIDTH_PX = 760
         private const val NARROW_WIDTH_PX = 360
         private const val FIXTURE_TEXT_SIZE_SP = 20f
@@ -209,5 +265,8 @@ class PasukRowAnchorGeometryInstrumentationTest {
         private const val FIXTURE_WORD_COUNT = 40
         private const val FIXTURE_WORD = "אבגדהוזחטי"
         private const val MINIMUM_WRAPPED_LINES = 4
+        private const val READING_VIEWPORT_HEIGHT_PX = 400
+        private const val TALL_COMMENTARY_HEIGHT_PX = 1000
+        private const val COMMENTARY_SCROLL_OFFSET_PX = 200
     }
 }

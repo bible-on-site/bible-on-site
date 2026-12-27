@@ -1,9 +1,11 @@
 package com.tanah.daily929.dev.reader.ui
 
 import android.view.View.MeasureSpec
+import android.widget.LinearLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordStyle
 import org.junit.Assert.assertEquals
@@ -21,23 +23,37 @@ class TikkunFlowAnchorInstrumentationTest {
     @Test
     fun canonicalSegmentsRestoreExactlyAcrossRewrap() = onMain {
         val flow = TikkunFlowView(instrumentation.targetContext)
-        flow.render(fixtureWords(), marksHidden = false, fontFactor = 1.0)
+        flow.render(fixtureWords(), marksHidden = false, fontFactor = FRACTIONAL_LINE_FONT_FACTOR)
         measure(flow, WIDE_WIDTH_PX)
         val anchors = listOf(0, WORD_COUNT / 2, WORD_COUNT - 1).map { unitIndex ->
             PasukAnchorProgression.measuredFractionMilli(unitIndex, WORD_COUNT)
         }
+        val rowsColumn = LinearLayout(instrumentation.targetContext)
+        val column = LinearLayout(instrumentation.targetContext)
+        val resolver = PasukLandingTargetResolver(rowsColumn, column, PasukRowAnchorGeometry(rowsColumn, column))
 
         measure(flow, NARROW_WIDTH_PX)
 
+        var exercisedFractionalLine = false
         for (fraction in anchors) {
             val target = flow.scrollTargetPasuk(PASUK_NUM, fraction)
             assertNotNull("no rewrapped tikkun target for fraction $fraction", target)
             val measuredTarget = checkNotNull(target)
-            val anchor = flow.anchorAt(measuredTarget.topPx + measuredTarget.heightPx * LINE_EDGE_FRACTION)
+            exercisedFractionalLine = exercisedFractionalLine || measuredTarget.topPx % 1f != 0f
+            val resolved = checkNotNull(
+                resolver.resolve(
+                    flow = flow,
+                    anchor = PasukViewportAnchor(PASUK_NUM, fraction),
+                    topInsetPx = 0,
+                    maxScrollPx = Int.MAX_VALUE,
+                ),
+            )
+            val anchor = flow.anchorAt(resolved.scrollY.toFloat())
             assertEquals(PASUK_NUM, anchor?.pasukNum)
             assertEquals(0, anchor?.copyIndex)
             assertEquals(fraction, anchor?.intraPasukFractionMilli)
         }
+        assertTrue("the fixture must exercise a fractional line boundary", exercisedFractionalLine)
     }
 
     /** Measured positions round-trip exactly when several canonical words share one rendered line. */
@@ -283,6 +299,7 @@ class TikkunFlowAnchorInstrumentationTest {
         private const val SINGLE_WORD_WIDTH_PX = 80
         private const val MARKER_FONT_SCALE = 0.8f
         private const val LINE_EDGE_FRACTION = 0.1f
+        private const val FRACTIONAL_LINE_FONT_FACTOR = 1.07
     }
 }
 

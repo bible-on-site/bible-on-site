@@ -656,40 +656,52 @@ class PerekPageContentView(
     inner class ScrollAnchorProbe {
         /** Publishes the first-visible pasuk anchor plus the completion visibility. */
         fun publishScrollAnchor(change: ReaderAnchorChange = ReaderAnchorChange.MEASUREMENT) {
-            // A fresh tikkun page has no row payload at all; the visible flow is
-            // the authoritative reading surface and must be measured first.
-            val flow = tikkunView?.takeIf { it.isVisible }
-            if (flow != null) {
-                publishTikkunAnchor(flow, change)
-            } else if (pesukim.isNotEmpty()) {
-                val readingTopPx = callbacks?.topChromeObstructionPx() ?: 0
-                rowAnchorGeometry.measureAnchor(scrollView.scrollY, readingTopPx)?.let { anchor ->
-                    callbacks?.onScrollAnchor(perekId, anchor, contentEndVisible(), change)
-                }
+            measureScrollAnchor()?.let { anchor ->
+                callbacks?.onScrollAnchor(perekId, anchor, readingEndVisible(), change)
             }
         }
 
-        /** Tikkun measurement reads the shaped flow itself — never the hidden row list. */
-        private fun publishTikkunAnchor(flow: TikkunFlowView, change: ReaderAnchorChange) {
-            val flowTop = flow.top + column.top
-            val readingTopPx = callbacks?.topChromeObstructionPx() ?: 0
-            val anchorViewportTop = scrollView.scrollY + readingTopPx - flowTop
-            val flowViewportTop = scrollView.scrollY - flowTop
-            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
-            val unobstructedHeight = (scrollView.height - obstruction).coerceAtLeast(0)
-            val viewportBottom = flowViewportTop + unobstructedHeight
-            val anchor = flow.anchorAt(anchorViewportTop.toFloat()) ?: return
-            val endVisible = unobstructedHeight > 0 && flow.readingEndPx() <= viewportBottom
-            callbacks?.onScrollAnchor(perekId, anchor, endVisible, change)
+        /** Measures the visible reading surface without publishing it as user movement. */
+        fun measureScrollAnchor(): PasukViewportAnchor? {
+            // A fresh tikkun page has no row payload at all; the visible flow is
+            // the authoritative reading surface and must be measured first.
+            val flow = tikkunView?.takeIf { it.isVisible }
+            return if (flow != null) {
+                val flowTop = flow.top + column.top
+                val readingTopPx = callbacks?.topChromeObstructionPx() ?: 0
+                val anchorViewportTop = scrollView.scrollY + readingTopPx - flowTop
+                flow.anchorAt(anchorViewportTop.toFloat())
+            } else if (pesukim.isEmpty()) {
+                null
+            } else {
+                val readingTopPx = callbacks?.topChromeObstructionPx() ?: 0
+                val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+                val readingBottomPx = (scrollView.height - obstruction).coerceAtLeast(0)
+                rowAnchorGeometry.measureAnchor(scrollView.scrollY, readingTopPx, readingBottomPx)
+            }
         }
 
-        /** Completion measured at reading content — the final row bottom inside the viewport. */
-        fun contentEndVisible(): Boolean {
-            val lastReadingRow = findLastReadingRow() ?: return false
-            val rowBottom = lastReadingRow.bottom + rowsColumn.top + column.top
-            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
-            val viewportBottom = scrollView.scrollY + scrollView.height - obstruction
-            return scrollView.height > obstruction && rowBottom <= viewportBottom
+        /** Completion measured against the visible reading surface. */
+        fun readingEndVisible(): Boolean {
+            val flow = tikkunView?.takeIf { it.isVisible }
+            return if (flow != null) {
+                val flowTop = flow.top + column.top
+                val flowViewportTop = scrollView.scrollY - flowTop
+                val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+                val unobstructedHeight = (scrollView.height - obstruction).coerceAtLeast(0)
+                val viewportBottom = flowViewportTop + unobstructedHeight
+                unobstructedHeight > 0 && flow.readingEndPx() <= viewportBottom
+            } else {
+                val lastReadingRow = findLastReadingRow()
+                if (lastReadingRow == null) {
+                    false
+                } else {
+                    val rowBottom = lastReadingRow.bottom + rowsColumn.top + column.top
+                    val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
+                    val viewportBottom = scrollView.scrollY + scrollView.height - obstruction
+                    scrollView.height > obstruction && rowBottom <= viewportBottom
+                }
+            }
         }
 
         private fun findLastReadingRow(): View? {
@@ -886,7 +898,7 @@ class PerekPageContentView(
             val nextStablePasses = if (anchored) frame.stablePasses + 1 else 0
             if (nextStablePasses >= LANDING_STABLE_PASSES) {
                 if (frame.topInsetPx == null) {
-                    completeLanding(resolved.row, target.pasukNumber)
+                    completeLanding(resolved.row, target)
                 } else {
                     scrollProbe.publishScrollAnchor()
                     verifiedLandingActive = false
@@ -999,7 +1011,7 @@ class PerekPageContentView(
                 }
                 val nextStablePasses = if (correction.stable) frame.stablePasses + 1 else 0
                 if (nextStablePasses >= LANDING_STABLE_PASSES) {
-                    completeLanding(null, target.pasukNumber)
+                    completeLanding(null, target)
                 } else {
                     scheduleVerification {
                         align(target, frame.generation, frame.attempt + 1, nextStablePasses)
@@ -1025,7 +1037,7 @@ class PerekPageContentView(
                 val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX
                 val nextStablePasses = if (anchored) stablePasses + 1 else 0
                 if (nextStablePasses >= LANDING_STABLE_PASSES) {
-                    completeLanding(row, target.pasukNumber)
+                    completeLanding(row, target)
                 } else {
                     if (!anchored && delta != 0) {
                         scrollView.scrollProgrammaticallyTo(0, scrollView.scrollY + delta)
@@ -1050,11 +1062,12 @@ class PerekPageContentView(
             ).toInt()
         }
 
-        /** Publishes the measured intentional reading anchor and flashes scripture rows when one landed. */
-        private fun completeLanding(row: View?, pasukNum: Int) {
-            scrollProbe.publishScrollAnchor(ReaderAnchorChange.LANDING)
+        /** Publishes the reached intentional anchor without advancing past its target. */
+        private fun completeLanding(row: View?, target: ReaderLandingTarget) {
+            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor())
+            callbacks?.onScrollAnchor(perekId, anchor, scrollProbe.readingEndVisible(), ReaderAnchorChange.LANDING)
             verifiedLandingActive = false
-            row?.let { flashLandedRow(it, pasukNum, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }
+            row?.let { flashLandedRow(it, target.pasukNumber, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }
         }
 
         private fun scheduleVerification(action: () -> Unit) {
