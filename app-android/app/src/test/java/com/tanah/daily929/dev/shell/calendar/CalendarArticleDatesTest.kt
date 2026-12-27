@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.shell.calendar
 
 import com.tanah.daily929.dev.articles.ArticleListPolicy.LearningDate
+import com.tanah.daily929.dev.calendar.HebrewCalendar
 import com.tanah.daily929.dev.calendar.HebrewCalendar.HebrewDate
 import com.tanah.daily929.dev.calendar.learning.CalendarFixtures
 import com.tanah.daily929.dev.calendar.learning.CalendarMonth
@@ -62,5 +63,16 @@ class CalendarArticleDatesTest {
         state.openDay(chosen.month, chosen.day, chosen.scheduledPerek) {}
         val recreated = LearningCalendarState().apply { restore(state.save()) }
         assertEquals(listOf(chosen), recreated.learningDates(null, chosen.scheduledPerek))
+    }
+
+    /** Leap-year Adar II uses uniform month 14 and is a valid saved article date. */
+    @Test
+    fun `Adar II article context survives calendar recreation`() {
+        val adarTwo = LearningDate(HebrewCalendar.ADAR_TWO, 15, chosen.scheduledPerek)
+        val state = LearningCalendarState()
+        state.show(CalendarSelection(CalendarViewMode.MONTH, CalendarMonth(5787, adarTwo.month)))
+        state.openDay(adarTwo.month, adarTwo.day, adarTwo.scheduledPerek) {}
+        val recreated = LearningCalendarState().apply { restore(state.save()) }
+        assertEquals(listOf(adarTwo), recreated.learningDates(null, adarTwo.scheduledPerek))
     }
 }

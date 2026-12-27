@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.articles.ArticleListPolicy
+import com.tanah.daily929.dev.calendar.HebrewCalendar
 import com.tanah.daily929.dev.calendar.learning.CalendarMonth
 import com.tanah.daily929.dev.calendar.learning.CalendarSelection
 import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
@@ -12,7 +13,6 @@ import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
 private const val SAVED_FIELDS = 7
 private const val SCROLL_FIELDS = 3
 private const val LEARNING_DATE_FIELDS = 3
-private const val MAX_HEBREW_MONTH = 13
 private const val MAX_HEBREW_DAY = 30
 
 /**
@@ -99,7 +99,8 @@ internal class LearningCalendarState {
         selectedDate = fields.drop(SAVED_FIELDS).takeIf { it.size == LEARNING_DATE_FIELDS }?.let {
             val (selectedMonth, day, perekId) = it
             ArticleListPolicy.LearningDate(selectedMonth, day, perekId).takeIf {
-                selectedMonth in 1..MAX_HEBREW_MONTH && day in 1..MAX_HEBREW_DAY && perekId > 0
+                selectedMonth in HebrewCalendar.TISHREI..HebrewCalendar.ADAR_TWO && day in 1..MAX_HEBREW_DAY &&
+                    perekId > 0
             }
         }
     }
