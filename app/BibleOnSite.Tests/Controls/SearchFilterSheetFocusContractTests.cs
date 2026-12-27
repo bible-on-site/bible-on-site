@@ -97,7 +97,7 @@ public class SearchFilterSheetFocusContractTests
             "UpdateSelectionBar();",
             "ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);");
 
-        var helper = File.ReadAllText(Path.Join(FindAppRoot(), "Helpers", "ReaderChromeIdleState.cs"));
+        var helper = File.ReadAllText(Path.Join(FindAppRoot(), "Helpers", "ReaderChromeFocus.cs"));
         AssertOrder(helper,
             "internal static bool RestoreFocusIfInside",
             "HasKeyboardFocus(surface)",
