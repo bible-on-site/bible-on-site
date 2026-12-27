@@ -49,6 +49,11 @@ internal class ReaderArticleMode(
     private val movableContent = movableContentOf<Int> { content(it) }
     private val contentState = ArticleContentState()
 
+    init {
+        context.retainAcrossRecreation("ReaderArticleContent", contentState::save)
+            ?.let(contentState::restore)
+    }
+
     /** Whether the adaptive companion lane, rather than the scripture overlay, hosts articles. */
     val docked: Boolean
         get() = revealBesideDock != null
@@ -128,8 +133,8 @@ internal class ReaderArticleMode(
     }
 }
 
-/** Carries article search and scroll state between the overlay and docked hosts. */
-private class ArticleContentState {
+/** Carries article search and scroll state between hosts and across activity recreation. */
+internal class ArticleContentState {
     private var registry: SaveableStateRegistry? = null
     private var perek = 0
     private var saved = emptyMap<String, List<Any?>>()
@@ -142,5 +147,21 @@ private class ArticleContentState {
 
     fun capture() {
         registry?.performSave()?.takeIf { it.isNotEmpty() }?.let { saved = it }
+    }
+
+    fun save(): HashMap<String, Any> {
+        capture()
+        return hashMapOf(PEREK to perek, SAVED to HashMap(saved))
+    }
+
+    fun restore(state: Map<*, *>) {
+        perek = state[PEREK] as? Int ?: return
+        saved = (state[SAVED] as? Map<*, *>).orEmpty().entries
+            .associate { (key, values) -> key.toString() to (values as? List<*>).orEmpty() }
+    }
+
+    private companion object {
+        const val PEREK = "perek"
+        const val SAVED = "saved"
     }
 }
