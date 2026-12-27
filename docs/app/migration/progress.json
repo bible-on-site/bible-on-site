@@ -427,13 +427,32 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Remote article search and navigation to article detail are implemented; in-article phrase highlight/scroll and cache-bypass verification remain open.",
+			"status": "verified",
+			"note": "Fresh detail bypasses the matching starter cache revision; the excerpt's occurrence is highlighted and scrolled into view. Verified with fixture data on an API 35 emulator, not a physical device.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4402",
-				"https://github.com/bible-on-site/bible-on-site/pull/4416"
+				"https://github.com/bible-on-site/bible-on-site/pull/4416",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798412357-articles-ac2-ac3-ac4/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt"
 			],
 			"criteria": ["articles#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "List and detail badges use cached starter metadata when the body is unavailable; verified-empty articles have no badge. Verified with fixture data on an API 35 emulator, not a physical device.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798412357-articles-ac2-ac3-ac4/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt"
+			],
+			"criteria": ["articles#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "The hairline uses stored word weights and reaches full at the end of counted prose, before the endnotes. Verified with fixture data on an API 35 emulator, not a physical device.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798412357-articles-ac2-ac3-ac4/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt"
+			],
+			"criteria": ["articles#AC-4"]
 		},
 		{
 			"platforms": ["android"],
