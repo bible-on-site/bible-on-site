@@ -18,6 +18,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
+import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
 import io.github.doradsoft.flipbook.FlipBook
 import org.junit.Assert.assertEquals
@@ -41,6 +42,7 @@ class ReaderPerushimUiAutomatorTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val ui = ReaderUiPrimitives(device, AUTOMATION_PACKAGE)
+    private val perushim = PerushimSelectorUi()
     private val visiblePasukProbe = VisiblePasukProbe()
     private val targetContext = instrumentation.targetContext
     private val targetPackage = targetContext.packageName
@@ -74,7 +76,6 @@ class ReaderPerushimUiAutomatorTest {
             ID_PASUK_TEXT,
             "ReaderMenuButton",
             ID_READER_BOTTOM_BAR,
-            ID_PERUSHIM_CHEVRON,
             "NextPerekButton",
             "TodayButton",
             "PrevPerekButton",
@@ -117,8 +118,7 @@ class ReaderPerushimUiAutomatorTest {
         ui.objectForResource(ID_SELECTION_BACK).click()
         assertTrue("selection bar did not close", ui.waitUntilGone(ID_SELECTION_BAR, INTERACTION_TIMEOUT_MS))
 
-        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
-        assertTrue("perushim sheet did not open", ui.waitForResource(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS))
+        perushim.open()
         assertTrue("empty state is missing", ui.hasResource("PerushimEmptyState"))
         assertTrue("settings affordance is missing", ui.hasResource(ID_GO_TO_SETTINGS))
         assertTrue("diagnostics affordance is missing", ui.hasResource("ExportPerushimLogsButton"))
@@ -127,8 +127,8 @@ class ReaderPerushimUiAutomatorTest {
     /** The sheet affordance reaches preferences, auto-starts the offline payload flow, and settles as installed. */
     @Test
     fun bDownloadAffordanceMaterializesTheBundledNotesPack() {
-        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
-        assertTrue("perushim sheet did not open", ui.waitForResource(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS))
+        perushim.open()
+        perushim.expandCompactSheet()
         ui.objectForResource(ID_GO_TO_SETTINGS).click()
 
         assertTrue(
@@ -149,7 +149,7 @@ class ReaderPerushimUiAutomatorTest {
     /** Installed rows, inline commentary, commentary progress, and the focused pasuk keep the exact migration ids. */
     @Test
     fun cInstalledPerushimRowsInlineAndFocusedPasukUseExactAutomationContract() {
-        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+        perushim.open()
         assertTrue(
             "populated perushim sheet did not open",
             ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
@@ -163,7 +163,7 @@ class ReaderPerushimUiAutomatorTest {
             ui.assertHasResource(automationId)
         }
 
-        selectFirstPerushFromOpenSheet()
+        perushim.selectFirst()
         assertTrue(
             "commentary reading progress is missing",
             ui.waitForResource("PerushReadingProgressBar", INTERACTION_TIMEOUT_MS),
@@ -205,12 +205,12 @@ class ReaderPerushimUiAutomatorTest {
     @Test
     fun dSelectedInlineCommentaryLandsDeepLinkedPesukimAtViewportTop() {
         if (!ui.hasResource(ID_INLINE_PERUSH_NAME)) {
-            ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+            perushim.open()
             assertTrue(
                 "populated perushim sheet did not open for the landing retarget",
                 ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
             )
-            selectFirstPerushFromOpenSheet()
+            perushim.selectFirst()
         }
 
         val retarget = Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.co.il/929/11#pasuk-20"))
@@ -342,8 +342,12 @@ class ReaderPerushimUiAutomatorTest {
     fun hEscapeClosesFocusedPasukBeforeExitingFullscreen() {
         ui.objectForResource(ID_FULLSCREEN).click()
         assertTrue(ui.waitForResource(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS))
-        val bounds = ui.objectForResource(ID_PASUK_TEXT).visibleBounds
-        ReaderTaps(instrumentation).doubleTapAt(bounds.centerX(), bounds.centerY())
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS))
+        instrumentation.runOnMainSync {
+            val loaded = surface.controller.loads.loadState(surface.displayedPerekId)
+            val pasuk = (loaded as PerekReaderController.LoadState.Loaded).payload.pesukim.first()
+            surface.perushimChrome.focusedPasuk.open(pasuk, playPreview = false)
+        }
         assertTrue(ui.waitForResource(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS))
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
         assertTrue(
@@ -358,21 +362,56 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue(ui.waitUntilGone(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS))
     }
 
-    /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
-    private fun selectFirstPerushFromOpenSheet() {
-        val checkbox = ui.objectForResource("PerushCheckBox")
-        if (!checkbox.isChecked) {
-            checkbox.click()
+    private inner class PerushimSelectorUi {
+        fun open() {
+            if (ui.hasResource(ID_COMPANION_PANE)) {
+                assertTrue("compact chevron was shown alongside the companion", !ui.hasResource(ID_PERUSHIM_CHEVRON))
+                if (ui.hasResource(ID_COMPANION_READING)) {
+                    ui.objectForResource(ID_COMPANION_TOGGLE).click()
+                }
+            } else {
+                ui.assertHasResource(ID_PERUSHIM_CHEVRON)
+                ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+            }
+            assertTrue("perushim selector did not open", ui.waitForResource(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS))
         }
-        ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
-        assertTrue(
-            "perushim sheet did not close after selection",
-            ui.waitUntilGone(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS),
-        )
-        assertTrue(
-            "inline commentary did not render after selection",
-            ui.waitForResource(ID_INLINE_PERUSH_NAME, CONTENT_TIMEOUT_MS),
-        )
+
+        fun expandCompactSheet() {
+            if (!ui.hasResource(ID_COMPANION_PANE)) {
+                val handle = ui.objectForResource("PerushimDragHandle").visibleBounds
+                val x = handle.centerX()
+                assertTrue(device.swipe(x, handle.centerY(), x, handle.centerY() / 2, SHEET_SWIPE_STEPS))
+            }
+        }
+
+        fun selectFirst() {
+            expandCompactSheet()
+            val checkbox = ui.objectForResource(ID_PERUSH_CHECKBOX)
+            if (!checkbox.isChecked) {
+                checkbox.click()
+            }
+            if (ui.hasResource(ID_COMPANION_PANE)) {
+                assertTrue(
+                    "companion toggle is missing",
+                    ui.waitForResource(ID_COMPANION_TOGGLE, INTERACTION_TIMEOUT_MS),
+                )
+                ui.objectForResource(ID_COMPANION_TOGGLE).click()
+                assertTrue(
+                    "docked commentary did not render after selection",
+                    ui.waitForResource(ID_COMPANION_READING, CONTENT_TIMEOUT_MS),
+                )
+            } else {
+                ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+                assertTrue(
+                    "perushim sheet did not close after selection",
+                    ui.waitUntilGone(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS),
+                )
+            }
+            assertTrue(
+                "inline commentary did not render after selection",
+                ui.waitForResource(ID_INLINE_PERUSH_NAME, CONTENT_TIMEOUT_MS),
+            )
+        }
     }
 
     /** UiAutomator probe for rows visible beneath the floating title chrome. */
@@ -486,6 +525,7 @@ class ReaderPerushimUiAutomatorTest {
         private const val START_PEREK = 11
         private const val NEXT_PEREK = 12
         private const val VISIBLE_POLL_MS = 100L
+        private const val SHEET_SWIPE_STEPS = 24
         private const val VISIBLE_ROW_DIAGNOSTIC_LIMIT = 8
         private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
         private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "

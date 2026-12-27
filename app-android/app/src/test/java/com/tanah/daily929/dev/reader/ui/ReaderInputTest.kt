@@ -34,10 +34,22 @@ class ReaderInputTest {
     /** Only an initial unmodified Space can override scripture's native page-down. */
     @Test
     fun `space gets playback priority only when scripture has focus`() {
-        assertTrue(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, true, true))
-        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, false, true))
-        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, true, false))
-        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, true, true))
+        assertTrue(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_SPACE, true, true))
+        assertFalse(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_SPACE, false, true))
+        assertFalse(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_SPACE, true, false))
+        assertFalse(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, true, true))
+    }
+
+    /** Keeps horizontal focus traversal native outside scripture and for modified or repeated events. */
+    @Test
+    fun `horizontal turns get priority only for initial unmodified scripture keys`() {
+        for (key in listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            assertTrue(readerKeyPreemptsFocusDispatch(key, true, true))
+            assertFalse(readerKeyPreemptsFocusDispatch(key, false, true))
+            assertFalse(readerKeyPreemptsFocusDispatch(key, true, false))
+        }
+        assertFalse(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_DPAD_DOWN, true, true))
+        assertFalse(readerKeyPreemptsFocusDispatch(KeyEvent.KEYCODE_TAB, true, true))
     }
 
     /** An event cannot skip perakim even if it reports more than one detent. */
