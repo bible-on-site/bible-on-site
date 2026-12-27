@@ -1,3 +1,5 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { AndroidAdb } from "../../util/playwright/android-adb";
 import {
 	forwardAndroidChromeDevTools,
@@ -108,37 +110,59 @@ describe("forwardAndroidChromeDevTools", () => {
 });
 
 describe("waitForAndroidChromeDevTools", () => {
-	const originalFetch = globalThis.fetch as typeof fetch | undefined;
+	async function closeServer(server: Server) {
+		server.closeAllConnections();
+		await new Promise<void>((resolve, reject) => {
+			server.close((error) => (error ? reject(error) : resolve()));
+		});
+	}
 
-	afterEach(() => {
-		if (originalFetch) {
-			globalThis.fetch = originalFetch;
-		} else {
-			Reflect.deleteProperty(globalThis, "fetch");
+	async function listen(server: Server) {
+		await new Promise<void>((resolve) => {
+			server.listen(0, "127.0.0.1", resolve);
+		});
+		return (server.address() as AddressInfo).port;
+	}
+
+	it("returns once the DevTools HTTP endpoint accepts", async () => {
+		const paths: string[] = [];
+		const server = createServer((request, response) => {
+			paths.push(request.url ?? "");
+			response.end("{}");
+		});
+		const port = await listen(server);
+		try {
+			await expect(
+				waitForAndroidChromeDevTools(port, 100),
+			).resolves.toBeUndefined();
+			expect(paths).toEqual(["/json/version"]);
+		} finally {
+			await closeServer(server);
 		}
 	});
 
-	it("returns once the DevTools HTTP endpoint accepts", async () => {
-		const fetchMock = jest.fn(
-			async () => ({ ok: true, text: async () => "ok" }) as Response,
-		);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
+	it("fails with the last connection error after the deadline", async () => {
+		const server = createServer();
+		const port = await listen(server);
+		await closeServer(server);
 
-		await expect(
-			waitForAndroidChromeDevTools(49152, 100),
-		).resolves.toBeUndefined();
-		expect(fetchMock).toHaveBeenCalledWith(
-			"http://127.0.0.1:49152/json/version",
+		await expect(waitForAndroidChromeDevTools(port, 0)).rejects.toThrow(
+			`Android Chrome DevTools did not become ready on port ${port}:`,
 		);
 	});
 
-	it("fails with the last connection error after the deadline", async () => {
-		globalThis.fetch = jest.fn(async () => {
-			throw new Error("refused");
-		}) as unknown as typeof fetch;
-
-		await expect(waitForAndroidChromeDevTools(49152, 0)).rejects.toThrow(
-			"Android Chrome DevTools did not become ready on port 49152: refused",
-		);
+	it("fails with the last HTTP status after the deadline", async () => {
+		const server = createServer((_request, response) => {
+			response.statusCode = 503;
+			response.end();
+		});
+		const port = await listen(server);
+		try {
+			await expect(waitForAndroidChromeDevTools(port, 0)).rejects.toThrow(
+				`Android Chrome DevTools did not become ready on port ${port}: HTTP 503`,
+			);
+		} finally {
+			await closeServer(server);
+		}
 	});
 });

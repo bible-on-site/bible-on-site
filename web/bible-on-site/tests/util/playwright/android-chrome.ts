@@ -1,3 +1,4 @@
+import { get as httpGet } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AndroidAdb } from "./android-adb";
 
@@ -64,6 +65,31 @@ export async function launchConfiguredAndroidChrome(adb: AndroidAdb) {
 	await adb.shell(...startArgs);
 }
 
+async function readDevtoolsVersion(port: number) {
+	return await new Promise<void>((resolve, reject) => {
+		const request = httpGet(
+			{
+				hostname: "127.0.0.1",
+				port,
+				path: "/json/version",
+			},
+			(response) => {
+				response.resume();
+				response.on("error", reject);
+				response.on("end", () => {
+					const status = response.statusCode ?? 0;
+					if (status >= 200 && status < 300) {
+						resolve();
+						return;
+					}
+					reject(new Error(`HTTP ${status}`));
+				});
+			},
+		);
+		request.on("error", reject);
+	});
+}
+
 /** Wait until Android Chrome accepts DevTools HTTP, not merely until its process exists. */
 export async function waitForAndroidChromeDevTools(
 	port: number,
@@ -73,10 +99,8 @@ export async function waitForAndroidChromeDevTools(
 	let lastError: unknown;
 	for (;;) {
 		try {
-			const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-			await response.text();
-			if (response.ok) return;
-			lastError = new Error(`HTTP ${response.status}`);
+			await readDevtoolsVersion(port);
+			return;
 		} catch (error) {
 			lastError = error;
 		}

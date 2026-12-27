@@ -16,7 +16,7 @@ const port = webServerPort(TestType.ANDROID_OSK);
  */
 export default defineConfig({
 	...baseConfig,
-	globalSetup: "./playwright-android-osk-global-setup.ts",
+	globalSetup: "./playwright.android-osk-global-setup.ts",
 	reporter: [...(baseConfig.reporter as ReporterDescription[])],
 	webServer: {
 		...(baseConfig.webServer as TestConfigWebServer),
