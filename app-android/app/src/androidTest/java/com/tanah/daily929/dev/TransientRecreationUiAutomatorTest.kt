@@ -3,6 +3,7 @@ package com.tanah.daily929.dev
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -76,6 +77,27 @@ class TransientRecreationUiAutomatorTest {
         assertTrue("Escape closed the parent search", harness.waitForResource("SearchPanel"))
     }
 
+    /** Escape closes the menu before the focused pasuk below it. */
+    @Test
+    fun escapeClosesReaderMenuBeforeFocusedPasuk() {
+        harness.assumeProductShellLane()
+        harness.launchReader()
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        instrumentation.runOnMainSync {
+            val load = surface.controller.loads.loadState(surface.displayedPerekId)
+            val pasuk = (load as PerekReaderController.LoadState.Loaded).payload.pesukim.first()
+            surface.perushimChrome.focusedPasuk.open(pasuk, playPreview = false)
+        }
+        assertTrue(harness.waitForResource(FOCUSED_PASUK))
+        harness.clickResource("ReaderMenuButton")
+        assertTrue(harness.waitForResource(READER_MENU))
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue("the first Escape did not close the reader menu", harness.waitUntilGone(READER_MENU))
+        assertTrue("the first Escape closed the focused pasuk", harness.waitForResource(FOCUSED_PASUK))
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue(harness.waitUntilGone(FOCUSED_PASUK))
+    }
+
     private fun recreate() {
         val original = checkNotNull(instrumentation.resumedActivity())
         val recreated = checkNotNull(instrumentation.recreateAndAwaitResumed(original, ADAPTIVE_STARTUP_TIMEOUT_MS))
@@ -85,3 +107,4 @@ class TransientRecreationUiAutomatorTest {
 
 private const val EXIT_PROMPT = "ExitConfirmationCard"
 private const val READER_MENU = "ReaderMenuOverlay"
+private const val FOCUSED_PASUK = "FocusedPasukOverlay"

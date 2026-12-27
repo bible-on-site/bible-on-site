@@ -402,13 +402,13 @@ class PerekReaderSurface(
     fun backConsumed(): Boolean {
         return when {
             searchOverlay?.handleBack() == true -> true
+            menuOverlayFrame.isVisible -> {
+                menu.hideMenu()
+                true
+            }
             perushimChrome.focusedPasuk.close() -> true
             fullscreen -> {
                 navigation.setFullscreen(false)
-                true
-            }
-            menuOverlayFrame.isVisible -> {
-                menu.hideMenu()
                 true
             }
             perushimChrome.selector.close() -> true
