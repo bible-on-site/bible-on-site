@@ -145,6 +145,7 @@ val copyPerushimPayloadAsset = tasks.register<Sync>("copyPerushimPayloadAsset") 
     }
     from(perushimPayloadSource.asFile.parent) {
         include(perushimPayloadSource.asFile.name)
+        include("sefaria-dump-5784-sivan-4.hebrew_search.sqlite")
         rename(perushimPayloadSource.asFile.name, perushimPayloadPackagedAssetName)
     }
     into(perushimPayloadAssetsDirectory)
@@ -242,6 +243,7 @@ android {
         // The generated lane asset uses `.gzip` because AGP's asset merge rewrites a
         // literal `.gz` suffix. Keep those already-compressed bytes stored as-is.
         noCompress.add("gzip")
+        noCompress.add("hebrew_search.sqlite")
         noCompress.add("zip")
     }
 }
@@ -492,6 +494,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.flip.book)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.sqlite.bundled)
     // The continuity-verification wiring is debug-lane-only on purpose: the
     // pins reproduce the production Firebase closure exactly so the debug
     // upgrade harness observes the real plaintext persistence contract, while
