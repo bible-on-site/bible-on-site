@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
 	countArticleHtmlBlocks,
@@ -10,6 +11,7 @@ import {
 	normalizeForCount,
 	pasukCountedText,
 	READING_METRICS_CALC_VERSION,
+	READING_METRICS_UNICODE_VERSION,
 	READING_WORDS_PER_MINUTE,
 	stripScriptsAndStyles,
 } from "../../../../shared/reading-metrics/index";
@@ -54,6 +56,47 @@ describe("normalizeForCount", () => {
 		expect(normalizeForCount("  שלום,   עולם! ")).toBe("שלום עולם");
 		expect(normalizeForCount("א:ב")).toBe("א ב");
 		expect(normalizeForCount("א ב")).toBe("א ב");
+	});
+
+	it("uses the pinned Unicode 18 contract for late-assigned letters and numbers", () => {
+		// Arabic Extended-B, Wancho and Garay postdate the stale Rust
+		// unicode_categories table. Host regexes must not decide these — the
+		// generated table does.
+		expect(countTextWords("\u{0870}")).toBe(1);
+		expect(countTextWords("\u{1e2c0}")).toBe(1);
+		expect(countTextWords("\u{10d40}")).toBe(1);
+		expect(READING_METRICS_UNICODE_VERSION).toBe("18.0.0");
+	});
+
+	it("applies pinned canonical decomposition including algorithmic Hangul", () => {
+		expect(normalizeForCount("\u{2126}")).toBe("Ω");
+		expect(normalizeForCount("\u{212b}")).toBe("A");
+		expect(normalizeForCount("가")).toBe("가");
+		expect(normalizeForCount("각")).toBe("각");
+	});
+
+	it("matches the Rust Unicode normalization parity digest", () => {
+		// Prime-strided coverage of the whole scalar space plus the sensitive
+		// cases above. The Rust unit test hashes this exact UTF-8 stream.
+		const hash = createHash("sha256");
+		const update = (codePoint: number) => {
+			hash.update(codePoint.toString(16));
+			hash.update("=");
+			hash.update(normalizeForCount(String.fromCodePoint(codePoint)));
+			hash.update("\n");
+		};
+		for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 251) {
+			if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+			update(codePoint);
+		}
+		for (const codePoint of [
+			0x0870, 0x1e2c0, 0x10d40, 0x2126, 0x212b, 0xac00, 0xac01, 0xd7a3,
+		]) {
+			update(codePoint);
+		}
+		expect(hash.digest("hex")).toBe(
+			"2c83629f9dc2d9be814b61002fba04d821eca2c57993fea759cb6b8dd7535cbe",
+		);
 	});
 });
 
@@ -143,11 +186,31 @@ describe("decodeEntities", () => {
 		expect(decodeEntities("&#39; &#x27;")).toBe("' '");
 	});
 
-	it("decodes surrogate code points as JavaScript strings do", () => {
-		// UTF-8 hashing replaces the lone surrogate with U+FFFD; the Rust port
-		// emits that scalar directly because Rust strings cannot carry it.
-		expect(decodeEntities("&#xD800;")).toBe(String.fromCodePoint(0xd800));
-		expect(decodeEntities("&#55296;")).toBe(String.fromCodePoint(0xd800));
+	it("decodes every surrogate reference independently as U+FFFD", () => {
+		expect(decodeEntities("&#xD800;")).toBe("\ufffd");
+		expect(decodeEntities("&#55296;")).toBe("\ufffd");
+		expect(decodeEntities("&#xD800;&#xDC00;")).toBe("\ufffd\ufffd");
+		expect(countTextWords(decodeEntities("&#xD800;&#xDC00;"))).toBe(0);
+	});
+
+	it("keeps exact adjacent-surrogate hash and count parity with Rust", () => {
+		const adjacent = htmlToPlainText("<p>a&#xD800;&#xDC00;b</p>");
+		expect(adjacent).toBe("a\ufffd\ufffdb");
+		expect(createHash("sha256").update(adjacent, "utf8").digest("hex")).toBe(
+			"df6bc292638d56dc79730424c8c70e0b90271d0ee49a96462e3b1c2fbc37b810",
+		);
+		expect(countTextWords(adjacent)).toBe(2);
+		const isolated = htmlToPlainText("<p>a&#xD800;b</p>");
+		expect(isolated).toBe("a\ufffdb");
+		expect(createHash("sha256").update(isolated, "utf8").digest("hex")).toBe(
+			"05087813392efc16fe8ff448920c6328e53af865df39419436659d9ffda90f7b",
+		);
+		expect(countTextWords(isolated)).toBe(2);
+	});
+
+	it("still decodes non-surrogate astral numeric references as scalars", () => {
+		expect(decodeEntities("&#x10000;")).toBe("\u{10000}");
+		expect(countTextWords(decodeEntities("&#x10000;"))).toBe(1);
 	});
 
 	it("leaves unknown, unterminated and out-of-range entities literal", () => {
@@ -182,12 +245,12 @@ describe("stripScriptsAndStyles", () => {
 		expect(
 			htmlToPlainText('<script>const s = "</scriptש";</script><p>גלוי</p>'),
 		).toBe("גלוי");
-		expect(
-			stripScriptsAndStyles("<style>/* </stylex> */</style>גלוי"),
-		).toBe("גלוי");
-		expect(
-			stripScriptsAndStyles('keep<script>const s = "</scriptש";'),
-		).toBe('keep>const s = "</scriptש";');
+		expect(stripScriptsAndStyles("<style>/* </stylex> */</style>גלוי")).toBe(
+			"גלוי",
+		);
+		expect(stripScriptsAndStyles('keep<script>const s = "</scriptש";')).toBe(
+			"keep",
+		);
 	});
 
 	it("consumes closing tags with trailing whitespace or slash through '>'", () => {
@@ -195,12 +258,42 @@ describe("stripScriptsAndStyles", () => {
 			"גלוי",
 		);
 		expect(stripScriptsAndStyles("<style>hidden</style\t/>גלוי")).toBe("גלוי");
-		expect(stripScriptsAndStyles("keep<script>x</script  ")).toBe(
-			"keep>x</script  ",
-		);
-		expect(stripScriptsAndStyles("keep<script>x</script")).toBe(
-			"keep>x</script",
-		);
+		expect(stripScriptsAndStyles("keep<script>x</script  ")).toBe("keep");
+		expect(stripScriptsAndStyles("keep<script>x</script")).toBe("keep");
+	});
+
+	it("consumes unterminated script/style raw text through EOF", () => {
+		expect(htmlToPlainText("<p>before</p><script>var x")).toBe("before");
+		expect(htmlToPlainText("<p>before</p><style>.hidden{}")).toBe("before");
+		expect(
+			htmlToPlainText(
+				"<p>before</p><script>hidden</scriptx><p>also hidden</p>",
+			),
+		).toBe("before");
+		expect(
+			htmlToPlainText(
+				"<p>before</p><script>hidden</scriptש><p>also hidden</p>",
+			),
+		).toBe("before");
+		expect(htmlToReadableSegments("<p>before</p><script>var x")).toEqual([
+			"before",
+		]);
+		expect(countHtmlBlocks("<p>before</p><script>var x")).toEqual({
+			wordCount: 1,
+			blocks: [1],
+		});
+	});
+
+	it("still resumes after a valid script/style close tag", () => {
+		expect(
+			htmlToPlainText("<p>before</p><script>hidden</SCRIPT><p>after</p>"),
+		).toBe("before after");
+		expect(
+			htmlToPlainText("<p>before</p><script>hidden</script ><p>after</p>"),
+		).toBe("before after");
+		expect(
+			htmlToPlainText("<p>before</p><style>hidden</style><p>after</p>"),
+		).toBe("before after");
 	});
 
 	it("skips HTML comments so commented script tags do not hide following text", () => {
@@ -213,9 +306,7 @@ describe("stripScriptsAndStyles", () => {
 			),
 		).toBe("גלוי");
 		expect(
-			htmlToPlainText(
-				"<p>Before</p><!-- <script>draft</script> <p>Hidden</p>",
-			),
+			htmlToPlainText("<p>Before</p><!-- <script>draft</script> <p>Hidden</p>"),
 		).toBe("Before");
 		expect(
 			htmlToPlainText("<script><!-- hidden // --></script><p>גלוי</p>"),

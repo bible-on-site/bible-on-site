@@ -607,7 +607,10 @@ describe("detectChanges", () => {
 			);
 			assert.deepEqual(
 				changes.app,
-				{ module_changed: false, ci_changed: false },
+				{
+					module_changed: false,
+					ci_changed: file.startsWith("web/shared/reading-metrics/"),
+				},
 				`${file} -> app`,
 			);
 		}
@@ -1192,6 +1195,12 @@ describe("detectChanges", () => {
 				`${file} is shared input, not data-owned payload`,
 			);
 			assert.equal(changes.data.ci_changed, true, file);
+			assert.equal(
+				changes.app.ci_changed,
+				true,
+				`${file} revalidates the native scanner port without releasing the app`,
+			);
+			assert.equal(changes.app.module_changed, false, file);
 		}
 		// A selective migration must never swallow a perushim input: the
 		// regenerated artifacts would otherwise have no production delivery.

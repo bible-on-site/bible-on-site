@@ -8,6 +8,9 @@ authors = ["doradsoft <doradsoft@gmail.com>"]
 publish = false
 
 [dependencies]
-unicode-normalization = "0.1"
-unicode_categories = "0.1"
+# Exact pins are the Rust half of the cross-runtime Unicode 18.0.0 contract:
+# unicode-normalization 0.1.26 and unicode-properties 0.1.5 carry Unicode 18
+# data. Keep them in lockstep with web/shared/reading-metrics/unicode-data.ts.
+unicode-normalization = "=0.1.26"
+unicode-properties = "=0.1.5"
 sha2 = "0.11"

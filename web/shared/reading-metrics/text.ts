@@ -87,7 +87,10 @@ const NAMED_ENTITIES: Record<string, string> = {
 /**
  * Decode the entities that appear in stored content: the standard XML set,
  * `nbsp`, and numeric (decimal/hex) references. Unknown or out-of-range
- * entities stay literal — a malformed `&#x110000;` must not throw.
+ * entities stay literal — a malformed `&#x110000;` must not throw. Following
+ * HTML numeric-reference error behavior, every surrogate-valued reference is
+ * independently replaced by U+FFFD, so adjacent surrogate entities can never
+ * recombine into an astral scalar.
  */
 export function decodeEntities(text: string): string {
 	if (!text.includes("&")) return text;
@@ -107,6 +110,7 @@ export function decodeEntities(text: string): string {
 
 function decodeNumeric(entity: string, digits: string, radix: 10 | 16): string {
 	const codePoint = Number.parseInt(digits, radix);
+	if (codePoint >= 0xd800 && codePoint <= 0xdfff) return "\ufffd";
 	return codePoint >= 0 && codePoint <= 0x10ffff
 		? String.fromCodePoint(codePoint)
 		: entity;
@@ -266,7 +270,9 @@ export function stripScriptsAndStyles(text: string): string {
 			if (at >= text.length) break;
 			const close = `</${name}`;
 			const closeEnd = findClosingTagEnd(text, close, at);
-			i = Math.min(closeEnd === -1 ? at : closeEnd, text.length);
+			// Raw script/style text has no recovery boundary: without a valid
+			// close tag it consumes the remainder of the document through EOF.
+			i = closeEnd === -1 ? text.length : closeEnd;
 			continue;
 		}
 		const next = text[lt + 1];

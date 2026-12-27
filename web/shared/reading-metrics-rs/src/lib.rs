@@ -3,15 +3,16 @@
 //! packaged-sqlite pipelines and perushim MySQL imports so every Rust writer
 //! emits the exact same metric rows.
 //! `count_text_words`, `html_to_readable_segments`/`html_to_plain_text`
-//! and `pasuk_counted_text` port the TypeScript implementations. Rust strings
-//! cannot carry lone UTF-16 surrogates, so numeric surrogate entities use the
-//! same U+FFFD scalar TypeScript produces when its string is UTF-8 encoded or
-//! hashed. The counting policy is versioned (`READING_METRICS_CALC_VERSION`)
+//! and `pasuk_counted_text` port the TypeScript implementations. Numeric
+//! surrogate entities independently decode to U+FFFD under the shared HTML-like
+//! numeric-reference contract; they never combine into astral scalars. Unicode
+//! classification and normalization are pinned to Unicode 18.0.0 in both
+//! runtimes. The counting policy is versioned (`READING_METRICS_CALC_VERSION`)
 //! and must only change together with the TS original.
 
 use sha2::{Digest, Sha256};
-use unicode_categories::UnicodeCategories;
 use unicode_normalization::UnicodeNormalization;
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// Baseline Hebrew silent-reading rate — a rounded product choice informed
 /// by Brysbaert's 2019 meta-analysis (224 wpm for Hebrew). An estimate, not
@@ -59,13 +60,17 @@ fn is_joiner(c: char) -> bool {
 }
 
 fn is_combining_mark(c: char) -> bool {
-    // TS \p{M}: Mn + Mc + Me.
-    c.is_mark_nonspacing() || c.is_mark_spacing_combining() || c.is_mark_enclosing()
+    // Unicode M*: Mn + Mc + Me, pinned to the shared Unicode 18.0.0 contract.
+    c.general_category_group() == GeneralCategoryGroup::Mark
 }
 
 fn is_word_char(c: char) -> bool {
-    // TS [\p{L}\p{N}]: all letters + all numbers (Nd, Nl, No).
-    c.is_letter() || c.is_number()
+    // Unicode L* + N*: all letters + all numbers (Nd, Nl, No), pinned to the
+    // same Unicode 18.0.0 data as the TypeScript generated tables.
+    matches!(
+        c.general_category_group(),
+        GeneralCategoryGroup::Letter | GeneralCategoryGroup::Number
+    )
 }
 
 /// Normalize text to its counted token stream: letter/digit runs that may
@@ -85,7 +90,7 @@ pub fn normalize_for_count(text: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// Word count of plain (markup-free) text under calc_version 1.
+/// Word count of plain (markup-free) text under the shared counting contract.
 pub fn count_text_words(text: &str) -> i64 {
     let normalized = normalize_for_count(text);
     if normalized.is_empty() {
@@ -244,11 +249,11 @@ pub fn decode_entities(text: &str) -> String {
             {
                 Some(cp) => match char::from_u32(cp) {
                     Some(ch) => out.push(ch),
-                    // UTF-16 surrogates are valid arguments to JS
-                    // String.fromCodePoint and become U+FFFD when the
-                    // resulting string is hashed/encoded as UTF-8. Emit the
-                    // replacement directly so counting and source hashes stay
-                    // byte-compatible with the TypeScript contract.
+                    // HTML numeric-reference error behavior: every surrogate-
+                    // valued reference independently becomes U+FFFD. Adjacent
+                    // high/low surrogate entities must never recombine into an
+                    // astral scalar. Rust cannot carry surrogates anyway, so
+                    // emit the replacement scalar directly.
                     None => out.push('\u{fffd}'),
                 },
                 None => out.push_str(entity),
@@ -402,8 +407,9 @@ pub fn strip_scripts_and_styles(text: &str) -> String {
                 break;
             }
             let close = format!("</{name}");
-            let after = find_closing_tag_end(text, &close, at).unwrap_or(at);
-            i = after.min(bytes.len());
+            // Raw script/style text has no recovery boundary: without a valid
+            // close tag it consumes the remainder of the document through EOF.
+            i = find_closing_tag_end(text, &close, at).unwrap_or(bytes.len());
             continue;
         }
         if bytes
@@ -629,6 +635,70 @@ mod tests {
     }
 
     #[test]
+    fn pinned_unicode18_covers_late_assigned_letters_and_numbers() {
+        // Arabic Extended-B, Wancho and Garay all postdate the stale
+        // unicode_categories 0.1 table.
+        for text in ['\u{0870}', '\u{1e2c0}', '\u{10d40}'] {
+            assert_eq!(
+                count_text_words(&text.to_string()),
+                1,
+                "U+{:04X}",
+                text as u32
+            );
+        }
+        assert_eq!(unicode_properties::UNICODE_VERSION, (18, 0, 0));
+        assert_eq!(unicode_normalization::UNICODE_VERSION, (18, 0, 0));
+    }
+
+    #[test]
+    fn canonical_decomposition_matches_the_typescript_contract() {
+        assert_eq!(normalize_for_count("\u{2126}"), "Ω");
+        assert_eq!(normalize_for_count("\u{212b}"), "A");
+        assert_eq!(normalize_for_count("가"), "가");
+        assert_eq!(normalize_for_count("각"), "각");
+    }
+
+    #[test]
+    fn unicode18_normalization_sample_matches_the_typescript_digest() {
+        // Cross-runtime regression proof over a prime-strided sample of the
+        // whole scalar space plus the late-assigned/decomposition-sensitive
+        // cases above. Framing each output with its lowercase hex code point
+        // makes concatenation unambiguous; the TS suite hashes the same stream.
+        use std::fmt::Write as _;
+
+        let mut hasher = Sha256::new();
+        let mut frame = String::new();
+        let mut update = |code_point: u32| {
+            let c = char::from_u32(code_point).unwrap();
+            let normalized = normalize_for_count(&c.to_string());
+            frame.clear();
+            write!(frame, "{code_point:x}=").unwrap();
+            frame.push_str(&normalized);
+            frame.push('\n');
+            hasher.update(frame.as_bytes());
+        };
+        for code_point in (0..=0x10ffffu32).step_by(251) {
+            if !(0xd800..=0xdfff).contains(&code_point) {
+                update(code_point);
+            }
+        }
+        for code_point in [
+            0x0870, 0x1e2c0, 0x10d40, 0x2126, 0x212b, 0xac00, 0xac01, 0xd7a3,
+        ] {
+            update(code_point);
+        }
+        let digest = hasher.finalize();
+        let hex = digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert_eq!(
+            hex,
+            "2c83629f9dc2d9be814b61002fba04d821eca2c57993fea759cb6b8dd7535cbe"
+        );
+    }
+
+    #[test]
     fn count_text_words_matches_the_ts_cases() {
         assert_eq!(count_text_words("בראשית ברא אלהים"), 3);
         assert_eq!(count_text_words("בית־לחם"), 1);
@@ -666,6 +736,50 @@ mod tests {
         assert_eq!(html_to_plain_text("x<SCRIPT>alert(1)</SCRIPT>y"), "xy");
         assert_eq!(html_to_plain_text("a<style>x{}</style>b"), "ab");
         assert_eq!(html_to_plain_text("a<scriptx>y</scriptx>b"), "ayb");
+    }
+
+    #[test]
+    fn unterminated_script_and_style_consume_raw_text_through_eof() {
+        assert_eq!(html_to_plain_text("<p>before</p><script>var x"), "before");
+        assert_eq!(
+            html_to_plain_text("<p>before</p><style>.hidden{}"),
+            "before"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>before</p><script>hidden</scriptx><p>also hidden</p>"),
+            "before"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>before</p><script>hidden</scriptש><p>also hidden</p>"),
+            "before"
+        );
+        assert_eq!(
+            html_to_readable_segments("<p>before</p><script>var x"),
+            vec!["before"]
+        );
+        assert_eq!(
+            count_html_blocks("<p>before</p><script>var x"),
+            HtmlBlockCounts {
+                word_count: 1,
+                blocks: vec![1],
+            }
+        );
+    }
+
+    #[test]
+    fn valid_script_and_style_close_tags_resume_readable_text() {
+        assert_eq!(
+            html_to_plain_text("<p>before</p><script>hidden</SCRIPT><p>after</p>"),
+            "before after"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>before</p><script>hidden</script ><p>after</p>"),
+            "before after"
+        );
+        assert_eq!(
+            html_to_plain_text("<p>before</p><style>hidden</style><p>after</p>"),
+            "before after"
+        );
     }
 
     #[test]
@@ -882,7 +996,7 @@ mod tests {
         );
         assert_eq!(
             strip_scripts_and_styles(r#"keep<script>const s = "</scriptש";"#),
-            r#"keep>const s = "</scriptש";"#
+            "keep"
         );
     }
 
@@ -896,14 +1010,8 @@ mod tests {
             strip_scripts_and_styles("<style>hidden</style\t/>גלוי"),
             "גלוי"
         );
-        assert_eq!(
-            strip_scripts_and_styles("keep<script>x</script  "),
-            "keep>x</script  "
-        );
-        assert_eq!(
-            strip_scripts_and_styles("keep<script>x</script"),
-            "keep>x</script"
-        );
+        assert_eq!(strip_scripts_and_styles("keep<script>x</script  "), "keep");
+        assert_eq!(strip_scripts_and_styles("keep<script>x</script"), "keep");
     }
 
     #[test]
@@ -971,16 +1079,39 @@ mod tests {
     }
 
     #[test]
-    fn decode_entities_matches_typescript_surrogate_replacement() {
-        // String.fromCodePoint accepts UTF-16 surrogate code points. Rust
-        // strings cannot contain them, and UTF-8 encoding/hashing of the JS
-        // string uses U+FFFD — emit that scalar directly.
+    fn decode_entities_replaces_every_surrogate_reference_independently() {
         assert_eq!(decode_entities("&#xD800;"), "\u{fffd}");
         assert_eq!(decode_entities("&#55296;"), "\u{fffd}");
+        assert_eq!(decode_entities("&#xD800;&#xDC00;"), "\u{fffd}\u{fffd}");
         assert_eq!(
-            metric_source_hash(&decode_entities("&#xD800;")),
-            "83d544ccc223c057d2bf80d3f2a32982c32c3c0db8e2674820da5064783fb097"
+            metric_source_hash(&decode_entities("&#xD800;&#xDC00;")),
+            "52793f8dc1d85e409f8c88be99d8b31d58f676246340150f406289e04a11151e"
         );
-        assert_eq!(count_text_words(&decode_entities("&#xD800;")), 0);
+        assert_eq!(count_text_words(&decode_entities("&#xD800;&#xDC00;")), 0);
+    }
+
+    #[test]
+    fn adjacent_surrogate_entities_keep_exact_hash_and_count_parity() {
+        let adjacent = html_to_plain_text("<p>a&#xD800;&#xDC00;b</p>");
+        assert_eq!(adjacent, "a\u{fffd}\u{fffd}b");
+        assert_eq!(
+            metric_source_hash(&adjacent),
+            "df6bc292638d56dc79730424c8c70e0b90271d0ee49a96462e3b1c2fbc37b810"
+        );
+        assert_eq!(count_text_words(&adjacent), 2);
+
+        let isolated = html_to_plain_text("<p>a&#xD800;b</p>");
+        assert_eq!(isolated, "a\u{fffd}b");
+        assert_eq!(
+            metric_source_hash(&isolated),
+            "05087813392efc16fe8ff448920c6328e53af865df39419436659d9ffda90f7b"
+        );
+        assert_eq!(count_text_words(&isolated), 2);
+    }
+
+    #[test]
+    fn decode_entities_keeps_non_surrogate_astral_references_as_scalars() {
+        assert_eq!(decode_entities("&#x10000;"), "\u{10000}");
+        assert_eq!(count_text_words(&decode_entities("&#x10000;")), 1);
     }
 }

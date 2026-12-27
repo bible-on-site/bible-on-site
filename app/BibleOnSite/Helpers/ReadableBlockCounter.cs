@@ -7,9 +7,10 @@ namespace BibleOnSite.Helpers;
 /// <c>*_metric_block</c> rows the fragment covers (issue #2607). A direct
 /// port of the shared counter's boundary rule
 /// (<c>web/shared/reading-metrics/text.ts::htmlToReadableSegments</c>, twin
-/// in Rust at <c>data/reading-metrics</c>): script/style blocks vanish,
-/// every block-boundary tag (a block element's close, <c>br</c>/<c>hr</c>)
-/// ends a segment, and only segments carrying at least one letter or digit
+/// in Rust at <c>web/shared/reading-metrics-rs</c>): script/style blocks
+/// vanish, unterminated raw text consumes through EOF, every block-boundary
+/// tag (a block element's close, <c>br</c>/<c>hr</c>) ends a segment, and
+/// only segments carrying at least one pinned-Unicode letter or digit
 /// survive — the same filter that drops word-free block rows server-side.
 /// Word counts stay with the stored metric rows; this only aligns their
 /// boundaries with the rendered children so scroll progress can attribute
@@ -124,66 +125,228 @@ public static class ReadableBlockCounter
     }
 
     /// <summary>Remove every <c>&lt;script&gt;…&lt;/script&gt;</c> and
-    /// <c>&lt;style&gt;…&lt;/style&gt;</c> block.</summary>
+    /// <c>&lt;style&gt;…&lt;/style&gt;</c> block. This is a direct port of the
+    /// shared scanner: comments are skipped structurally, tag-like text inside
+    /// quoted attributes cannot open a raw-text block, closing-tag lookalikes
+    /// such as <c>&lt;/scriptx&gt;</c> do not close one, and unterminated raw
+    /// text consumes the remainder through EOF.</summary>
     private static string StripScriptsAndStyles(string text)
     {
         if (!text.Contains('<'))
         {
             return text;
         }
-        var rest = text;
-        var output = new System.Text.StringBuilder();
-        while (FindScriptOrStyle(rest) is { } found)
+        var output = new System.Text.StringBuilder(text.Length);
+        var i = 0;
+        while (i < text.Length)
         {
-            output.Append(rest, 0, found.Start);
-            rest = rest[found.AfterEnd..];
+            var lt = text.IndexOf('<', i);
+            if (lt < 0)
+            {
+                output.Append(text, i, text.Length - i);
+                break;
+            }
+            output.Append(text, i, lt - i);
+            if (lt + 3 < text.Length && text[lt + 1] == '!' && text[lt + 2] == '-' && text[lt + 3] == '-')
+            {
+                var commentEnd = text.IndexOf("-->", lt + 4, StringComparison.Ordinal);
+                if (commentEnd < 0)
+                {
+                    output.Append(text, lt, text.Length - lt);
+                    break;
+                }
+                var afterComment = commentEnd + 3;
+                output.Append(text, lt, afterComment - lt);
+                i = afterComment;
+                continue;
+            }
+
+            var name = MatchScriptOrStyleOpen(text, lt);
+            if (name is not null)
+            {
+                var at = lt + 1 + name.Length;
+                if (at >= text.Length)
+                {
+                    break;
+                }
+                var closeEnd = FindClosingTagEnd(text, $"</{name}", at);
+                i = closeEnd < 0 ? text.Length : closeEnd;
+                continue;
+            }
+
+            var next = lt + 1 < text.Length ? text[lt + 1] : '\0';
+            if (next != '\0' && (IsAsciiLetter(next) || next is '/' or '!' or '?'))
+            {
+                var tagEnd = ScanTagEnd(text, lt);
+                output.Append(text, lt, tagEnd - lt);
+                i = tagEnd;
+                continue;
+            }
+            output.Append('<');
+            i = lt + 1;
         }
-        return output.Append(rest).ToString();
+        return output.ToString();
     }
 
-    /// <summary>
-    /// Locate the earliest <c>&lt;script&gt;</c>/<c>&lt;style&gt;</c> open tag.
-    /// Returns <c>(start, afterEnd)</c> — the index just past the matching
-    /// close tag, or just past the open tag when the close is missing.
-    /// </summary>
-    private static (int Start, int AfterEnd)? FindScriptOrStyle(string text)
+    /// <summary>Ordinal ASCII-case-insensitive substring search. Only ASCII
+    /// letters fold; positions remain positions in the original string even
+    /// when a Unicode lowercase mapping would expand.</summary>
+    private static int IndexOfAsciiCaseInsensitive(string text, string needle, int fromIndex)
     {
-        var lower = text.ToLowerInvariant();
-        (int Start, int AfterEnd)? best = null;
-        foreach (var name in new[] { "script", "style" })
+        var lastStart = text.Length - needle.Length;
+        for (var start = fromIndex; start <= lastStart; start += 1)
         {
-            var open = $"<{name}";
-            var search = 0;
-            while (true)
+            var matched = true;
+            for (var offset = 0; offset < needle.Length; offset += 1)
             {
-                var pos = lower.IndexOf(open, search, StringComparison.Ordinal);
-                if (pos < 0)
+                var code = text[start + offset];
+                var asciiLower = code is >= 'A' and <= 'Z' ? (char)(code + 32) : code;
+                if (asciiLower != needle[offset])
                 {
+                    matched = false;
                     break;
                 }
-                if (best is { } b && pos >= b.Start)
-                {
-                    break;
-                }
-                var at = pos + open.Length;
-                // The tag name must end at a non-identifier char or EOF, so
-                // '<scriptx' never aliases a real script block.
-                if (at >= lower.Length || !IsTagNameChar(lower[at]))
-                {
-                    // The shared scanners match the close by prefix rather
-                    // than a complete close tag, so a spaced or suffixed
-                    // close still ends the block; the step past it covers
-                    // whichever char closed the tag.
-                    var close = $"</{name}";
-                    var closeAt = lower.IndexOf(close, at, StringComparison.Ordinal);
-                    var after = closeAt < 0 ? at : closeAt + close.Length + 1;
-                    best = (pos, Math.Min(after, text.Length));
-                    break;
-                }
-                search = at;
+            }
+            if (matched)
+            {
+                return start;
             }
         }
-        return best;
+        return -1;
+    }
+
+    /// <summary>HTML tag whitespace: space, tab, LF, FF and CR.</summary>
+    private static bool IsAsciiWhitespace(char c) =>
+        c is ' ' or '\t' or '\n' or '\f' or '\r';
+
+    /// <summary>
+    /// Locate the index just past the <c>&gt;</c> of a valid closing tag.
+    /// A closing prefix followed by a non-delimiter (for example x or a Hebrew
+    /// letter) is skipped so lookalikes inside script/style text cannot end
+    /// the raw-text block early.
+    /// </summary>
+    private static int FindClosingTagEnd(string text, string closePrefix, int from)
+    {
+        var search = from;
+        while (true)
+        {
+            var closePos = IndexOfAsciiCaseInsensitive(text, closePrefix, search);
+            if (closePos < 0)
+            {
+                return -1;
+            }
+            var afterName = closePos + closePrefix.Length;
+            if (afterName >= text.Length)
+            {
+                return -1;
+            }
+            var next = text[afterName];
+            if (next == '>')
+            {
+                return afterName + 1;
+            }
+            if (IsAsciiWhitespace(next) || next == '/')
+            {
+                var gtPos = text.IndexOf('>', afterName);
+                return gtPos < 0 ? -1 : gtPos + 1;
+            }
+            search = afterName;
+        }
+    }
+
+    /// <summary>Return the raw-text element name when text at <paramref name="lt"/>
+    /// opens script/style; a following tag-name character means this is an ordinary
+    /// element such as scriptx.</summary>
+    private static string? MatchScriptOrStyleOpen(string text, int lt)
+    {
+        foreach (var name in new[] { "script", "style" })
+        {
+            var nameStart = lt + 1;
+            var nameEnd = nameStart + name.Length;
+            if (nameEnd > text.Length)
+            {
+                continue;
+            }
+            var matched = true;
+            for (var offset = 0; offset < name.Length; offset += 1)
+            {
+                var code = text[nameStart + offset];
+                var asciiLower = code is >= 'A' and <= 'Z' ? (char)(code + 32) : code;
+                if (asciiLower != name[offset])
+                {
+                    matched = false;
+                    break;
+                }
+            }
+            if (!matched)
+            {
+                continue;
+            }
+            var next = nameEnd < text.Length ? text[nameEnd] : '\0';
+            if (next == '\0' || !IsTagNameChar(next))
+            {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    private enum TagScanState
+    {
+        Normal,
+        BeforeValue,
+        UnquotedValue,
+        QuotedValue,
+    }
+
+    /// <summary>Advance past the closing <c>&gt;</c> of a non-script/style
+    /// tag, ignoring <c>&gt;</c> and comment-like text inside quoted attribute
+    /// values.</summary>
+    private static int ScanTagEnd(string text, int lt)
+    {
+        var j = lt + 2;
+        var state = TagScanState.Normal;
+        var quote = '\0';
+        while (j < text.Length)
+        {
+            var c = text[j];
+            if (state == TagScanState.QuotedValue)
+            {
+                if (c == quote)
+                {
+                    state = TagScanState.Normal;
+                }
+            }
+            else if (c == '>')
+            {
+                return j + 1;
+            }
+            else if (state == TagScanState.Normal)
+            {
+                if (c == '=')
+                {
+                    state = TagScanState.BeforeValue;
+                }
+            }
+            else if (state == TagScanState.BeforeValue)
+            {
+                if (c is '"' or '\'')
+                {
+                    quote = c;
+                    state = TagScanState.QuotedValue;
+                }
+                else if (!IsAsciiWhitespace(c))
+                {
+                    state = TagScanState.UnquotedValue;
+                }
+            }
+            else if (IsAsciiWhitespace(c))
+            {
+                state = TagScanState.Normal;
+            }
+            j += 1;
+        }
+        return text.Length;
     }
 
     private readonly record struct TagMatch(int End, string Name, bool Closing, bool Terminated);
@@ -309,8 +472,9 @@ public static class ReadableBlockCounter
 
     /// <summary>Decode a numeric character reference, or null when the code
     /// point is out of range or overflows — the scanner keeps the entity
-    /// literal then. <c>TryParse</c> reports overflow as false, so a huge
-    /// <c>&amp;#xFFFF…;</c> degrades instead of throwing.</summary>
+    /// literal then. Every surrogate-valued reference independently becomes
+    /// U+FFFD under the shared HTML-like numeric-reference contract, so adjacent
+    /// surrogate entities can never recombine into an astral scalar.</summary>
     private static string? DecodeNumeric(string digits, int radix)
     {
         var style = radix == 16 ? NumberStyles.HexNumber : NumberStyles.Integer;
@@ -318,23 +482,66 @@ public static class ReadableBlockCounter
         {
             return null;
         }
+        if (codePoint is >= 0xD800 and <= 0xDFFF)
+        {
+            return "\uFFFD";
+        }
         return codePoint is >= 0 and <= 0x10FFFF
             ? char.ConvertFromUtf32(codePoint)
             : null;
     }
 
     /// <summary>A segment counts only when it carries at least one letter or
-    /// digit (any script) — the shared counter's word-char class
-    /// <c>[\p{L}\p{N}]</c>.</summary>
-    private static bool HasWordChar(string text) =>
-        text.Select(CharUnicodeInfo.GetUnicodeCategory).Any(IsWordCategory);
+    /// digit (any script) under the pinned Unicode letter/number table. Scalar
+    /// iteration joins surrogate pairs first; per-UTF-16-unit category lookups
+    /// would classify every astral letter or digit as a surrogate.</summary>
+    private static bool HasWordChar(string text)
+    {
+        for (var i = 0; i < text.Length; i += 1)
+        {
+            int codePoint;
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                codePoint = char.ConvertToUtf32(text[i], text[i + 1]);
+                i += 1;
+            }
+            else
+            {
+                codePoint = text[i];
+            }
+            if (InRanges(ReadingMetricsUnicodeData.WordCharRanges, codePoint))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
-    /// <summary>Letter (any script) or number — <c>\p{L}</c> spans
-    /// UppercaseLetter through OtherLetter, <c>\p{N}</c> DecimalDigitNumber
-    /// through OtherNumber.</summary>
-    private static bool IsWordCategory(UnicodeCategory category) =>
-        category is >= UnicodeCategory.UppercaseLetter and <= UnicodeCategory.OtherLetter
-            or >= UnicodeCategory.DecimalDigitNumber and <= UnicodeCategory.OtherNumber;
+    /// <summary>Binary-search inclusive-start/exclusive-end scalar ranges.</summary>
+    private static bool InRanges(System.ReadOnlySpan<int> ranges, int codePoint)
+    {
+        var low = 0;
+        var high = ranges.Length / 2;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            var start = ranges[middle * 2];
+            var end = ranges[middle * 2 + 1];
+            if (codePoint < start)
+            {
+                high = middle;
+            }
+            else if (codePoint >= end)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>ASCII letter — a char-code range beats a regex scan.</summary>
     private static bool IsAsciiLetter(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z';

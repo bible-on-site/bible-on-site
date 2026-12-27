@@ -213,6 +213,11 @@ export const MODULES = {
 			"devops/e2e-coverage-trees",
 			// The cross-module job merges the app's coverage layers with it.
 			"devops/merge-lcov.mts",
+			// ReadableBlockCounter is the native semantic port of these scanners
+			// and of the shared word-bearing-block filter. Contract edits are not
+			// app release inputs by themselves, but they must revalidate the port.
+			"web/shared/reading-metrics",
+			"web/shared/reading-metrics-rs",
 		],
 		// The native decoder inputs are app-owned (#2391): the generator and its
 		// manifest live under app/devops/recitation-decoder, inside this module,

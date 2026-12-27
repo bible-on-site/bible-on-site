@@ -74,8 +74,10 @@ mutation Apply($id: String!) {
   blocks in the same database transaction. A metadata-only apply does not fabricate metrics
   for content it did not overwrite; a null body on a newly created entry is verified empty
   and receives the canonical zero-word metric. Databases that predate the reading-metrics
-  migration skip the metric write, while a partially present/corrupt metrics schema aborts
-  the revision write rather than committing an incomplete metric.
+  migration skip the metric write when the initial aggregate upsert reports the schema as
+  absent. Once that upsert succeeds, any failure replacing the ordered blocks — including
+  a missing block table from a partial migration — aborts the revision write rather than
+  committing an incomplete metric.
 - Re-applying an already-`APPLIED` revision is rejected (`BAD_REQUEST`); a missing revision
   or a deleted target entry returns `NOT_FOUND`.
 - When the revision declares `baseRevisionId`, applying while the entry's APPLIED head has

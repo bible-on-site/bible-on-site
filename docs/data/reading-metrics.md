@@ -42,12 +42,17 @@ HTML is converted to a counting view without modifying the stored authored
 text: script/style blocks vanish, markup and attributes drop, structural
 block closes plus `br`/`hr` form the ordered `*_metric_block` boundaries,
 and entities decode only after markup stripping so an encoded tag cannot
-become markup. The decoded non-breaking space is whitespace, not a joiner.
+become markup. Script/style raw text has no recovery boundary: when no valid
+close tag exists, it consumes the remainder of the fragment through EOF.
+Numeric character references decode one reference at a time; every
+surrogate-valued reference independently becomes U+FFFD and adjacent
+surrogate references never combine into an astral scalar. The decoded
+non-breaking space is whitespace, not a joiner.
 
 Plain-text tokenization then applies these rules:
 
-- NFD decomposition drops every combining mark (`\p{M}`), so niqqud and
-  taamim never become words and never split one.
+- Canonical decomposition drops every combining mark (Unicode `M*`), so
+  niqqud and taamim never become words and never split one.
 - ASCII/typographic quotes and Hebrew geresh/gershayim drop inside a token,
   so abbreviations such as תנ"ך and שליט"א remain single words.
 - Biblical maqaf (`־`) and the ASCII hyphen join the words around them:
@@ -56,6 +61,19 @@ Plain-text tokenization then applies these rules:
   whitespace including NBSP, punctuation and sof pasuq — separates words.
 - Joiners at token edges and a run containing only joiners do not count as
   words.
+
+Unicode classification and canonical decomposition are pinned to **Unicode
+18.0.0** for persisted metrics. TypeScript uses the generated tables in
+`web/shared/reading-metrics/unicode-data.ts`; Rust uses exact
+`unicode-normalization 0.1.26` and `unicode-properties 0.1.5` pins carrying
+the same Unicode data. Host JavaScript `\p{...}`/`normalize()` tables, ICU,
+and .NET category tables are deliberately outside the stored-metric contract,
+so a runtime upgrade cannot change already-defined counting semantics. The
+native app's `ReadableBlockCounter` does not tokenize or persist words, but it
+uses the same generated Unicode letter/number ranges when deciding whether a
+readable HTML segment carries a stored progress block.
+`devops/generate-reading-metrics-unicode-data.mjs` regenerates and checks the
+TypeScript/C# tables.
 
 `calc_version` pins the counting algorithm version. Corrections made before
 the first production backfill remain part of that pre-rollout version; once a
