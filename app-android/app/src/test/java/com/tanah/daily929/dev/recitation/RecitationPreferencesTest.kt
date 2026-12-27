@@ -43,9 +43,11 @@ class RecitationPreferencesTest {
         )
         val inputs = PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV)
 
-        val ranges = PasukDisplaySpans.qriRanges(pasuk, inputs, "א אב [גד]")
+        val pasukText = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+        val rendered = "א $pasukText"
+        val ranges = PasukDisplaySpans.qriRanges(pasuk, inputs, rendered, from = 2)
 
         assertEquals(setOf(2), ranges.keys)
-        assertEquals("גד", "א אב [גד]".substring(ranges.getValue(2)))
+        assertEquals("גד", rendered.substring(ranges.getValue(2)))
     }
 }

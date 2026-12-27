@@ -34,21 +34,43 @@ class TikkunWord(
     /** The word text — never contains spaces; maqaf-joined words stay one unit. Empty for tokens. */
     val text: String,
 
-    /** Explicit span color role, or null for the theme body ink. */
-    val color: PasukSpanColor?,
-
-    /** Font size as a fraction of the base pasuk size — 14/18 for notes and markers. */
-    val fontSizeScale: Float,
+    /** Emission style and canonical identity of the piece. */
+    private val style: TikkunWordStyle,
 
     /** Whether the word renders bold. */
     val bold: Boolean,
 
     /** Text word or a section-break token. */
     val kind: TikkunWordKind = TikkunWordKind.TEXT,
+) {
+    /** Convenience shape for pieces without merged canonical coverage. */
+    constructor(
+        text: String,
+        color: PasukSpanColor?,
+        fontSizeScale: Float,
+        bold: Boolean,
+        kind: TikkunWordKind = TikkunWordKind.TEXT,
+        pasukNum: Int = 0,
+    ) : this(text, TikkunWordStyle(color, fontSizeScale, pasukNum), bold, kind)
+
+    /** Explicit span color role, or null for the theme body ink. */
+    val color: PasukSpanColor? get() = style.color
+
+    /** Font size as a fraction of the base pasuk size — 14/18 for notes and markers. */
+    val fontSizeScale: Float get() = style.scale
 
     /** Canonical pasuk the word belongs to; 0 for pasuk markers and section tokens. */
-    val pasukNum: Int = 0,
-) {
+    val pasukNum: Int get() = style.pasukNum
+
+    /** The first 1-based canonical spoken segment this piece covers, or null for markers/tokens. */
+    val canonicalSegmentIndex: Int? get() = style.canonicalSegmentIndex
+
+    /** How many consecutive canonical spoken segments this shaped piece covers. */
+    val canonicalSegmentCount: Int get() = style.canonicalSegmentCount
+
+    /** Zero-based שניים מקרא rendered copy owning the piece, or null outside scripture copies. */
+    val copyIndex: Int? get() = style.copyIndex
+
     /** Section-break token constants of the tikkun flow. */
     companion object {
         /** The {פ} (פתוחה) paragraph-break token. */
@@ -59,8 +81,8 @@ class TikkunWord(
     }
 }
 
-/** The emission style of one tikkun text piece — color role, relative scale, owning pasuk. */
-internal class TikkunWordStyle(
+/** The emission style and canonical identity of one tikkun text piece. */
+class TikkunWordStyle(
     /** Explicit span color role, or null for the theme body ink. */
     val color: PasukSpanColor?,
 
@@ -69,6 +91,15 @@ internal class TikkunWordStyle(
 
     /** Canonical pasuk the piece belongs to. */
     val pasukNum: Int,
+
+    /** The first 1-based canonical spoken segment this piece covers. */
+    val canonicalSegmentIndex: Int? = null,
+
+    /** How many consecutive canonical spoken segments this shaped piece covers. */
+    val canonicalSegmentCount: Int = if (canonicalSegmentIndex == null) 0 else 1,
+
+    /** Zero-based שניים מקרא rendered copy owning the piece. */
+    val copyIndex: Int? = null,
 )
 
 /**
@@ -131,7 +162,7 @@ object TikkunKorimTextBuilder {
             // One marker is shared by the pair in שניים מקרא mode.
             words.add(TikkunWord(pasukNumeral(pasuk.pasukNum), PasukSpanColor.QRI, NOTE_FONT_SCALE, bold = true))
             for (copy in 0 until copies) {
-                appendPasukWords(words, pasuk, inputs)
+                appendPasukWords(words, pasuk, inputs, copy)
             }
         }
         return words
@@ -148,6 +179,7 @@ object TikkunKorimTextBuilder {
         words: MutableList<TikkunWord>,
         pasuk: Pasuk,
         inputs: PasukDisplayInputs,
+        copyIndex: Int,
     ) {
         // Mirrors the display-span spacing: a text segment joins the previous
         // word with no space only when the previous segment ended in a maqaf;
@@ -156,30 +188,57 @@ object TikkunKorimTextBuilder {
         for (i in pasuk.segments.indices) {
             val segment = pasuk.segments[i]
             val displayValue = PasukDisplaySpans.displayValueOf(pasuk, segment, i, inputs.taamim, inputs.taamimMode)
+            val canonicalSegmentIndex = pasuk.segmentIndexOffset + i + 1
             when (segment.type) {
                 PasukSegment.Type.PTUHA -> words.add(TikkunWord.PTUHA_BREAK)
                 PasukSegment.Type.STUMA -> words.add(TikkunWord.STUMA_GAP)
                 PasukSegment.Type.QRI -> if (segment.isQriDifferentThanKtiv) {
                     // Qri differs from ktiv: "(קְרִי: value)" — the note label
                     // pieces glue to the value with no space before ")".
-                    val noteStyle = TikkunWordStyle(PasukSpanColor.QRI, NOTE_FONT_SCALE, pasuk.pasukNum)
+                    val noteStyle = TikkunWordStyle(
+                        PasukSpanColor.QRI,
+                        NOTE_FONT_SCALE,
+                        pasuk.pasukNum,
+                        canonicalSegmentIndex = null,
+                        copyIndex = copyIndex,
+                    )
                     appendText(words, PasukDisplaySpans.QRI_OPEN, noteStyle, joinPrevious)
                     appendText(
                         words, DivineNameMasking.maskText(displayValue, inputs.masking),
-                        TikkunWordStyle(PasukSpanColor.QRI, 1f, pasuk.pasukNum),
+                        TikkunWordStyle(
+                            PasukSpanColor.QRI,
+                            1f,
+                            pasuk.pasukNum,
+                            canonicalSegmentIndex,
+                            copyIndex = copyIndex,
+                        ),
                         glueToPrevious = false,
                     )
                     appendText(words, PasukDisplaySpans.QRI_CLOSE, noteStyle, glueToPrevious = true)
                 } else {
                     appendText(
                         words, DivineNameMasking.maskText(displayValue, inputs.masking),
-                        TikkunWordStyle(null, 1f, pasuk.pasukNum), joinPrevious,
+                        TikkunWordStyle(
+                            null,
+                            1f,
+                            pasuk.pasukNum,
+                            canonicalSegmentIndex,
+                            copyIndex = copyIndex,
+                        ),
+                        joinPrevious,
                     )
                 }
                 PasukSegment.Type.KTIV -> {
                     appendText(
                         words, DivineNameMasking.maskText(displayValue, inputs.masking),
-                        TikkunWordStyle(null, 1f, pasuk.pasukNum), joinPrevious,
+                        TikkunWordStyle(
+                            null,
+                            1f,
+                            pasuk.pasukNum,
+                            canonicalSegmentIndex,
+                            copyIndex = copyIndex,
+                        ),
+                        joinPrevious,
                     )
                 }
             }
@@ -206,12 +265,44 @@ object TikkunKorimTextBuilder {
             if (glue && words.isNotEmpty() && words.last().kind == TikkunWordKind.TEXT) {
                 val last = words.removeAt(words.size - 1)
                 words.add(
-                    TikkunWord(last.text + piece, last.color, last.fontSizeScale, last.bold, last.kind, last.pasukNum),
+                    TikkunWord(
+                        last.text + piece,
+                        TikkunWordStyle(
+                            last.color,
+                            last.fontSizeScale,
+                            last.pasukNum,
+                            canonicalSegmentIndex = last.canonicalSegmentIndex,
+                            canonicalSegmentCount = mergedCanonicalSegmentCount(last, style),
+                            copyIndex = last.copyIndex,
+                        ),
+                        last.bold,
+                        last.kind,
+                    ),
                 )
             } else {
-                words.add(TikkunWord(piece, style.color, style.scale, bold = false, pasukNum = style.pasukNum))
+                words.add(
+                    TikkunWord(piece, style, bold = false),
+                )
             }
             glue = false
+        }
+    }
+
+    /**
+     * The contiguous canonical coverage of a maqaf/glued piece. Multiple pieces of
+     * one segment keep that segment once; a cross-segment maqaf union extends the range.
+     */
+    private fun mergedCanonicalSegmentCount(last: TikkunWord, style: TikkunWordStyle): Int {
+        val firstIndex = last.canonicalSegmentIndex
+        val pieceIndex = style.canonicalSegmentIndex
+        return when {
+            firstIndex == null -> 0
+            pieceIndex == null -> last.canonicalSegmentCount
+            else -> {
+                val firstEnd = firstIndex + last.canonicalSegmentCount
+                val pieceEnd = pieceIndex + 1
+                maxOf(firstEnd, pieceEnd) - firstIndex
+            }
         }
     }
 }

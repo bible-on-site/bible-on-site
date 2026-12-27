@@ -78,6 +78,39 @@ class ReaderIntraPasukRecreationUiAutomatorTest {
         )
     }
 
+    /** Non-touch viewport movement during verification supersedes the landing instead of being dragged back. */
+    @Test
+    fun nonTouchMovementCancelsActiveLandingVerification() {
+        assumeTrue(
+            "The product-shell recreation contract runs on internal/production lanes",
+            targetPackage.endsWith(".internal") || targetPackage.endsWith(".production"),
+        )
+        targetContext.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(DEEP_LINK))
+                .setPackage(targetPackage)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+
+        val interruptedScrollY = interruptLandingWhenActive(STARTUP_TIMEOUT_MS)
+        assertTrue(
+            "no active frame-verified landing accepted the non-touch interruption",
+            interruptedScrollY != null,
+        )
+        val activity = checkNotNull(instrumentation.resumedActivity()) { "the reader activity did not resume" }
+        SystemClock.sleep(LANDING_RECOVERY_WINDOW_MS)
+        val finalScrollY = currentScrollY(activity)
+
+        assertTrue(
+            "the verifier dragged a non-touch movement back toward its landing target: scrollY=$finalScrollY",
+            finalScrollY != null &&
+                abs(finalScrollY - checkNotNull(interruptedScrollY)) <= NON_TOUCH_SCROLL_TOLERANCE_PX,
+        )
+        assertTrue(
+            "landing verification remained active after user movement",
+            !landingVerificationActive(activity),
+        )
+    }
+
     private fun launchDeepLink() {
         targetContext.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(DEEP_LINK))
@@ -92,6 +125,58 @@ class ReaderIntraPasukRecreationUiAutomatorTest {
             "scripture rows did not render",
             device.wait(Until.hasObject(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT)), CONTENT_TIMEOUT_MS) == true,
         )
+    }
+
+    /** Injects a plain non-touch scroll as soon as frame verification becomes active. */
+    private fun interruptLandingWhenActive(timeoutMs: Long): Int? {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val activity = instrumentation.resumedActivity()
+            if (activity != null) {
+                var sawActiveLanding = false
+                var interruptedScrollY: Int? = null
+                instrumentation.runOnMainSync {
+                    val page = currentPage(activity)
+                    val scrollView = page?.findViewById<ScrollView>(R.id.PasukimCollection)
+                    if (page?.landingVerificationActive == true && scrollView != null) {
+                        // scrollTo synchronously publishes the movement callback before returning,
+                        // so this same main-thread quantum proves cancellation happened while the
+                        // verified landing was active rather than merely after it had completed.
+                        // Early inline layout can clamp the probe at either content edge, so move
+                        // in whichever direction currently has scroll capacity; a clamped no-op
+                        // proves nothing and the poll waits for real content growth instead.
+                        val direction = when {
+                            scrollView.canScrollVertically(1) -> 1
+                            scrollView.canScrollVertically(-1) -> -1
+                            else -> 0
+                        }
+                        if (direction != 0) {
+                            val beforeScrollY = scrollView.scrollY
+                            scrollView.scrollTo(0, beforeScrollY + direction * NON_TOUCH_INTERRUPT_DELTA_PX)
+                            if (scrollView.scrollY != beforeScrollY) {
+                                sawActiveLanding = true
+                                if (!page.landingVerificationActive) {
+                                    interruptedScrollY = scrollView.scrollY
+                                }
+                            }
+                        }
+                    }
+                }
+                if (sawActiveLanding) {
+                    return interruptedScrollY
+                }
+            }
+            SystemClock.sleep(ACTIVE_LANDING_POLL_MS)
+        }
+        return null
+    }
+
+    private fun landingVerificationActive(activity: Activity): Boolean {
+        var active = false
+        instrumentation.runOnMainSync {
+            active = currentPage(activity)?.landingVerificationActive == true
+        }
+        return active
     }
 
     /** Waits until [prefix] owns the first scripture row beneath the floating title chrome. */
@@ -197,38 +282,6 @@ class ReaderIntraPasukRecreationUiAutomatorTest {
         return scrollY
     }
 
-    private fun currentPage(activity: Activity): PerekPageContentView? {
-        val page = activity.findViewById<PerekPageContentView>(R.id.PerekReadingColumn) ?: return null
-        val book = page.parent as? FlipBook
-        return (book?.currentPage() as? PerekPageContentView) ?: page
-    }
-
-    private fun scriptureRows(scrollView: ScrollView): List<TextView> {
-        val rows = mutableListOf<TextView>()
-        fun collect(view: View) {
-            if (view is TextView && view.id == R.id.PasukText) {
-                rows += view
-            }
-            val group = view as? ViewGroup ?: return
-            for (index in 0 until group.childCount) {
-                collect(group.getChildAt(index))
-            }
-        }
-        collect(scrollView)
-        return rows
-    }
-
-    /** Accumulates [view]'s content-coordinate top inside [scrollView]. */
-    private fun contentTopWithin(view: View, scrollView: ScrollView): Int {
-        var top = view.top
-        var current = view.parent as? View
-        while (current != null && current != scrollView) {
-            top += current.top
-            current = current.parent as? View
-        }
-        check(current == scrollView) { "pasuk row is outside the measured ScrollView" }
-        return top
-    }
 
     private data class MeasuredScroll(
         val scrollY: Int,
@@ -251,5 +304,43 @@ class ReaderIntraPasukRecreationUiAutomatorTest {
         private const val VISIBLE_POLL_MS = 100L
         private const val SETTLED_READING_COUNT = 3
         private const val SCROLL_TOLERANCE_PX = 2
+        private const val NON_TOUCH_INTERRUPT_DELTA_PX = 37
+        private const val NON_TOUCH_SCROLL_TOLERANCE_PX = 8
+        private const val LANDING_RECOVERY_WINDOW_MS = 500L
+        private const val ACTIVE_LANDING_POLL_MS = 1L
     }
+}
+
+
+private fun currentPage(activity: Activity): PerekPageContentView? {
+    val page = activity.findViewById<PerekPageContentView>(R.id.PerekReadingColumn) ?: return null
+    val book = page.parent as? FlipBook
+    return (book?.currentPage() as? PerekPageContentView) ?: page
+}
+
+private fun scriptureRows(scrollView: ScrollView): List<TextView> {
+    val rows = mutableListOf<TextView>()
+    fun collect(view: View) {
+        if (view is TextView && view.id == R.id.PasukText) {
+            rows += view
+        }
+        val group = view as? ViewGroup ?: return
+        for (index in 0 until group.childCount) {
+            collect(group.getChildAt(index))
+        }
+    }
+    collect(scrollView)
+    return rows
+}
+
+/** Accumulates [view]'s content-coordinate top inside [scrollView]. */
+private fun contentTopWithin(view: View, scrollView: ScrollView): Int {
+    var top = view.top
+    var current = view.parent as? View
+    while (current != null && current != scrollView) {
+        top += current.top
+        current = current.parent as? View
+    }
+    check(current == scrollView) { "pasuk row is outside the measured ScrollView" }
+    return top
 }

@@ -16,6 +16,7 @@ class ReaderLaunchAnchorResolutionTest {
             perekId = 154,
             pasukNumber = 3,
             pasukAnchorFractionMilli = 733,
+            pasukAnchorCopyIndex = 1,
         )
 
         val resolution = ReaderLaunchResolution.resolveRoute(
@@ -26,6 +27,7 @@ class ReaderLaunchAnchorResolutionTest {
         assertEquals(154, resolution.perekId)
         assertEquals(3, resolution.pasukNumber)
         assertEquals(733, resolution.pasukAnchorFractionMilli)
+        assertEquals(1, resolution.pasukAnchorCopyIndex)
         assertEquals(ReaderLaunchResolution.Source.ROUTE_TARGET, resolution.source)
     }
 
@@ -50,5 +52,6 @@ class ReaderLaunchAnchorResolutionTest {
 
         assertEquals(ReaderLaunchResolution.Source.DEEP_LINK, resolution.source)
         assertNull(resolution.pasukAnchorFractionMilli)
+        assertNull(resolution.pasukAnchorCopyIndex)
     }
 }

@@ -14,9 +14,15 @@ sealed class ReaderLandingTarget {
     data class Pasuk(
         override val pasukNumber: Int,
         val pasukAnchorFractionMilli: Int? = null,
+        /** Zero-based שניים מקרא rendered copy of a measured progression anchor. */
+        val pasukAnchorCopyIndex: Int? = null,
     ) : ReaderLandingTarget() {
         /** Canonical viewport position this scripture landing must reach. */
-        val anchor: PasukViewportAnchor get() = PasukViewportAnchor(pasukNumber, pasukAnchorFractionMilli)
+        val anchor: PasukViewportAnchor get() = PasukViewportAnchor(
+            pasukNumber,
+            pasukAnchorFractionMilli,
+            pasukAnchorCopyIndex,
+        )
     }
 
     /** A commentary hit — exact note identity, targeting the pasuk copy that carries inline perushim. */

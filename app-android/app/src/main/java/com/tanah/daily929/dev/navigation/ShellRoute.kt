@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.navigation
 
+import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
+
 /**
  * The shell's route inventory for the offline shell slice. The home-navigation
  * model is the only navigation model — the legacy flyout is a compile-time
@@ -36,12 +38,32 @@ sealed interface ShellRoute {
         val segmentStart: Int? = null,
         val segmentEnd: Int? = null,
         /**
-         * Live intra-pasuk reading progression in thousandths of the rendered canonical
-         * units of [pasukNumber], or null for an explicit whole-pasuk landing. This is
+         * Live intra-pasuk reading progression in thousandths of the canonical spoken
+         * units of [pasukNumber] within one copy, or null for an explicit whole-pasuk landing. This is
          * recreation state only; deep links and search landings never carry it.
          */
         val pasukAnchorFractionMilli: Int? = null,
+        /** Zero-based שניים מקרא rendered copy owning the progression, when one was measured. */
+        val pasukAnchorCopyIndex: Int? = null,
     ) : ShellRoute {
+        init {
+            require(
+                pasukAnchorFractionMilli == null ||
+                    pasukAnchorFractionMilli in 0 until PasukAnchorProgression.FRACTION_SCALE,
+            ) {
+                "Intra-pasuk route fractions use the half-open range 0..<1000"
+            }
+            require(pasukAnchorFractionMilli == null || pasukNumber != null) {
+                "Intra-pasuk route fractions belong to a pasuk target"
+            }
+            require(pasukAnchorCopyIndex == null || pasukAnchorCopyIndex >= 0) {
+                "Pasuk anchor copies are zero-based"
+            }
+            require(pasukAnchorCopyIndex == null || pasukAnchorFractionMilli != null) {
+                "Pasuk anchor copies belong to measured intra-pasuk progression"
+            }
+        }
+
         override val routeName: String = kind.routeName
 
         /** The registered reader route shapes of the perek division. */

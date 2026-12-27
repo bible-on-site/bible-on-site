@@ -128,6 +128,7 @@ object ShellStateSnapshot {
                     add(route.pasukNumber?.toString().orEmpty())
                     add(route.articleId?.toString().orEmpty())
                     add(route.pasukAnchorFractionMilli?.toString().orEmpty())
+                    add(route.pasukAnchorCopyIndex?.toString().orEmpty())
                     if (route.segmentStart != null || route.segmentEnd != null) {
                         add(route.segmentStart?.toString().orEmpty())
                         add(route.segmentEnd?.toString().orEmpty())
@@ -276,13 +277,14 @@ private object ReaderEntrySnapshotCodec {
             pasuk = optionalInt(fields[PASUK_FIELD]),
             article = optionalInt(fields[ARTICLE_FIELD]),
             fraction = if (currentSchema) optionalInt(fields[FRACTION_FIELD]) else null,
+            copyIndex = if (currentSchema) optionalInt(fields[COPY_FIELD]) else null,
             segmentStart = fields.getOrNull(segmentStartField)?.toIntOrNull(),
             segmentEnd = fields.getOrNull(segmentEndField)?.toIntOrNull(),
         )
     }
 
     private fun buildRoute(kind: ShellRoute.PerekReader.Kind, fields: ParsedReaderEntry): ShellRoute? =
-        if (validTarget(fields) && validFraction(fields)) {
+        if (validTarget(fields) && validFraction(fields) && validCopy(fields)) {
             ShellRoute.PerekReader(
                 kind = kind,
                 perekId = fields.perekId,
@@ -291,6 +293,7 @@ private object ReaderEntrySnapshotCodec {
                 segmentStart = fields.segmentStart,
                 segmentEnd = fields.segmentEnd,
                 pasukAnchorFractionMilli = fields.fraction,
+                pasukAnchorCopyIndex = fields.copyIndex,
             )
         } else {
             null
@@ -309,11 +312,15 @@ private object ReaderEntrySnapshotCodec {
     private fun validFraction(fields: ParsedReaderEntry): Boolean = fields.fraction == null ||
         (fields.fraction in 0 until INTRA_PASUK_FRACTION_SCALE && fields.pasuk != null)
 
+    private fun validCopy(fields: ParsedReaderEntry): Boolean = fields.copyIndex == null ||
+        (fields.copyIndex >= 0 && fields.fraction != null && fields.pasuk != null)
+
     private data class ParsedReaderEntry(
         val perekId: Int?,
         val pasuk: Int?,
         val article: Int?,
         val fraction: Int?,
+        val copyIndex: Int?,
         val segmentStart: Int?,
         val segmentEnd: Int?,
     )
@@ -326,10 +333,11 @@ private object ReaderEntrySnapshotCodec {
     private const val LEGACY_SEGMENT_END_FIELD = LEGACY_READER_FIELD_COUNT + 1
     private const val LEGACY_SEGMENT_READER_FIELD_COUNT = 6
     private const val FRACTION_FIELD = 4
-    private const val READER_FIELD_COUNT = 5
+    private const val COPY_FIELD = 5
+    private const val READER_FIELD_COUNT = 6
     private const val SEGMENT_START_FIELD = READER_FIELD_COUNT
     private const val SEGMENT_END_FIELD = READER_FIELD_COUNT + 1
-    private const val SEGMENT_READER_FIELD_COUNT = 7
+    private const val SEGMENT_READER_FIELD_COUNT = 8
     private const val INTRA_PASUK_FRACTION_SCALE = 1000
 }
 

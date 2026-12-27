@@ -312,7 +312,7 @@ private fun linkWords(
     inputs: PasukDisplayInputs,
     onPlayWord: (Int, Int) -> Unit,
 ) {
-    val afterMarker = Gematria.toLetters(shown.pasukNum).length
+    val afterMarker = Gematria.toLetters(shown.pasukNum).length + 1
     for ((segment, range) in PasukDisplaySpans.qriRanges(shown, inputs, text.toString(), afterMarker)) {
         val span = object : ClickableSpan() {
             override fun onClick(widget: View) = onPlayWord(shown.pasukNum, segment)

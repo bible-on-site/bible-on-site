@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.navigation
 
 import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 
 /**
  * The shell navigation back-stack as a pure state machine. The root entry is
@@ -96,15 +97,20 @@ class ShellNavigationModel {
      */
     fun updateCurrentReaderTarget(
         perekId: Int,
-        pasukNumber: Int?,
+        pasukAnchor: PasukViewportAnchor?,
         articleId: Int?,
-        pasukAnchorFractionMilli: Int? = null,
         preserveSegment: Boolean = false,
     ): Boolean {
         val current = currentRoute() as? ShellRoute.PerekReader
-        val retargeted = current?.retarget(perekId, pasukNumber, articleId, pasukAnchorFractionMilli)
+        val retargeted = current?.retarget(
+            perekId = perekId,
+            pasukNumber = pasukAnchor?.pasukNum,
+            articleId = articleId,
+            pasukAnchorFractionMilli = pasukAnchor?.intraPasukFractionMilli,
+            pasukAnchorCopyIndex = pasukAnchor?.copyIndex,
+        )
         val sameLogicalTarget = current?.perekId == perekId &&
-            current.pasukNumber == pasukNumber && current.articleId == articleId
+            current.pasukNumber == pasukAnchor?.pasukNum && current.articleId == articleId
         val updated = if (preserveSegment && sameLogicalTarget && retargeted != null) {
             retargeted.copy(segmentStart = current.segmentStart, segmentEnd = current.segmentEnd)
         } else {
@@ -160,6 +166,7 @@ internal fun ShellRoute.PerekReader.retarget(
     pasukNumber: Int?,
     articleId: Int?,
     pasukAnchorFractionMilli: Int? = null,
+    pasukAnchorCopyIndex: Int? = null,
 ) = copy(
     perekId = perekId,
     pasukNumber = pasukNumber,
@@ -167,6 +174,7 @@ internal fun ShellRoute.PerekReader.retarget(
     segmentStart = null,
     segmentEnd = null,
     pasukAnchorFractionMilli = pasukAnchorFractionMilli,
+    pasukAnchorCopyIndex = pasukAnchorCopyIndex,
 )
 
 /** Search and preferences are the rail's push-capable top-level destinations. */

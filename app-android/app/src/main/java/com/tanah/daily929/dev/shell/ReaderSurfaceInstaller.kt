@@ -5,6 +5,7 @@ import android.os.Handler
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
@@ -65,7 +66,11 @@ internal class ReaderSurfaceInstaller(
         val resolution = resolveReaderLaunch(route)
         val restoration = applyRestoration(surface, resolution)
         val pasukLanding = resolution.pasukNumber?.let { pasukNumber ->
-            ReaderLandingTarget.Pasuk(pasukNumber, resolution.pasukAnchorFractionMilli)
+            ReaderLandingTarget.Pasuk(
+                pasukNumber,
+                resolution.pasukAnchorFractionMilli,
+                resolution.pasukAnchorCopyIndex,
+            )
         }
         surface.openLandingAt(
             resolution.perekId,
@@ -125,9 +130,14 @@ internal class ReaderSurfaceInstaller(
         }
         state.navigationModel.updateCurrentReaderTarget(
             perekId = resolution.perekId,
-            pasukNumber = resolution.pasukNumber,
+            pasukAnchor = resolution.pasukNumber?.let { pasukNumber ->
+                PasukViewportAnchor(
+                    pasukNum = pasukNumber,
+                    intraPasukFractionMilli = resolution.pasukAnchorFractionMilli,
+                    copyIndex = resolution.pasukAnchorCopyIndex,
+                )
+            },
             articleId = resolution.articleId,
-            pasukAnchorFractionMilli = resolution.pasukAnchorFractionMilli,
             preserveSegment = true,
         )
         return RestorationOutcome(searchPerushLanding, interaction?.selectedPasukNums.orEmpty())
@@ -144,16 +154,15 @@ internal class ReaderSurfaceInstaller(
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
-                pasukNumber = null,
+                pasukAnchor = null,
                 articleId = null,
             )
         }
         surface.onPasukPositionChanged = { perekId, anchor ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
-                pasukNumber = anchor.pasukNum,
+                pasukAnchor = anchor,
                 articleId = null,
-                pasukAnchorFractionMilli = anchor.intraPasukFractionMilli,
                 preserveSegment = true,
             )
         }

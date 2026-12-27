@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.restoration
 
 import com.tanah.daily929.dev.navigation.ShellRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** Reader-route snapshot schema compatibility and segmented intra-pasuk progression. */
@@ -37,7 +38,27 @@ class ShellReaderSnapshotSchemaTest {
 
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, route))
 
-        assertEquals("v4;transient,0,0,0;searchReader,9,3,,640,0,1", payload)
+        assertEquals("v4;transient,0,0,0;searchReader,9,3,,640,,0,1", payload)
         assertEquals(route, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
+    }
+
+    /** Reader routes cannot model anchor shapes that the snapshot codec would have to discard atomically. */
+    @Test
+    fun `reader routes reject pasukless fractions and fractionless copies`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ShellRoute.PerekReader(
+                ShellRoute.PerekReader.Kind.CALENDAR,
+                perekId = 9,
+                pasukAnchorFractionMilli = 640,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ShellRoute.PerekReader(
+                ShellRoute.PerekReader.Kind.CALENDAR,
+                perekId = 9,
+                pasukNumber = 3,
+                pasukAnchorCopyIndex = 1,
+            )
+        }
     }
 }

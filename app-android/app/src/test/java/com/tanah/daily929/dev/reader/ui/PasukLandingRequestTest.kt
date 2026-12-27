@@ -7,6 +7,13 @@ import org.junit.Test
 
 internal class PasukLandingRequestTest {
     @Test
+    fun `scripture landing targets preserve their measured shnayim copy`() {
+        val target = ReaderLandingTarget.Pasuk(11, 625, 1)
+
+        assertEquals(PasukViewportAnchor(11, 625, 1), target.anchor)
+    }
+
+    @Test
     fun `scrolling in Tikkun Korim supersedes a link queued for pasuk rows`() {
         val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11, 625) }
         val movement = anchor(19, 120)

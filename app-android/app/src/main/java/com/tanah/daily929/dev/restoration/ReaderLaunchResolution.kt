@@ -26,6 +26,8 @@ object ReaderLaunchResolution {
         val segmentEnd: Int? = null,
         /** Live intra-pasuk restoration progression carried only by a durable route target. */
         val pasukAnchorFractionMilli: Int? = null,
+        /** Zero-based שניים מקרא copy owning the restored progression, when one was measured. */
+        val pasukAnchorCopyIndex: Int? = null,
     ) {
         internal val segmentRange: IntRange?
             get() {
@@ -98,7 +100,10 @@ object ReaderLaunchResolution {
         )
         val carriesRouteAnchor = resolution.source == Source.ROUTE_TARGET || resolution.source == Source.SEARCH_LANDING
         val anchored = if (carriesRouteAnchor) {
-            resolution.copy(pasukAnchorFractionMilli = route.pasukAnchorFractionMilli)
+            resolution.copy(
+                pasukAnchorFractionMilli = route.pasukAnchorFractionMilli,
+                pasukAnchorCopyIndex = route.pasukAnchorCopyIndex,
+            )
         } else {
             resolution
         }

@@ -374,14 +374,20 @@ class PerekReaderSurface(
         super.onSizeChanged(w, h, oldw, oldh)
         val wasLaidOut = oldw > 0 && oldh > 0
         val hasViewport = w > 0 && h > 0
-        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { !hasPendingLanding }
-        if (wasLaidOut && hasViewport && anchor != null) {
-            (carousel.currentPage() as? PerekPageContentView)?.scrollToPasukAfterLayout(
-                pasukNum = anchor.pasukNum,
-                topInsetPx = topReadingInsetPx,
-                anchorFractionMilli = anchor.intraPasukFractionMilli,
-            )
+        if (wasLaidOut && hasViewport) {
+            reanchorReadingPosition()
         }
+    }
+
+    /** Restores the durable canonical reading edge after a reflow that is not user movement. */
+    private fun reanchorReadingPosition() {
+        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { !hasPendingLanding } ?: return
+        (carousel.currentPage() as? PerekPageContentView)?.scrollToPasukAfterLayout(
+            pasukNum = anchor.pasukNum,
+            topInsetPx = topReadingInsetPx,
+            anchorFractionMilli = anchor.intraPasukFractionMilli,
+            anchorCopyIndex = anchor.copyIndex,
+        )
     }
 
     /** The reading edge below whichever top selection/chrome surface currently occludes the viewport. */
@@ -459,6 +465,7 @@ class PerekReaderSurface(
             recitation.refresh()
             perushimChrome.focusedPasuk.displayInputsChanged()
             refreshPerushimPages()
+            reanchorReadingPosition()
         }
 
         override fun onSelectionChanged() {

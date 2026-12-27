@@ -11,19 +11,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
 import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
+import com.tanah.daily929.dev.reader.text.PasukCanonicalSegmentRange
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Device-layout coverage for row-mode intra-pasuk measurement and rewrap restoration. */
+/** Device-layout coverage for row-mode canonical intra-pasuk measurement and rewrap restoration. */
 @RunWith(AndroidJUnit4::class)
 class PasukRowAnchorGeometryInstrumentationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    /** Top, middle, and bottom lines of a long pasuk remain within one narrow line after rewrap. */
+    /** Top, middle, and bottom canonical segments remain within quantization after rewrap. */
     @Test
     fun measuredLinesRestoreAcrossRewrap() = onMain {
         val harness = RowHarness(instrumentation.targetContext, copyCount = 2)
@@ -34,16 +35,20 @@ class PasukRowAnchorGeometryInstrumentationTest {
             val anchor = harness.measureAtLine(copyIndex = 0, line = line)
             val expected = harness.expectedFraction(copyIndex = 0, line = line)
             assertEquals("measured fraction at line $line", expected, anchor.intraPasukFractionMilli)
+            assertEquals(0, anchor.copyIndex)
             anchor
         }
 
         harness.layout(NARROW_WIDTH_PX)
 
         for (anchor in measuredAnchors) {
-            val target = checkNotNull(harness.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli))
+            val target = checkNotNull(
+                harness.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli, anchor.copyIndex),
+            )
             val targetScrollY = harness.scrollForTarget(target, anchor.intraPasukFractionMilli)
             val restored = checkNotNull(harness.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
             assertEquals(PASUK_NUM, restored.pasukNum)
+            assertEquals(anchor.copyIndex, restored.copyIndex)
             assertEquals(
                 "rewrap drifted from ${anchor.intraPasukFractionMilli}",
                 anchor.intraPasukFractionMilli,
@@ -52,30 +57,58 @@ class PasukRowAnchorGeometryInstrumentationTest {
         }
     }
 
-    /** Concatenated שניים מקרא progression restores into the copy that was actually being read. */
+    /** שניים מקרא copy identity is explicit and restores into the copy that was actually being read. */
     @Test
     fun shnayimCopyRestoresToSameRenderedCopy() = onMain {
         val harness = RowHarness(instrumentation.targetContext, copyCount = 2)
         harness.layout(WIDE_WIDTH_PX)
         val lineCount = harness.copyText(1).layout.lineCount
         val anchor = harness.measureAtLine(copyIndex = 1, line = lineCount / 2)
-        val copyStartFraction = PasukAnchorProgression.measuredFractionMilli(1, 0, harness.unitCounts())
-        assertTrue(
-            "the second-copy fixture must measure after its concatenated boundary",
-            (anchor.intraPasukFractionMilli ?: 0) > copyStartFraction,
-        )
+        assertEquals(1, anchor.copyIndex)
 
         harness.layout(NARROW_WIDTH_PX)
 
-        val target = checkNotNull(harness.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli))
+        val target = checkNotNull(
+            harness.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli, anchor.copyIndex),
+        )
         assertSame(harness.copyText(1), target.occurrence.scripture)
         val targetScrollY = harness.scrollForTarget(target, anchor.intraPasukFractionMilli)
         val restored = checkNotNull(harness.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
         assertEquals(PASUK_NUM, restored.pasukNum)
-        assertTrue(
-            "restoration crossed back into the first rendered copy",
-            (restored.intraPasukFractionMilli ?: 0) >= copyStartFraction,
+        assertEquals(1, restored.copyIndex)
+        assertEquals(anchor.intraPasukFractionMilli, restored.intraPasukFractionMilli)
+    }
+
+    /** Removing שניים מקרא keeps the canonical position instead of reinterpreting the copied fraction. */
+    @Test
+    fun shnayimOffFallsBackToSingleCopyAtSameCanonicalPosition() = onMain {
+        val copied = RowHarness(instrumentation.targetContext, copyCount = 2)
+        copied.layout(WIDE_WIDTH_PX)
+        val anchor = copied.measureAtLine(copyIndex = 1, line = copied.copyText(1).layout.lineCount / 2)
+        assertEquals(1, anchor.copyIndex)
+
+        val single = RowHarness(instrumentation.targetContext, copyCount = 1)
+        single.layout(NARROW_WIDTH_PX)
+        val target = checkNotNull(
+            single.geometry.occurrenceAt(PASUK_NUM, anchor.intraPasukFractionMilli, anchor.copyIndex),
         )
+        assertSame(single.copyText(0), target.occurrence.scripture)
+        val targetScrollY = single.scrollForTarget(target, anchor.intraPasukFractionMilli)
+        val restored = checkNotNull(single.geometry.measureAnchor(targetScrollY, readingTopPx = 0))
+
+        assertEquals(PASUK_NUM, restored.pasukNum)
+        assertEquals(0, restored.copyIndex)
+        assertEquals(anchor.intraPasukFractionMilli, restored.intraPasukFractionMilli)
+    }
+
+    /** A row whose canonical metadata cannot be trusted publishes no anchor rather than resetting progression. */
+    @Test
+    fun missingCanonicalMetadataDoesNotFabricatePasukStart() = onMain {
+        val harness = RowHarness(instrumentation.targetContext, copyCount = 1)
+        PasukAnchorTextMetadata.attachRanges(harness.copyText(0), emptyList())
+        harness.layout(WIDE_WIDTH_PX)
+
+        assertNull(harness.geometry.measureAnchor(scrollY = 0, readingTopPx = 0))
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -97,7 +130,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
 
         init {
             column.addView(rowsColumn, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            repeat(copyCount) { copyIndex ->
+            repeat(copyCount) {
                 val cell = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -107,7 +140,8 @@ class PasukRowAnchorGeometryInstrumentationTest {
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, FIXTURE_TEXT_SIZE_SP)
                     setPadding(FIXTURE_PADDING_PX, FIXTURE_PADDING_PX, FIXTURE_PADDING_PX, FIXTURE_PADDING_PX)
-                    this.text = longPasukText(copyIndex)
+                    this.text = longPasukText()
+                    PasukAnchorTextMetadata.attachRanges(this, canonicalRanges(this.text.toString()))
                 }
                 cell.addView(text, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 rowsColumn.addView(
@@ -127,16 +161,17 @@ class PasukRowAnchorGeometryInstrumentationTest {
 
         fun copyText(copyIndex: Int): TextView = copies[copyIndex].scripture
 
-        fun unitCounts(): List<Int> = copies.map { it.scripture.text.length }
-
         fun measureAtLine(copyIndex: Int, line: Int): PasukViewportAnchor {
             val scrollY = scrollForLine(copyIndex, line)
             return checkNotNull(geometry.measureAnchor(scrollY, readingTopPx = 0))
         }
 
         fun expectedFraction(copyIndex: Int, line: Int): Int {
-            val layout = copyText(copyIndex).layout
-            return PasukAnchorProgression.measuredFractionMilli(copyIndex, layout.getLineStart(line), unitCounts())
+            val text = copyText(copyIndex)
+            val ranges = PasukAnchorTextMetadata.ranges(text)
+            val lineStart = text.layout.getLineStart(line)
+            val unitIndex = ranges.indexOfFirst { it.end > lineStart }.takeIf { it >= 0 } ?: ranges.lastIndex
+            return PasukAnchorProgression.measuredFractionMilli(unitIndex, ranges.size)
         }
 
         fun scrollForTarget(target: PasukOccurrenceUnit, fractionMilli: Int?): Int {
@@ -151,9 +186,17 @@ class PasukRowAnchorGeometryInstrumentationTest {
             return rowTop + text.top + text.totalPaddingTop + text.layout.getLineTop(line)
         }
 
-        private fun longPasukText(copyIndex: Int): String {
-            val copyMarker = if (copyIndex == 0) "" else "שנית "
-            return copyMarker + (1..FIXTURE_WORD_COUNT).joinToString(" ") { "אבגדהוזחטי" }
+        private fun longPasukText(): String =
+            (1..FIXTURE_WORD_COUNT).joinToString(" ") { FIXTURE_WORD }
+
+        private fun canonicalRanges(text: String): List<PasukCanonicalSegmentRange> {
+            var cursor = 0
+            return (1..FIXTURE_WORD_COUNT).map { canonicalIndex ->
+                val start = text.indexOf(FIXTURE_WORD, cursor)
+                val end = start + FIXTURE_WORD.length
+                cursor = end
+                PasukCanonicalSegmentRange(canonicalIndex, start, end)
+            }
         }
     }
 
@@ -163,7 +206,8 @@ class PasukRowAnchorGeometryInstrumentationTest {
         private const val NARROW_WIDTH_PX = 360
         private const val FIXTURE_TEXT_SIZE_SP = 20f
         private const val FIXTURE_PADDING_PX = 12
-        private const val FIXTURE_WORD_COUNT = 80
+        private const val FIXTURE_WORD_COUNT = 40
+        private const val FIXTURE_WORD = "אבגדהוזחטי"
         private const val MINIMUM_WRAPPED_LINES = 4
     }
 }

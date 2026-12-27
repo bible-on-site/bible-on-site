@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.restoration
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -50,9 +51,8 @@ class ReaderLaunchResolutionTest {
         navigation.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 42))
         navigation.updateCurrentReaderTarget(
             perekId = 42,
-            pasukNumber = 7,
+            pasukAnchor = PasukViewportAnchor(7, 388, 1),
             articleId = null,
-            pasukAnchorFractionMilli = 388,
         )
         navigation.navigateRailDestination(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
         navigation.pop()
@@ -65,6 +65,7 @@ class ReaderLaunchResolutionTest {
         assertEquals(42, resolution.perekId)
         assertEquals(7, resolution.pasukNumber)
         assertEquals(388, resolution.pasukAnchorFractionMilli)
+        assertEquals(1, resolution.pasukAnchorCopyIndex)
         assertEquals(ReaderLaunchResolution.Source.SEARCH_LANDING, resolution.source)
     }
 

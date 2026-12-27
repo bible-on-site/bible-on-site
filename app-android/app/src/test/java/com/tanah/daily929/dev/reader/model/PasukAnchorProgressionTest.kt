@@ -8,66 +8,47 @@ import org.junit.Test
 internal class PasukAnchorProgressionTest {
     @Test
     fun `top middle and bottom units round trip through the canonical fraction`() {
-        val counts = listOf(100)
-
         for ((unit, fraction) in listOf(0 to 0, 50 to 500, 99 to 990)) {
-            assertEquals(fraction, PasukAnchorProgression.measuredFractionMilli(0, unit, counts))
-            assertEquals(
-                PasukAnchorProgression.Location(0, unit),
-                PasukAnchorProgression.locate(fraction, counts),
-            )
+            assertEquals(fraction, PasukAnchorProgression.measuredFractionMilli(unit, 100))
+            assertEquals(unit, PasukAnchorProgression.locate(fraction, 100))
         }
     }
 
     @Test
     fun `every unit up to the fraction scale round trips exactly`() {
         val mismatch = (1..PasukAnchorProgression.FRACTION_SCALE).asSequence().flatMap { total ->
-            (0 until total).asSequence().map { unit -> Triple(total, unit, listOf(total)) }
-        }.firstOrNull { (_, unit, counts) ->
-            val fraction = PasukAnchorProgression.measuredFractionMilli(0, unit, counts)
-            PasukAnchorProgression.locate(fraction, counts)?.unitIndex != unit
+            (0 until total).asSequence().map { unit -> total to unit }
+        }.firstOrNull { (total, unit) ->
+            val fraction = PasukAnchorProgression.measuredFractionMilli(unit, total)
+            PasukAnchorProgression.locate(fraction, total) != unit
         }
 
         assertNull("a canonical unit failed its measurement/restoration round trip", mismatch)
     }
 
     @Test
-    fun `repeated rendered copies form one concatenated logical pasuk`() {
-        val counts = listOf(40, 60)
+    fun `fractions are scoped to one rendered copy while copy identity stays explicit`() {
+        val firstCopy = PasukViewportAnchor(7, PasukAnchorProgression.measuredFractionMilli(3, 10), copyIndex = 0)
+        val secondCopy = PasukViewportAnchor(7, PasukAnchorProgression.measuredFractionMilli(3, 10), copyIndex = 1)
 
-        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(0, 0, counts))
-        assertEquals(400, PasukAnchorProgression.measuredFractionMilli(1, 0, counts))
-        assertEquals(690, PasukAnchorProgression.measuredFractionMilli(1, 29, counts))
-        assertEquals(
-            PasukAnchorProgression.Location(1, 0),
-            PasukAnchorProgression.locate(400, counts),
-        )
-        assertEquals(
-            PasukAnchorProgression.Location(1, 59),
-            PasukAnchorProgression.locate(999, counts),
-        )
+        assertEquals(firstCopy.intraPasukFractionMilli, secondCopy.intraPasukFractionMilli)
+        assertEquals(0, firstCopy.copyIndex)
+        assertEquals(1, secondCopy.copyIndex)
     }
 
     @Test
     fun `out of range measurements and fractions clamp to real edge units`() {
-        val counts = listOf(10, 20)
-
-        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(-2, -1, counts))
-        val bottomFraction = PasukAnchorProgression.measuredFractionMilli(99, 999, counts)
-        assertEquals(
-            PasukAnchorProgression.Location(1, 19),
-            PasukAnchorProgression.locate(bottomFraction, counts),
-        )
-        assertEquals(PasukAnchorProgression.Location(0, 0), PasukAnchorProgression.locate(-1, counts))
-        assertEquals(PasukAnchorProgression.Location(1, 19), PasukAnchorProgression.locate(1000, counts))
+        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(-1, 10))
+        val bottomFraction = PasukAnchorProgression.measuredFractionMilli(999, 10)
+        assertEquals(9, PasukAnchorProgression.locate(bottomFraction, 10))
+        assertEquals(0, PasukAnchorProgression.locate(-1, 10))
+        assertEquals(9, PasukAnchorProgression.locate(1000, 10))
     }
 
     @Test
-    fun `empty and zero length content has no restorable unit`() {
-        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(0, 0, emptyList()))
-        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(0, 0, listOf(0, 0)))
-        assertNull(PasukAnchorProgression.locate(500, emptyList()))
-        assertNull(PasukAnchorProgression.locate(500, listOf(0, 0)))
+    fun `empty content has no restorable unit`() {
+        assertEquals(0, PasukAnchorProgression.measuredFractionMilli(0, 0))
+        assertNull(PasukAnchorProgression.locate(500, 0))
     }
 
     @Test
@@ -102,12 +83,14 @@ internal class PasukAnchorProgressionTest {
     }
 
     @Test
-    fun `viewport anchors reject non positive pesukim and fractions outside the scale`() {
+    fun `viewport anchors reject invalid pesukim fractions and copies`() {
         assertThrows(IllegalArgumentException::class.java) { PasukViewportAnchor(0) }
         assertThrows(IllegalArgumentException::class.java) { PasukViewportAnchor(1, -1) }
         assertThrows(IllegalArgumentException::class.java) {
             PasukViewportAnchor(1, PasukAnchorProgression.FRACTION_SCALE)
         }
+        assertThrows(IllegalArgumentException::class.java) { PasukViewportAnchor(1, 10, copyIndex = -1) }
+        assertThrows(IllegalArgumentException::class.java) { PasukViewportAnchor(1, null, copyIndex = 1) }
         assertEquals(999, PasukViewportAnchor(1, 999).intraPasukFractionMilli)
     }
 }

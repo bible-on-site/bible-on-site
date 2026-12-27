@@ -67,7 +67,7 @@ private fun scrollReaderToward(scrollView: ReaderScrollView, desired: Float, tol
     val destination = desired.coerceAtLeast(0f).toInt()
     val delta = destination - scrollView.scrollY
     if (kotlin.math.abs(delta) > tolerancePx) {
-        scrollView.scrollTo(0, destination)
+        scrollView.scrollProgrammaticallyTo(0, destination)
     }
     return delta
 }
@@ -225,6 +225,12 @@ class PerekPageContentView(
             }
         }
         scrollView.onAnchorScroll = { change ->
+            if (change == ReaderAnchorChange.MOVEMENT && pasukLanding.verifiedLandingActive) {
+                // Keyboard, accessibility, wheel and stylus movement own the viewport just
+                // like touch: any intentional movement retires landing correction before it
+                // can pull the user back to the original target.
+                pasukLanding.cancel()
+            }
             val reportedChange = if (recyclingScrollReset || pasukLanding.verifiedLandingActive) {
                 ReaderAnchorChange.MEASUREMENT
             } else {
@@ -255,7 +261,7 @@ class PerekPageContentView(
         tikkunView?.visibility = View.GONE
         recyclingScrollReset = true
         try {
-            scrollView.scrollTo(0, 0)
+            scrollView.scrollProgrammaticallyTo(0, 0)
         } finally {
             recyclingScrollReset = false
         }
@@ -563,7 +569,10 @@ class PerekPageContentView(
                 val repeated = pasukNum != null && !seen.add(pasukNum)
                 val pasuk = pesukim.firstOrNull { it.pasukNum == pasukNum && pasukNum in changed }
                 if (cell != null && pasuk != null) {
-                    (cell.getChildAt(0) as? TextView)?.text = rowText(pasuk, repeated, params)
+                    (cell.getChildAt(0) as? TextView)?.let { scripture ->
+                        scripture.text = rowText(pasuk, repeated, params)
+                        PasukAnchorTextMetadata.attach(scripture, pasuk, params.inputs, showMarker = !repeated)
+                    }
                 }
             }
         }
@@ -584,6 +593,7 @@ class PerekPageContentView(
             val bodyInk = ReaderTheme.bodyInk(dark)
             PasukTextRenderer.applyScriptureTypography(row, fontSizeSp, params.letterSpacing, bodyInk)
             row.text = rowText(pasuk, repeatedCopy, params)
+            PasukAnchorTextMetadata.attach(row, pasuk, params.inputs, showMarker = !repeatedCopy)
             val pad = dp(16f)
             row.setPadding(pad, dp(2f), pad, dp(2f))
             return row
@@ -696,22 +706,29 @@ class PerekPageContentView(
     /** The scroll probe instance. */
     internal val scrollProbe = ScrollAnchorProbe()
 
+    /** Whether frame-verified landing correction is active; androidTest introspection uses this internal seam. */
+    internal val landingVerificationActive: Boolean get() = pasukLanding.verifiedLandingActive
+
     /**
      * Lands [pasukNum] at the reading viewport's unobstructed start only after
      * the pending inline-content measure/layout pass. Like the reference search
      * landing, the result is verified across frames: asynchronous commentary
      * growth can move the row after the first scroll, so a one-shot offset is
      * not a landing guarantee. [anchorFractionMilli] restores the canonical
-     * intra-pasuk progression rather than merely the row start. A resize supplies
-     * [topInsetPx] and does not interrupt a landing already in progress.
+     * intra-pasuk progression rather than merely the row start; [anchorCopyIndex]
+     * keeps שניים מקרא restoration on the copy that measured it when that copy
+     * still exists. A resize supplies [topInsetPx] and does not interrupt a
+     * landing already in progress.
      */
     internal fun scrollToPasukAfterLayout(
         pasukNum: Int,
         topInsetPx: Int? = null,
         anchorFractionMilli: Int? = null,
+        anchorCopyIndex: Int? = null,
     ) {
         if (topInsetPx == null || !pasukLanding.verifiedLandingActive) {
-            pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(pasukNum, anchorFractionMilli), topInsetPx)
+            val target = ReaderLandingTarget.Pasuk(pasukNum, anchorFractionMilli, anchorCopyIndex)
+            pasukLanding.scrollAfterLayout(target, topInsetPx)
         }
     }
 
@@ -840,8 +857,7 @@ class PerekPageContentView(
                 ?: dp(LANDING_TOP_INSET_DP)
             return landingTargetResolver.resolve(
                 flow = visibleTikkunFlow,
-                pasukNum = target.pasukNumber,
-                fractionMilli = target.pasukAnchorFractionMilli,
+                anchor = target.anchor,
                 topInsetPx = effectiveInsetPx,
                 maxScrollPx = readingMaxScrollY,
             )
@@ -880,7 +896,7 @@ class PerekPageContentView(
                     // The reference jump is unanimated; smooth scrolling spends frames
                     // moving through coordinates that lazy commentary is still allowed
                     // to invalidate before the final landing measurement.
-                    scrollView.scrollTo(0, scrollView.scrollY + delta)
+                    scrollView.scrollProgrammaticallyTo(0, scrollView.scrollY + delta)
                 }
                 scheduleVerification {
                     alignPasuk(target, frame.generation, frame.attempt + 1, nextStablePasses, frame.topInsetPx)
@@ -949,7 +965,7 @@ class PerekPageContentView(
             ) {
                 val anchorDelta = pasukAnchorDelta(fallbackRow, topInsetPx = null)
                 if (anchorDelta != 0) {
-                    scrollView.scrollTo(0, scrollView.scrollY + anchorDelta)
+                    scrollView.scrollProgrammaticallyTo(0, scrollView.scrollY + anchorDelta)
                 }
                 scheduleVerification {
                     align(target, generation, attempt + 1, stablePasses = 0)
@@ -1012,7 +1028,7 @@ class PerekPageContentView(
                     completeLanding(row, target.pasukNumber)
                 } else {
                     if (!anchored && delta != 0) {
-                        scrollView.scrollTo(0, scrollView.scrollY + delta)
+                        scrollView.scrollProgrammaticallyTo(0, scrollView.scrollY + delta)
                     }
                     scheduleVerification {
                         align(target, generation, attempt + 1, nextStablePasses)
