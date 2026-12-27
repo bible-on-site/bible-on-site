@@ -138,7 +138,11 @@ internal object SearchThumbnailCache {
     }
 
     private fun decode(url: String): Bitmap? {
-        val connection = URL(url).openConnection()
+        // Remote content chooses the thumbnail address, so the scheme is
+        // validated before any connection: only http(s) transport may ever
+        // open — file, jar and every non-network scheme degrade to no
+        // thumbnail exactly like an unavailable asset.
+        val connection = URL(url).openConnection() as? java.net.HttpURLConnection ?: return null
         connection.connectTimeout = THUMBNAIL_TIMEOUT_MS
         connection.readTimeout = THUMBNAIL_TIMEOUT_MS
         return connection.getInputStream().use { input ->
