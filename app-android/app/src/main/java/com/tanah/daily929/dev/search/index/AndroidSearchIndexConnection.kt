@@ -1,13 +1,15 @@
 package com.tanah.daily929.dev.search.index
 
-import android.database.sqlite.SQLiteDatabase
+import io.requery.android.database.sqlite.SQLiteDatabase
 import java.io.File
 
 /**
- * Framework-SQLite implementation of the search-index SQL edge — the device
- * half of the engine seam. Android's bundled SQLite compiles FTS5 (including
- * the fts5vocab shadow) on every API level this app ships to; the device
- * verification matrix pins that probe explicitly.
+ * Bundled-SQLite implementation of the search-index SQL edge — the device
+ * half of the engine seam. Framework SQLite omits FTS5 even on current Google
+ * system images (the fts5 module is absent from /system/lib64/libsqlite.so),
+ * so the edge binds the requery distribution, which compiles FTS5 including
+ * the fts5vocab shadow exactly like the reference's bundled SQLitePCLRaw
+ * runtime. The library mirrors the framework API surface one to one.
  */
 internal class AndroidSearchIndexConnection private constructor(
     override val path: String,
@@ -15,7 +17,16 @@ internal class AndroidSearchIndexConnection private constructor(
 ) : SearchIndexConnection {
     override fun execute(sql: String, arguments: List<Any?>) {
         try {
-            if (arguments.isEmpty()) {
+            if (sql.trimStart().startsWith("PRAGMA", ignoreCase = true)) {
+                // `PRAGMA journal_mode` answers the applied mode as a row even
+                // when it writes, and framework `execSQL` rejects every
+                // row-returning statement — durability pragmas therefore drain
+                // through the query path exactly like the reference's
+                // row-agnostic execute.
+                database.rawQuery(sql, arguments.map { it?.toString() }.toTypedArray()).use { cursor ->
+                    cursor.moveToFirst()
+                }
+            } else if (arguments.isEmpty()) {
                 database.execSQL(sql)
             } else {
                 database.execSQL(sql, arguments.toTypedArray())

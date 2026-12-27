@@ -517,6 +517,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.flip.book)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.sqlite.android)
     // The continuity-verification wiring is debug-lane-only on purpose: the
     // pins reproduce the production Firebase closure exactly so the debug
     // upgrade harness observes the real plaintext persistence contract, while
