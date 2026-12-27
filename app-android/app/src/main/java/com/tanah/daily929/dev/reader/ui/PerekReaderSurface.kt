@@ -330,6 +330,7 @@ class PerekReaderSurface(
     /** Lands an exact target on the already displayed page after applying its required content mode. */
     internal fun openLandingOnCurrentPage(target: ReaderLandingTarget) {
         leaveTikkunForPerushLanding(target)
+        pageRenderer.clearLanding()
         (carousel.currentPage() as? PerekPageContentView)?.let { page ->
             page.post { page.pasukLanding.scrollAfterLayout(target) }
         }
@@ -545,11 +546,11 @@ class PerekReaderSurface(
                 return
             }
             val durableAnchor = resizeAnchor.forPerek(perekId)
-            pasukLandingRequest.positionToSave(anchor, change, durableAnchor)?.let { position ->
-                onPasukPositionChanged?.invoke(perekId, position)
-            }
+            val position = pasukLandingRequest.positionToSave(anchor, change, durableAnchor)
+            position?.let { onPasukPositionChanged?.invoke(perekId, it) }
             lastAnchorPasuk = anchor.pasukNum
-            val intentional = change == ReaderAnchorChange.MOVEMENT || change == ReaderAnchorChange.LANDING
+            val intentional = change == ReaderAnchorChange.MOVEMENT ||
+                (change == ReaderAnchorChange.LANDING && position != null)
             resizeAnchor.update(perekId, anchor, intentional)
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchor.pasukNum, contentEndVisible)
@@ -945,6 +946,11 @@ class PerekReaderSurface(
         }
 
         internal fun clearLanding() {
+            // Replacing or abandoning a target retires the previous verifier generation;
+            // otherwise its completion can masquerade as the replacement's landing.
+            carousel.forEachPage { _, page ->
+                (page as? PerekPageContentView)?.pasukLanding?.cancel()
+            }
             pasukLandingRequest.target = null
             val previous = segmentLanding ?: return
             segmentLanding = null

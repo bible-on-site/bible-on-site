@@ -43,9 +43,15 @@ sealed class ReaderLandingTarget {
 internal fun landingCompletionAnchor(
     target: ReaderLandingTarget,
     measured: PasukViewportAnchor?,
-): PasukViewportAnchor = measured?.takeIf { it.pasukNum == target.pasukNumber } ?: when (target) {
+): PasukViewportAnchor = measured?.takeIf { measuredAnchorInsideTarget(target, it) } ?: when (target) {
     is ReaderLandingTarget.Pasuk -> target.anchor
     is ReaderLandingTarget.Perush -> PasukViewportAnchor(target.pasukNumber)
+}
+
+private fun measuredAnchorInsideTarget(target: ReaderLandingTarget, measured: PasukViewportAnchor): Boolean {
+    val targetCopyIndex = (target as? ReaderLandingTarget.Pasuk)?.pasukAnchorCopyIndex
+    return measured.pasukNum == target.pasukNumber &&
+        (targetCopyIndex == null || measured.copyIndex == targetCopyIndex)
 }
 
 /**
@@ -61,10 +67,14 @@ internal class PasukLandingRequest {
         change: ReaderAnchorChange,
         durableAnchor: PasukViewportAnchor? = null,
     ): PasukViewportAnchor? = when (change) {
-        ReaderAnchorChange.MOVEMENT, ReaderAnchorChange.LANDING -> {
+        ReaderAnchorChange.MOVEMENT -> {
             target = null
             anchor
         }
+        // A landing is current only after its target has been consumed. While a
+        // replacement still waits for content, a stale verifier completion must
+        // neither publish nor retire that replacement.
+        ReaderAnchorChange.LANDING -> anchor.takeIf { target == null }
         ReaderAnchorChange.LAYOUT -> (durableAnchor ?: anchor).takeIf { target == null }
         ReaderAnchorChange.MEASUREMENT -> null
     }

@@ -336,6 +336,37 @@ class ReaderPerushimUiAutomatorTest {
         )
     }
 
+    /** Clearing or replacing a same-perek landing retires the frame generation a new target must never observe. */
+    @Test
+    fun hSamePerekLandingReplacementRetiresStaleVerification() {
+        val surface = instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS)
+            ?: error("the native reader surface did not attach")
+        var navigationRetired = false
+        var replacementRetired = false
+        instrumentation.runOnMainSync {
+            val page = surface.carousel.currentPage() as? PerekPageContentView
+                ?: error("the current perek page did not attach")
+            page.pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(1))
+            val navigationProbeStarted = page.landingVerificationActive
+            surface.openLandingAt(START_PEREK, null)
+            navigationRetired = navigationProbeStarted && !page.landingVerificationActive
+
+            page.pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(1))
+            val replacementProbeStarted = page.landingVerificationActive
+            surface.openLandingOnCurrentPage(ReaderLandingTarget.Pasuk(2))
+            replacementRetired = replacementProbeStarted && !page.landingVerificationActive
+        }
+
+        assertTrue(
+            "same-perek navigation did not retire the active landing-verification generation",
+            navigationRetired,
+        )
+        assertTrue(
+            "a same-perek replacement did not retire the active landing-verification generation",
+            replacementRetired,
+        )
+    }
+
     /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
     private fun selectFirstPerushFromOpenSheet() {
         val checkbox = ui.objectForResource("PerushCheckBox")
