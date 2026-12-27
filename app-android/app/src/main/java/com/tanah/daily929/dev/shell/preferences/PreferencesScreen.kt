@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.shell.CatalogLanePayload
+import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
@@ -281,7 +281,7 @@ private fun LimitStepper(limit: Int, onStep: (Int) -> Unit) {
 
 @Composable
 private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
-    AlertDialog(
+    HingeClearAlertDialog(
         onDismissRequest = interaction::dismissRemoval,
         title = { Text(COPY_REMOVE) },
         text = { Text(COPY_REMOVE_CONFIRM) },
@@ -300,7 +300,7 @@ private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
 
 @Composable
 private fun ErrorDialog(message: String, onDismiss: () -> Unit) {
-    AlertDialog(
+    HingeClearAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(COPY_ERROR_TITLE) },
         text = { Text(message) },

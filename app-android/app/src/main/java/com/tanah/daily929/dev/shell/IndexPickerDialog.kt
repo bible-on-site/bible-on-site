@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tanah.daily929.dev.catalog.CatalogPerek
 import com.tanah.daily929.dev.catalog.PerekCatalog
@@ -119,12 +118,13 @@ internal fun IndexPickerDialog(
     val containerSize = LocalWindowInfo.current.containerSize
     val widthDp = with(LocalDensity.current) { containerSize.width.toDp().value }
     val heightDp = with(LocalDensity.current) { containerSize.height.toDp().value }
-    val useBottomSheet = ShellMotion.useBottomSheet(widthDp)
-    val fullHeight = ShellMotion.useFullHeightPicker(heightDp)
+    val hingeWindow = indexPickerHingeWindow()
+    val useBottomSheet = hingeWindow == null && ShellMotion.useBottomSheet(widthDp)
+    val fullHeight = ShellMotion.useFullHeightPicker(hingeWindow?.heightDp ?: heightDp)
     if (useBottomSheet) {
         IndexPickerBottomSheet(selection, sefarim, callbacks, fullHeight)
     } else {
-        IndexPickerCenteredDialog(selection, sefarim, callbacks, fullHeight)
+        IndexPickerCenteredDialog(selection, sefarim, callbacks, fullHeight, hingeWindow)
     }
 }
 
@@ -171,14 +171,15 @@ private fun IndexPickerCenteredDialog(
     sefarim: List<List<CatalogPerek>>,
     callbacks: IndexPickerCallbacks,
     fullHeight: Boolean,
+    hingeWindow: ShellWindowMetrics?,
 ) {
-    Dialog(
+    HingeClearDialog(
         onDismissRequest = callbacks.onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val containerSize = LocalWindowInfo.current.containerSize
-        val widthDp = with(LocalDensity.current) { containerSize.width.toDp().value }
-        val heightDp = with(LocalDensity.current) { containerSize.height.toDp().value }
+        val widthDp = hingeWindow?.widthDp ?: with(LocalDensity.current) { containerSize.width.toDp().value }
+        val heightDp = hingeWindow?.heightDp ?: with(LocalDensity.current) { containerSize.height.toDp().value }
         Surface(
             modifier = Modifier
                 .width(ShellMotion.pickerDialogWidthDp(widthDp).dp)
@@ -195,10 +196,22 @@ private fun IndexPickerCenteredDialog(
                 compactHeight = fullHeight,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (fullHeight) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier),
+                    .then(
+                        if (fullHeight && hingeWindow == null) {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
     }
+}
+
+@Composable
+private fun indexPickerHingeWindow(): ShellWindowMetrics? {
+    val window = LocalShellWindowMetrics.current?.takeIf { it.hasObstructingHinge } ?: return null
+    return ShellAdaptive.windowInsideHinge(insetAdjustedWindowMetrics(window))
 }
 
 /** Applies the two migration-critical popup root ids inside each modal window. */

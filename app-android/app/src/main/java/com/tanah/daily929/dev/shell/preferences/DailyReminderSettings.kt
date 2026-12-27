@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -36,6 +35,7 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.shell.CatalogLanePayload
+import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
@@ -126,7 +126,7 @@ private fun DailyReminderCard(enabled: Boolean, available: Boolean, onCheckedCha
 
 @Composable
 private fun ReminderPermissionDialog(onDismiss: () -> Unit, openSettings: () -> Unit) {
-    AlertDialog(
+    HingeClearAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.daily_reminder_permission_title)) },
         text = { Text(stringResource(R.string.daily_reminder_permission_body)) },

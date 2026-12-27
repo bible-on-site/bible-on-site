@@ -1,7 +1,6 @@
 package com.tanah.daily929.dev.shell.bookmarks
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -10,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.automationResourceId
 
 private const val DELETE = "מחיקה"
@@ -25,7 +25,7 @@ internal fun BookmarkEditor(manager: BookmarksManager) {
 
 @Composable
 private fun RenameDialog(dialog: BookmarkDialog.Rename, manager: BookmarksManager) {
-    AlertDialog(
+    HingeClearAlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = manager::dismiss,
         title = { Text("שינוי שם") },
@@ -55,7 +55,7 @@ private fun RenameDialog(dialog: BookmarkDialog.Rename, manager: BookmarksManage
 
 @Composable
 private fun DeleteDialog(dialog: BookmarkDialog.Delete, manager: BookmarksManager) {
-    AlertDialog(
+    HingeClearAlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = manager::dismiss,
         title = { Text("מחיקת סימניה") },
