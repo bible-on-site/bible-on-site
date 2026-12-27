@@ -9,12 +9,22 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
     var onTouchStart: (() -> Unit)? = null
 
+    /**
+     * Set while a nested horizontal control has not locked its drag axis. Scoped to this
+     * view: releasing a parent-wide disallow mid-gesture makes the Compose host cancel it.
+     */
+    var holdScroll = false
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            holdScroll = false
             onTouchStart?.invoke()
         }
         return super.dispatchTouchEvent(event)
     }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+        !holdScroll && super.onInterceptTouchEvent(event)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         duringLayout { super.onLayout(changed, l, t, r, b) }

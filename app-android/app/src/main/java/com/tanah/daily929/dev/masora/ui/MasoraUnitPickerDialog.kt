@@ -28,8 +28,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.tanah.daily929.dev.masora.MasoraCatalog
+import com.tanah.daily929.dev.shell.HingeClearDialog
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
@@ -41,7 +41,7 @@ internal fun MasoraUnitPickerDialog(
     var seferId by rememberSaveable { mutableStateOf<Int?>(null) }
     val selectedSefer = seferId
     val title = catalog.sefarim[selectedSefer] ?: "בחירת ספר"
-    Dialog(onDismissRequest = onDismiss) {
+    HingeClearDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().automationResourceId("MasoraUnitPickerDialog").semantics {
                 testTagsAsResourceId = true

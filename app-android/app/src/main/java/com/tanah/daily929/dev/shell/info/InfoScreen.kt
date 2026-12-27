@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +32,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
+import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.support.SupportDiagnosticsExporter
@@ -125,16 +126,18 @@ internal fun PageTitle(text: String) {
 
 @Composable
 private fun FailureDialog(message: String, onDismiss: () -> Unit) {
-    AlertDialog(
+    HingeClearAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
-        title = { Text("שגיאה") },
-        text = { Text(message) },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("אישור")
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text("שגיאה") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("אישור")
+                }
+            },
+        ),
     )
 }
 

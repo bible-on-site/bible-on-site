@@ -82,7 +82,9 @@ class RecitationRequest(
     val ranges: List<RecitationRange>? = null,
     /** Source time the next continuous playback resumes from. */
     val resumeFromMs: Double? = null,
-)
+) {
+    internal var savedPlayback: RecitationResumePoint? = null
+}
 
 /** Player states the reader renders. */
 enum class RecitationState {
@@ -159,6 +161,24 @@ class RecitationEngine(
     }
     private val focus = RecitationFocusHold(platform.focus, platform.scheduler)
     private val downloads = RecitationDownloads(library, platform.background, platform.main)
+    private var active: RecitationRequest? = null
+
+    internal val resumePoint: RecitationResumePoint?
+        get() {
+            val request = active ?: return null
+            val saved = request.savedPlayback
+            val sourceMs = if (state == RecitationState.LOADING) {
+                saved?.sourceMs ?: request.ranges?.firstOrNull()?.startMs
+                    ?: cursor.bookmark?.takeIf { it.first == request.perekId }?.second
+            } else {
+                deck.sourcePosition
+            }
+            val playing = when (state) {
+                RecitationState.LOADING -> saved?.playing != false
+                else -> state == RecitationState.PLAYING
+            }
+            return RecitationResumePoint(request.key, sourceMs ?: 0.0, playing)
+        }
 
     /** Current player state. */
     val state: RecitationState get() = deck.state
@@ -214,6 +234,7 @@ class RecitationEngine(
     fun reset() {
         downloads.cancel()
         deck.halt()
+        active = null
         cursor.reset()
         focus.release()
         listener?.onRecitationChanged()
@@ -238,7 +259,10 @@ class RecitationEngine(
         // Claimed before the source loads and held across the gap between sources.
         deck.halt()
         cursor.begin(request.key, continuous = request.ranges == null)
-        if (!focus.claim(::pause)) {
+        active = request
+        if (request.savedPlayback?.playing == false) {
+            focus.release()
+        } else if (!focus.claim(::pause)) {
             fail(RecitationFailure.DEVICE)
             return
         }
@@ -261,12 +285,21 @@ class RecitationEngine(
                     timeline,
                     RecitationDeckCallbacks(
                         onReady = {
-                            cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
-                                ?.let(platform.player::seekTo)
-                            resume()
+                            val saved = request.savedPlayback
+                            val seek = if (saved == null) {
+                                cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
+                            } else {
+                                timeline.restoredPosition(saved.sourceMs)
+                            }
+                            seek?.let(platform.player::seekTo)
+                            if (saved?.playing == false) {
+                                deck.showPaused(seek ?: 0.0)
+                                listener?.onRecitationChanged()
+                            } else resume()
                         },
                         onEnd = {
                             deck.halt()
+                            active = null
                             cursor.end()
                             focus.idle()
                             listener?.onRecitationChanged()
@@ -289,6 +322,7 @@ class RecitationEngine(
 
     private fun fail(failure: RecitationFailure) {
         deck.halt()
+        active = null
         cursor.stop()
         focus.idle()
         listener?.onRecitationChanged()

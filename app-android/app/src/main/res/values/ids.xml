@@ -256,4 +256,11 @@
     <item name="BulletinJoinTelegram" type="id" />
     <item name="BulletinJoinWhatsapp" type="id" />
     <item name="BulletinJoinEmail" type="id" />
+
+    <!-- Perek illustration gallery -->
+    <item name="PerekIllustrationsCarousel" type="id" />
+    <item name="PerekIllustrationCaption" type="id" />
+    <item name="PerekIllustrationPosition" type="id" />
+    <item name="PreviousIllustrationButton" type="id" />
+    <item name="NextIllustrationButton" type="id" />
 </resources>

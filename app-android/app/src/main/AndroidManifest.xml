@@ -15,7 +15,7 @@
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
-            android:configChanges="screenSize|orientation|uiMode|screenLayout|smallestScreenSize|density"
+            android:configChanges="screenSize|orientation|uiMode|screenLayout|smallestScreenSize|density|fontScale"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

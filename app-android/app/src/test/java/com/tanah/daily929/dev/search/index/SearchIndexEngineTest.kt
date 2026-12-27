@@ -151,6 +151,44 @@ internal class SearchIndexEngineTest {
         engine.close()
     }
 
+    /** A byte-corrupted index file is deleted and rebuilt — the search recovers instead of erroring. */
+    @Test
+    fun byteCorruptedIndexFileIsRebuiltAndSearchRecovers() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.writeTanah()
+        val engine = fixture.engine()
+        assertEquals(1, engine.searchVerses(SearchIndexTestText.OPENING_WORD).size)
+        engine.close()
+
+        // Smash the SQLite header page and seed stale journaling sidecars.
+        java.io.RandomAccessFile(fixture.indexPath, "rw").use { file ->
+            file.seek(0)
+            file.write(ByteArray(100) { 0x7f })
+        }
+        File(fixture.indexPath + "-wal").writeBytes(byteArrayOf(1))
+        File(fixture.indexPath + "-shm").writeBytes(byteArrayOf(1))
+
+        val recovered = engine.searchVerses(SearchIndexTestText.OPENING_WORD)
+        assertEquals(1, recovered.size)
+        assertEquals(1, recovered[0].perekId)
+        // The rebuilt cache is valid — a repeat search neither errors nor re-corrupts.
+        assertEquals(1, engine.searchVerses(SearchIndexTestText.OPENING_WORD).size)
+        engine.close()
+    }
+
+    /** A non-database index file rebuilds instead of poisoning every search. */
+    @Test
+    fun nonDatabaseIndexFileIsRebuiltInsteadOfPoisoningSearch() = withSearchIndexFixture { fixture ->
+        fixture.addVerse(1, 1, 1, SearchIndexTestText.FIRST_VERSE)
+        fixture.writeTanah()
+        File(fixture.indexPath).writeBytes("not sqlite".toByteArray(Charsets.UTF_8))
+        val engine = fixture.engine()
+        val hits = engine.searchVerses(SearchIndexTestText.OPENING_WORD)
+        assertEquals(1, hits.size)
+        assertEquals(1, engine.searchVerses(SearchIndexTestText.OPENING_WORD).size)
+        engine.close()
+    }
+
     /** The legacy external-content layout sweeps the whole derived cache file. */
     @Test
     fun legacyContentTablesSweepTheIndexFile() = withSearchIndexFixture { fixture ->

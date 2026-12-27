@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
 import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
@@ -53,6 +54,7 @@ internal class ShellArticles(
             handler.post {
                 if (snapshot != null) {
                     state.starterSnapshot = snapshot
+                    PerekIllustrationStore.publish(snapshot.content)
                     state.searchEnvironment?.starterSnapshot = snapshot
                     state.readerSurface?.articleMode?.refreshCount()
                     if (state.navigationModel.currentRoute() is ShellRoute.Home) navigator.featuredBinder?.bind()

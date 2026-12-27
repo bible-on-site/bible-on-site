@@ -49,11 +49,23 @@ class SearchIndexEngine(
     /** Slim hit-body resolution — recreated by tests that isolate cache behavior. */
     private val settler = Settler()
     private val bodyResolver = NoteBodyResolver(sources::loadNoteBlobs)
+    private val cacheRecovery = SearchIndexCacheRecovery(indexPath, ::close, ::resetReadiness)
+    private val querier = Querier()
 
     /** Opens the working index, sweeping superseded layouts exactly like the reference. */
     private fun openIndex(): SearchIndexConnection {
         deleteObsoleteCaches()
         val connection = connectionFactory.open(indexPath)
+        // A schema probe of a corrupt file throws before the connection
+        // publishes — release it here or the recovery delete meets a live
+        // file handle, exactly the reference close-before-delete ordering.
+        return runCatching { openIndexSchema(connection) }
+            .onFailure { connection.close() }
+            .getOrThrow()
+    }
+
+    /** Schema probing and layout sweeping of one freshly opened index connection. */
+    private fun openIndexSchema(connection: SearchIndexConnection): SearchIndexConnection {
         if (SearchIndexSchema.hasLegacyContentTables(connection)) {
             // Defensive SQLite can forbid dropping the old _content tables —
             // replace this derived cache before any import or query uses it.
@@ -88,11 +100,10 @@ class SearchIndexEngine(
     }
 
     /**
-     * Runs one search over the requested content tables — the exact tiered
-     * pipeline of the reference: phrase, exact words, prefixes, and the
-     * spelling-tolerant fallback that only runs when direct matches found
-     * nothing. Results merge across tables, distinct per row identity,
-     * ordered by generation or score and capped by [limit].
+     * Runs one search with corrupt-cache recovery: a storage failure of the
+     * disposable index deletes the derived files exactly like the reference's
+     * cache recovery and retries once against a clean rebuild. Cancellation
+     * is not storage failure and propagates untouched.
      */
     fun search(
         query: String,
@@ -100,111 +111,136 @@ class SearchIndexEngine(
         searchPerush: Boolean,
         selection: SearchIndexSelection,
         isCancelled: () -> Boolean = { false },
-    ): List<SearchIndexHit> {
-        val terms = SearchText.tokens(query)
-        if (!SearchIndexQueries.termsAcceptable(terms) || selection.books.isEmpty()) {
-            return emptyList()
-        }
-        val prepared = SearchIndexSelection(
-            books = selection.books,
-            limit = selection.limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT),
-            ordering = selection.ordering,
-            contentScope = selection.contentScope,
-        )
-        val normalizedQuery = SearchText.normalize(query)
-        val hits = mutableListOf<SearchIndexHit>()
-        for ((table, active) in listOf(
-            SearchIndexSchema.TABLE_VERSES to searchPasuk,
-            SearchIndexSchema.TABLE_NOTES to searchPerush,
-        )) {
-            if (active) {
-                if (isCancelled()) {
-                    throw SearchIndexCancellation
-                }
-                hits += searchOneTable(table, terms, normalizedQuery, prepared, isCancelled)
-            }
-        }
-        if (isCancelled()) {
-            throw SearchIndexCancellation
-        }
-        return (if (prepared.ordering.sort == SearchSort.GENERATION) {
-            hits.sortedWith(compareBy({ prepared.ordering.yearFor(it.perushId) }, { it.perekId }, { it.pasukNumber }))
-        } else {
-            hits.sortedByDescending { it.score }
-        }).take(prepared.limit)
+    ): List<SearchIndexHit> = cacheRecovery.run {
+        querier.run(query, searchPasuk, searchPerush, selection, isCancelled)
     }
 
-    /**
-     * One table's share of the search — settle, query under the gate, resolve
-     * slim note bodies and score. An unready table contributes no hits.
-     */
-    private fun searchOneTable(
-        table: String,
-        terms: List<String>,
-        normalizedQuery: String,
-        selection: SearchIndexSelection,
-        isCancelled: () -> Boolean,
-    ): List<SearchIndexHit> {
-        settler.ensureTable(table, isCancelled)
-        val gate = gateOf(table)
-        gate.lock()
-        try {
-            val generation = stateLock.withLock { ready[table] } ?: return emptyList()
-            val rows = queryTableRows(table, terms, selection, isCancelled)
-            if (table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false) {
-                bodyResolver.resolve(rows, generation, isCancelled)
-                // An indexed identity missing from the blob means a corrupt
-                // pack — never surface a blank hit.
-                rows.removeAll { it.body.isEmpty() }
+    /** The tiered query half of the pipeline — settle-gated reads over the shared connection. */
+    private inner class Querier {
+        /**
+         * Runs one search over the requested content tables — the exact tiered
+         * pipeline of the reference: phrase, exact words, prefixes, and the
+         * spelling-tolerant fallback that only runs when direct matches found
+         * nothing. Results merge across tables, distinct per row identity,
+         * ordered by generation or score and capped by [limit].
+         */
+        fun run(
+            query: String,
+            searchPasuk: Boolean,
+            searchPerush: Boolean,
+            selection: SearchIndexSelection,
+            isCancelled: () -> Boolean = { false },
+        ): List<SearchIndexHit> {
+            val terms = SearchText.tokens(query)
+            if (!SearchIndexQueries.termsAcceptable(terms) || selection.books.isEmpty()) {
+                return emptyList()
             }
-            return rows.map { row ->
-                SearchIndexHit(
-                    isCommentary = table == SearchIndexSchema.TABLE_NOTES,
-                    row = row,
-                    score = SearchText.scoreNormalized(row.body, normalizedQuery),
+            val prepared = SearchIndexSelection(
+                books = selection.books,
+                limit = selection.limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT),
+                ordering = selection.ordering,
+                contentScope = selection.contentScope,
+            )
+            val normalizedQuery = SearchText.normalize(query)
+            val hits = mutableListOf<SearchIndexHit>()
+            for ((table, active) in listOf(
+                SearchIndexSchema.TABLE_VERSES to searchPasuk,
+                SearchIndexSchema.TABLE_NOTES to searchPerush,
+            )) {
+                if (active) {
+                    if (isCancelled()) {
+                        throw SearchIndexCancellation
+                    }
+                    hits += searchOneTable(table, terms, normalizedQuery, prepared, isCancelled)
+                }
+            }
+            if (isCancelled()) {
+                throw SearchIndexCancellation
+            }
+            return (if (prepared.ordering.sort == SearchSort.GENERATION) {
+                hits.sortedWith(
+                    compareBy(
+                        { prepared.ordering.yearFor(it.perushId) },
+                        { it.perekId },
+                        { it.pasukNumber },
+                    ),
+                )
+            } else {
+                hits.sortedByDescending { it.score }
+            }).take(prepared.limit)
+        }
+
+        /**
+         * One table's share of the search — settle, query under the gate, resolve
+         * slim note bodies and score. An unready table contributes no hits.
+         */
+        private fun searchOneTable(
+            table: String,
+            terms: List<String>,
+            normalizedQuery: String,
+            selection: SearchIndexSelection,
+            isCancelled: () -> Boolean,
+        ): List<SearchIndexHit> {
+            settler.ensureTable(table, isCancelled)
+            val gate = gateOf(table)
+            gate.lock()
+            try {
+                val generation = stateLock.withLock { ready[table] } ?: return emptyList()
+                val rows = queryTableRows(table, terms, selection, isCancelled)
+                if (table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false) {
+                    bodyResolver.resolve(rows, generation, isCancelled)
+                    // An indexed identity missing from the blob means a corrupt
+                    // pack — never surface a blank hit.
+                    rows.removeAll { it.body.isEmpty() }
+                }
+                return rows.map { row ->
+                    SearchIndexHit(
+                        isCommentary = table == SearchIndexSchema.TABLE_NOTES,
+                        row = row,
+                        score = SearchText.scoreNormalized(row.body, normalizedQuery),
+                    )
+                }
+            } finally {
+                gate.unlock()
+            }
+        }
+
+        private fun queryTableRows(
+            table: String,
+            terms: List<String>,
+            selection: SearchIndexSelection,
+            isCancelled: () -> Boolean,
+        ): MutableList<SearchIndexHitRow> {
+            val slimNotes = stateLock.withLock { notesDocumentsCarryText } == false
+            val rows = mutableListOf<SearchIndexHitRow>()
+            val connection = sharedConnection()
+            fun merge(extra: List<SearchIndexHitRow>) {
+                val seen = rows.map { it.rowId }.toHashSet()
+                rows += extra.filter { it.rowId !in seen }
+            }
+            fun runTier(match: String) {
+                merge(
+                    SearchIndexRowQueries.queryRows(connection, table, match, selection, slimNotes),
                 )
             }
-        } finally {
-            gate.unlock()
+            runTier(SearchIndexQueries.phraseMatch(terms))
+            if (rows.size < selection.limit) {
+                runTier(SearchIndexQueries.exactWordsMatch(terms))
+            }
+            if (rows.size < selection.limit) {
+                runTier(SearchIndexQueries.prefixMatch(terms))
+            }
+            // Spelling tolerance is a fallback. Do not hold direct matches behind
+            // a full vocabulary scan to fill unused result slots.
+            if (rows.isEmpty()) {
+                val fuzzy = SearchIndexQueries.fuzzyMatch(connection, table, terms, isCancelled)
+                merge(
+                    SearchIndexRowQueries.queryRows(connection, table, fuzzy, selection, slimNotes),
+                )
+            }
+            return rows
         }
     }
-
-    private fun queryTableRows(
-        table: String,
-        terms: List<String>,
-        selection: SearchIndexSelection,
-        isCancelled: () -> Boolean,
-    ): MutableList<SearchIndexHitRow> {
-        val slimNotes = stateLock.withLock { notesDocumentsCarryText } == false
-        val rows = mutableListOf<SearchIndexHitRow>()
-        val connection = sharedConnection()
-        fun merge(extra: List<SearchIndexHitRow>) {
-            val seen = rows.map { it.rowId }.toHashSet()
-            rows += extra.filter { it.rowId !in seen }
-        }
-        fun runTier(match: String) {
-            merge(
-                SearchIndexRowQueries.queryRows(connection, table, match, selection, slimNotes),
-            )
-        }
-        runTier(SearchIndexQueries.phraseMatch(terms))
-        if (rows.size < selection.limit) {
-            runTier(SearchIndexQueries.exactWordsMatch(terms))
-        }
-        if (rows.size < selection.limit) {
-            runTier(SearchIndexQueries.prefixMatch(terms))
-        }
-        // Spelling tolerance is a fallback. Do not hold direct matches behind
-        // a full vocabulary scan to fill unused result slots.
-        if (rows.isEmpty()) {
-            val fuzzy = SearchIndexQueries.fuzzyMatch(connection, table, terms, isCancelled)
-            merge(
-                SearchIndexRowQueries.queryRows(connection, table, fuzzy, selection, slimNotes),
-            )
-        }
-        return rows
-    }
-
     // -- Connection management ------------------------------------------------
 
     private val connectionLock = ReentrantLock()
@@ -230,9 +266,9 @@ class SearchIndexEngine(
      * settings surface can offer a pack refresh for a stale index before any
      * search ran.
      */
-    fun checkCommentaryIndex(isCancelled: () -> Boolean): Boolean {
+    fun checkCommentaryIndex(isCancelled: () -> Boolean): Boolean = cacheRecovery.run {
         settler.ensureTable(SearchIndexSchema.TABLE_NOTES, isCancelled)
-        return commentaryAvailable
+        commentaryAvailable
     }
 
     /**
@@ -562,6 +598,58 @@ class SearchIndexEngine(
         }
     }
 
+    /** Drops every cached readiness echo so a recovery retry rebuilds or re-adopts from scratch. */
+    private fun resetReadiness() {
+        stateLock.withLock {
+            ready.clear()
+            notesDocumentsCarryText = null
+            commentaryAvailable = false
+        }
+    }
+
+}
+
+/**
+ * Corrupt-cache recovery of the disposable index — the exact reference
+ * contract: any storage failure of the derived cache deletes the index file
+ * with its journaling sidecars and retries once against a clean rebuild,
+ * because a derivation can never be worth a permanent search outage. The
+ * retry's own failure propagates so the surface publishes the honest
+ * unavailable status.
+ */
+internal class SearchIndexCacheRecovery(
+    /** Filesystem path of the working index inside the cache directory. */
+    private val indexPath: String,
+    /** Closes the live working connection so the delete never meets a held handle. */
+    private val closeWorking: () -> Unit,
+    /** Drops cached readiness echoes so the retry settles every table again. */
+    private val resetReadiness: () -> Unit,
+) {
+    /** Runs [operation], retrying once against a deleted cache after a storage failure. */
+    fun <T> run(operation: () -> T): T = try {
+        operation()
+    } catch (ex: SearchIndexStorageException) {
+        if (!deleteCorruptIndexFiles(ex)) throw ex
+        operation()
+    }
+
+    /**
+     * Closes the shared connection and deletes the index file with its
+     * journaling sidecars. Returns false — propagating the original failure —
+     * when there was nothing to delete; a file that resists deletion fails
+     * loudly because retrying against it would hit the same corruption.
+     */
+    private fun deleteCorruptIndexFiles(failure: SearchIndexStorageException): Boolean {
+        closeWorking()
+        resetReadiness()
+        val files = listOf(File(indexPath)) + INDEX_SIDECAR_SUFFIXES.map { File(indexPath + it) }
+        val existing = files.filter(File::isFile)
+        val undeleted = existing.filter { !it.delete() }
+        if (undeleted.isNotEmpty()) {
+            throw IOException("Could not delete corrupt search index", failure)
+        }
+        return existing.isNotEmpty()
+    }
 }
 
 /**
@@ -571,6 +659,9 @@ class SearchIndexEngine(
  */
 /** .NET ticks per millisecond — the file-stats fallback mirrors the reference shape loosely. */
 private const val TICKS_PER_MILLISECOND = 10_000L
+
+/** Journaling sidecars of the working index file — corruption recovery deletes them together. */
+private val INDEX_SIDECAR_SUFFIXES = listOf("-journal", "-shm", "-wal")
 
 private fun fingerprintOf(source: SearchIndexConnection, contentKey: String): String {
     var id: String? = null

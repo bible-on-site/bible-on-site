@@ -12,10 +12,15 @@ class RecitationTimeline(
     ranges: List<RecitationRange>? = null,
     pauseMs: Double = 0.0,
 ) {
+    private val sourceRanges = ranges ?: track?.let { listOf(RecitationRange(0.0, it.durationMs)) }.orEmpty()
+    private val clipOffsets = sourceRanges.runningFold(0.0) { offset, range ->
+        offset + range.endMs - range.startMs + pauseMs
+    }
+
     private val words: List<TimedWord> = buildList {
         if (track == null || !track.isReady) return@buildList
-        var cursor = 0.0
-        for (range in ranges ?: listOf(RecitationRange(0.0, track.durationMs))) {
+        for ((index, range) in sourceRanges.withIndex()) {
+            val cursor = clipOffsets[index]
             for (word in track.words) {
                 val start = word.startMs ?: Double.NEGATIVE_INFINITY
                 val end = word.endMs ?: Double.POSITIVE_INFINITY
@@ -23,7 +28,6 @@ class RecitationTimeline(
                     add(TimedWord(word, cursor + start - range.startMs, cursor + end - range.startMs))
                 }
             }
-            cursor += range.endMs - range.startMs + pauseMs
         }
     }
 
@@ -38,6 +42,20 @@ class RecitationTimeline(
         lastStartingBy { (it.word.startMs ?: 0.0) <= sourceMs }
             ?.takeIf { sourceMs < (it.word.endMs ?: 0.0) }
             ?.let { it.start + sourceMs - (it.word.startMs ?: 0.0) }
+
+    /** Maps generated silence to the next audible interval, not to an omitted source gap. */
+    internal fun sourcePosition(positionMs: Double): Double? {
+        val index = sourceRanges.indices.firstOrNull { positionMs < clipOffsets[it] + sourceRanges[it].length }
+        val range = index?.let(sourceRanges::get) ?: return sourceRanges.lastOrNull()?.endMs
+        return (positionMs - clipOffsets[index] + range.startMs).coerceIn(range.startMs, range.endMs)
+    }
+
+    /** Maps a saved source time into the clip now generated with the current pause setting. */
+    internal fun restoredPosition(sourceMs: Double): Double? {
+        val index = sourceRanges.indices.firstOrNull { sourceMs < sourceRanges[it].endMs } ?: sourceRanges.lastIndex
+        val range = sourceRanges.getOrNull(index) ?: return null
+        return clipOffsets[index] + (sourceMs - range.startMs).coerceIn(0.0, range.length)
+    }
 
     private fun lastStartingBy(started: (TimedWord) -> Boolean): TimedWord? {
         var low = 0
@@ -57,7 +75,8 @@ class RecitationCursor {
         private set
 
     private var continuous = false
-    private var resume: Pair<Int, Double>? = null
+    internal var bookmark: Pair<Int, Double>? = null
+        private set
 
     /** A tapped word is a bookmark, not the bar's playback. */
     val barIssued: Boolean get() = playingKey?.startsWith("word:") == false
@@ -70,17 +89,17 @@ class RecitationCursor {
 
     /** Marks where the next continuous playback of [perekId] starts. */
     fun markResume(perekId: Int, sourceMs: Double) {
-        resume = perekId to sourceMs
+        bookmark = perekId to sourceMs
     }
 
     /** The bookmarked player position for a continuous playback of [perekId]. */
     fun pendingSeek(perekId: Int, continuous: Boolean, timeline: RecitationTimeline): Double? =
-        resume?.takeIf { continuous && it.first == perekId }?.let { timeline.positionOf(it.second) }
+        bookmark?.takeIf { continuous && it.first == perekId }?.let { timeline.positionOf(it.second) }
 
     /** Natural end: a finished continuous playback drops the bookmark. */
     fun end() {
         if (continuous) {
-            resume = null
+            bookmark = null
         }
         stop()
     }
@@ -94,6 +113,8 @@ class RecitationCursor {
     /** Leaving the reader or the perek. */
     fun reset() {
         stop()
-        resume = null
+        bookmark = null
     }
 }
+
+private val RecitationRange.length: Double get() = endMs - startMs

@@ -4,7 +4,10 @@ import android.app.AlertDialog
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.recitation.RecitationEngine
 import com.tanah.daily929.dev.recitation.RecitationFailure
+import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
+import com.tanah.daily929.dev.recitation.RecitationState
 import com.tanah.daily929.dev.recitation.RecitationWord
+import com.tanah.daily929.dev.recitation.applyAudio
 
 private const val TITLE = "הקראה"
 
@@ -14,6 +17,7 @@ internal class RecitationSurfaceController(
     environment: AndroidRecitationEnvironment,
 ) : RecitationEngine.Listener {
     private val preferences = surface.preferences
+    private val library = environment.library
     private val engine = environment.createEngine(preferences)
 
     /** What each reader gesture plays. */
@@ -30,6 +34,21 @@ internal class RecitationSurfaceController(
         private set
 
     private var released = false
+    private var verified = false
+    var pendingSnapshot: RecitationSessionSnapshot? = null
+
+    val sessionSnapshot: RecitationSessionSnapshot?
+        get() {
+            pendingSnapshot?.let { return it }
+            val perekId = surface.displayedPerekId
+            val playback = engine.resumePoint
+            val bookmark = engine.cursor.bookmark?.takeIf { it.first == perekId }?.second
+            val hasAudio = playback != null || bookmark != null
+            val sha = if (hasAudio) library.track(perekId)?.playbackSha256 ?: return null else null
+            if (!chapterSelection && !hasAudio) return null
+            return RecitationSessionSnapshot(perekId, chapterSelection, bookmark, playback, sha)
+        }
+
     private val preferenceListener: () -> Unit = {
         if (!preferences.qriynotEnabled) reset() else engine.applySettings()
         refresh()
@@ -41,7 +60,10 @@ internal class RecitationSurfaceController(
     init {
         engine.listener = this
         preferences.addChangeListener(preferenceListener)
-        environment.whenVerified { if (!released) refresh() }
+        environment.whenVerified {
+            verified = true
+            if (!released) refresh()
+        }
     }
 
     /** Enters chapter recitation selection, dropping any ordinary selection. */
@@ -60,6 +82,7 @@ internal class RecitationSurfaceController(
 
     /** Clears the recitation session: playback, bookmark, download and chapter selection. */
     fun reset() {
+        pendingSnapshot = null
         chapterSelection = false
         engine.reset()
     }
@@ -79,9 +102,24 @@ internal class RecitationSurfaceController(
 
     /** Re-renders every recitation control from the current state. */
     fun refresh() {
+        restoreIfReady()
         controls.render(requests.controlInputs())
         surface.selectionChrome.refreshSelectionBar()
         surface.perushimChrome.focusedPasuk.recitationChanged()
+    }
+
+    private fun restoreIfReady() {
+        val snapshot = pendingSnapshot ?: return
+        val state = surface.controller.loads.loadState(surface.displayedPerekId)
+        if (snapshot.perekId != surface.displayedPerekId || state is PerekReaderController.LoadState.Failed) {
+            pendingSnapshot = null
+        } else if (verified && state is PerekReaderController.LoadState.Loaded) {
+            pendingSnapshot = null
+            val unclaimed = engine.cursor.playingKey == null && !chapterSelection
+            if (unclaimed && requests.enabled && snapshot.applyAudio(library, engine, state.payload.pesukim)) {
+                chapterSelection = snapshot.chapterSelection && !surface.controller.selectionActive
+            }
+        }
     }
 
     override fun onRecitationChanged() {
@@ -95,7 +133,7 @@ internal class RecitationSurfaceController(
         val page = surface.carousel.pageAt(perekId) as? PerekPageContentView ?: return
         surface.pageRenderer.showReciting(page, perekId, previous)
         surface.perushimChrome.focusedPasuk.recitingChanged()
-        val follow = preferences.recitationAutoScroll && !page.touched
+        val follow = engine.state == RecitationState.PLAYING && preferences.recitationAutoScroll && !page.touched
         if (follow && word != null && word.pasuk != previous) {
             page.scrollToPasuk(word.pasuk, onlyIfHidden = true)
         }

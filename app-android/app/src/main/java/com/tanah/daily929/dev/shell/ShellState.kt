@@ -15,6 +15,7 @@ import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
 import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
@@ -54,6 +55,7 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     /** Installed recordings shared by the reader and preferences. */
     var recitationEnvironment: AndroidRecitationEnvironment? = null
+    var recitationRestore: RecitationSessionSnapshot? = null
 
     /** Shell-scoped search services shared by the unified search surface. */
     var searchEnvironment: AndroidSearchEnvironment? = null

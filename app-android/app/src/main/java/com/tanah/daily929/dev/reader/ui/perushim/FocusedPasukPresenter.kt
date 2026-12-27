@@ -37,7 +37,7 @@ internal class FocusedPasukPresenter(
     )
 
     /** Opens the focused reading surface of [pasuk] above the preserved sheet. */
-    fun open(pasuk: Pasuk) {
+    fun open(pasuk: Pasuk, playPreview: Boolean = true) {
         if (surface.controller.modes.tikkunKorimEnabled) {
             return
         }
@@ -51,7 +51,7 @@ internal class FocusedPasukPresenter(
             typography = currentTypography(),
         )
         recitationChanged()
-        surface.recitation.requests.focusOpened(pasuk)
+        if (playPreview) surface.recitation.requests.focusOpened(pasuk)
     }
 
     /** Re-renders the recitation affordances of the open overlay. */

@@ -14,6 +14,7 @@ import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
@@ -41,6 +42,7 @@ import kotlinx.coroutines.cancel
  */
 internal class ProductShellController(
     private val activity: Activity,
+    private val recreationId: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val background: ExecutorService = Executors.newFixedThreadPool(BACKGROUND_THREADS)
@@ -197,6 +199,11 @@ internal class ProductShellController(
                 interaction.serialize(),
             )
         }
+        val recitation = state.readerSurface?.recitation?.sessionSnapshot ?: state.recitationRestore
+        if (recitation != null) {
+            outState.putString(STATE_RECITATION, recitation.encode())
+            outState.putString(STATE_RECREATION_ID, recreationId)
+        }
     }
 
     /** Releases the background lanes and the featured card's dated refresh. */
@@ -285,6 +292,11 @@ internal class ProductShellController(
         }
         state.readerInteractionRestore =
             navigationSnapshot?.restoreReaderInteraction(savedInstanceState?.getString(STATE_READER_INTERACTION))
+        if (navigationSnapshot?.routes?.lastOrNull() is ShellRoute.PerekReader) {
+            val playback = RecitationSessionSnapshot.decode(savedInstanceState?.getString(STATE_RECITATION))
+            val sameActivity = savedInstanceState?.getString(STATE_RECREATION_ID) == recreationId
+            state.recitationRestore = playback?.forRecreation(sameActivity)
+        }
     }
 
     private companion object {
@@ -292,6 +304,8 @@ internal class ProductShellController(
         private const val STATE_LEARNING_CALENDAR = "shell.learningCalendar"
         private const val STATE_PENDING_LINK = "shell.pendingLink"
         private const val STATE_READER_INTERACTION = "reader.interaction"
+        private const val STATE_RECITATION = "reader.recitation"
+        private const val STATE_RECREATION_ID = "reader.recreationId"
         private const val BACKGROUND_THREADS = 2
     }
 }

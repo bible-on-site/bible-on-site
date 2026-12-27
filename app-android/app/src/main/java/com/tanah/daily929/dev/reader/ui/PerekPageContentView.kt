@@ -16,6 +16,7 @@ import androidx.core.view.isVisible
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationGalleryView
 import com.tanah.daily929.dev.recitation.RecitationWord
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushMatchIdentity
@@ -174,6 +175,7 @@ class PerekPageContentView(
         orientation = LinearLayout.VERTICAL
     }
     private var tikkunView: TikkunFlowView? = null
+    private val gallery = PerekIllustrationGalleryView(context)
 
     /** The payload pesukim currently rendered — empty while loading. */
     private var pesukim: List<Pasuk> = emptyList()
@@ -197,6 +199,12 @@ class PerekPageContentView(
         column.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scrollView.addView(column)
         column.addView(headerBlock)
+        column.addView(
+            gallery,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            },
+        )
         column.addView(rowsColumn)
         addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(loadingOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -229,6 +237,7 @@ class PerekPageContentView(
             return
         }
         this.perekId = perekId
+        gallery.bind(perekId)
         pesukim = emptyList()
         inlineMatchTarget = null
         pasukLanding.cancel()
@@ -371,6 +380,7 @@ class PerekPageContentView(
         rowsColumn.removeAllViews()
         rowsColumn.visibility = View.VISIBLE
         tikkunView?.visibility = View.GONE
+        gallery.readerContentShown = true
         val renderSerial = ++inlineRenderSerial
         inlineBlocksPending = 0
         inlineContentSettled = false
@@ -486,6 +496,7 @@ class PerekPageContentView(
         ProductionAutomation.apply(scrollView, "TikkunScrollView")
         pesukim = emptyList()
         rowsColumn.visibility = View.GONE
+        gallery.readerContentShown = false
         inlineRenderSerial++
         inlineBlocksPending = 0
         inlineContentSettled = true

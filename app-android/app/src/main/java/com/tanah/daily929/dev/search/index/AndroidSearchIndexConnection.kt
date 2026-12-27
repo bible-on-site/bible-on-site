@@ -1,66 +1,63 @@
 package com.tanah.daily929.dev.search.index
 
-import io.requery.android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteException
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_CREATE
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READWRITE
 import java.io.File
 
 /**
  * Bundled-SQLite implementation of the search-index SQL edge — the device
  * half of the engine seam. Framework SQLite omits FTS5 even on current Google
  * system images (the fts5 module is absent from /system/lib64/libsqlite.so),
- * so the edge binds the requery distribution, which compiles FTS5 including
- * the fts5vocab shadow exactly like the reference's bundled SQLitePCLRaw
- * runtime. The library mirrors the framework API surface one to one.
+ * so the edge binds the androidx bundled distribution, which compiles FTS5
+ * including the fts5vocab shadow exactly like the reference's bundled
+ * SQLitePCLRaw runtime. Bind indices are one-based like JDBC, so the host
+ * harness mirrors the binding behavior exactly.
  */
 internal class AndroidSearchIndexConnection private constructor(
     override val path: String,
-    private val database: SQLiteDatabase,
+    private val connection: SQLiteConnection,
 ) : SearchIndexConnection {
     override fun execute(sql: String, arguments: List<Any?>) {
         try {
-            if (sql.trimStart().startsWith("PRAGMA", ignoreCase = true)) {
-                // `PRAGMA journal_mode` answers the applied mode as a row even
-                // when it writes, and framework `execSQL` rejects every
-                // row-returning statement — durability pragmas therefore drain
-                // through the query path exactly like the reference's
-                // row-agnostic execute.
-                database.rawQuery(sql, arguments.map { it?.toString() }.toTypedArray()).use { cursor ->
-                    cursor.moveToFirst()
+            connection.prepare(sql).use { statement ->
+                statement.bindArguments(arguments)
+                // Row-returning writes exist — `PRAGMA journal_mode` answers
+                // the applied mode as a row even when it writes — so every
+                // execution drains the statement instead of assuming no rows.
+                while (statement.step()) {
+                    // Drain.
                 }
-            } else if (arguments.isEmpty()) {
-                database.execSQL(sql)
-            } else {
-                database.execSQL(sql, arguments.toTypedArray())
             }
-        } catch (ex: android.database.SQLException) {
+        } catch (ex: SQLiteException) {
             throw SearchIndexStorageException("Android SQLite execute failed: $sql", ex)
         }
     }
 
     override fun queryRows(sql: String, arguments: List<Any?>): List<Map<String, Any?>> {
         try {
-            database.rawQuery(sql, arguments.map { it?.toString() }.toTypedArray()).use { cursor ->
+            connection.prepare(sql).use { statement ->
+                statement.bindArguments(arguments)
+                val labels = (0 until statement.getColumnCount()).map { index ->
+                    statement.getColumnName(index)
+                }
                 val rows = mutableListOf<Map<String, Any?>>()
-                val labels = cursor.columnNames
-                while (cursor.moveToNext()) {
+                while (statement.step()) {
                     val row = mutableMapOf<String, Any?>()
                     for (index in labels.indices) {
-                        row[labels[index]] = readValue(cursor, index)
+                        row[labels[index]] = statement.readValue(index)
                     }
                     rows += row
                 }
                 return rows
             }
-        } catch (ex: android.database.SQLException) {
+        } catch (ex: SQLiteException) {
             throw SearchIndexStorageException("Android SQLite query failed: $sql", ex)
         }
-    }
-
-    private fun readValue(cursor: android.database.Cursor, index: Int): Any? = when (cursor.getType(index)) {
-        android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
-        android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
-        android.database.Cursor.FIELD_TYPE_STRING -> cursor.getString(index)
-        android.database.Cursor.FIELD_TYPE_BLOB -> cursor.getBlob(index)
-        else -> null
     }
 
     override fun scalarText(sql: String, arguments: List<Any?>): String? {
@@ -70,18 +67,23 @@ internal class AndroidSearchIndexConnection private constructor(
     }
 
     override fun runInTransaction(block: () -> Unit) {
-        database.beginTransaction()
-        try {
-            block()
-            database.setTransactionSuccessful()
-        } finally {
-            database.endTransaction()
-        }
+        execute("BEGIN")
+        runCatching(block).fold(
+            onSuccess = { execute("COMMIT") },
+            onFailure = { failure ->
+                try {
+                    execute("ROLLBACK")
+                } catch (rollbackFailure: SearchIndexStorageException) {
+                    failure.addSuppressed(rollbackFailure)
+                }
+                throw failure
+            },
+        )
     }
 
     override fun close() {
         try {
-            database.close()
+            connection.close()
         } catch (_: RuntimeException) {
             // Close must not throw — the engine treats it as best effort.
         }
@@ -93,9 +95,9 @@ internal class AndroidSearchIndexConnection private constructor(
             File(path).parentFile?.mkdirs()
             AndroidSearchIndexConnection(
                 path,
-                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.CREATE_IF_NECESSARY),
+                driver.open(path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE),
             )
-        } catch (ex: android.database.SQLException) {
+        } catch (ex: SQLiteException) {
             throw SearchIndexStorageException("Could not open Android SQLite database $path", ex)
         }
     }
@@ -103,12 +105,37 @@ internal class AndroidSearchIndexConnection private constructor(
     /** Opens content databases read-only — the bundled scripture and notes pack edge. */
     object ReadOnlyFactory : SearchIndexConnectionFactory {
         override fun open(path: String): SearchIndexConnection = try {
-            AndroidSearchIndexConnection(
-                path,
-                SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY),
-            )
-        } catch (ex: android.database.SQLException) {
+            AndroidSearchIndexConnection(path, driver.open(path, SQLITE_OPEN_READONLY))
+        } catch (ex: SQLiteException) {
             throw SearchIndexStorageException("Could not open Android SQLite database $path", ex)
         }
     }
+
+    private companion object {
+        val driver = BundledSQLiteDriver()
+    }
+}
+
+private fun SQLiteStatement.bindArguments(arguments: List<Any?>) {
+    arguments.forEachIndexed { index, argument ->
+        val position = index + 1
+        when (argument) {
+            null -> bindNull(position)
+            is String -> bindText(position, argument)
+            is Long -> bindLong(position, argument)
+            is Int -> bindLong(position, argument.toLong())
+            is Double -> bindDouble(position, argument)
+            is Float -> bindDouble(position, argument.toDouble())
+            is ByteArray -> bindBlob(position, argument)
+            else -> bindText(position, argument.toString())
+        }
+    }
+}
+
+private fun SQLiteStatement.readValue(index: Int): Any? = when (getColumnType(index)) {
+    androidx.sqlite.SQLITE_DATA_INTEGER -> getLong(index)
+    androidx.sqlite.SQLITE_DATA_FLOAT -> getDouble(index)
+    androidx.sqlite.SQLITE_DATA_TEXT -> getText(index)
+    androidx.sqlite.SQLITE_DATA_BLOB -> getBlob(index)
+    else -> null
 }
