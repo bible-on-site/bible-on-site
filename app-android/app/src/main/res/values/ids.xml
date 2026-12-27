@@ -231,6 +231,10 @@
     <item name="ParashaJumpHaftaraButton" type="id" />
     <item name="ParashaAliyahCustomRow" type="id" />
     <item name="ParashaHaftaraCustomRow" type="id" />
+    <item name="ParashaReadingModesRow" type="id" />
+    <item name="ParashaShnayimMikraChip" type="id" />
+    <item name="ParashaTikkunKorimChip" type="id" />
+    <item name="ParashaTaamimModeChip" type="id" />
     <!-- Recitation playback and preferences -->
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />

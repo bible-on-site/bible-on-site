@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -77,7 +78,7 @@ internal fun ParashaScreen(
                         aliyahCustom = uiState.aliyahCustom,
                         haftaraCustom = uiState.haftaraCustom,
                     ),
-                    display = ParashaDisplay(perekCatalog, state.preferences, uiState.taamimTable, layout),
+                    display = parashaReaderDisplay(state, uiState.taamimTable, layout, scroll.readingModes),
                     callbacks = ParashaReaderCallbacks(
                         onShowPicker = { pickerVisible = true },
                         onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },
@@ -102,6 +103,20 @@ internal fun ParashaScreen(
             if (unitId != activeUnit.unitId) navigation.onSelectParasha(unitId)
         }
     }
+}
+
+@Composable
+private fun parashaReaderDisplay(
+    state: ShellState,
+    taamimTable: TaamimVariantsTable?,
+    layout: ParashaLayout,
+    modes: ParashaReadingModes,
+): ParashaDisplay {
+    val preferences = state.preferences
+    val inputs = remember(preferences, taamimTable, state.preferenceVersion) {
+        parashaDisplayInputs(preferences, taamimTable)
+    }
+    return ParashaDisplay(state.catalog, preferences, inputs, layout, modes)
 }
 
 @Composable
