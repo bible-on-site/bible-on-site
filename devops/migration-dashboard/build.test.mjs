@@ -276,7 +276,7 @@ test("requires migration accounting for each native app directory", () => {
 	for (const dir of ["app", "app-android", "app-ios"]) {
 		const error = migrationDriftError([`${dir}/src/Reader`]);
 		assert.match(error, /update docs\/app\/migration\/progress\.json/);
-		assert.match(error, /Migration-Dashboard: no-impact — <reason>/);
+		assert.match(error, /Migration-Dashboard: no-impact —/);
 	}
 });
 

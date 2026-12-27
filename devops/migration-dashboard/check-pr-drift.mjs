@@ -22,7 +22,7 @@ export function migrationDriftError(paths, body = "") {
 		!paths.includes(PROGRESS_PATH) &&
 		!hasNoImpactReason(body)
 	) {
-		return `Native app changes must update ${PROGRESS_PATH} or include "Migration-Dashboard: no-impact — <reason>" on its own line in the PR body, with a non-empty explanation.`;
+		return `Native app changes must update ${PROGRESS_PATH} or add a line to the PR body starting with "Migration-Dashboard: no-impact —" followed by a non-empty explanation.`;
 	}
 }
 
