@@ -35,7 +35,6 @@ import java.util.concurrent.Executors
 
 /** User actions emitted by [ParashaReaderContent]. */
 internal class ParashaNavigation(
-    val onBackToList: () -> Unit,
     val onSelectParasha: (Int) -> Unit,
     val onOpenPerek: (Int) -> Unit,
 )
@@ -52,7 +51,7 @@ internal fun parashaReaderActions(
 }
 
 internal class ParashaReaderCallbacks(
-    val onBackToList: () -> Unit,
+    val onShowPicker: () -> Unit,
     val onOpenPerek: (Int) -> Unit,
     val unitActions: DivisionReaderActions,
     val onSelectAliyahCustom: (String) -> Unit,

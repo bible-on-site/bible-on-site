@@ -240,8 +240,8 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation.",
-			"blocker": "Parasha still needs direct picker and weekly jump, reading modes, chained playback, and perek-target resume. Side-by-side device comparison is pending.",
+			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. The direct picker opens at the current unit and lets readers jump between sefarim and parashiyot without going back to the list. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation.",
+			"blocker": "Parasha still needs weekly jump, reading modes, chained playback, and perek-target resume. Side-by-side device comparison is pending.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4427",
 				"https://github.com/bible-on-site/bible-on-site/pull/4430"

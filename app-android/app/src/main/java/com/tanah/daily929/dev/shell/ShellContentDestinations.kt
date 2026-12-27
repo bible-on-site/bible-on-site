@@ -180,7 +180,6 @@ internal fun ParashaDestinationContent(
                 }
                 navigator.pushUser(ShellRoute.ParashaReader(unitId))
             },
-            onBackToList = { navigator.pop() },
             onOpenPerek = { perekId ->
                 navigator.pushUser(
                     ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),

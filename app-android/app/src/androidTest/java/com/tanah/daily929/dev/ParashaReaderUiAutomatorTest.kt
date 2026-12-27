@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
@@ -19,6 +20,9 @@ import org.junit.runner.RunWith
 private const val BERESHIT_HEADING = "בראשית"
 private const val PARASHA_LIST_ID = "ParashaListScreen"
 private const val PARASHA_READER_ID = "ParashaReaderScreen"
+private const val PICKER_BUTTON_ID = "UnitPickerButton"
+private const val PICKER_ID = "ParashaPickerPopup"
+private const val HAFTARA_BUTTON_ID = "ParashaJumpHaftaraButton"
 
 /** Exercises shared division navigation in the product shell. */
 @RunWith(AndroidJUnit4::class)
@@ -65,7 +69,7 @@ class ParashaReaderUiAutomatorTest {
         await(By.text("שמות")).click()
         val selected = parashaRow("שמות")
         await(selected)
-        awaitSettledScreen()
+        device.awaitSettledScreen()
         val row = await(selected)
         val offset = row.visibleBounds.top
         assertFalse(device.hasObject(firstRow))
@@ -87,10 +91,10 @@ class ParashaReaderUiAutomatorTest {
     fun backFromPerekRestoresParashaReaderOffset() {
         await(parashaRow(BERESHIT_HEADING)).click()
         assertReader(BERESHIT_HEADING)
-        resource("ParashaJumpHaftaraButton").click()
+        resource(HAFTARA_BUTTON_ID).click()
         val haftaraHeading = By.textStartsWith("הפטרה - ")
         await(haftaraHeading)
-        awaitSettledScreen()
+        device.awaitSettledScreen()
         val offset = await(haftaraHeading).visibleBounds.top
         await(By.clickable(true).hasChild(By.text("פתח פרק"))).click()
 
@@ -101,9 +105,56 @@ class ParashaReaderUiAutomatorTest {
         assertEquals(offset, await(haftaraHeading).visibleBounds.top)
     }
 
+    /** Direct selection replaces the reader route and preserves the catalog offset. */
+    @Test
+    fun pickerOpensNonadjacentUnitAndBackRestoresCatalogOffset() {
+        await(By.text("שמות")).click()
+        val catalogRow = parashaRow("שמות")
+        await(catalogRow)
+        device.awaitSettledScreen()
+        val offset = await(catalogRow).visibleBounds.top
+        await(catalogRow).click()
+        assertReader("שמות")
+
+        resource(PICKER_BUTTON_ID).click()
+        resource(PICKER_ID)
+        await(pickerOption("ParashaPickerSeferItem", BERESHIT_HEADING)).click()
+        await(pickerOption("ParashaPickerUnitItem", BERESHIT_HEADING)).click()
+        assertReader(BERESHIT_HEADING)
+
+        device.pressBack()
+        resource(PARASHA_LIST_ID)
+        assertEquals(offset, await(catalogRow).visibleBounds.top)
+    }
+
+    /** System Back and Cancel close only the picker, without moving the reading position. */
+    @Test
+    fun dismissingPickerLeavesCurrentUnitAndReaderOffsetUnchanged() {
+        await(parashaRow(BERESHIT_HEADING)).click()
+        assertReader(BERESHIT_HEADING)
+        resource(HAFTARA_BUTTON_ID).click()
+        val haftaraHeading = By.textStartsWith("הפטרה - ")
+        await(haftaraHeading)
+        device.awaitSettledScreen()
+        val offset = await(haftaraHeading).visibleBounds.top
+
+        resource(PICKER_BUTTON_ID).click()
+        resource(PICKER_ID)
+        await(pickerOption("ParashaPickerSeferItem", "שמות")).click()
+        await(pickerOption("ParashaPickerUnitItem", "שמות"))
+        device.pressBack()
+
+        assertReader(BERESHIT_HEADING)
+        assertEquals(offset, await(haftaraHeading).visibleBounds.top)
+        resource(PICKER_BUTTON_ID).click()
+        resource("ParashaPickerCancel").click()
+        assertReader(BERESHIT_HEADING)
+        assertFalse(device.hasObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, PICKER_ID)))
+    }
+
     private fun assertReader(heading: String) {
         await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, PARASHA_READER_ID).desc("פרשת $heading"))
-        resource("ParashaJumpHaftaraButton")
+        resource(HAFTARA_BUTTON_ID)
     }
 
     private fun swipeScripture(towardNext: Boolean) {
@@ -118,15 +169,18 @@ class ParashaReaderUiAutomatorTest {
 
     private fun resource(name: String): UiObject2 = await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, name))
 
-    private fun awaitSettledScreen() {
-        val stable = device.waitForStableInActiveWindow(requireStableScreenshot = false)
-        assertFalse("Parasha scroll did not settle", stable.isTimeout)
-        device.waitForIdle()
-    }
-
-    private fun parashaRow(heading: String): BySelector =
-        By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text(heading))
-
     private fun await(selector: BySelector): UiObject2 =
         checkNotNull(device.wait(Until.findObject(selector), ADAPTIVE_CONTENT_TIMEOUT_MS)) { "Missing $selector" }
 }
+
+private fun UiDevice.awaitSettledScreen() {
+    val stable = waitForStableInActiveWindow(requireStableScreenshot = false)
+    assertFalse("Parasha scroll did not settle", stable.isTimeout)
+    waitForIdle()
+}
+
+private fun parashaRow(heading: String): BySelector =
+    By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text(heading))
+
+private fun pickerOption(id: String, label: String): BySelector =
+    By.res(ADAPTIVE_AUTOMATION_PACKAGE, id).hasDescendant(By.text(label))
