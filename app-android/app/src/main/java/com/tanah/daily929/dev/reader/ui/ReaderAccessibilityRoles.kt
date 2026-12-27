@@ -9,48 +9,52 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 /** Announces a clickable native reader view as a button while preserving existing delegates. */
 internal fun View.announceAsButton() {
-    val previous = ViewCompat.getAccessibilityDelegate(this)
-    ViewCompat.setAccessibilityDelegate(
-        this,
-        object : AccessibilityDelegateCompat() {
-            override fun onInitializeAccessibilityNodeInfo(
-                host: View,
-                info: AccessibilityNodeInfoCompat,
-            ) {
-                if (previous != null) {
-                    previous.onInitializeAccessibilityNodeInfo(host, info)
-                } else {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                }
-                info.className = Button::class.java.name
-            }
-        },
-    )
+    applyRoleDelegate(className = Button::class.java.name, checkable = false, checked = false)
 }
 
 /** Announces a native reader toggle row as a checkable checkbox while preserving existing delegates. */
 internal fun View.announceAsCheckBox(checked: Boolean) {
-    val previous = ViewCompat.getAccessibilityDelegate(this)
+    applyRoleDelegate(className = CheckBox::class.java.name, checkable = true, checked = checked)
+}
+
+private fun View.applyRoleDelegate(className: String, checkable: Boolean, checked: Boolean) {
+    val head = ViewCompat.getAccessibilityDelegate(this)
+    val existing = findChainedDelegate<RoleAccessibilityDelegate>(head)
+    if (existing != null) {
+        existing.className = className
+        existing.checkable = checkable
+        existing.checked = checked
+        return
+    }
     ViewCompat.setAccessibilityDelegate(
         this,
-        object : AccessibilityDelegateCompat() {
-            override fun onInitializeAccessibilityNodeInfo(
-                host: View,
-                info: AccessibilityNodeInfoCompat,
-            ) {
-                if (previous != null) {
-                    previous.onInitializeAccessibilityNodeInfo(host, info)
-                } else {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                }
-                info.className = CheckBox::class.java.name
-                info.isCheckable = true
-                info.checked = if (checked) {
-                    AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
-                } else {
-                    AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
-                }
-            }
-        },
+        RoleAccessibilityDelegate(head, className, checkable, checked),
     )
+}
+
+private class RoleAccessibilityDelegate(
+    override val previous: AccessibilityDelegateCompat?,
+    var className: String,
+    var checkable: Boolean,
+    var checked: Boolean,
+) : AccessibilityDelegateCompat(), ChainedAccessibilityDelegate {
+    override fun onInitializeAccessibilityNodeInfo(
+        host: View,
+        info: AccessibilityNodeInfoCompat,
+    ) {
+        if (previous != null) {
+            previous.onInitializeAccessibilityNodeInfo(host, info)
+        } else {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+        }
+        info.className = className
+        if (checkable) {
+            info.isCheckable = true
+            info.checked = if (checked) {
+                AccessibilityNodeInfoCompat.CHECKED_STATE_TRUE
+            } else {
+                AccessibilityNodeInfoCompat.CHECKED_STATE_FALSE
+            }
+        }
+    }
 }
