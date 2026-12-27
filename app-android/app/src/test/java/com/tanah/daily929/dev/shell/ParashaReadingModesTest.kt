@@ -31,19 +31,20 @@ class ParashaReadingModesTest {
         val rows = listOf(header, verse, haftara, haftaraVerse)
         val modes = ParashaReadingModes()
 
-        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled))
+        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled).map { it.row })
         modes.toggleShnayimMikra()
         val repeated = parashaReadingRows(rows, modes.shnayimMikraEnabled)
         assertEquals(
             listOf(
-                header, verse, verse.copy(key = "${verse.key}-repeat"),
-                haftara, haftaraVerse, haftaraVerse.copy(key = "${haftaraVerse.key}-repeat"),
+                header.key, verse.key, "${verse.key}-repeat",
+                haftara.key, haftaraVerse.key, "${haftaraVerse.key}-repeat",
             ),
-            repeated,
+            repeated.map { it.key },
         )
+        assertEquals(listOf(verse, haftaraVerse), repeated.filter { it.showPasukNumber }.map { it.row })
         assertTrue(parashaReadingRows(emptyList(), modes.shnayimMikraEnabled).isEmpty())
         modes.toggleShnayimMikra()
-        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled))
+        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled).map { it.row })
     }
 
     /** Marks can only be hidden in Tikkun Korim, and exiting restores the marked text. */

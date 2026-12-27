@@ -36,18 +36,18 @@ import com.tanah.daily929.dev.reader.text.TikkunWordKind
 /** Renders a single flattened [ParashaDisplayRow] inside the Parasha reader list. */
 @Composable
 internal fun ParashaRowItem(
-    row: ParashaDisplayRow,
+    row: ParashaReadingRow,
     rowText: ParashaRowText,
     onOpenPerek: (Int) -> Unit,
 ) {
-    when (row) {
-        is ParashaDisplayRow.SectionHeader -> SectionHeaderCard(row)
-        is ParashaDisplayRow.PerekHeader -> PerekSubheader(row, onOpenPerek)
-        is ParashaDisplayRow.AliyahMarker -> AliyahMarkerBadge(row)
+    when (val displayRow = row.row) {
+        is ParashaDisplayRow.SectionHeader -> SectionHeaderCard(displayRow)
+        is ParashaDisplayRow.PerekHeader -> PerekSubheader(displayRow, onOpenPerek)
+        is ParashaDisplayRow.AliyahMarker -> AliyahMarkerBadge(displayRow)
         is ParashaDisplayRow.PasukRow -> if (rowText.modes.tikkunKorimEnabled) {
-            TikkunPasukRow(row, rowText)
+            TikkunPasukRow(displayRow, rowText, row.showPasukNumber)
         } else {
-            PasukTextRow(row, rowText)
+            PasukTextRow(displayRow, rowText, row.showPasukNumber)
         }
     }
 }
@@ -137,16 +137,19 @@ private fun AliyahMarkerBadge(row: ParashaDisplayRow.AliyahMarker) {
 private fun PasukTextRow(
     row: ParashaDisplayRow.PasukRow,
     rowText: ParashaRowText,
+    showPasukNumber: Boolean,
 ) {
     val bodyColor = MaterialTheme.colorScheme.onSurface
     val qriColor = MaterialTheme.colorScheme.onSurfaceVariant
     val markerColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(row.pasuk, rowText.inputs, bodyColor, qriColor, markerColor) {
+    val annotated = remember(row.pasuk, rowText.inputs, bodyColor, qriColor, markerColor, showPasukNumber) {
         val spans = PasukDisplaySpans.build(row.pasuk, rowText.inputs, recitingSegment = null, selected = false)
         buildAnnotatedString {
-            withStyle(SpanStyle(color = markerColor, fontWeight = FontWeight.SemiBold)) {
-                append(Gematria.toLetters(row.pasuk.pasukNum))
-                append(' ')
+            if (showPasukNumber) {
+                withStyle(SpanStyle(color = markerColor, fontWeight = FontWeight.SemiBold)) {
+                    append(Gematria.toLetters(row.pasuk.pasukNum))
+                    append(' ')
+                }
             }
             for (span in spans) {
                 val color = when (span.color) {
@@ -175,9 +178,10 @@ private fun PasukTextRow(
 }
 
 @Composable
-private fun TikkunPasukRow(row: ParashaDisplayRow.PasukRow, rowText: ParashaRowText) {
-    val words = remember(row.pasuk, rowText.inputs) {
-        TikkunKorimTextBuilder.buildWords(listOf(row.pasuk), false, rowText.inputs, Gematria::toLetters)
+private fun TikkunPasukRow(row: ParashaDisplayRow.PasukRow, rowText: ParashaRowText, showPasukNumber: Boolean) {
+    val words = remember(row.pasuk, rowText.inputs, showPasukNumber) {
+        val built = TikkunKorimTextBuilder.buildWords(listOf(row.pasuk), false, rowText.inputs, Gematria::toLetters)
+        if (showPasukNumber) built else built.drop(1)
     }
     val marksHidden = rowText.modes.tikkunMarksHidden
     val qriColor = MaterialTheme.colorScheme.onSurfaceVariant

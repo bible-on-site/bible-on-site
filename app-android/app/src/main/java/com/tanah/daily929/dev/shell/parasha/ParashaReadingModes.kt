@@ -37,16 +37,20 @@ internal class ParashaReadingModes {
     }
 }
 
+internal data class ParashaReadingRow(
+    val row: ParashaDisplayRow,
+    val repeatedCopy: Boolean = false,
+) {
+    val key: String get() = if (repeatedCopy) "${row.key}-repeat" else row.key
+    val showPasukNumber: Boolean get() = row is ParashaDisplayRow.PasukRow && !repeatedCopy
+}
+
 internal fun parashaReadingRows(
     rows: List<ParashaDisplayRow>,
     repeatPesukim: Boolean,
-): List<ParashaDisplayRow> = if (!repeatPesukim) {
-    rows
-} else {
-    buildList {
-        for (row in rows) {
-            add(row)
-            if (row is ParashaDisplayRow.PasukRow) add(row.copy(key = "${row.key}-repeat"))
-        }
+): List<ParashaReadingRow> = buildList {
+    for (row in rows) {
+        add(ParashaReadingRow(row))
+        if (repeatPesukim && row is ParashaDisplayRow.PasukRow) add(ParashaReadingRow(row, repeatedCopy = true))
     }
 }

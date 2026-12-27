@@ -158,7 +158,7 @@ internal fun ParashaReaderContent(
 
 @Composable
 private fun ParashaReaderBody(
-    rows: List<ParashaDisplayRow>,
+    rows: List<ParashaReadingRow>,
     rowsLoading: Boolean,
     listState: LazyListState,
     rowText: ParashaRowText,
@@ -378,8 +378,8 @@ private fun MinhagChipRow(
     }
 }
 
-private fun firstHaftaraRowIndex(rows: List<ParashaDisplayRow>): Int =
-    rows.indexOfFirst { it is ParashaDisplayRow.SectionHeader && it.isHaftara }
+private fun firstHaftaraRowIndex(rows: List<ParashaReadingRow>): Int =
+    rows.indexOfFirst { (it.row as? ParashaDisplayRow.SectionHeader)?.isHaftara == true }
 
 private val taamimChoices = listOf(
     TaamimMode.MESHULAV to "משולב",
