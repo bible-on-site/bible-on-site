@@ -177,7 +177,7 @@ public static class ReadableBlockCounter
             var next = lt + 1 < text.Length ? text[lt + 1] : '\0';
             if (next != '\0' && (IsAsciiLetter(next) || next is '/' or '!' or '?'))
             {
-                var tagEnd = ScanTagEnd(text, lt);
+                var (tagEnd, _) = ScanTagEnd(text, lt + 2);
                 output.Append(text, lt, tagEnd - lt);
                 i = tagEnd;
                 continue;
@@ -303,12 +303,13 @@ public static class ReadableBlockCounter
         QuotedValue,
     }
 
-    /// <summary>Advance past the closing <c>&gt;</c> of a non-script/style
-    /// tag, ignoring <c>&gt;</c> and comment-like text inside quoted attribute
-    /// values.</summary>
-    private static int ScanTagEnd(string text, int lt)
+    /// <summary>Advance from <paramref name="from"/> (inside a tag body)
+    /// past the closing <c>&gt;</c> of a tag, ignoring <c>&gt;</c> and
+    /// comment-like text inside quoted attribute values. Reports
+    /// <c>Terminated: true</c> only when a real unquoted <c>&gt;</c> was found.</summary>
+    private static (int End, bool Terminated) ScanTagEnd(string text, int from)
     {
-        var j = lt + 2;
+        var j = from;
         var state = TagScanState.Normal;
         var quote = '\0';
         while (j < text.Length)
@@ -323,7 +324,7 @@ public static class ReadableBlockCounter
             }
             else if (c == '>')
             {
-                return j + 1;
+                return (j + 1, true);
             }
             else if (state == TagScanState.Normal)
             {
@@ -350,7 +351,7 @@ public static class ReadableBlockCounter
             }
             j += 1;
         }
-        return text.Length;
+        return (text.Length, false);
     }
 
     private readonly record struct TagMatch(int End, string Name, bool Closing, bool Terminated);
@@ -381,18 +382,8 @@ public static class ReadableBlockCounter
             name.Append(char.ToLowerInvariant(text[i]));
             i += 1;
         }
-        var terminated = false;
-        while (i < text.Length)
-        {
-            if (text[i] == '>')
-            {
-                terminated = true;
-                i += 1;
-                break;
-            }
-            i += 1;
-        }
-        return new TagMatch(i, name.ToString(), closing, terminated);
+        var (end, terminated) = ScanTagEnd(text, i);
+        return new TagMatch(end, name.ToString(), closing, terminated);
     }
 
     /// <summary>Decode the entities that appear in stored content; unknown

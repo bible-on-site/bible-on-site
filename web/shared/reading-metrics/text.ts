@@ -213,11 +213,16 @@ function matchScriptOrStyleOpen(text: string, lt: number): string | null {
 type TagScanState = "normal" | "beforeValue" | "unquotedValue" | "quotedValue";
 
 /**
- * Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
- * ignoring `>` and comment-like text inside quoted attribute values.
+ * Advance from `from` (inside a tag body after `<` and its leading char) past
+ * the closing `>` of a tag, ignoring `>` and comment-like text inside quoted
+ * attribute values. Reports `terminated: true` only when a real unquoted `>`
+ * was found.
  */
-function scanTagEnd(text: string, lt: number): number {
-	let j = lt + 2;
+function scanTagEnd(
+	text: string,
+	from: number,
+): { end: number; terminated: boolean } {
+	let j = from;
 	let state: TagScanState = "normal";
 	let quote = 0;
 	while (j < text.length) {
@@ -225,7 +230,7 @@ function scanTagEnd(text: string, lt: number): number {
 		if (state === "quotedValue") {
 			if (code === quote) state = "normal";
 		} else if (code === 0x3e /* '>' */) {
-			return j + 1;
+			return { end: j + 1, terminated: true };
 		} else if (state === "normal") {
 			if (code === 0x3d /* '=' */) state = "beforeValue";
 		} else if (state === "beforeValue") {
@@ -240,7 +245,7 @@ function scanTagEnd(text: string, lt: number): number {
 		}
 		j += 1;
 	}
-	return text.length;
+	return { end: text.length, terminated: false };
 }
 
 /**
@@ -287,7 +292,7 @@ export function stripScriptsAndStyles(text: string): string {
 			next !== undefined &&
 			(isAsciiLetter(next) || next === "/" || next === "!" || next === "?")
 		) {
-			const tagEnd = scanTagEnd(text, lt);
+			const { end: tagEnd } = scanTagEnd(text, lt + 2);
 			out += text.slice(lt, tagEnd);
 			i = tagEnd;
 			continue;
@@ -335,16 +340,8 @@ function parseTagAt(
 		name += text[i].toLowerCase();
 		i += 1;
 	}
-	let terminated = false;
-	while (i < text.length) {
-		if (text[i] === ">") {
-			terminated = true;
-			i += 1;
-			break;
-		}
-		i += 1;
-	}
-	return { end: i, name, closing, terminated };
+	const { end, terminated } = scanTagEnd(text, i);
+	return { end, name, closing, terminated };
 }
 
 /**

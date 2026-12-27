@@ -206,4 +206,12 @@ public sealed class ReadableBlockCounterTests
         const string html = "<p>א</p><ol class=\"footnotes\"><li id=\"fn:1\">ב <a class=\"footnote-backref\" href=\"#fnref:1\">↩</a></li></ol>";
         ReadableBlockCounter.Count(html).Should().Be(1);
     }
+
+    [Fact]
+    public void QuotedGreaterThan_InsideCustomElementAttribute_DoesNotLeakIntoBlocks()
+    {
+        const string html = "<style-note title=\"Score > target\"></style-note><style>p { color: black }</style><p>Visible words</p>";
+        ReadableBlockCounter.Count(html).Should().Be(1);
+        ReadableBlockCounter.Count("<style-note title=\"Score > target\"></style-note>").Should().Be(0);
+    }
 }

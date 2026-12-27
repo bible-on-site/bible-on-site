@@ -307,6 +307,16 @@ describe("stripScriptsAndStyles", () => {
 		expect(
 			htmlToPlainText("<script-note><p>Visible words</p></script-note>"),
 		).toBe("Visible words");
+		const customWithQuotedGt =
+			'<style-note title="Score > target"></style-note><style>p { color: black }</style><p>Visible words</p>';
+		expect(htmlToPlainText(customWithQuotedGt)).toBe("Visible words");
+		expect(countHtmlBlocks(customWithQuotedGt)).toEqual({
+			wordCount: 2,
+			blocks: [2],
+		});
+		expect(htmlToPlainText('<style-note title="Score > target')).toBe(
+			'<style-note title="Score > target',
+		);
 	});
 
 	it("skips HTML comments so commented script tags do not hide following text", () => {

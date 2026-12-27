@@ -342,10 +342,12 @@ enum TagScanState {
     QuotedAttrValue(u8),
 }
 
-/// Advance from `<` at `lt` past the closing `>` of a non-script/style tag,
-/// ignoring `>` and comment-like text inside quoted attribute values.
-fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
-    let mut j = lt + 2;
+/// Advance from `from` (inside a tag body after `<` and its leading char) past
+/// the closing `>` of a tag, ignoring `>` and comment-like text inside quoted
+/// attribute values. Returns `(end, terminated)` where `terminated` is `true`
+/// only when a real unquoted `>` was found.
+fn scan_tag_end(bytes: &[u8], from: usize) -> (usize, bool) {
+    let mut j = from;
     let mut state = TagScanState::Normal;
     while j < bytes.len() {
         let b = bytes[j];
@@ -357,7 +359,7 @@ fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
             | TagScanState::UnquotedAttrValue
                 if b == b'>' =>
             {
-                return j + 1;
+                return (j + 1, true);
             }
             TagScanState::Normal if b == b'=' => TagScanState::BeforeAttrValue,
             TagScanState::Normal => TagScanState::Normal,
@@ -373,7 +375,7 @@ fn scan_tag_end(bytes: &[u8], lt: usize) -> usize {
         };
         j += 1;
     }
-    bytes.len()
+    (bytes.len(), false)
 }
 
 /// Remove every `<script>…</script>` and `<style>…</style>` block, skipping
@@ -419,7 +421,7 @@ pub fn strip_scripts_and_styles(text: &str) -> String {
             .get(lt + 1)
             .is_some_and(|&b| b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?'))
         {
-            let tag_end = scan_tag_end(bytes, lt);
+            let (tag_end, _) = scan_tag_end(bytes, lt + 2);
             out.push_str(&text[lt..tag_end]);
             i = tag_end;
             continue;
@@ -459,17 +461,9 @@ fn parse_tag_at(text: &str, start: usize) -> Option<TagMatch> {
         name.push((bytes[i] as char).to_ascii_lowercase());
         i += 1;
     }
-    let mut terminated = false;
-    while i < bytes.len() {
-        if bytes[i] == b'>' {
-            terminated = true;
-            i += 1;
-            break;
-        }
-        i += 1;
-    }
+    let (end, terminated) = scan_tag_end(bytes, i);
     Some(TagMatch {
-        end: i,
+        end,
         name,
         closing,
         terminated,
@@ -1095,6 +1089,26 @@ mod tests {
                 r#"<a href=https://example.org/?q='tis title="<!--">Visible words</a><style>p { color: red }</style>"#
             ),
             "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                r#"<style-note title="Score > target"></style-note><style>p { color: black }</style><p>Visible words</p>"#
+            ),
+            "Visible words"
+        );
+        assert_eq!(
+            count_html_blocks(
+                r#"<style-note title="Score > target"></style-note><style>p { color: black }</style><p>Visible words</p>"#
+            ),
+            HtmlBlockCounts {
+                word_count: 2,
+                blocks: vec![2],
+            }
+        );
+        // An unfinished quoted attribute containing `>` does not terminate the tag.
+        assert_eq!(
+            html_to_plain_text(r#"<style-note title="Score > target"#),
+            r#"<style-note title="Score > target"#
         );
     }
 
