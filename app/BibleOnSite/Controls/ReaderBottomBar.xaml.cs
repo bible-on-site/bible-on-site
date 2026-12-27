@@ -16,11 +16,35 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     private const double DockModeWidth = DockSquare * 1.75;
     private const string ReadingLabel = "הפרק ומפרשיו";
     private const string ArticlesLabel = "מאמרי הפרק";
+#if WINDOWS
+    // Windows keeps the descriptive captions at 100% and reflows to concise
+    // labels when accessibility text scaling needs the fixed dock's slack.
+    private const string NavigationFullDockText = "ניווט\nבתנ\"ך";
+    private const string PerushimFullDockText = "בחירת\nפירושים";
+    private const string ReadingFullDockText = "הפרק\nומפרשיו";
+    private const string ArticlesFullDockText = "מאמרי\nהפרק";
+    private const string NavigationDockText = "ניווט";
+    private const string PerushimDockText = "פירושים";
+    private const string ReadingDockText = "הפרק";
+    private const string ArticlesDockText = "מאמרים";
+#else
+    private const string NavigationDockText = "ניווט\nבתנ\"ך";
+    private const string PerushimDockText = "בחירת\nפירושים";
+    private const string ReadingDockText = "הפרק\nומפרשיו";
+    private const string ArticlesDockText = "מאמרי\nהפרק";
+#endif
 
+    private Button? _previewNavigation;
     private Button? _previewReading;
     private Button? _previewPerushim;
     private Button? _previewArticles;
+    private Button? _previewFullscreen;
+    private Border? _previewModeSegments;
     private Border? _previewArticleBadge;
+#if WINDOWS
+    private Windows.UI.ViewManagement.UISettings? _textSettings;
+    private bool _textScaleListening;
+#endif
     private Border? _previewSurface;
     private Label? _previewArticleCount;
 
@@ -99,6 +123,28 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     private void OnAppRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) =>
         BarSurface.Invalidate();
 
+    /// <summary>Returns keyboard focus to the visible perushim entry point.</summary>
+    public void FocusPerushimToggle()
+    {
+        var target = _previewPerushim ?? PerushimChevronButton;
+        if (!IsVisible || !target.IsVisible)
+        {
+            return;
+        }
+
+#if WINDOWS
+        // The sheet's disappearing close control is native-focused while MAUI
+        // may still consider the persistent entry point focused. Native focus
+        // is the authoritative repair on Windows; managed Focus is the fallback.
+        if (target.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement native
+            && native.Focus(Microsoft.UI.Xaml.FocusState.Keyboard))
+        {
+            return;
+        }
+#endif
+        target.Focus();
+    }
+
     private void ApplyBadgeCount(int count)
     {
         if (_previewArticles is { } preview && _previewArticleBadge is { } badge && _previewArticleCount is { } label)
@@ -146,21 +192,30 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
                 }
             }
         };
-        var navigation = PreviewSquare("ניווט\nבתנ\"ך", "TextButton", Fonts.FluentUI.library_24_regular, OnTextButtonClicked);
-        SemanticProperties.SetDescription(navigation, "ניווט בתנ\"ך ובחירת ספר ופרק");
-        _previewPerushim = PreviewSquare("בחירת\nפירושים", "PerushimChevronButton",
+        _previewNavigation = PreviewSquare(NavigationDockText, "TextButton", Fonts.FluentUI.library_24_regular, OnTextButtonClicked);
+        SemanticProperties.SetDescription(_previewNavigation, "ניווט בתנ\"ך ובחירת ספר ופרק");
+        _previewPerushim = PreviewSquare(PerushimDockText, "PerushimChevronButton",
             Fonts.FluentUI.text_bullet_list_square_24_regular, OnPerushimChevronClicked);
         SemanticProperties.SetDescription(_previewPerushim, "בחירת הפירושים שיוצגו לצד הפסוקים");
 
-        var actions = new Grid
-        {
-            ColumnDefinitions = [new(DockSquare), new(DockModeWidth), new(DockSquare)],
-            ColumnSpacing = 8,
-            Padding = 6,
-        };
-        actions.Add(navigation, 0, 0);
-        actions.Add(CreatePreviewModes(), 1, 0);
-        actions.Add(_previewPerushim, 2, 0);
+        // Widths are minimums: Windows scales them with the accessibility text
+        // factor below, while the compact 72/126-dip dock is unchanged at 100%.
+        var actions = new HorizontalStackLayout { Spacing = 8, Padding = 6 };
+        actions.Add(_previewNavigation);
+        _previewModeSegments = CreatePreviewModes();
+        actions.Add(_previewModeSegments);
+        actions.Add(_previewPerushim);
+#if WINDOWS
+        // The preview dock replaced the legacy notched bar without preserving
+        // its visible fullscreen action. Keyboard F11 alone is not desktop
+        // discoverability, so Windows keeps a labelled pointer action too.
+        _previewFullscreen = PreviewSquare("מסך מלא", "FullScreenButton",
+            Fonts.FluentUI.full_screen_maximize_24_regular, OnFullScreenClicked);
+        SemanticProperties.SetDescription(_previewFullscreen, "מסך מלא");
+        ToolTipProperties.SetText(_previewFullscreen, "מסך מלא (F11)");
+        actions.Add(_previewFullscreen);
+        ConfigureDockTextScaling();
+#endif
         var surface = new Border
         {
             AutomationId = "ReaderDockSurface",
@@ -181,11 +236,83 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         ApplyPreviewDockState();
     }
 
+#if WINDOWS
+    private void ConfigureDockTextScaling()
+    {
+        _textSettings = new Windows.UI.ViewManagement.UISettings();
+        Loaded += (_, _) =>
+        {
+            AttachDockTextScaleListener();
+            if (_textSettings is not null)
+            {
+                ApplyDockTextScale(_textSettings.TextScaleFactor);
+            }
+        };
+        Unloaded += (_, _) =>
+        {
+            if (_textSettings is not null && _textScaleListening)
+            {
+                _textSettings.TextScaleFactorChanged -= OnDockTextScaleFactorChanged;
+                _textScaleListening = false;
+            }
+        };
+        AttachDockTextScaleListener();
+        ApplyDockTextScale(_textSettings.TextScaleFactor);
+    }
+
+    private void AttachDockTextScaleListener()
+    {
+        if (_textSettings is not null && !_textScaleListening)
+        {
+            _textSettings.TextScaleFactorChanged += OnDockTextScaleFactorChanged;
+            _textScaleListening = true;
+        }
+    }
+
+    private void OnDockTextScaleFactorChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>
+        Dispatcher.Dispatch(() => ApplyDockTextScale(sender.TextScaleFactor));
+
+    /// <summary>
+    /// WinUI scales the caption ink without scaling MAUI's measured tile slots.
+    /// Grow the slots as far as the authored 560-dip dock can absorb; concise
+    /// captions keep the remaining slack sufficient at the maximum text size.
+    /// </summary>
+    private void ApplyDockTextScale(double textScaleFactor)
+    {
+        var scale = Math.Clamp(textScaleFactor, 1, 1.45);
+        var compact = scale > 1.001;
+        if (_previewNavigation is not null)
+        {
+            _previewNavigation.Text = compact ? NavigationDockText : NavigationFullDockText;
+        }
+        if (_previewPerushim is not null)
+        {
+            _previewPerushim.Text = compact ? PerushimDockText : PerushimFullDockText;
+        }
+        if (_previewReading is not null)
+        {
+            _previewReading.Text = compact ? ReadingDockText : ReadingFullDockText;
+        }
+        if (_previewArticles is not null)
+        {
+            _previewArticles.Text = compact ? ArticlesDockText : ArticlesFullDockText;
+        }
+        foreach (var button in new[] { _previewNavigation, _previewPerushim, _previewFullscreen }.OfType<Button>())
+        {
+            button.MinimumWidthRequest = DockSquare * scale;
+        }
+        if (_previewModeSegments is not null)
+        {
+            _previewModeSegments.MinimumWidthRequest = DockModeWidth * scale;
+        }
+    }
+#endif
+
     private Border CreatePreviewModes()
     {
-        _previewReading = PreviewMode("הפרק\nומפרשיו", "ReadingTabButton",
+        _previewReading = PreviewMode(ReadingDockText, "ReadingTabButton",
             Fonts.FluentUI.book_open_24_regular, OnReadingButtonClicked);
-        _previewArticles = PreviewMode("מאמרי\nהפרק", "ArticlesButton",
+        _previewArticles = PreviewMode(ArticlesDockText, "ArticlesButton",
             Fonts.FluentUI.document_24_regular, OnArticlesButtonClicked);
         ToolTipProperties.SetText(_previewReading, ReadingLabel);
         ToolTipProperties.SetText(_previewArticles, ArticlesLabel);
@@ -213,8 +340,8 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         var modes = new Border
         {
             AutomationId = "ReaderModeSegments",
-            WidthRequest = DockModeWidth,
-            HeightRequest = DockSquare,
+            MinimumWidthRequest = DockModeWidth,
+            MinimumHeightRequest = DockSquare,
             Padding = 3,
             Content = tabs,
             StrokeThickness = 1,
@@ -231,12 +358,12 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
 
     private static Button PreviewSquare(string text, string id, string glyph, EventHandler tapped)
     {
-        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 24 };
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 24, FontAutoScalingEnabled = false };
         icon.SetAppThemeColor(FontImageSource.ColorProperty, AppButtonStyles.InkLight, AppButtonStyles.InkDark);
         var button = new Button
         {
             Text = text, AutomationId = id, Style = AppButtonStyles.Secondary,
-            WidthRequest = DockSquare, HeightRequest = DockSquare, CornerRadius = 20,
+            MinimumWidthRequest = DockSquare, MinimumHeightRequest = DockSquare, CornerRadius = 20,
             FontSize = 12, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.WordWrap,
             Padding = new Thickness(3),
             FlowDirection = AppButtonStyles.StackedIconFlowDirection,
@@ -257,7 +384,7 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
             FlowDirection = AppButtonStyles.StackedIconFlowDirection,
             ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 2),
         };
-        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 22 };
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 22, FontAutoScalingEnabled = false };
         icon.SetBinding(FontImageSource.ColorProperty, new Binding(nameof(Button.TextColor), source: button));
         button.ImageSource = icon;
         button.Clicked += tapped;

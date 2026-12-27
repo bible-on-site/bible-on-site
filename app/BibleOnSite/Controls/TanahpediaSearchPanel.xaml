@@ -38,6 +38,7 @@
      Text="{x:Static fonts:FluentUI.arrow_right_24_regular}" AutomationId="TanahpediaSearchNavigationButton"
      SemanticProperties.Description="סגירת החיפוש" Clicked="OnNavigationClicked"/>
     <controls:SearchEntry Grid.Column="1" x:Name="SearchInput" AutomationId="TanahpediaSearchInput"
+     SemanticProperties.Description="חיפוש בתנכפדיה"
      Text="{Binding SearchPhrase, Mode=TwoWay}" Placeholder="חיפוש בתנכפדיה..." FontSize="17" VerticalOptions="Center" HeightRequest="48"
      TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}" PlaceholderColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"
      TextChanged="OnSearchTextChanged" Completed="OnSearchSubmitted"/>
