@@ -116,8 +116,10 @@ internal class RecitationRequests(
     }
 
     /** The toolbar button: the whole chapter from the top, or pause and resume. */
-    fun playChapter() {
-        if (!toggleBarPlayback()) {
+    fun playChapter(toggleActivePlayback: Boolean = false) {
+        if (toggleActivePlayback && engine.cursor.playingKey != null && engine.state != RecitationState.IDLE) {
+            engine.toggle()
+        } else if (!toggleBarPlayback()) {
             play("chapter:${surface.displayedPerekId}", downloadIfMissing = true)
         }
     }

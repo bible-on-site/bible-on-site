@@ -35,8 +35,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.search.SearchFilterState
 import com.tanah.daily929.dev.search.SearchSelectionSummary
 import com.tanah.daily929.dev.search.SearchSort
+import com.tanah.daily929.dev.shell.DismissDialogOnEscape
 
 /**
  * The unified search surface — the Compose port of the reference
@@ -106,14 +109,18 @@ private fun SearchHeader(state: SearchScreenState, onCloseSearch: () -> Unit) {
 
 @Composable
 private fun SearchNavigationButton(state: SearchScreenState, onCloseSearch: () -> Unit) {
+    val description = if (state.isPanelOpen) SearchCopy.CLOSE_SEARCH else "פתיחת החיפוש"
     IconButton(
         onClick = { if (state.isPanelOpen) onCloseSearch() else state.open() },
-        modifier = Modifier.testTag(SearchAutomation.NAVIGATION_BUTTON),
+        modifier = Modifier.semantics {
+            testTag = SearchAutomation.NAVIGATION_BUTTON
+            contentDescription = description
+        },
     ) {
         Text(
             "←",
             fontSize = 22.sp,
-            modifier = Modifier.semantics { contentDescription = SearchCopy.CLOSE_SEARCH },
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
@@ -153,12 +160,15 @@ private fun SearchQueryField(
 private fun SearchClearButton(state: SearchScreenState) {
     IconButton(
         onClick = { state.onQueryChange("") },
-        modifier = Modifier.testTag(SearchAutomation.CLEAR_BUTTON),
+        modifier = Modifier.semantics {
+            testTag = SearchAutomation.CLEAR_BUTTON
+            contentDescription = SearchCopy.CLEAR_SEARCH
+        },
     ) {
         Text(
             "×",
             fontSize = 22.sp,
-            modifier = Modifier.semantics { contentDescription = SearchCopy.CLEAR_SEARCH },
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
@@ -276,6 +286,7 @@ private fun SearchSheetHost(
 ) {
     sheet ?: return
     ModalBottomSheet(onDismissRequest = actions.dismiss) {
+        DismissDialogOnEscape(actions.dismiss)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(
                 modifier = Modifier

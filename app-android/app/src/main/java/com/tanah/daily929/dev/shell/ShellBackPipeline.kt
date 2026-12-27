@@ -1,8 +1,12 @@
 package com.tanah.daily929.dev.shell
 
 import android.app.Activity
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
+import com.tanah.daily929.dev.navigation.ShellRoute
+
+internal val LocalShellBackPipeline = staticCompositionLocalOf<ShellBackPipeline?> { null }
 
 /**
  * The single Back pipeline binding — system/gesture/predictive Back and the
@@ -15,6 +19,8 @@ internal class ShellBackPipeline(
     private val state: ShellState,
     private val navigator: ShellNavigator,
 ) {
+    var dismissPreferencesCategory: (() -> Boolean)? = null
+
     private val exitController = ExitConfirmationController(
         showPrompt = { state.exitPromptVisible = true },
         exit = { activity.finish() },
@@ -22,11 +28,7 @@ internal class ShellBackPipeline(
 
     /** Every Back input — system or capsule — funnels through this one decision point. */
     fun handleBackPress() {
-        // The reader's foreground surfaces arbitrate first — fullscreen exit,
-        // menu overlay, and selection mode all consume Back ahead of shell navigation.
-        if (state.readerSurface?.backConsumed() == true || state.dismissTanahpediaSearch?.invoke() == true) {
-            return
-        }
+        if (dismissTransient()) return
         val decision = BackNavigationPolicy.resolve(
             BackNavigationPolicy.BackState(
                 transientSurfacePresent = state.indexPickerVisible,
@@ -41,6 +43,22 @@ internal class ShellBackPipeline(
             BackNavigationPolicy.BackAction.SHOW_EXIT_CONFIRMATION -> exitController.request()
             BackNavigationPolicy.BackAction.SWALLOW -> Unit
         }
+    }
+
+    /** Escape dismisses the foreground surface without popping the route or prompting to exit. */
+    fun dismissTransient(): Boolean = when {
+        state.exitPromptVisible -> {
+            resolveExitPrompt(false)
+            true
+        }
+        state.indexPickerVisible -> {
+            navigator.closeIndexPicker()
+            true
+        }
+        state.readerSurface?.backConsumed() == true -> true
+        state.navigationModel.currentRoute() == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES) ->
+            dismissPreferencesCategory?.invoke() == true
+        else -> state.dismissTanahpediaSearch?.invoke() == true
     }
 
     /** Re-arms the exit state machine after lifecycle restoration made the prompt visible. */

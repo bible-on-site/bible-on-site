@@ -28,9 +28,9 @@ internal fun BulletinContent(onJoin: (BulletinChannel) -> Unit) {
             BulletinChannel.WHATSAPP -> R.drawable.ic_channel_whatsapp to WHATSAPP_BRAND
             BulletinChannel.EMAIL -> R.drawable.ic_channel_envelope to EMAIL_BRAND
         }
-        ChannelCard(icon, brand, Color.White) {
-            CenteredText(channel.title, CARD_INK, FontWeight.Bold)
-            CenteredText(channel.description, CARD_INK)
+        ChannelCard(icon, brand, MaterialTheme.colorScheme.surfaceContainerLow) {
+            CenteredText(channel.title, MaterialTheme.colorScheme.onSurface, FontWeight.Bold)
+            CenteredText(channel.description, MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = { onJoin(channel) },
                 modifier = Modifier

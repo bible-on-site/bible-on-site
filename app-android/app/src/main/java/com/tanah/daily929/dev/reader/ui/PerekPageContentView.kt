@@ -158,7 +158,12 @@ class PerekPageContentView(
     var perekId: Int = 0
         private set
 
-    private val scrollView = ReaderScrollView(context)
+    internal val scrollView = ReaderScrollView(context)
+    internal var onWheelOverflow: ((Int) -> Boolean)?
+        get() = scrollView.onWheelOverflow
+        set(value) {
+            scrollView.onWheelOverflow = value
+        }
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
@@ -819,7 +824,11 @@ class PerekPageContentView(
                 }
                 cancel()
                 val destination = (contentTopInScroll(row, scrollView) - topInset).coerceAtLeast(0)
-                scrollView.smoothScrollTo(0, destination)
+                if (com.tanah.daily929.dev.shell.areSystemAnimationsEnabled(context)) {
+                    scrollView.smoothScrollTo(0, destination)
+                } else {
+                    scrollView.scrollTo(0, destination)
+                }
                 // Following skips the landing flash, which would clear the row's selection tint.
                 if (!onlyIfHidden) flashLandedRow(row, pasukNum, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS)
             }
@@ -1064,7 +1073,10 @@ class PerekPageContentView(
 
         /** Publishes the reached intentional anchor without advancing past its target. */
         private fun completeLanding(row: View?, target: ReaderLandingTarget) {
-            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor())
+            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor()) { copyIndex ->
+                visibleTikkunFlow?.anchorGeometry?.containsPasuk(target.pasukNumber, copyIndex)
+                    ?: (copyIndex < rowAnchorGeometry.occurrences(target.pasukNumber).size)
+            }
             callbacks?.onScrollAnchor(perekId, anchor, scrollProbe.readingEndVisible(), ReaderAnchorChange.LANDING)
             verifiedLandingActive = false
             row?.let { flashLandedRow(it, target.pasukNumber, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }

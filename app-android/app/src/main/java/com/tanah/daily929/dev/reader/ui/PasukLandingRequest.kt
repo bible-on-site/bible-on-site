@@ -39,13 +39,24 @@ sealed class ReaderLandingTarget {
     ) : ReaderLandingTarget()
 }
 
-/** Publishes the visible position after a completed landing without advancing past its intentional target. */
+/**
+ * Publishes the visible position after a completed landing without advancing past its intentional target.
+ * A target copy the current display shape does not render is clamped away.
+ */
 internal fun landingCompletionAnchor(
     target: ReaderLandingTarget,
     measured: PasukViewportAnchor?,
-): PasukViewportAnchor = measured?.takeIf { measuredAnchorInsideTarget(target, it) } ?: when (target) {
-    is ReaderLandingTarget.Pasuk -> target.anchor
-    is ReaderLandingTarget.Perush -> PasukViewportAnchor(target.pasukNumber)
+    isCopyRendered: (Int) -> Boolean,
+): PasukViewportAnchor {
+    val reachable = when {
+        target is ReaderLandingTarget.Pasuk && target.pasukAnchorCopyIndex?.let(isCopyRendered) == false ->
+            target.copy(pasukAnchorCopyIndex = null)
+        else -> target
+    }
+    return measured?.takeIf { measuredAnchorInsideTarget(reachable, it) } ?: when (reachable) {
+        is ReaderLandingTarget.Pasuk -> reachable.anchor
+        is ReaderLandingTarget.Perush -> PasukViewportAnchor(reachable.pasukNumber)
+    }
 }
 
 private fun measuredAnchorInsideTarget(target: ReaderLandingTarget, measured: PasukViewportAnchor): Boolean {

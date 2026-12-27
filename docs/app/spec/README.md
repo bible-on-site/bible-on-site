@@ -73,6 +73,28 @@ search, sharing, preferences/sync, notifications, analytics privacy, and
 the data contracts — is in scope for native parity unless an individual
 spec explicitly narrows it by platform.
 
+### Native UX parity
+
+Use the original cross-platform MAUI app as the UX baseline for every
+migrated screen and flow on Android and iOS, including work already marked
+implemented or verified. By default, preserve the familiar layout, visual
+hierarchy, Hebrew RTL behavior, navigation, gestures, and reading position.
+Compare the same task with comparable viewport sizes and content; fix
+differences that do not benefit the reader.
+
+Keep a native adaptation only when it makes the same task easier without
+losing access to the same actions or changing where the reader returns.
+Record the concrete benefit and link comparison evidence (screenshots or
+recordings for visible differences) in the
+[migration tracker](../migration/README.md). Reassess earlier verification
+if it did not cover the difference.
+
+Applies to both native migrations
+([#4169](https://github.com/bible-on-site/bible-on-site/issues/4169),
+[#4170](https://github.com/bible-on-site/bible-on-site/issues/4170))
+and to the retroactive review
+([#4390](https://github.com/bible-on-site/bible-on-site/issues/4390)).
+
 ## Spec inventory
 
 | Spec | Covers | Depth |

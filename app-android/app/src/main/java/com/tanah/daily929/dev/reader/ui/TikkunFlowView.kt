@@ -127,9 +127,14 @@ class TikkunFlowView(
 
     /** Canonical anchor measurement over the private shaped-flow model. */
     internal inner class AnchorGeometry {
-        /** Whether the current logical flow owns [pasukNum], even before its first measure completes. */
-        fun containsPasuk(pasukNum: Int): Boolean = rawWords.any { positioned ->
-            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum == pasukNum
+        /**
+         * Whether the current logical flow owns [pasukNum], or its rendered copy [copyIndex],
+         * even before its first measure completes.
+         */
+        fun containsPasuk(pasukNum: Int, copyIndex: Int? = null): Boolean = rawWords.any { positioned ->
+            val word = positioned.word
+            word.kind == TikkunWordKind.TEXT && word.pasukNum == pasukNum &&
+                (copyIndex == null || (word.copyIndex ?: 0) == copyIndex)
         }
 
         /** Measures the first drawable scripture line at [viewportTopPx]. */

@@ -38,6 +38,7 @@ import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushimSelectionPolicy
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetInput
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetLogic
+import com.tanah.daily929.dev.reader.ui.readerWheelOverflow
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
@@ -90,6 +91,7 @@ internal fun PerushimHeading() {
 @Composable
 internal fun PerushimSelector(
     controller: PerushimSurfaceController,
+    onWheelOverflow: ((Int) -> Boolean)? = null,
     onToggled: () -> Unit = {},
 ) {
     val filtered = PerushimSheetLogic.filter(controller.sheetSnapshot.perushim, controller.sheetQuery)
@@ -104,7 +106,7 @@ internal fun PerushimSelector(
             if (filtered.isEmpty()) {
                 PerushimEmptyContent(controller, filtered.size)
             } else {
-                PerushimRows(controller, filtered, onToggled)
+                PerushimRows(controller, filtered, onWheelOverflow, onToggled)
             }
         }
     }
@@ -158,6 +160,7 @@ private fun PerushimSelectionHeader(controller: PerushimSurfaceController) {
 private fun PerushimRows(
     controller: PerushimSurfaceController,
     filtered: List<Perush>,
+    onWheelOverflow: ((Int) -> Boolean)?,
     onToggled: () -> Unit,
 ) {
     LaunchedEffect(controller.pendingSheetScrollRestore) {
@@ -174,6 +177,17 @@ private fun PerushimRows(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                onWheelOverflow?.let { overflow ->
+                    Modifier.readerWheelOverflow(
+                        canScroll = {
+                            if (it > 0) controller.sheetScrollState.canScrollForward
+                            else controller.sheetScrollState.canScrollBackward
+                        },
+                        onOverflow = overflow,
+                    )
+                } ?: Modifier,
+            )
             .verticalScroll(controller.sheetScrollState)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {

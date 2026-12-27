@@ -9,8 +9,8 @@ internal class LandingCompletionAnchorTest {
     fun `landing completion keeps the target copy when measurement clamps to another shnayim copy`() {
         val target = ReaderLandingTarget.Pasuk(11, 625, 1)
 
-        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(11, 625, 0)))
-        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(11, 620, 0)))
+        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(11, 625, 0)) { true })
+        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(11, 620, 0)) { true })
     }
 
     @Test
@@ -25,8 +25,22 @@ internal class LandingCompletionAnchorTest {
             searchPhrase = "הערה",
         )
 
-        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(10, 900)))
-        assertEquals(measuredInsideTarget, landingCompletionAnchor(target, measuredInsideTarget))
-        assertEquals(PasukViewportAnchor(11), landingCompletionAnchor(perushTarget, PasukViewportAnchor(12, 0)))
+        assertEquals(target.anchor, landingCompletionAnchor(target, PasukViewportAnchor(10, 900)) { true })
+        assertEquals(measuredInsideTarget, landingCompletionAnchor(target, measuredInsideTarget) { true })
+        val otherPasuk = PasukViewportAnchor(12, 0)
+        assertEquals(PasukViewportAnchor(11), landingCompletionAnchor(perushTarget, otherPasuk) { true })
+    }
+
+    @Test
+    fun `landing completion drops a target copy the display no longer renders`() {
+        val target = ReaderLandingTarget.Pasuk(11, 625, 1)
+        val onlyFirstCopy = { copyIndex: Int -> copyIndex == 0 }
+        val onlyRendering = PasukViewportAnchor(11, 625, 0)
+
+        assertEquals(onlyRendering, landingCompletionAnchor(target, onlyRendering, onlyFirstCopy))
+        assertEquals(
+            PasukViewportAnchor(11, 625),
+            landingCompletionAnchor(target, PasukViewportAnchor(10, 900, 0), onlyFirstCopy),
+        )
     }
 }
