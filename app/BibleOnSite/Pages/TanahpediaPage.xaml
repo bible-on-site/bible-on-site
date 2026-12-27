@@ -86,7 +86,7 @@
                                                 IsVisible="{Binding ShowLinks}">
                                         <BindableLayout.ItemTemplate>
                                             <DataTemplate x:DataType="models:TanahpediaEntryLink">
-                                                <Grid ColumnDefinitions="Auto,*">
+                                                <Grid ColumnDefinitions="Auto,*,Auto">
                                                     <Label Text="{Binding Prefix}"
                                                            FontSize="15"
                                                            VerticalOptions="Start"
@@ -102,6 +102,12 @@
                                                                TextDecorations="Underline"
                                                                LineBreakMode="WordWrap"/>
                                                     </controls:TappableView>
+                                                    <Label Grid.Column="2"
+                                                           Text="{Binding Suffix}"
+                                                           FontSize="15"
+                                                           VerticalOptions="Start"
+                                                           IsVisible="{Binding Suffix, Converter={StaticResource StringNotEmptyConverter}}"
+                                                           TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray300}}"/>
                                                 </Grid>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
