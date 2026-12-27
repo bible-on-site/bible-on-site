@@ -9,7 +9,10 @@ import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
+import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.shell.parasha.ParashaReadingModes
+import com.tanah.daily929.dev.shell.parasha.ParashaReadingRow
+import com.tanah.daily929.dev.shell.parasha.ParashaTikkunRun
 import com.tanah.daily929.dev.shell.parasha.parashaDisplayInputs
 import com.tanah.daily929.dev.shell.parasha.parashaReadingRows
 import com.tanah.daily929.dev.shell.parasha.parashaTikkunWordText
@@ -31,7 +34,7 @@ class ParashaReadingModesTest {
         val rows = listOf(header, verse, haftara, haftaraVerse)
         val modes = ParashaReadingModes()
 
-        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled).map { it.row })
+        assertEquals(rows.map { ParashaReadingRow(it) }, parashaReadingRows(rows, modes.shnayimMikraEnabled))
         modes.toggleShnayimMikra()
         val repeated = parashaReadingRows(rows, modes.shnayimMikraEnabled)
         assertEquals(
@@ -41,10 +44,52 @@ class ParashaReadingModesTest {
             ),
             repeated.map { it.key },
         )
-        assertEquals(listOf(verse, haftaraVerse), repeated.filter { it.showPasukNumber }.map { it.row })
+        assertEquals(
+            listOf(verse, haftaraVerse),
+            repeated.filterIsInstance<ParashaReadingRow>().filter { it.showPasukNumber }.map { it.row },
+        )
         assertTrue(parashaReadingRows(emptyList(), modes.shnayimMikraEnabled).isEmpty())
         modes.toggleShnayimMikra()
-        assertEquals(rows, parashaReadingRows(rows, modes.shnayimMikraEnabled).map { it.row })
+        assertEquals(rows.map { ParashaReadingRow(it) }, parashaReadingRows(rows, modes.shnayimMikraEnabled))
+    }
+
+    /** Adjacent pesukim flow inline until a heading or aliyah interrupts them. */
+    @Test
+    fun groupsConsecutivePesukimIntoTikkunRuns() {
+        val first = Pasuk(
+            1, 1, FIRST_WORD,
+            testPasuk.segments + PasukSegment(PasukSegment.Type.STUMA, "", null),
+        )
+        val second = Pasuk(1, 2, "וְהָאָרֶץ", listOf(PasukSegment(PasukSegment.Type.QRI, "וְהָאָרֶץ", null)))
+        val verse = ParashaDisplayRow.PasukRow("first", 1, first, readingScope = null)
+        val following = verse.copy(key = "second", pasuk = second)
+        val header = ParashaDisplayRow.PerekHeader("perek", 1, "בראשית א")
+        val aliyah = ParashaDisplayRow.AliyahMarker("aliyah", "שני")
+        val last = verse.copy(key = "last")
+        val rows = listOf(header, verse, following, aliyah, last)
+        val items = parashaReadingRows(rows, repeatPesukim = false, tikkunEnabled = true)
+        assertEquals(
+            listOf(
+                ParashaReadingRow(header), ParashaTikkunRun(listOf(verse, following), false),
+                ParashaReadingRow(aliyah), ParashaTikkunRun(listOf(last), false),
+            ),
+            items,
+        )
+        val words = items.filterIsInstance<ParashaTikkunRun>().first().words(parashaDisplayInputs(null))
+        assertEquals(listOf("א", FIRST_WORD, "", "ב", second.text), words.map { it.text })
+        assertEquals(TikkunWordKind.STUMA, words[2].kind)
+        assertTrue(parashaReadingRows(emptyList(), repeatPesukim = false, tikkunEnabled = true).isEmpty())
+    }
+
+    /** Repetition in the continuous flow renders both copies under each single verse marker. */
+    @Test
+    fun repeatsTikkunPesukimWithoutRepeatingTheirMarkers() {
+        val verse = ParashaDisplayRow.PasukRow("first", 1, testPasuk, readingScope = null)
+        val run = parashaReadingRows(listOf(verse), repeatPesukim = true, tikkunEnabled = true)
+            .filterIsInstance<ParashaTikkunRun>().single()
+        val words = run.words(parashaDisplayInputs(null))
+        assertEquals(listOf("א", FIRST_WORD, FIRST_WORD), words.map { it.text })
+        assertEquals(listOf(null, 0, 1), words.map { it.copyIndex })
     }
 
     /** Marks can only be hidden in Tikkun Korim, and exiting restores the marked text. */

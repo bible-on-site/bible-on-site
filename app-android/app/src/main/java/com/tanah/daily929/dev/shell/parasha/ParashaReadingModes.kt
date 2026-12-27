@@ -3,9 +3,13 @@ package com.tanah.daily929.dev.shell.parasha
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
+import com.tanah.daily929.dev.reader.text.TikkunWord
 
 internal class ParashaReadingModes {
     var shnayimMikraEnabled by mutableStateOf(false)
@@ -37,20 +41,62 @@ internal class ParashaReadingModes {
     }
 }
 
+internal sealed interface ParashaReadingItem {
+    val key: String
+}
+
 internal data class ParashaReadingRow(
     val row: ParashaDisplayRow,
     val repeatedCopy: Boolean = false,
-) {
-    val key: String get() = if (repeatedCopy) "${row.key}-repeat" else row.key
+) : ParashaReadingItem {
+    override val key: String get() = if (repeatedCopy) "${row.key}-repeat" else row.key
     val showPasukNumber: Boolean get() = row is ParashaDisplayRow.PasukRow && !repeatedCopy
+}
+
+internal data class ParashaTikkunRun(
+    val rows: List<ParashaDisplayRow.PasukRow>,
+    val repeatPesukim: Boolean,
+) : ParashaReadingItem {
+    override val key: String get() = rows.first().key
+
+    fun words(inputs: PasukDisplayInputs): List<TikkunWord> = TikkunKorimTextBuilder.buildWords(
+        pesukim = rows.map { it.pasuk },
+        repeatEachPasuk = repeatPesukim,
+        inputs = inputs,
+        pasukNumeral = Gematria::toLetters,
+    )
 }
 
 internal fun parashaReadingRows(
     rows: List<ParashaDisplayRow>,
     repeatPesukim: Boolean,
-): List<ParashaReadingRow> = buildList {
+    tikkunEnabled: Boolean = false,
+): List<ParashaReadingItem> = if (tikkunEnabled) parashaTikkunRows(rows, repeatPesukim) else buildList {
     for (row in rows) {
         add(ParashaReadingRow(row))
         if (repeatPesukim && row is ParashaDisplayRow.PasukRow) add(ParashaReadingRow(row, repeatedCopy = true))
     }
+}
+
+private fun parashaTikkunRows(
+    rows: List<ParashaDisplayRow>,
+    repeatPesukim: Boolean,
+): List<ParashaReadingItem> = buildList {
+    val pending = mutableListOf<ParashaDisplayRow.PasukRow>()
+    fun flushRun() {
+        if (pending.isNotEmpty()) {
+            add(ParashaTikkunRun(pending.toList(), repeatPesukim))
+            pending.clear()
+        }
+    }
+
+    for (row in rows) {
+        if (row is ParashaDisplayRow.PasukRow) {
+            pending.add(row)
+        } else {
+            flushRun()
+            add(ParashaReadingRow(row))
+        }
+    }
+    flushRun()
 }

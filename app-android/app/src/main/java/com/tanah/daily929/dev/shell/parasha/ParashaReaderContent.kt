@@ -101,8 +101,7 @@ internal fun ParashaReaderContent(
     val torahRangeLabel = remember(unit, display.perekCatalog) {
         ParashaDisplayBuilder.rangeLabel(unit.torahRange, display.perekCatalog)
     }
-    val repeatPesukim = display.modes.shnayimMikraEnabled
-    val rows = remember(data.rows, repeatPesukim) { parashaReadingRows(data.rows, repeatPesukim) }
+    val rows = rememberParashaReadingRows(data.rows, display.modes)
     val firstHaftaraIndex = remember(rows) { firstHaftaraRowIndex(rows) }
     val maxWidthDp = display.layout.maxWidthDp
     val topPadding = if (display.layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else HEADER_PADDING_DP.dp
@@ -158,7 +157,7 @@ internal fun ParashaReaderContent(
 
 @Composable
 private fun ParashaReaderBody(
-    rows: List<ParashaReadingRow>,
+    rows: List<ParashaReadingItem>,
     rowsLoading: Boolean,
     listState: LazyListState,
     rowText: ParashaRowText,
@@ -378,8 +377,18 @@ private fun MinhagChipRow(
     }
 }
 
-private fun firstHaftaraRowIndex(rows: List<ParashaReadingRow>): Int =
-    rows.indexOfFirst { (it.row as? ParashaDisplayRow.SectionHeader)?.isHaftara == true }
+@Composable
+private fun rememberParashaReadingRows(
+    rows: List<ParashaDisplayRow>,
+    modes: ParashaReadingModes,
+): List<ParashaReadingItem> {
+    val repeat = modes.shnayimMikraEnabled
+    val tikkun = modes.tikkunKorimEnabled
+    return remember(rows, repeat, tikkun) { parashaReadingRows(rows, repeat, tikkun) }
+}
+
+private fun firstHaftaraRowIndex(rows: List<ParashaReadingItem>): Int =
+    rows.indexOfFirst { ((it as? ParashaReadingRow)?.row as? ParashaDisplayRow.SectionHeader)?.isHaftara == true }
 
 private val taamimChoices = listOf(
     TaamimMode.MESHULAV to "משולב",
