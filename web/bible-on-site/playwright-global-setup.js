@@ -7,11 +7,13 @@ const BENCHMARK_OUTPUT_DIR = resolve(
 );
 const BENCHMARK_OUTPUT_FILE = resolve(BENCHMARK_OUTPUT_DIR, "benchmark.json");
 
-// Routes to warm up before running e2e tests with coverage.
-// Every dynamic route pattern gets one sequential hit so its static-paths
-// resolution finishes before parallel workers start — concurrent first-hits
-// race a non-atomic .next/prerender-manifest.json write (vercel/next.js#96259)
-// and surface in the browser as "Unexpected end of JSON input" (#2005).
+// Routes to warm up before exercising a dev server. Every dynamic route
+// pattern gets one sequential hit so its static-paths resolution finishes
+// before parallel workers start — concurrent first-hits race a non-atomic
+// .next/prerender-manifest.json write (vercel/next.js#96259) and surface in
+// the browser as "Unexpected end of JSON input" (#2005). The same warmup keeps
+// Next's per-route cold compilation outside the unchanged 20s interaction
+// deadline; that compile is dev-server harness work, not application behavior.
 const WARMUP_ROUTES = [
 	"",
 	// The home page fetches push capabilities while navigating to the reader.
@@ -29,20 +31,25 @@ const WARMUP_ROUTES = [
 	`929/authors/${encodeURIComponent("הרב לדוגמא שליטא")}`,
 	// pedia/[slug]
 	`pedia/${encodeURIComponent("יעקב")}`,
+	// Search and multi-unit reader navigation compile their own dev bundles.
+	"search",
+	`${encodeURIComponent("מסורה")}/1`,
+	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
 	// [section]
 	"tos",
 ];
 
 /**
  * Warm up the server by making requests to key routes.
- * This helps stabilize tests when running with coverage instrumentation,
- * which adds overhead that can cause timeouts on cold starts.
+ * This keeps dev-server compilation and dynamic-route resolution out of the
+ * unchanged per-test interaction budget.
  * @param {string | undefined} baseURL configured server URL (per-worktree port)
+ * @param {string | undefined} webServerCommand resolved server command
  */
-async function warmUpServer(baseURL) {
-	// Playwright loads global setup through a separate transform from its config.
-	// Read the flag here so its ESM transform cannot change the shared module's exports.
-	if (process.env.MEASURE_COV !== "1") {
+async function warmUpServer(baseURL, webServerCommand) {
+	// Production standalone suites warm or measure their routes deliberately.
+	// Only dev-server runs pay Next's per-route cold compilation in tests.
+	if (webServerCommand?.includes("--standalone")) {
 		return;
 	}
 	if (!baseURL) {
@@ -50,7 +57,7 @@ async function warmUpServer(baseURL) {
 		return;
 	}
 
-	console.log("[global-setup] Warming up server for coverage run...");
+	console.log("[global-setup] Warming up dev-server routes...");
 
 	// Wait for server to be ready
 	const maxRetries = 30;
@@ -104,6 +111,9 @@ module.exports = async function globalSetup(config) {
 	mkdirSync(BENCHMARK_OUTPUT_DIR, { recursive: true });
 	writeFileSync(BENCHMARK_OUTPUT_FILE, "{}", "utf8");
 
-	// Warm up server when running with coverage
-	await warmUpServer(config.projects?.[0]?.use?.baseURL);
+	// Warm dev-server routes outside the measured interaction budget
+	await warmUpServer(
+		config.projects?.[0]?.use?.baseURL,
+		config.webServer?.command,
+	);
 };
