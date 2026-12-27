@@ -62,8 +62,10 @@ function forwardToTarget(
 	target: URL,
 ) {
 	const targetUrl = new URL(request.url ?? "/", target);
+	// Preserve the browser-visible loopback host. Server Actions validate it
+	// against Origin, and application-generated absolute URLs must stay on the
+	// fixture origin rather than leaking the implementation-detail target port.
 	const headers = withoutHopByHopHeaders({ ...request.headers });
-	headers.host = target.host;
 	const upstream = forwardRequest(
 		{
 			hostname: target.hostname,

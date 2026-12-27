@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import type {
 	Browser,
 	CDPSession,
@@ -113,43 +114,8 @@ async function attachDeviceScreenshot(
 	name: string,
 ) {
 	const hostPath = testInfo.outputPath(`${name}.png`);
-	await adb.captureScreenshot(`/sdcard/${name}.png`, hostPath);
+	await adb.captureScreenshot(hostPath);
 	await testInfo.attach(name, { path: hostPath, contentType: "image/png" });
-}
-
-async function probeUiNodeCenter(adb: AndroidAdb, text: string) {
-	try {
-		return { ready: true, center: await adb.uiNodeCenter(text) };
-	} catch {
-		// UiTestAutomationBridge can lag Chrome process startup; a persistent
-		// bridge failure still fails the bounded poll rather than being hidden.
-		return { ready: false, center: null };
-	}
-}
-
-async function uiNodeCenterEventually(adb: AndroidAdb, text: string) {
-	let center: { x: number; y: number } | null = null;
-	await expect
-		.poll(async () => {
-			const probe = await probeUiNodeCenter(adb, text);
-			center = probe.center;
-			return probe.ready;
-		})
-		.toBe(true);
-	// A resolved poll has assigned the latest probe through the callback.
-	return center as { x: number; y: number } | null;
-}
-
-async function dismissTextDialog(adb: AndroidAdb, text: string) {
-	const center = await uiNodeCenterEventually(adb, text);
-	if (!center) return;
-	await adb.shell("input", "tap", String(center.x), String(center.y));
-	await expect
-		.poll(async () => {
-			const probe = await probeUiNodeCenter(adb, text);
-			return probe.ready && probe.center === null;
-		})
-		.toBe(true);
 }
 
 async function dismissKeyboard(adb: AndroidAdb) {
@@ -172,6 +138,22 @@ async function waitForChromeDevTools(port: number) {
 		.toBe(true);
 }
 
+async function closeRestoredDevtoolsTabs(port: number) {
+	const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+	if (!response.ok) {
+		throw new Error(`Android Chrome target list failed: ${response.status}`);
+	}
+	const targets = (await response.json()) as { id: string; type: string }[];
+	for (const target of targets.filter(({ type }) => type === "page").slice(1)) {
+		const close = await fetch(
+			`http://127.0.0.1:${port}/json/close/${encodeURIComponent(target.id)}`,
+		);
+		if (!close.ok) {
+			throw new Error(`Android Chrome tab close failed: ${close.status}`);
+		}
+	}
+}
+
 async function connectToAndroidChrome(port: number): Promise<{
 	browser: Browser;
 	page: Page;
@@ -189,8 +171,8 @@ async function connectToAndroidChrome(port: number): Promise<{
 }
 
 test.beforeAll(async ({ request }) => {
-	// Compile the two exercised dev-server routes before the device interaction
-	// starts so the regression deadline measures the app rather than Next's cold JIT.
+	// Exercise the two production routes once before device interaction so their
+	// first-hit server work is not mistaken for an Android interaction regression.
 	for (const path of ["/search?type=perek", "/929/829?book"]) {
 		const response = await request.get(path);
 		expect(response.ok()).toBe(true);
@@ -223,8 +205,13 @@ test("Android OSK resizes search and reader while seeded playback survives", asy
 	try {
 		await adb.run("reverse", reverseArg, reverseArg);
 		reverseInstalled = true;
-		await adb.shell("wm", "dismiss-keyguard");
-		await adb.shell("am", "force-stop", "com.android.chrome");
+		// First-run/notification notices are browser setup state, not application
+		// behavior. Chrome only reads this command-line file for a debug-app on
+		// production Android builds. The chain remains one shell command so
+		// failure keeps a nonzero exit status.
+		await adb.shell(
+			'am force-stop com.android.chrome && wm dismiss-keyguard && am set-debug-app --persistent com.android.chrome && echo "chrome --disable-fre --no-default-browser-check --no-first-run --enable-features=NotificationPermissionVariant:permission_request_max_count/0" > /data/local/tmp/chrome-command-line && chmod 755 /data/local/tmp/chrome-command-line',
+		);
 		await adb.shell(
 			"monkey",
 			"-p",
@@ -240,6 +227,7 @@ test("Android OSK resizes search and reader while seeded playback survives", asy
 		);
 		forwardInstalled = true;
 		await waitForChromeDevTools(devtoolsPort);
+		await closeRestoredDevtoolsTabs(devtoolsPort);
 		const connected = await connectToAndroidChrome(devtoolsPort);
 		browser = connected.browser;
 		const page = connected.page;
@@ -253,15 +241,12 @@ test("Android OSK resizes search and reader while seeded playback survives", asy
 				"Real Android Chrome receives CDP touch input; assertions additionally require the platform IME bit mInputShown, so desktop viewport emulation cannot satisfy this test.",
 		};
 
-		// Chrome account/privacy notices are platform browser chrome, not app UI.
-		// Dismiss the labels this dedicated emulator image can present before
-		// measuring application behavior; absence of either label is not an error.
-		for (const label of ["Got it", "No thanks"]) {
-			await dismissTextDialog(adb, label);
-		}
+		// A fresh tab can focus Chrome's omnibox and open the IME before the app
+		// navigation. Establish the closed-keyboard baseline before measuring it.
+		await dismissKeyboard(adb);
 		await page.goto(`${proxy.origin}/search?type=perek`);
 		const searchInput = page.getByRole("searchbox", { name: "מונח חיפוש" });
-		const submit = page.getByRole("button", { name: "חפש" });
+		const submit = page.getByRole("button", { name: "חיפוש", exact: true });
 		await expect(searchInput).toBeVisible();
 		const searchBefore = await viewportSnapshot(page);
 		expectViewportContract(searchBefore);
@@ -280,7 +265,9 @@ test("Android OSK resizes search and reader while seeded playback survives", asy
 		await page.keyboard.insertText("בראשית");
 		await expect(searchInput).toHaveValue("בראשית");
 		await attachDeviceScreenshot(adb, testInfo, "search-osk-open");
-		await tapCenter(cdp, submit);
+		// Enter is the platform keyboard's search action while the input is focused;
+		// it avoids turning this into a coordinates test of the shifted visual viewport.
+		await page.keyboard.press("Enter");
 		await expect(
 			page.locator('a[data-result-link][href="/929/1"]'),
 		).toBeVisible();
@@ -375,8 +362,10 @@ test("Android OSK resizes search and reader while seeded playback survives", asy
 			playbackDuringKeyboard,
 			playbackAfterKeyboard,
 		};
+		const evidencePath = testInfo.outputPath("android-osk-evidence.json");
+		await writeFile(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);
 		await testInfo.attach("android-osk-evidence.json", {
-			body: `${JSON.stringify(evidence, null, 2)}\n`,
+			path: evidencePath,
 			contentType: "application/json",
 		});
 	} finally {

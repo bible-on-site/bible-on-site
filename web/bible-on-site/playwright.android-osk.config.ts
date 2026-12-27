@@ -1,11 +1,13 @@
 import { defineConfig, type ReporterDescription } from "@playwright/test";
 import { getBaseConfig } from "./playwright.base.config";
+import { webServerPort } from "./tests/util/playwright/server-endpoint";
 import {
 	type TestConfigWebServer,
 	TestType,
 } from "./tests/util/playwright/types";
 
 const baseConfig = getBaseConfig(TestType.ANDROID_OSK);
+const port = webServerPort(TestType.ANDROID_OSK);
 
 /**
  * Explicit local hardware verification for Android Chrome. This config is not
@@ -17,10 +19,13 @@ export default defineConfig({
 	reporter: [...(baseConfig.reporter as ReporterDescription[])],
 	webServer: {
 		...(baseConfig.webServer as TestConfigWebServer),
-		command: "node ./launch-e2e-server.mts",
+		// Hardware evidence should reflect the shipped React/reader artifact, not
+		// Next's development hydration and HMR channel. Requires `bun run build`.
+		command: "node ./launch-e2e-server.mts --standalone",
 		env: {
 			...(baseConfig.webServer as TestConfigWebServer).env,
-			NEXT_PRIVATE_DISABLE_DEV_OVERLAY_UX: "1",
+			PORT: String(port),
+			HOSTNAME: "127.0.0.1",
 		},
 	},
 	workers: 1,

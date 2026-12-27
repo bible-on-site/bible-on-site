@@ -43,7 +43,7 @@ describe("recitation fixture proxy", () => {
 	it("serves the seeded manifest, availability payload and audio while forwarding other requests", async () => {
 		const target = createServer((request, response) => {
 			response.writeHead(418, { "content-type": "text/plain" });
-			response.end(`forwarded ${request.url}`);
+			response.end(`forwarded ${request.url} host ${request.headers.host}`);
 		});
 		target.listen(0, "127.0.0.1");
 		await new Promise<void>((resolve) => target.once("listening", resolve));
@@ -89,7 +89,7 @@ describe("recitation fixture proxy", () => {
 			const forwarded = await get(`${proxy.origin}/search?type=perek`);
 			expect(forwarded.status).toBe(418);
 			expect(forwarded.body.toString("utf8")).toBe(
-				"forwarded /search?type=perek",
+				`forwarded /search?type=perek host 127.0.0.1:${proxy.port}`,
 			);
 		} finally {
 			await proxy.close();
