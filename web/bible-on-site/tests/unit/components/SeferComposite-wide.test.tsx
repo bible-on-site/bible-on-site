@@ -90,6 +90,15 @@ function OpenDuringHydration({ children }: { children: ReactNode }) {
 	return children;
 }
 
+function CheckInitialCommit({ children }: { children: ReactNode }) {
+	useLayoutEffect(() => {
+		const reader = screen.getByTestId("sefer");
+		expect(reader).toHaveAttribute("data-visible", "true");
+		expect(reader).toBeVisible();
+	}, []);
+	return children;
+}
+
 describe("SeferComposite (wide screen)", () => {
 	const minimalPerek = {
 		perekId: 5,
@@ -199,6 +208,16 @@ describe("SeferComposite (wide screen)", () => {
 			);
 		});
 		expect(await screen.findByTestId("sefer")).toBeTruthy();
+	});
+
+	it("renders a book deep link before viewport and toggle effects run", () => {
+		mockUseIsWideEnough.mockReturnValue(undefined);
+		mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
+		render(
+			<CheckInitialCommit>
+				<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />
+			</CheckInitialCommit>,
+		);
 	});
 
 	it("does not persist book view from a shared ?book link", async () => {

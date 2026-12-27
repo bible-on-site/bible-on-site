@@ -105,6 +105,10 @@ const ClientWrapper = (props: {
 		markUserToggle,
 		hasHandledUserToggle,
 	} = toggleState;
+	const pendingDeepLink = toggled && !hasHandledUserToggle();
+	const bookOpen = currentlyToggled || pendingDeepLink;
+	const bookVisible = bookOpen && isWideEnough !== false;
+	const measureDeepLinkWithCss = pendingDeepLink && isWideEnough === undefined;
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
@@ -119,7 +123,7 @@ const ClientWrapper = (props: {
 	// intentionally absent from the prerendered payload. Load them only after
 	// the reader is opened; a failed open retried after closing and reopening.
 	useEffect(() => {
-		if (!everToggled || !currentlyToggled) return;
+		if (!bookOpen || !everToggled || isWideEnough !== true) return;
 		if (bookPresentation?.sefer === props.perekObj.sefer) return;
 		let active = true;
 		getSeferPresentationData(props.perekObj.perekId)
@@ -140,8 +144,9 @@ const ClientWrapper = (props: {
 		};
 	}, [
 		bookPresentation?.sefer,
-		currentlyToggled,
+		bookOpen,
 		everToggled,
+		isWideEnough,
 		props.perekObj.perekId,
 		props.perekObj.sefer,
 	]);
@@ -206,28 +211,15 @@ const ClientWrapper = (props: {
 	// the SEO DOM from the rendering pipeline, eliminating the layout
 	// recalculation cost that was causing flip animation lag.
 	useEffect(() => {
-		// `toggled` counts as open even before the activation effect applies
-		// it: the warm bootstrap already hid the flat chapter at module
-		// evaluation for a book deep link, and un-hiding it for the span of
-		// the activation cascade would make the browser lay out a chapter
-		// that is thrown away unread — the exact blocking work the bootstrap
-		// elimination removes (#3972). A user close rewrites the URL, so
-		// `toggled` cannot outlive the close.
 		// Before the hook reports, measure synchronously — the same value it
 		// will compute — so a narrow phone never hides its flat chapter.
-		const widthAllows =
-			isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
-		// `toggled` covers the deep-link activation cascade only. Once the
-		// user has toggled, the URL lags the intent: closing navigates away
-		// from `?book` asynchronously, and keying the scroll lock on the stale
-		// param would keep the document locked until the navigation lands.
-		const pendingDeepLink = toggled && !hasHandledUserToggle();
-		const bookOpen = (currentlyToggled || pendingDeepLink) && widthAllows;
+		const widthAllows = isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
+		const hideFlatChapter = bookOpen && widthAllows;
 		// Ownership handoff from the parse-time bootstrap: once this effect
 		// runs the application is alive, so the bootstrap's error fallback
 		// must stop un-hiding the flat chapter.
 		document.documentElement.dataset.bookViewOwned = "";
-		if (bookOpen) {
+		if (hideFlatChapter) {
 			document.documentElement.dataset.bookView = "";
 		} else {
 			delete document.documentElement.dataset.bookView;
@@ -238,12 +230,12 @@ const ClientWrapper = (props: {
 		for (const el of document.querySelectorAll<HTMLElement>(
 			"main.seo-content",
 		)) {
-			el.hidden = bookOpen;
+			el.hidden = hideFlatChapter;
 		}
 		return () => {
 			delete document.documentElement.dataset.bookView;
 		};
-	}, [currentlyToggled, toggled, isWideEnough, hasHandledUserToggle]);
+	}, [bookOpen, isWideEnough]);
 
 	const presentation =
 		bookPresentation?.sefer === props.perekObj.sefer
@@ -272,7 +264,7 @@ const ClientWrapper = (props: {
 	if (isWideEnough === false && !narrowFallback) {
 		return null;
 	}
-	const bookVisible = currentlyToggled && isWideEnough === true;
+	const overlayDisplay = bookVisible ? "initial" : display;
 	const initialBookPage =
 		bookPageFromPath(pathname, props.perekObj.sefer) ??
 		bookPageFromQuery(searchParams.get("bookPage")) ??
@@ -287,20 +279,17 @@ const ClientWrapper = (props: {
 
 	return (
 		<>
-			<ReadModeToggler
-				toggled={toggled || currentlyToggled}
-				onToggle={onToggleFromUser}
-			/>
+			<ReadModeToggler toggled={bookOpen} onToggle={onToggleFromUser} />
 			<main
-				hidden={display === "none" || narrowFallback}
-				style={{ display }}
+				hidden={overlayDisplay === "none" || narrowFallback}
+				style={measureDeepLinkWithCss ? undefined : { display: overlayDisplay }}
 				aria-hidden={narrowFallback || undefined}
 				data-narrow-fallback={narrowFallback || undefined}
 				className={`${styles.seferOverlay} ${
-					currentlyToggled ? styles.visible : styles.hidden
-				}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
+					bookOpen ? styles.visible : styles.hidden
+				}${measureDeepLinkWithCss ? ` ${styles.pendingDeepLink}` : ""}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
 			>
-				{everToggled ? (
+				{everToggled || (pendingDeepLink && bookVisible) ? (
 					<Sefer
 						key={props.perekObj.sefer}
 						perekObj={props.perekObj}
@@ -324,7 +313,7 @@ const ClientWrapper = (props: {
 						qaEnabled={props.qaEnabled}
 						isVisible={bookVisible}
 					/>
-				) : currentlyToggled ? (
+				) : bookOpen ? (
 					<SeferLoadingIndicator />
 				) : null}
 			</main>
