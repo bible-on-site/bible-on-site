@@ -13,6 +13,7 @@ data class ShellNavigationSnapshot(
     val routes: List<ShellRoute>,
     val indexPickerVisible: Boolean,
     val exitPromptVisible: Boolean,
+    val readerArticlesOpen: Boolean,
 ) {
     internal fun restoreReaderInteraction(payload: String?): ReaderInteractionRestore? =
         if (routes.lastOrNull() is ShellRoute.PerekReader) ReaderInteractionRestore.deserialize(payload)
@@ -21,22 +22,33 @@ data class ShellNavigationSnapshot(
 
 /** Codec of the transient-surface control entry embedded in the navigation payload. */
 private object TransientVisibilityCodec {
-    fun serialize(indexPickerVisible: Boolean, exitPromptVisible: Boolean): String = listOf(
+    fun serialize(
+        indexPickerVisible: Boolean,
+        exitPromptVisible: Boolean,
+        readerArticlesOpen: Boolean,
+    ): String = listOf(
         ENTRY_NAME,
         bit(indexPickerVisible),
         bit(exitPromptVisible),
+        bit(readerArticlesOpen),
     ).joinToString(FIELD_SEPARATOR)
 
-    fun deserialize(entry: String?): TransientVisibility? {
+    fun deserialize(entry: String?, includesReaderArticles: Boolean): TransientVisibility? {
+        val expectedFieldCount = if (includesReaderArticles) CURRENT_FIELD_COUNT else LEGACY_FIELD_COUNT
         val fields = entry?.split(FIELD_SEPARATOR)
-            ?.takeIf { it.size == FIELD_COUNT }
+            ?.takeIf { it.size == expectedFieldCount }
         val indexPickerVisible = fields?.getOrNull(1)?.let { parseBit(it) }
         val exitPromptVisible = fields?.getOrNull(2)?.let { parseBit(it) }
+        val readerArticlesOpen = if (includesReaderArticles) {
+            fields?.getOrNull(3)?.let { parseBit(it) }
+        } else {
+            false
+        }
         return when {
             fields == null || fields[0] != ENTRY_NAME -> null
-            indexPickerVisible == null || exitPromptVisible == null -> null
+            indexPickerVisible == null || exitPromptVisible == null || readerArticlesOpen == null -> null
             indexPickerVisible && exitPromptVisible -> null
-            else -> TransientVisibility(indexPickerVisible, exitPromptVisible)
+            else -> TransientVisibility(indexPickerVisible, exitPromptVisible, readerArticlesOpen)
         }
     }
 
@@ -51,10 +63,12 @@ private object TransientVisibilityCodec {
     data class TransientVisibility(
         val indexPickerVisible: Boolean,
         val exitPromptVisible: Boolean,
+        val readerArticlesOpen: Boolean,
     )
 
     private const val ENTRY_NAME = "transient"
-    private const val FIELD_COUNT = 3
+    private const val LEGACY_FIELD_COUNT = 3
+    private const val CURRENT_FIELD_COUNT = 4
 }
 
 /**
@@ -65,12 +79,13 @@ private object TransientVisibilityCodec {
  * rather than partially applying.
  */
 object ShellStateSnapshot {
-    /** Current snapshot schema version — bump when the shape changes; mismatch discards. */
-    const val SCHEMA_VERSION = 2
+    /** Current snapshot schema version — bump when the shape changes; unsupported versions discard. */
+    const val SCHEMA_VERSION = 3
 
     /** Deepest restorable stack — the reference never grows unbounded either. */
     const val MAX_DEPTH = 16
 
+    private const val LEGACY_SCHEMA_VERSION = 2
     private const val ENTRY_SEPARATOR = ";"
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
@@ -83,6 +98,7 @@ object ShellStateSnapshot {
         stack: List<ShellRoute>,
         indexPickerVisible: Boolean = false,
         exitPromptVisible: Boolean = false,
+        readerArticlesOpen: Boolean = false,
     ): String {
         val entries = stack.filter { it !is ShellRoute.Home }.map { route ->
             when (route) {
@@ -117,7 +133,11 @@ object ShellStateSnapshot {
                 }.joinToString(FIELD_SEPARATOR)
             }
         }
-        val transientEntry = TransientVisibilityCodec.serialize(indexPickerVisible, exitPromptVisible)
+        val transientEntry = TransientVisibilityCodec.serialize(
+            indexPickerVisible,
+            exitPromptVisible,
+            readerArticlesOpen,
+        )
         val routePayload = entries.joinToString(ENTRY_SEPARATOR)
         return VERSION_PREFIX + transientEntry +
             if (routePayload.isEmpty()) "" else ENTRY_SEPARATOR + routePayload
@@ -125,29 +145,38 @@ object ShellStateSnapshot {
 
     /**
      * Validates and restores a snapshot. Returns null — discarding routes and
-     * transient surfaces atomically — for a version mismatch, malformed flags,
-     * mutually impossible visibility, over-deep stacks, unknown routes, or
-     * out-of-range reader parameters.
+     * transient surfaces atomically — for an unsupported version, malformed flags,
+     * mutually impossible visibility, article state without its owning reader,
+     * over-deep stacks, unknown routes, or out-of-range reader parameters.
+     * Schema v2 remains accepted and restores with reader articles closed.
      */
     fun deserialize(payload: String?): ShellNavigationSnapshot? {
-        val body = payload
-            ?.takeIf { it.startsWith(VERSION_PREFIX) }
-            ?.removePrefix(VERSION_PREFIX)
-        return body?.let { deserializeEntries(it) }
+        val separator = payload?.indexOf(ENTRY_SEPARATOR)?.takeIf { it >= 0 } ?: return null
+        val versionToken = payload.substring(0, separator)
+        val schemaVersion = when (versionToken) {
+            "v$LEGACY_SCHEMA_VERSION" -> LEGACY_SCHEMA_VERSION
+            "v$SCHEMA_VERSION" -> SCHEMA_VERSION
+            else -> null
+        }
+        return schemaVersion?.let { deserializeEntries(payload.substring(separator + 1), it) }
     }
 
-    private fun deserializeEntries(body: String): ShellNavigationSnapshot? {
+    private fun deserializeEntries(body: String, schemaVersion: Int): ShellNavigationSnapshot? {
         val entries = body.split(ENTRY_SEPARATOR)
-        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull())
+        val currentSchema = schemaVersion == SCHEMA_VERSION
+        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull(), currentSchema)
         val routeEntries = entries.drop(1)
         val routes = visibility?.let {
             if (routeEntries.size <= MAX_DEPTH) parseAll(routeEntries) else null
         }
-        return if (visibility != null && routes != null) {
+        val validArticleOwner = visibility?.readerArticlesOpen != true ||
+            routes?.any { it is ShellRoute.PerekReader } == true
+        return if (visibility != null && routes != null && validArticleOwner) {
             ShellNavigationSnapshot(
                 routes = routes,
                 indexPickerVisible = visibility.indexPickerVisible,
                 exitPromptVisible = visibility.exitPromptVisible,
+                readerArticlesOpen = visibility.readerArticlesOpen,
             )
         } else {
             null
@@ -170,21 +199,6 @@ object ShellStateSnapshot {
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
             else -> parsePediaEntry(entry) ?: parseArticleEntry(entry) ?: parseReaderEntry(entry)
-        }
-    }
-
-    private fun parsePediaEntry(entry: String): ShellRoute? {
-        val fields = entry.split(FIELD_SEPARATOR)
-        return when {
-            fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
-                val sub = fields[2].ifEmpty { null }
-                fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
-                    ?.let { ShellRoute.TanahpediaCategory(it, sub) }
-            }
-            fields.size == 2 && fields[0] == "tanahpediaEntry" ->
-                runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
-                    ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
-            else -> null
         }
     }
 
@@ -258,6 +272,21 @@ object ShellStateSnapshot {
     private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"
     private const val PENDING_LINK_FIELD_COUNT = 3
     private const val INVALID_OPTIONAL_FIELD = -1
+}
+
+private fun parsePediaEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    return when {
+        fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
+            val sub = fields[2].ifEmpty { null }
+            fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
+                ?.let { ShellRoute.TanahpediaCategory(it, sub) }
+        }
+        fields.size == 2 && fields[0] == "tanahpediaEntry" ->
+            runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
+                ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
+        else -> null
+    }
 }
 
 private fun parseArticleEntry(entry: String): ShellRoute? {

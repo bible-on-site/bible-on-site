@@ -67,17 +67,7 @@ internal class ReaderSurfaceInstaller(
         val resolution = resolveReaderLaunch(route)
         val interaction = state.readerInteractionRestore
         state.readerInteractionRestore = null
-        if (interaction != null) {
-            surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
-            surface.pendingFocusedPasuk = interaction.focusedPasukNum
-            surface.perushimChrome.restoreSheet(
-                PerushimSheetInteraction(
-                    open = interaction.sheetOpen,
-                    query = interaction.sheetQuery,
-                    listScrollY = interaction.sheetScrollY,
-                ),
-            )
-        }
+        restoreInteraction(surface, interaction)
         state.navigationModel.updateCurrentReaderTarget(
             perekId = resolution.perekId,
             pasukNumber = resolution.pasukNumber,
@@ -85,6 +75,9 @@ internal class ReaderSurfaceInstaller(
             preserveSegment = true,
         )
         surface.openLandingAt(resolution.perekId, resolution.pasukNumber, resolution.segmentRange)
+        // Initial navigation intentionally clears selection like any perek change;
+        // the restored logical selection belongs to the resolved perek and is applied after it.
+        controller.restoreSelection(interaction?.selectedPasukNums.orEmpty())
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
@@ -101,6 +94,20 @@ internal class ReaderSurfaceInstaller(
             )
         }
         return surface
+    }
+
+    /** Restores transient commentary chrome that must be present before the first payload render. */
+    private fun restoreInteraction(surface: PerekReaderSurface, interaction: ReaderInteractionRestore?) {
+        if (interaction == null) return
+        surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
+        surface.pendingFocusedPasuk = interaction.focusedPasukNum
+        surface.perushimChrome.restoreSheet(
+            PerushimSheetInteraction(
+                open = interaction.sheetOpen,
+                query = interaction.sheetQuery,
+                listScrollY = interaction.sheetScrollY,
+            ),
+        )
     }
 
     /** The launch-chain input assembly — pending links consume exactly once, here. */
