@@ -37,6 +37,7 @@ okio = "1.17.6"
 opentelemetry = "1.69.1"
 protobuf-javalite = "3.25.9"
 sqlite-jdbc = "3.55.0.0"
+sqlite-bundled = "2.7.1"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
@@ -69,6 +70,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 protobuf-javalite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protobuf-javalite" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite-bundled" }
 
 [bundles]
 buildtool-security = [

@@ -28,12 +28,16 @@ internal class GlobalSearchKindsTest {
     @Test
     fun `filters each kind with all enabled by default`() {
         val remote = listOf(PediaSearchHit("1", "study", STUDY, null, 1)).toGlobalSearchHits()
-        val local = index.find(STUDY)
+        val reader = ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, 1, 1)
+        val content = listOf(GlobalSearchKind.PASUK, GlobalSearchKind.PERUSH).map {
+            GlobalSearchHit(STUDY, "", reader, kind = it)
+        }
+        val local = index.find(STUDY) + content
         val all = GlobalSearchKind.entries.toSet()
         assertEquals(all, visibleGlobalSearchHits(local, remote, 50).map { it.kind }.toSet())
         all.forEach { kind ->
             val selected = setOf(kind)
-            val filtered = visibleGlobalSearchHits(index.find(STUDY, selected), remote, 50, selected)
+            val filtered = visibleGlobalSearchHits(index.find(STUDY, selected) + content, remote, 50, selected)
             assertEquals(selected, filtered.map { it.kind }.toSet())
         }
         assertTrue(visibleGlobalSearchHits(local, remote, 50, emptySet()).isEmpty())
