@@ -255,8 +255,8 @@ public static class ReadableBlockCounter
     }
 
     /// <summary>Return the raw-text element name when text at <paramref name="lt"/>
-    /// opens script/style; a following tag-name character means this is an ordinary
-    /// element such as scriptx.</summary>
+    /// opens script/style. Only EOF, <c>&gt;</c>, <c>/</c>, or HTML whitespace end
+    /// the name, so hyphenated custom elements such as style-note are ordinary tags.</summary>
     private static string? MatchScriptOrStyleOpen(string text, int lt)
     {
         foreach (var name in new[] { "script", "style" })
@@ -282,8 +282,12 @@ public static class ReadableBlockCounter
             {
                 continue;
             }
-            var next = nameEnd < text.Length ? text[nameEnd] : '\0';
-            if (next == '\0' || !IsTagNameChar(next))
+            if (nameEnd >= text.Length)
+            {
+                return name;
+            }
+            var next = text[nameEnd];
+            if (next is '>' or '/' || IsAsciiWhitespace(next))
             {
                 return name;
             }

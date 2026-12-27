@@ -68,6 +68,9 @@ public sealed class ReadableBlockCounterTests
         ReadableBlockCounter.Count("<style>t</style>א<script>s</script>").Should().Be(1);
         // '<scriptx' is not a script block — its text still counts.
         ReadableBlockCounter.Count("<scriptx>א</scriptx>").Should().Be(1);
+        // Hyphenated custom elements are ordinary tags, not raw-text script/style.
+        ReadableBlockCounter.Count("<style-note><p>א</p></style-note><p>ב</p>").Should().Be(2);
+        ReadableBlockCounter.Count("<script-note><p>א</p></script-note>").Should().Be(1);
         // Uppercase and whitespace before '>' are valid closes; reading resumes.
         ReadableBlockCounter.Count("<script>x</SCRIPT><p>א</p>").Should().Be(1);
         ReadableBlockCounter.Count("<script>x</script ><p>א</p>").Should().Be(1);
@@ -90,8 +93,8 @@ public sealed class ReadableBlockCounterTests
         ReadableBlockCounter.Count(concrete).Should().Be(2);
         ReadableBlockCounter.Count("<p title=\"<script>\">one</p><script>x</script><p>two</p>").Should().Be(2);
         ReadableBlockCounter.Count("<p title='<style>'>one</p><style>x</style><p>two</p>").Should().Be(2);
-        // Unquoted attribute text is scanned through its whitespace boundary;
-        // a script-looking substring there is still attribute text.
+        // This case scans unquoted attribute text through its whitespace boundary,
+        // so the script-looking substring remains attribute text.
         ReadableBlockCounter.Count("<p title=<script x>>one</p><script>x</script><p>two</p>").Should().Be(2);
     }
 

@@ -195,8 +195,15 @@ function matchScriptOrStyleOpen(text: string, lt: number): string | null {
 			}
 		}
 		if (!matched) continue;
-		const next = text[nameEnd];
-		if (next === undefined || !isTagNameChar(next)) {
+		// Only EOF, `>`, `/`, or HTML whitespace end the raw-text element name.
+		// Hyphenated custom elements such as `<style-note>` are ordinary tags.
+		if (nameEnd >= text.length) return name;
+		const nextCode = text.charCodeAt(nameEnd);
+		if (
+			nextCode === 0x3e /* '>' */ ||
+			nextCode === 0x2f /* '/' */ ||
+			isAsciiWhitespace(nextCode)
+		) {
 			return name;
 		}
 	}

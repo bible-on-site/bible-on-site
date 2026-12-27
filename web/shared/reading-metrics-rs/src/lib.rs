@@ -311,20 +311,23 @@ fn find_closing_tag_end(text: &str, close_prefix: &str, from: usize) -> Option<u
 }
 
 /// If `text[lt..]` starts a `<script` or `<style` open tag (case-insensitively,
-/// ending at EOF or a non-tag-name char), returns the matching lowercase tag
-/// name (`"script"` or `"style"`).
+/// ending at EOF or a tag-name delimiter), returns the matching lowercase tag
+/// name (`"script"` or `"style"`). Hyphens and every other non-delimiter stay
+/// part of the tag name, so custom elements such as `<style-note>` are ordinary
+/// elements rather than raw-text blocks.
 fn match_script_or_style_open(text: &str, lt: usize) -> Option<&'static str> {
     let bytes = text.as_bytes();
     for name in ["script", "style"] {
         let name_start = lt + 1;
         let name_end = name_start + name.len();
-        if bytes
+        let exact_name = bytes
             .get(name_start..name_end)
-            .is_some_and(|slice| slice.eq_ignore_ascii_case(name.as_bytes()))
-            && bytes
-                .get(name_end)
-                .is_none_or(|&b| !is_tag_name_char(b as char))
-        {
+            .is_some_and(|slice| slice.eq_ignore_ascii_case(name.as_bytes()));
+        let open_end = match bytes.get(name_end) {
+            None => true,
+            Some(&b) => b == b'>' || b == b'/' || b.is_ascii_whitespace(),
+        };
+        if exact_name && open_end {
             return Some(name);
         }
     }
@@ -779,6 +782,23 @@ mod tests {
         assert_eq!(
             html_to_plain_text("<p>before</p><style>hidden</style><p>after</p>"),
             "before after"
+        );
+    }
+
+    #[test]
+    fn hyphenated_script_style_lookalikes_keep_visible_text() {
+        let html = "<style-note><p>First paragraph</p></style-note><p>Second paragraph</p>";
+        assert_eq!(html_to_plain_text(html), "First paragraph Second paragraph");
+        assert_eq!(
+            count_html_blocks(html),
+            HtmlBlockCounts {
+                word_count: 4,
+                blocks: vec![2, 2],
+            }
+        );
+        assert_eq!(
+            html_to_plain_text("<script-note><p>Visible words</p></script-note>"),
+            "Visible words"
         );
     }
 

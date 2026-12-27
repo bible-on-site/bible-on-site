@@ -296,6 +296,19 @@ describe("stripScriptsAndStyles", () => {
 		).toBe("before after");
 	});
 
+	it("keeps hyphenated script/style custom elements visible", () => {
+		const html =
+			"<style-note><p>First paragraph</p></style-note><p>Second paragraph</p>";
+		expect(htmlToPlainText(html)).toBe("First paragraph Second paragraph");
+		expect(countHtmlBlocks(html)).toEqual({
+			wordCount: 4,
+			blocks: [2, 2],
+		});
+		expect(
+			htmlToPlainText("<script-note><p>Visible words</p></script-note>"),
+		).toBe("Visible words");
+	});
+
 	it("skips HTML comments so commented script tags do not hide following text", () => {
 		const commented = "<!-- <script>draft</script --><p>Visible words</p>";
 		expect(stripScriptsAndStyles(commented)).toBe(commented);
