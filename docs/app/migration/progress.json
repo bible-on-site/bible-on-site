@@ -78,7 +78,7 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented with unit coverage and API 35 emulator smoke evidence; full UX parity reassessment remains part of #4390.",
+			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented. The #4390 audit retains Material 3 filter chips because they expose the active scope. Entry and category intro HTML preserve headings, underlines, and RTL alignment in the parity changes; heading and underline spans were tested on API 35. Side-by-side RTL evidence is pending. The linked relative lists aid compact and screen-reader use, but do not replace the MAUI family tree's visual relationship structure.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
 			"criteria": [
 				"tanahpedia#AC-1",
@@ -110,9 +110,15 @@
 				"navigation#AC-1",
 				"navigation#AC-2",
 				"navigation#AC-3",
-				"startup-and-connectivity#AC-4",
-				"startup-and-connectivity#AC-6"
+				"startup-and-connectivity#AC-4"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "The #4390 parity changes restore the startup brand mark and Material 3 progress indicator alongside the announced status. With animations disabled, the indicator is static instead of spinning. Device comparison of this loading surface is pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": ["startup-and-connectivity#AC-6"]
 		},
 		{
 			"platforms": ["android"],
@@ -130,7 +136,6 @@
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": [
 				"perek-reader#AC-1",
-				"perek-reader#AC-2",
 				"perek-reader#AC-4",
 				"perek-reader#AC-6",
 				"perek-reader#AC-9",
@@ -145,14 +150,22 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Authors browsing with counts, offline exact-revision article bodies, retryable detail failures, and author-to-scoped-list navigation are implemented. Emulator evidence used synthetic cached data; the full offline matrix remains part of #4390.",
+			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Comparison evidence is pending.",
+			"blocker": "Related reader chrome gap: user scrolling hides chrome immediately instead of revealing it and letting it hide on idle. PerekReaderSurface.kt overlaps PR #4425; coordinate the fix after that change.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"criteria": ["perek-reader#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Authors browsing with counts, offline exact-revision article bodies, retryable detail failures, and author-to-scoped-list navigation are implemented. The #4390 parity changes restore the two-column portrait card grid, with one column in narrow windows or with enlarged fonts so labels can wrap. Local search and retry stay available. The column policy has host tests; visual comparison and the full offline matrix remain pending. Article detail still lacks MAUI's inline audio/video segments.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4395"],
 			"criteria": ["articles#AC-1", "articles#AC-6"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "All three Al Heperek faces are bundled and wired through Compose, View, canvas, and rich-text rendering with offline phone/tablet evidence; mixed Latin fallback capture remains part of #4390.",
+			"note": "All three Al Heperek faces are bundled and wired through Compose, View, canvas, and rich-text rendering. The #4390 parity changes apply Al Heperek to the illustration-unavailable message as well as the caption and position label. Device evidence for the unavailable state and mixed Hebrew/Latin fallback remains pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4387"],
 			"criteria": ["text-display#AC-8"]
 		},
@@ -186,7 +199,7 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "Recitation, articles and search are not implemented yet.",
+			"blocker": "Recitation, articles and search surfaces exist; airplane-mode parity and reading-mode behavior still need criterion-specific verification.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": [
 				"perek-reader#AC-3",
@@ -197,11 +210,51 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "Some destinations are still scaffold surfaces.",
+			"note": "The #4390 parity changes restore the decorative wordmark book icon, destination icons, and full-width Parasha and Moadim hero cards with the MAUI calls to action and Moadim badge. Adaptive Material 3 columns stay for ordinary tiles to use wider windows without demoting the heroes. Comparable-width visual and navigation evidence is pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": ["home-screen#AC-6"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The #4390 parity changes give Search's 5–50 result-limit stepper labeled 48 dp Material 3 buttons (step 5) and restore the decorative recent-search clock. The step bounds have host tests; TalkBack and visual comparison are pending. Tri-state sefer filters stay because they show partial selection without changing the available filters. Neither implementation exposes the spec's load-more control in the results list.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"criteria": ["home-screen#AC-7"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "Related #4390 Bookmarks parity: Back from a perek restores the first visible row and offset. Host tests cover the scroll anchor; device evidence is pending. Labeled Material 3 actions and the focused rename dialog keep edit and remove discoverable without relying on icon tooltips.",
+			"blocker": "Preferences still needs a category overview with live summaries, a separate Packs view whose Back restores the overview, and the Sound and Support surfaces.",
+			"criteria": ["preferences-and-sync#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The #4390 audit found day-to-perek navigation and same-visit calendar restoration in source. Material 3 pickers and scrollable controls remain useful in short windows; comparison evidence is pending.",
+			"blocker": "The calendar drops the selected date before article resolution. Carry the date through the reader route and its snapshot, then use it in the article provider. ShellArticles.kt overlaps PR #4425.",
+			"criteria": ["learning-calendar#AC-4", "articles#AC-5"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The #4390 parity changes preserve the Parasha list row and offset on Back and keep the reader position for the same unit. Host tests cover retained anchors and the reset on a different unit. Material 3 sefer and minhag chips expose selection and shorten navigation; device comparison is pending.",
+			"blocker": "Reader interaction parity remains: Parasha needs RTL unit swipes, direct picker and weekly jump, reading modes, chained playback, and perek-target resume.",
+			"criteria": ["division-readers#AC-1", "division-readers#AC-7"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The hinge-safe Material 3 Masora picker keeps Back and Close reachable in compact windows. Moadim cards and retry keep cached catalogue content accessible when refresh fails. Device comparison is pending.",
+			"blocker": "Shared reader interaction parity remains: Masora needs adjacent-unit swipes, a tappable source heading, focused pasuk/commentary and playback. Moadim needs adjacent navigation, verse actions, article mode, section playback, and catalogue refresh on reconnect.",
+			"criteria": ["division-readers#AC-3", "division-readers#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"blocker": "In-article navigation and startup cache behavior still need criterion-specific verification.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
 			"criteria": [
-				"home-screen#AC-6",
-				"home-screen#AC-7",
 				"navigation#AC-6",
 				"startup-and-connectivity#AC-2",
 				"startup-and-connectivity#AC-5"

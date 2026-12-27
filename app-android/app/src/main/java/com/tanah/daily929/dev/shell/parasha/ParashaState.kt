@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.shell.parasha
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,13 +33,31 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /** User actions emitted by [ParashaReaderContent]. */
-internal class ParashaReaderCallbacks(
+internal class ParashaNavigation(
     val onBackToList: () -> Unit,
     val onSelectParasha: (Int) -> Unit,
-    val onSelectAliyahCustom: (String) -> Unit,
-    val onSelectHaftaraCustom: (String) -> Unit,
     val onOpenPerek: (Int) -> Unit,
 )
+
+internal class ParashaReaderCallbacks(
+    val navigation: ParashaNavigation,
+    val onSelectAliyahCustom: (String) -> Unit,
+    val onSelectHaftaraCustom: (String) -> Unit,
+)
+
+internal class ParashaScrollState {
+    val catalog = LazyListState()
+    private var readerUnitId: Int? = null
+    private var readerState = LazyListState()
+
+    fun readerFor(unitId: Int): LazyListState {
+        if (readerUnitId != unitId) {
+            readerUnitId = unitId
+            readerState = LazyListState()
+        }
+        return readerState
+    }
+}
 
 /** Observable UI state and background loader for the native Parasha list and reader. */
 internal class ParashaUiState(

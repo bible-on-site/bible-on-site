@@ -162,7 +162,9 @@ internal class ShellNavigator(
         if (!state.startupComplete) {
             return
         }
-        val route = state.navigationModel.currentRoute()
+        val stack = state.navigationModel.stackSnapshot()
+        state.retainListScrollFor(stack)
+        val route = stack.last()
         if (route !is ShellRoute.PerekReader) {
             state.readerSurface?.release()
             state.readerSurface = null
