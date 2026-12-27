@@ -50,7 +50,7 @@ extension TanahDaily929UITests {
 
     @MainActor
     func testDailyNotificationPreferencesTogglePersistsAndHandlesDeniedPermission() {
-        let grantedApp = launchReminderApp(permission: "granted")
+        let grantedApp = launchReminderPreferences(permission: "granted")
         openDailyReminderSection(in: grantedApp)
         let toggle = grantedApp.switches["DailyPerekPushSwitch"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -72,7 +72,7 @@ extension TanahDaily929UITests {
         XCTAssertTrue(waitForSwitchValue("0", on: reloadedToggle))
         grantedApp.terminate()
 
-        let deniedApp = launchReminderApp(permission: "denied")
+        let deniedApp = launchReminderPreferences(permission: "denied")
         openDailyReminderSection(in: deniedApp)
         let deniedToggle = deniedApp.switches["DailyPerekPushSwitch"]
         XCTAssertTrue(deniedToggle.waitForExistence(timeout: 5))
@@ -90,19 +90,23 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func launchReminderApp(permission: String) -> XCUIApplication {
+    private func launchReminderPreferences(permission: String) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
         app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
         app.launchEnvironment["TANAH_UI_TEST_REMINDER_PERMISSION"] = permission
         app.launch()
+        let preferences = app.buttons["HomePreferences"]
+        XCTAssertTrue(preferences.waitForExistence(timeout: 15))
+        preferences.tap()
         return app
     }
 
     @MainActor
     private func openDailyReminderSection(in app: XCUIApplication) {
-        openCustomPreferences(in: app)
+        // Relaunching with the same state ID restores Preferences after a transient Home screen.
+        XCTAssertTrue(app.buttons["AliyahMinhagPicker"].waitForExistence(timeout: 15))
         let form =
             app.collectionViews["PreferencesForm"].exists
             ? app.collectionViews["PreferencesForm"]

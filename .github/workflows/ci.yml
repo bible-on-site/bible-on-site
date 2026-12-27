@@ -2915,7 +2915,9 @@ jobs:
           key: ${{ runner.os }}-playwright-shell-webkit-${{ needs.setup_env.outputs.website_playwright_version }}
 
   app_ios_swift_ci:
-    timeout-minutes: 20
+    # Run 52027533745 spent 11m31s through unit tests and finished only
+    # 12 of 19 serial UI tests before the previous 20-minute deadline.
+    timeout-minutes: 40
     name: App iOS Swift scaffold CI
     runs-on: xcode-27
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly

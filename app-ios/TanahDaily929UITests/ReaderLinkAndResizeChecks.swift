@@ -126,11 +126,19 @@ extension TanahDaily929UITests {
     }
 
     private func pasukAtReadingEdge(reader: XCUIElement) -> Int? {
-        let top = reader.frame.minY
-        return reader.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "ReaderPasuk-"))
-            .allElementsBoundByIndex
-            .first { $0.frame.maxY > top + 1 && $0.frame.minY < reader.frame.maxY }
-            .flatMap { Int($0.identifier.dropFirst("ReaderPasuk-".count)) }
+        // Read the pane and its rows together so each poll needs only one accessibility snapshot.
+        guard let pane = try? reader.snapshot() else { return nil }
+        let prefix = "ReaderPasuk-"
+        var pending = Array(pane.children.reversed())
+        while let row = pending.popLast() {
+            if row.elementType == .staticText, row.identifier.hasPrefix(prefix),
+                row.frame.maxY > pane.frame.minY + 1, row.frame.minY < pane.frame.maxY
+            {
+                return Int(row.identifier.dropFirst(prefix.count))
+            }
+            pending.append(contentsOf: row.children.reversed())
+        }
+        return nil
     }
 
     @MainActor
