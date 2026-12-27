@@ -96,13 +96,24 @@ private class AuthorPortraitDiskCache(private val directory: File) {
             try {
                 temporary.writeBytes(bytes)
                 temporary.setLastModified(savedAt)
-                if (temporary.renameTo(portraitFile(authorId))) trim()
+                if (moveReplacing(temporary, portraitFile(authorId))) trim()
             } finally {
                 temporary.delete()
             }
         } catch (_: IOException) {
             return
         }
+    }
+
+    /**
+     * Atomic replacement on the Android/Linux runtime, where `renameTo` replaces
+     * an existing target. Windows JVMs refuse that, so the stale entry is
+     * deleted first there — a cache-only, self-healing fallback that the
+     * production runtime never takes.
+     */
+    private fun moveReplacing(source: File, target: File): Boolean {
+        if (source.renameTo(target)) return true
+        return target.delete() && source.renameTo(target)
     }
 
     private fun portraitFile(authorId: Int) = File(directory, "$authorId.jpg")

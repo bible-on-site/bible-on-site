@@ -1,19 +1,23 @@
 package com.tanah.daily929.dev.reader.ui
 
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import com.tanah.daily929.dev.R
-import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
- * הסתר שם השם), the עשרת הדברות taamim cycle, the bookmark toggle, and the
+ * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, and the
  * scroll-to-start action. Extracted from the surface so the menu carries its
  * own cohesion exactly like the reference overlay.
  */
@@ -34,12 +38,12 @@ internal class ReaderMenuController(
     fun showMenu() {
         val overlay = surface.menuOverlayFrame
         overlay.removeAllViews()
-        val wrap = LinearLayout(context)
+        val wrap = ScrollView(context)
         wrap.addView(
             buildMenuPanel(),
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
         overlay.addView(
@@ -90,17 +94,21 @@ internal class ReaderMenuController(
         if (!surface.articleMode.open) {
             addScriptureActions(panel)
         }
+        panel.addView(menuAction("שיתוף הפרק") {
+            hideMenu()
+            surface.selectionChrome.shareChapter()
+        })
+        panel.addView(menuAction("העדפות") {
+            hideMenu()
+            surface.onOpenPreferences?.invoke()
+        })
         return panel
     }
 
     private fun addScriptureActions(panel: LinearLayout) {
         if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
-            panel.addView(
-                menuAction(taamimLabel()) {
-                    surface.controller.modes.applyTaamimMode(nextTaamimMode())
-                    hideMenu()
-                },
-            )
+            panel.addView(menuRow("טעמי עשרת הדברות"))
+            panel.addView(taamimChoices())
         }
         panel.addView(
             menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
@@ -158,16 +166,32 @@ internal class ReaderMenuController(
 
     private fun isBookmarked(): Boolean = surface.preferences.bookmarkedPerakim.contains(surface.displayedPerekId)
 
-    private fun taamimLabel(): String = when (surface.preferences.taamimMode) {
-        AppPreferences.TAAMIM_TACHTON -> "עשרת הדברות: טעם תחתון"
-        AppPreferences.TAAMIM_ELYON -> "עשרת הדברות: טעם עליון"
-        else -> "עשרת הדברות: טעם משולב"
-    }
-
-    private fun nextTaamimMode(): TaamimMode = when (surface.preferences.taamimMode) {
-        AppPreferences.TAAMIM_MESHULAV -> TaamimMode.TACHTON
-        AppPreferences.TAAMIM_TACHTON -> TaamimMode.ELYON
-        else -> TaamimMode.MESHULAV
+    private fun taamimChoices(): RadioGroup = RadioGroup(context).apply {
+        val current = surface.controller.modes.taamimMode()
+        val dark = ReaderTheme.isDark(context)
+        val tint = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(ReaderTheme.primaryInk(dark), ReaderTheme.secondaryInk(dark)),
+        )
+        val choices = listOf(
+            TaamimMode.MESHULAV to "משולב",
+            TaamimMode.TACHTON to "טעם תחתון",
+            TaamimMode.ELYON to "טעם עליון",
+        )
+        choices.forEach { (mode, label) ->
+            addView(RadioButton(context).apply {
+                id = View.generateViewId()
+                text = label
+                typeface = AlHeperekFace.Regular.load(context)
+                setTextColor(ReaderTheme.bodyInk(dark))
+                buttonTintList = tint
+                isChecked = mode == current
+                setOnClickListener {
+                    surface.controller.modes.applyTaamimMode(mode)
+                    hideMenu()
+                }
+            })
+        }
     }
 
     /** Menu constants. */
