@@ -12,7 +12,10 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
+import java.util.UUID
 
 /**
  * The product shell activity — the native offline shell's host. It is a thin
@@ -21,9 +24,8 @@ import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
  * creation, deep-link intents, process-death state, and destruction and hosts
  * the Compose Material 3 surface.
  *
- * Configuration changes are fully handled (see the manifest) exactly like the
- * reference — rotation never recreates the surface, while genuine process
- * death restores through the versioned navigation snapshot.
+ * Rotation and resizing never recreate the surface. Font-scale changes rebuild
+ * the native reader's cached text metrics through the normal restoration path.
  *
  * Back handling keeps the platform's dual mechanism. The manifest opts into
  * `OnBackInvokedDispatcher`, so on API 33+ every back invocation (gesture or
@@ -35,11 +37,13 @@ import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
  */
 open class ProductShellActivity : ComponentActivity() {
     private lateinit var controller: ProductShellController
+    private var fontScale = 1f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        controller = ProductShellController(this)
+        fontScale = resources.configuration.fontScale
+        controller = ProductShellController(this, ViewModelProvider(this)[ReaderRecreationSession::class.java].id)
         controller.onCreate(savedInstanceState)
         lifecycle.addObserver(controller.connectivity)
         setContent {
@@ -105,6 +109,11 @@ open class ProductShellActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (fontScale != newConfig.fontScale) {
+            fontScale = newConfig.fontScale
+            recreate()
+            return
+        }
         // The manifest handles uiMode/rotation without recreation, so the
         // edge-to-edge system-bar contrast is re-applied against the live
         // configuration when dark/light mode or display metrics change.
@@ -155,6 +164,11 @@ open class ProductShellActivity : ComponentActivity() {
         controller.onDestroy()
         super.onDestroy()
     }
+}
+
+/** Identity retained by the same Activity across recreation, but not across process death. */
+internal class ReaderRecreationSession : ViewModel() {
+    val id: String = UUID.randomUUID().toString()
 }
 
 private fun isPreDispatcherBack(keyCode: Int): Boolean =

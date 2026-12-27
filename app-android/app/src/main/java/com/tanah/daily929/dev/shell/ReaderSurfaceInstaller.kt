@@ -78,6 +78,11 @@ internal class ReaderSurfaceInstaller(
         // Initial navigation intentionally clears selection like any perek change;
         // the restored logical selection belongs to the resolved perek and is applied after it.
         controller.restoreSelection(interaction?.selectedPasukNums.orEmpty())
+        surface.recitation.pendingSnapshot = state.recitationRestore?.takeIf {
+            it.perekId == resolution.perekId && resolution.source != ReaderLaunchResolution.Source.DEEP_LINK
+        }
+        state.recitationRestore = null
+        surface.recitation.refresh()
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,

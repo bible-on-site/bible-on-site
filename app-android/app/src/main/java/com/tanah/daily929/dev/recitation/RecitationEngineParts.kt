@@ -58,6 +58,7 @@ internal class RecitationDeck(
         private set
 
     private var timeline = RecitationTimeline(null)
+    val sourcePosition: Double? get() = timeline.sourcePosition(player.positionMs)
     private var perekId = 0
     private var word: RecitationWord? = null
     private val highlightTick = object : Runnable {
@@ -98,6 +99,11 @@ internal class RecitationDeck(
         player.pause()
         state = RecitationState.PAUSED
         scheduler.cancel(highlightTick)
+    }
+
+    fun showPaused(positionMs: Double) {
+        state = RecitationState.PAUSED
+        show(timeline.wordAt(positionMs))
     }
 
     /** Applies live speed and volume. */

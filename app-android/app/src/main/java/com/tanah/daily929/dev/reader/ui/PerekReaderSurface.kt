@@ -901,7 +901,7 @@ class PerekReaderSurface(
             if (focused != null && payload.perekId == displayedPerekId && !taamimTablePending) {
                 pendingFocusedPasuk = null
                 payload.pesukim.firstOrNull { it.pasukNum == focused }?.let { pasuk ->
-                    page.post { perushimChrome.focusedPasuk.open(pasuk) }
+                    page.post { perushimChrome.focusedPasuk.open(pasuk, playPreview = false) }
                 }
             }
         }
