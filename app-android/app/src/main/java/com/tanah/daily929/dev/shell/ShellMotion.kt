@@ -1,5 +1,18 @@
 package com.tanah.daily929.dev.shell
 
+import android.content.Context
+import android.provider.Settings
+
+/** Whether system animator animations are enabled (false when ANIMATOR_DURATION_SCALE == 0). */
+internal fun areSystemAnimationsEnabled(context: Context): Boolean =
+    ShellMotion.animationsEnabled(
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ),
+    )
+
 /** Pure interaction-motion decisions shared by the shell surfaces. */
 internal object ShellMotion {
     /** Width below Material's medium window-size breakpoint, where the picker is a sheet. */
@@ -7,6 +20,9 @@ internal object ShellMotion {
 
     /** Height below which transient picker surfaces must use nearly all available space. */
     const val SHORT_WINDOW_HEIGHT_LIMIT_DP = 360f
+
+    /** Whether motion animations should run for the given system animator duration scale. */
+    fun animationsEnabled(animatorDurationScale: Float): Boolean = animatorDurationScale > 0f
 
     /** Compact windows use the modal bottom sheet; medium and expanded windows use a dialog. */
     fun useBottomSheet(widthDp: Float): Boolean = widthDp < COMPACT_WIDTH_LIMIT_DP

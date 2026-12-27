@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.tanahpedia
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -101,7 +102,7 @@ private fun PediaCategoryContent(
         PediaCategoryFilters(type, sub, actions.selectSub)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             intro?.content?.takeIf { it.isNotBlank() }?.let { html ->
-                item { PediaHtml(html, actions.navigation.openLink) }
+                item { PediaHtml(html, actions.navigation.openLink, modifier = Modifier.fillMaxWidth()) }
             }
             if (type == "PLACE") {
                 item {

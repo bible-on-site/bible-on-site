@@ -52,6 +52,7 @@ internal class SelectionChromeController(
             textSize = 22f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
+            announceAsButton()
             setOnClickListener { surface.navigation.clearAllSelections() }
         }
         bar.addView(
@@ -114,6 +115,7 @@ internal class SelectionChromeController(
         button.textSize = SELECTION_ACTION_TEXT_SIZE_SP
         button.setTextColor(Color.WHITE)
         button.gravity = Gravity.CENTER
+        button.announceAsButton()
         button.setPadding(
             surface.dp(SELECTION_ACTION_HORIZONTAL_PADDING_DP),
             0,

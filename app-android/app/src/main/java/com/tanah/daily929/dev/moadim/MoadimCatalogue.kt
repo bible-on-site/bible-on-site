@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.moadim
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.DivisionStep
+import com.tanah.daily929.dev.shell.divisionNeighbor
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,6 +16,10 @@ internal data class MoadimCatalogue(val moadim: List<Moed>) {
     }
 
     fun find(slug: String): Moed? = moadim.firstOrNull { it.slug == slug && it.published }
+
+    fun neighbor(slug: String, step: DivisionStep): Moed? = published().moadim.let { ordered ->
+        ordered.divisionNeighbor(ordered.indexOfFirst { it.slug == slug }, step)
+    }
 }
 
 @Serializable

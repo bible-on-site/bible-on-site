@@ -12,6 +12,7 @@ import com.tanah.daily929.dev.search.SearchKind
 import com.tanah.daily929.dev.search.SearchResult
 import com.tanah.daily929.dev.search.ui.SearchScreen
 import com.tanah.daily929.dev.search.ui.SearchScreenState
+import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 
 /**
  * The in-reader floating chapter search — a Compose overlay painted above
@@ -76,7 +77,9 @@ internal class ReaderSearchOverlay(
         state = screenState
         val view = ComposeView(surface.context).apply {
             setContent {
-                SearchScreen(state = screenState, onCloseSearch = ::close)
+                BibleOnSiteTheme {
+                    SearchScreen(state = screenState, onCloseSearch = ::close)
+                }
             }
         }
         composeView = view

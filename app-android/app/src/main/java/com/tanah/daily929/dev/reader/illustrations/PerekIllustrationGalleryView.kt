@@ -21,7 +21,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.core.view.isVisible
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
@@ -267,7 +266,7 @@ private fun styledCaption(item: GalleryIllustration): CharSequence {
 private class IllustrationFrame(context: Context) : FrameLayout(context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     private val spinner = ProgressBar(context).apply { contentDescription = "טוען איור" }
-    private val unavailable = TextView(context).apply {
+    private val unavailable = alHeperekTextView(context).apply {
         text = "האיור אינו זמין כרגע"
         textSize = UNAVAILABLE_TEXT_SP
         gravity = Gravity.CENTER

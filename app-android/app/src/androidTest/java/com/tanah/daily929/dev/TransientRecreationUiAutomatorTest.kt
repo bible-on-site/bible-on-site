@@ -54,12 +54,16 @@ class TransientRecreationUiAutomatorTest {
         harness.launchReader()
         harness.clickResource("ReaderMenuButton")
         assertTrue(harness.waitForResource(READER_MENU))
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        instrumentation.runOnMainSync {
+            val row = surface.menuOverlayFrame.findViewById<android.view.View>(R.id.TikkunKorimCheckBox)
+            assertTrue("the menu row did not take keyboard focus", row.requestFocusFromTouch())
+        }
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         assertTrue(harness.waitForResource(READER_MENU))
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
         assertTrue(harness.waitUntilGone(READER_MENU))
         assertTrue(harness.waitForResource(ID_READER_SURFACE))
-        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
         instrumentation.runOnMainSync { assertEquals(ADAPTIVE_TEST_PEREK_ID, surface.displayedPerekId) }
     }
 

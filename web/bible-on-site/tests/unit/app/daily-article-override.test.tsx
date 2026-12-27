@@ -107,6 +107,7 @@ describe("useDailyArticleOverride", () => {
 
 		await waitFor(() => expect(mockGetDailyArticleOverride).toHaveBeenCalled());
 		expect(result.current).toBeNull();
+		expect(mockGetPerekIdByDate).not.toHaveBeenCalled();
 	});
 
 	it("keeps the static list when the lookup fails", async () => {
