@@ -15,6 +15,43 @@ test("the repository Renovate configuration passes the structural validation", (
 	assert.deepEqual(validateRenovateConfig(REPO_ROOT), []);
 });
 
+test("Maven Central mirrors stay out of the Gradle Plugin Portal redirect path", () => {
+	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
+	const mavenRules = config.packageRules.filter(
+		(candidate) =>
+			candidate.matchDatasources?.includes("maven") && candidate.registryUrls,
+	);
+	const generalIndex = mavenRules.findIndex(
+		(candidate) => !candidate.matchPackageNames,
+	);
+	const pluginIndex = mavenRules.findIndex((candidate) =>
+		candidate.matchPackageNames?.includes("/\\.gradle\\.plugin$/"),
+	);
+
+	assert.notEqual(generalIndex, -1, "renovate.json must mirror ordinary Maven lookups");
+	assert.notEqual(pluginIndex, -1, "renovate.json must scope the portal to plugin markers");
+	assert.ok(
+		pluginIndex > generalIndex,
+		"the narrower plugin-marker rule must override the general Maven rule",
+	);
+	assert.deepEqual(mavenRules[generalIndex].registryUrls, [
+		"https://dl.google.com/dl/android/maven2/",
+		"https://maven-central.storage-download.googleapis.com/maven2/",
+	]);
+	assert.equal(
+		mavenRules[generalIndex].registryUrls.some((url) =>
+			url.includes("plugins.gradle.org") || url.includes("repo.maven.apache.org") || url.includes("repo1.maven.org"),
+		),
+		false,
+		"ordinary Maven lookups must not reach the portal or Central directly",
+	);
+	assert.deepEqual(mavenRules[pluginIndex].registryUrls, [
+		"https://dl.google.com/dl/android/maven2/",
+		"https://maven-central.storage-download.googleapis.com/maven2/",
+		"https://plugins.gradle.org/m2/",
+	]);
+});
+
 test("Firebase transport-support floors hold only major updates", () => {
 	const config = JSON.parse(readFileSync(join(REPO_ROOT, "renovate.json"), "utf8"));
 	const rule = config.packageRules.find(
