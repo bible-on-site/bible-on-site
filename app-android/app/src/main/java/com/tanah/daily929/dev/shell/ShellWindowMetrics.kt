@@ -3,22 +3,79 @@ package com.tanah.daily929.dev.shell
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
-import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+
+internal val LocalShellWindowMetrics = compositionLocalOf<ShellWindowMetrics?> { null }
+
+@Composable
+internal fun OrdinaryHingePane(
+    window: ShellWindowMetrics,
+    avoidHinge: Boolean = true,
+    content: @Composable (ShellWindowMetrics) -> Unit,
+) {
+    val fitPane = avoidHinge && window.hasObstructingHinge
+    val layoutWindow = if (fitPane) insetAdjustedWindowMetrics(window) else window
+    val paneModifier = if (fitPane) {
+        Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .hingeClearPadding(layoutWindow)
+            .clipToBounds()
+    } else {
+        Modifier
+    }
+    Box(Modifier.fillMaxSize().then(paneModifier)) {
+        content(if (fitPane) ShellAdaptive.windowInsideHinge(layoutWindow) else window)
+    }
+}
+
+internal fun Modifier.hingeClearPadding(window: ShellWindowMetrics): Modifier {
+    val insets = ShellAdaptive.singlePaneHingeInsets(window)
+    return absolutePadding(insets.leftDp.dp, insets.topDp.dp, insets.rightDp.dp, insets.bottomDp.dp)
+}
+
+@Composable
+internal fun insetAdjustedWindowMetrics(
+    windowMetrics: ShellWindowMetrics,
+    insets: WindowInsets = WindowInsets.safeDrawing,
+): ShellWindowMetrics {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    return with(density) {
+        ShellAdaptive.windowInsideInsets(
+            window = windowMetrics,
+            leftDp = insets.getLeft(this, layoutDirection).toDp().value,
+            topDp = insets.getTop(this).toDp().value,
+            rightDp = insets.getRight(this, layoutDirection).toDp().value,
+            bottomDp = insets.getBottom(this).toDp().value,
+        )
+    }
+}
 
 /**
  * Observes the live window through Material's window-size classifier and

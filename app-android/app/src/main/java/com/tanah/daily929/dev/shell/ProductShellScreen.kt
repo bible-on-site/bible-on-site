@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,24 +86,43 @@ internal fun ProductShellScreen(
             .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
+        CompositionLocalProvider(LocalShellWindowMetrics provides windowMetrics) {
+            ProductShellContent(state, navigator, backPipeline, windowMetrics)
+        }
+    }
+}
+
+@Composable
+private fun ProductShellContent(
+    state: ShellState,
+    navigator: ShellNavigator,
+    backPipeline: ShellBackPipeline,
+    windowMetrics: ShellWindowMetrics,
+) {
+    val isReader = state.navigationModel.currentRoute() is ShellRoute.PerekReader
+    val keepInPane = windowMetrics.hasObstructingHinge && !isReader
+    Box {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val scale = ShellMotion.predictiveScale(state.predictiveBackProgress)
+                    val progress = if (keepInPane) 0f else state.predictiveBackProgress
+                    val scale = ShellMotion.predictiveScale(progress)
                     scaleX = scale
                     scaleY = scale
                     translationX = ShellMotion.predictiveTranslationPx(
-                        progress = state.predictiveBackProgress,
+                        progress = progress,
                         edgeDirection = state.predictiveBackEdgeDirection,
                         maxTranslationPx = PREDICTIVE_BACK_TRANSLATION.dp.toPx(),
                     )
                 },
         ) {
             if (!state.startupComplete) {
-                LoadingScreen()
+                OrdinaryHingePane(windowMetrics) { LoadingScreen() }
             } else {
-                val capsuleVisible = isBackCapsuleVisible(state)
+                val capsuleVisible = remember(state.preferences, state.preferenceVersion) {
+                    state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
+                }
                 val navigationVersion = state.navigationVersion
                 val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
                     navigationHistoryPresent = state.navigationModel.canPop,
@@ -114,7 +132,8 @@ internal fun ProductShellScreen(
                 ShellCapsuleOverlay(
                     visible = capsuleVisible,
                     backEnabled = capsuleBackEnabled,
-                    railVisible = ShellAdaptive.navigationRailVisible(windowMetrics),
+                    windowMetrics = windowMetrics,
+                    keepInPane = keepInPane,
                     onBack = backPipeline::handleBackPress,
                     onHome = navigator::navigateHome,
                 )
@@ -141,23 +160,25 @@ internal fun ProductShellScreen(
 }
 
 @Composable
-private fun isBackCapsuleVisible(state: ShellState): Boolean =
-    remember(state.preferences, state.preferenceVersion) {
-        state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
-    }
-
-@Composable
 private fun ShellCapsuleOverlay(
     visible: Boolean,
     backEnabled: Boolean,
-    railVisible: Boolean,
+    windowMetrics: ShellWindowMetrics,
+    keepInPane: Boolean,
     onBack: () -> Unit,
     onHome: () -> Unit,
 ) {
+    val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
+    val hingePadding = if (keepInPane) {
+        Modifier.hingeClearPadding(insetAdjustedWindowMetrics(windowMetrics))
+    } else {
+        Modifier
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
+            .then(hingePadding)
             .padding(start = if (railVisible) ShellAdaptive.NAVIGATION_RAIL_WIDTH_DP.dp else 0.dp),
     ) {
         if (visible) {
@@ -255,7 +276,7 @@ private fun ShellAnimatedDestinations(
     state: ShellState,
     navigator: ShellNavigator,
     capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    contentWindow: ShellWindowMetrics,
     discoveryState: SaveableStateHolder,
     pediaState: TanahpediaState,
     moadim: MoadimRepository,
@@ -263,72 +284,79 @@ private fun ShellAnimatedDestinations(
     val context = LocalContext.current
     val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) != 0f
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
     AnimatedContent(
         targetState = frame,
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            shellNavigationTransition(animationsEnabled, initialState.depth, targetState.depth)
+            shellNavigationTransition(
+                animationsEnabled, contentWindow.hasObstructingHinge, initialState.depth, targetState.depth,
+            )
         },
         label = "ShellNavigation",
         contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
-        when (val route = target.route) {
-            is ShellRoute.Home -> HomeScreen(
-                featuredState = state.featuredCard,
-                masoraVisible = state.preferences?.masoraMenuEnabled == true,
-                capsuleVisible = capsuleVisible,
-                preferenceVersion = state.preferenceVersion,
-                windowMetrics = windowMetrics,
-                callbacks = homeCallbacks(navigator),
-            )
-            ShellRoute.HomeSearch ->
-                discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
-                    GlobalSearchDestination(state, navigator, capsuleVisible)
+        OrdinaryHingePane(contentWindow, avoidHinge = target.route !is ShellRoute.PerekReader) { windowMetrics ->
+            when (val route = target.route) {
+                is ShellRoute.Home -> HomeScreen(
+                    featuredState = state.featuredCard,
+                    masoraVisible = state.preferences?.masoraMenuEnabled == true,
+                    capsuleVisible = capsuleVisible,
+                    preferenceVersion = state.preferenceVersion,
+                    windowMetrics = windowMetrics,
+                    callbacks = homeCallbacks(navigator),
+                )
+                ShellRoute.HomeSearch ->
+                    discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
+                        GlobalSearchDestination(state, navigator, capsuleVisible)
+                    }
+                ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
+                    MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
+                        navigator.pushUser(ShellRoute.MoedDetail(slug))
+                    }
+                ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.AUTHORS) ->
+                    discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
+                        AuthorsDestination(state, capsuleVisible, windowMetrics)
+                    }
+                ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
+                    BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
+                is ShellRoute.MoedDetail -> {
+                    val preferences = state.preferences
+                    val masking = remember(preferences, state.preferenceVersion) {
+                        preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
+                    }
+                    MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
                 }
-            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.MOADIM_LIST) ->
-                MoadimListScreen(moadim, capsuleVisible, catalogueScrollState) { slug ->
-                    navigator.pushUser(ShellRoute.MoedDetail(slug))
+                else -> if (route.isTanahpedia()) {
+                    TanahpediaDestination(
+                        route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics,
+                    )
+                } else {
+                    ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
                 }
-            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.AUTHORS) ->
-                discoveryState.SaveableStateProvider(checkNotNull(route.discoveryStateKey(target.depth))) {
-                    AuthorsDestination(state, capsuleVisible, windowMetrics)
-                }
-            ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
-                BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
-            is ShellRoute.MoedDetail -> {
-                val preferences = state.preferences
-                val masking = remember(preferences, state.preferenceVersion) {
-                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
-                }
-                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
-            }
-            else -> if (route.isTanahpedia()) {
-                TanahpediaDestination(route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics)
-            } else {
-                ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
             }
         }
     }
 }
 
-private fun shellNavigationTransition(animationsEnabled: Boolean, fromDepth: Int, toDepth: Int): ContentTransform =
-    when {
-        !animationsEnabled -> EnterTransition.None togetherWith ExitTransition.None
-        toDepth > fromDepth ->
-            // Hebrew RTL forward motion mirrors Android's LTR push choreography.
-            (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                .togetherWith(slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
-        toDepth < fromDepth ->
-            (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
-                .togetherWith(slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
-        else -> fadeIn() togetherWith fadeOut()
-    }
+private fun shellNavigationTransition(
+    animationsEnabled: Boolean,
+    hasObstructingHinge: Boolean,
+    fromDepth: Int,
+    toDepth: Int,
+): ContentTransform = when {
+    !animationsEnabled -> EnterTransition.None togetherWith ExitTransition.None
+    hasObstructingHinge -> fadeIn() togetherWith fadeOut()
+    toDepth > fromDepth ->
+        // Hebrew RTL forward motion mirrors Android's LTR push choreography.
+        (slideInHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+            .togetherWith(slideOutHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+    toDepth < fromDepth ->
+        (slideInHorizontally { width -> width / NAVIGATION_PARALLAX_DIVISOR } + fadeIn())
+            .togetherWith(slideOutHorizontally { width -> -width / NAVIGATION_PARALLAX_DIVISOR } + fadeOut())
+    else -> fadeIn() togetherWith fadeOut()
+}
 
 /** Renders implemented non-home destinations and the remaining scaffold surfaces. */
 @Composable
@@ -426,7 +454,7 @@ private fun homeCallbacks(navigator: ShellNavigator): HomeScreenCallbacks =
 
 @Composable
 private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
-    AlertDialog(
+    HingeClearAlertDialog(
         onDismissRequest = { resolve(false) },
         modifier = Modifier
             .widthIn(max = EXIT_DIALOG_MAX_WIDTH.dp)
