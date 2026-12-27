@@ -824,7 +824,11 @@ class PerekPageContentView(
                 }
                 cancel()
                 val destination = (contentTopInScroll(row, scrollView) - topInset).coerceAtLeast(0)
-                scrollView.smoothScrollTo(0, destination)
+                if (com.tanah.daily929.dev.shell.areSystemAnimationsEnabled(context)) {
+                    scrollView.smoothScrollTo(0, destination)
+                } else {
+                    scrollView.scrollTo(0, destination)
+                }
                 // Following skips the landing flash, which would clear the row's selection tint.
                 if (!onlyIfHidden) flashLandedRow(row, pasukNum, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS)
             }

@@ -11,6 +11,7 @@ import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
+import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.reader.ui.dp
 
 /**
@@ -34,7 +35,7 @@ internal class PerushimProgressHairline(
         view.id = R.id.PerushReadingProgressBar
         ProductionAutomation.apply(view, "PerushReadingProgressBar")
         view.contentDescription = "התקדמות קריאת הפירושים המוצגים"
-        view.setFillColor(COMMENTARY_PROGRESS_INK)
+        view.setFillColor(ReaderTheme.commentaryInk(ReaderTheme.isDark(surface.context)))
         view.visibility = View.GONE
         surface.progressTrack.addView(
             view,
@@ -98,6 +99,5 @@ internal class PerushimProgressHairline(
 
     private companion object {
         private const val PERUSH_PROGRESS_HEIGHT_DP = 2f
-        private const val COMMENTARY_PROGRESS_INK = 0xFF295D9D.toInt()
     }
 }

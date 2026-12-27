@@ -73,7 +73,7 @@ internal fun PerushimBottomSheetHost(
                 sheetPeekHeight = partialHeight,
                 sheetDragHandle = {
                     BottomSheetDefaults.DragHandle(
-                        modifier = Modifier.automationResourceId("PerushimDragHandle"),
+                        modifier = Modifier.automationResourceId("PerushimDragHandle", DRAG_HANDLE_DESCRIPTION),
                     )
                 },
                 sheetSwipeEnabled = true,
@@ -107,3 +107,4 @@ private const val TOP_CHROME_CLEARANCE_DP = 56
 
 /** Material's default drag handle is 4dp of ink inside 22dp vertical padding on both sides. */
 private const val DRAG_HANDLE_TOTAL_HEIGHT_DP = 48
+private const val DRAG_HANDLE_DESCRIPTION = "ידית גרירה לפירושים"

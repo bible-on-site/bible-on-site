@@ -63,4 +63,14 @@ class ShellMotionTest {
         assertEquals(-48f, ShellMotion.predictiveTranslationPx(1.2f, -1f, 48f), 0.0001f)
         assertEquals(24f, ShellMotion.predictiveTranslationPx(0.5f, 1f, 48f), 0.0001f)
     }
+
+    /** Reduced motion disables transitions when ANIMATOR_DURATION_SCALE is zero or negative. */
+    @Test
+    fun `reduced motion disables animations at zero scale and enables above zero`() {
+        assertFalse(ShellMotion.animationsEnabled(0f))
+        assertFalse(ShellMotion.animationsEnabled(-1f))
+        assertTrue(ShellMotion.animationsEnabled(0.5f))
+        assertTrue(ShellMotion.animationsEnabled(1f))
+        assertTrue(ShellMotion.animationsEnabled(2f))
+    }
 }
