@@ -285,8 +285,11 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Android uses slide navigation (no curl/fold); pager-specific reduced-motion validation remains open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4400"],
+			"note": "Android uses slide navigation (no curl/fold); shell picker transitions and PerekPageContentView reader jumps under ANIMATOR_DURATION_SCALE=0 are verified on API 35 emulator, while pager-specific reduced-motion validation in PerekReaderSurface remains open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4400",
+				"https://github.com/bible-on-site/bible-on-site/pull/4433"
+			],
 			"criteria": ["adaptive-reading#AC-8"]
 		},
 		{
@@ -382,9 +385,19 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Live light/dark uimode repaint without activity recreation is verified for the perek illustration gallery on API 35 tablet emulator; full cross-surface verification remains open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4418"],
+			"note": "Live light/dark uimode repaint without activity recreation is verified for the perek illustration gallery and reader surfaces on API 35 emulators, with API 31+ dynamic color, pre-31 brand fallback, and dark-mode search/info/progress tokens; full cross-surface physical-device verification remains open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4418",
+				"https://github.com/bible-on-site/bible-on-site/pull/4433"
+			],
 			"criteria": ["text-display#AC-5"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Chained ViewCompat accessibility delegates preserve com.tanah.daily929:id/* automation IDs alongside TalkBack button/checkbox roles, Hebrew descriptions on icon-only controls, hidden decorative glyphs, and 48 dp touch targets (verified on API 35 emulator); live TalkBack walkthrough on a physical device remains open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
+			"criteria": ["text-display#AC-6"]
 		},
 		{
 			"platforms": ["android"],
@@ -394,6 +407,22 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4297"
 			],
 			"criteria": ["durable-state#AC-2", "platform-and-release#AC-1"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The production build type enables R8 minification and resource shrinking with proguard-rules.pro and passes assembleProduction and bundleProduction (AAB).",
+			"blocker": "Production com.tanah.daily929 identity, Play upload signing, and CI R8 bundle-metadata verification remain open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
+			"criteria": ["platform-and-release#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "AndroidManifest.xml removes AD_ID (tools:node=\"remove\"), pins Firebase analytics/ADID/auto-screen-reporting privacy opt-outs, and configures default FCM icon/channel with unit contract coverage.",
+			"blocker": "Production Firebase dependency wiring and Play Console Data Safety confirmation remain open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
+			"criteria": ["platform-and-release#AC-6"]
 		},
 		{
 			"platforms": ["android"],
