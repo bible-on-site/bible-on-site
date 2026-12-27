@@ -17,8 +17,6 @@ using BibleOnSite.Services;
 public partial class ParashaPage
 #pragma warning restore S2333
 {
-    private (int PerekId, int PasukNum, string? AnchorScope) _pressedPasuk = (-1, -1, null);
-    private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
     /// <summary>
@@ -32,8 +30,6 @@ public partial class ParashaPage
     {
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1, null);
 #if !ANDROID
         // Android cancels the active press once its own touch moves beyond slop.
         // A scroll event from a previous fling must not cancel a new hold, and
@@ -118,74 +114,6 @@ public partial class ParashaPage
             }
         }
 #endif
-    }
-
-    /// <summary>Handles pointer press - starts long-press timer.</summary>
-    private void OnPasukPointerPressed(object? sender, PointerEventArgs e)
-    {
-        // Mobile platforms use native long-press recognition.
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
-        {
-            return;
-        }
-
-        // Don't start long-press detection if scrolling
-        if (IsScrolling)
-        {
-            return;
-        }
-
-        _longPressTokenSource?.Cancel();
-        _longPressTokenSource?.Dispose();
-        _longPressTokenSource = new CancellationTokenSource();
-
-        if (sender is Border border && border.BindingContext is ParashaDisplayItem row && row.Display != null)
-        {
-            _pressedPasuk = (row.PerekId, row.PasukNum, row.ReadingScope);
-            _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
-        }
-    }
-
-    /// <summary>Handles pointer release - cancels long-press timer.</summary>
-    private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
-    {
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1, null);
-    }
-
-    /// <summary>Detects long press after duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum, string? AnchorScope) pasuk, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
-
-            // If we get here, the press was held long enough
-            // Double-check we're not scrolling and pasuk is still pressed
-            if (!token.IsCancellationRequested && _pressedPasuk == pasuk && !IsScrolling)
-            {
-                _gestureTiming.NoteLongPress();
-
-                ResetRecitationContext();
-                var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum, pasuk.AnchorScope);
-
-                // Must run on UI thread
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    UpdateSelectionBar();
-                    // Vibrate when entering selection mode
-                    if (wasEmpty && _viewModel.SelectedPasukCount > 0)
-                    {
-                        SelectionHaptics.Trigger();
-                    }
-                });
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Press was released before long press duration - ignore
-        }
     }
 
     /// <summary>Handles long press on pasuk via custom LongPressBehavior - enters selection mode.</summary>

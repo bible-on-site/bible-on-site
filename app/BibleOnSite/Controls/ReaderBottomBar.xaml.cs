@@ -126,7 +126,6 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
     private void ApplyArticlesState(bool isActive)
     {
         ApplyPreviewDockState();
-        PerushimChevronButton.IsEnabled = !isActive;
         // The shared selected face marks the active articles action the same
         // way the preview dock marks its selected action — CompactIconSelected
         // keeps the FluentIcons glyph and 44dp target that Selected would drop.
@@ -177,8 +176,8 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         surface.SetAppTheme<Brush>(Border.StrokeProperty,
             new SolidColorBrush(Color.FromArgb("#D7E1F2")), new SolidColorBrush(Color.FromArgb("#334B6C")));
         _previewSurface = surface;
-        Children.Clear();
-        Add(surface);
+        ActionCapsule.Children.Clear();
+        ActionCapsule.Add(surface);
         ApplyPreviewDockState();
     }
 
@@ -272,7 +271,6 @@ public partial class ReaderBottomBar : Grid, IReaderBottomBarSurface
         _previewArticles.Style = IsArticlesActive ? AppButtonStyles.Primary : AppButtonStyles.Ghost;
         _previewPerushim.Style = IsPerushimOpen && !IsArticlesActive
             ? AppButtonStyles.Selected : AppButtonStyles.Secondary;
-        _previewPerushim.IsEnabled = !IsArticlesActive;
         SemanticProperties.SetDescription(_previewReading,
             IsArticlesActive ? ReadingLabel : $"{ReadingLabel}, נבחר");
         ApplyBadgeCount(ArticlesBadgeCount);

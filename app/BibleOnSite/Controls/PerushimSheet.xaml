@@ -7,9 +7,7 @@
         xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
         x:Class="BibleOnSite.Controls.PerushimSheet"
         x:Name="SheetRoot"
-        BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}"
         StrokeShape="RoundRectangle 16,16,0,0"
-        Stroke="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray600}}"
         StrokeThickness="1"
         VerticalOptions="End"
         IsVisible="False">
@@ -25,6 +23,12 @@
         <converters:PerushCheckedConverter x:Key="PerushCheckedConverter"/>
         <converters:PerushEnabledConverter x:Key="PerushEnabledConverter"/>
     </Border.Resources>
+    <Border.Style>
+        <Style TargetType="Border">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}"/>
+            <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray600}}"/>
+        </Style>
+    </Border.Style>
     <Grid x:Name="PerushimContentViewport" AutomationId="PerushimContentViewport"
           RowDefinitions="Auto,*"
           IsClippedToBounds="True">
@@ -34,18 +38,32 @@
                 <PanGestureRecognizer PanUpdated="OnPanelPan"/>
             </VerticalStackLayout.GestureRecognizers>
             <!-- Drag handle indicator -->
-            <BoxView WidthRequest="40"
+            <BoxView x:Name="PerushimDragGrip" AutomationId="PerushimDragGrip"
+                     WidthRequest="40"
                      HeightRequest="4"
                      CornerRadius="2"
                      BackgroundColor="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray500}}"
                      HorizontalOptions="Center"
                      Margin="0,0,0,4"/>
             <!-- Title -->
-            <Label x:Name="PerushimHeading" Text="פירושים"
-                   FontSize="18"
-                   FontAttributes="Bold"
-                   HorizontalTextAlignment="Center"
-                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+            <Grid ColumnDefinitions="*,Auto">
+                <Label x:Name="PerushimHeading" Text="פירושים"
+                       SemanticProperties.HeadingLevel="Level2"
+                       FontSize="18" FontAttributes="Bold" LineBreakMode="WordWrap"
+                       HorizontalTextAlignment="Center" VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"/>
+                <Button x:Name="PerushimCloseButton" AutomationId="PerushimCloseButton"
+                        Grid.Column="1" IsVisible="False" VerticalOptions="Center"
+                        MinimumWidthRequest="44" MinimumHeightRequest="44"
+                        FontSize="20" FontAutoScalingEnabled="False" Padding="0"
+                        Text="×"
+                        SemanticProperties.Description="סגירת פירושים" ToolTipProperties.Text="סגירת פירושים"
+                        Clicked="OnCloseClicked">
+                    <Button.Style>
+                        <Style TargetType="Button"/>
+                    </Button.Style>
+                </Button>
+            </Grid>
             <Label x:Name="PreviewInstructions" IsVisible="False" Text="בחרו אילו פירושים יוצגו לצד הפסוקים"
                    FontSize="14" HorizontalTextAlignment="Center" Margin="0,2,0,6"
                    TextColor="{AppThemeBinding Light=#63738C, Dark=#B8CBE5}"/>
@@ -57,6 +75,7 @@
                     </DataTrigger>
                 </VerticalStackLayout.Triggers>
                 <controls:RtlSearchBar x:Name="SearchBar" Placeholder="חיפוש פירוש" Text="{Binding PerushNameFilter}"
+                           SemanticProperties.Description="חיפוש פירוש" ToolTipProperties.Text="חיפוש פירוש"
                            AutomationId="PerushNameSearch" SearchButtonPressed="OnSearchSubmitted"/>
                 <Label Text="{Binding InlineCommentaryLimitMessage}" FontSize="12" LineBreakMode="WordWrap"
                        HorizontalTextAlignment="Center" AutomationId="InlineCommentaryLimitMessage"/>

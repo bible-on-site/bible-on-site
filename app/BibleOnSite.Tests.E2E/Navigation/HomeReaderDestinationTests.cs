@@ -10,6 +10,28 @@ namespace BibleOnSite.Tests.E2E.Navigation;
 public sealed class HomeReaderDestinationTests(OfflineReaderFixture fixture)
 {
     [Fact]
+    public async Task OpeningNoach_AlignsTheTitleAndVisibleReaderUnit()
+    {
+        await fixture.OpenHomeTileAsync("HomeParasha");
+        var noach = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("ParashaName").And(fixture.CF.ByName("נח")))
+                .FirstOrDefault(element => !element.IsOffscreen),
+            TimeSpan.FromSeconds(10));
+        noach.Should().NotBeNull("the נח row must be listed");
+        AppFixture.InvokeContainingRow(noach!);
+
+        var title = await fixture.WaitForElementAsync(
+            window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ParashaSource").And(fixture.CF.ByName("פרשת נח"))),
+            TimeSpan.FromSeconds(10));
+        title.Should().NotBeNull("the reader title identifies the selected unit");
+        var heading = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("ParashaUnitHeading").And(fixture.CF.ByName("פרשת נח")))
+                .FirstOrDefault(fixture.HasCenterInsideWindow),
+            TimeSpan.FromSeconds(30));
+        heading.Should().NotBeNull("the carousel must show the selected unit, not the first item");
+    }
+
+    [Fact]
     public async Task DailyPerekFromTheParashaReader_ActivatesThePerekReader()
     {
         await fixture.OpenHomeTileAsync("HomeParasha");

@@ -141,6 +141,16 @@ public class ReaderFanMenu : Grid
         LayoutFan();
     }
 
+    /// <summary>
+    /// Narrows only the fan's layout container from its logical right edge.
+    /// The scrim stays full-window while the toggle follows the reader lane.
+    /// </summary>
+    public void SetContentRightInset(double rightInset)
+    {
+        _container.Margin = new Thickness(0, 0, rightInset, 0);
+        LayoutFan();
+    }
+
     /// <summary>Positions the toggle and the satellites on the fan.</summary>
     private void LayoutFan()
     {

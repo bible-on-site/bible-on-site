@@ -155,6 +155,23 @@ public class PressGestureTrackerTests
     }
 
     [Fact]
+    public void ConsumeLongPress_ReturnsFiredMarkerOnce()
+    {
+        var press = new PressGestureTracker();
+        press.Begin(400, 900, 12);
+        press.DispatchLongPress(press.PressId, callback => callback(), () => { }, () => false);
+
+        press.ConsumeLongPress().Should().BeTrue();
+        press.ConsumeLongPress().Should().BeFalse();
+    }
+
+    [Fact]
+    public void ConsumeLongPress_WithoutFiredPress_ReturnsFalse()
+    {
+        new PressGestureTracker().ConsumeLongPress().Should().BeFalse();
+    }
+
+    [Fact]
     public void RepeatedTimerCallback_SelectsOnlyOnce()
     {
         var press = new PressGestureTracker();

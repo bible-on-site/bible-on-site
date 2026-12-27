@@ -33,8 +33,6 @@ public partial class MasoraPage
     private RecitationWord? _recitingWord;
     private readonly Dictionary<int, Span> _focusedWordSpans = [];
     private ReaderRecitationEngine? _recitation;
-    private (int PerekId, int PasukNum) _pressedPasuk = (-1, -1);
-    private CancellationTokenSource? _longPressTokenSource;
     private readonly ReaderGestureTiming _gestureTiming = new();
 
     /// <summary>True while the user is scrolling — suppresses long-press arming.</summary>
@@ -182,6 +180,7 @@ public partial class MasoraPage
         _focusedClipStart = 0;
         _focusedClipEnd = int.MaxValue;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         MasoraCarousel.InputTransparent = false;
@@ -410,60 +409,6 @@ public partial class MasoraPage
 #endif
     }
 
-    /// <summary>Handles pointer press — starts the Windows/desktop long-press timer.</summary>
-    private void OnPasukPointerPressed(object? sender, PointerEventArgs e)
-    {
-        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || IsScrolling)
-        {
-            return;
-        }
-
-        _longPressTokenSource?.Cancel();
-        _longPressTokenSource?.Dispose();
-        _longPressTokenSource = new CancellationTokenSource();
-
-        if (sender is Border border && border.BindingContext is MasoraPasukRow row)
-        {
-            _pressedPasuk = (row.PerekId, row.PasukNum);
-            _ = DetectLongPressAsync(_pressedPasuk, _longPressTokenSource.Token);
-        }
-    }
-
-    /// <summary>Handles pointer release — cancels the long-press timer.</summary>
-    private void OnPasukPointerReleased(object? sender, PointerEventArgs e)
-    {
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
-    }
-
-    /// <summary>Detects a held pointer past the long-press duration.</summary>
-    private async Task DetectLongPressAsync((int PerekId, int PasukNum) pasuk, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(ReaderGestureTiming.LongPressDurationMs, token);
-            if (!token.IsCancellationRequested && _pressedPasuk == pasuk && !IsScrolling)
-            {
-                _gestureTiming.NoteLongPress();
-                ResetRecitationContext();
-                var wasEmpty = _viewModel.SelectedPasukCount == 0;
-                _viewModel.ToggleSelectedPasuk(pasuk.PerekId, pasuk.PasukNum);
-                MainThread.BeginInvokeOnMainThread(() =>
-                {
-                    UpdateSelectionBar();
-                    if (wasEmpty && _viewModel.SelectedPasukCount > 0)
-                    {
-                        SelectionHaptics.Trigger();
-                    }
-                });
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            // Press was released before long press duration — ignore.
-        }
-    }
-
     /// <summary>Handles long press on pasuk via LongPressBehavior — enters selection mode.</summary>
     private void OnPasukLongPressed(object? sender, EventArgs e)
     {
@@ -489,8 +434,6 @@ public partial class MasoraPage
     {
         _doubleTap.Reset();
         _gestureTiming.NoteScroll();
-        _longPressTokenSource?.Cancel();
-        _pressedPasuk = (-1, -1);
 #if !ANDROID
         LongPressBehavior.CancelAllPending();
 #endif
@@ -506,6 +449,46 @@ public partial class MasoraPage
 #else
         await Task.CompletedTask;
 #endif
+    }
+
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (e.Parameter is not MasoraPasukRow row)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            await HandlePasukTapAsync(row);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(row);
+        }
+    }
+
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        string text;
+        if (_viewModel.SelectedPasukCount > 0)
+        {
+            text = GetSelectedPesukimText();
+        }
+        else if (e.Parameter is MasoraPasukRow row)
+        {
+            var source = PerekDataService.Instance.GetPerekSource(row.PerekId) ?? string.Empty;
+            text = $"{_viewModel.Heading}\n\n{source} {row.Pasuk.PasukNumHeb}. {row.Pasuk.Text}";
+        }
+        else
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
     }
 
     private async Task OpenFocusedPasukAsync(MasoraPasukRow row)
@@ -541,6 +524,7 @@ public partial class MasoraPage
         // focused view names the unit, not a perek/pasuk coordinate.
         FocusedPasukOverlay.SourceText = _viewModel.Heading;
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         MasoraCarousel.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(MasoraCarousel, true);
         RefreshFocusedRecitation();

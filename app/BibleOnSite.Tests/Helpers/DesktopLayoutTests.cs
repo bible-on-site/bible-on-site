@@ -37,4 +37,38 @@ public class DesktopLayoutTests
         DesktopLayout.NavPaneBreakpoint.Should().BeLessThanOrEqualTo(DesktopLayout.ReaderColumnMaxWidth + 300,
             "the pane must appear before content can reach its maximum width");
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(900)]
+    [InlineData(1075.9)]
+    public void SpreadPlan_BelowComfortableWidth_StaysSinglePane(double width)
+    {
+        DesktopSpreadPlan.ForWidth(width).IsActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SpreadPlan_AtBreakpoint_KeepsMinimumReaderAndCompanionPanes()
+    {
+        var plan = DesktopSpreadPlan.ForWidth(DesktopLayout.ReaderSpreadMinWidth);
+
+        plan.IsActive.Should().BeTrue();
+        plan.ReaderWidth.Should().BeApproximately(DesktopLayout.ReaderViewportMinWidth, 0.001);
+        plan.CompanionWidth.Should().BeApproximately(DesktopLayout.ReaderCompanionMinWidth, 0.001);
+        (plan.ReaderWidth + plan.CompanionWidth + plan.Gap).Should().BeApproximately(DesktopLayout.ReaderSpreadMinWidth, 0.001);
+    }
+
+    [Fact]
+    public void SpreadPlan_WideWindow_CapsCompanionAndLeavesRoomForScripture()
+    {
+        var plan = DesktopSpreadPlan.ForWidth(1920);
+
+        plan.IsActive.Should().BeTrue();
+        plan.CompanionWidth.Should().Be(DesktopLayout.ReaderCompanionMaxWidth);
+        plan.ReaderWidth.Should().BeGreaterThan(DesktopLayout.ReaderViewportMinWidth);
+        (plan.ReaderWidth + plan.CompanionWidth + plan.Gap).Should().BeApproximately(1920, 0.001);
+    }
 }
