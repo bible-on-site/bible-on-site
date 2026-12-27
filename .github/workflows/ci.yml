@@ -34,6 +34,7 @@ on:
     branches: master
   pull_request:
     branches: master
+    types: [opened, synchronize, reopened, edited]
   merge_group:
   # Use the dispatch's native branch/tag selector so execution and cache scope match.
   workflow_dispatch:
@@ -228,6 +229,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: blob:none
       - uses: ./.github/actions/setup-js
         with:
           module: devops
@@ -237,6 +241,9 @@ jobs:
         run: |
           bun run test:migration-dashboard
           bun run build:migration-dashboard
+      - name: Require migration accounting for native app changes
+        if: github.event_name == 'pull_request'
+        run: node devops/migration-dashboard/check-pr-drift.mjs
 
   setup_env:
     timeout-minutes: 60

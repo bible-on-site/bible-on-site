@@ -151,7 +151,7 @@
 			"platforms": ["android"],
 			"status": "implemented",
 			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Comparison evidence is pending.",
-			"blocker": "Related reader chrome gap: user scrolling hides chrome immediately instead of revealing it and letting it hide on idle. PerekReaderSurface.kt overlaps PR #4425; coordinate the fix after that change.",
+			"blocker": "Related reader chrome gap: user scrolling hides chrome immediately instead of revealing it and letting it hide on idle.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": ["perek-reader#AC-2"]
 		},
@@ -223,19 +223,27 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "Related #4390 Bookmarks parity: Back from a perek restores the first visible row and offset. Host tests cover the scroll anchor; device evidence is pending. Labeled Material 3 actions and the focused rename dialog keep edit and remove discoverable without relying on icon tooltips.",
-			"blocker": "The category overview, Packs and Back, Sound, and Support are implemented; device verification of the Packs-to-overview flow is pending.",
+			"status": "implemented",
+			"note": "Preferences opens Packs as a separate view from the category overview. Download links can open Packs directly, and Back from Packs restores the overview.",
+			"blocker": "Device verification of the Packs-to-overview flow is pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
 			"criteria": ["preferences-and-sync#AC-8"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The calendar opens the selected day's perek and restores the month within a visit. The selected Hebrew date is carried into article resolution, with host tests for overrides and Adar II restoration. Material 3 pickers and scrollable controls remain useful in short windows.",
-			"blocker": "Device verification of month restoration and date-specific articles is pending.",
+			"status": "implemented",
+			"note": "Tapping a calendar day opens its scheduled perek. The calendar retains its selected month so Back restores the same month view.",
+			"blocker": "Device verification of day-to-perek navigation and month restoration is pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
-			"criteria": ["learning-calendar#AC-4", "articles#AC-5"]
+			"criteria": ["learning-calendar#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "The reader article panel resolves the Hebrew-date override for the scheduled perek. It uses the selected calendar date when opening that day's perek and otherwise uses the current learning date. Host tests cover date-scoped article selection.",
+			"blocker": "Device verification of the assigned article in the reader panel is pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"criteria": ["articles#AC-5"]
 		},
 		{
 			"platforms": ["android"],
@@ -244,7 +252,8 @@
 			"blocker": "Parasha still needs weekly jump, reading modes, chained playback, and perek-target resume. Side-by-side device comparison is pending.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4427",
-				"https://github.com/bible-on-site/bible-on-site/pull/4430"
+				"https://github.com/bible-on-site/bible-on-site/pull/4430",
+				"https://github.com/bible-on-site/bible-on-site/pull/4436"
 			],
 			"criteria": ["division-readers#AC-1", "division-readers#AC-7"]
 		},
