@@ -67,6 +67,8 @@ public partial class TanahpediaEntryViewModel : ObservableObject
     /// while a replay restores the reader's saved offset (#2640).</summary>
     public bool LastChangeWasTrailReplay { get; private set; }
 
+    internal string? ResolvedPublicName { get; private set; }
+
     public TanahpediaEntryViewModel() : this(
         TanahpediaService.Instance,
         ShellAppNavigator.Instance,
@@ -262,6 +264,7 @@ public partial class TanahpediaEntryViewModel : ObservableObject
     {
         var version = ++_loadVersion;
         IsLoading = true;
+        ResolvedPublicName = null;
         ErrorMessage = null;
         IsNotFound = false;
         IsDisambiguation = false;
@@ -311,6 +314,7 @@ public partial class TanahpediaEntryViewModel : ObservableObject
                 ResetEntryBody();
                 SynonymTargets = new ObservableCollection<TanahpediaSynonymTarget>(targets);
                 IsDisambiguation = true;
+                ResolvedPublicName = UniqueName;
             }
             else
             {
@@ -388,6 +392,7 @@ public partial class TanahpediaEntryViewModel : ObservableObject
     /// cached-surface replay.</summary>
     private void ApplyEntryBody(TanahpediaEntryDetail detail)
     {
+        ResolvedPublicName = detail.UniqueName;
         Title = detail.Title;
         Content = TanahpediaFootnotes.Normalize(detail.Content);
         ReadingTimeBadge = detail.ReadingTimeBadge;
