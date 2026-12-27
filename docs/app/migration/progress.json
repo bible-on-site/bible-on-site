@@ -248,8 +248,8 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "verified",
-			"note": "Hardware keys, RTL swipes, and pointer wheel overflow verified on API 35/36 emulators (not physical devices).",
+			"status": "implemented",
+			"note": "ArrowLeft/ArrowRight turns, RTL swipes, and pointer wheel overflow are implemented and tested on API 35/36 emulators; Page Up/Page Down still route to scrolling in ReaderInput rather than perek turns.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425"
