@@ -36,7 +36,7 @@ internal class GlobalContentSearch(
         phrase: String,
         limit: Int = MAX_LOCAL_SEARCH_RESULTS,
         readChapters: ReadVerseChapters,
-    ): ContentSearchResult = searchContent(phrase, "חיפוש פסוקים אינו זמין כרגע") { terms ->
+    ): ContentSearchResult = searchContent(phrase, "חיפוש פסוקים אינו זמין כרגע", MAX_PASUK_QUOTE_TERMS) { terms ->
         val context = currentCoroutineContext()
         verseGate.withLock {
             database.open(cache, false).use { db ->
@@ -110,10 +110,11 @@ internal class CommentarySearchSource(
 private suspend fun searchContent(
     phrase: String,
     errorStatus: String,
+    maxTerms: Int = MAX_QUERY_TERMS,
     search: suspend (List<String>) -> ContentSearchResult,
 ): ContentSearchResult {
     val terms = SearchText.normalize(phrase).split(' ')
-    if (terms.first().isEmpty() || terms.size > MAX_QUERY_TERMS || terms.any { it.length > MAX_TERM_LENGTH }) {
+    if (terms.first().isEmpty() || terms.size > maxTerms || terms.any { it.length > MAX_TERM_LENGTH }) {
         return ContentSearchResult()
     }
     return try {
@@ -145,5 +146,6 @@ private fun searchSnippet(text: String, terms: List<String>): Pair<String, IntRa
 }
 
 private const val SNIPPET_CONTEXT = 55
-private const val MAX_QUERY_TERMS = 16
+internal const val MAX_QUERY_TERMS = 16
+private const val MAX_PASUK_QUOTE_TERMS = 64
 private const val MAX_TERM_LENGTH = 64

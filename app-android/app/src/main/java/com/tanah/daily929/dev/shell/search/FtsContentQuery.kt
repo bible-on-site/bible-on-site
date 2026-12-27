@@ -28,12 +28,14 @@ internal class FtsContentQuery(private val terms: List<String>, private val cont
         slim: Boolean = false,
         priorities: Map<Int, Int> = emptyMap(),
     ): List<FtsHit> {
-        val matches = listOf<(SearchConnection) -> String>(
-            { quote(terms.joinToString(" ")) },
-            { terms.joinToString(FTS_AND, transform = ::quote) },
-            { terms.joinToString(FTS_AND) { quote(it) + "*" } },
-            { fuzzy(it, table) },
-        )
+        val matches = buildList<(SearchConnection) -> String> {
+            add { quote(terms.joinToString(" ")) }
+            if (terms.size <= MAX_QUERY_TERMS) {
+                add { terms.joinToString(FTS_AND, transform = ::quote) }
+                add { terms.joinToString(FTS_AND) { quote(it) + "*" } }
+                add { fuzzy(it, table) }
+            }
+        }
         val budget = limit.coerceIn(1, MAX_LOCAL_SEARCH_RESULTS)
         val hits = linkedMapOf<Long, FtsHit>()
         for (match in matches) {
