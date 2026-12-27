@@ -82,7 +82,6 @@ import {
 import RecitationPlayer, {
 	RecitationHeader,
 	RecitationLink,
-	RecitationVerse,
 	RecitationWordControl,
 	stopRecitation,
 	useRecitationEnabled,
@@ -223,21 +222,14 @@ const SeferScriptureText = memo(function SeferScriptureText({
 						: undefined,
 					pagePerekId,
 				);
-				if (!interactivePasukNum) {
-					return (
-						<span
-							key={pasukKey}
-							className={recitationStyles.verse}
-							data-sefer-pasuk={pasukKey}
-						>
-							{pasukNumElement} {pasukElement}{" "}
-						</span>
-					);
-				}
 				return (
-					<RecitationVerse key={pasukKey} pasuk={pasukKey}>
+					<span
+						key={pasukKey}
+						className={recitationStyles.verse}
+						data-sefer-pasuk={pasukKey}
+					>
 						{pasukNumElement} {pasukElement}{" "}
-					</RecitationVerse>
+					</span>
 				);
 			})}
 		</article>
