@@ -4,6 +4,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -19,7 +20,8 @@ class ShellListScrollTest {
     @Test
     fun retainsBookmarksAnchorUntilTheListLeavesTheStack() {
         navigation.push(bookmarks)
-        val scroll = state.bookmarksScroll
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val scroll = checkNotNull(state.bookmarksScroll)
         scroll.requestScrollToItem(8, 23)
         navigation.push(perek)
         state.retainListScrollFor(navigation.stackSnapshot())
@@ -27,13 +29,58 @@ class ShellListScrollTest {
         state.retainListScrollFor(navigation.stackSnapshot())
 
         assertSame(scroll, state.bookmarksScroll)
-        assertEquals(8, state.bookmarksScroll.firstVisibleItemIndex)
-        assertEquals(23, state.bookmarksScroll.firstVisibleItemScrollOffset)
+        assertEquals(8, scroll.firstVisibleItemIndex)
+        assertEquals(23, scroll.firstVisibleItemScrollOffset)
 
         navigation.pop()
         state.retainListScrollFor(navigation.stackSnapshot())
-        assertEquals(0, state.bookmarksScroll.firstVisibleItemIndex)
-        assertEquals(0, state.bookmarksScroll.firstVisibleItemScrollOffset)
+        assertNull(state.bookmarksScroll)
+        navigation.push(bookmarks)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val newVisit = checkNotNull(state.bookmarksScroll)
+        assertEquals(0, newVisit.firstVisibleItemIndex)
+        assertEquals(0, newVisit.firstVisibleItemScrollOffset)
+    }
+
+    /** A nested visit cannot overwrite the original list, and its depth can be reused after Back. */
+    @Test
+    fun retainsIndependentAnchorsForNestedBookmarksVisits() {
+        navigation.push(bookmarks)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val original = checkNotNull(state.bookmarksScroll)
+        original.requestScrollToItem(8, 23)
+        navigation.push(perek)
+        navigation.push(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+        navigation.push(bookmarks)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val nested = checkNotNull(state.bookmarksScroll)
+        assertNotSame(original, nested)
+        assertEquals(0, nested.firstVisibleItemIndex)
+        nested.requestScrollToItem(3, 19)
+
+        navigation.pop()
+        state.retainListScrollFor(navigation.stackSnapshot())
+        navigation.push(bookmarks)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        val reopened = checkNotNull(state.bookmarksScroll)
+        assertNotSame(nested, reopened)
+        assertEquals(0, reopened.firstVisibleItemIndex)
+        assertEquals(0, reopened.firstVisibleItemScrollOffset)
+
+        repeat(3) {
+            navigation.pop()
+            state.retainListScrollFor(navigation.stackSnapshot())
+        }
+        assertSame(original, state.bookmarksScroll)
+        assertEquals(8, original.firstVisibleItemIndex)
+        assertEquals(23, original.firstVisibleItemScrollOffset)
+
+        navigation.navigateHome()
+        state.retainListScrollFor(navigation.stackSnapshot())
+        assertNull(state.bookmarksScroll)
+        navigation.push(bookmarks)
+        state.retainListScrollFor(navigation.stackSnapshot())
+        assertNotSame(original, state.bookmarksScroll)
     }
 
     /** Popping the unit restores the catalog and preserves the reader anchor for that unit. */

@@ -49,7 +49,8 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The learning calendar's view, kept while its route stays on the stack. */
     var learningCalendar = LearningCalendarState()
 
-    var bookmarksScroll = LazyListState()
+    internal val bookmarkVisitScroll = mutableMapOf<Int, LazyListState>()
+    var bookmarksScroll: LazyListState? = null
     var parashaScroll = ParashaScrollState()
 
     /** Durable preferences once startup loads them. */
@@ -123,11 +124,16 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 }
 
 internal fun ShellState.retainListScrollFor(stack: List<ShellRoute>) {
-    if (ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) !in stack) {
-        bookmarksScroll = LazyListState()
+    bookmarkVisitScroll.keys.retainAll { stack.getOrNull(it) == BOOKMARKS_ROUTE }
+    bookmarksScroll = if (stack.lastOrNull() == BOOKMARKS_ROUTE) {
+        bookmarkVisitScroll.getOrPut(stack.lastIndex) { LazyListState() }
+    } else {
+        null
     }
     val parashaList = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PARASHA_LIST)
     if (parashaList !in stack && stack.none { it is ShellRoute.ParashaReader }) {
         parashaScroll = ParashaScrollState()
     }
 }
+
+private val BOOKMARKS_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS)

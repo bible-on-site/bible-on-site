@@ -14,12 +14,12 @@ internal fun BookmarksDestination(
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
 ) {
+    val listState = remember(state) { state.bookmarksScroll } ?: return
     state.preferences?.let { preferences ->
         val manager = remember(preferences) { BookmarksManager(preferences) }
         val rows = remember(manager, state.preferenceVersion, state.catalog) {
             manager.rows { state.catalog?.perekSource(it) }
         }
-        val listState = remember(state) { state.bookmarksScroll }
         BookmarksScreen(manager, BookmarksList(rows, listState), capsuleVisible, windowMetrics) { perekId ->
             navigator.pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId))
         }
