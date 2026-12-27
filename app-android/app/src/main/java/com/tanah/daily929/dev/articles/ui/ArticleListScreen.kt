@@ -30,7 +30,6 @@ import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.ReaderAuthor
-import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.ui.readerWheelOverflow
 import com.tanah.daily929.dev.search.SearchText
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -139,7 +138,7 @@ private fun ArticleRow(
             articlePreview(article.abstract).takeIf { it.isNotBlank() }?.let {
                 Text(it, Modifier.automationResourceId("AuthorArticlePreview"), maxLines = 3)
             }
-            ReadingTimeFormatter.formatReadingTimeLabel(article.readingMetric?.estimatedSeconds)?.let {
+            articleReadingTimeLabel(article.readingMetric)?.let {
                 Text(it, Modifier.automationResourceId("ArticleReadingTimeBadge"))
             }
             if (article.coverageVerified && article.coveringSources.isNotEmpty()) {
