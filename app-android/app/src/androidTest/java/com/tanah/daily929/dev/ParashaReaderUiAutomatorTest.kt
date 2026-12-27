@@ -8,6 +8,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import androidx.test.uiautomator.waitForStableInActiveWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val BERESHIT_HEADING = "בראשית"
+private const val PARASHA_LIST_ID = "ParashaListScreen"
 private const val PARASHA_READER_ID = "ParashaReaderScreen"
 
 /** Exercises shared division navigation in the product shell. */
@@ -32,7 +34,7 @@ class ParashaReaderUiAutomatorTest {
         val home = UiScrollable(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeScrollView"))
         assertTrue(home.scrollIntoView(UiSelector().resourceId("$ADAPTIVE_AUTOMATION_PACKAGE:id/HomeParasha")))
         resource("HomeParasha").click()
-        resource("ParashaListScreen")
+        resource(PARASHA_LIST_ID)
     }
 
     /** Buttons and RTL swipes step one unit and stop at the edge. */
@@ -62,7 +64,8 @@ class ParashaReaderUiAutomatorTest {
         await(firstRow)
         await(By.text("שמות")).click()
         val selected = parashaRow("שמות")
-        device.waitForIdle()
+        await(selected)
+        awaitSettledScreen()
         val row = await(selected)
         val offset = row.visibleBounds.top
         assertFalse(device.hasObject(firstRow))
@@ -73,7 +76,7 @@ class ParashaReaderUiAutomatorTest {
         assertReader("וארא")
         device.pressBack()
 
-        resource("ParashaListScreen")
+        resource(PARASHA_LIST_ID)
         val restored = await(selected)
         assertFalse(device.hasObject(firstRow))
         assertEquals(offset, restored.visibleBounds.top)
@@ -87,7 +90,7 @@ class ParashaReaderUiAutomatorTest {
         resource("ParashaJumpHaftaraButton").click()
         val haftaraHeading = By.textStartsWith("הפטרה - ")
         await(haftaraHeading)
-        device.waitForIdle()
+        awaitSettledScreen()
         val offset = await(haftaraHeading).visibleBounds.top
         await(By.clickable(true).hasChild(By.text("פתח פרק"))).click()
 
@@ -114,6 +117,12 @@ class ParashaReaderUiAutomatorTest {
     }
 
     private fun resource(name: String): UiObject2 = await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, name))
+
+    private fun awaitSettledScreen() {
+        val stable = device.waitForStableInActiveWindow(requireStableScreenshot = false)
+        assertFalse("Parasha scroll did not settle", stable.isTimeout)
+        device.waitForIdle()
+    }
 
     private fun parashaRow(heading: String): BySelector =
         By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaListItem").hasDescendant(By.text(heading))
