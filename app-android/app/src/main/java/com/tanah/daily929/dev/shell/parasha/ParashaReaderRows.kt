@@ -24,26 +24,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
-import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.PasukDisplaySpans
 import com.tanah.daily929.dev.reader.text.PasukSpanColor
+import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
+import com.tanah.daily929.dev.reader.text.TikkunWord
+import com.tanah.daily929.dev.reader.text.TikkunWordKind
+import com.tanah.daily929.dev.reader.ui.TikkunFlowView
 
-/** Renders a single flattened [ParashaDisplayRow] inside the Parasha reader list. */
+/** Renders one item inside the Parasha reader list. */
 @Composable
 internal fun ParashaRowItem(
-    row: ParashaDisplayRow,
-    displayInputs: PasukDisplayInputs,
-    pasukFontSp: Float,
-    letterSpacingSp: Float,
+    row: ParashaReadingItem,
+    rowText: ParashaRowText,
     onOpenPerek: (Int) -> Unit,
 ) {
     when (row) {
-        is ParashaDisplayRow.SectionHeader -> SectionHeaderCard(row)
-        is ParashaDisplayRow.PerekHeader -> PerekSubheader(row, onOpenPerek)
-        is ParashaDisplayRow.AliyahMarker -> AliyahMarkerBadge(row)
-        is ParashaDisplayRow.PasukRow -> PasukTextRow(row, displayInputs, pasukFontSp, letterSpacingSp)
+        is ParashaTikkunRun -> TikkunScriptureFlow(row, rowText)
+        is ParashaReadingRow -> when (val displayRow = row.row) {
+            is ParashaDisplayRow.SectionHeader -> SectionHeaderCard(displayRow)
+            is ParashaDisplayRow.PerekHeader -> PerekSubheader(displayRow, onOpenPerek)
+            is ParashaDisplayRow.AliyahMarker -> AliyahMarkerBadge(displayRow)
+            is ParashaDisplayRow.PasukRow -> PasukTextRow(displayRow, rowText, row.showPasukNumber)
+        }
     }
 }
 
@@ -131,19 +136,20 @@ private fun AliyahMarkerBadge(row: ParashaDisplayRow.AliyahMarker) {
 @Composable
 private fun PasukTextRow(
     row: ParashaDisplayRow.PasukRow,
-    displayInputs: PasukDisplayInputs,
-    pasukFontSp: Float,
-    letterSpacingSp: Float,
+    rowText: ParashaRowText,
+    showPasukNumber: Boolean,
 ) {
     val bodyColor = MaterialTheme.colorScheme.onSurface
     val qriColor = MaterialTheme.colorScheme.onSurfaceVariant
     val markerColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(row.pasuk, displayInputs, bodyColor, qriColor, markerColor) {
-        val spans = PasukDisplaySpans.build(row.pasuk, displayInputs, recitingSegment = null, selected = false)
+    val annotated = remember(row.pasuk, rowText.inputs, bodyColor, qriColor, markerColor, showPasukNumber) {
+        val spans = PasukDisplaySpans.build(row.pasuk, rowText.inputs, recitingSegment = null, selected = false)
         buildAnnotatedString {
-            withStyle(SpanStyle(color = markerColor, fontWeight = FontWeight.SemiBold)) {
-                append(Gematria.toLetters(row.pasuk.pasukNum))
-                append(' ')
+            if (showPasukNumber) {
+                withStyle(SpanStyle(color = markerColor, fontWeight = FontWeight.SemiBold)) {
+                    append(Gematria.toLetters(row.pasuk.pasukNum))
+                    append(' ')
+                }
             }
             for (span in spans) {
                 val color = when (span.color) {
@@ -164,17 +170,45 @@ private fun PasukTextRow(
     }
     Text(
         text = annotated,
-        style = MaterialTheme.typography.bodyLarge.copy(
-            fontSize = pasukFontSp.sp,
-            lineHeight = (pasukFontSp * ROW_LINE_HEIGHT_MULTIPLIER).sp,
-            letterSpacing = letterSpacingSp.sp,
-        ),
+        style = pasukRowStyle(rowText),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
     )
 }
 
+@Composable
+private fun TikkunScriptureFlow(run: ParashaTikkunRun, rowText: ParashaRowText) {
+    val words = remember(run, rowText.inputs) { run.words(rowText.inputs) }
+    val marksHidden = rowText.modes.tikkunMarksHidden
+    val spokenText = remember(words, marksHidden) {
+        words.joinToString(" ") { parashaTikkunWordText(it, marksHidden) }
+    }
+    AndroidView(
+        factory = ::TikkunFlowView,
+        modifier = Modifier.fillMaxWidth().heightIn(min = ROW_MIN_TOUCH_TARGET_DP.dp),
+        update = { flow ->
+            flow.contentDescription = spokenText
+            flow.setOnClickListener { rowText.modes.toggleTikkunMarks() }
+            flow.render(words, marksHidden, rowText.fontSp.toDouble() / TIKKUN_BASE_FONT_SP)
+        },
+    )
+}
+
+internal fun parashaTikkunWordText(word: TikkunWord, marksHidden: Boolean): String = when (word.kind) {
+    TikkunWordKind.PTUHA -> "\n"
+    TikkunWordKind.STUMA -> "\u2003\u2003\u2003"
+    TikkunWordKind.TEXT -> if (marksHidden) TikkunKorimTextBuilder.stripMarks(word.text) else word.text
+}
+
+@Composable
+private fun pasukRowStyle(rowText: ParashaRowText) = MaterialTheme.typography.bodyLarge.copy(
+    fontSize = rowText.fontSp.sp,
+    lineHeight = (rowText.fontSp * ROW_LINE_HEIGHT_MULTIPLIER).sp,
+    letterSpacing = rowText.letterSpacingSp.sp,
+)
+
 private const val COPY_OPEN_PEREK = "פתח פרק"
 private const val ROW_MIN_TOUCH_TARGET_DP = 48
 private const val ROW_LINE_HEIGHT_MULTIPLIER = 1.55f
+private const val TIKKUN_BASE_FONT_SP = 18.0

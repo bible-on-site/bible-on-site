@@ -18,10 +18,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val BERESHIT_HEADING = "בראשית"
+private const val NOACH_HEADING = "נח"
 private const val PARASHA_LIST_ID = "ParashaListScreen"
 private const val PARASHA_READER_ID = "ParashaReaderScreen"
+private const val PREV_BUTTON_ID = "ParashaPrevButton"
 private const val PICKER_BUTTON_ID = "UnitPickerButton"
 private const val PICKER_ID = "ParashaPickerPopup"
+private const val PICKER_UNIT_ID = "ParashaPickerUnitItem"
 private const val HAFTARA_BUTTON_ID = "ParashaJumpHaftaraButton"
 
 /** Exercises shared division navigation in the product shell. */
@@ -46,19 +49,41 @@ class ParashaReaderUiAutomatorTest {
     fun buttonsAndRtlSwipesStepOneParashaWithoutWrapping() {
         await(parashaRow(BERESHIT_HEADING)).click()
         assertReader(BERESHIT_HEADING)
-        assertFalse(resource("ParashaPrevButton").isEnabled)
+        assertFalse(resource(PREV_BUTTON_ID).isEnabled)
 
-        swipeScripture(towardNext = false)
+        device.swipeParashaScripture(towardNext = false)
         assertReader(BERESHIT_HEADING)
-        swipeScripture(towardNext = true)
-        assertReader("נח")
-        swipeScripture(towardNext = false)
+        device.swipeParashaScripture(towardNext = true)
+        assertReader(NOACH_HEADING)
+        device.swipeParashaScripture(towardNext = false)
         assertReader(BERESHIT_HEADING)
 
         resource("ParashaNextButton").click()
-        assertReader("נח")
-        resource("ParashaPrevButton").click()
+        assertReader(NOACH_HEADING)
+        resource(PREV_BUTTON_ID).click()
         assertReader(BERESHIT_HEADING)
+    }
+
+    /** Stepping, swiping and picker navigation keep both reading chips selected. */
+    @Test
+    fun readingModesStayActiveAcrossParashaUnits() {
+        await(parashaRow(BERESHIT_HEADING)).click()
+        assertReader(BERESHIT_HEADING)
+        val chipIds = listOf("ParashaShnayimMikraChip", "ParashaTikkunKorimChip")
+        chipIds.forEach { resource(it).click() }
+
+        device.swipeParashaScripture(towardNext = true)
+        assertReader(NOACH_HEADING)
+        chipIds.forEach { assertTrue("$it lost selection on swipe", resource(it).isSelectedParashaChip) }
+
+        resource(PREV_BUTTON_ID).click()
+        assertReader(BERESHIT_HEADING)
+        chipIds.forEach { assertTrue("$it lost selection on previous", resource(it).isSelectedParashaChip) }
+
+        resource(PICKER_BUTTON_ID).click()
+        await(pickerOption(PICKER_UNIT_ID, NOACH_HEADING)).click()
+        assertReader(NOACH_HEADING)
+        chipIds.forEach { assertTrue("$it lost selection in picker", resource(it).isSelectedParashaChip) }
     }
 
     /** Stepping replaces the route so Back reaches the catalog at its previous offset. */
@@ -119,7 +144,7 @@ class ParashaReaderUiAutomatorTest {
         resource(PICKER_BUTTON_ID).click()
         resource(PICKER_ID)
         await(pickerOption("ParashaPickerSeferItem", BERESHIT_HEADING)).click()
-        await(pickerOption("ParashaPickerUnitItem", BERESHIT_HEADING)).click()
+        await(pickerOption(PICKER_UNIT_ID, BERESHIT_HEADING)).click()
         assertReader(BERESHIT_HEADING)
 
         device.pressBack()
@@ -141,7 +166,7 @@ class ParashaReaderUiAutomatorTest {
         resource(PICKER_BUTTON_ID).click()
         resource(PICKER_ID)
         await(pickerOption("ParashaPickerSeferItem", "שמות")).click()
-        await(pickerOption("ParashaPickerUnitItem", "שמות"))
+        await(pickerOption(PICKER_UNIT_ID, "שמות"))
         device.pressBack()
 
         assertReader(BERESHIT_HEADING)
@@ -157,21 +182,23 @@ class ParashaReaderUiAutomatorTest {
         resource(HAFTARA_BUTTON_ID)
     }
 
-    private fun swipeScripture(towardNext: Boolean) {
-        val screen = resource(PARASHA_READER_ID).visibleBounds
-        val chips = resource("ParashaHaftaraCustomRow").visibleBounds
-        val left = screen.left + screen.width() / 5
-        val right = screen.right - screen.width() / 5
-        val y = (chips.bottom + screen.bottom) / 2
-        val (start, end) = if (towardNext) left to right else right to left
-        assertTrue(device.swipe(start, y, end, y, 20))
-    }
-
     private fun resource(name: String): UiObject2 = await(By.res(ADAPTIVE_AUTOMATION_PACKAGE, name))
 
     private fun await(selector: BySelector): UiObject2 =
         checkNotNull(device.wait(Until.findObject(selector), ADAPTIVE_CONTENT_TIMEOUT_MS)) { "Missing $selector" }
 }
+
+private fun UiDevice.swipeParashaScripture(towardNext: Boolean) {
+    val screen = findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, PARASHA_READER_ID)).visibleBounds
+    val chips = findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, "ParashaReadingModesRow")).visibleBounds
+    val left = screen.left + screen.width() / 5
+    val right = screen.right - screen.width() / 5
+    val y = (chips.bottom + screen.bottom) / 2
+    val (start, end) = if (towardNext) left to right else right to left
+    assertTrue(swipe(start, y, end, y, 20))
+}
+
+private val UiObject2.isSelectedParashaChip: Boolean get() = isSelected || isChecked
 
 private fun UiDevice.awaitSettledScreen() {
     val stable = waitForStableInActiveWindow(requireStableScreenshot = false)

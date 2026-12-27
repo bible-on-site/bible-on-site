@@ -27,8 +27,8 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
-import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.reader.ui.scriptureTaamimMode
 import com.tanah.daily929.dev.shell.DivisionReaderActions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -60,6 +60,7 @@ internal class ParashaReaderCallbacks(
 
 internal class ParashaScrollState {
     val catalog = LazyListState()
+    val readingModes = ParashaReadingModes()
     private var readerUnitId: Int? = null
     private var readerState = LazyListState()
 
@@ -253,7 +254,7 @@ internal fun parashaDisplayInputs(
                 shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
             ),
             taamim = taamim,
-            taamimMode = TaamimMode.MESHULAV,
+            taamimMode = preferences.scriptureTaamimMode(),
         )
     }
     return PasukDisplayInputs(
@@ -276,11 +277,7 @@ internal fun parashaDisplayInputs(
             ),
         ),
         taamim = taamim,
-        taamimMode = when (preferences.taamimMode) {
-            AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
-            AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
-            else -> TaamimMode.MESHULAV
-        },
+        taamimMode = preferences.scriptureTaamimMode(),
     )
 }
 
