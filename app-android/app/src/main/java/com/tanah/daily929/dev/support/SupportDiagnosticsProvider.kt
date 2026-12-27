@@ -7,6 +7,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -55,7 +57,7 @@ class SupportDiagnosticsProvider : ContentProvider() {
 
     private fun resolveFile(uri: Uri): File? {
         val cache = context?.cacheDir ?: return null
-        return uri.pathSegments.singleOrNull()?.let { resolveReport(cache, it) }
+        return uri.pathSegments.singleOrNull()?.let { resolveReport(cache, it, androidSymlinkProbe) }
     }
 
     /** Report URI and private cache path rules. */
@@ -70,15 +72,30 @@ class SupportDiagnosticsProvider : ContentProvider() {
             .appendPath(fileName)
             .build()
 
-        internal fun directory(cache: File): File? {
-            val directory = File(cache.canonicalFile, DIRECTORY_NAME)
-            return directory.takeIf { it == it.canonicalFile }
+        /**
+         * Platform symlink probe — `readlink` succeeds only for links. Canonical
+         * equality alone cannot reject links on Windows JVMs, where the platform
+         * canonicalization does not resolve symlinks; host tests inject the
+         * portable java.nio probe instead of this Android runtime edge.
+         */
+        internal val androidSymlinkProbe: (File) -> Boolean = { file ->
+            try {
+                Os.readlink(file.absolutePath)
+                true
+            } catch (_: ErrnoException) {
+                false
+            }
         }
 
-        internal fun resolveReport(cache: File, name: String): File? {
-            val directory = directory(cache)?.takeIf { reportName.matches(name) } ?: return null
+        internal fun directory(cache: File, isSymbolicLink: (File) -> Boolean): File? {
+            val directory = File(cache.canonicalFile, DIRECTORY_NAME)
+            return directory.takeIf { it == it.canonicalFile && !isSymbolicLink(it) }
+        }
+
+        internal fun resolveReport(cache: File, name: String, isSymbolicLink: (File) -> Boolean): File? {
+            val directory = directory(cache, isSymbolicLink)?.takeIf { reportName.matches(name) } ?: return null
             val file = File(directory, name)
-            return file.takeIf { it == it.canonicalFile && it.isFile }
+            return file.takeIf { it == it.canonicalFile && !isSymbolicLink(it) && it.isFile }
         }
     }
 }
