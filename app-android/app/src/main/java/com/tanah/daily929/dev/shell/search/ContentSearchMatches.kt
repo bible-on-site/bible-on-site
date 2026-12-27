@@ -36,6 +36,7 @@ internal fun rememberContentSearchMatches(
     perushim: AndroidPerushimEnvironment?,
     phrase: String,
     kinds: Set<GlobalSearchKind>,
+    limit: Int,
 ): ContentSearchMatches {
     val context = LocalContext.current.applicationContext
     val search = remember(context, catalog) {
@@ -48,20 +49,25 @@ internal fun rememberContentSearchMatches(
         }
     }
     return ContentSearchMatches(
-        rememberVerseMatches(search, phrase, GlobalSearchKind.PASUK in kinds),
-        rememberNoteMatches(search, perushim, phrase, GlobalSearchKind.PERUSH in kinds),
+        rememberVerseMatches(search, phrase, GlobalSearchKind.PASUK in kinds, limit),
+        rememberNoteMatches(search, perushim, phrase, GlobalSearchKind.PERUSH in kinds, limit),
     )
 }
 
 @Composable
-private fun rememberVerseMatches(search: GlobalContentSearch?, phrase: String, enabled: Boolean): ContentSearchResult {
+private fun rememberVerseMatches(
+    search: GlobalContentSearch?,
+    phrase: String,
+    enabled: Boolean,
+    limit: Int,
+): ContentSearchResult {
     val context = LocalContext.current.applicationContext
     if (search == null || phrase.isBlank() || !enabled) return ContentSearchResult()
-    var result by remember(search, phrase) { mutableStateOf(ContentSearchResult(status = "מחפש בפסוקים...")) }
-    LaunchedEffect(search, phrase) {
+    var result by remember(search, phrase, limit) { mutableStateOf(ContentSearchResult(status = "מחפש בפסוקים...")) }
+    LaunchedEffect(search, phrase, limit) {
         delay(SEARCH_DEBOUNCE_MS)
         result = withContext(Dispatchers.IO) {
-            search.findPesukim(phrase, readChapters = VerseSearchSource(context)::readChapters)
+            search.findPesukim(phrase, limit, VerseSearchSource(context)::readChapters)
         }
     }
     return result
@@ -73,14 +79,15 @@ private fun rememberNoteMatches(
     environment: AndroidPerushimEnvironment?,
     phrase: String,
     enabled: Boolean,
+    limit: Int,
 ): ContentSearchResult {
     val context = LocalContext.current.applicationContext
     val hasQuery = enabled && phrase.isNotBlank()
     if (search == null || environment == null || !hasQuery) return ContentSearchResult()
-    var result by remember(search, environment, phrase) {
+    var result by remember(search, environment, phrase, limit) {
         mutableStateOf(ContentSearchResult(status = SEARCHING_NOTES))
     }
-    LaunchedEffect(search, environment, phrase) {
+    LaunchedEffect(search, environment, phrase, limit) {
         val notes = environment.notesService
         val changes = callbackFlow {
             val listener: () -> Unit = { trySend(Unit) }
@@ -97,7 +104,7 @@ private fun rememberNoteMatches(
         changes.collectLatest {
             result = ContentSearchResult(status = SEARCHING_NOTES)
             delay(SEARCH_DEBOUNCE_MS)
-            result = withContext(Dispatchers.IO) { search.findPerushim(phrase, source) }
+            result = withContext(Dispatchers.IO) { search.findPerushim(phrase, source, limit) }
         }
     }
     return result

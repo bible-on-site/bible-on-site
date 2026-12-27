@@ -10,6 +10,7 @@ import com.tanah.daily929.dev.network.ReaderReadingMetric
 import com.tanah.daily929.dev.network.SearchArticlesOperation
 import com.tanah.daily929.dev.reader.perushim.SearchText
 import com.tanah.daily929.dev.shell.scaffoldTitle
+import com.tanah.daily929.dev.tanahpedia.PediaLoad
 import com.tanah.daily929.dev.tanahpedia.PediaSearchHit
 import com.tanah.daily929.dev.tanahpedia.validPediaSlug
 import kotlin.math.abs
@@ -46,6 +47,19 @@ private fun defaultSearchKind(route: ShellRoute?) = when (route) {
 }
 
 internal const val MAX_LOCAL_SEARCH_RESULTS = 50
+internal const val LOCAL_SEARCH_PAGE_SIZE = 10
+
+internal class LocalSearchPage(requestedLimit: Int) {
+    val visibleLimit = requestedLimit.coerceIn(1, MAX_LOCAL_SEARCH_RESULTS)
+    val contentLimit = (visibleLimit + 1).coerceAtMost(MAX_LOCAL_SEARCH_RESULTS)
+
+    fun nextLimit(hitCount: Int): Int? =
+        if (hitCount > visibleLimit && visibleLimit < MAX_LOCAL_SEARCH_RESULTS) {
+            (visibleLimit + LOCAL_SEARCH_PAGE_SIZE).coerceAtMost(MAX_LOCAL_SEARCH_RESULTS)
+        } else {
+            null
+        }
+}
 
 internal data class ArticleSearchMatch(val score: Double, val semanticScore: Double, val lexicalScore: Double)
 
@@ -69,6 +83,9 @@ private fun List<GlobalSearchHit>.balanceVerseHits(): List<GlobalSearchHit> {
 
 internal fun List<PediaSearchHit>.toGlobalSearchHits() = filter { validPediaSlug(it.uniqueName) }
     .map { GlobalSearchHit(it.title, it.excerpt.orEmpty(), ShellRoute.TanahpediaEntry(it.uniqueName)) }
+
+internal fun PediaLoad<List<GlobalSearchHit>>.hitsOrEmpty() =
+    (this as? PediaLoad.Ready)?.value.orEmpty()
 
 internal fun mergeArticleSearchHits(
     local: List<GlobalSearchHit>,

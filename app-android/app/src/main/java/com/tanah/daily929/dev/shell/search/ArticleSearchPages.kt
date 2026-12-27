@@ -88,7 +88,7 @@ internal fun rememberArticleSearch(
     val request = pages.pending
     if (request != null) {
         LaunchedEffect(request) {
-            if (request.offset == 0) delay(ARTICLE_DEBOUNCE_MS)
+            if (request.offset == 0) delay(SEARCH_DEBOUNCE_MS)
             val page = withContext(Dispatchers.IO) { loadArticlePage(service, query, request) }
             pages = pages.complete(request, page)
         }
@@ -114,5 +114,4 @@ private fun loadArticlePage(
         null
     }
 
-private const val ARTICLE_DEBOUNCE_MS = 250L
 private const val MAX_QUERY_CODE_POINTS = 256

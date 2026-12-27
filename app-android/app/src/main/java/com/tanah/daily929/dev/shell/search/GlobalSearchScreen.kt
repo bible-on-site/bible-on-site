@@ -74,16 +74,17 @@ internal fun GlobalSearchScreen(
     val history = remember(context) { GlobalSearchHistory(AndroidPreferenceKeyValueStore(context)) }
     var recent by remember(history) { mutableStateOf(history.read()) }
     var phrase by rememberSaveable { mutableStateOf("") }
-    var limit by rememberSaveable { mutableIntStateOf(PAGE_SIZE) }
+    var limit by rememberSaveable { mutableIntStateOf(LOCAL_SEARCH_PAGE_SIZE) }
+    val page = LocalSearchPage(limit)
     var enabled by rememberSaveable { mutableIntStateOf(GlobalSearchKind.entries.sumOf { it.flag }) }
     val kinds = remember(enabled) { GlobalSearchKind.entries.filterTo(mutableSetOf()) { enabled and it.flag != 0 } }
     val matches = rememberSearchMatches(index, phrase, kinds)
-    val content = rememberContentSearchMatches(catalog, perushim, phrase, kinds)
+    val content = rememberContentSearchMatches(catalog, perushim, phrase, kinds, page.contentLimit)
     val remote = rememberTanahpediaMatches(repository, phrase, GlobalSearchKind.TANAHPEDIA in kinds)
     val (articles, loadMoreArticles) = rememberArticleSearch(articleService, phrase, GlobalSearchKind.ARTICLE in kinds)
     val onQueryChanged: (String) -> Unit = { query ->
         phrase = query
-        limit = PAGE_SIZE
+        limit = LOCAL_SEARCH_PAGE_SIZE
     }
 
     GlobalSearchLayout(capsuleVisible) {
@@ -97,8 +98,8 @@ internal fun GlobalSearchScreen(
             SearchLabel("מחפש...", Modifier.automationResourceId("SearchStatus"))
         } else {
             val local = matches + content.verses.hits + content.notes.hits
-            val moreLocal = local.size > limit && limit < MAX_LOCAL_SEARCH_RESULTS
-            val visible = visibleGlobalSearchHits(local, (remote as? PediaLoad.Ready)?.value.orEmpty(), limit, kinds)
+            val nextLocalLimit = page.nextLimit(local.size)
+            val visible = visibleGlobalSearchHits(local, remote.hitsOrEmpty(), page.visibleLimit, kinds)
             key(phrase) {
                 SearchResultList(
                     hits = mergeArticleSearchHits(visible, articles.hits, phrase),
@@ -106,11 +107,11 @@ internal fun GlobalSearchScreen(
                         content.verses.status, content.notes.status, remote.tanahpediaStatus(), articles.status,
                     ),
                     recent = if (phrase.isBlank()) recent else emptyList(),
-                    moreLabel = moreResultsLabel(moreLocal, articles.canLoadMore, articles.failed),
+                    moreLabel = moreResultsLabel(nextLocalLimit != null, articles.canLoadMore, articles.failed),
                     actions = SearchResultActions(
                         onRecent = onQueryChanged,
                         onMore = {
-                            if (moreLocal) limit = (limit + PAGE_SIZE).coerceAtMost(MAX_LOCAL_SEARCH_RESULTS)
+                            if (nextLocalLimit != null) limit = nextLocalLimit
                             loadMoreArticles()
                         },
                         onHit = { hit ->
@@ -316,5 +317,4 @@ private fun SearchLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-private const val PAGE_SIZE = 10
-internal const val SEARCH_DEBOUNCE_MS = 250L
+internal const val SEARCH_DEBOUNCE_MS = 500L

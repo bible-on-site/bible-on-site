@@ -7,6 +7,7 @@ import com.tanah.daily929.dev.reader.data.Pasuk
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,5 +39,39 @@ internal class PasukSearchQueryTest {
             visit(listOf(Pasuk(1, 1, "בראשית ברא אלהים את השמים ואת הארץ", emptyList())))
         }
         assertEquals("בראשית א א", results.hits.single().title)
+    }
+
+    @Test
+    fun `probes one extra FTS hit and requeries only through the expanded page`() = runBlocking {
+        val query = "אור"
+        val first = LocalSearchPage(LOCAL_SEARCH_PAGE_SIZE)
+        val firstHits = search.findPesukim(query, first.contentLimit) { _, visit ->
+            visit((1..20).map { Pasuk(1, it, query, emptyList()) })
+        }.hits
+        assertEquals(11, firstHits.size)
+        assertEquals(10, visibleGlobalSearchHits(firstHits, emptyList(), first.visibleLimit).size)
+
+        val second = LocalSearchPage(checkNotNull(first.nextLimit(firstHits.size)))
+        assertEquals(21, second.contentLimit)
+        val secondHits = search.findPesukim(query, second.contentLimit) { _, _ ->
+            error("Load more should reuse the verse index")
+        }.hits
+        assertEquals(20, visibleGlobalSearchHits(secondHits, emptyList(), second.visibleLimit).size)
+        assertNull(second.nextLimit(secondHits.size))
+    }
+
+    @Test
+    fun `clamps local pages and offers no expansion for empty or capped results`() {
+        val smallest = LocalSearchPage(0)
+        assertEquals(1, smallest.visibleLimit)
+        assertEquals(2, smallest.contentLimit)
+        assertNull(smallest.nextLimit(0))
+
+        val nearlyFull = LocalSearchPage(MAX_LOCAL_SEARCH_RESULTS - 1)
+        assertEquals(MAX_LOCAL_SEARCH_RESULTS, nearlyFull.nextLimit(MAX_LOCAL_SEARCH_RESULTS))
+        val full = LocalSearchPage(MAX_LOCAL_SEARCH_RESULTS + 1)
+        assertEquals(MAX_LOCAL_SEARCH_RESULTS, full.visibleLimit)
+        assertEquals(MAX_LOCAL_SEARCH_RESULTS, full.contentLimit)
+        assertNull(full.nextLimit(MAX_LOCAL_SEARCH_RESULTS + 1))
     }
 }
