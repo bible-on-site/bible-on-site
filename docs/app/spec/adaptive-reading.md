@@ -154,7 +154,7 @@ reference text scale, adjusted by §2.1 when text scale changes:
 | Platform | First-lane activation calibration |
 | --- | --- |
 | Website | Keep the 768 CSS px live width gate for the immersive Sefer spread, after viewport insets and hinge occlusion. Below it, use the flat one-pane reader with the mounted-state retention contract. |
-| Android | Use 720 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
+| Android | Use 504 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
 | iOS/iPadOS | Start from regular horizontal size class plus non-accessibility Dynamic Type, as in #4290. Treat that size class as the platform's multitasking-aware width proxy, but re-check actual pane geometry so a narrow regular-width window cannot produce clipped or overlapping panes. Compact width or accessibility layout always uses one pane. |
 | Windows | Use the explicit 1076 dip plan: scripture at least 700 dip, companion 360-560 dip at the 0.38 preferred ratio, and a 16 dip separation, after navigation/pane allowances. Below the plan, use the existing single-pane compact surfaces. |
 
@@ -736,8 +736,8 @@ Required implementation mapping:
   restoration without autoplay. Remaining Android validation gaps are physical
   keyboard unit input, platform-cancelled gesture classification,
   pager-specific reduced-motion behavior, text-selection conflict coverage, and
-  intra-pasuk anchor precision across process death. Article detail continues
-  to open full screen rather than in the companion lane.
+  device-level validation of intra-pasuk anchor precision across process death.
+  Article detail continues to open full screen rather than in the companion lane.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget
