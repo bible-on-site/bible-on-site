@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.calendar.learning
 
 import com.tanah.daily929.dev.calendar.Gematria
+import com.tanah.daily929.dev.calendar.HebrewCalendar.HebrewDate
 import com.tanah.daily929.dev.calendar.HebrewDateFormatting
 import com.tanah.daily929.dev.catalog.LearningDayStatus
 import com.tanah.daily929.dev.catalog.PerekCatalog
@@ -17,12 +18,10 @@ private val WEEKDAY_NAMES =
 
 /** One rendered day, or a merged Friday and Shabbat review block. */
 data class CalendarCell(
-    /** Hebrew day of the month opened by this cell. */
-    val dayOfMonth: Int,
-    /** Hebrew day numeral. */
-    val dayText: String,
-    /** Shabbat's numeral in a merged block, empty otherwise. */
-    val mergedDayText: String,
+    /** Hebrew date opened by this cell. */
+    val date: HebrewDate,
+    /** Shabbat's Hebrew date in a merged block, null otherwise. */
+    val shabbatDate: HebrewDate?,
     /** Perek source or reviewed range, empty on unscheduled days. */
     val source: String,
     /** The perek opened on tap, null when the day is not tappable. */
@@ -39,7 +38,7 @@ data class CalendarCell(
     val description: String,
 ) {
     /** Grid columns covered. */
-    val span: Int get() = if (mergedDayText.isEmpty()) 1 else MERGED_SPAN
+    val span: Int get() = if (shabbatDate == null) 1 else MERGED_SPAN
 }
 
 /** Display label of a cycle, for example `מחזור ה'`. */
@@ -124,9 +123,8 @@ private fun calendarCell(
     }
     val estimated = day.projected || shabbat?.projected == true
     return CalendarCell(
-        dayOfMonth = day.dayOfMonth,
-        dayText = Gematria.toLetters(day.dayOfMonth),
-        mergedDayText = shabbat?.let { Gematria.toLetters(it.dayOfMonth) }.orEmpty(),
+        date = HebrewDate.fromDateNumber(day.dateNumber),
+        shabbatDate = shabbat?.let { HebrewDate.fromDateNumber(it.dateNumber) },
         source = source,
         perekId = day.perekId,
         isReview = isReview,

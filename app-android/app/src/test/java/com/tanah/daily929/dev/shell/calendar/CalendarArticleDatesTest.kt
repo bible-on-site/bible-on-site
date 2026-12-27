@@ -1,9 +1,12 @@
 package com.tanah.daily929.dev.shell.calendar
 
 import com.tanah.daily929.dev.articles.ArticleListPolicy.LearningDate
+import com.tanah.daily929.dev.calendar.HebrewCalendar.HebrewDate
+import com.tanah.daily929.dev.calendar.learning.CalendarFixtures
 import com.tanah.daily929.dev.calendar.learning.CalendarMonth
 import com.tanah.daily929.dev.calendar.learning.CalendarSelection
 import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
+import com.tanah.daily929.dev.calendar.learning.calendarWeeks
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,6 +34,24 @@ class CalendarArticleDatesTest {
         assertEquals(emptyList<LearningDate>(), state.learningDates(null, today.scheduledPerek))
         state.openDay(today.month, today.day, today.scheduledPerek) {}
         assertEquals(listOf(today), state.learningDates(today, today.scheduledPerek))
+    }
+
+    /** Each numeral in a merged review cell carries its own Hebrew date to the same perek. */
+    @Test
+    fun `Friday and Shabbat in one review cell open the same perek with separate dates`() {
+        val friday = CalendarFixtures.date(12)
+        val shabbat = CalendarFixtures.date(13)
+        val policy = CalendarFixtures.policy(13)
+        val days = policy.days(CalendarMonth.of(shabbat))
+        val cell = calendarWeeks(days, CalendarFixtures.catalog, shabbat).flatten().filterNotNull().single { it.isToday }
+        val perek = requireNotNull(cell.perekId)
+        val state = LearningCalendarState()
+        listOf(friday to cell.date, shabbat to requireNotNull(cell.shabbatDate)).forEach { (expected, date) ->
+            val hebrew = HebrewDate.fromDateNumber(expected)
+            state.openDay(date.month, date.day, perek) {
+                assertEquals(listOf(LearningDate(hebrew.month, hebrew.day, perek)), state.learningDates(null, it))
+            }
+        }
     }
 
     /** Restoration does not depend on the schedule being loaded. */

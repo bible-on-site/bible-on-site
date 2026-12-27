@@ -198,7 +198,7 @@ private fun CalendarBody(
                                 calendarWeeks(policy.days(row.month), catalog, policy.today, shownCycle)
                             }[row.index],
                             if (isMonthView) CalendarGridStyle.MONTH else CalendarGridStyle.MINI,
-                        ) { day, perekId -> calendar.openDay(row.month.month, day, perekId, onOpenPerek) }
+                        ) { date, perekId -> calendar.openDay(date.month, date.day, perekId, onOpenPerek) }
                     }
                 }
                 item(key = "legend") { CalendarLegend() }

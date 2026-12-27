@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tanah.daily929.dev.calendar.Gematria
+import com.tanah.daily929.dev.calendar.HebrewCalendar.HebrewDate
+import com.tanah.daily929.dev.calendar.HebrewDateFormatting
 import com.tanah.daily929.dev.calendar.learning.CalendarCell
 import com.tanah.daily929.dev.shell.automationResourceId
 
@@ -72,7 +75,7 @@ internal fun WeekdayHeader(style: CalendarGridStyle) {
 
 /** One week; the forced-RTL layout places its first cell, Sunday, on the right. */
 @Composable
-internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (Int, Int) -> Unit) {
+internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (HebrewDate, Int) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -90,7 +93,12 @@ internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, 
 }
 
 @Composable
-private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int, Int) -> Unit, modifier: Modifier) {
+private fun DayCell(
+    cell: CalendarCell,
+    style: CalendarGridStyle,
+    onOpen: (HebrewDate, Int) -> Unit,
+    modifier: Modifier,
+) {
     val perekId = cell.perekId
     val surface = modifier
         .padding(1.dp)
@@ -101,7 +109,7 @@ private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int, 
         surface.semantics(mergeDescendants = true) { contentDescription = cell.description }
     } else {
         surface
-            .clickable { onOpen(cell.dayOfMonth, perekId) }
+            .clickable { onOpen(cell.date, perekId) }
             .semantics { contentDescription = cell.description }
     }
     Column(
@@ -113,21 +121,28 @@ private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int, 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        DayCellContent(cell, style)
+        DayCellContent(cell, style, perekId?.let { { date -> onOpen(date, it) } })
     }
 }
 
 @Composable
-private fun DayCellContent(cell: CalendarCell, style: CalendarGridStyle) {
+private fun DayCellContent(cell: CalendarCell, style: CalendarGridStyle, onOpen: ((HebrewDate) -> Unit)?) {
     Row(modifier = Modifier.fillMaxWidth()) {
         val marker = if (cell.isEstimated) "*" else ""
-        listOf(cell.dayText, cell.mergedDayText).filter { it.isNotEmpty() }.forEach { day ->
+        listOfNotNull(cell.date, cell.shabbatDate).forEach { date ->
+            val numeral = Modifier.weight(1f).miniPart(style, "MiniMonthDayText")
             Text(
-                text = day + marker,
+                text = Gematria.toLetters(date.day) + marker,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).miniPart(style, "MiniMonthDayText"),
+                modifier = if (date == cell.shabbatDate && onOpen != null) {
+                    numeral.clickable { onOpen(date) }.semantics {
+                        contentDescription = "שבת, ${HebrewDateFormatting.formatDateNumber(date.toDateNumber())}"
+                    }
+                } else {
+                    numeral
+                },
             )
         }
     }
