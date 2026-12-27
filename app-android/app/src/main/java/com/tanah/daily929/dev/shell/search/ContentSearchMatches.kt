@@ -63,8 +63,9 @@ private fun rememberVerseMatches(
 ): ContentSearchResult {
     val context = LocalContext.current.applicationContext
     if (search == null || phrase.isBlank() || !enabled) return ContentSearchResult()
-    var result by remember(search, phrase, limit) { mutableStateOf(ContentSearchResult(status = "מחפש בפסוקים...")) }
+    var result by remember(search, phrase) { mutableStateOf(ContentSearchResult(status = SEARCHING_VERSES)) }
     LaunchedEffect(search, phrase, limit) {
+        result = result.loading(SEARCHING_VERSES)
         delay(SEARCH_DEBOUNCE_MS)
         result = withContext(Dispatchers.IO) {
             search.findPesukim(phrase, limit, VerseSearchSource(context)::readChapters)
@@ -84,15 +85,15 @@ private fun rememberNoteMatches(
     val context = LocalContext.current.applicationContext
     val hasQuery = enabled && phrase.isNotBlank()
     if (search == null || environment == null || !hasQuery) return ContentSearchResult()
-    var result by remember(search, environment, phrase, limit) {
+    var result by remember(search, environment, phrase) {
         mutableStateOf(ContentSearchResult(status = SEARCHING_NOTES))
     }
     LaunchedEffect(search, environment, phrase, limit) {
         val notes = environment.notesService
         val changes = callbackFlow {
-            val listener: () -> Unit = { trySend(Unit) }
+            trySend(false)
+            val listener: () -> Unit = { trySend(true) }
             notes.events.addOperationCompletedListener(listener)
-            trySend(Unit)
             awaitClose { notes.events.removeOperationCompletedListener(listener) }
         }
         val source = CommentarySearchSource(
@@ -101,8 +102,8 @@ private fun rememberNoteMatches(
         ) {
             if ('<' in it || '&' in it) Html.fromHtml(it, Html.FROM_HTML_MODE_COMPACT).toString() else it
         }
-        changes.collectLatest {
-            result = ContentSearchResult(status = SEARCHING_NOTES)
+        changes.collectLatest { packChanged ->
+            result = result.loading(SEARCHING_NOTES, resetHits = packChanged)
             delay(SEARCH_DEBOUNCE_MS)
             result = withContext(Dispatchers.IO) { search.findPerushim(phrase, source, limit) }
         }
@@ -141,4 +142,8 @@ private class VerseSearchSource(context: Context) {
     }
 }
 
+internal fun ContentSearchResult.loading(status: String, resetHits: Boolean = false) =
+    ContentSearchResult(if (resetHits) emptyList() else hits, status)
+
+private const val SEARCHING_VERSES = "מחפש בפסוקים..."
 private const val SEARCHING_NOTES = "מחפש בפירושים..."
