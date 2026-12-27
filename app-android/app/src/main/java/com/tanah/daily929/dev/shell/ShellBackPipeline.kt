@@ -1,8 +1,12 @@
 package com.tanah.daily929.dev.shell
 
 import android.app.Activity
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.tanah.daily929.dev.navigation.BackNavigationPolicy
 import com.tanah.daily929.dev.navigation.ExitConfirmationController
+import com.tanah.daily929.dev.navigation.ShellRoute
+
+internal val LocalShellBackPipeline = staticCompositionLocalOf<ShellBackPipeline?> { null }
 
 /**
  * The single Back pipeline binding — system/gesture/predictive Back and the
@@ -15,6 +19,8 @@ internal class ShellBackPipeline(
     private val state: ShellState,
     private val navigator: ShellNavigator,
 ) {
+    var dismissPreferencesCategory: (() -> Boolean)? = null
+
     private val exitController = ExitConfirmationController(
         showPrompt = { state.exitPromptVisible = true },
         exit = { activity.finish() },
@@ -50,6 +56,8 @@ internal class ShellBackPipeline(
             true
         }
         state.readerSurface?.backConsumed() == true -> true
+        state.navigationModel.currentRoute() == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES) ->
+            dismissPreferencesCategory?.invoke() == true
         else -> state.dismissTanahpediaSearch?.invoke() == true
     }
 
