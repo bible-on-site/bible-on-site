@@ -143,16 +143,19 @@ export function createRecitationFixtureManifest({
 	pesukim,
 	format = "mp3",
 	alignment = "ready",
+	audioOrigin = fixtureAudioOrigin(),
 }: {
 	perekId: number;
 	pesukim: Pasuk[];
 	format?: RecitationFixtureFormat;
 	alignment?: RecitationFixtureAlignment;
+	/** Loopback origin that will serve the checked-in audio bytes. */
+	audioOrigin?: string;
 }): Recitation {
 	const words = seededRecitationWords(pesukim);
 	const mp3Sha256 = sha256(audioFixtures.mp3.bytes);
 	const opusSha256 = sha256(audioFixtures["ogg-opus"].bytes);
-	const origin = fixtureAudioOrigin();
+	const origin = audioOrigin;
 	const playback =
 		format === "ogg-opus"
 			? {

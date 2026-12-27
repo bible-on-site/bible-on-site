@@ -100,6 +100,16 @@ describe("recitation fixture", () => {
 		});
 	}
 
+	it("binds manifest audio URLs to a caller-owned fixture origin", () => {
+		const manifest = createRecitationFixtureManifest({
+			perekId: 829,
+			pesukim,
+			audioOrigin: "http://127.0.0.1:49123",
+		});
+		expect(new URL(manifest.audioUrl).origin).toBe("http://127.0.0.1:49123");
+		expect(() => parseRecitation(manifest, 829, pesukim)).not.toThrow();
+	});
+
 	it("creates a valid pending manifest without timings or derived playback", () => {
 		const manifest = createRecitationFixtureManifest({
 			perekId: 829,
