@@ -21,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,9 +38,14 @@ import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.shell.DivisionReaderActions
+import com.tanah.daily929.dev.shell.DivisionReaderControl
+import com.tanah.daily929.dev.shell.DivisionReaderControls
+import com.tanah.daily929.dev.shell.DivisionReaderLabels
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.divisionReaderSwipe
 import kotlinx.coroutines.launch
 
 internal class ParashaReaderData(
@@ -106,7 +110,8 @@ internal fun ParashaReaderContent(
     ) {
         ParashaReaderHeader(
             adjacent = data.adjacent,
-            navigation = callbacks.navigation,
+            actions = callbacks.unitActions,
+            onBackToList = callbacks.onBackToList,
             modifier = Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth()
                 .padding(horizontal = CONTENT_PADDING_DP.dp)
                 .padding(top = topPadding, bottom = 8.dp),
@@ -135,10 +140,8 @@ internal fun ParashaReaderContent(
             data = data,
             listState = listState,
             rowText = rowText,
-            onOpenPerek = callbacks.navigation.onOpenPerek,
-            modifier = Modifier.weight(1f).then(
-                if (data.rowsLoading) Modifier else Modifier.widthIn(max = maxWidthDp.dp),
-            ),
+            callbacks = callbacks,
+            modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
         )
     }
 }
@@ -148,8 +151,8 @@ private fun ParashaReaderBody(
     data: ParashaReaderData,
     listState: LazyListState,
     rowText: ParashaRowText,
-    onOpenPerek: (Int) -> Unit,
-    modifier: Modifier = Modifier,
+    callbacks: ParashaReaderCallbacks,
+    modifier: Modifier,
 ) {
     if (data.rowsLoading) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -158,7 +161,7 @@ private fun ParashaReaderBody(
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
@@ -171,7 +174,7 @@ private fun ParashaReaderBody(
                     displayInputs = rowText.inputs,
                     pasukFontSp = rowText.fontSp,
                     letterSpacingSp = rowText.letterSpacingSp,
-                    onOpenPerek = onOpenPerek,
+                    onOpenPerek = callbacks.onOpenPerek,
                 )
             }
         }
@@ -181,62 +184,23 @@ private fun ParashaReaderBody(
 @Composable
 private fun ParashaReaderHeader(
     adjacent: Pair<ParashaUnit?, ParashaUnit?>,
-    navigation: ParashaNavigation,
+    actions: DivisionReaderActions,
+    onBackToList: () -> Unit,
     modifier: Modifier,
     title: @Composable () -> Unit,
 ) {
     val (prevUnit, nextUnit) = adjacent
     Column(modifier) {
-        ParashaTopActionRow(
-            prevUnit = prevUnit,
-            nextUnit = nextUnit,
-            onBackToList = navigation.onBackToList,
-            onSelectParasha = navigation.onSelectParasha,
+        DivisionReaderControls(
+            labels = DivisionReaderLabels(
+                DivisionReaderControl(prevUnit?.heading ?: COPY_PREV_PARASHA, "ParashaPrevButton"),
+                DivisionReaderControl(nextUnit?.heading ?: COPY_NEXT_PARASHA, "ParashaNextButton"),
+            ),
+            actions = actions,
+            picker = DivisionReaderControl(COPY_ALL_PARASHIYOT, "ParashaBackToListButton"),
+            onShowPicker = onBackToList,
         )
         title()
-    }
-}
-
-@Composable
-private fun ParashaTopActionRow(
-    prevUnit: ParashaUnit?,
-    nextUnit: ParashaUnit?,
-    onBackToList: () -> Unit,
-    onSelectParasha: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            onClick = onBackToList,
-            modifier = Modifier
-                .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                .automationResourceId("ParashaBackToListButton", COPY_ALL_PARASHIYOT),
-        ) {
-            Text(COPY_ALL_PARASHIYOT)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
-                onClick = { prevUnit?.let { onSelectParasha(it.unitId) } },
-                enabled = prevUnit != null,
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                    .automationResourceId("ParashaPrevButton", COPY_PREV_PARASHA),
-            ) {
-                Text(prevUnit?.heading ?: COPY_PREV_PARASHA)
-            }
-            TextButton(
-                onClick = { nextUnit?.let { onSelectParasha(it.unitId) } },
-                enabled = nextUnit != null,
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                    .automationResourceId("ParashaNextButton", COPY_NEXT_PARASHA),
-            ) {
-                Text(nextUnit?.heading ?: COPY_NEXT_PARASHA)
-            }
-        }
     }
 }
 

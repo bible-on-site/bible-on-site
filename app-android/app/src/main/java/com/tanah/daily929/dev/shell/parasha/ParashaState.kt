@@ -29,6 +29,7 @@ import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.shell.DivisionReaderActions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -39,8 +40,21 @@ internal class ParashaNavigation(
     val onOpenPerek: (Int) -> Unit,
 )
 
+internal fun parashaReaderActions(
+    adjacent: Pair<ParashaUnit?, ParashaUnit?>,
+    onSelectParasha: (Int) -> Unit,
+): DivisionReaderActions {
+    val (previous, next) = adjacent
+    return DivisionReaderActions(
+        previous = previous?.let { unit -> { onSelectParasha(unit.unitId) } },
+        next = next?.let { unit -> { onSelectParasha(unit.unitId) } },
+    )
+}
+
 internal class ParashaReaderCallbacks(
-    val navigation: ParashaNavigation,
+    val onBackToList: () -> Unit,
+    val onOpenPerek: (Int) -> Unit,
+    val unitActions: DivisionReaderActions,
     val onSelectAliyahCustom: (String) -> Unit,
     val onSelectHaftaraCustom: (String) -> Unit,
 )
@@ -56,6 +70,11 @@ internal class ParashaScrollState {
             readerState = LazyListState()
         }
         return readerState
+    }
+
+    fun openPerek(perekId: Int, navigate: (Int) -> Unit) {
+        readerState = LazyListState(readerState.firstVisibleItemIndex, readerState.firstVisibleItemScrollOffset)
+        navigate(perekId)
     }
 }
 

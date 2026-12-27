@@ -225,28 +225,35 @@
 			"platforms": ["android"],
 			"status": "in-progress",
 			"note": "Related #4390 Bookmarks parity: Back from a perek restores the first visible row and offset. Host tests cover the scroll anchor; device evidence is pending. Labeled Material 3 actions and the focused rename dialog keep edit and remove discoverable without relying on icon tooltips.",
-			"blocker": "Preferences still needs a category overview with live summaries, a separate Packs view whose Back restores the overview, and the Sound and Support surfaces.",
+			"blocker": "The category overview, Packs and Back, Sound, and Support are implemented; device verification of the Packs-to-overview flow is pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
 			"criteria": ["preferences-and-sync#AC-8"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "The #4390 audit found day-to-perek navigation and same-visit calendar restoration in source. Material 3 pickers and scrollable controls remain useful in short windows; comparison evidence is pending.",
-			"blocker": "The calendar drops the selected date before article resolution. Carry the date through the reader route and its snapshot, then use it in the article provider. ShellArticles.kt overlaps PR #4425.",
+			"note": "The calendar opens the selected day's perek and restores the month within a visit. The selected Hebrew date is carried into article resolution, with host tests for overrides and Adar II restoration. Material 3 pickers and scrollable controls remain useful in short windows.",
+			"blocker": "Device verification of month restoration and date-specific articles is pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
 			"criteria": ["learning-calendar#AC-4", "articles#AC-5"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "The #4390 parity changes preserve the Parasha list row and offset on Back and keep the reader position for the same unit. Host tests cover retained anchors and the reset on a different unit. Material 3 sefer and minhag chips expose selection and shorten navigation; device comparison is pending.",
-			"blocker": "Reader interaction parity remains: Parasha needs RTL unit swipes, direct picker and weekly jump, reading modes, chained playback, and perek-target resume.",
+			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation.",
+			"blocker": "Parasha still needs direct picker and weekly jump, reading modes, chained playback, and perek-target resume. Side-by-side device comparison is pending.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4427",
+				"https://github.com/bible-on-site/bible-on-site/pull/4430"
+			],
 			"criteria": ["division-readers#AC-1", "division-readers#AC-7"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "The hinge-safe Material 3 Masora picker keeps Back and Close reachable in compact windows. Moadim cards and retry keep cached catalogue content accessible when refresh fails. Device comparison is pending.",
-			"blocker": "Shared reader interaction parity remains: Masora needs adjacent-unit swipes, a tappable source heading, focused pasuk/commentary and playback. Moadim needs adjacent navigation, verse actions, article mode, section playback, and catalogue refresh on reconnect.",
+			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. The Masora heading opens the hinge-safe picker. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure.",
+			"blocker": "Masora commentary and playback, and Moadim article mode and section playback remain open. Device comparison and Moadim offline/reconnect verification are pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
 			"criteria": ["division-readers#AC-3", "division-readers#AC-4"]
 		},
 		{
@@ -302,10 +309,11 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "ArrowLeft/ArrowRight turns, RTL swipes, and pointer wheel overflow are implemented and tested on API 35/36 emulators; Page Up/Page Down still route to scrolling in ReaderInput rather than perek turns.",
+			"note": "ArrowLeft/ArrowRight turns, RTL swipes, and pointer wheel overflow are implemented and tested on API 35/36 emulators. Wide-tablet Left/Right keys route to the reader before focus traversal, including with docked Perushim. Page Up/Page Down still scroll rather than turn perakim.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
-				"https://github.com/bible-on-site/bible-on-site/pull/4425"
+				"https://github.com/bible-on-site/bible-on-site/pull/4425",
+				"https://github.com/bible-on-site/bible-on-site/pull/4429"
 			],
 			"criteria": ["adaptive-reading#AC-6"]
 		},

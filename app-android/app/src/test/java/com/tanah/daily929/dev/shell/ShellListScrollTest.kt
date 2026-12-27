@@ -109,6 +109,20 @@ class ShellListScrollTest {
         assertEquals(0, state.parashaScroll.catalog.firstVisibleItemIndex)
     }
 
+    /** Opening a perek captures the reader offset before the outgoing layout is disposed. */
+    @Test
+    fun openingPerekRetainsAnIndependentParashaReaderAnchor() {
+        val original = state.parashaScroll.readerFor(10)
+        original.requestScrollToItem(7, 21)
+
+        state.parashaScroll.openPerek(1) { assertEquals(1, it) }
+        original.requestScrollToItem(0)
+
+        val restored = state.parashaScroll.readerFor(10)
+        assertEquals(7, restored.firstVisibleItemIndex)
+        assertEquals(21, restored.firstVisibleItemScrollOffset)
+    }
+
     /** A different unit starts from the top without disturbing the catalog. */
     @Test
     fun resetsReaderAnchorOnlyWhenTheUnitChanges() {
