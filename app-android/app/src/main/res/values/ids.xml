@@ -163,6 +163,8 @@
     <!-- Perushim sheet, inline commentary, focused pasuk, and reading axis -->
     <item name="PerushimChevronButton" type="id" />
     <item name="PerushimContentViewport" type="id" />
+    <item name="CompanionPerushimToggle" type="id" />
+    <item name="CompanionPerushimReading" type="id" />
     <item name="PerushimDragHandle" type="id" />
     <item name="PerushimHeading" type="id" />
     <item name="PerushNameSearch" type="id" />

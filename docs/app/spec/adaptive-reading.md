@@ -718,10 +718,11 @@ Required implementation mapping:
   classification, pager-specific reduced-motion behavior, text-selection
   conflict coverage, navigation open-state continuity or scripture
   anchor-pasuk/pesukim-selection restoration after process death.
-  Real perushim interaction exists in compact sheet/inline/focused surfaces,
-  but the adaptive spread companion is still a placeholder, process-death
-  restoration of that interaction lacks persistent automated coverage, and
-  playback is not yet implemented in the rewrite slice.
+  Real perushim interaction exists in compact sheet/inline/focused surfaces and
+  the spread companion lane, which also docks the article list. Article detail
+  opens full screen rather than in the lane, process-death restoration of that
+  interaction lacks persistent automated coverage, and playback is not yet
+  implemented in the rewrite slice.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget
