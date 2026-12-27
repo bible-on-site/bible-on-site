@@ -171,6 +171,20 @@ internal class GlobalContentSearchTest {
     }
 
     @Test
+    fun `restores a previously validated fat delivery after cache eviction`() = runBlocking {
+        val fat = index(listOf(Note(1, 1, 1, OR)), slim = false)
+        var opens = 0
+        val delivery = DeliveredSearchIndex(fat.size) { fat.open().also { opens++ } }
+        val installed = source(delivery = delivery) { _, _ -> error("Fat layout should not consult note blobs") }
+        repeat(3) { assertEquals(listOf(reader(1, 1)), search.findPerushim(OR, installed).hits.map { it.route }) }
+        assertEquals(2, opens)
+        assertEquals("$FINGERPRINT|${fat.size}", marker.readText())
+        assertTrue(cache.delete())
+        assertEquals(reader(1, 1), search.findPerushim(OR, installed).hits.single().route)
+        assertEquals(3, opens)
+    }
+
+    @Test
     fun `rejects wrong generation once and allows a verse query during commentary staging`() = runBlocking {
         val rejected = index(listOf(Note(1, 1, 1, OR)), fingerprint = "different")
         val started = CountDownLatch(1)
@@ -193,19 +207,11 @@ internal class GlobalContentSearchTest {
             release.countDown()
         }
         assertNotNull(pending.await().status)
+        assertTrue(cache.delete())
         assertNotNull(search.findPerushim(OR, installed).status)
         assertEquals(1, opens)
-        assertEquals("$FINGERPRINT|${delivery.size}", marker.readText())
+        assertEquals("$FINGERPRINT|${delivery.size}", File(marker.path + ".rejected").readText())
     }
-
-    private fun source(
-        availability: PerushimNotesAvailability = PerushimNotesAvailability.AVAILABLE,
-        delivery: DeliveredSearchIndex? = null,
-        chapters: (Int, (PerushNoteRecord) -> Unit) -> Unit,
-    ) = CommentarySearchSource(
-        { availability }, { FINGERPRINT }, { delivery },
-        { listOf(Perush(2, "מאוחר", 8), Perush(1, "רשי", 2)) }, chapters,
-    ) { it.removePrefix("<b>").removeSuffix("</b>") }
 
     private data class Note(val perek: Int, val pasuk: Int, val perush: Int, val body: String)
 
@@ -239,9 +245,19 @@ internal class GlobalContentSearchTest {
         const val BERESHIT = "בראשית"
         const val OR = "אור"
         const val TIER_QUERY = "בראשית חשיכה"
-        const val FINGERPRINT = "v4:123:n2"
     }
 }
+
+private const val FINGERPRINT = "v4:123:n2"
+
+private fun source(
+    availability: PerushimNotesAvailability = PerushimNotesAvailability.AVAILABLE,
+    delivery: DeliveredSearchIndex? = null,
+    chapters: (Int, (PerushNoteRecord) -> Unit) -> Unit,
+) = CommentarySearchSource(
+    { availability }, { FINGERPRINT }, { delivery },
+    { listOf(Perush(2, "מאוחר", 8), Perush(1, "רשי", 2)) }, chapters,
+) { it.removePrefix("<b>").removeSuffix("</b>") }
 
 private fun reader(perekId: Int, pasuk: Int) =
     ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId, pasuk)

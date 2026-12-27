@@ -20,6 +20,8 @@ internal class DeliveredNotesSearchIndex(
     private val marker: File,
     private val verseGate: Mutex,
 ) {
+    private val invalidMarker = File(marker.path + ".rejected")
+
     suspend fun ensure(
         fingerprint: String,
         delivery: DeliveredSearchIndex?,
@@ -28,8 +30,10 @@ internal class DeliveredNotesSearchIndex(
         val current = readLayout(cache, fingerprint)
         if (delivery == null || current == NotesIndexLayout.SLIM) return current
         val signature = "$fingerprint|${delivery.size}"
+        val alreadyRejected = invalidMarker.isFile && invalidMarker.readText() == signature
+        val alreadyCurrent = current == NotesIndexLayout.FAT && marker.isFile && marker.readText() == signature
         val stage = File(cache.path + ".delivered")
-        return if (marker.isFile && marker.readText() == signature) current else try {
+        return if (alreadyRejected || alreadyCurrent) current else try {
             stageDelivery(delivery, stage, context)
             val proposed = if (stage.length() == delivery.size) readLayout(stage, fingerprint) else null
             publish(stage, current, proposed, signature)
@@ -45,7 +49,8 @@ internal class DeliveredNotesSearchIndex(
         signature: String,
     ): NotesIndexLayout? {
         if (proposed == null || current == proposed) {
-            marker.writeText(signature)
+            val rejection = if (proposed == null) invalidMarker else marker
+            rejection.writeText(signature)
             return current
         }
         verseGate.withLock {
