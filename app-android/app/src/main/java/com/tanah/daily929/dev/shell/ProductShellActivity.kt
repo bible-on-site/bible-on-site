@@ -17,7 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
 import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.readerKeyCommand
-import com.tanah.daily929.dev.reader.ui.readerSpacePreemptsScroll
+import com.tanah.daily929.dev.reader.ui.readerKeyPreemptsFocusDispatch
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import java.util.UUID
 
@@ -143,15 +143,20 @@ open class ProductShellActivity : ComponentActivity() {
                 true
             }
             event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
-            readerSpacePreemptsScroll(
+            readerKeyPreemptsFocusDispatch(
                 event.keyCode,
-                focusedOnScripture = currentFocus is ReaderScrollView,
+                focusedOnScripture = hasScriptureFocus(),
                 initialUnmodifiedDown =
                     event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
             ) && handleReaderKey(event) -> true
             delegate.dispatchKeyEvent(event) -> true
             event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
             else -> handleReaderKey(event)
+        }
+
+        private fun hasScriptureFocus(): Boolean {
+            val focus = currentFocus ?: return false
+            return focus is ReaderScrollView || focus === controller.state.readerSurface?.carousel
         }
 
         private fun dismissOnEscape(event: KeyEvent): Boolean =
