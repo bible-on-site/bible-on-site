@@ -12,6 +12,7 @@ import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.reader.perushim.SearchText
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -30,6 +31,7 @@ internal class GlobalContentSearch(
     private val verseFingerprint: String,
 ) {
     private val delivered = DeliveredNotesSearchIndex(database, cache, marker, verseGate)
+    private val cacheRecovery = SearchCacheRecovery(cache)
     private val bodies = NoteBodyCache()
 
     suspend fun findPesukim(
@@ -39,11 +41,13 @@ internal class GlobalContentSearch(
     ): ContentSearchResult = searchContent(phrase, "חיפוש פסוקים אינו זמין כרגע", MAX_PASUK_QUOTE_TERMS) { terms ->
         val context = currentCoroutineContext()
         verseGate.withLock {
-            database.open(cache, false).use { db ->
-                db.execute("PRAGMA busy_timeout = 5000")
-                db.ensureVerseIndex(verseFingerprint, context, catalog, readChapters)
-                val rows = FtsContentQuery(terms, context).find(db, SearchTable.VERSES, limit)
-                ContentSearchResult(rows.mapNotNull { hit -> hit.text?.let { toHit(hit, it, terms) } })
+            cacheRecovery.run {
+                database.open(cache, false).use { db ->
+                    db.execute("PRAGMA busy_timeout = 5000")
+                    db.ensureVerseIndex(verseFingerprint, context, catalog, readChapters)
+                    val rows = FtsContentQuery(terms, context).find(db, SearchTable.VERSES, limit)
+                    ContentSearchResult(rows.mapNotNull { hit -> hit.text?.let { toHit(hit, it, terms) } })
+                }
             }
         }
     }
@@ -55,27 +59,41 @@ internal class GlobalContentSearch(
     ): ContentSearchResult = searchContent(phrase, NOTES_SEARCH_UNAVAILABLE) { terms ->
         val context = currentCoroutineContext()
         noteGate.withLock {
-            val status = notes.availability()
-            if (status == PerushimNotesAvailability.MISSING || status == PerushimNotesAvailability.REMOVED_BY_USER) {
-                return@withLock ContentSearchResult(status = PERUSH_DOWNLOAD_HINT)
-            }
+            cacheRecovery.run { findNotes(terms, notes, limit, context) }
+        }
+    }
+
+    private suspend fun findNotes(
+        terms: List<String>,
+        notes: CommentarySearchSource,
+        limit: Int,
+        context: CoroutineContext,
+    ): ContentSearchResult = when (notes.availability()) {
+        PerushimNotesAvailability.MISSING, PerushimNotesAvailability.REMOVED_BY_USER ->
+            ContentSearchResult(status = PERUSH_DOWNLOAD_HINT)
+        else -> {
             val fingerprint = notes.fingerprint()
-                ?: return@withLock ContentSearchResult(status = NOTES_SEARCH_UNAVAILABLE)
-            val layout = delivered.ensure(fingerprint, notes.delivery(), context)
-                ?: return@withLock ContentSearchResult(status = NOTES_SEARCH_UNAVAILABLE)
-            val commentators = notes.commentators().associateBy { it.id }
-            val rows = database.open(cache, true).use { db ->
-                db.execute("PRAGMA busy_timeout = 5000")
-                FtsContentQuery(terms, context).find(db, SearchTable.NOTES, limit, layout == NotesIndexLayout.SLIM,
-                    commentators.mapValues { it.value.priority })
+            val layout = fingerprint?.let { delivered.ensure(it, notes.delivery(), context) }
+            if (fingerprint == null || layout == null) {
+                ContentSearchResult(status = NOTES_SEARCH_UNAVAILABLE)
+            } else {
+                val commentators = notes.commentators().associateBy { it.id }
+                val rows = database.open(cache, true).use { db ->
+                    db.execute("PRAGMA busy_timeout = 5000")
+                    FtsContentQuery(terms, context).find(db, SearchTable.NOTES, limit, layout == NotesIndexLayout.SLIM,
+                        commentators.mapValues { it.value.priority })
+                }
+                val text = bodies.resolve(fingerprint, rows, notes, context)
+                if (notes.fingerprint() != fingerprint) {
+                    ContentSearchResult()
+                } else {
+                    ContentSearchResult(rows.mapNotNull { row ->
+                        val commentator = commentators[row.perush] ?: return@mapNotNull null
+                        val body = text[row.rowId] ?: return@mapNotNull null
+                        toHit(row, body, terms, commentator)
+                    })
+                }
             }
-            val text = bodies.resolve(fingerprint, rows, notes, context)
-            if (notes.fingerprint() != fingerprint) return@withLock ContentSearchResult()
-            ContentSearchResult(rows.mapNotNull { row ->
-                val commentator = commentators[row.perush] ?: return@mapNotNull null
-                val body = text[row.rowId] ?: return@mapNotNull null
-                toHit(row, body, terms, commentator)
-            })
         }
     }
 
@@ -119,6 +137,8 @@ private suspend fun searchContent(
     }
     return try {
         search(terms).also { currentCoroutineContext().ensureActive() }
+    } catch (_: SearchSqliteException) {
+        ContentSearchResult(status = errorStatus)
     } catch (_: SqliteAccessException) {
         ContentSearchResult(status = errorStatus)
     } catch (_: SQLiteException) {

@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.shell.search
 
-import com.tanah.daily929.dev.content.SqliteAccessException
 import java.io.File
 import java.sql.DriverManager
 import java.sql.PreparedStatement
@@ -15,7 +14,7 @@ internal object JdbcSearchDatabase : SearchDatabase {
             override fun prepare(sql: String): SearchStatement = sqlite {
                 JdbcStatement(connection.prepareStatement(sql))
             }
-            override fun close() = connection.close()
+            override fun close() = sqlite { connection.close() }
         }
     }
 }
@@ -24,10 +23,10 @@ private class JdbcStatement(private val statement: PreparedStatement) : SearchSt
     private var result: ResultSet? = null
     private var executed = false
 
-    override fun bindText(index: Int, value: String) = statement.setString(index, value)
-    override fun getText(index: Int): String? = checkNotNull(result).getString(index + 1)
-    override fun getLong(index: Int): Long = checkNotNull(result).getLong(index + 1)
-    override fun close() = statement.close()
+    override fun bindText(index: Int, value: String) = sqlite { statement.setString(index, value) }
+    override fun getText(index: Int): String? = sqlite { checkNotNull(result).getString(index + 1) }
+    override fun getLong(index: Int): Long = sqlite { checkNotNull(result).getLong(index + 1) }
+    override fun close() = sqlite { statement.close() }
 
     override fun step(): Boolean = sqlite {
         if (!executed) {
@@ -38,14 +37,16 @@ private class JdbcStatement(private val statement: PreparedStatement) : SearchSt
     }
 
     override fun reset() {
-        result?.close()
-        result = null
-        executed = false
+        sqlite {
+            result?.close()
+            result = null
+            executed = false
+        }
     }
 }
 
 private inline fun <T> sqlite(block: () -> T): T = try {
     block()
 } catch (ex: SQLException) {
-    throw SqliteAccessException("SQLite search failed", ex)
+    throw SearchSqliteException("SQLite search failed", ex)
 }

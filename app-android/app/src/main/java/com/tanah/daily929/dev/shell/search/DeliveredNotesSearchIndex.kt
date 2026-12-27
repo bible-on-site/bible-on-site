@@ -1,7 +1,5 @@
 package com.tanah.daily929.dev.shell.search
 
-import androidx.sqlite.SQLiteException
-import com.tanah.daily929.dev.content.SqliteAccessException
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -67,9 +65,7 @@ internal class DeliveredNotesSearchIndex(
             database.open(file, true).use { db ->
                 if (db.fingerprint(SearchTable.NOTES) != expected) null else db.validateNotesLayout()
             }
-        } catch (_: SQLiteException) {
-            null
-        } catch (_: SqliteAccessException) {
+        } catch (_: SearchSqliteException) {
             null
         }
     }
