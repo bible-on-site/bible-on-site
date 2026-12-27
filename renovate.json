@@ -7,6 +7,17 @@
 	"minimumReleaseAge": "1 day",
 	"packageRules": [
 		{
+			"description": "Maven Central 429s the Mend-hosted app's shared egress IPs despite its internal Redis cache. Route Central-bound lookups through Google's byte-fresh GCS mirror; androidx/plugin coords fall through to their own registries. Mend's transparent Central proxy lands 2027-01-19 for all hosted users — this override can be reverted (or harmlessly kept) after that.",
+			"matchDatasources": [
+				"maven"
+			],
+			"registryUrls": [
+				"https://maven-central.storage-download.googleapis.com/maven2/",
+				"https://dl.google.com/dl/android/maven2/",
+				"https://plugins.gradle.org/m2/"
+			]
+		},
+		{
 			"description": "Firebase closure pins exact production parity for migration continuity (docs/app/android-firebase-continuity.md). firebase-auth must stay pre-encryption (< 23.2.1); firestore/installations majors drag the encryption-era closure in transitively. Bumps are deliberate continuity-reviewed events, not routine updates.",
 			"matchManagers": [
 				"gradle"
