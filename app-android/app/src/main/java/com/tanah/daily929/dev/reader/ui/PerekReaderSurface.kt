@@ -400,10 +400,9 @@ class PerekReaderSurface(
 
     /** True when a foreground reader surface consumes the Back press first. */
     fun backConsumed(): Boolean {
-        // Foreground-first: exit fullscreen and menu keep their prior ownership;
-        // the focused pasuk then closes before the sheet preserved beneath it.
         return when {
             searchOverlay?.handleBack() == true -> true
+            perushimChrome.focusedPasuk.close() -> true
             fullscreen -> {
                 navigation.setFullscreen(false)
                 true
@@ -412,7 +411,6 @@ class PerekReaderSurface(
                 menu.hideMenu()
                 true
             }
-            perushimChrome.focusedPasuk.close() -> true
             perushimChrome.selector.close() -> true
             articleMode.open -> {
                 articleMode.show(false)
