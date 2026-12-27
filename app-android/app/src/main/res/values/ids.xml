@@ -82,6 +82,7 @@
     <item name="AuthorsCollectionView" type="id" />
     <item name="HomeBulletin" type="id" />
     <item name="HomeContact" type="id" />
+    <item name="ExportSupportLogsButton" type="id" />
     <item name="HomeDonations" type="id" />
     <item name="HomeTerms" type="id" />
     <item name="HomeIndexPicker" type="id" />

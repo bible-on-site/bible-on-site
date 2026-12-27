@@ -90,14 +90,13 @@ object SearchRemoteServices {
                     ArticleSearchResult(
                         articleId = hit.articleId,
                         perekId = hit.perekId,
-                        authorName = hit.authorName.orEmpty(),
-                        source = hit.source.orEmpty(),
+                        attribution = ArticleHitAttribution(hit.authorName.orEmpty(), hit.source.orEmpty()),
                         excerpt = hit.excerpt.orEmpty(),
                         searchPhrase = phrase,
-                        readingTimeSeconds = hit.readingMetric?.estimatedSeconds?.takeIf { it > 0 },
                     ).apply {
                         title = hit.name.orEmpty()
                         score = (hit.score * ARTICLE_SCORE_SCALE).roundToInt()
+                        readingTimeSeconds = hit.readingMetric?.estimatedSeconds?.takeIf { it > 0 }
                     }
                 }
                 RemoteSearchOutcome.Hits(hits)

@@ -47,6 +47,14 @@ private fun FontSizeCard(state: ReadingPreferencesState) {
             effectiveSizeCopy(state.perushEffectiveSize),
             Modifier.automationResourceId("PerushEffectiveSizeLabel"),
         )
+        PercentPreference(
+            percentSetting("מאמרים ותנ\"ךפדיה", "Article"),
+            state.articlePercent,
+        ) { state.articlePercent = it }
+        PreferenceHint(
+            effectiveSizeCopy(state.articleEffectiveSize),
+            Modifier.automationResourceId("ArticleEffectiveSizeLabel"),
+        )
     }
 }
 

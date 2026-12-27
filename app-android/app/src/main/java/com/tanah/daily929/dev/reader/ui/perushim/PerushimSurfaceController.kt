@@ -134,11 +134,13 @@ class PerushimSurfaceController(
             if (perekId == surface.displayedPerekId) feature.currentSnapshot.displaysForPasuk(pasukNum) else emptyList()
         },
         chapterLoadSettled = perekId != surface.displayedPerekId || feature.currentSnapshot.chapterLoadSettled,
-        background = background,
-        handler = handler,
-        fontFactor = preferences.perushFontFactor,
-        onLink = { href -> linkRouter.route(href) },
-        onContentReady = { progressHairline.update() },
+        bindInputs = InlinePerushimBindInputs(
+            fontFactor = preferences.perushFontFactor,
+            background = background,
+            handler = handler,
+            onLink = { href -> linkRouter.route(href) },
+            onContentReady = { progressHairline.update() },
+        ),
     )
 
     /** Restores sheet interaction after lifecycle-validated process restoration. */

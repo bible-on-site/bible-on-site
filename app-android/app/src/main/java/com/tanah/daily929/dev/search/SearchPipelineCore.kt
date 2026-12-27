@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.search.index.SearchIndexEngine
+import com.tanah.daily929.dev.search.index.SearchIndexSelection
 
 /**
  * The versioned progressive search pipeline — the exact orchestration port of
@@ -150,10 +151,12 @@ object SearchPipelineCore {
                     query = phrase,
                     searchPasuk = tableActive,
                     searchPerush = !tableActive,
-                    books = input.enabledSefarim,
-                    limit = hitLimit,
-                    ordering = ordering,
-                    contentScope = input.contentScope,
+                    selection = SearchIndexSelection(
+                        books = input.enabledSefarim,
+                        limit = hitLimit,
+                        ordering = ordering,
+                        contentScope = input.contentScope,
+                    ),
                     isCancelled = isCancelled,
                 )
                 for (hit in hits) {

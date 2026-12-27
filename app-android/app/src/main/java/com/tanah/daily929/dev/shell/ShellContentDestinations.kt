@@ -15,7 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailData
 import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
+import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
@@ -100,13 +102,15 @@ internal fun ArticleDestination(
         .padding(bottom = if (capsuleVisible) 56.dp else 0.dp)
     when (route) {
         is ShellRoute.ArticleList -> ArticleListScreen(
-            route, state.starterSnapshot?.content, state.articleStarterLoading, emptyList(),
+            route,
+            ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, emptyList()),
             feature.listActions(navigator::pop), modifier,
         )
         is ShellRoute.ArticleDetail -> {
             val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
             ArticleDetailScreen(
-                route, state.starterSnapshot?.content, feature.articles, scale,
+                route,
+                ArticleDetailData(state.starterSnapshot?.content, feature.articles), scale,
                 ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
             )
         }
@@ -165,8 +169,7 @@ internal fun ParashaDestinationContent(
 ) {
     ParashaScreen(
         selectedUnitId = parashaRoute?.unitId,
-        perekCatalog = state.catalog,
-        preferences = state.preferences,
+        state = state,
         capsuleVisible = capsuleVisible,
         windowMetrics = windowMetrics,
         onSelectParasha = { unitId ->

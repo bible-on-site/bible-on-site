@@ -16,19 +16,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.support.SupportDiagnosticsExporter
 
 @Composable
-internal fun ContactContent(openLink: (InfoLink) -> Unit) {
+internal fun ContactContent(openLink: (InfoLink) -> Unit, onExportSupportLogs: () -> Unit) {
     PageTitle("יצירת קשר")
     ChannelCard(R.drawable.ic_channel_whatsapp, WHATSAPP_BRAND, WHATSAPP_BODY) {
         Bubble("דברו איתנו בווטסאפ", OUTGOING_BUBBLE, Alignment.End)
@@ -47,6 +53,39 @@ internal fun ContactContent(openLink: (InfoLink) -> Unit) {
     ChannelCard(R.drawable.ic_channel_gmail, EMAIL_BRAND, Color.White) {
         Bubble(SUPPORT_EMAIL, Color.White, Alignment.CenterHorizontally, "שליחת דואר אלקטרוני") {
             openLink(InfoLink.CONTACT_EMAIL)
+        }
+    }
+    DiagnosticsCard(onExportSupportLogs)
+}
+
+@Composable
+private fun DiagnosticsCard(onExport: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { testTagsAsResourceId = true },
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "אבחון",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = "אם משהו לא עובד כצפוי, ייצאו את הלוגים ושלחו אותם לצוות התמיכה.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            OutlinedButton(
+                onClick = onExport,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("com.tanah.daily929:id/ExportSupportLogsButton"),
+            ) {
+                Text(SupportDiagnosticsExporter.TITLE)
+            }
         }
     }
 }

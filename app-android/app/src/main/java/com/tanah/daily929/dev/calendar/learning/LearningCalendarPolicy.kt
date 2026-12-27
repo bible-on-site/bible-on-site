@@ -94,6 +94,49 @@ class LearningCalendarPolicy(
         return generateSequence(CalendarMonth.of(cycle.startDate)) { if (it == end) null else it.next() }.toList()
     }
 
+    internal fun canExport(selection: CalendarSelection): Boolean {
+        val eligible = listOfNotNull(currentCycle, nextCycle.takeIf { unixDaysOf(today) >= exportOpens(it) })
+        if (selection.view == CalendarViewMode.CYCLE) {
+            return eligible.any { it.number == selection.cycle }
+        }
+        val (year, month) = selection.month
+        val wholeYear = selection.view == CalendarViewMode.YEAR
+        return eligible.isNotEmpty() &&
+            year in minMonth.year..maxMonth.year &&
+            (wholeYear || month in HebrewCalendar.monthOrder(year)) &&
+            canExportPeriod(selection.month, wholeYear, eligible.first(), eligible.last())
+    }
+
+    private fun canExportPeriod(
+        period: CalendarMonth,
+        wholeYear: Boolean,
+        first: StudyCycle,
+        last: StudyCycle,
+    ): Boolean {
+        val (year, month) = period
+        val start = CalendarMonth(year, if (wholeYear) HebrewCalendar.TISHREI else month)
+        val end = CalendarMonth(year, if (wholeYear) HebrewCalendar.ELUL else month)
+        val firstDay = unixDaysOf(start.dateNumber(1))
+        val lastDay = unixDaysOf(end.dateNumber(HebrewCalendar.daysInMonth(end.year, end.month)))
+        return lastDay >= unixDaysOf(first.startDate) &&
+            firstDay <= unixDaysOf(last.endDate) &&
+            (first.number == 1 || firstDay > unixDaysOf(schedule.cycle(first.number - 1).endDate)) &&
+            lastDay < unixDaysOf(schedule.cycle(last.number + 1).startDate)
+    }
+
+    private fun exportOpens(cycle: StudyCycle): Long {
+        val start = HebrewCalendar.HebrewDate.fromDateNumber(cycle.startDate)
+        val year = start.year - 1
+        val month = when {
+            start.month !in HebrewCalendar.monthOrder(year) && HebrewCalendar.isLeapYear(year) ->
+                HebrewCalendar.ADAR_TWO
+            start.month !in HebrewCalendar.monthOrder(year) -> HebrewCalendar.ADAR
+            else -> start.month
+        }
+        val day = minOf(start.day, HebrewCalendar.daysInMonth(year, month))
+        return unixDaysOf(CalendarMonth(year, month).dateNumber(day))
+    }
+
     /** Leading nulls up to the weekday of the 1st, then every day of [month]. */
     fun days(month: CalendarMonth): List<CalendarDay?> {
         val days = (1..HebrewCalendar.daysInMonth(month.year, month.month)).map { day ->

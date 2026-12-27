@@ -63,9 +63,9 @@ internal class ReaderSurfaceInstaller(
         )
         installCallbacks(surface)
         val resolution = resolveReaderLaunch(route)
-        val searchPerushLanding = applyRestoration(surface, resolution)
-        if (searchPerushLanding != null) {
-            surface.openLandingAt(resolution.perekId, searchPerushLanding)
+        val restoration = applyRestoration(surface, resolution)
+        if (restoration.searchPerushLanding != null) {
+            surface.openLandingAt(resolution.perekId, restoration.searchPerushLanding)
         } else {
             surface.openLandingAt(
                 resolution.perekId,
@@ -73,6 +73,9 @@ internal class ReaderSurfaceInstaller(
                 resolution.segmentRange,
             )
         }
+        // Initial navigation intentionally clears selection like any perek change;
+        // the restored logical selection belongs to the resolved perek and is applied after it.
+        controller.restoreSelection(restoration.selectedPasukNums)
         bindNavigationState(surface, controller)
         return surface
     }
@@ -95,29 +98,20 @@ internal class ReaderSurfaceInstaller(
 
     /**
      * Consumes pending landing/interaction payloads exactly once and primes the
-     * surface before content load. Returns the exact commentary hit when this
-     * reader launch belongs to a global-search perush result.
+     * surface before content load. The outcome carries the exact commentary hit
+     * when this reader launch belongs to a global-search perush result, plus the
+     * logical selection recreation restores after the initial navigation clears it.
      */
     private fun applyRestoration(
         surface: PerekReaderSurface,
         resolution: ReaderLaunchResolution.Resolution,
-    ): ReaderLandingTarget.Perush? {
+    ): RestorationOutcome {
         val searchPerushLanding = state.pendingSearchReaderPerushLanding
             ?.takeIf { it.pasukNumber == resolution.pasukNumber }
         state.pendingSearchReaderPerushLanding = null
         val interaction = state.readerInteractionRestore
         state.readerInteractionRestore = null
-        if (interaction != null) {
-            surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
-            surface.pendingFocusedPasuk = interaction.focusedPasukNum
-            surface.perushimChrome.restoreSheet(
-                PerushimSheetInteraction(
-                    open = interaction.sheetOpen,
-                    query = interaction.sheetQuery,
-                    listScrollY = interaction.sheetScrollY,
-                ),
-            )
-        }
+        restoreInteraction(surface, interaction)
         if (searchPerushLanding != null) {
             // Global-search commentary hits carry their exact note identity, but the
             // chapter initially renders the session's ordinary selection. Reveal the
@@ -131,8 +125,14 @@ internal class ReaderSurfaceInstaller(
             articleId = resolution.articleId,
             preserveSegment = true,
         )
-        return searchPerushLanding
+        return RestorationOutcome(searchPerushLanding, interaction?.selectedPasukNums.orEmpty())
     }
+
+    /** The once-consumed restoration payloads createSurface applies around the initial navigation. */
+    private data class RestorationOutcome(
+        val searchPerushLanding: ReaderLandingTarget.Perush?,
+        val selectedPasukNums: List<Int>,
+    )
 
     /** Mirrors user perek/pasuk movement back into the shell restoration model. */
     private fun bindNavigationState(surface: PerekReaderSurface, controller: PerekReaderController) {
@@ -151,6 +151,20 @@ internal class ReaderSurfaceInstaller(
                 preserveSegment = true,
             )
         }
+    }
+
+    /** Restores transient commentary chrome that must be present before the first payload render. */
+    private fun restoreInteraction(surface: PerekReaderSurface, interaction: ReaderInteractionRestore?) {
+        if (interaction == null) return
+        surface.perushimFeature.restoreCheckedPerushim(interaction.checkedPerushim)
+        surface.pendingFocusedPasuk = interaction.focusedPasukNum
+        surface.perushimChrome.restoreSheet(
+            PerushimSheetInteraction(
+                open = interaction.sheetOpen,
+                query = interaction.sheetQuery,
+                listScrollY = interaction.sheetScrollY,
+            ),
+        )
     }
 
     /** The launch-chain input assembly — pending links consume exactly once, here. */

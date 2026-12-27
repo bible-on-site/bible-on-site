@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.search.ui
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.search.ArticleHitAttribution
 import com.tanah.daily929.dev.search.ArticleSearchResult
 import com.tanah.daily929.dev.search.AuthorSearchResult
 import com.tanah.daily929.dev.search.PasukSearchResult
@@ -75,8 +76,7 @@ internal class SearchResultNavigatorTest {
             ArticleSearchResult(
                 articleId = 42,
                 perekId = 7,
-                authorName = "author",
-                source = "source",
+                attribution = ArticleHitAttribution("author", "source"),
                 excerpt = SEARCH_EXCERPT,
                 searchPhrase = "q",
             ),

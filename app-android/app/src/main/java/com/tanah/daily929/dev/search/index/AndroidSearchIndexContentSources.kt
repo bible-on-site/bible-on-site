@@ -113,15 +113,8 @@ class AndroidSearchIndexContentSources(
 
     override fun parkStagedIndex(stagedPath: String) {
         parkedStagedPath = stagedPath
-        settleParkedStaging()
-    }
-
-    /**
-     * Deletes the parked staged file once notes are settled-unavailable — the
-     * composition also calls this when a notes operation completes, mirroring
-     * the reference's operation-end settlement.
-     */
-    fun settleParkedStaging() {
+        // The parking lot settles immediately: once notes are settled-unavailable
+        // the parked staged file deletes rather than lingering for a later search.
         val parked = parkedStagedPath ?: return
         if (!notesService.isAvailable && notesService.hasLocalNotesFile.not()) {
             parkedStagedPath = null

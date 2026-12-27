@@ -98,17 +98,19 @@ class SearchIndexEngine(
         query: String,
         searchPasuk: Boolean,
         searchPerush: Boolean,
-        books: Set<Int>,
-        limit: Int,
-        ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
-        contentScope: SearchContentScope? = null,
+        selection: SearchIndexSelection,
         isCancelled: () -> Boolean = { false },
     ): List<SearchIndexHit> {
         val terms = SearchText.tokens(query)
-        if (!SearchIndexQueries.termsAcceptable(terms) || books.isEmpty()) {
+        if (!SearchIndexQueries.termsAcceptable(terms) || selection.books.isEmpty()) {
             return emptyList()
         }
-        val clampedLimit = limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT)
+        val prepared = SearchIndexSelection(
+            books = selection.books,
+            limit = selection.limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT),
+            ordering = selection.ordering,
+            contentScope = selection.contentScope,
+        )
         val normalizedQuery = SearchText.normalize(query)
         val hits = mutableListOf<SearchIndexHit>()
         for ((table, active) in listOf(
@@ -119,19 +121,17 @@ class SearchIndexEngine(
                 if (isCancelled()) {
                     throw SearchIndexCancellation
                 }
-                hits += searchOneTable(
-                    table, terms, books, clampedLimit, ordering, normalizedQuery, contentScope, isCancelled,
-                )
+                hits += searchOneTable(table, terms, normalizedQuery, prepared, isCancelled)
             }
         }
         if (isCancelled()) {
             throw SearchIndexCancellation
         }
-        return (if (ordering.sort == SearchSort.GENERATION) {
-            hits.sortedWith(compareBy({ ordering.yearFor(it.perushId) }, { it.perekId }, { it.pasukNumber }))
+        return (if (prepared.ordering.sort == SearchSort.GENERATION) {
+            hits.sortedWith(compareBy({ prepared.ordering.yearFor(it.perushId) }, { it.perekId }, { it.pasukNumber }))
         } else {
             hits.sortedByDescending { it.score }
-        }).take(clampedLimit)
+        }).take(prepared.limit)
     }
 
     /**
@@ -141,11 +141,8 @@ class SearchIndexEngine(
     private fun searchOneTable(
         table: String,
         terms: List<String>,
-        books: Set<Int>,
-        limit: Int,
-        ordering: SearchOrdering,
         normalizedQuery: String,
-        contentScope: SearchContentScope?,
+        selection: SearchIndexSelection,
         isCancelled: () -> Boolean,
     ): List<SearchIndexHit> {
         settler.ensureTable(table, isCancelled)
@@ -153,7 +150,7 @@ class SearchIndexEngine(
         gate.lock()
         try {
             val generation = stateLock.withLock { ready[table] } ?: return emptyList()
-            val rows = queryTableRows(table, terms, books, limit, ordering, contentScope, isCancelled)
+            val rows = queryTableRows(table, terms, selection, isCancelled)
             if (table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false) {
                 bodyResolver.resolve(rows, generation, isCancelled)
                 // An indexed identity missing from the blob means a corrupt
@@ -163,11 +160,7 @@ class SearchIndexEngine(
             return rows.map { row ->
                 SearchIndexHit(
                     isCommentary = table == SearchIndexSchema.TABLE_NOTES,
-                    perekId = row.perekId,
-                    pasukNumber = row.pasukNumber,
-                    perushId = row.perushId,
-                    noteIdx = row.noteIdx,
-                    body = row.body,
+                    row = row,
                     score = SearchText.scoreNormalized(row.body, normalizedQuery),
                 )
             }
@@ -179,10 +172,7 @@ class SearchIndexEngine(
     private fun queryTableRows(
         table: String,
         terms: List<String>,
-        books: Set<Int>,
-        limit: Int,
-        ordering: SearchOrdering,
-        contentScope: SearchContentScope?,
+        selection: SearchIndexSelection,
         isCancelled: () -> Boolean,
     ): MutableList<SearchIndexHitRow> {
         val slimNotes = stateLock.withLock { notesDocumentsCarryText } == false
@@ -194,14 +184,14 @@ class SearchIndexEngine(
         }
         fun runTier(match: String) {
             merge(
-                SearchIndexQueries.queryRows(connection, table, match, books, limit, ordering, slimNotes, contentScope),
+                SearchIndexRowQueries.queryRows(connection, table, match, selection, slimNotes),
             )
         }
         runTier(SearchIndexQueries.phraseMatch(terms))
-        if (rows.size < limit) {
+        if (rows.size < selection.limit) {
             runTier(SearchIndexQueries.exactWordsMatch(terms))
         }
-        if (rows.size < limit) {
+        if (rows.size < selection.limit) {
             runTier(SearchIndexQueries.prefixMatch(terms))
         }
         // Spelling tolerance is a fallback. Do not hold direct matches behind
@@ -209,7 +199,7 @@ class SearchIndexEngine(
         if (rows.isEmpty()) {
             val fuzzy = SearchIndexQueries.fuzzyMatch(connection, table, terms, isCancelled)
             merge(
-                SearchIndexQueries.queryRows(connection, table, fuzzy, books, limit, ordering, slimNotes, contentScope),
+                SearchIndexRowQueries.queryRows(connection, table, fuzzy, selection, slimNotes),
             )
         }
         return rows
@@ -294,7 +284,7 @@ class SearchIndexEngine(
                 val notesConnection = sources.openNotesConnection()
                 if (notesConnection != null) {
                     try {
-                        stagedIndex = tryAdoptDeliveredIndex(notesConnection)
+                        stagedIndex = deliveryAdoption.tryAdoptDeliveredIndex(notesConnection)
                     } finally {
                         notesConnection.close()
                     }
@@ -340,7 +330,7 @@ class SearchIndexEngine(
             val leftover: String?
             if (connection != null) {
                 try {
-                    leftover = tryAdoptDeliveredIndex(connection)
+                    leftover = deliveryAdoption.tryAdoptDeliveredIndex(connection)
                     val expected = fingerprintOf(connection, SearchIndexSchema.NOTES_CONTENT_KEY)
                     val stored = SearchIndexSchema.storedFingerprint(sharedConnection(), SearchIndexSchema.TABLE_NOTES)
                     commentaryAvailable = stored == expected
@@ -398,137 +388,144 @@ class SearchIndexEngine(
             SearchIndexSchema.clearTable(sharedConnection(), table)
         }
 
-        /**
-         * Adopts the prebuilt index staged with the notes pack when its stored
-         * fingerprint matches the installed notes generation — replacing the
-         * working index by atomic rename instead of re-importing the notes.
-         * Returns the staged path when the file was left behind so the caller can
-         * still mine its verses table before removal; null when nothing is staged
-         * or the file moved.
-         */
-        private fun tryAdoptDeliveredIndex(notesConnection: SearchIndexConnection): String? {
-            val expected = fingerprintOf(notesConnection, SearchIndexSchema.NOTES_CONTENT_KEY)
-            val index = sharedConnection()
-            val stored = SearchIndexSchema.storedFingerprint(index, SearchIndexSchema.TABLE_NOTES)
-            return if (stored == expected && !SearchIndexSchema.notesDocumentsCarryText(index)) {
-                stateLock.withLock {
-                    ready[SearchIndexSchema.TABLE_NOTES] = expected
-                    notesDocumentsCarryText = false
-                }
-                // Working index already matches — the staged copy can only still
-                // serve the independently fingerprinted verses table.
-                sources.peekDeliveredIndexPath()
-            } else {
-                adoptStagedDelivery(expected, stored)
-            }
-        }
+        /** The delivered notes-index adoption pipeline — sniff, reject, materialize, swap. */
+        private val deliveryAdoption = DeliveryAdoption()
 
-        /**
-         * The adoption decision over a materialized delivery: sniff, reject the
-         * duplicated fat layout, or swap under both gates. Returns the staged
-         * path when it survives for verses mining; null when it moved or served nothing.
-         */
-        private fun adoptStagedDelivery(expected: String, stored: String?): String? {
-            val deliveredPath = materializeDelivery(expected, stored)
-            if (deliveredPath == null || deliveredPath == indexPath) {
-                return null
-            }
-            val sniff = SearchIndexAdoption.sniffDelivered(connectionFactory, deliveredPath)
-            return when {
-                sniff?.fingerprint != expected -> {
-                    // Index generated for another notes generation — never adoptable
-                    // as a whole, but its verses table can still match this device.
-                    deliveredPath
-                }
-                stored == expected && sniff.carriesText -> {
-                    // The working index is already current and the staged file is the
-                    // same fat layout — a swap would not free the duplicated text.
-                    // The recorded size is the delivery payload identity the probe
-                    // compares against — the packaged-asset size the sources edge
-                    // reports, so a gzip-wrapped delivery stays internally consistent
-                    // (the reference PAD world delivers raw files where both sizes agree).
-                    SearchIndexAdoption.rememberRejectedDelivery(indexPath, expected, payloadSize(deliveredPath))
+        /** The delivered notes-index adoption pipeline — peek-before-restore materialization, rejection memory and the gated swap. */
+        private inner class DeliveryAdoption {
+            /**
+             * Adopts the prebuilt index staged with the notes pack when its stored
+             * fingerprint matches the installed notes generation — replacing the
+             * working index by atomic rename instead of re-importing the notes.
+             * Returns the staged path when the file was left behind so the caller can
+             * still mine its verses table before removal; null when nothing is staged
+             * or the file moved.
+             */
+            fun tryAdoptDeliveredIndex(notesConnection: SearchIndexConnection): String? {
+                val expected = fingerprintOf(notesConnection, SearchIndexSchema.NOTES_CONTENT_KEY)
+                val index = sharedConnection()
+                val stored = SearchIndexSchema.storedFingerprint(index, SearchIndexSchema.TABLE_NOTES)
+                return if (stored == expected && !SearchIndexSchema.notesDocumentsCarryText(index)) {
                     stateLock.withLock {
                         ready[SearchIndexSchema.TABLE_NOTES] = expected
-                        notesDocumentsCarryText = true
+                        notesDocumentsCarryText = false
                     }
-                    deliveredPath
-                }
-                else -> {
-                    swapInDelivery(deliveredPath, sniff, expected)
-                    null
+                    // Working index already matches — the staged copy can only still
+                    // serve the independently fingerprinted verses table.
+                    sources.peekDeliveredIndexPath()
+                } else {
+                    adoptStagedDelivery(expected, stored)
                 }
             }
-        }
 
-        /**
-         * Peek-before-restore materialization: when the staged copy is gone and
-         * the pack would deliver the exact payload already rejected as the same
-         * fat layout, restoring it would re-copy the whole payload on every
-         * index cycle for no possible gain — the rejection probe short-circuits it.
-         */
-        private fun materializeDelivery(expected: String, stored: String?): String? {
-            var deliveredPath = sources.peekDeliveredIndexPath()
-            if (deliveredPath == null) {
-                if (stored == expected &&
-                    SearchIndexAdoption.isRejectedDelivery(indexPath, expected, sources.peekDeliveredIndexSize())
-                ) {
-                    stateLock.withLock {
-                        ready[SearchIndexSchema.TABLE_NOTES] = expected
-                        notesDocumentsCarryText = true
-                    }
+            /**
+             * The adoption decision over a materialized delivery: sniff, reject the
+             * duplicated fat layout, or swap under both gates. Returns the staged
+             * path when it survives for verses mining; null when it moved or served nothing.
+             */
+            fun adoptStagedDelivery(expected: String, stored: String?): String? {
+                val deliveredPath = materializeDelivery(expected, stored)
+                if (deliveredPath == null || deliveredPath == indexPath) {
                     return null
                 }
-                deliveredPath = sources.restoreDeliveredIndexPath()
-            }
-            return deliveredPath
-        }
-
-        /** The swap itself — under both gates, since a concurrent verses build or query may hold the index. */
-        private fun swapInDelivery(
-            deliveredPath: String,
-            sniff: DeliveredSniff,
-            expected: String,
-        ) {
-            versesGate.lock()
-            try {
-                val closeWorking = {
-                    connectionLock.withLock {
-                        sharedIndex?.close()
-                        sharedIndex = null
+                val sniff = SearchIndexAdoption.sniffDelivered(connectionFactory, deliveredPath)
+                return when {
+                    sniff?.fingerprint != expected -> {
+                        // Index generated for another notes generation — never adoptable
+                        // as a whole, but its verses table can still match this device.
+                        deliveredPath
+                    }
+                    stored == expected && sniff.carriesText -> {
+                        // The working index is already current and the staged file is the
+                        // same fat layout — a swap would not free the duplicated text.
+                        // The recorded size is the delivery payload identity the probe
+                        // compares against — the packaged-asset size the sources edge
+                        // reports, so a gzip-wrapped delivery stays internally consistent
+                        // (the reference PAD world delivers raw files where both sizes agree).
+                        SearchIndexAdoption.rememberRejectedDelivery(indexPath, expected, payloadSize(deliveredPath))
+                        stateLock.withLock {
+                            ready[SearchIndexSchema.TABLE_NOTES] = expected
+                            notesDocumentsCarryText = true
+                        }
+                        deliveredPath
+                    }
+                    else -> {
+                        swapInDelivery(deliveredPath, sniff, expected)
+                        null
                     }
                 }
-                val reopened = SearchIndexAdoption.swapWorkingIndex(
-                    deliveredPath,
-                    indexPath,
-                    closeWorking = closeWorking,
-                    reopenWorking = { openIndex() },
-                ) ?: return
-                rebindConnection(reopened)
-                stateLock.withLock {
-                    ready.clear()
-                    notesDocumentsCarryText = sniff.carriesText
-                }
-                if (sniff.carriesText) {
-                    // The pack still holds this exact fat payload — never stage it again.
-                    SearchIndexAdoption.rememberRejectedDelivery(indexPath, expected, payloadSize(indexPath))
-                } else {
-                    SearchIndexAdoption.forgetRejectedDelivery(indexPath)
-                }
-            } finally {
-                versesGate.unlock()
             }
-        }
 
-        /**
-         * The payload byte identity recorded in the rejection marker: the packaged
-         * size the sources edge reports when it can size the delivery without
-         * staging it, else the on-disk file length. Using one identity on both the
-         * recording and the probe side keeps the gzip-wrapped asset delivery
-         * internally consistent.
-         */
-        private fun payloadSize(fallbackPath: String): Long =
-            sources.peekDeliveredIndexSize() ?: File(fallbackPath).length()
+            /**
+             * Peek-before-restore materialization: when the staged copy is gone and
+             * the pack would deliver the exact payload already rejected as the same
+             * fat layout, restoring it would re-copy the whole payload on every
+             * index cycle for no possible gain — the rejection probe short-circuits it.
+             */
+            fun materializeDelivery(expected: String, stored: String?): String? {
+                var deliveredPath = sources.peekDeliveredIndexPath()
+                if (deliveredPath == null) {
+                    if (stored == expected &&
+                        SearchIndexAdoption.isRejectedDelivery(indexPath, expected, sources.peekDeliveredIndexSize())
+                    ) {
+                        stateLock.withLock {
+                            ready[SearchIndexSchema.TABLE_NOTES] = expected
+                            notesDocumentsCarryText = true
+                        }
+                        return null
+                    }
+                    deliveredPath = sources.restoreDeliveredIndexPath()
+                }
+                return deliveredPath
+            }
+
+            /** The swap itself — under both gates, since a concurrent verses build or query may hold the index. */
+            fun swapInDelivery(
+                deliveredPath: String,
+                sniff: DeliveredSniff,
+                expected: String,
+            ) {
+                versesGate.lock()
+                try {
+                    val closeWorking = {
+                        connectionLock.withLock {
+                            sharedIndex?.close()
+                            sharedIndex = null
+                        }
+                    }
+                    val reopened = SearchIndexAdoption.swapWorkingIndex(
+                        deliveredPath,
+                        indexPath,
+                        closeWorking = closeWorking,
+                        reopenWorking = { openIndex() },
+                    ) ?: return
+                    rebindConnection(reopened)
+                    stateLock.withLock {
+                        ready.clear()
+                        notesDocumentsCarryText = sniff.carriesText
+                    }
+                    if (sniff.carriesText) {
+                        // The pack still holds this exact fat payload — never stage it again.
+                        SearchIndexAdoption.rememberRejectedDelivery(indexPath, expected, payloadSize(indexPath))
+                    } else {
+                        SearchIndexAdoption.forgetRejectedDelivery(indexPath)
+                    }
+                } finally {
+                    versesGate.unlock()
+                }
+            }
+
+            /**
+             * The payload byte identity recorded in the rejection marker: the packaged
+             * size the sources edge reports when it can size the delivery without
+             * staging it, else the on-disk file length. Using one identity on both the
+             * recording and the probe side keeps the gzip-wrapped asset delivery
+             * internally consistent.
+             */
+            fun payloadSize(fallbackPath: String): Long =
+                sources.peekDeliveredIndexSize() ?: File(fallbackPath).length()
+
+        }
 
         /** Adopts only the verses half of a staged file when its fingerprint matches the installed generation. */
         private fun tryAdoptDeliveredVerses(stagedPath: String, fingerprint: String) {
@@ -586,23 +583,41 @@ private fun fingerprintOf(source: SearchIndexConnection, contentKey: String): St
     return "v4:$id:n${SearchText.NORMALIZATION_VERSION}"
 }
 
+/** The selection, budget and ordering inputs one content-index search threads through every tier. */
+class SearchIndexSelection(
+    /** Enabled sefer ids. */
+    val books: Set<Int>,
+    /** Hit budget — the pipeline clamps it to the reference bounds. */
+    val limit: Int,
+    /** Relevance or generation ordering with commentator priorities. */
+    val ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
+    /** The in-reader narrowing scope, or null for a global search. */
+    val contentScope: SearchContentScope? = null,
+)
+
 /** One scored hit of the index pipeline — the unit the search surface renders. */
 class SearchIndexHit(
     /** Whether this hit is commentary (vs pasuk content). */
     val isCommentary: Boolean,
-    /** Canonical perek id. */
-    val perekId: Int,
-    /** Pasuk number within the perek. */
-    val pasukNumber: Int,
-    /** Perush id — zero for verses. */
-    val perushId: Int,
-    /** Note index within the pasuk — slim commentary identity, zero for verses/fat rows. */
-    val noteIdx: Int,
-    /** Plain hit body text. */
-    val body: String,
+    row: SearchIndexHitRow,
     /** Normalized token-coverage score — the relevance ordering key. */
     val score: Int,
-)
+) {
+    /** Canonical perek id. */
+    val perekId: Int = row.perekId
+
+    /** Pasuk number within the perek. */
+    val pasukNumber: Int = row.pasukNumber
+
+    /** Perush id — zero for verses. */
+    val perushId: Int = row.perushId
+
+    /** Note index within the pasuk — slim commentary identity, zero for verses/fat rows. */
+    val noteIdx: Int = row.noteIdx
+
+    /** Plain hit body text — copied out of the row once slim bodies resolved. */
+    val body: String = row.body
+}
 
 /**
  * The content-database operations the index engine needs — implemented by the

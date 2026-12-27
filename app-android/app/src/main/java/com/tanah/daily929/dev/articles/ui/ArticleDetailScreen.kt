@@ -20,7 +20,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,15 +57,22 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** The article-data provision edge of the detail screen — starter headers plus the body-fetching repository. */
+internal data class ArticleDetailData(
+    val snapshot: GetStarterOperation.StarterSnapshot?,
+    val repository: ArticleRepository,
+)
+
 @Composable
 internal fun ArticleDetailScreen(
     route: ShellRoute.ArticleDetail,
-    snapshot: GetStarterOperation.StarterSnapshot?,
-    repository: ArticleRepository,
+    data: ArticleDetailData,
     fontFactor: Float,
     actions: ArticleDetailActions,
     modifier: Modifier = Modifier,
 ) {
+    val snapshot = data.snapshot
+    val repository = data.repository
     val header = snapshot?.articles?.firstOrNull { it.id == route.articleId }
     var detail by remember(route) { mutableStateOf<ArticleDetail?>(null) }
     var failed by remember(route) { mutableStateOf(false) }
@@ -93,10 +99,8 @@ internal fun ArticleDetailScreen(
         if (failed) ArticleLoadFailure("לא ניתן לטעון את המאמר", { attempt++ })
         if (!failed && detail == null) CircularProgressIndicator(Modifier.padding(16.dp))
         ArticleBody(
-            lead = detail?.abstract ?: header?.abstract,
-            detail = detail,
-            searchExcerpt = route.searchExcerpt,
-            searchPhrase = route.searchPhrase,
+            content = ArticleBodyContent(lead = detail?.abstract ?: header?.abstract, detail = detail),
+            landing = ArticleSearchLanding(route.searchExcerpt, route.searchPhrase),
             fontFactor = fontFactor,
             onLink = actions.openLink,
             onProgress = { progress = it },
@@ -118,7 +122,7 @@ private fun ArticleMetadata(
             modifier = Modifier.fillMaxWidth().automationResourceId("ArticleReadingProgressBar"),
         )
     }
-    author?.let { TextButton(onClick = { openAuthor(it.id) }) { Text(it.name) } }
+    if (author != null) AuthorPortraitButton(author, openAuthor)
     ReadingTimeFormatter.formatReadingTimeLabel(metric?.estimatedSeconds)?.let {
         Text(it, Modifier.padding(horizontal = 16.dp).automationResourceId("ArticleDetailReadingTimeBadge"))
     }
@@ -148,12 +152,29 @@ private fun shareArticle(context: Context, route: ShellRoute.ArticleDetail, titl
     }
 }
 
+/** The exact search-match identity a search-result tap carries into the article body. */
+private data class ArticleSearchLanding(
+    val excerpt: String?,
+    val phrase: String?,
+)
+
+/** The article content inputs of the body surface — the lead abstract plus the loaded detail. */
+private data class ArticleBodyContent(
+    val lead: String?,
+    val detail: ArticleDetail?,
+)
+
+/** The display style of one body render — text scale, ink and search-highlight colors. */
+private data class ArticleBodyStyle(
+    val scale: Float,
+    val ink: Int,
+    val highlight: Int,
+)
+
 @Composable
 private fun ArticleBody(
-    lead: String?,
-    detail: ArticleDetail?,
-    searchExcerpt: String?,
-    searchPhrase: String?,
+    content: ArticleBodyContent,
+    landing: ArticleSearchLanding,
     fontFactor: Float,
     onLink: (String) -> Unit,
     onProgress: (Float) -> Unit,
@@ -161,7 +182,7 @@ private fun ArticleBody(
     val palette = MaterialTheme.colorScheme
     val link by rememberUpdatedState(onLink)
     val progress by rememberUpdatedState(onProgress)
-    key(lead, detail, searchExcerpt, searchPhrase) {
+    key(content, landing) {
         AndroidView(
             modifier = Modifier.fillMaxWidth()
                 .navigationBarsPadding()
@@ -170,13 +191,13 @@ private fun ArticleBody(
             factory = { ArticleReadingView(it, { href -> link(href) }, { fraction -> progress(fraction) }) },
             update = { view ->
                 view.display(
-                    lead = lead,
-                    detail = detail,
-                    excerpt = searchExcerpt,
-                    phrase = searchPhrase,
-                    scale = fontFactor,
-                    ink = palette.onSurface.toArgb(),
-                    highlight = palette.secondaryContainer.toArgb(),
+                    content = content,
+                    landing = landing,
+                    style = ArticleBodyStyle(
+                        scale = fontFactor,
+                        ink = palette.onSurface.toArgb(),
+                        highlight = palette.secondaryContainer.toArgb(),
+                    ),
                 )
             },
         )
@@ -214,33 +235,29 @@ private class ArticleReadingView(
     }
 
     fun display(
-        lead: String?,
-        detail: ArticleDetail?,
-        excerpt: String?,
-        phrase: String?,
-        scale: Float,
-        ink: Int,
-        highlight: Int,
+        content: ArticleBodyContent,
+        landing: ArticleSearchLanding,
+        style: ArticleBodyStyle,
     ) {
-        abstractView.textSize = LEAD_SIZE_SP * scale
-        bodyView.textSize = BODY_SIZE_SP * scale
-        abstractView.setTextColor(ink)
-        bodyView.setTextColor(ink)
-        if (lastLead != lead) {
-            lastLead = lead
-            abstractView.text = render(lead.orEmpty())
+        abstractView.textSize = LEAD_SIZE_SP * style.scale
+        bodyView.textSize = BODY_SIZE_SP * style.scale
+        abstractView.setTextColor(style.ink)
+        bodyView.setTextColor(style.ink)
+        if (lastLead != content.lead) {
+            lastLead = content.lead
+            abstractView.text = render(content.lead.orEmpty())
         }
-        if (lastDetail != detail) {
-            lastDetail = detail
-            totalWords = detail?.readingMetric?.wordCount
-            units = detail?.progressUnits.orEmpty().map {
+        if (lastDetail != content.detail) {
+            lastDetail = content.detail
+            totalWords = content.detail?.readingMetric?.wordCount
+            units = content.detail?.progressUnits.orEmpty().map {
                 ReadingProgressUnit(it.key, it.wordCount, it.cumulativeWords)
             }
-            val html = detail?.articleContent.orEmpty()
+            val html = content.detail?.articleContent.orEmpty()
             val rendered = SpannableString(render(html))
             val counted = render(FOOTNOTE_CONTAINER.find(html)?.let { html.take(it.range.first) } ?: html)
             blockEnds = readableBlockEnds(counted)
-            applySearchMatch(rendered, excerpt, phrase, highlight)
+            applySearchMatch(rendered, landing.excerpt, landing.phrase, style.highlight)
             bodyView.text = rendered
         }
     }

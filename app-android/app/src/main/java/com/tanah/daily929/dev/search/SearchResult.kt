@@ -150,6 +150,14 @@ class PerushSearchResult(
     override val sourceOrder: Int get() = perekId * PEREK_SOURCE_ORDER_FACTOR + pasukNumber
 }
 
+/** Article hit attribution metadata — the author display name and formatted perek label. */
+class ArticleHitAttribution(
+    /** Author display name. */
+    val authorName: String,
+    /** Formatted perek label of the article. */
+    val source: String,
+)
+
 /**
  * One remote semantic article-content hit. [readingTimeSeconds] is the
  * persisted metric over the full article body — never the excerpt — or null
@@ -160,21 +168,20 @@ class ArticleSearchResult(
     val articleId: Int,
     /** The perek the article attaches to. */
     val perekId: Int,
-    /** Author display name. */
-    val authorName: String,
-    /** Formatted perek label of the article. */
-    val source: String,
+    /** Author and source attribution of the hit. */
+    val attribution: ArticleHitAttribution,
     /** The API excerpt the snippet highlights. */
     val excerpt: String,
     override val searchPhrase: String,
-    /** Persisted full-body reading metric in seconds, or null when absent. */
-    val readingTimeSeconds: Int? = null,
 ) : SearchResult() {
     override val kind: SearchKind = SearchKind.ARTICLES
     override var title: String = ""
     override val subtitleHtml: String = SearchSnippet.snippet(excerpt, searchPhrase)
     override var score: Int = 0
-    override val readingTimeBadge: String? = readingTimeSeconds?.let { formatReadingTimeBadge(it) }
+
+    /** Persisted full-body reading metric in seconds, or null when absent — assigned with the hit's score. */
+    var readingTimeSeconds: Int? = null
+    override val readingTimeBadge: String? get() = readingTimeSeconds?.let { formatReadingTimeBadge(it) }
 }
 
 /**

@@ -78,16 +78,6 @@ class SearchFilterState {
         }
     }
 
-    /** Selected/total counts of visible currently-available kinds — the master row's tri-state input. */
-    @Synchronized
-    fun availableKindSelection(isAvailable: (SearchKind) -> Boolean): AvailableKindSelection {
-        val availableKinds = scope.visibleKinds().filter(isAvailable)
-        return AvailableKindSelection(
-            selected = availableKinds.count { it in kinds },
-            total = availableKinds.size,
-        )
-    }
-
     /** Number of selected sefarim — the books master row's tri-state input. */
     @Synchronized
     fun selectedSeferCount(): Int = sefarim.size
@@ -179,3 +169,13 @@ class SearchFilterState {
         const val LAST_SEFER_ID = 35
     }
 }
+
+/** Selected/total counts of visible currently-available kinds — the master row's tri-state input. */
+fun SearchFilterState.availableKindSelection(isAvailable: (SearchKind) -> Boolean): AvailableKindSelection =
+    synchronized(this) {
+        val availableKinds = scope.visibleKinds().filter(isAvailable)
+        AvailableKindSelection(
+            selected = availableKinds.count { isKindEnabled(it) },
+            total = availableKinds.size,
+        )
+    }

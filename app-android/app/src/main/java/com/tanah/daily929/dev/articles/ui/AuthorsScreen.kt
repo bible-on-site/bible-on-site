@@ -118,6 +118,7 @@ private fun AuthorRows(authors: List<ReaderAuthor>, onOpenAuthor: (Int) -> Unit)
     LazyColumn(Modifier.fillMaxWidth().automationResourceId("AuthorsCollectionView")) {
         items(authors, key = { it.id }) { author ->
             ListItem(
+                leadingContent = { AuthorPortrait(author, 48.dp) },
                 supportingContent = { Text(author.details) },
                 overlineContent = { Text(AuthorsPolicy.countLabel(author.articlesCount)) },
                 modifier = Modifier.clickable(role = Role.Button) { onOpenAuthor(author.id) },

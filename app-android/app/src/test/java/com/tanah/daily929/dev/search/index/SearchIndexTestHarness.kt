@@ -75,13 +75,13 @@ internal fun SearchIndexEngine.searchVerses(
     query: String,
     books: Set<Int> = setOf(1),
     ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
-) = search(query, searchPasuk = true, searchPerush = false, books = books, limit = 10, ordering = ordering)
+) = search(query, searchPasuk = true, searchPerush = false, selection = SearchIndexSelection(books, 10, ordering))
 
 /** Perush-only search with the shared small-query defaults every case uses. */
 internal fun SearchIndexEngine.searchNotes(
     query: String,
     ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
-) = search(query, searchPasuk = false, searchPerush = true, books = setOf(1), limit = 10, ordering = ordering)
+) = search(query, searchPasuk = false, searchPerush = true, selection = SearchIndexSelection(setOf(1), 10, ordering))
 
 /** The verses fingerprint matching the fixture generation markers. */
 internal fun versesFingerprint(): String =

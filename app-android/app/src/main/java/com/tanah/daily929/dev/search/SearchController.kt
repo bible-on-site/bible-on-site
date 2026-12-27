@@ -109,12 +109,12 @@ class SearchController(
         val version = searchVersion.incrementAndGet()
         val normalized = SearchText.normalize(phrase)
         if (normalized.isEmpty()) {
-            publish(SearchPublication(emptyList(), "", showPerushimDownloadLink = false), version)
-            setLoading(false, version)
+            lane.publish(SearchPublication(emptyList(), "", showPerushimDownloadLink = false), version)
+            lane.setLoading(false, version)
             return
         }
-        setLoading(true, version)
-        setError("", version)
+        lane.setLoading(true, version)
+        lane.setError("", version)
         val cancellation = AtomicBoolean(false)
         // Cancellation identity exists before the queued worker body starts.
         // Otherwise cancel-then-type could flip nothing and a stale queued
@@ -137,7 +137,7 @@ class SearchController(
     fun cancelSearch() {
         cancelInFlight()
         searchVersion.incrementAndGet()
-        setLoading(force = false)
+        lane.setLoading(force = false)
     }
 
     @Volatile
@@ -182,44 +182,58 @@ class SearchController(
                 services = probedServices,
                 isCurrent = { searchVersion.get() == version },
                 isCancelled = { cancellation.get() || externalCancellation.get() || searchVersion.get() != version },
-                publish = { publication -> publish(publication, version) },
+                publish = { publication -> lane.publish(publication, version) },
             )
         } catch (ex: Exception) {
             if (searchVersion.get() == version && ex !is SearchPipelineCancellation) {
                 System.err.println("Search version $version failed: ${ex.message}")
-                setError(SearchPipelineCore.ERROR_MESSAGE, version)
+                lane.setError(SearchPipelineCore.ERROR_MESSAGE, version)
             }
         } finally {
-            setLoading(false, version)
+            lane.setLoading(false, version)
         }
     }
 
-    private fun publish(publication: SearchPublication, version: Int) {
-        if (searchVersion.get() != version) {
-            return
-        }
-        latestPublication = publication
-        publicationListener?.invoke(publication)
-    }
+    /** The version-gated publication lane — every listener notification flows through one current-version guard. */
+    private val lane = VersionedLane()
 
-    private fun setLoading(loading: Boolean, version: Int) {
-        if (searchVersion.get() != version) {
-            return
+    /**
+     * The version-gated publication lane — a superseded version never surfaces
+     * results, loading flips, or errors, exactly like the reference's
+     * cancellation-token generation checks.
+     */
+    private inner class VersionedLane {
+        /** Surfaces [publication] when [version] is still current. */
+        fun publish(publication: SearchPublication, version: Int) {
+            if (searchVersion.get() != version) {
+                return
+            }
+            latestPublication = publication
+            publicationListener?.invoke(publication)
         }
-        setLoading(force = loading)
-    }
 
-    private fun setLoading(force: Boolean) {
-        isLoading = force
-        loadingListener?.invoke(force)
-    }
-
-    private fun setError(message: String, version: Int) {
-        if (searchVersion.get() != version) {
-            return
+        /** Flips the loading surface when [version] is still current. */
+        fun setLoading(loading: Boolean, version: Int) {
+            if (searchVersion.get() != version) {
+                return
+            }
+            setLoading(force = loading)
         }
-        errorMessage = message
-        errorListener?.invoke(message)
+
+        /** Flips the loading surface unconditionally — the cancel/clear path. */
+        fun setLoading(force: Boolean) {
+            isLoading = force
+            loadingListener?.invoke(force)
+        }
+
+        /** Surfaces [message] when [version] is still current. */
+        fun setError(message: String, version: Int) {
+            if (searchVersion.get() != version) {
+                return
+            }
+            errorMessage = message
+            errorListener?.invoke(message)
+        }
     }
 
     /** Controller constants. */

@@ -41,37 +41,46 @@ internal class SearchSessionSnapshotTest {
     fun `corrupt payloads restore nothing`() {
         assertNull(SearchSessionSnapshotCodec.deserialize(null))
         assertNull(SearchSessionSnapshotCodec.deserialize("not json"))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(version = "2")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(kinds = """["BOGUS"]""")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(sefarim = "[36]")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(resultsLimit = "51")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(version = "\"1\"")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(query = null)))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(kinds = """["PASUK","PASUK"]""")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(sefarim = """["1"]""")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(sorting = "\"BOGUS\"")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(query = "1")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VERSION to "2")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_KINDS to """["BOGUS"]""")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SEFARIM to "[36]")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_RESULTS_LIMIT to "51")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VERSION to "\"1\"")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_QUERY to null)))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_KINDS to """["PASUK","PASUK"]""")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SEFARIM to """["1"]""")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SORTING to "\"BOGUS\"")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_QUERY to "1")))
+    }
+
+    private companion object {
+        private const val FIELD_VERSION = "v"
+        private const val FIELD_QUERY = "query"
+        private const val FIELD_KINDS = "kinds"
+        private const val FIELD_SEFARIM = "sefarim"
+        private const val FIELD_SORTING = "sorting"
+        private const val FIELD_RESULTS_LIMIT = "resultsLimit"
     }
 
     /** Compact schema fixture — each corruption case overrides exactly one JSON field fragment. */
-    private fun sessionJson(
-        version: String = "1",
-        query: String? = "\"\"",
-        kinds: String = "[]",
-        sefarim: String = "[]",
-        sorting: String = "\"RELEVANCE\"",
-        resultsLimit: String = "10",
-    ): String {
-        val fields = mutableListOf(
-            "\"v\":$version",
-            "\"kinds\":$kinds",
-            "\"sefarim\":$sefarim",
-            "\"sorting\":$sorting",
-            "\"resultsLimit\":$resultsLimit",
+    private fun sessionJson(vararg overrides: Pair<String, String?>): String {
+        val defaults = linkedMapOf(
+            "v" to "1",
+            "query" to "\"\"",
+            "kinds" to "[]",
+            "sefarim" to "[]",
+            "sorting" to "\"RELEVANCE\"",
+            "resultsLimit" to "10",
         )
-        if (query != null) {
-            fields.add(1, "\"query\":$query")
+        for ((key, value) in overrides) {
+            if (value == null) {
+                defaults.remove(key)
+            } else {
+                defaults[key] = value
+            }
         }
-        return fields.joinToString(separator = ",", prefix = "{", postfix = "}")
+        return defaults.entries.joinToString(separator = ",", prefix = "{", postfix = "}") { (key, value) ->
+            "\"$key\":$value"
+        }
     }
 }

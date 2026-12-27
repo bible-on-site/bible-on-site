@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import com.tanah.daily929.dev.reader.perushim.PerushimDiagnosticsProvider
+import com.tanah.daily929.dev.reader.perushim.PerushimNotesDiagnostics
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesService
 import java.io.File
 import java.io.IOException
@@ -24,7 +25,7 @@ internal class PerushimDiagnosticsExporter(
     fun export(context: Context) {
         try {
             val stamp = DIAGNOSTICS_TIME_FORMAT.format(Date())
-            val report = notesService.diagnosticsText()
+            val report = PerushimNotesDiagnostics.report(notesService)
             val directory = File(context.cacheDir, PerushimDiagnosticsProvider.DIRECTORY_NAME).apply { mkdirs() }
             val file = File(directory, "perushim_diagnostics_$stamp.txt")
             file.writeText(report)

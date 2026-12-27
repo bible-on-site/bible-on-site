@@ -149,24 +149,21 @@ class PerushimNotesService(
         perushIds: Collection<Int>,
     ): Map<Int, List<ReadingProgressUnit>> = PerushimNotesQueries.noteUnits(store, perekId, perushIds)
 
-    /** Builds the support diagnostics exported from the sheet's download/empty state. */
-    fun diagnosticsText(): String {
-        val state = refreshAvailability()
-        return listOf(
-            "=== Perushim notes diagnostics ===",
-            "Time: ${Date()}",
-            "Platform: Android",
-            "IsAvailable: ${state == PerushimNotesAvailability.AVAILABLE}",
-            "Availability: $state",
-            "RemovedByUser: ${store.removedMarker.isFile}",
-            "Notes validation: ${store.validationStatus}",
-            "Installer failure: ${payloadInstaller.lastFailureDetail() ?: "none"}",
-            "Local DB path: ${store.notesFile.absolutePath}",
-            "Local DB exists: ${store.notesFile.isFile}",
-            "Rejected generation marker exists: ${store.rejectedMarker.isFile}",
-            "Catalog diagnostics: ${catalogService.unavailableDetail() ?: "available"}",
-        ).joinToString("\n")
-    }
+    /** Installer failure detail for diagnostics, or null when the last install had none. */
+    internal val installerFailureDetail: String?
+        get() = payloadInstaller.lastFailureDetail()
+
+    /** Catalog fetch diagnostics detail, or null when the catalog is available. */
+    internal val catalogDiagnosticsDetail: String?
+        get() = catalogService.unavailableDetail()
+
+    /** Whether the rejected-generation marker exists on disk. */
+    internal val hasRejectedGenerationMarker: Boolean
+        get() = store.rejectedMarker.isFile
+
+    /** Absolute path of the local notes database copy. */
+    internal val notesFilePath: String
+        get() = store.notesFile.absolutePath
 
     /** Closes the retained read-only connection; the next appearance revalidates the file. */
     fun close() {

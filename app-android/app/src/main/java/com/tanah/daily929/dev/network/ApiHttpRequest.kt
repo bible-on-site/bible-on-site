@@ -22,10 +22,37 @@ class ApiHttpRequest(
     val uri: URI,
     body: ByteArray = ByteArray(0),
     headers: Map<String, String> = emptyMap(),
-    val connectTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
-    val readTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
-    val totalTimeoutMillis: Int = 0,
+    timeouts: ApiHttpTimeouts = ApiHttpTimeouts(),
 ) {
+    /** The timeout budget triple of the exchange — grouped because the transport always reads them together. */
+    data class ApiHttpTimeouts(
+        /** Connect timeout in milliseconds; zero uses the platform infinite timeout. */
+        val connectTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+        /** Read timeout in milliseconds; zero uses the platform infinite timeout. */
+        val readTimeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+        /**
+         * End-to-end exchange budget in milliseconds; zero disables the total budget.
+         * Unlike the inactivity-based connect/read timeouts, this covers connect, request upload,
+         * response waiting and response-body download together.
+         */
+        val totalTimeoutMillis: Int = 0,
+    ) {
+        init {
+            require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
+            require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
+            require(totalTimeoutMillis >= 0) { "total timeout must not be negative" }
+        }
+    }
+
+    /** Connect timeout in milliseconds; zero uses the platform infinite timeout. */
+    val connectTimeoutMillis: Int = timeouts.connectTimeoutMillis
+
+    /** Read timeout in milliseconds; zero uses the platform infinite timeout. */
+    val readTimeoutMillis: Int = timeouts.readTimeoutMillis
+
+    /** End-to-end exchange budget in milliseconds; zero disables the total budget. */
+    val totalTimeoutMillis: Int = timeouts.totalTimeoutMillis
+
     private val bodyBytes = body.copyOf()
 
     /** Exact request-body bytes covered by API request signing. */
@@ -39,9 +66,6 @@ class ApiHttpRequest(
         require(method.isNotBlank()) { "HTTP method must not be blank" }
         require(method.none(Char::isWhitespace)) { "HTTP method must not contain whitespace" }
         validateHttpUri(uri)
-        require(connectTimeoutMillis >= 0) { "connect timeout must not be negative" }
-        require(readTimeoutMillis >= 0) { "read timeout must not be negative" }
-        require(totalTimeoutMillis >= 0) { "total timeout must not be negative" }
     }
 
     /** Returns the same request with [newHeaders], preserving every other wire input. */
@@ -50,9 +74,7 @@ class ApiHttpRequest(
         uri = uri,
         body = bodyBytes,
         headers = newHeaders,
-        connectTimeoutMillis = connectTimeoutMillis,
-        readTimeoutMillis = readTimeoutMillis,
-        totalTimeoutMillis = totalTimeoutMillis,
+        timeouts = ApiHttpTimeouts(connectTimeoutMillis, readTimeoutMillis, totalTimeoutMillis),
     )
 
     /** Shared request-input constants. */

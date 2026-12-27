@@ -25,13 +25,25 @@ class ApiHttpRequestTest {
             ApiHttpRequest(method = "PO ST", uri = validUri())
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), connectTimeoutMillis = NEGATIVE_TIMEOUT)
+            ApiHttpRequest(
+                method = VALID_METHOD,
+                uri = validUri(),
+                timeouts = ApiHttpRequest.ApiHttpTimeouts(connectTimeoutMillis = NEGATIVE_TIMEOUT),
+            )
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), readTimeoutMillis = NEGATIVE_TIMEOUT)
+            ApiHttpRequest(
+                method = VALID_METHOD,
+                uri = validUri(),
+                timeouts = ApiHttpRequest.ApiHttpTimeouts(readTimeoutMillis = NEGATIVE_TIMEOUT),
+            )
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ApiHttpRequest(method = VALID_METHOD, uri = validUri(), totalTimeoutMillis = NEGATIVE_TIMEOUT)
+            ApiHttpRequest(
+                method = VALID_METHOD,
+                uri = validUri(),
+                timeouts = ApiHttpRequest.ApiHttpTimeouts(totalTimeoutMillis = NEGATIVE_TIMEOUT),
+            )
         }
     }
 

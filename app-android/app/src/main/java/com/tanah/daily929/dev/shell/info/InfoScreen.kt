@@ -35,6 +35,7 @@ import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
+import com.tanah.daily929.dev.support.SupportDiagnosticsExporter
 
 /** The destinations [InfoScreen] renders. */
 internal val INFO_DESTINATIONS = setOf(
@@ -66,7 +67,11 @@ internal fun InfoScreen(
     val openLink: (InfoLink) -> Unit = { link -> open(link.url(configuration), link.failureMessage) }
     InfoColumn(capsuleVisible, windowMetrics) {
         when (destination) {
-            ScaffoldDestination.CONTACT -> ContactContent(openLink)
+            ScaffoldDestination.CONTACT -> ContactContent(openLink) {
+                if (SupportDiagnosticsExporter.export(context, configuration).isFailure) {
+                    failureMessage = "לא הצלחנו לייצא את הלוגים לתמיכה. נסו שוב."
+                }
+            }
             ScaffoldDestination.DONATIONS -> DonationsContent(onContact)
             ScaffoldDestination.TERMS -> TermsBlocks(openLink)
             ScaffoldDestination.BULLETIN -> BulletinContent { channel ->

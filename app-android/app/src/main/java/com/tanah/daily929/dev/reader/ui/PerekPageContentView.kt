@@ -420,7 +420,7 @@ class PerekPageContentView(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(16f), dp(2f), dp(16f), dp(4f))
         }
-        val baseInputs = inlinePerushim.bindInputs()
+        val baseInputs = inlinePerushim.bindInputs
         for (display in displays) {
             val block = InlinePerushimBlockView(context)
             block.pasukNum = pasukNum

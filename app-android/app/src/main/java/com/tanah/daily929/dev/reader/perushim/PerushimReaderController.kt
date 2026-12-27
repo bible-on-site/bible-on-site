@@ -60,14 +60,14 @@ class PerushimReaderController(
             progressProjection = PerushProgressProjection.HIDDEN,
             chapterLoadSettled = false,
         )
-        notifyChanged()
+        lane.notifyChanged()
         background.execute {
             try {
                 performLoad(stamp, perekId)
             } catch (ex: InvalidPerushNoteBlobException) {
-                publishLoadFailure(stamp, perekId, ex)
+                lane.publishLoadFailure(stamp, perekId, ex)
             } catch (ex: SqliteAccessException) {
-                publishLoadFailure(stamp, perekId, ex)
+                lane.publishLoadFailure(stamp, perekId, ex)
             }
         }
     }
@@ -84,7 +84,7 @@ class PerushimReaderController(
             checkedPerushim = next,
             progressProjection = PerushProgressProjection.HIDDEN,
         )
-        notifyChanged()
+        lane.notifyChanged()
     }
 
     /** Reveals one search-hit perush, evicting selection tail entries when the cap is full. */
@@ -102,7 +102,7 @@ class PerushimReaderController(
             checkedPerushim = next,
             progressProjection = PerushProgressProjection.HIDDEN,
         )
-        notifyChanged()
+        lane.notifyChanged()
     }
 
     /** Restores session checked ids across process death; availability reconciliation still applies. */
@@ -128,78 +128,88 @@ class PerushimReaderController(
         notesService.events.removeOperationCompletedListener(notesOperationListener)
     }
 
-    private fun publishLoadFailure(stamp: Long, perekId: Int, failure: Exception) {
-        // Deliberate failure boundary: validated commentary corruption or SQLite
-        // access failure degrades commentary without interrupting scripture reading.
-        System.err.println("Perushim load failed for perek $perekId: ${failure.message}")
-        publishUnavailable(stamp, perekId, catalogReady = false, PerushimNotesAvailability.MISSING)
-    }
+    /** The generation-gated publication lane — stale loads never surface. */
+    private val lane = PublicationLane()
 
     private fun performLoad(stamp: Long, perekId: Int) {
         val catalogReady = catalogService.initialize()
         val notesAvailability = notesService.refreshAvailability()
         if (!catalogReady || notesAvailability != PerushimNotesAvailability.AVAILABLE) {
-            publishUnavailable(stamp, perekId, catalogReady, notesAvailability)
+            lane.publishUnavailable(stamp, perekId, catalogReady, notesAvailability)
             return
         }
         val loaded = chapterPreloader.loadChapterData(perekId)
-        publishLoaded(stamp, perekId, notesAvailability, loaded)
+        lane.publishLoaded(stamp, perekId, notesAvailability, loaded)
         chapterPreloader.preloadAdjacent(perekId) { loadGate.isCurrent(stamp, perekId) && !closed }
     }
 
-    private fun publishUnavailable(
-        stamp: Long,
-        perekId: Int,
-        catalogReady: Boolean,
-        notesAvailability: PerushimNotesAvailability,
-    ) {
-        handler.post {
-            if (!loadGate.isCurrent(stamp, perekId) || closed) {
-                return@post
-            }
-            chapterPreloader.clear()
-            sessionCheckedIds = emptyList()
-            snapshot = PerushimReaderSnapshot(
-                catalogAvailable = catalogReady,
-                notesAvailability = notesAvailability,
-                chapterLoadSettled = true,
-            )
-            notifyChanged()
+    /** The generation-gated publication lane — every snapshot mutation publishes on the main lane. */
+    private inner class PublicationLane {
+        /** Surfaces a degraded unavailable snapshot after a load failure — corruption never interrupts scripture reading. */
+        fun publishLoadFailure(stamp: Long, perekId: Int, failure: Exception) {
+            // Deliberate failure boundary: validated commentary corruption or SQLite
+            // access failure degrades commentary without interrupting scripture reading.
+            System.err.println("Perushim load failed for perek $perekId: ${failure.message}")
+            publishUnavailable(stamp, perekId, catalogReady = false, PerushimNotesAvailability.MISSING)
         }
-    }
 
-    private fun publishLoaded(
-        stamp: Long,
-        perekId: Int,
-        notesAvailability: PerushimNotesAvailability,
-        loaded: PreloadedPerushimData,
-    ) {
-        handler.post {
-            if (!loadGate.isCurrent(stamp, perekId) || closed) {
-                return@post
+        /** Publishes the unavailable snapshot when catalog or pack prerequisites are missing. */
+        fun publishUnavailable(
+            stamp: Long,
+            perekId: Int,
+            catalogReady: Boolean,
+            notesAvailability: PerushimNotesAvailability,
+        ) {
+            handler.post {
+                if (!loadGate.isCurrent(stamp, perekId) || closed) {
+                    return@post
+                }
+                chapterPreloader.clear()
+                sessionCheckedIds = emptyList()
+                snapshot = PerushimReaderSnapshot(
+                    catalogAvailable = catalogReady,
+                    notesAvailability = notesAvailability,
+                    chapterLoadSettled = true,
+                )
+                notifyChanged()
             }
-            val availableIds = loaded.perushim.map { it.id }
-            sessionCheckedIds = PerushimSelectionPolicy.reconcile(
-                sessionCheckedIds,
-                availableIds,
-                preferences.inlineCommentaryLimit,
-            )
-            snapshot = PerushimReaderSnapshot(
-                catalogAvailable = true,
-                notesAvailability = notesAvailability,
-                perushim = loaded.perushim,
-                checkedPerushim = sessionCheckedIds,
-                chapter = loaded.chapter,
-                noteProgressUnitsByPerush = loaded.noteProgressUnitsByPerush,
-                chapterLoadSettled = true,
-            )
-            notifyChanged()
         }
-    }
 
-    private fun notifyChanged() {
-        if (!closed) {
-            listener?.invoke()
+        /** Publishes the loaded chapter snapshot, reconciling the session selection into availability. */
+        fun publishLoaded(
+            stamp: Long,
+            perekId: Int,
+            notesAvailability: PerushimNotesAvailability,
+            loaded: PreloadedPerushimData,
+        ) {
+            handler.post {
+                if (!loadGate.isCurrent(stamp, perekId) || closed) {
+                    return@post
+                }
+                val availableIds = loaded.perushim.map { it.id }
+                sessionCheckedIds = PerushimSelectionPolicy.reconcile(
+                    sessionCheckedIds,
+                    availableIds,
+                    preferences.inlineCommentaryLimit,
+                )
+                snapshot = PerushimReaderSnapshot(
+                    catalogAvailable = true,
+                    notesAvailability = notesAvailability,
+                    perushim = loaded.perushim,
+                    checkedPerushim = sessionCheckedIds,
+                    chapter = loaded.chapter,
+                    noteProgressUnitsByPerush = loaded.noteProgressUnitsByPerush,
+                    chapterLoadSettled = true,
+                )
+                notifyChanged()
+            }
+        }
+
+        /** Notifies the snapshot listener unless the controller already closed. */
+        fun notifyChanged() {
+            if (!closed) {
+                listener?.invoke()
+            }
         }
     }
 }

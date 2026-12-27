@@ -1,19 +1,23 @@
 package com.tanah.daily929.dev.reader.ui
 
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import com.tanah.daily929.dev.R
-import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
- * הסתר שם השם), the עשרת הדברות taamim cycle, the bookmark toggle, chapter
+ * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, chapter
  * search, and the scroll-to-start action. Extracted from the surface so the
  * menu carries its own cohesion exactly like the reference overlay.
  */
@@ -34,12 +38,12 @@ internal class ReaderMenuController(
     fun showMenu() {
         val overlay = surface.menuOverlayFrame
         overlay.removeAllViews()
-        val wrap = LinearLayout(context)
+        val wrap = ScrollView(context)
         wrap.addView(
             buildMenuPanel(),
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
         overlay.addView(
@@ -65,7 +69,20 @@ internal class ReaderMenuController(
             setOnClickListener { /* consume — taps inside the panel never dismiss */ }
         }
         if (!surface.articleMode.open) {
-            addReadingModeToggles(panel)
+            panel.addView(
+                menuToggle(
+                    "שניים מקרא ואחד תרגום",
+                    R.id.ShnayimMikraCheckBox,
+                    surface.controller.modes.shnayimMikraEnabled,
+                ) { surface.controller.modes.toggleShnayimMikra() },
+            )
+            panel.addView(
+                menuToggle(
+                    "תיקון קוראים",
+                    R.id.TikkunKorimCheckBox,
+                    surface.controller.modes.tikkunKorimEnabled,
+                ) { surface.controller.modes.toggleTikkunKorim() },
+            )
         }
         panel.addView(
             menuToggle(
@@ -77,34 +94,21 @@ internal class ReaderMenuController(
         if (!surface.articleMode.open) {
             addScriptureActions(panel)
         }
+        panel.addView(menuAction("שיתוף הפרק") {
+            hideMenu()
+            surface.selectionChrome.shareChapter()
+        })
+        panel.addView(menuAction("העדפות") {
+            hideMenu()
+            surface.onOpenPreferences?.invoke()
+        })
         return panel
-    }
-
-    private fun addReadingModeToggles(panel: LinearLayout) {
-        panel.addView(
-            menuToggle(
-                "שניים מקרא ואחד תרגום",
-                R.id.ShnayimMikraCheckBox,
-                surface.controller.modes.shnayimMikraEnabled,
-            ) { surface.controller.modes.toggleShnayimMikra() },
-        )
-        panel.addView(
-            menuToggle(
-                "תיקון קוראים",
-                R.id.TikkunKorimCheckBox,
-                surface.controller.modes.tikkunKorimEnabled,
-            ) { surface.controller.modes.toggleTikkunKorim() },
-        )
     }
 
     private fun addScriptureActions(panel: LinearLayout) {
         if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
-            panel.addView(
-                menuAction(taamimLabel(surface.preferences.taamimMode)) {
-                    surface.controller.modes.applyTaamimMode(nextTaamimMode(surface.preferences.taamimMode))
-                    hideMenu()
-                },
-            )
+            panel.addView(menuRow("טעמי עשרת הדברות"))
+            panel.addView(taamimChoices())
         }
         panel.addView(
             menuAction(if (isBookmarked()) "הסר סימניה" else "הוסף סימניה") {
@@ -123,7 +127,7 @@ internal class ReaderMenuController(
         panel.addView(
             menuAction("גלול להתחלה") {
                 (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.post { page.pasukLanding.scrollDirect(1) }
+                    page.post { page.scrollToPasuk(1) }
                 }
                 hideMenu()
             },
@@ -170,6 +174,34 @@ internal class ReaderMenuController(
 
     private fun isBookmarked(): Boolean = surface.preferences.bookmarkedPerakim.contains(surface.displayedPerekId)
 
+    private fun taamimChoices(): RadioGroup = RadioGroup(context).apply {
+        val current = surface.controller.modes.taamimMode()
+        val dark = ReaderTheme.isDark(context)
+        val tint = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(ReaderTheme.primaryInk(dark), ReaderTheme.secondaryInk(dark)),
+        )
+        val choices = listOf(
+            TaamimMode.MESHULAV to "משולב",
+            TaamimMode.TACHTON to "טעם תחתון",
+            TaamimMode.ELYON to "טעם עליון",
+        )
+        choices.forEach { (mode, label) ->
+            addView(RadioButton(context).apply {
+                id = View.generateViewId()
+                text = label
+                typeface = AlHeperekFace.Regular.load(context)
+                setTextColor(ReaderTheme.bodyInk(dark))
+                buttonTintList = tint
+                isChecked = mode == current
+                setOnClickListener {
+                    surface.controller.modes.applyTaamimMode(mode)
+                    hideMenu()
+                }
+            })
+        }
+    }
+
     /** Menu constants. */
     private companion object {
         /** The scrim dim behind the open menu panel. */
@@ -181,18 +213,4 @@ internal class ReaderMenuController(
         /** Vertical padding of one menu row. */
         private const val MENU_ROW_VERTICAL_PADDING_DP = 10f
     }
-}
-
-/** Display label of the current taamim mode — pure because the menu only reflects preference state. */
-private fun taamimLabel(mode: Int): String = when (mode) {
-    AppPreferences.TAAMIM_TACHTON -> "עשרת הדברות: טעם תחתון"
-    AppPreferences.TAAMIM_ELYON -> "עשרת הדברות: טעם עליון"
-    else -> "עשרת הדברות: טעם משולב"
-}
-
-/** Next mode in the reference taamim cycle. */
-private fun nextTaamimMode(mode: Int): TaamimMode = when (mode) {
-    AppPreferences.TAAMIM_MESHULAV -> TaamimMode.TACHTON
-    AppPreferences.TAAMIM_TACHTON -> TaamimMode.ELYON
-    else -> TaamimMode.MESHULAV
 }

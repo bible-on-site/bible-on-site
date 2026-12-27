@@ -104,17 +104,13 @@ internal class SearchIndexEngineTest {
             query = SearchIndexTestText.GOD_WORD,
             searchPasuk = true,
             searchPerush = false,
-            books = setOf(1),
-            limit = 10,
-            contentScope = SearchContentScope(perekId = 1),
+            selection = SearchIndexSelection(setOf(1), 10, contentScope = SearchContentScope(perekId = 1)),
         )
         val pasukHits = engine.search(
             query = SearchIndexTestText.GOD_WORD,
             searchPasuk = true,
             searchPerush = false,
-            books = setOf(1),
-            limit = 10,
-            contentScope = SearchContentScope(perekId = 1, pasukNumber = 2),
+            selection = SearchIndexSelection(setOf(1), 10, contentScope = SearchContentScope(perekId = 1, pasukNumber = 2)),
         )
 
         assertEquals(
@@ -134,12 +130,11 @@ internal class SearchIndexEngineTest {
         fixture.writeNotes()
         SearchIndexFixtures.createDeliveredIndex(
             File(fixture.directory, SearchIndexTestText.DELIVERED_FILE),
-            versesFingerprint = versesFingerprint(),
-            notesFingerprint = notesFingerprint(),
+            fingerprints = FixtureFingerprints(versesFingerprint(), notesFingerprint()),
             slimNotes = false,
             notesDocs = listOf(
-                FixtureIndexDoc(1, "באר מאוחר", "באר", 5, 1, 8, 1),
-                FixtureIndexDoc(2, "באר מוקדם", "באר", 9, 1, 7, 1),
+                FixtureIndexDoc(1, "באר מאוחר", "באר", FixtureDocLocation(5, 1, 8, 1)),
+                FixtureIndexDoc(2, "באר מוקדם", "באר", FixtureDocLocation(9, 1, 7, 1)),
             ),
         )
         fixture.sources.stagedPath = File(fixture.directory, SearchIndexTestText.DELIVERED_FILE).absolutePath

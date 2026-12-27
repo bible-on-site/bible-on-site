@@ -118,7 +118,10 @@
 			"platforms": ["android"],
 			"status": "implemented",
 			"note": "The internal API 35 emulator test covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Package-scoped intents do not verify production App Link domains.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4305",
+				"https://github.com/bible-on-site/bible-on-site/pull/4393"
+			],
 			"criteria": ["navigation#AC-5"]
 		},
 		{
@@ -163,8 +166,11 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "The tested pending-write/LWW/tombstone convergence layer is on master, but production wiring through the shared preference store, Firestore adapter, donor floor import, and reconnect invocation is still missing.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4394"],
+			"blocker": "Host tests exercise offline donor convergence, the Firestore document codec and shell sync triggers. Restored Firebase Auth and live Firestore are wired only in debug; neither a live server round trip nor an in-place upgrade from the released MAUI Play Store build is verified.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4394",
+				"https://github.com/bible-on-site/bible-on-site/pull/4399"
+			],
 			"criteria": ["durable-state#AC-4"]
 		},
 		{
@@ -226,7 +232,8 @@
 			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4292",
-				"https://github.com/bible-on-site/bible-on-site/pull/4297"
+				"https://github.com/bible-on-site/bible-on-site/pull/4297",
+				"https://github.com/bible-on-site/bible-on-site/pull/4393"
 			],
 			"criteria": ["durable-state#AC-1"]
 		},

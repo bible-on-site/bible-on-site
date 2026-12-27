@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell.calendar
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,10 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,11 +45,19 @@ import com.tanah.daily929.dev.calendar.learning.normalize
 import com.tanah.daily929.dev.calendar.learning.revealIndex
 import com.tanah.daily929.dev.calendar.learning.rows
 import com.tanah.daily929.dev.calendar.learning.yearLabel
+import com.tanah.daily929.dev.calendar.pdf.CalendarPdfAssetResolver
+import com.tanah.daily929.dev.calendar.pdf.CalendarPdfRequest
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.catalog.PerekSchedule
+import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
+import com.tanah.daily929.dev.network.JavaNetApiTransport
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.info.openExternal
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val CAPSULE_CLEARANCE_DP = 56
 private const val PINNED_CONTROLS_MIN_HEIGHT_DP = 560
@@ -94,7 +106,35 @@ internal fun LearningCalendarScreen(
                 val policy = remember(schedule, today) { LearningCalendarPolicy(schedule, today) }
                 val selection = policy.normalize(calendar.selection ?: policy.initialSelection())
                 LaunchedEffect(selection) { calendar.show(selection) }
-                CalendarBody(policy, catalog, selection, calendar, host.onOpenPerek)
+                val export = rememberCalendarExport()
+                CalendarBody(policy, catalog, selection, calendar, host.onOpenPerek) { export(selection) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberCalendarExport(): (CalendarSelection) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val configuration = remember(context) { AndroidAppConfigurationFactory.create(context) }
+    val resolver = remember(configuration) {
+        CalendarPdfAssetResolver(JavaNetApiTransport(), configuration.assetsBaseUrl())
+    }
+    var exporting by remember { mutableStateOf(false) }
+    return { selection ->
+        if (!exporting) {
+            val request = CalendarPdfRequest(selection)
+            exporting = true
+            scope.launch {
+                try {
+                    val url = withContext(Dispatchers.IO) { request.resolve(resolver, configuration.websiteUrl()) }
+                    if (!openExternal(context, url)) {
+                        Toast.makeText(context, "לא ניתן לפתוח את הקובץ", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    exporting = false
+                }
             }
         }
     }
@@ -113,6 +153,7 @@ private fun CalendarBody(
     selection: CalendarSelection,
     calendar: LearningCalendarState,
     onOpenPerek: (Int) -> Unit,
+    onExport: () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Short windows scroll the controls with the grid so it keeps usable space.
@@ -120,7 +161,7 @@ private fun CalendarBody(
         SideEffect { calendar.layOut(if (pinned) 0 else 1) }
         val header: @Composable () -> Unit = {
             Column {
-                LearningCalendarControls(policy, selection, calendar::show) { revealed, day ->
+                LearningCalendarControls(policy, selection, calendar::show, onExport) { revealed, day ->
                     val month = revealed.month
                     calendar.reveal(revealed, policy.rows(revealed).revealIndex(month, day))
                 }

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 class ReconnectSyncCoordinator(
     private val preferences: SyncStampingPreferenceStore,
     private val cloud: PreferencesCloudStore,
+    private val onPreferencesApplied: () -> Unit = {},
     private val authenticatedUid: () -> String?,
 ) {
     private val sync = Mutex()
@@ -28,7 +29,8 @@ class ReconnectSyncCoordinator(
         val remote = cloud.fetch(uid).orEmpty()
         if (authenticatedUid() != uid) return
 
-        val (merged, queued) = converge(remote)
+        val (merged, queued, preferencesChanged) = converge(remote)
+        if (preferencesChanged) onPreferencesApplied()
         if (authenticatedUid() != uid) return
         if (merged != remote) cloud.write(uid, merged)
         // An unchanged successful fetch also confirms all of the snapshot's resolutions.
@@ -46,8 +48,7 @@ class ReconnectSyncCoordinator(
             preferences.deviceId,
             metadata.nextStamp(),
         )
-        applyWinners(document)
-        document to snapshot.queued
+        SyncResolution(document, snapshot.queued, applyWinners(document))
     }
 
     private fun capture(): SyncSnapshot {
@@ -66,16 +67,19 @@ class ReconnectSyncCoordinator(
             value?.let { key to CloudPreferenceEntry(it, stamp.updatedAtMs, preferences.deviceId, stamp.tombstone) }
         }.toMap()
 
-    private fun applyWinners(merged: PreferencesCloudDocument) {
+    private fun applyWinners(merged: PreferencesCloudDocument): Boolean {
         val stamps = preferences.stampsSnapshot()
         val orderedKeys = bookmarkKeys + (merged.keys.filter { it in syncedPreferences } - bookmarkKeys)
+        var preferencesChanged = false
         for (key in orderedKeys) {
             val entry = merged[key] ?: continue
             val matchesValue = matchesStoredValue(key, entry, preferences.read(key))
             if (!matchesValue || stamps[key] != PreferenceStamp(entry.updatedAtMs, entry.tombstone)) {
                 preferences.apply(key, entry)
+                preferencesChanged = preferencesChanged || !matchesValue
             }
         }
+        return preferencesChanged
     }
 
     private fun matchesStoredValue(key: String, entry: CloudPreferenceEntry, local: JsonElement?): Boolean {
@@ -84,6 +88,12 @@ class ReconnectSyncCoordinator(
     }
 
     private data class SyncSnapshot(val local: PreferencesCloudDocument, val queued: PreferencesCloudDocument)
+
+    private data class SyncResolution(
+        val merged: PreferencesCloudDocument,
+        val queued: PreferencesCloudDocument,
+        val preferencesChanged: Boolean,
+    )
 
     private companion object {
         val bookmarkKeys = listOf(BOOKMARK_IDS_KEY, BOOKMARKED_PEREK_NAMES_KEY)

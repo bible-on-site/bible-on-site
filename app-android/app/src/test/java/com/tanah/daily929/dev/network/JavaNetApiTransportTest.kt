@@ -145,9 +145,7 @@ class JavaNetApiTransportTest {
         method = POST_METHOD,
         uri = URI.create("${server.origin}$LOOPBACK_SERVER_PATH"),
         body = goldenBody(),
-        connectTimeoutMillis = ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS,
-        readTimeoutMillis = ApiHttpRequest.DEFAULT_TIMEOUT_MILLIS,
-        totalTimeoutMillis = TOTAL_BUDGET_TEST_MILLIS,
+        timeouts = ApiHttpRequest.ApiHttpTimeouts(totalTimeoutMillis = TOTAL_BUDGET_TEST_MILLIS),
     )
 
     private fun goldenBody(): ByteArray =

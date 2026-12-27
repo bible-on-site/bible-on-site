@@ -51,8 +51,7 @@ internal object SearchIndexFixtures {
      */
     fun createDeliveredIndex(
         file: File,
-        versesFingerprint: String,
-        notesFingerprint: String,
+        fingerprints: FixtureFingerprints,
         slimNotes: Boolean = true,
         versesDocs: List<FixtureIndexDoc> = emptyList(),
         notesDocs: List<FixtureIndexDoc> = emptyList(),
@@ -60,8 +59,8 @@ internal object SearchIndexFixtures {
         withSchema(file) { statement ->
             statement.execute("CREATE TABLE search_metadata (name TEXT PRIMARY KEY, fingerprint TEXT)")
             for ((table, fingerprint, docs) in listOf(
-                Triple(TABLE_VERSES, versesFingerprint, versesDocs),
-                Triple(TABLE_NOTES, notesFingerprint, notesDocs),
+                Triple(TABLE_VERSES, fingerprints.verses, versesDocs),
+                Triple(TABLE_NOTES, fingerprints.notes, notesDocs),
             )) {
                 val slimNotesTable = table == TABLE_NOTES && slimNotes
                 if (slimNotesTable) {
@@ -113,6 +112,14 @@ internal object SearchIndexFixtures {
     }
 }
 
+/** Verse/notes generation fingerprints of one staged delivered index. */
+internal class FixtureFingerprints(
+    /** Verses-table generation fingerprint. */
+    val verses: String,
+    /** Notes-table generation fingerprint. */
+    val notes: String,
+)
+
 /** One verse row of the scripture fixture. */
 internal class FixtureVerse(
     /** Shared segment/value id. */
@@ -127,14 +134,8 @@ internal class FixtureVerse(
     val text: String,
 )
 
-/** One document row of a delivered-index fixture. */
-internal class FixtureIndexDoc(
-    /** FTS rowid shared with the documents table. */
-    val rowId: Long,
-    /** Plain text stored in fat layout. */
-    val text: String,
-    /** Normalized tokens indexed in FTS. */
-    val tokens: String,
+/** Pasuk-row coordinate of a delivered-index fixture document. */
+internal class FixtureDocLocation(
     /** Canonical perek id. */
     val perekId: Int,
     /** Pasuk number. */
@@ -146,3 +147,30 @@ internal class FixtureIndexDoc(
     /** Slim notes identity. */
     val noteIdx: Int = 0,
 )
+
+/** One document row of a delivered-index fixture. */
+internal class FixtureIndexDoc(
+    /** FTS rowid shared with the documents table. */
+    val rowId: Long,
+    /** Plain text stored in fat layout. */
+    val text: String,
+    /** Normalized tokens indexed in FTS. */
+    val tokens: String,
+    /** Pasuk-row coordinate the documents columns carry. */
+    val location: FixtureDocLocation,
+) {
+    /** Canonical perek id. */
+    val perekId: Int get() = location.perekId
+
+    /** Pasuk number. */
+    val pasukNumber: Int get() = location.pasukNumber
+
+    /** Perush id — zero for verses. */
+    val perushId: Int get() = location.perushId
+
+    /** Owning sefer id. */
+    val seferId: Int get() = location.seferId
+
+    /** Slim notes identity. */
+    val noteIdx: Int get() = location.noteIdx
+}

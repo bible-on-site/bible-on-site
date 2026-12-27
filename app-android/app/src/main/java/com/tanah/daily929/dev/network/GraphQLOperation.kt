@@ -103,9 +103,11 @@ object GraphQLRequestFactory {
             "Accept" to JSON_MEDIA_TYPE,
             "Content-Type" to JSON_MEDIA_TYPE,
         ),
-        connectTimeoutMillis = operation.timeoutMillis,
-        readTimeoutMillis = operation.timeoutMillis,
-        totalTimeoutMillis = operation.timeoutMillis,
+        timeouts = ApiHttpRequest.ApiHttpTimeouts(
+            connectTimeoutMillis = operation.timeoutMillis,
+            readTimeoutMillis = operation.timeoutMillis,
+            totalTimeoutMillis = operation.timeoutMillis,
+        ),
     )
 }
 

@@ -18,8 +18,8 @@ import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
-import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PesukimLoader
 import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
@@ -44,11 +44,12 @@ internal class ParashaReaderCallbacks(
 internal class ParashaUiState(
     context: Context,
     private val perekCatalog: PerekCatalog?,
+    preferenceStore: PreferenceKeyValueStore,
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val customPreferences = ParashaCustomPreferences(AndroidPreferenceKeyValueStore(appContext))
+    private val customPreferences = ParashaCustomPreferences(preferenceStore)
     private var loadGeneration = 0
     private var disposed = false
 

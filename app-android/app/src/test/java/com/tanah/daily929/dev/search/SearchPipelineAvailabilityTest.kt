@@ -57,14 +57,13 @@ internal class SearchPipelineAvailabilityTest {
                     ArticleSearchResult(
                         articleId = 5,
                         perekId = 1,
-                        authorName = "רב אחד",
-                        source = "בראשית א",
+                        attribution = ArticleHitAttribution("רב אחד", "בראשית א"),
                         excerpt = "שלום עולם מאמר",
                         searchPhrase = "שלום",
-                        readingTimeSeconds = 130,
                     ).apply {
                         title = "מאמר על שלום"
                         score = 72
+                        readingTimeSeconds = 130
                     },
                 ),
             )

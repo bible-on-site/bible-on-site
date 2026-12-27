@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.search.SearchFilterState
 import com.tanah.daily929.dev.search.SearchKind
 import com.tanah.daily929.dev.search.SearchKindAvailability
+import com.tanah.daily929.dev.search.availableKindSelection
 
 /**
  * The four filter sheets of the unified search surface — kinds, books,
