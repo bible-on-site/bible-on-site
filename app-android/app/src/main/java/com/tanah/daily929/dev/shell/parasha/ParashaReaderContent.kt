@@ -125,11 +125,7 @@ internal fun ParashaReaderContent(
                 torahRangeLabel = torahRangeLabel,
                 hasHaftara = firstHaftaraIndex >= 0,
                 onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
-                onJumpHaftara = {
-                    if (firstHaftaraIndex >= 0) {
-                        coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) }
-                    }
-                },
+                onJumpHaftara = { coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) } },
             )
         }
         CustomSelectorPanel(
@@ -142,7 +138,10 @@ internal fun ParashaReaderContent(
         ParashaReadingModesRow(
             display,
             Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().padding(horizontal = CONTENT_PADDING_DP.dp),
-        )
+        ) {
+            restoreParashaRepeatAnchor(listState, rows, data.rows)
+            display.modes.toggleShnayimMikra()
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ParashaReaderBody(
             rows = rows,
@@ -190,7 +189,11 @@ private fun ParashaReaderBody(
 }
 
 @Composable
-private fun ParashaReadingModesRow(display: ParashaDisplay, modifier: Modifier) {
+private fun ParashaReadingModesRow(
+    display: ParashaDisplay,
+    modifier: Modifier,
+    onToggleShnayimMikra: () -> Unit,
+) {
     val modes = display.modes
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()).automationResourceId("ParashaReadingModesRow"),
@@ -199,7 +202,7 @@ private fun ParashaReadingModesRow(display: ParashaDisplay, modifier: Modifier) 
     ) {
         FilterChip(
             selected = modes.shnayimMikraEnabled,
-            onClick = modes::toggleShnayimMikra,
+            onClick = onToggleShnayimMikra,
             label = { Text("שניים מקרא") },
             modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaShnayimMikraChip"),
         )

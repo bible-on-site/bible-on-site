@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell.parasha
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -99,4 +100,15 @@ private fun parashaTikkunRows(
         }
     }
     flushRun()
+}
+
+internal fun restoreParashaRepeatAnchor(
+    listState: LazyListState,
+    displayedRows: List<ParashaReadingItem>,
+    baseRows: List<ParashaDisplayRow>,
+) {
+    val visibleRow = displayedRows.getOrNull(listState.firstVisibleItemIndex) as? ParashaReadingRow ?: return
+    if (!visibleRow.repeatedCopy) return
+    val target = baseRows.indexOfFirst { it.key == visibleRow.row.key }
+    if (target >= 0) listState.requestScrollToItem(target, listState.firstVisibleItemScrollOffset)
 }

@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.lazy.LazyListState
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.preferences.AppPreferences
@@ -16,6 +17,7 @@ import com.tanah.daily929.dev.shell.parasha.ParashaTikkunRun
 import com.tanah.daily929.dev.shell.parasha.parashaDisplayInputs
 import com.tanah.daily929.dev.shell.parasha.parashaReadingRows
 import com.tanah.daily929.dev.shell.parasha.parashaTikkunWordText
+import com.tanah.daily929.dev.shell.parasha.restoreParashaRepeatAnchor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -51,6 +53,35 @@ class ParashaReadingModesTest {
         assertTrue(parashaReadingRows(emptyList(), modes.shnayimMikraEnabled).isEmpty())
         modes.toggleShnayimMikra()
         assertEquals(rows.map { ParashaReadingRow(it) }, parashaReadingRows(rows, modes.shnayimMikraEnabled))
+    }
+
+    /** Removing the visible repeated row anchors to the same pasuk with the same offset. */
+    @Test
+    fun reanchorsRepeatedCopyToItsCanonicalRow() {
+        val verse = ParashaDisplayRow.PasukRow("earlier", 1, testPasuk, readingScope = null)
+        val target = verse.copy(key = "current")
+        val rows = listOf(verse, target, verse.copy(key = "later"), verse.copy(key = "last"))
+        val repeated = parashaReadingRows(rows, repeatPesukim = true)
+        val state = LazyListState(firstVisibleItemIndex = 3, firstVisibleItemScrollOffset = 12)
+
+        restoreParashaRepeatAnchor(state, repeated, emptyList())
+        assertEquals(3, state.firstVisibleItemIndex)
+        restoreParashaRepeatAnchor(state, repeated, rows)
+        assertEquals(1, state.firstVisibleItemIndex)
+        assertEquals(12, state.firstVisibleItemScrollOffset)
+        assertEquals(target.key, parashaReadingRows(rows, repeatPesukim = false)[state.firstVisibleItemIndex].key)
+    }
+
+    /** Ordinary rows already keep their Compose key, so no explicit scroll is requested. */
+    @Test
+    fun leavesOrdinaryRowAnchoringToTheLazyList() {
+        val verse = ParashaDisplayRow.PasukRow("initial", 1, testPasuk, readingScope = null)
+        val rows = listOf(verse, verse.copy(key = "following"))
+        val state = LazyListState(firstVisibleItemIndex = 2, firstVisibleItemScrollOffset = 12)
+
+        restoreParashaRepeatAnchor(state, parashaReadingRows(rows, repeatPesukim = true), rows)
+        assertEquals(2, state.firstVisibleItemIndex)
+        assertEquals(12, state.firstVisibleItemScrollOffset)
     }
 
     /** Adjacent pesukim flow inline until a heading or aliyah interrupts them. */
