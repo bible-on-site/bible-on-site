@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.tanahpedia
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.navigation.openLinkedTarget
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions

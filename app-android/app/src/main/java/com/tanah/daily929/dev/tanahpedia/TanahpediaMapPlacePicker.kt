@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 
 internal fun uniqueMapActionLabels(names: List<String>): List<String> {
@@ -35,21 +36,23 @@ internal fun TanahpediaMapPlacePicker(places: List<PediaMapPlace>, select: (Pedi
     if (expanded) {
         HingeClearAlertDialog(
             onDismissRequest = { expanded = false },
-            title = { Text(title) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(places) { place ->
-                        TextButton(
-                            onClick = {
-                                expanded = false
-                                select(place)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(place.label) }
+            content = HingeClearAlertContent(
+                title = { Text(title) },
+                text = {
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(places) { place ->
+                            TextButton(
+                                onClick = {
+                                    expanded = false
+                                    select(place)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(place.label) }
+                        }
                     }
-                }
-            },
-            confirmButton = { TextButton(onClick = { expanded = false }) { Text("סגירה") } },
+                },
+                confirmButton = { TextButton(onClick = { expanded = false }) { Text("סגירה") } },
+            ),
         )
     }
 }

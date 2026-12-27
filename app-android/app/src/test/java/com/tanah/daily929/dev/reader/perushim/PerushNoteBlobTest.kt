@@ -105,7 +105,23 @@ class PerushNoteBlobTest {
         val perushim = listOf(Perush(20, "אונקלוס", 1), Perush(100, "רש\"י", 2))
         assertEquals(listOf(20, 100), chapter.displaysForPasuk(1, perushim, null).map { it.perushId })
         assertEquals(listOf(100), chapter.displaysForPasuk(1, perushim, setOf(100)).map { it.perushId })
-        assertEquals("רשי", chapter.displaysForPasuk(1, perushim, null)[1].contentLoader?.invoke()?.single())
+        assertEquals("רשי", chapter.displaysForPasuk(1, perushim, null)[1].contentLoader?.invoke()?.single()?.content)
+    }
+
+    /** Sparse canonical note indexes survive lazy decoding; they are storage identity, not list positions. */
+    @Test
+    fun `sparse note indexes survive beside their contents`() {
+        val chapter = PerushNoteChapter(
+            PerushNoteBlobCodec.encode(
+                listOf(
+                    PerushNoteRecord(100, 1, 5, "חמישי"),
+                    PerushNoteRecord(100, 1, 42, "ארבעים ושניים"),
+                ),
+            ),
+        )
+
+        assertEquals(listOf(5, 42), chapter.noteRecordsFor(1, 100).map { it.noteIdx })
+        assertEquals(listOf("חמישי", "ארבעים ושניים"), chapter.notesFor(1, 100))
     }
 
     private companion object {

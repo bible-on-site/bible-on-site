@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.navigation.ShellRoute.ScaffoldDestination
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
@@ -128,13 +129,15 @@ private fun FailureDialog(message: String, onDismiss: () -> Unit) {
     HingeClearAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
-        title = { Text("שגיאה") },
-        text = { Text(message) },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("אישור")
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text("שגיאה") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("אישור")
+                }
+            },
+        ),
     )
 }
 

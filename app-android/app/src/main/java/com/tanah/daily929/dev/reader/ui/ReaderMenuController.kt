@@ -17,9 +17,9 @@ import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
- * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, and the
- * scroll-to-start action. Extracted from the surface so the menu carries its
- * own cohesion exactly like the reference overlay.
+ * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, chapter
+ * search, and the scroll-to-start action. Extracted from the surface so the
+ * menu carries its own cohesion exactly like the reference overlay.
  */
 internal class ReaderMenuController(
     private val surface: PerekReaderSurface,
@@ -116,6 +116,14 @@ internal class ReaderMenuController(
                 hideMenu()
             },
         )
+        surface.searchOverlay?.let { overlay ->
+            panel.addView(
+                menuAction("חיפוש בפרק") {
+                    hideMenu()
+                    overlay.open()
+                },
+            )
+        }
         panel.addView(
             menuAction("גלול להתחלה") {
                 (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->

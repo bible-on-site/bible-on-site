@@ -13,6 +13,7 @@ import com.tanah.daily929.dev.articles.ArticleRepository
 import com.tanah.daily929.dev.articles.SqliteArticleContentStore
 import com.tanah.daily929.dev.articles.createAuthorPortraitLoader
 import com.tanah.daily929.dev.articles.ui.ArticleListActions
+import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.calendar.LearningDateResolver
@@ -54,6 +55,7 @@ internal class ShellArticles(
                 if (snapshot != null) {
                     state.starterSnapshot = snapshot
                     PerekIllustrationStore.publish(snapshot.content)
+                    state.searchEnvironment?.starterSnapshot = snapshot
                     state.readerSurface?.articleMode?.refreshCount()
                     if (state.navigationModel.currentRoute() is ShellRoute.Home) navigator.featuredBinder?.bind()
                 }
@@ -95,8 +97,8 @@ internal class ShellArticles(
             CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
                 ArticleListScreen(
                     ShellRoute.ArticleList(perekId = perek),
-                    state.starterSnapshot?.content, state.articleStarterLoading,
-                    learningDates(), listActions(back = null),
+                    ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates()),
+                    listActions(back = null),
                 )
             }
         }

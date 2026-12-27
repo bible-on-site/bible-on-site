@@ -43,7 +43,7 @@ internal object InlinePerushimMeasurement {
         val viewportTop = scrollView.scrollY
         val result = mutableMapOf<Int, Double>()
         for (block in anchorBlocks) {
-            val target = block.progressMeasurementTarget()
+            val target = block.progressMeasurementTarget
             if (target.height <= 0) {
                 continue
             }

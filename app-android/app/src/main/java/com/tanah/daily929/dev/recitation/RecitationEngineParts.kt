@@ -43,6 +43,13 @@ internal class RecitationPlan(
     }
 }
 
+/** Playback callbacks of one opened recitation file, grouped so the deck signature stays readable. */
+internal data class RecitationDeckCallbacks(
+    val onReady: () -> Unit,
+    val onEnd: () -> Unit,
+    val onError: () -> Unit,
+)
+
 /** The loaded player with its state and word highlight. */
 internal class RecitationDeck(
     private val player: RecitationPlayer,
@@ -74,15 +81,13 @@ internal class RecitationDeck(
         perek: Int,
         file: File,
         loaded: RecitationTimeline,
-        onReady: () -> Unit,
-        onEnd: () -> Unit,
-        onError: () -> Unit,
+        callbacks: RecitationDeckCallbacks,
     ) {
         timeline = loaded
         perekId = perek
         val current = generation
         fun ifCurrent(action: () -> Unit): () -> Unit = { if (current == generation) action() }
-        player.open(file, ifCurrent(onReady), ifCurrent(onEnd), ifCurrent(onError))
+        player.open(file, ifCurrent(callbacks.onReady), ifCurrent(callbacks.onEnd), ifCurrent(callbacks.onError))
     }
 
     /** Starts or resumes with the current preferences. */

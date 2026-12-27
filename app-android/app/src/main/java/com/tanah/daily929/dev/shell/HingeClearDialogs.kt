@@ -27,21 +27,18 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun HingeClearAlertDialog(
     onDismissRequest: () -> Unit,
-    confirmButton: @Composable () -> Unit,
+    content: HingeClearAlertContent,
     modifier: Modifier = Modifier,
-    dismissButton: @Composable (() -> Unit)? = null,
-    title: @Composable (() -> Unit)? = null,
-    text: @Composable (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
     WithHingeClearDialog(onDismissRequest, properties) { placement, windowProperties ->
         AlertDialog(
             onDismissRequest = onDismissRequest,
-            confirmButton = confirmButton,
+            confirmButton = content.confirmButton,
             modifier = placement.then(modifier),
-            dismissButton = dismissButton,
-            title = title,
-            text = text,
+            dismissButton = content.dismissButton,
+            title = content.title,
+            text = content.text,
             properties = windowProperties,
         )
     }
@@ -128,7 +125,7 @@ private fun Modifier.hingeDialogPlacement(
             safeRight.toDp().value,
             safeBottom.toDp().value,
         )
-        val hinge = ShellAdaptive.singlePaneHingeInsets(safeWindow)
+        val hinge = ReaderAdaptivePlanner.singlePaneHingeInsets(safeWindow)
         val left = safeLeft + hinge.leftDp.dp.roundToPx()
         val top = safeTop + hinge.topDp.dp.roundToPx()
         val width = (constraints.maxWidth - left - safeRight - hinge.rightDp.dp.roundToPx()).coerceAtLeast(0)

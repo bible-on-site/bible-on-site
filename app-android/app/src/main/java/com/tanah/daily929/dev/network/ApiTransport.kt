@@ -11,4 +11,13 @@ fun interface ApiTransport {
      */
     @Throws(IOException::class)
     fun execute(request: ApiHttpRequest): ApiHttpResponse
+
+    /**
+     * Executes [request] while observing caller cancellation. Transports that
+     * cannot abort an exchange may fall back to the uncancelled blocking call;
+     * the platform transport overrides this hook and aborts its connection.
+     * The default keeps existing lightweight transport fakes source-compatible.
+     */
+    @Throws(IOException::class)
+    fun execute(request: ApiHttpRequest, isCancelled: () -> Boolean): ApiHttpResponse = execute(request)
 }

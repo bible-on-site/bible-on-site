@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.startup
 
 import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.network.ReaderAuthor
 import java.io.IOException
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
@@ -34,11 +35,17 @@ class StarterSnapshotRepositoryTest {
             executor, { throw IOException("offline probe") }, { snapshot("new") },
             { events.add(refreshEvents[0]) }, { events.add(refreshEvents[1]) },
         )
-        repository.refresh(cached) { events.add(checkNotNull(it?.content?.revision)) }
+        var refreshed: StarterSnapshotCache.StarterSnapshot? = null
+        repository.refresh(cached) {
+            refreshed = it
+            events.add(checkNotNull(it?.content?.revision))
+        }
         repository.refresh(cached) { events.add("second") }
         assertEquals(1, background.size)
         background.removeFirst().run()
         assertEquals(refreshEvents + listOf("new", "second"), events)
+        assertEquals(AUTHOR_NAME, refreshed?.authors?.single()?.name)
+        assertEquals(AUTHOR_DETAILS, refreshed?.authors?.single()?.details)
     }
 
     /** Verifies failed fetch publishes no replacement. */
@@ -73,6 +80,17 @@ class StarterSnapshotRepositoryTest {
     }
 
     private fun snapshot(revision: String) = GetStarterOperation.StarterSnapshot(
-        revision, emptyList(), emptyList(), listOf(1), emptyList(), emptyList(),
+        revision,
+        listOf(ReaderAuthor(AUTHOR_ID, articlesCount = 1, details = AUTHOR_DETAILS, name = AUTHOR_NAME)),
+        emptyList(),
+        listOf(1),
+        emptyList(),
+        emptyList(),
     )
+
+    private companion object {
+        private const val AUTHOR_ID = 7
+        private const val AUTHOR_NAME = "רבי מאיר"
+        private const val AUTHOR_DETAILS = "ביוגרפיה"
+    }
 }

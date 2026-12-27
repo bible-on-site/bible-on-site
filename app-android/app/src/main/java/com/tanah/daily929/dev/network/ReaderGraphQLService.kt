@@ -41,11 +41,6 @@ class ReaderGraphQLService(
         operation = ArticlesByPerekIdOperation(perekId),
     ).articlesByPerekId
 
-    internal fun searchArticles(phrase: String, limit: Int, offset: Int): SearchArticlesOperation.Page = execute(
-        action = "search-articles",
-        operation = SearchArticlesOperation(phrase, limit, offset),
-    ).searchArticles
-
     /** Fetches one full article by [id], or null when the API has no such article. */
     @Synchronized
     fun getArticleById(id: Int): ArticleByIdOperation.ArticleDetail? {
@@ -67,17 +62,54 @@ class ReaderGraphQLService(
         operation = DedicationsOperation(context),
     ).dedications
 
+    /**
+     * Runs the remote article-content search — the page, or null when the API
+     * served no data payload. [authorId] scopes server-side before ranking and
+     * windowing exactly like the reference author article search.
+     */
+    fun searchArticles(
+        phrase: String,
+        limit: Int,
+        offset: Int = 0,
+        authorId: Int? = null,
+        isCancelled: () -> Boolean = { false },
+    ): SearchArticlesOperation.Page? = execute(
+        action = ACTION_SEARCH_ARTICLES,
+        operation = SearchArticlesOperation(phrase, limit, offset, authorId),
+        isCancelled = isCancelled,
+    ).searchArticles
+
+    /** Runs the remote Tanahpedia entry search — ranked entries, empty when the API served none. */
+    fun searchTanahpediaEntries(
+        phrase: String,
+        limit: Int,
+        isCancelled: () -> Boolean = { false },
+    ): List<SearchTanahpediaEntriesOperation.Hit> = execute(
+        action = ACTION_SEARCH_TANAHPEDIA,
+        operation = SearchTanahpediaEntriesOperation(phrase, limit),
+        isCancelled = isCancelled,
+    ).searchTanahpediaEntries.orEmpty()
+
     internal fun <Variables, ResponseData> execute(
         action: String,
         operation: GraphQLOperation<Variables, ResponseData>,
+        isCancelled: () -> Boolean = { false },
     ): ResponseData {
         try {
-            return operationClient.execute(operation)
+            return operationClient.execute(operation, isCancelled)
         } catch (error: IOException) {
-            logFailure(action, DETAIL_TRANSPORT_IO, DiagnosticSeverity.WARNING, error)
+            if (error !is HttpRequestCancelledException) {
+                logFailure(action, DETAIL_TRANSPORT_IO, DiagnosticSeverity.WARNING, error)
+            }
             throw error
         } catch (error: GraphQLOperationException) {
-            logFailure(action, detailFor(error), severityFor(error), error)
+            val (detail, severity) = when (error) {
+                is GraphQLOperationException.HttpStatus -> DETAIL_HTTP_STATUS to DiagnosticSeverity.WARNING
+                is GraphQLOperationException.GraphQLErrors -> DETAIL_GRAPHQL_ERRORS to DiagnosticSeverity.ERROR
+                is GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA to DiagnosticSeverity.ERROR
+                is GraphQLOperationException.MalformedResponse -> DETAIL_MALFORMED_RESPONSE to DiagnosticSeverity.ERROR
+            }
+            logFailure(action, detail, severity, error)
             throw error
         }
     }
@@ -99,20 +131,6 @@ class ReaderGraphQLService(
         )
     }
 
-    private fun detailFor(error: GraphQLOperationException): String = when (error) {
-        is GraphQLOperationException.HttpStatus -> DETAIL_HTTP_STATUS
-        is GraphQLOperationException.GraphQLErrors -> DETAIL_GRAPHQL_ERRORS
-        is GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA
-        is GraphQLOperationException.MalformedResponse -> DETAIL_MALFORMED_RESPONSE
-    }
-
-    private fun severityFor(error: GraphQLOperationException): DiagnosticSeverity = when (error) {
-        is GraphQLOperationException.HttpStatus -> DiagnosticSeverity.WARNING
-        is GraphQLOperationException.GraphQLErrors -> DiagnosticSeverity.ERROR
-        is GraphQLOperationException.MissingData -> DiagnosticSeverity.ERROR
-        is GraphQLOperationException.MalformedResponse -> DiagnosticSeverity.ERROR
-    }
-
     private companion object {
         private val UNKNOWN_REVISION = Regex(
             """(?:unknown field|cannot query field)\s+['"]?revision\b""",
@@ -124,6 +142,8 @@ class ReaderGraphQLService(
         private const val ACTION_ARTICLES_BY_PEREK_ID = "articles-by-perek-id"
         private const val ACTION_ARTICLE_BY_ID = "article-by-id"
         private const val ACTION_DEDICATIONS = "dedications"
+        private const val ACTION_SEARCH_ARTICLES = "search-articles"
+        private const val ACTION_SEARCH_TANAHPEDIA = "search-tanahpedia-entries"
         private const val DETAIL_TRANSPORT_IO = "transport-io"
         private const val DETAIL_HTTP_STATUS = "http-status"
         private const val DETAIL_GRAPHQL_ERRORS = "graphql-errors"

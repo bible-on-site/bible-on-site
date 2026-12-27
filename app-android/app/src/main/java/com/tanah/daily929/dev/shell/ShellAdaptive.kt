@@ -201,6 +201,19 @@ internal object ShellAdaptive {
         ShellWindowWidthClass.EXPANDED -> EXPANDED_SCAFFOLD_MAX_WIDTH_DP
     }
 
+    private const val MIN_RAIL_HEIGHT_DP = 480f
+    private const val COMPACT_CONTENT_MAX_WIDTH_DP = 620f
+    private const val MEDIUM_HOME_MAX_WIDTH_DP = 820f
+    private const val EXPANDED_HOME_MAX_WIDTH_DP = 1180f
+    private const val MEDIUM_SCAFFOLD_MAX_WIDTH_DP = 760f
+    private const val EXPANDED_SCAFFOLD_MAX_WIDTH_DP = 920f
+    private const val COMPACT_GRID_COLUMNS = 2
+    private const val MEDIUM_GRID_COLUMNS = 3
+    private const val EXPANDED_GRID_COLUMNS = 4
+}
+
+/** Hinge-aware pane arrangement planner for the adaptive reader — pure arithmetic over hinge and window metrics. */
+internal object ReaderAdaptivePlanner {
     /**
      * Selects the reader arrangement. A separating vertical hinge produces the
      * RTL book spread (scripture right, companion left); a separating
@@ -251,10 +264,12 @@ internal object ShellAdaptive {
     fun windowInsideHinge(window: ShellWindowMetrics): ShellWindowMetrics {
         if (!window.hasObstructingHinge) return window
         val insets = singlePaneHingeInsets(window)
-        return windowInsideInsets(window, insets.leftDp, insets.topDp, insets.rightDp, insets.bottomDp)
+        return ShellAdaptive.windowInsideInsets(window, insets.leftDp, insets.topDp, insets.rightDp, insets.bottomDp)
             .copy(hinge = null)
     }
 
+    private const val MIN_READER_PANE_WIDTH_DP = 240f
+    private const val MIN_READER_PANE_HEIGHT_DP = 160f
     private const val MIN_RAIL_HEIGHT_DP = 480f
     private const val COMPACT_CONTENT_MAX_WIDTH_DP = 620f
     private const val MEDIUM_HOME_MAX_WIDTH_DP = 820f

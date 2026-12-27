@@ -9,30 +9,12 @@ class InlinePerushimRenderContext(
     /** Checked commentary displays of one pasuk in catalog order. */
     val displaysForPasuk: (Int) -> List<PerushNoteDisplay>,
 
-    /** Background executor where blocking compressed-note inflation runs. */
-    val background: Executor,
+    /** Whether the commentary chapter generation feeding [displaysForPasuk] has finished loading. */
+    val chapterLoadSettled: Boolean,
 
-    /** Main-lane publication handler. */
-    val handler: Handler,
-
-    /** Commentary typography factor: master font factor × the perush percent. */
-    val fontFactor: Double,
-
-    /** Conservative commentary-link router. */
-    val onLink: (String) -> Unit,
-
-    /** Main-lane progress invalidation after any loading slot publishes final content. */
-    val onContentReady: () -> Unit,
-) {
-    /** The per-block bind inputs carried by this render context. */
-    fun bindInputs(): InlinePerushimBindInputs = InlinePerushimBindInputs(
-        fontFactor = fontFactor,
-        background = background,
-        handler = handler,
-        onLink = onLink,
-        onContentReady = onContentReady,
-    )
-}
+    /** The per-block bind inputs every inline block shares. */
+    val bindInputs: InlinePerushimBindInputs,
+)
 
 /** Bind-time edge inputs of one inline commentary block, grouped so block binding stays readable. */
 class InlinePerushimBindInputs(

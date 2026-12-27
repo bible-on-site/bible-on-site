@@ -250,29 +250,15 @@ class FocusedPasukOverlayView(
                 markerSizeSp = fontSizeSp * MARKER_SIZE_RATIO,
                 showMarker = true,
                 selected = false,
-                dark = dark,
-                bodyInk = bodyInk,
-                recitingSegment = recitingSegment,
+                palette = PasukRenderStyle.Palette(dark = dark, bodyInk = bodyInk),
+                emphasis = PasukRenderStyle.Emphasis(recitingSegment = recitingSegment),
             ),
         )
         if (wordsPlayable) {
-            linkWords(rendered, currentPasuk, currentTypography.displayInputs)
+            linkWords(rendered, currentPasuk, currentTypography.displayInputs, runtime.onPlayWord)
         }
         pasukView.text = rendered
         pasukView.movementMethod = if (wordsPlayable) LinkMovementMethod.getInstance() else null
-    }
-
-    private fun linkWords(text: SpannableStringBuilder, shown: Pasuk, inputs: PasukDisplayInputs) {
-        val afterMarker = Gematria.toLetters(shown.pasukNum).length
-        for ((segment, range) in PasukDisplaySpans.qriRanges(shown, inputs, text.toString(), afterMarker)) {
-            val span = object : ClickableSpan() {
-                override fun onClick(widget: View) = runtime.onPlayWord(shown.pasukNum, segment)
-
-                // Scripture ink, not link styling.
-                override fun updateDrawState(ds: TextPaint) = Unit
-            }
-            text.setSpan(span, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
     }
 
     private fun applyTheme() {
@@ -317,5 +303,23 @@ class FocusedPasukOverlayView(
         private const val BLOCK_VERTICAL_PADDING_DP = 8f
         private const val HINT_TEXT_SIZE_SP = 13f
         private const val PLAY_BUTTON_SIZE_DP = 48f
+    }
+}
+
+private fun linkWords(
+    text: SpannableStringBuilder,
+    shown: Pasuk,
+    inputs: PasukDisplayInputs,
+    onPlayWord: (Int, Int) -> Unit,
+) {
+    val afterMarker = Gematria.toLetters(shown.pasukNum).length
+    for ((segment, range) in PasukDisplaySpans.qriRanges(shown, inputs, text.toString(), afterMarker)) {
+        val span = object : ClickableSpan() {
+            override fun onClick(widget: View) = onPlayWord(shown.pasukNum, segment)
+
+            // Scripture ink, not link styling.
+            override fun updateDrawState(ds: TextPaint) = Unit
+        }
+        text.setSpan(span, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }

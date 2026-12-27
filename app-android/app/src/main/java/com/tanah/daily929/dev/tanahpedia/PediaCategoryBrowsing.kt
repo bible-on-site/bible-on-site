@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.navigation.ShellRoute
 
-internal class PediaCategoryBrowsing {
+internal class PediaCategoryBrowsing(val route: ShellRoute.TanahpediaCategory) {
     private var filter: String? = null
     private var listing = PediaCategoryListing()
 
@@ -22,7 +22,7 @@ internal class PediaCategoryTrails {
     private val categories = mutableMapOf<Pair<Int, ShellRoute.TanahpediaCategory>, PediaCategoryBrowsing>()
 
     fun at(depth: Int, route: ShellRoute.TanahpediaCategory) =
-        categories.getOrPut(depth to route, ::PediaCategoryBrowsing)
+        categories.getOrPut(depth to route) { PediaCategoryBrowsing(route) }
 
     fun retain(stack: List<ShellRoute>) {
         categories.keys.removeAll { (depth, route) -> stack.getOrNull(depth - 1) != route }

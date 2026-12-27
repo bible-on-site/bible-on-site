@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.shell
 
+import com.tanah.daily929.dev.shell.ReaderAdaptivePlanner.singlePaneHingeInsets
+import com.tanah.daily929.dev.shell.ReaderAdaptivePlanner.windowInsideHinge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -15,8 +17,8 @@ class ShellAdaptiveOrdinaryPaneTest {
         for (hinge in listOf(null, crease)) {
             val window = adaptiveTestWindow(width = 1000f, hinge = hinge)
 
-            assertEquals(ReaderPaneInsets(), ShellAdaptive.singlePaneHingeInsets(window))
-            assertSame(window, ShellAdaptive.windowInsideHinge(window))
+            assertEquals(ReaderPaneInsets(), singlePaneHingeInsets(window))
+            assertSame(window, windowInsideHinge(window))
         }
     }
 
@@ -27,10 +29,10 @@ class ShellAdaptiveOrdinaryPaneTest {
             .copy(occluding = false)
         val window = adaptiveTestWindow(width = 780f, hinge = hinge).copy(fontScale = 1.25f)
 
-        assertEquals(ReaderPaneInsets(leftDp = 390f), ShellAdaptive.singlePaneHingeInsets(window))
+        assertEquals(ReaderPaneInsets(leftDp = 390f), singlePaneHingeInsets(window))
         assertEquals(
             adaptiveTestWindow(width = 390f).copy(fontScale = 1.25f),
-            ShellAdaptive.windowInsideHinge(window),
+            windowInsideHinge(window),
         )
     }
 
@@ -42,9 +44,9 @@ class ShellAdaptiveOrdinaryPaneTest {
         val window = adaptiveTestWindow(width = 1200f, hinge = hinge)
 
         assertFalse(ShellAdaptive.navigationRailVisible(window))
-        assertEquals(ReaderPaneInsets(rightDp = 320f), ShellAdaptive.singlePaneHingeInsets(window))
-        assertEquals(adaptiveTestWindow(width = 880f), ShellAdaptive.windowInsideHinge(window))
-        assertEquals(4, ShellAdaptive.homeGridColumns(ShellAdaptive.windowInsideHinge(window)))
+        assertEquals(ReaderPaneInsets(rightDp = 320f), singlePaneHingeInsets(window))
+        assertEquals(adaptiveTestWindow(width = 880f), windowInsideHinge(window))
+        assertEquals(4, ShellAdaptive.homeGridColumns(windowInsideHinge(window)))
     }
 
     /** An equal tabletop split uses the upper unobstructed area. */
@@ -53,8 +55,8 @@ class ShellAdaptiveOrdinaryPaneTest {
         val hinge = adaptiveTestHinge(topDp = 380f, bottomDp = 420f, orientation = ShellHingeOrientation.HORIZONTAL)
         val window = adaptiveTestWindow(width = 1000f, hinge = hinge)
 
-        assertEquals(ReaderPaneInsets(bottomDp = 420f), ShellAdaptive.singlePaneHingeInsets(window))
-        assertEquals(adaptiveTestWindow(width = 1000f, heightDp = 380f), ShellAdaptive.windowInsideHinge(window))
+        assertEquals(ReaderPaneInsets(bottomDp = 420f), singlePaneHingeInsets(window))
+        assertEquals(adaptiveTestWindow(width = 1000f, heightDp = 380f), windowInsideHinge(window))
     }
 
     /** The pane choice uses usable geometry rather than the dimensions behind system bars. */
@@ -65,8 +67,8 @@ class ShellAdaptiveOrdinaryPaneTest {
         val window = adaptiveTestWindow(width = 850f, hinge = hinge)
         val safeWindow = ShellAdaptive.windowInsideInsets(window, 25f, 45f, 25f, 15f)
 
-        assertEquals(ReaderPaneInsets(topDp = 365f), ShellAdaptive.singlePaneHingeInsets(safeWindow))
-        assertEquals(adaptiveTestWindow(width = 800f, heightDp = 375f), ShellAdaptive.windowInsideHinge(safeWindow))
+        assertEquals(ReaderPaneInsets(topDp = 365f), singlePaneHingeInsets(safeWindow))
+        assertEquals(adaptiveTestWindow(width = 800f, heightDp = 375f), windowInsideHinge(safeWindow))
     }
 
     /** A hinge outside the inset-adjusted window does not consume the visible pane. */
@@ -78,7 +80,7 @@ class ShellAdaptiveOrdinaryPaneTest {
             20f, 0f, 0f, 0f,
         )
 
-        assertEquals(ReaderPaneInsets(), ShellAdaptive.singlePaneHingeInsets(safeWindow))
-        assertEquals(adaptiveTestWindow(width = 680f), ShellAdaptive.windowInsideHinge(safeWindow))
+        assertEquals(ReaderPaneInsets(), singlePaneHingeInsets(safeWindow))
+        assertEquals(adaptiveTestWindow(width = 680f), windowInsideHinge(safeWindow))
     }
 }

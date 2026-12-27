@@ -262,12 +262,9 @@ object PasukDisplaySpans {
             isLast: Boolean,
         ): Boolean = when {
             isLast -> false
-            carriesOwnSpacing(segment.type) -> false
+            segment.type == PasukSegment.Type.PTUHA || segment.type == PasukSegment.Type.STUMA -> false
             else -> segment.value.isNotEmpty() && !displayValue.endsWith(DivineNameForms.MAQAF)
         }
-
-        private fun carriesOwnSpacing(type: PasukSegment.Type): Boolean =
-            type == PasukSegment.Type.PTUHA || type == PasukSegment.Type.STUMA
 
         private fun flushPlain() {
             if (plain.isNotEmpty()) {

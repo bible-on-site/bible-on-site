@@ -87,19 +87,6 @@ class ShellNavigationModel {
     /** Index of the reader nearest the visible top of the stack, or -1 when none exists. */
     fun topmostReaderIndex(): Int = entries.indexOfLast { it is ShellRoute.PerekReader }
 
-    internal fun openLinkedTarget(target: AppLink.Target) {
-        val index = topmostReaderIndex()
-        val anchor = target.pasukNumber.takeIf { target.articleId == null }
-        if (index < 0) {
-            push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, target.perekId, anchor))
-        } else {
-            val reader = entries[index] as ShellRoute.PerekReader
-            replaceAt(index, reader.retarget(target.perekId, anchor, articleId = null))
-            while (entries.lastIndex > index) pop()
-        }
-        target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
-    }
-
     /**
      * Re-points the visible reader at a live target while keeping its
      * pasuk/article anchor durable for process-death reconstruction. The target
@@ -150,6 +137,20 @@ class ShellNavigationModel {
         /** A live reader owns the link — deliver the target without navigating. */
         RETARGET_EXISTING_READER,
     }
+}
+
+/** Opens an in-content link through the reader-owning navigation policy. */
+internal fun ShellNavigationModel.openLinkedTarget(target: AppLink.Target) {
+    val index = topmostReaderIndex()
+    val anchor = target.pasukNumber.takeIf { target.articleId == null }
+    if (index < 0) {
+        push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, target.perekId, anchor))
+    } else {
+        val reader = stackSnapshot()[index] as ShellRoute.PerekReader
+        replaceAt(index, reader.retarget(target.perekId, anchor, articleId = null))
+        while (stackSnapshot().lastIndex > index) pop()
+    }
+    target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
 }
 
 internal fun ShellRoute.PerekReader.retarget(perekId: Int, pasukNumber: Int?, articleId: Int?) =

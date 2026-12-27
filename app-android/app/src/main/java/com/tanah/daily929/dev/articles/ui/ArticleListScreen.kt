@@ -30,18 +30,19 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.ReaderAuthor
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
-import com.tanah.daily929.dev.reader.perushim.SearchText
+import com.tanah.daily929.dev.search.SearchText
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
 internal fun ArticleListScreen(
     route: ShellRoute.ArticleList,
-    snapshot: GetStarterOperation.StarterSnapshot?,
-    loading: Boolean,
-    dates: List<ArticleListPolicy.LearningDate>,
+    data: ArticleListData,
     actions: ArticleListActions,
     modifier: Modifier = Modifier,
 ) {
+    val snapshot = data.snapshot
+    val loading = data.loading
+    val dates = data.dates
     val reader = actions.back == null
     var query by rememberSaveable(route.perekId, route.authorId) { mutableStateOf("") }
     val authors = snapshot?.authors.orEmpty().associateBy { it.id }

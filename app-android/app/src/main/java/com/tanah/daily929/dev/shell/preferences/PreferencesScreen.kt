@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.shell.CatalogLanePayload
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellState
@@ -283,18 +284,20 @@ private fun LimitStepper(limit: Int, onStep: (Int) -> Unit) {
 private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
     HingeClearAlertDialog(
         onDismissRequest = interaction::dismissRemoval,
-        title = { Text(COPY_REMOVE) },
-        text = { Text(COPY_REMOVE_CONFIRM) },
-        confirmButton = {
-            TextButton(onClick = interaction::confirmRemoval) {
-                Text(COPY_REMOVE_CONFIRM_ACTION, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = interaction::dismissRemoval) {
-                Text(COPY_CANCEL)
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text(COPY_REMOVE) },
+            text = { Text(COPY_REMOVE_CONFIRM) },
+            confirmButton = {
+                TextButton(onClick = interaction::confirmRemoval) {
+                    Text(COPY_REMOVE_CONFIRM_ACTION, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = interaction::dismissRemoval) {
+                    Text(COPY_CANCEL)
+                }
+            },
+        ),
     )
 }
 
@@ -302,13 +305,15 @@ private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
 private fun ErrorDialog(message: String, onDismiss: () -> Unit) {
     HingeClearAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(COPY_ERROR_TITLE) },
-        text = { Text(message) },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(COPY_ERROR_DISMISS)
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text(COPY_ERROR_TITLE) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(COPY_ERROR_DISMISS)
+                }
+            },
+        ),
     )
 }
 

@@ -44,7 +44,14 @@ internal class StarterSnapshotRepository(
             val snapshot = getStarter()
             persist(snapshot)
             onRefresh(snapshot)
-            StarterSnapshotCache.StarterSnapshot(snapshot.perekArticlesCounters, snapshot, currentGeneration = true)
+            StarterSnapshotCache.StarterSnapshot(
+                perekArticlesCounters = snapshot.perekArticlesCounters,
+                content = snapshot,
+                currentGeneration = true,
+                authors = snapshot.authors.map { author ->
+                    StarterSnapshotCache.CachedAuthor(author.id, author.name, author.details)
+                },
+            )
         }
     }
 

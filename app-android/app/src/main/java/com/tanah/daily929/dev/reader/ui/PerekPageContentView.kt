@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationGalleryView
 import com.tanah.daily929.dev.recitation.RecitationWord
 import com.tanah.daily929.dev.reader.model.PasukDisplayItems
+import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushMatchIdentity
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBindInputs
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
@@ -47,6 +48,58 @@ class PasukRowRenderParams(
     val reciting: RecitationWord? = null,
     val segmentLanding: Pair<Int, IntRange>? = null,
 )
+
+/** Finds the first or last rendered row carrying [pasukNum] without duplicating scan direction logic. */
+private fun findPasukRow(rowsColumn: ViewGroup, pasukNum: Int, lastCopy: Boolean): View? {
+    val indexes = if (lastCopy) {
+        rowsColumn.childCount - 1 downTo 0
+    } else {
+        0 until rowsColumn.childCount
+    }
+    return indexes.asSequence()
+        .map(rowsColumn::getChildAt)
+        .firstOrNull { row -> row.tag as? Int == pasukNum }
+}
+
+/** Applies one unanimated correction toward [desired] and returns the signed delta it used. */
+private fun scrollReaderToward(scrollView: ReaderScrollView, desired: Float, tolerancePx: Int): Int {
+    val destination = desired.coerceAtLeast(0f).toInt()
+    val delta = destination - scrollView.scrollY
+    if (kotlin.math.abs(delta) > tolerancePx) {
+        scrollView.scrollTo(0, destination)
+    }
+    return delta
+}
+
+/** Flashes a landed row and clears the flash only while the row still carries the same pasuk identity. */
+private fun flashLandedRow(row: View, pasukNum: Int, highlightColor: Int, highlightMillis: Long) {
+    row.setBackgroundColor(highlightColor)
+    row.postDelayed({
+        if (row.tag as? Int == pasukNum) {
+            row.setBackgroundColor(Color.TRANSPARENT)
+        }
+    }, highlightMillis)
+}
+
+/** Finds one realized inline block by exact pasuk/perush identity inside [root]. */
+private fun findInlineBlock(root: View, pasukNum: Int, perushId: Int): InlinePerushimBlockView? = when {
+    root is InlinePerushimBlockView -> root.takeIf { it.pasukNum == pasukNum && it.perushId == perushId }
+    root !is ViewGroup -> null
+    else -> (0 until root.childCount).asSequence()
+        .map(root::getChildAt)
+        .firstNotNullOfOrNull { child -> findInlineBlock(child, pasukNum, perushId) }
+}
+
+/** Vertical position of [view] in [boundary]'s content coordinate space. */
+private fun contentTopInScroll(view: View, boundary: View): Int {
+    var total = 0
+    var current: View? = view
+    while (current != null && current !== boundary) {
+        total += current.top
+        current = current.parent as? View
+    }
+    return total
+}
 
 /**
  * One carousel page — a single perek's reading surface. Hosts the scrolling
@@ -80,6 +133,9 @@ class PerekPageContentView(
         /** The bottom viewport occlusion in pixels imposed by floating chrome. */
         fun bottomChromeObstructionPx(): Int
 
+        /** The top viewport occlusion in pixels imposed by floating chrome. */
+        fun topChromeObstructionPx(): Int
+
         /**
          * Scroll/anchor signal: first visible pasuk + content-end visibility.
          * [change] distinguishes measured positions from movement and completed landings.
@@ -111,7 +167,8 @@ class PerekPageContentView(
     private val rowsColumn = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
-    private val pasukLanding = PasukLandingController()
+    /** Frame-verified pasuk/perush landing entry point owned by this page. */
+    internal val pasukLanding = PasukLandingController()
     private var recyclingScrollReset = false
     private val loadingOverlay = FrameLayout(context)
     private val errorPanel = LinearLayout(context).apply {
@@ -125,10 +182,14 @@ class PerekPageContentView(
     internal val hasPasukRows: Boolean get() = pesukim.isNotEmpty()
     private var inlineRenderSerial = 0
     private var inlineBlocksPending = 0
+    private var inlineMatchTarget: ReaderLandingTarget.Perush? = null
 
     /** Whether every inline commentary slot in the current row render has published its final height. */
     internal var inlineContentSettled = true
         private set
+
+    /** Whether the commentary generation feeding the current row render had already settled. */
+    private var inlineChapterLoadSettled = true
 
     init {
         id = R.id.PerekReadingColumn
@@ -178,11 +239,12 @@ class PerekPageContentView(
         this.perekId = perekId
         gallery.bind(perekId)
         pesukim = emptyList()
+        inlineMatchTarget = null
         pasukLanding.cancel()
         rowsColumn.removeAllViews()
         // A recycled page must never show or measure the previous perek's flow
         // while its own payload is still loading.
-        removeTikkunView()
+        tikkunView?.visibility = View.GONE
         recyclingScrollReset = true
         try {
             scrollView.scrollTo(0, 0)
@@ -317,11 +379,12 @@ class PerekPageContentView(
         pesukim = payloadPesukim
         rowsColumn.removeAllViews()
         rowsColumn.visibility = View.VISIBLE
-        removeTikkunView()
+        tikkunView?.visibility = View.GONE
         gallery.readerContentShown = true
         val renderSerial = ++inlineRenderSerial
         inlineBlocksPending = 0
         inlineContentSettled = false
+        inlineChapterLoadSettled = inlinePerushim?.chapterLoadSettled != false
 
         val items = PasukDisplayItems.create(payloadPesukim, shnayim)
         for (item in items) {
@@ -367,10 +430,17 @@ class PerekPageContentView(
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(16f), dp(2f), dp(16f), dp(4f))
         }
-        val baseInputs = inlinePerushim.bindInputs()
+        val baseInputs = inlinePerushim.bindInputs
         for (display in displays) {
             val block = InlinePerushimBlockView(context)
             block.pasukNum = pasukNum
+            inlineMatchTarget
+                ?.takeIf { it.pasukNumber == pasukNum && it.perushId == display.perushId }
+                ?.let { target ->
+                    block.setSearchMatchIdentity(
+                        InlinePerushMatchIdentity(target.noteText, target.searchPhrase, target.noteIdx),
+                    )
+                }
             inlineBlocksPending++
             block.bind(
                 display,
@@ -450,11 +520,6 @@ class PerekPageContentView(
         flow.render(words, marksHidden, fontFactor)
     }
 
-    /** Removes the tikkun flow when the list surface returns. */
-    private fun removeTikkunView() {
-        tikkunView?.visibility = View.GONE
-    }
-
     /**
      * Measures visible shares of the fully published inline commentary blocks
      * of [anchorPasukNum]. Null means at least one block is still in its fixed
@@ -525,10 +590,11 @@ class PerekPageContentView(
                     // שניים מקרא second copies carry no numeral — the marker shows once per pair.
                     showMarker = !repeatedCopy,
                     selected = params.selection.contains(pasuk.pasukNum),
-                    dark = dark,
-                    bodyInk = ReaderTheme.bodyInk(dark),
-                    recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
-                    highlightedSegments = params.segmentLanding?.takeIf { it.first == pasuk.pasukNum }?.second,
+                    palette = PasukRenderStyle.Palette(dark = dark, bodyInk = ReaderTheme.bodyInk(dark)),
+                    emphasis = PasukRenderStyle.Emphasis(
+                        recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
+                        highlightedSegments = params.segmentLanding?.takeIf { it.first == pasuk.pasukNum }?.second,
+                    ),
                 ),
             )
         }
@@ -637,7 +703,7 @@ class PerekPageContentView(
      */
     internal fun scrollToPasukAfterLayout(pasukNum: Int, topInsetPx: Int? = null) {
         if (topInsetPx == null || !pasukLanding.verifiedLandingActive) {
-            pasukLanding.scrollAfterLayout(pasukNum, topInsetPx)
+            pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(pasukNum), topInsetPx)
         }
     }
 
@@ -648,9 +714,18 @@ class PerekPageContentView(
     fun scrollToPasuk(pasukNum: Int, onlyIfHidden: Boolean = false) =
         pasukLanding.scrollDirect(pasukNum, onlyIfHidden)
 
-    /** Frame-verified pasuk landing state machine owned by this page. */
-    private inner class PasukLandingController {
+    /** Cohesive verification state carried through a bounded landing-correction frame. */
+    private data class LandingFrame(
+        val generation: Int,
+        val attempt: Int,
+        val stablePasses: Int,
+        val topInsetPx: Int? = null,
+    )
+
+    /** Frame-verified pasuk/perush landing state machine owned by this page. */
+    internal inner class PasukLandingController {
         private var serial = 0
+        private val perushAligner = PerushLandingAligner()
 
         /** Whether a programmatic verified landing still owns the page's scroll corrections. */
         var verifiedLandingActive = false
@@ -662,17 +737,23 @@ class PerekPageContentView(
             verifiedLandingActive = false
         }
 
-        /** Marks the verified landing complete after its final anchor publication. */
-        fun completeVerifiedLanding() {
-            verifiedLandingActive = false
-        }
-
-        /** Starts the post-layout verified landing. */
-        fun scrollAfterLayout(pasukNum: Int, topInsetPx: Int? = null) {
+        /** Starts the verified landing of one scripture or commentary search target. */
+        fun scrollAfterLayout(target: ReaderLandingTarget, topInsetPx: Int? = null) {
             val generation = ++serial
             verifiedLandingActive = true
-            rowsColumn.doOnPreDraw {
-                align(pasukNum, generation, attempt = 0, stablePasses = 0, topInsetPx)
+            when (target) {
+                is ReaderLandingTarget.Pasuk -> rowsColumn.doOnPreDraw {
+                    align(target.pasukNumber, generation, attempt = 0, stablePasses = 0, topInsetPx)
+                }
+                is ReaderLandingTarget.Perush -> {
+                    inlineMatchTarget = target
+                    findInlineBlock(rowsColumn, target.pasukNumber, target.perushId)?.setSearchMatchIdentity(
+                        InlinePerushMatchIdentity(target.noteText, target.searchPhrase, target.noteIdx),
+                    )
+                    rowsColumn.doOnPreDraw {
+                        perushAligner.align(target, generation, attempt = 0, stablePasses = 0)
+                    }
+                }
             }
             // Inline settlement can occur after the growth layout has already run.
             // Without this explicit dirty mark that settled tree would never produce
@@ -680,19 +761,33 @@ class PerekPageContentView(
             rowsColumn.requestLayout()
         }
 
-        /** The reader menu's direct smooth jump. */
-        fun scrollDirect(pasukNum: Int, onlyIfHidden: Boolean) {
-            val row = pasukRow(pasukNum) ?: return
+        /** The reader menu's direct smooth jump, or recitation follow when [onlyIfHidden] is true. */
+        fun scrollDirect(pasukNum: Int, onlyIfHidden: Boolean = false) {
+            val row = findPasukRow(rowsColumn, pasukNum, lastCopy = false) ?: return
             row.post {
-                if (onlyIfHidden && !needsFollow(row)) return@post
+                val topInset = callbacks?.topChromeObstructionPx() ?: dp(LANDING_TOP_INSET_DP)
+                if (onlyIfHidden) {
+                    // The pasuk text alone: its cell also holds any inline commentary.
+                    val text = (row as ViewGroup).getChildAt(0)
+                    val textTop = contentTopInScroll(text, scrollView)
+                    val bottomInset = callbacks?.bottomChromeObstructionPx() ?: 0
+                    val needsFollow = rowNeedsFollow(
+                        rowTop = textTop,
+                        rowBottom = textTop + text.height,
+                        viewportTop = scrollView.scrollY + topInset,
+                        viewportBottom = scrollView.scrollY + scrollView.height - bottomInset,
+                    )
+                    if (!needsFollow) return@post
+                }
                 cancel()
-                scrollView.smoothScrollTo(0, targetScroll(row))
+                val destination = (contentTopInScroll(row, scrollView) - topInset).coerceAtLeast(0)
+                scrollView.smoothScrollTo(0, destination)
                 // Following skips the landing flash, which would clear the row's selection tint.
-                if (!onlyIfHidden) highlightLanding(row, pasukNum)
+                if (!onlyIfHidden) flashLandedRow(row, pasukNum, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS)
             }
         }
 
-        /** Iteratively corrects the landing until the measured row stays anchored across frames. */
+        /** Iteratively corrects the pasuk landing until the measured row stays anchored across frames. */
         private fun align(
             pasukNum: Int,
             generation: Int,
@@ -700,27 +795,49 @@ class PerekPageContentView(
             stablePasses: Int,
             topInsetPx: Int?,
         ) {
-            if (generation != serial) {
-                return
+            when {
+                generation != serial -> Unit
+                attempt >= LANDING_ALIGNMENT_MAX_ATTEMPTS -> verifiedLandingActive = false
+                else -> {
+                    // A pasuk hit anchors the first/marked copy in shnayim-mikra (#2403).
+                    // A re-render can briefly remove every row while the landing owns
+                    // the page; that transient is NotReady in the reference, never a terminal failure.
+                    val row = findPasukRow(rowsColumn, pasukNum, lastCopy = false)
+                    if (row == null) {
+                        retryMissingRow(attempt) {
+                            align(pasukNum, generation, attempt + 1, stablePasses = 0, topInsetPx)
+                        }
+                    } else {
+                        alignPasukRow(row, pasukNum, LandingFrame(generation, attempt, stablePasses, topInsetPx))
+                    }
+                }
             }
-            val row = if (attempt < LANDING_ALIGNMENT_MAX_ATTEMPTS) pasukRow(pasukNum) else null
-            if (row == null) {
+        }
+
+        /** One missing-row verification frame — transient re-render gaps retry until the bounded budget ends. */
+        private fun retryMissingRow(attempt: Int, retry: () -> Unit) {
+            if (attempt + 1 >= LANDING_ALIGNMENT_MAX_ATTEMPTS) {
                 verifiedLandingActive = false
-                return
+            } else {
+                scheduleVerification(retry)
             }
-            val rowTop = row.top + rowsColumn.top + column.top
-            val delta = targetScroll(row, topInsetPx ?: dp(LANDING_TOP_INSET_DP)) - scrollView.scrollY
-            val rowVisible = rowTop < scrollView.scrollY + scrollView.height &&
-                rowTop + row.height > scrollView.scrollY
-            val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX ||
-                (delta > 0 && rowVisible && !scrollView.canScrollVertically(1))
-            val nextStablePasses = if (anchored) stablePasses + 1 else 0
+        }
+
+        /** One realized pasuk-row measurement/correction frame. */
+        private fun alignPasukRow(
+            row: View,
+            pasukNum: Int,
+            frame: LandingFrame,
+        ) {
+            val delta = pasukAnchorDelta(row, frame.topInsetPx)
+            val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX
+            val nextStablePasses = if (anchored) frame.stablePasses + 1 else 0
             if (nextStablePasses >= LANDING_STABLE_PASSES) {
-                if (topInsetPx == null) {
-                    completePasukLanding(row, pasukNum)
+                if (frame.topInsetPx == null) {
+                    completeLanding(row, pasukNum)
                 } else {
                     scrollProbe.publishScrollAnchor()
-                    completeVerifiedLanding()
+                    verifiedLandingActive = false
                 }
             } else {
                 if (!anchored && delta != 0) {
@@ -729,56 +846,170 @@ class PerekPageContentView(
                     // to invalidate before the final landing measurement.
                     scrollView.scrollTo(0, scrollView.scrollY + delta)
                 }
-                rowsColumn.doOnPreDraw {
-                    align(pasukNum, generation, attempt + 1, nextStablePasses, topInsetPx)
+                scheduleVerification {
+                    align(pasukNum, frame.generation, frame.attempt + 1, nextStablePasses, frame.topInsetPx)
                 }
-                rowsColumn.requestLayout()
+            }
+        }
+
+        /** Exact perush-match landing frames, kept cohesive away from ordinary pasuk correction. */
+        internal inner class PerushLandingAligner {
+            /** Retires stale generations/budgets before running one live frame. */
+            fun align(
+                target: ReaderLandingTarget.Perush,
+                generation: Int,
+                attempt: Int,
+                stablePasses: Int,
+            ) {
+                when {
+                    generation != serial -> Unit
+                    attempt >= LANDING_ALIGNMENT_MAX_ATTEMPTS -> verifiedLandingActive = false
+                    else -> alignFrame(target, generation, attempt, stablePasses)
+                }
+            }
+
+            /**
+             * One frame of the exact perush-match landing. Until the note row is
+             * realized/resolved the pasuk's last copy stays anchored; once text
+             * layout exists the match line itself is measured against the readable
+             * viewport, with the perush-name header kept visible when both fit.
+             */
+            private fun alignFrame(
+                target: ReaderLandingTarget.Perush,
+                generation: Int,
+                attempt: Int,
+                stablePasses: Int,
+            ) {
+                val block = findInlineBlock(rowsColumn, target.pasukNumber, target.perushId)
+                // Inline commentary rides the pasuk's last copy in shnayim-mikra (#2403).
+                val fallbackRow = findPasukRow(rowsColumn, target.pasukNumber, lastCopy = true)
+                val matchBounds = block
+                    ?.takeIf { it.contentReady && it.hasResolvedSearchMatch() }
+                    ?.searchMatchBoundsPx()
+                val matchUnavailable = inlineContentSettled &&
+                    ((block == null && inlineChapterLoadSettled) ||
+                        (block?.contentReady == true && !block.hasResolvedSearchMatch()))
+                when {
+                    fallbackRow == null -> retryMissingRow(attempt) {
+                        align(target, generation, attempt + 1, stablePasses = 0)
+                    }
+                    matchUnavailable -> alignFallbackRow(fallbackRow, target, generation, attempt, stablePasses)
+                    block == null || matchBounds == null -> anchorWhilePerushRealizes(
+                        fallbackRow, target, generation, attempt,
+                    )
+                    else -> alignMeasuredMatch(
+                        block, matchBounds, target,
+                        LandingFrame(generation, attempt, stablePasses),
+                    )
+                }
+            }
+
+            /** Keeps the hosting pasuk visible while asynchronous commentary publication catches up. */
+            private fun anchorWhilePerushRealizes(
+                fallbackRow: View,
+                target: ReaderLandingTarget.Perush,
+                generation: Int,
+                attempt: Int,
+            ) {
+                val anchorDelta = pasukAnchorDelta(fallbackRow, topInsetPx = null)
+                if (anchorDelta != 0) {
+                    scrollView.scrollTo(0, scrollView.scrollY + anchorDelta)
+                }
+                scheduleVerification {
+                    align(target, generation, attempt + 1, stablePasses = 0)
+                }
+            }
+
+            /** Measures the exact note and applies the correction the pure landing math chooses. */
+            private fun alignMeasuredMatch(
+                block: InlinePerushimBlockView,
+                matchBounds: Pair<Int, Int>,
+                target: ReaderLandingTarget.Perush,
+                frame: LandingFrame,
+            ) {
+                val viewport = PerushLandingViewport(
+                    scrollY = scrollView.scrollY,
+                    viewportHeight = scrollView.height,
+                    topInset = (callbacks?.topChromeObstructionPx() ?: 0).toFloat(),
+                    bottomInset = (callbacks?.bottomChromeObstructionPx() ?: 0).toFloat(),
+                    density = resources.displayMetrics.density,
+                    margin = dp(SearchMatchLandingMath.MATCH_TOP_MARGIN_DP).toFloat(),
+                )
+                val measurement = PerushLandingMeasurementMath.measure(
+                    block = block,
+                    matchBounds = matchBounds,
+                    contentTop = { contentTopInScroll(it, scrollView) },
+                    viewport = viewport,
+                )
+                val correction = PerushLandingMeasurementMath.correction(measurement)
+                correction.targetScroll?.let { desired ->
+                    scrollReaderToward(scrollView, desired, LANDING_ALIGNMENT_TOLERANCE_PX)
+                }
+                val nextStablePasses = if (correction.stable) frame.stablePasses + 1 else 0
+                if (nextStablePasses >= LANDING_STABLE_PASSES) {
+                    completeLanding(null, target.pasukNumber)
+                } else {
+                    scheduleVerification {
+                        align(target, frame.generation, frame.attempt + 1, nextStablePasses)
+                    }
+                }
+            }
+
+            /**
+             * Verified pasuk-row fallback of a perush hit whose note cannot resolve
+             * after inline publication settled (corrupt blob, missing perush, or a
+             * legacy fat hit with no surviving identity). The hit still anchors the
+             * last copy that would carry the notes; it must not consume the whole
+             * six-second budget waiting for a span that can never appear.
+             */
+            private fun alignFallbackRow(
+                row: View,
+                target: ReaderLandingTarget.Perush,
+                generation: Int,
+                attempt: Int,
+                stablePasses: Int,
+            ) {
+                val delta = pasukAnchorDelta(row, topInsetPx = null)
+                val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX
+                val nextStablePasses = if (anchored) stablePasses + 1 else 0
+                if (nextStablePasses >= LANDING_STABLE_PASSES) {
+                    completeLanding(row, target.pasukNumber)
+                } else {
+                    if (!anchored && delta != 0) {
+                        scrollView.scrollTo(0, scrollView.scrollY + delta)
+                    }
+                    scheduleVerification {
+                        align(target, generation, attempt + 1, nextStablePasses)
+                    }
+                }
             }
         }
 
-        private fun needsFollow(row: View): Boolean {
-            // The pasuk text alone: its cell also holds any inline commentary.
-            val text = (row as ViewGroup).getChildAt(0)
-            val textTop = text.top + row.top + rowsColumn.top + column.top
-            val obstruction = callbacks?.bottomChromeObstructionPx() ?: 0
-            return rowNeedsFollow(
-                rowTop = textTop,
-                rowBottom = textTop + text.height,
-                viewportTop = scrollView.scrollY + dp(LANDING_TOP_INSET_DP),
-                viewportBottom = scrollView.scrollY + scrollView.height - obstruction,
-            )
+        /** Delta of the pasuk row from the readable viewport top, with end-of-list acceptance. */
+        private fun pasukAnchorDelta(row: View, topInsetPx: Int?): Int {
+            val rowTop = contentTopInScroll(row, scrollView).toFloat()
+            val topInset = (topInsetPx ?: callbacks?.topChromeObstructionPx() ?: dp(LANDING_TOP_INSET_DP)).toFloat()
+            val bottomInset = (callbacks?.bottomChromeObstructionPx() ?: 0).toFloat()
+            return SearchMatchLandingMath.pasukAlignmentDelta(
+                rowTop = rowTop,
+                targetTop = scrollView.scrollY + topInset,
+                viewportBottom = scrollView.scrollY + scrollView.height - bottomInset,
+                canScrollDown = scrollView.canScrollVertically(1),
+            ).toInt()
         }
 
-        /** Content scroll position that keeps the landed row below the floating top chrome. */
-        private fun targetScroll(row: View, topInsetPx: Int = dp(LANDING_TOP_INSET_DP)): Int {
-            val rowTop = row.top + rowsColumn.top + column.top
-            return (rowTop - topInsetPx).coerceAtLeast(0)
-        }
-
-        private fun pasukRow(pasukNum: Int): View? {
-            for (i in 0 until rowsColumn.childCount) {
-                val row = rowsColumn.getChildAt(i)
-                if (row.tag as? Int == pasukNum) {
-                    return row
-                }
-            }
-            return null
-        }
-
-        /** Publishes the intentional reading anchor and flashes the landed row. */
-        private fun completePasukLanding(row: View, pasukNum: Int) {
+        /** Publishes the intentional reading anchor and flashes scripture rows when one landed. */
+        private fun completeLanding(row: View?, pasukNum: Int) {
             callbacks?.onScrollAnchor(perekId, pasukNum, scrollProbe.contentEndVisible(), ReaderAnchorChange.LANDING)
-            completeVerifiedLanding()
-            highlightLanding(row, pasukNum)
+            verifiedLandingActive = false
+            row?.let { flashLandedRow(it, pasukNum, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }
         }
 
-        private fun highlightLanding(row: View, pasukNum: Int) {
-            row.setBackgroundColor(LANDING_HIGHLIGHT_COLOR)
-            row.postDelayed({
-                if (row.tag as? Int == pasukNum) {
-                    row.setBackgroundColor(Color.TRANSPARENT)
-                }
-            }, LANDING_HIGHLIGHT_MS)
+        private fun scheduleVerification(action: () -> Unit) {
+            // The reference re-verifies on a 50 ms settling cadence rather than
+            // every vsync: asynchronous HTML/layout publication gets real time
+            // to settle while the loop still owns corrective scrolling.
+            rowsColumn.postDelayed({ action() }, LANDING_VERIFICATION_DELAY_MS)
         }
     }
 
@@ -799,8 +1030,11 @@ class PerekPageContentView(
         /** Consecutive frames the reference landing must remain anchored before it completes. */
         private const val LANDING_STABLE_PASSES = 4
 
-        /** Bounded frame checks while late inline/text layout is allowed to move the row. */
-        private const val LANDING_ALIGNMENT_MAX_ATTEMPTS = 60
+        /** Bounded verification checks of the reference's six-second landing budget. */
+        private const val LANDING_ALIGNMENT_MAX_ATTEMPTS = 120
+
+        /** Cadence of the reference landing verification loop. */
+        private const val LANDING_VERIFICATION_DELAY_MS = 50L
 
         /** Distance from the centered spinner to its loading label. */
         private const val LOADING_LABEL_TOP_MARGIN_DP = 72f
