@@ -580,8 +580,8 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// Logical screen descriptors for GA (#2119, #3378): the route URI
 		// embeds Shell container segments and query strings, and Firebase's
 		// automatic tracking only saw MainActivity/renderer classes before it
-		// was disabled in the manifests — the page's logical name, stable
-		// class and content parameters replace both.
+		// was disabled in the manifests — the page's logical name, public
+		// path (when shared), screen family and content parameters replace both.
 		if (AnalyticsScreens.ScreenFor(CurrentPage) is { } screen)
 		{
 			AnalyticsScreens.Report(screen);

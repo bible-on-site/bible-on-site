@@ -10,7 +10,7 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
 #pragma warning restore S2333
 {
     private bool _active;
-    public AnalyticsScreen? AnalyticsScreen => new("HomeSearch", nameof(HomeSearchPage));
+    public AnalyticsScreen? AnalyticsScreen => AnalyticsScreens.ForPage(nameof(HomeSearchPage));
 
     public HomeSearchPage()
     {
