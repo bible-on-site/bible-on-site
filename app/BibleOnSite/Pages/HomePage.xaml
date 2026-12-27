@@ -33,7 +33,7 @@
         </Style>
     </ContentPage.Resources>
     <Grid RowDefinitions="Auto,*">
-            <VerticalStackLayout Grid.Row="0" Padding="22,8,22,12" Spacing="10" MaximumWidthRequest="680" HorizontalOptions="Fill">
+            <VerticalStackLayout x:Name="HomeHeader" Grid.Row="0" Padding="22,8,22,12" Spacing="10" MaximumWidthRequest="680" HorizontalOptions="Fill">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                     <HorizontalStackLayout Spacing="9" VerticalOptions="Center">
                         <Border BackgroundColor="#2866E7" StrokeThickness="0" StrokeShape="RoundRectangle 9" WidthRequest="32" HeightRequest="32" Rotation="-8">
@@ -64,7 +64,7 @@
                 </controls:TappableView>
             </VerticalStackLayout>
         <ScrollView Grid.Row="1" AutomationId="HomeScrollView" BackgroundColor="{AppThemeBinding Light=#F5F7FB, Dark=#111C2C}">
-            <VerticalStackLayout Padding="22,8,22,30" Spacing="20" MaximumWidthRequest="680" HorizontalOptions="Fill">
+            <VerticalStackLayout x:Name="HomeBody" Padding="22,8,22,30" Spacing="20" MaximumWidthRequest="680" HorizontalOptions="Fill">
 
                 <Grid ColumnDefinitions="*,Auto">
                     <Label Text="פרק אחד.&#10;עולם שלם." FontSize="43" FontAttributes="Bold" LineHeight="1.02"
@@ -114,8 +114,8 @@
                            Style="{StaticResource HomeHeading}" FontSize="18"/>
                     <Label Text="תהלים קיט יח" Style="{StaticResource HomeSecondary}"/>
                 </VerticalStackLayout>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <controls:TappableView AutomationId="HomeIndex" Activated="OnIndexTapped" SemanticProperties.Description="ניווט בתנ&quot;ך לפי ספר ופרק">
+                <Grid x:Name="IndexTiles" ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <controls:TappableView x:Name="IndexTile" AutomationId="HomeIndex" Activated="OnIndexTapped" SemanticProperties.Description="ניווט בתנ&quot;ך לפי ספר ופרק">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="{AppThemeBinding Light=White, Dark=#102648}">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                                 <Label Text="{x:Static fonts:FluentUI.library_24_regular}" Style="{StaticResource HomeTileIcon}"/>
@@ -124,7 +124,7 @@
                             </Grid>
                         </Border>
                     </controls:TappableView>
-                    <controls:TappableView Grid.Column="1" AutomationId="HomeCalendar" Activated="OnCalendarTapped" SemanticProperties.Description="לוח לימוד יומי">
+                    <controls:TappableView x:Name="CalendarTile" Grid.Column="1" AutomationId="HomeCalendar" Activated="OnCalendarTapped" SemanticProperties.Description="לוח לימוד יומי">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="#2866E7">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                                 <Label Text="{x:Static fonts:FluentUI.calendar_date_24_regular}" Style="{StaticResource HomeTileIcon}" TextColor="White"/>
@@ -135,7 +135,7 @@
                     </controls:TappableView>
                 </Grid>
 
-                <controls:TappableView AutomationId="HomeParasha" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.ParashaList}"
+                <controls:TappableView x:Name="ParashaBanner" AutomationId="HomeParasha" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.ParashaList}"
                                        SemanticProperties.Description="פרשה על הפרק - לכל פרשות התורה">
                     <Border StrokeShape="RoundRectangle 28" StrokeThickness="0" BackgroundColor="#102648">
                         <Grid Padding="22" MinimumHeightRequest="222" IsClippedToBounds="True">
@@ -182,7 +182,7 @@
                     </controls:TappableView>
                 </Grid>
 
-                <controls:TappableView AutomationId="HomeMoadim" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Moadim}"
+                <controls:TappableView x:Name="MoadimBanner" AutomationId="HomeMoadim" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Moadim}"
                                        SemanticProperties.Description="מועדים על הפרק - לחגים ולמועדים">
                     <Border StrokeShape="RoundRectangle 28" StrokeThickness="0" BackgroundColor="#2866E7">
                         <Grid Padding="22" MinimumHeightRequest="222" IsClippedToBounds="True">
@@ -211,7 +211,7 @@
                 </controls:TappableView>
 
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <controls:TappableView AutomationId="HomeAuthors" Activated="OnAuthorsTapped" SemanticProperties.Description="הרבנים הכותבים - איתור מאמר לפי המחבר">
+                    <controls:TappableView x:Name="AuthorsTile" AutomationId="HomeAuthors" Activated="OnAuthorsTapped" SemanticProperties.Description="הרבנים הכותבים - איתור מאמר לפי המחבר">
                         <Border Style="{StaticResource HomeSmallSurface}">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                                 <Label Text="{x:Static fonts:FluentUI.people_24_regular}" Style="{StaticResource HomeTileIcon}"/>
@@ -220,7 +220,7 @@
                             </Grid>
                         </Border>
                     </controls:TappableView>
-                    <controls:TappableView Grid.Column="1" AutomationId="HomeBulletin" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.DailyBulletin}"
+                    <controls:TappableView x:Name="BulletinTile" Grid.Column="1" AutomationId="HomeBulletin" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.DailyBulletin}"
                                            SemanticProperties.Description="עלון יומי - גליון יומי אצלכם בתיבה">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="#2866E7">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -233,7 +233,7 @@
                 </Grid>
 
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <controls:TappableView AutomationId="HomeContact" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Contact}"
+                    <controls:TappableView x:Name="ContactTile" AutomationId="HomeContact" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Contact}"
                                            SemanticProperties.Description="יצירת קשר עם צוות המיזם">
                         <Border Style="{StaticResource HomeSmallSurface}" BackgroundColor="#2866E7">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -243,7 +243,7 @@
                             </Grid>
                         </Border>
                     </controls:TappableView>
-                    <controls:TappableView Grid.Column="1" AutomationId="HomeDonations" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Donations}"
+                    <controls:TappableView x:Name="DonationsTile" Grid.Column="1" AutomationId="HomeDonations" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Donations}"
                                            SemanticProperties.Description="תרומות - תמיכה במיזם">
                         <Border Style="{StaticResource HomeSmallSurface}">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -255,7 +255,7 @@
                     </controls:TappableView>
                 </Grid>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <controls:TappableView AutomationId="HomeTerms" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Terms}"
+                    <controls:TappableView x:Name="TermsTile" AutomationId="HomeTerms" Activated="OnDestinationTapped" CommandParameter="{x:Static services:AppRoutes.Terms}"
                                            SemanticProperties.Description="תנאי שימוש ופרטיות">
                         <Border Style="{StaticResource HomeSmallSurface}">
                             <Grid RowDefinitions="Auto,*" RowSpacing="12">
