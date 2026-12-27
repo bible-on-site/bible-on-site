@@ -12,4 +12,6 @@
     <string name="daily_reminder_open_settings">פתיחת הגדרות</string>
     <string name="daily_reminder_cancel">ביטול</string>
     <string name="daily_reminder_upgrade_pending">התזכורת תהיה זמינה לאחר השלמת המעבר מההתראות הקודמות.</string>
+    <string name="perek_illustration_position">%1$d/%2$d</string>
+    <string name="perek_illustration_position_description">איור %1$d מתוך %2$d</string>
 </resources>
