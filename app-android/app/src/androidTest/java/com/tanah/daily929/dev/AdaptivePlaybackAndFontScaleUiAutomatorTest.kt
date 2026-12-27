@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev
 
 import android.app.Activity
+import android.app.Instrumentation
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -126,20 +127,20 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
             instrumentation.runOnMainSync {
                 first.play(RecitationRequest(CHAPTER_KEY, SYNTHETIC_PEREK_ID, fixture.pasukim))
             }
-            awaitEngineState(first, RecitationState.PLAYING)
+            instrumentation.awaitEngineState(first, RecitationState.PLAYING)
             SystemClock.sleep(PLAYBACK_ADVANCE_MS)
 
-            val playingSnapshot = captureSnapshot(first, fixture.audioSha)
+            val playingSnapshot = instrumentation.captureSnapshot(first, fixture.audioSha)
             assertTrue("playback did not advance before recreation", (playingSnapshot.playback?.sourceMs ?: 0.0) > 0.0)
             val sameActivityPlaying = decodeRoundTrip(playingSnapshot.forRecreation(sameActivity = true))
             val resumedPlaying = createDeviceEngine(library, sandbox, worker).also(engines::add)
             instrumentation.runOnMainSync {
                 assertTrue(sameActivityPlaying.applyAudio(library, resumedPlaying, fixture.pasukim))
             }
-            awaitEngineState(resumedPlaying, RecitationState.PLAYING)
+            instrumentation.awaitEngineState(resumedPlaying, RecitationState.PLAYING)
             assertTrue(
                 "recreated player did not restore playback offset",
-                (readResumePoint(resumedPlaying)?.sourceMs ?: 0.0) >=
+                (instrumentation.readResumePoint(resumedPlaying)?.sourceMs ?: 0.0) >=
                     (playingSnapshot.playback?.sourceMs ?: 0.0) - SEEK_SLOP_MS,
             )
 
@@ -153,11 +154,10 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
             )
 
             instrumentation.runOnMainSync { resumedPlaying.toggle() }
-            awaitEngineState(resumedPlaying, RecitationState.PAUSED)
+            instrumentation.awaitEngineState(resumedPlaying, RecitationState.PAUSED)
+            val pausedSnapshot = instrumentation.captureSnapshot(resumedPlaying, fixture.audioSha)
             assertRestoresPausedWithoutAutoplay(
-                snapshot = decodeRoundTrip(
-                    captureSnapshot(resumedPlaying, fixture.audioSha).forRecreation(sameActivity = true),
-                ),
+                snapshot = decodeRoundTrip(pausedSnapshot.forRecreation(sameActivity = true)),
                 fixture = fixture,
                 sandbox = sandbox,
                 worker = worker,
@@ -183,9 +183,9 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
         instrumentation.runOnMainSync {
             assertTrue(snapshot.applyAudio(fixture.library, restored, fixture.pasukim))
         }
-        awaitEngineState(restored, RecitationState.PAUSED)
+        instrumentation.awaitEngineState(restored, RecitationState.PAUSED)
         SystemClock.sleep(NO_AUTOPLAY_OBSERVE_MS)
-        assertEquals(failureMessage, RecitationState.PAUSED, readEngineState(restored))
+        assertEquals(failureMessage, RecitationState.PAUSED, instrumentation.readEngineState(restored))
     }
 
     private fun awaitReaderAtScale(
@@ -229,47 +229,48 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
         )
     }
 
-    private fun captureSnapshot(engine: RecitationEngine, audioSha: String): RecitationSessionSnapshot {
-        val point = checkNotNull(readResumePoint(engine)) { "engine did not expose a resume point" }
-        return RecitationSessionSnapshot(
-            perekId = SYNTHETIC_PEREK_ID,
-            chapterSelection = false,
-            bookmarkMs = null,
-            playback = point,
-            recordingSha = audioSha,
-        )
-    }
-
-    private fun readEngineState(engine: RecitationEngine): RecitationState {
-        lateinit var state: RecitationState
-        instrumentation.runOnMainSync { state = engine.state }
-        return state
-    }
-
-    private fun readResumePoint(engine: RecitationEngine) =
-        run {
-            var point: com.tanah.daily929.dev.recitation.RecitationResumePoint? = null
-            instrumentation.runOnMainSync { point = engine.resumePoint }
-            point
-        }
-
-    private fun awaitEngineState(engine: RecitationEngine, expected: RecitationState) {
-        val deadline = SystemClock.uptimeMillis() + ADAPTIVE_CONTENT_TIMEOUT_MS
-        while (SystemClock.uptimeMillis() < deadline) {
-            if (readEngineState(engine) == expected) return
-            SystemClock.sleep(POLL_MS)
-        }
-        error("RecitationEngine did not reach $expected (last=${readEngineState(engine)})")
-    }
-
     private companion object {
-        private const val SYNTHETIC_PEREK_ID = 1
         private const val CHAPTER_KEY = "chapter:1"
         private const val PLAYBACK_ADVANCE_MS = 450L
         private const val NO_AUTOPLAY_OBSERVE_MS = 350L
         private const val SEEK_SLOP_MS = 200.0
-        private const val POLL_MS = 50L
     }
+}
+
+private const val SYNTHETIC_PEREK_ID = 1
+private const val POLL_MS = 50L
+
+private fun Instrumentation.captureSnapshot(engine: RecitationEngine, audioSha: String): RecitationSessionSnapshot {
+    val point = checkNotNull(readResumePoint(engine)) { "engine did not expose a resume point" }
+    return RecitationSessionSnapshot(
+        perekId = SYNTHETIC_PEREK_ID,
+        chapterSelection = false,
+        bookmarkMs = null,
+        playback = point,
+        recordingSha = audioSha,
+    )
+}
+
+private fun Instrumentation.readEngineState(engine: RecitationEngine): RecitationState {
+    lateinit var state: RecitationState
+    runOnMainSync { state = engine.state }
+    return state
+}
+
+private fun Instrumentation.readResumePoint(engine: RecitationEngine) =
+    run {
+        var point: com.tanah.daily929.dev.recitation.RecitationResumePoint? = null
+        runOnMainSync { point = engine.resumePoint }
+        point
+    }
+
+private fun Instrumentation.awaitEngineState(engine: RecitationEngine, expected: RecitationState) {
+    val deadline = SystemClock.uptimeMillis() + ADAPTIVE_CONTENT_TIMEOUT_MS
+    while (SystemClock.uptimeMillis() < deadline) {
+        if (readEngineState(engine) == expected) return
+        SystemClock.sleep(POLL_MS)
+    }
+    error("RecitationEngine did not reach $expected (last=${readEngineState(engine)})")
 }
 
 private data class SyntheticWavFixture(
