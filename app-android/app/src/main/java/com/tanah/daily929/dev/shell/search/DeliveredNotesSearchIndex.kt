@@ -54,7 +54,8 @@ internal class DeliveredNotesSearchIndex(
             return current
         }
         verseGate.withLock {
-            if (!stage.renameTo(cache)) throw IOException("Could not adopt commentary search index")
+            val moved = stage.renameTo(cache) || (cache.exists() && cache.delete() && stage.renameTo(cache))
+            if (!moved) throw IOException("Could not adopt commentary search index")
         }
         if (proposed == NotesIndexLayout.SLIM) marker.delete()
         return proposed
