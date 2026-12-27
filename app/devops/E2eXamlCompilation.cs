@@ -3,15 +3,16 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 
-// Instrumented device tests exercise the store's compiled XAML path. Ordinary
-// Debug builds retain runtime inflation and Hot Reload for local development.
+// Instrumented device tests exercise the store's compiled XAML path. MAUI 11
+// compiles XAML through the SourceGen inflator by default in every
+// configuration; the pin keeps the e2e artifact on that exact path even if a
+// project file or future SDK default drifts, and Hot Reload stays off so no
+// runtime-inflation fallback survives into the tested binary.
 internal static class E2eXamlCompilation
 {
     internal static void Configure(IDictionary<string, object> properties)
     {
-        properties["MauiXamlInflator"] = "XamlC";
-        // MAUI's Debug XamlC task validates without writing IL unless forced.
-        properties["_MauiForceXamlCForDebug"] = "true";
+        properties["MauiXamlInflator"] = "SourceGen";
         properties["MauiEnableXamlHotReload"] = "false";
     }
 

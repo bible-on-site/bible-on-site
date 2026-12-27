@@ -23,8 +23,8 @@ public sealed class E2eXamlCompilationTests
 
         E2eXamlCompilation.Configure(properties);
 
-        Assert.Equal("XamlC", properties["MauiXamlInflator"]);
-        Assert.Equal("true", properties["_MauiForceXamlCForDebug"]);
+        Assert.Equal("SourceGen", properties["MauiXamlInflator"]);
+        Assert.False(properties.ContainsKey("_MauiForceXamlCForDebug"));
         Assert.Equal("false", properties["MauiEnableXamlHotReload"]);
         Assert.Equal("true", properties["E2ECoverage"]);
         Assert.Equal("true", properties["FirebaseEmulator"]);
