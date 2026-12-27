@@ -110,6 +110,20 @@ Performance tests measure application behavior under load and track metrics over
 | E2E Coverage | `bun run coverage:e2e` |
 | Merge Coverage | `bun run coverage:merge` |
 
+#### Android hardware OSK verification
+
+The standard website E2E suite runs in desktop Chromium. Chromium viewport emulation can reproduce CSS pixel dimensions and browser-controlled visual-viewport behavior, but it cannot expose the platform Android input method editor (IME): there is no Gboard process, no IME window token, no Android compositor decision, and no Android Chrome viewport integration. Desktop emulation therefore remains useful for deterministic layout regression coverage, but it is not evidence that a real Android keyboard resizes the page.
+
+For hardware-truthful local verification, boot a dedicated Android emulator or connect a device with Chrome and Gboard installed, then run the explicit non-CI suite from `web/bible-on-site`:
+
+```bash
+ANDROID_SERIAL=<device-serial> bun run test:android-osk
+```
+
+`ANDROID_ADB` may point at a non-PATH adb executable. The suite uses `adb reverse` so Android Chrome reaches the Playwright-managed website through loopback. Because Playwright cannot install request interception inside an already-running Android Chrome instance, a local fixture proxy binds the deterministic recitation manifest, generated-sefer availability payload and checked-in silent audio bytes to the same loopback origin while forwarding every unrelated request to the E2E server.
+
+The test drives Android Chrome over CDP, but that is only the control channel. Its keyboard assertions require the platform IME state from `dumpsys input_method` (`mInputShown`) in addition to viewport shrinkage, so desktop viewport emulation cannot satisfy them. It captures real device frames through adb and attaches them, together with the measured heights and Web Audio playback positions, to the Playwright report rather than committing evidence files to Git. The suite is intentionally explicit and local-only: absence of `ANDROID_SERIAL`, an IME, Chrome, or adb fails loudly instead of silently degrading to emulation.
+
 ### API (web/api)
 
 | Task | Command |

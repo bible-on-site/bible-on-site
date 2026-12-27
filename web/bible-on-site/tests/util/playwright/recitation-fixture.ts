@@ -119,7 +119,9 @@ export function seededRecitationWords(
 	const usedMs =
 		canonical.length * wordMs + Math.max(0, verses.length - 1) * verseGapMs;
 	if (usedMs > availableMs)
-		throw new Error("Recitation fixture duration cannot fit the canonical words");
+		throw new Error(
+			"Recitation fixture duration cannot fit the canonical words",
+		);
 	const spareMs = availableMs - usedMs;
 	const words: TimedCanonicalWord[] = [];
 	let cursorMs = FIRST_WORD_MS;
@@ -235,6 +237,17 @@ function readGeneratedSefer(filename: string): SefarimItem {
 	) as SefarimItem;
 }
 
+export interface SeededRecitationFixture {
+	filename: string;
+	sefer: SefarimItem;
+	manifest: Recitation;
+	audio: {
+		path: string;
+		bytes: Uint8Array;
+		contentType: string;
+	};
+}
+
 function loadGeneratedFixturePerek(perekId: number) {
 	const catalog = JSON.parse(
 		readFileSync(
@@ -249,9 +262,7 @@ function loadGeneratedFixturePerek(perekId: number) {
 			perekId >= candidate.perekFrom && perekId <= candidate.perekTo,
 	);
 	if (!book)
-		throw new Error(
-			`Generated reader catalog does not cover perek ${perekId}`,
-		);
+		throw new Error(`Generated reader catalog does not cover perek ${perekId}`);
 	const filename = book.file.split("/").pop();
 	if (!filename)
 		throw new Error(`Generated reader catalog has invalid file ${book.file}`);
@@ -262,6 +273,48 @@ function loadGeneratedFixturePerek(perekId: number) {
 			`Generated reader asset for perek ${perekId} was not found; the reader catalog generator must run before E2E`,
 		);
 	return { filename, sefer, ...found };
+}
+
+/**
+ * Build the complete deterministic fixture relationship once so Playwright
+ * page routes and real-device proxy verification cannot drift apart.
+ */
+export function createSeededRecitationFixture(
+	perekId: number,
+	{
+		format = "mp3",
+		alignment = "ready",
+		audioOrigin = fixtureAudioOrigin(),
+	}: {
+		format?: RecitationFixtureFormat;
+		alignment?: RecitationFixtureAlignment;
+		audioOrigin?: string;
+	} = {},
+): SeededRecitationFixture {
+	const loaded = loadGeneratedFixturePerek(perekId);
+	const manifest = createRecitationFixtureManifest({
+		perekId,
+		pesukim: loaded.perek.pesukim,
+		format,
+		alignment,
+		audioOrigin,
+	});
+	loaded.perek.recitation = recitationFixtureAvailability(manifest);
+	const fixture = audioFixtures[format];
+	const audioPath =
+		format === "ogg-opus"
+			? `/recordings/opus-24k/${sha256(fixture.bytes)}.ogg`
+			: `/recordings/${perekId}_record.mp3`;
+	return {
+		filename: loaded.filename,
+		sefer: loaded.sefer,
+		manifest,
+		audio: {
+			path: audioPath,
+			bytes: fixture.bytes,
+			contentType: fixture.contentType,
+		},
+	};
 }
 
 async function routeSeferPayload(
@@ -291,31 +344,19 @@ export async function seedRecitationFixture(
 		alignment?: RecitationFixtureAlignment;
 	} = {},
 ): Promise<Recitation> {
-	const loaded = loadGeneratedFixturePerek(perekId);
-	const manifest = createRecitationFixtureManifest({
-		perekId,
-		pesukim: loaded.perek.pesukim,
-		format,
-		alignment,
-	});
-	loaded.perek.recitation = recitationFixtureAvailability(manifest);
-	await routeSeferPayload(page, loaded.filename, loaded.sefer);
+	const seeded = createSeededRecitationFixture(perekId, { format, alignment });
+	await routeSeferPayload(page, seeded.filename, seeded.sefer);
 	await page.route(`**/api/recitation/${perekId}`, (route) =>
-		route.fulfill({ json: manifest }),
+		route.fulfill({ json: seeded.manifest }),
 	);
-	const fixture = audioFixtures[format];
-	const audioPath =
-		format === "ogg-opus"
-			? `/recordings/opus-24k/${sha256(fixture.bytes)}.ogg`
-			: `/recordings/${perekId}_record.mp3`;
-	await page.route(`**${audioPath}`, (route) =>
+	await page.route(`**${seeded.audio.path}`, (route) =>
 		route.fulfill({
-			body: fixture.bytes,
-			contentType: fixture.contentType,
-			headers: { "content-length": String(fixture.bytes.length) },
+			body: Buffer.from(seeded.audio.bytes),
+			contentType: seeded.audio.contentType,
+			headers: { "content-length": String(seeded.audio.bytes.length) },
 		}),
 	);
-	return manifest;
+	return seeded.manifest;
 }
 
 /** Force the recorded/no-recorded boundary independent of production data. */
