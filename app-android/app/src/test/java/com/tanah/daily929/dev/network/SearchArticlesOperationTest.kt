@@ -35,7 +35,8 @@ internal class SearchArticlesOperationTest {
         assertEquals("SearchArticles", request.getValue("operationName").jsonPrimitive.content)
         assertTrue(
             query.contains(
-                "searchArticles(phrase: ${'$'}phrase, limit: ${'$'}limit, offset: ${'$'}offset, authorId: ${'$'}authorId)",
+                "searchArticles(phrase: ${'$'}phrase, limit: ${'$'}limit, " +
+                    "offset: ${'$'}offset, authorId: ${'$'}authorId)",
             ),
         )
         assertTrue(query.contains("abstract"))

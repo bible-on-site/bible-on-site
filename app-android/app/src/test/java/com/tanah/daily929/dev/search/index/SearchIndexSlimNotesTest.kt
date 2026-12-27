@@ -140,7 +140,10 @@ internal class SearchIndexSlimNotesTest {
             query = "באר",
             searchPasuk = false,
             searchPerush = true,
-            selection = SearchIndexSelection(setOf(1), 10, contentScope = SearchContentScope(perekId = 1, pasukNumber = 2)),
+            selection = SearchIndexSelection(
+                setOf(1), 10,
+                contentScope = SearchContentScope(perekId = 1, pasukNumber = 2),
+            ),
         )
 
         assertEquals(

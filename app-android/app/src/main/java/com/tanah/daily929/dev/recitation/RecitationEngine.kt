@@ -259,18 +259,20 @@ class RecitationEngine(
                     request.perekId,
                     file,
                     timeline,
-                    onReady = {
-                        cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
-                            ?.let(platform.player::seekTo)
-                        resume()
-                    },
-                    onEnd = {
-                        deck.halt()
-                        cursor.end()
-                        focus.idle()
-                        listener?.onRecitationChanged()
-                    },
-                    onError = { fail(RecitationFailure.DEVICE) },
+                    RecitationDeckCallbacks(
+                        onReady = {
+                            cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
+                                ?.let(platform.player::seekTo)
+                            resume()
+                        },
+                        onEnd = {
+                            deck.halt()
+                            cursor.end()
+                            focus.idle()
+                            listener?.onRecitationChanged()
+                        },
+                        onError = { fail(RecitationFailure.DEVICE) },
+                    ),
                 )
             }
         }

@@ -391,7 +391,10 @@ class SearchIndexEngine(
         /** The delivered notes-index adoption pipeline — sniff, reject, materialize, swap. */
         private val deliveryAdoption = DeliveryAdoption()
 
-        /** The delivered notes-index adoption pipeline — peek-before-restore materialization, rejection memory and the gated swap. */
+        /**
+         * The delivered notes-index adoption pipeline — peek-before-restore
+         * materialization, rejection memory and the gated swap.
+         */
         private inner class DeliveryAdoption {
             /**
              * Adopts the prebuilt index staged with the notes pack when its stored

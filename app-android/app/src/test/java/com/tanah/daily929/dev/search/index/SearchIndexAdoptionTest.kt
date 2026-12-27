@@ -28,7 +28,9 @@ internal class SearchIndexAdoptionTest {
             File(fixture.directory, SearchIndexTestText.DELIVERED_FILE),
             fingerprints = FixtureFingerprints(versesFp, notesFp),
             slimNotes = true,
-            notesDocs = listOf(FixtureIndexDoc(1, SearchIndexTestText.UNUSED, "פירוש", FixtureDocLocation(1, 1, 7, 1, 0))),
+            notesDocs = listOf(
+                FixtureIndexDoc(1, SearchIndexTestText.UNUSED, "פירוש", FixtureDocLocation(1, 1, 7, 1, 0)),
+            ),
         )
         fixture.sources.stagedPath = File(fixture.directory, SearchIndexTestText.DELIVERED_FILE).absolutePath
         val engine = fixture.engine()

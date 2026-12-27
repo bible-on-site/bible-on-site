@@ -886,7 +886,10 @@ class PerekPageContentView(
                     block == null || matchBounds == null -> anchorWhilePerushRealizes(
                         fallbackRow, target, generation, attempt,
                     )
-                    else -> alignMeasuredMatch(block, matchBounds, target, LandingFrame(generation, attempt, stablePasses))
+                    else -> alignMeasuredMatch(
+                        block, matchBounds, target,
+                        LandingFrame(generation, attempt, stablePasses),
+                    )
                 }
             }
 

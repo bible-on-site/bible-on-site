@@ -275,13 +275,7 @@ private fun ShellAnimatedDestinations(
                 }
             ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
                 BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
-            is ShellRoute.MoedDetail -> {
-                val preferences = state.preferences
-                val masking = remember(preferences, state.preferenceVersion) {
-                    preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
-                }
-                MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
-            }
+            is ShellRoute.MoedDetail -> MoedDetailDestination(moadim, route.slug, state, capsuleVisible)
             else -> if (route.isTanahpedia()) {
                 TanahpediaDestination(
                     route,

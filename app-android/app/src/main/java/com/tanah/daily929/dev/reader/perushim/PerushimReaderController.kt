@@ -145,7 +145,7 @@ class PerushimReaderController(
 
     /** The generation-gated publication lane — every snapshot mutation publishes on the main lane. */
     private inner class PublicationLane {
-        /** Surfaces a degraded unavailable snapshot after a load failure — corruption never interrupts scripture reading. */
+        /** Surfaces a degraded unavailable snapshot after a load failure — corruption never interrupts reading. */
         fun publishLoadFailure(stamp: Long, perekId: Int, failure: Exception) {
             // Deliberate failure boundary: validated commentary corruption or SQLite
             // access failure degrades commentary without interrupting scripture reading.

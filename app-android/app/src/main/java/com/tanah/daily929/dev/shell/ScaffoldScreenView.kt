@@ -80,7 +80,7 @@ private fun ReaderScaffoldScreen(
     val windowMetrics = inputs.windowMetrics
     val navigator = inputs.navigator
     val layoutWindow = insetAdjustedWindowMetrics(windowMetrics)
-    val layout = ShellAdaptive.readerLayout(layoutWindow)
+    val layout = ReaderAdaptivePlanner.readerLayout(layoutWindow)
     val companionActive = layout.arrangement != ReaderPaneArrangement.SINGLE
     val liveReaderSurface = state.readerSurface
     LaunchedEffect(companionActive, liveReaderSurface) {

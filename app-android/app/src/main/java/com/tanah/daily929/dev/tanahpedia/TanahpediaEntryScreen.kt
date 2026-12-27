@@ -41,14 +41,6 @@ import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.shell.automationResourceId
 
-internal class PediaEntryActions(
-    val back: () -> Unit,
-    val openEntry: (String) -> Unit,
-    val openLink: (String) -> Unit,
-    val source: (Int) -> String?,
-    val openOccurrence: (PediaOccurrenceTarget) -> Unit,
-)
-
 @Composable
 internal fun TanahpediaEntryScreen(
     slug: String,

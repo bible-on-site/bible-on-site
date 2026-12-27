@@ -110,7 +110,10 @@ internal class SearchIndexEngineTest {
             query = SearchIndexTestText.GOD_WORD,
             searchPasuk = true,
             searchPerush = false,
-            selection = SearchIndexSelection(setOf(1), 10, contentScope = SearchContentScope(perekId = 1, pasukNumber = 2)),
+            selection = SearchIndexSelection(
+                setOf(1), 10,
+                contentScope = SearchContentScope(perekId = 1, pasukNumber = 2),
+            ),
         )
 
         assertEquals(

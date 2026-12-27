@@ -33,13 +33,6 @@ import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.search.SearchText
 import com.tanah.daily929.dev.shell.automationResourceId
 
-/** The starter-backed data inputs of the article list — content snapshot, load state and learning dates. */
-internal data class ArticleListData(
-    val snapshot: GetStarterOperation.StarterSnapshot?,
-    val loading: Boolean,
-    val dates: List<ArticleListPolicy.LearningDate>,
-)
-
 @Composable
 internal fun ArticleListScreen(
     route: ShellRoute.ArticleList,

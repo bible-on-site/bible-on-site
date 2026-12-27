@@ -57,11 +57,6 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The article-data provision edge of the detail screen — starter headers plus the body-fetching repository. */
-internal data class ArticleDetailData(
-    val snapshot: GetStarterOperation.StarterSnapshot?,
-    val repository: ArticleRepository,
-)
 
 @Composable
 internal fun ArticleDetailScreen(
