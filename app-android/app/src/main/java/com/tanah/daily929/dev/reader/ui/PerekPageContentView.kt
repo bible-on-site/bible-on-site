@@ -1073,7 +1073,10 @@ class PerekPageContentView(
 
         /** Publishes the reached intentional anchor without advancing past its target. */
         private fun completeLanding(row: View?, target: ReaderLandingTarget) {
-            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor())
+            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor()) { copyIndex ->
+                visibleTikkunFlow?.anchorGeometry?.containsPasuk(target.pasukNumber, copyIndex)
+                    ?: (copyIndex < rowAnchorGeometry.occurrences(target.pasukNumber).size)
+            }
             callbacks?.onScrollAnchor(perekId, anchor, scrollProbe.readingEndVisible(), ReaderAnchorChange.LANDING)
             verifiedLandingActive = false
             row?.let { flashLandedRow(it, target.pasukNumber, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }
