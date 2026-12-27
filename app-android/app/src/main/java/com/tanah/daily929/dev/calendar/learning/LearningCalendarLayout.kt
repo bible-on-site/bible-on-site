@@ -17,6 +17,8 @@ private val WEEKDAY_NAMES =
 
 /** One rendered day, or a merged Friday and Shabbat review block. */
 data class CalendarCell(
+    /** Hebrew day of the month opened by this cell. */
+    val dayOfMonth: Int,
     /** Hebrew day numeral. */
     val dayText: String,
     /** Shabbat's numeral in a merged block, empty otherwise. */
@@ -122,6 +124,7 @@ private fun calendarCell(
     }
     val estimated = day.projected || shabbat?.projected == true
     return CalendarCell(
+        dayOfMonth = day.dayOfMonth,
         dayText = Gematria.toLetters(day.dayOfMonth),
         mergedDayText = shabbat?.let { Gematria.toLetters(it.dayOfMonth) }.orEmpty(),
         source = source,

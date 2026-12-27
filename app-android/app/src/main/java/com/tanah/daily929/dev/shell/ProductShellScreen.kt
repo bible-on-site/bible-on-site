@@ -88,7 +88,10 @@ internal fun ProductShellScreen(
             .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
-        CompositionLocalProvider(LocalShellWindowMetrics provides windowMetrics) {
+        CompositionLocalProvider(
+            LocalShellWindowMetrics provides windowMetrics,
+            LocalShellBackPipeline provides backPipeline,
+        ) {
             ProductShellContent(state, navigator, backPipeline, windowMetrics)
         }
     }

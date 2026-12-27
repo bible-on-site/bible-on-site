@@ -31,7 +31,7 @@ internal data class DailyReminder(
 internal object DailyReminderPlan {
     const val MAX_REMINDERS = 48
     private const val SCAN_DAYS = 160
-    private const val MORNING_HOUR = 10
+    const val MORNING_HOUR = 10
     private val jerusalem = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
     private val jerusalemOffset = LearningDateResolver.TimezoneOffsetSource { jerusalem.getOffset(it).toLong() }
 

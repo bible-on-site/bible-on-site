@@ -72,7 +72,7 @@ internal fun WeekdayHeader(style: CalendarGridStyle) {
 
 /** One week; the forced-RTL layout places its first cell, Sunday, on the right. */
 @Composable
-internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (Int) -> Unit) {
+internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (Int, Int) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -90,7 +90,7 @@ internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, 
 }
 
 @Composable
-private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int) -> Unit, modifier: Modifier) {
+private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int, Int) -> Unit, modifier: Modifier) {
     val perekId = cell.perekId
     val surface = modifier
         .padding(1.dp)
@@ -101,7 +101,7 @@ private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int) 
         surface.semantics(mergeDescendants = true) { contentDescription = cell.description }
     } else {
         surface
-            .clickable { onOpen(perekId) }
+            .clickable { onOpen(cell.dayOfMonth, perekId) }
             .semantics { contentDescription = cell.description }
     }
     Column(
