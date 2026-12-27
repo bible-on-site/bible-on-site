@@ -1,7 +1,9 @@
+using System.Drawing;
 using System.Text.Json;
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Definitions;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
@@ -135,6 +137,108 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
     }
 
     [Fact]
+    public async Task NarrowTabletAndSnappedWindows_KeepReaderChromeInsideTheViewport()
+    {
+        await fixture.OpenHomeAsync();
+        await fixture.OpenDailyPerekAsync();
+        await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+
+        foreach (var (logicalWidth, logicalHeight, artifact) in new[]
+        {
+            (820d, 1080d, "4328-reader-tablet-820.png"),
+            (680d, 900d, "4328-reader-snapped-680.png"),
+            (460d, 700d, "4328-reader-narrow-460.png"),
+        })
+        {
+            await fixture.ResizeLogicalAsync(logicalWidth, logicalHeight);
+            fixture.MoveWindowAsideForNativeInput();
+            var source = await WaitForVisibleLayoutElementAsync("PerekSource");
+            var dockButtons = await WaitForDockButtonsAsync();
+            var toolbarButtons = new[]
+            {
+                await WaitForVisibleLayoutElementAsync("ReaderMenuButton"),
+                await WaitForVisibleLayoutElementAsync("PreviousUnitToolbarButton"),
+                await WaitForVisibleLayoutElementAsync("NextUnitToolbarButton"),
+            };
+            CaptureScreenshot(artifact);
+            var window = fixture.MainWindow.BoundingRectangle;
+
+            source.BoundingRectangle.Left.Should().BeGreaterThanOrEqualTo(window.Left - 2,
+                $"the source pill stays inside a {logicalWidth}-dip window");
+            source.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(window.Right + 2);
+            foreach (var button in dockButtons)
+            {
+                button.BoundingRectangle.Left.Should().BeGreaterThanOrEqualTo(window.Left - 2,
+                    $"{button.Properties.AutomationId.ValueOrDefault} must not clip at {logicalWidth} dips");
+                button.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(window.Right + 2,
+                    $"{button.Properties.AutomationId.ValueOrDefault} must not clip at {logicalWidth} dips");
+                button.BoundingRectangle.Bottom.Should().BeLessThanOrEqualTo(window.Bottom + 2,
+                    $"{button.Properties.AutomationId.ValueOrDefault} must remain vertically visible at {logicalWidth} dips");
+            }
+            foreach (var button in toolbarButtons)
+            {
+                button.BoundingRectangle.Left.Should().BeGreaterThanOrEqualTo(window.Left - 2,
+                    $"{button.Properties.AutomationId.ValueOrDefault} must not clip at {logicalWidth} dips");
+                button.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(window.Right + 2,
+                    $"{button.Properties.AutomationId.ValueOrDefault} must not clip at {logicalWidth} dips");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MaximizedWindows_PerushimDockKeepsTheCompanionLaneAndReadableActions()
+    {
+        await fixture.OpenHomeAsync();
+        var scale = fixture.WindowScale();
+        var desktopLogicalWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        desktopLogicalWidth.Should().BeGreaterThan(1100,
+            "the maximize evidence must exceed the adaptive breakpoint");
+        await fixture.OpenDailyPerekAsync();
+        await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        await InvokeButtonAsync("PerushimChevronButton");
+
+        var windowPattern = fixture.MainWindow.Patterns.Window.Pattern;
+        if (windowPattern.WindowVisualState.Value != WindowVisualState.Normal)
+        {
+            windowPattern.SetWindowVisualState(WindowVisualState.Normal);
+        }
+        windowPattern.SetWindowVisualState(WindowVisualState.Maximized);
+        try
+        {
+            (await fixture.WaitForElementAsync(window =>
+                    window.BoundingRectangle.Width / scale >= desktopLogicalWidth - 20 ? window : null,
+                    TimeSpan.FromSeconds(10))).Should().NotBeNull("the window reaches the maximized desktop frame");
+
+            var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
+            var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+            var dockButtons = await WaitForDockButtonsAsync();
+            CaptureScreenshot("4328-perushim-dock-maximized.png");
+            var sheetMeasurement = Measure(sheet, scale);
+            var readingMeasurement = Measure(reading, scale);
+            var dockMeasurement = MeasureUnion(dockButtons, scale);
+            WriteMeasurements("4328-perushim-dock-maximized-measurements.json", scale,
+                fixture.MainWindow.BoundingRectangle, new Dictionary<string, MeasuredElement>
+                {
+                    ["perushim"] = sheetMeasurement,
+                    ["reading"] = readingMeasurement,
+                    ["dock"] = dockMeasurement,
+                });
+
+            sheetMeasurement.Right.Should().BeLessThanOrEqualTo(readingMeasurement.Left + 4,
+                "maximizing keeps the selector in the physical left companion lane");
+            sheetMeasurement.Width.Should().BeInRange(356, 564);
+            dockMeasurement.Left.Should().BeGreaterThanOrEqualTo(readingMeasurement.Left - 4);
+            dockMeasurement.Right.Should().BeLessThanOrEqualTo(readingMeasurement.Right + 4);
+            Math.Abs(Center(dockMeasurement) - Center(readingMeasurement)).Should().BeLessThanOrEqualTo(12,
+                "maximizing does not scatter the compact reader dock across the desktop");
+        }
+        finally
+        {
+            windowPattern.SetWindowVisualState(WindowVisualState.Normal);
+        }
+    }
+
+    [Fact]
     public async Task WideWindows_PerushimOpenAsDockedCompanion_AndNarrowWindowsRestoreBottomSheet()
     {
         await fixture.OpenHomeAsync();
@@ -148,12 +252,16 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
 
         await fixture.OpenDailyPerekAsync();
         await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
+        var readerSource = (await WaitForVisibleLayoutElementAsync("PerekSource")).Name;
         await InvokeButtonAsync("PerushimChevronButton");
         var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         await WaitForVisibleLayoutElementAsync("PerushimCloseButton");
         IsVisible(fixture.MainWindow, "PerushimDragGrip").Should().BeFalse("the docked pane has no drag grip");
         var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
+        // The code-built Border is not a reliable WinUI accessibility node,
+        // so the union of its realized action buttons is the visible dock geometry.
+        var dockButtons = await WaitForDockButtonsAsync();
         var wideWindow = fixture.MainWindow.BoundingRectangle;
         CaptureScreenshot("4266-perushim-dock-wide.png");
         var wideMeasurements = new Dictionary<string, MeasuredElement>
@@ -161,6 +269,7 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             ["perushim"] = Measure(sheet, scale),
             ["reading"] = Measure(reading, scale),
             ["bottomBar"] = Measure(bottomBar, scale),
+            ["dock"] = MeasureUnion(dockButtons, scale),
         };
         WriteMeasurements("4266-perushim-dock-wide-measurements.json", scale, wideWindow, wideMeasurements);
 
@@ -174,8 +283,67 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "a docked companion is a full-height pane rather than a bottom sheet");
         wideMeasurements["bottomBar"].Width.Should().BeGreaterThanOrEqualTo(ReaderBarMaxWidth - 4,
             "the docked selector does not compress the floating reader actions");
-        Math.Abs(Center(wideMeasurements["bottomBar"]) - Center(wideReading)).Should().BeLessThanOrEqualTo(12,
+        var wideDock = wideMeasurements["dock"];
+        wideDock.Left.Should().BeGreaterThanOrEqualTo(wideReading.Left - 4,
+            "the visible dock must not cover the docked selector even when accessibility text scaling widens its captions");
+        wideDock.Right.Should().BeLessThanOrEqualTo(wideReading.Right + 4,
+            "the visible dock stays inside the scripture lane");
+        Math.Abs(Center(wideDock) - Center(wideReading)).Should().BeLessThanOrEqualTo(12,
             "the floating reader actions stay centered under scripture while perushim are docked");
+
+        var closeButton = await WaitForVisibleLayoutElementAsync("PerushimCloseButton");
+
+        var selectionStatus = await WaitForVisibleLayoutElementAsync("PerushimSelectionStatus");
+        var initialStatus = selectionStatus.Name;
+        var rowTargets = PerushRowTargets();
+        rowTargets.Should().NotBeEmpty("the offline perushim cache exposes real selector rows");
+
+        Point? activeRowTarget = null;
+        var activeRowIndex = -1;
+        string? touchedStatus = null;
+        for (var rowIndex = 0; rowIndex < rowTargets.Length; rowIndex++)
+        {
+            var target = rowTargets[rowIndex];
+            fixture.IsRenderedAtPoint(sheet, target).Should().BeTrue(
+                "the injected perushim contact must land inside the docked pane rather than covered chrome");
+            touchedStatus = await TapPerushRowAndWaitForStatusChangeAsync(target, usePen: false, initialStatus);
+            if (touchedStatus is not null)
+            {
+                activeRowTarget = target;
+                activeRowIndex = rowIndex;
+                break;
+            }
+        }
+        activeRowTarget.Should().NotBeNull(
+            "touch must toggle at least one enabled perush row in the docked companion");
+        var penStatus = await TapPerushRowAndWaitForStatusChangeAsync(
+            activeRowTarget!.Value, usePen: true, touchedStatus!);
+        penStatus.Should().Be(initialStatus,
+            "a pen tap on the same row toggles the touch selection back off");
+        var selectedStatus = await TapPerushRowAndWaitForStatusChangeAsync(
+            activeRowTarget!.Value, usePen: false, penStatus!);
+        selectedStatus.Should().Be(touchedStatus,
+            "the row is left selected so narrow/wide recreation proves the selector state survives");
+
+        var closeTarget = Center(closeButton.BoundingRectangle);
+        fixture.IsRenderedAtPoint(closeButton, closeTarget).Should().BeTrue(
+            "the docked close glyph is the live hit target");
+        fixture.ActivateWindow();
+        await WindowsInputInjection.TapTouchAsync(closeTarget);
+        var closedProof = await fixture.WaitForElementAsync(
+            window =>
+            {
+                var sheetCandidate = window.FindAllDescendants(fixture.CF.ByAutomationId("PerushimContentViewport"))
+                    .FirstOrDefault();
+                return sheetCandidate is null || sheetCandidate.IsOffscreen ? window : null;
+            },
+            TimeSpan.FromSeconds(5));
+        closedProof.Should().NotBeNull("touching the docked close action closes the companion");
+
+        await InvokeButtonAsync("PerushimChevronButton");
+        await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
+        (await WaitForVisibleLayoutElementAsync("PerushimSelectionStatus")).Name.Should().Be(selectedStatus,
+            "closing and reopening the docked selector preserves the checked perush");
 
         await fixture.ResizeLogicalAsync(1000, 840);
         var narrowSheetElement = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
@@ -193,6 +361,10 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             "narrow windows restore the wider capped bottom sheet instead of squeezing it into the companion lane");
         narrowSheet.Height.Should().BeLessThan(wideSheet.Height - 150,
             "narrow windows restore the bottom sheet's partial height");
+        (await WaitForVisibleLayoutElementAsync("PerushimSelectionStatus")).Name.Should().Be(selectedStatus,
+            "collapsing the dock into a bottom sheet preserves the checked perush");
+        (await FindOnscreenElementAsync("PerushimCloseButton", TimeSpan.FromSeconds(1))).Should().BeNull(
+            "the narrow bottom sheet does not show the docked pane's close action");
 
         await fixture.ResizeLogicalAsync(wideTarget, 840);
         var restoredSheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
@@ -202,6 +374,20 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         restoredSheetMeasurement.Right.Should().BeLessThanOrEqualTo(restoredReadingMeasurement.Left + 4,
             "widening redocks the selector without closing it");
         restoredSheetMeasurement.Width.Should().BeInRange(356, 564);
+        (await WaitForVisibleLayoutElementAsync("PerushimSelectionStatus")).Name.Should().Be(selectedStatus,
+            "redocking the selector preserves the checked perush without reloading reader state");
+        (await WaitForVisibleLayoutElementAsync("PerekSource")).Name.Should().Be(readerSource,
+            "the narrow/wide layout recreation keeps the same reader unit");
+        (await FindOnscreenElementAsync("PerushimCloseButton", TimeSpan.FromSeconds(3))).Should().NotBeNull(
+            "redocking restores the pane close action");
+
+        var restoreTargets = PerushRowTargets();
+        restoreTargets.Length.Should().BeGreaterThan(activeRowIndex,
+            "the redocked selector still realizes the row used by the input test");
+        var restoredStatus = await TapPerushRowAndWaitForStatusChangeAsync(
+            restoreTargets[activeRowIndex], usePen: false, selectedStatus!);
+        restoredStatus.Should().Be(initialStatus,
+            "the interaction test restores the perush selection it borrowed from the shared reader fixture");
 
         await InvokeButtonAsync("PerushimCloseButton");
         var closed = await fixture.WaitForElementAsync(
@@ -223,6 +409,55 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         button.Should().NotBeNull($"{automationId} must be invocable on screen");
         fixture.Invoke(button!);
     }
+
+    private Point[] PerushRowTargets() => fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PerushCheckBox"))
+        .Where(candidate => !candidate.IsOffscreen && candidate.BoundingRectangle.Width > 0
+            && fixture.HasCenterInsideWindow(candidate))
+        .OrderBy(candidate => candidate.BoundingRectangle.Top)
+        .Take(4)
+        .Select(candidate => Center(candidate.BoundingRectangle))
+        .ToArray();
+
+    private async Task<string?> TapPerushRowAndWaitForStatusChangeAsync(
+        Point target,
+        bool usePen,
+        string previousStatus)
+    {
+        fixture.ActivateWindow();
+        if (usePen)
+        {
+            await WindowsInputInjection.TapPenAsync(target);
+        }
+        else
+        {
+            await WindowsInputInjection.TapTouchAsync(target);
+        }
+
+        var changed = await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerushimSelectionStatus"))
+                .FirstOrDefault(candidate => !candidate.IsOffscreen && candidate.Name != previousStatus),
+            TimeSpan.FromSeconds(2));
+        return changed?.Name;
+    }
+
+    private async Task<AutomationElement[]> WaitForDockButtonsAsync() =>
+    [
+        await WaitForVisibleLayoutElementAsync("TextButton"),
+        await WaitForVisibleLayoutElementAsync("ReadingTabButton"),
+        await WaitForVisibleLayoutElementAsync("ArticlesButton"),
+        await WaitForVisibleLayoutElementAsync("PerushimChevronButton"),
+        await WaitForVisibleLayoutElementAsync("FullScreenButton"),
+    ];
+
+    private async Task<AutomationElement?> FindOnscreenElementAsync(string automationId, TimeSpan timeout) =>
+        await fixture.WaitForElementAsync(
+            window => window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
+                .FirstOrDefault(candidate => !candidate.IsOffscreen && candidate.BoundingRectangle.Width > 0
+                    && fixture.HasCenterInsideWindow(candidate)),
+            timeout);
+
+    private static Point Center(Rectangle bounds) =>
+        new(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
 
     private async Task<AutomationElement?> FindVisibleLayoutElementAsync(string automationId, TimeSpan timeout) =>
         await fixture.WaitForElementAsync(
@@ -269,6 +504,18 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             bounds.Bottom / scale,
             bounds.Width / scale,
             bounds.Height / scale);
+    }
+
+    private static MeasuredElement MeasureUnion(IReadOnlyCollection<AutomationElement> elements, double scale)
+    {
+        elements.Should().NotBeEmpty();
+        var bounds = elements.Select(element => element.BoundingRectangle).ToArray();
+        var left = bounds.Min(rectangle => rectangle.Left);
+        var top = bounds.Min(rectangle => rectangle.Top);
+        var right = bounds.Max(rectangle => rectangle.Right);
+        var bottom = bounds.Max(rectangle => rectangle.Bottom);
+        return new MeasuredElement(left / scale, top / scale, right / scale, bottom / scale,
+            (right - left) / scale, (bottom - top) / scale);
     }
 
     private sealed record MeasuredElement(double Left, double Top, double Right, double Bottom, double Width, double Height);

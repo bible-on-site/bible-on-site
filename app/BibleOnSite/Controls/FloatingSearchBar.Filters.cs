@@ -23,7 +23,7 @@ public partial class FloatingSearchBar
     {
         if (!TryDismissOverlay())
         {
-            Close();
+            Close(returnFocusToInvoker: true);
         }
     }
 

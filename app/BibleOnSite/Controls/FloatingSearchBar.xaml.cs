@@ -19,6 +19,14 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
     private bool _filtersBuilt;
     private readonly SearchHistoryService _history = new(new MauiPreferencesStorage());
     public bool IsSearchOpen => SearchPanel.IsVisible;
+
+    /// <summary>Whether keyboard focus is anywhere in the panel or its rehosted header.</summary>
+    internal bool ContainsKeyboardFocus =>
+        ReaderChromeFocus.HasKeyboardFocus(this) || ReaderChromeFocus.HasKeyboardFocus(SearchHeader);
+
+    /// <summary>Set only while the close notification runs for a user-initiated close.</summary>
+    internal bool RestoreFocusOnClose { get; private set; }
+
 #pragma warning disable S3264 // Invoked below; subscribers include XAML and the Android reader callback.
     public event EventHandler? SearchOpenChanged;
     public event EventHandler<SearchResult>? ResultSelected;
@@ -266,8 +274,11 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         }
     }
 
-    public void Close()
+    public void Close() => Close(returnFocusToInvoker: false);
+
+    private void Close(bool returnFocusToInvoker)
     {
+        RestoreFocusOnClose = returnFocusToInvoker;
         NavigationPicker.Hide();
         _debounce?.Cancel();
         _viewModel.CancelSearch();
@@ -276,7 +287,14 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
         SearchPanel.IsVisible = false;
         SearchPanel.Opacity = 1;
         SearchPanel.TranslationY = 0;
-        SearchOpenChanged?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            SearchOpenChanged?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            RestoreFocusOnClose = false;
+        }
         _ = HideKeyboardAsync();
         _viewModel.SearchPhrase = string.Empty;
         _viewModel.SearchResults.Clear();
@@ -289,7 +307,7 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
     {
         if (IsSearchOpen)
         {
-            Close();
+            Close(returnFocusToInvoker: true);
         }
         else
         {
@@ -383,7 +401,13 @@ public partial class FloatingSearchBar : ContentView, IReaderSearchSurface
             #pragma warning restore S2221
             Console.Error.WriteLine($"Could not dismiss search keyboard: {ex}");
         }
-        SearchInput.Unfocus();
+        // WinUI implements Unfocus by disabling/re-enabling the control, which
+        // moves focus even when this input never owned it. Only clear real input
+        // ownership; otherwise the close path would steal the restored reader focus.
+        if (SearchInput.IsFocused)
+        {
+            SearchInput.Unfocus();
+        }
     }
 
     private void UpdateStatus()

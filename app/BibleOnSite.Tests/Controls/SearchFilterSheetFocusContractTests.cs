@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace BibleOnSite.Tests.Controls;
 
 /// <summary>
@@ -81,6 +83,64 @@ public class SearchFilterSheetFocusContractTests
             "_filterSheetFocusScope.Entered();",
             "return;",
             "SearchInput.Focus();");
+    }
+
+    [Theory]
+    [InlineData("PerekPage.Search.cs")]
+    [InlineData("ParashaPage.Search.cs")]
+    public void ReaderSearchClose_CapturesFocusBeforeCollapseAndRestoresItAfterTheFallbackIsVisible(string fileName)
+    {
+        var source = File.ReadAllText(Path.Join(FindAppRoot(), "Pages", fileName));
+        AssertOrder(Section(source, "private void OnChapterSearchOpenChanged", "private Task AnimateSearchExpansionAsync"),
+            "var restoreSearchFocus = !ChapterSearch.IsSearchOpen",
+            "ResetSearchHeader();",
+            "UpdateSelectionBar();",
+            "ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);");
+
+        var helper = File.ReadAllText(Path.Join(FindAppRoot(), "Helpers", "ReaderChromeIdleState.cs"));
+        AssertOrder(helper,
+            "internal static bool RestoreFocusIfInside",
+            "HasKeyboardFocus(surface)",
+            "Microsoft.UI.Xaml.FocusState.Keyboard");
+    }
+
+    [Fact]
+    public void HomeSearchClose_PropagatesUserCloseIntentToTheReaderSource()
+    {
+        var floating = ReadControl("FloatingSearchBar.xaml.cs");
+        AssertOrder(Section(floating, "private void Close(bool returnFocusToInvoker)", "private void OnNavigationClicked"),
+            "RestoreFocusOnClose = returnFocusToInvoker;",
+            "try",
+            "SearchOpenChanged?.Invoke(this, EventArgs.Empty);",
+            "finally",
+            "RestoreFocusOnClose = false;");
+        floating.Should().Contain("Close(returnFocusToInvoker: true);",
+            "activating the search surface's close affordance is a user-initiated close");
+        ReadControl("FloatingSearchBar.Filters.cs").Should().Contain("Close(returnFocusToInvoker: true);",
+            "Back inside the search surface is a user-initiated close");
+
+        var homeSearch = File.ReadAllText(Path.Join(FindAppRoot(), "Pages", "HomeSearchPage.xaml.cs"));
+        AssertOrder(homeSearch,
+            "var restoreFocusToInvoker = UnifiedSearch.RestoreFocusOnClose;",
+            "await ShellAppNavigator.Instance.GoToAsync(\"..\");",
+            "if (restoreFocusToInvoker && Shell.Current.CurrentPage is PerekPage perek)",
+            "perek.FocusChapterSource();");
+
+        var perekSearch = File.ReadAllText(Path.Join(FindAppRoot(), "Pages", "PerekPage.Search.cs"));
+        perekSearch.Should().Contain("internal void FocusChapterSource() => ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);",
+            "the reader owns the concrete source control while home search owns only the navigation hand-off");
+    }
+
+    [Theory]
+    [InlineData("FloatingSearchBar.xaml", "PerekSearchInput", "חיפוש")]
+    [InlineData("TanahpediaSearchPanel.xaml", "TanahpediaSearchInput", "חיפוש בתנכפדיה")]
+    public void SearchInputs_HaveExplicitAccessibleNames(string fileName, string automationId, string accessibleName)
+    {
+        var document = XDocument.Parse(ReadControl(fileName));
+        var input = document.Descendants().Single(element => (string?)element.Attribute("AutomationId") == automationId);
+
+        ((string?)input.Attribute("SemanticProperties.Description")).Should().Be(accessibleName,
+            "placeholder text is visual affordance, not a reliable UIA/Narrator control name");
     }
 
     private static string ReadControl(string fileName) =>

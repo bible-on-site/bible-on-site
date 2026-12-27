@@ -113,6 +113,13 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             "dismissing the filter sheet restores keyboard focus to the chip that opened it — focused element: {0}",
             DescribeFocusedElement());
         CapturePreview("search-filter-sheet-focus-restored.png");
+
+        // The standalone host intentionally has no Home action. Leave it through
+        // its own Back affordance so later tests can start from a navigationally
+        // reachable page regardless of xUnit's discovery order.
+        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+        (await fixture.WaitForVisibleAsync("HomePreferences")).Should().NotBeNull(
+            "the focus test leaves the standalone search host before the shared fixture continues");
     }
 
     [Fact]
@@ -154,7 +161,29 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             "the arrows remain inside the text input instead of stepping the underlying reader unit");
         input.AsTextBox().Text.Should().Be("אבגד");
 
-        fixture.Invoke(await WaitForVisibleSearchElementAsync("SearchNavigationButton"));
+        var close = await WaitForVisibleSearchElementAsync("SearchNavigationButton");
+        close.Should().NotBeNull("the search close action is visible");
+        // UIA SetFocus is only a programmatic focus request and WinUI can
+        // reconcile it back to the last keyboard owner. Move there the way a
+        // keyboard user does: the input follows the close button in the header,
+        // so Shift+Tab produces real keyboard focus before Enter activates it.
+        fixture.ActivateWindow();
+        WindowsInputInjection.PressChord(
+            [FlaUI.Core.WindowsAPI.VirtualKeyShort.SHIFT], FlaUI.Core.WindowsAPI.VirtualKeyShort.TAB);
+        (await fixture.WaitForElementAsync(window =>
+            window.FindAllDescendants(fixture.CF.ByAutomationId("SearchNavigationButton"))
+                .FirstOrDefault(candidate => IsLiveSearchElement(candidate)
+                    && candidate.FrameworkAutomationElement.HasKeyboardFocus),
+            TimeSpan.FromSeconds(5))).Should().NotBeNull("the search close action is keyboard-focusable");
+        WindowsInputInjection.PressKey(FlaUI.Core.WindowsAPI.VirtualKeyShort.ENTER);
+        (await fixture.WaitForElementAsync(_ =>
+        {
+            var focused = FocusedElement();
+            return focused is not null && IsWithinAutomationId(focused, "PerekSource") ? focused : null;
+        }, TimeSpan.FromSeconds(8))).Should().NotBeNull(
+            "closing reader search returns keyboard focus to the chapter source that opened it — focused element: {0}",
+            DescribeFocusedElement());
+        CapturePreview("reader-search-focus-restored.png");
         (await fixture.WaitForElementAsync(window => window
             .FindAllDescendants(fixture.CF.ByAutomationId("PerekSource").And(fixture.CF.ByName("בראשית י")))
             .FirstOrDefault(source => !source.IsOffscreen && fixture.HasCenterInsideWindow(source))))
@@ -231,20 +260,18 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
             .Should().NotContain(button => !button.IsOffscreen, "standalone search uses the Home navigation");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("FlyoutScrollView"))
             .Should().NotContain(row => !row.IsOffscreen, "the search page has no navigation drawer");
-        var bar = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("PerekSearchInput")), TimeSpan.FromSeconds(30));
-        bar.Should().NotBeNull();
-        var input = bar;
-        input.Should().NotBeNull();
-        fixture.Click(input!);
+        var input = await WaitForVisibleSearchElementAsync("PerekSearchInput");
         await EnterQueryAsync("בראשיט 1");
         await WaitForFinishedSearchAsync();
-        var clear = await fixture.WaitForElementAsync(window => window.FindFirstDescendant(fixture.CF.ByAutomationId("ClearSearchButton")));
-        var navigation = fixture.FindByAutomationId("SearchNavigationButton")!;
-        clear!.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(input.BoundingRectangle.Left);
+        var clear = await WaitForVisibleSearchElementAsync("ClearSearchButton");
+        var navigation = await WaitForVisibleSearchElementAsync("SearchNavigationButton");
+        clear.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(input.BoundingRectangle.Left);
         input.BoundingRectangle.Right.Should().BeLessThanOrEqualTo(navigation.BoundingRectangle.Left);
         CapturePreview("floating-search-rtl.png");
         fixture.Click(clear);
-        input.AsTextBox().Text.Should().BeEmpty("the single X clears the query and keeps search open");
+        (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
+            .FirstOrDefault(field => IsLiveSearchElement(field) && field.AsTextBox().Text.Length == 0)))
+            .Should().NotBeNull("the single X clears the query and keeps search open");
         fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId("PerekHeader"))
             .Should().NotContain(header => !header.IsOffscreen, "the white search page covers the reader");
         fixture.Click(navigation);
@@ -252,7 +279,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         CapturePreview("floating-search-dismissed.png");
         await OpenSearchAsync();
         var settings = await WaitForVisibleSearchElementAsync("SearchKindsTab");
-        navigation = fixture.FindByAutomationId("SearchNavigationButton")!;
+        navigation = await WaitForVisibleSearchElementAsync("SearchNavigationButton");
         fixture.Click(settings);
         _ = await WaitForVisibleSearchElementAsync("SearchKindPerek");
         await DismissFilterSheetAsync();
@@ -272,8 +299,6 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         fixture.Click(await WaitForVisibleSearchElementAsync("SearchSheetDismissButton"));
         fixture.Click(navigation);
         await OpenSearchAsync();
-        input = fixture.FindByAutomationId("PerekSearchInput")!;
-        fixture.Click(input);
         await EnterQueryAsync("בראשיט 1");
         await WaitForFinishedSearchAsync();
         var chapter = await WaitForVisibleSearchResultAsync("בראשית א");
@@ -285,8 +310,6 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         await AssertRegularReaderAsync();
         await GoBackToSearchAsync("בראשיט 1");
 
-        bar = fixture.FindByAutomationId("PerekSearchInput");
-        input = bar;
         // GoBackToSearchAsync already proved this restored input owns keyboard
         // focus; clicking it again only risks moving focus away before typing.
         await EnterQueryAsync("ויעש אלהים את הרקיע");
@@ -317,7 +340,7 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
         var perekKind = await WaitForVisibleSearchElementAsync("SearchKindPerek");
         perekKind.AsCheckBox().IsChecked = true;
         await DismissFilterSheetAsync();
-        input = fixture.FindByAutomationId("PerekSearchInput")!;
+        input = await WaitForVisibleSearchElementAsync("PerekSearchInput");
         fixture.Click(input);
         const string farQuery = "ירמיה 52";
         await EnterQueryAsync(farQuery);
@@ -513,7 +536,9 @@ public sealed class FloatingSearchBarTests(OfflineSearchFixture fixture)
     {
         (await fixture.WaitForElementAsync(window => window.FindAllDescendants(fixture.CF.ByAutomationId("PerekSearchInput"))
             .FirstOrDefault(field => field.FrameworkAutomationElement.HasKeyboardFocus)))
-            .Should().NotBeNull("typing starts after the native field receives focus");
+            .Should().NotBeNull(
+                "typing starts after the native field receives focus — focused element: {0}",
+                DescribeFocusedElement());
         Keyboard.TypeSimultaneously(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_A);
         Keyboard.Type(query);
     }

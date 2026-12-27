@@ -29,8 +29,8 @@
         <!-- Perushim Chevron Button at 8% -->
         <Button x:Name="PerushimChevronButton"
                 AutomationId="PerushimChevronButton"
-                SemanticProperties.Description="פרושים"
-                ToolTipProperties.Text="פרושים"
+                SemanticProperties.Description="פירושים"
+                ToolTipProperties.Text="פירושים"
                 Style="{x:Static controls:AppButtonStyles.CompactIcon}"
                 Text="{x:Static fonts:FluentUI.chevron_up_24_regular}"
                 FontSize="20"
