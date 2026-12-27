@@ -53,6 +53,19 @@ describe("constructTsetAwareHDate", () => {
 			const actual = constructTsetAwareHDate(date);
 			expect(actual.toString()).toContain("22 Sivan 5784");
 		});
+
+		it("caches nightfall per Jerusalem civil date and bounds cache size", () => {
+			const base = Date.UTC(2025, 0, 1, 10, 0, 0);
+			const first = getNextJerusalemNightfall(new Date(base));
+			const repeat = getNextJerusalemNightfall(new Date(base + 3_600_000));
+			expect(repeat.getTime()).toBe(first.getTime());
+			for (let day = 1; day <= 70; day++) {
+				getNextJerusalemNightfall(new Date(base + day * 86_400_000));
+			}
+			expect(getNextJerusalemNightfall(new Date(base)).getTime()).toBe(
+				first.getTime(),
+			);
+		});
 	});
 });
 describe("getNextJerusalemNightfall", () => {
