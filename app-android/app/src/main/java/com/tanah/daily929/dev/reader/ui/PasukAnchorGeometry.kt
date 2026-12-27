@@ -91,6 +91,8 @@ internal class PasukRowAnchorGeometry(
             val cellTop = rowsTop + cell.cell.top
             val cellBottom = rowsTop + cell.cell.bottom
             cellBottom > readingTopPx && cellTop < readingBottom
+        } ?: cells.firstOrNull { cell ->
+            rowsTop + cell.cell.bottom > readingTopPx
         } ?: cells.lastOrNull()
         return anchorCell?.let { cell ->
             val pasukNum = cell.cell.tag as Int

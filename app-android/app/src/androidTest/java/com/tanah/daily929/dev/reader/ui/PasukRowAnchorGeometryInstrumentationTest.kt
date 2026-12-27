@@ -127,6 +127,29 @@ class PasukRowAnchorGeometryInstrumentationTest {
         assertEquals(0, anchor.copyIndex)
     }
 
+    /** Illustrated content before the first pasuk keeps the first upcoming pasuk instead of the final row. */
+    @Test
+    fun illustrationViewportBeforeFirstRowKeepsFirstUpcomingPasuk() = onMain {
+        val harness = RowHarness(
+            instrumentation.targetContext,
+            copyCount = 1,
+            appendFollowingPasuk = true,
+            leadingContentHeightPx = ILLUSTRATION_HEIGHT_PX,
+        )
+        harness.layout(WIDE_WIDTH_PX)
+
+        val anchor = checkNotNull(
+            harness.geometry.measureAnchor(
+                ILLUSTRATION_SCROLL_OFFSET_PX,
+                readingTopPx = 0,
+                readingBottomPx = READING_VIEWPORT_HEIGHT_PX,
+            ),
+        )
+
+        assertEquals(PASUK_NUM, anchor.pasukNum)
+        assertEquals(0, anchor.copyIndex)
+    }
+
     /** A row whose canonical metadata cannot be trusted publishes no anchor rather than resetting progression. */
     @Test
     fun missingCanonicalMetadataDoesNotFabricatePasukStart() = onMain {
@@ -150,6 +173,7 @@ class PasukRowAnchorGeometryInstrumentationTest {
         copyCount: Int,
         commentaryHeightPx: Int = 0,
         appendFollowingPasuk: Boolean = false,
+        leadingContentHeightPx: Int = 0,
     ) {
         private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         private val rowsColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -157,6 +181,12 @@ class PasukRowAnchorGeometryInstrumentationTest {
         private val copies = mutableListOf<PasukRowOccurrence>()
 
         init {
+            if (leadingContentHeightPx > 0) {
+                column.addView(
+                    View(context),
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, leadingContentHeightPx),
+                )
+            }
             column.addView(rowsColumn, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             repeat(copyCount) {
                 val cell = LinearLayout(context).apply {
@@ -191,7 +221,13 @@ class PasukRowAnchorGeometryInstrumentationTest {
                     tag = FOLLOWING_PASUK_NUM
                 }
                 cell.addView(
-                    TextView(context).apply { text = "פסוק הבא" },
+                    TextView(context).apply {
+                        text = FOLLOWING_PASUK_TEXT
+                        PasukAnchorTextMetadata.attachRanges(
+                            this,
+                            listOf(PasukCanonicalSegmentRange(1, 0, text.length)),
+                        )
+                    },
                     LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT),
                 )
                 rowsColumn.addView(
@@ -264,9 +300,12 @@ class PasukRowAnchorGeometryInstrumentationTest {
         private const val FIXTURE_PADDING_PX = 12
         private const val FIXTURE_WORD_COUNT = 40
         private const val FIXTURE_WORD = "אבגדהוזחטי"
+        private const val FOLLOWING_PASUK_TEXT = "פסוק הבא"
         private const val MINIMUM_WRAPPED_LINES = 4
         private const val READING_VIEWPORT_HEIGHT_PX = 400
         private const val TALL_COMMENTARY_HEIGHT_PX = 1000
         private const val COMMENTARY_SCROLL_OFFSET_PX = 200
+        private const val ILLUSTRATION_HEIGHT_PX = 900
+        private const val ILLUSTRATION_SCROLL_OFFSET_PX = 150
     }
 }
