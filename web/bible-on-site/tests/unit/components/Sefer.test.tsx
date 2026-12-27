@@ -42,11 +42,14 @@ const mockRestorePage = jest.fn();
 const mockJumpToPage = jest.fn();
 const mockGetCurrentPageIndex = jest.fn().mockReturnValue(3);
 
-jest.mock("next/dynamic", () => {
+jest.mock("html-flip-book-react", () => {
 	const { forwardRef, useImperativeHandle } =
 		require("react") as typeof import("react");
-	return (_loader: unknown) =>
-		forwardRef(function MockFlipBook(props: Record<string, unknown>, ref) {
+	return {
+		FlipBook: forwardRef(function MockFlipBook(
+			props: Record<string, unknown>,
+			ref,
+		) {
 			capturedFlipBookProps = props;
 			useImperativeHandle(ref, () => ({
 				getCurrentPageIndex: mockGetCurrentPageIndex,
@@ -60,19 +63,13 @@ jest.mock("next/dynamic", () => {
 					)}
 				</div>
 			);
-		});
-});
-
-jest.mock(
-	"html-flip-book-react",
-	() => ({
+		}),
 		TocPage: (props: Record<string, unknown>) => {
 			capturedTocProps = props;
 			return <div data-testid="mock-toc" />;
 		},
-	}),
-	{ virtual: true },
-);
+	};
+}, { virtual: true });
 
 jest.mock(
 	"html-flip-book-react/toolbar",
@@ -1193,6 +1190,7 @@ describe("Sefer component", () => {
 				/>,
 			);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(false);
+			expect(provider()).toBeUndefined();
 		});
 
 		it("toggles the tabs from the toolbar through the shared persisted state", () => {
@@ -1225,6 +1223,7 @@ describe("Sefer component", () => {
 			fireEvent.click(show);
 			expect(getSeferBookmarkSettings().enabled).toBe(true);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(true);
+			expect(provider().attachment).toBe("pinned");
 		});
 
 		it("mirrors an external סימניות preference change in the toolbar control", () => {
