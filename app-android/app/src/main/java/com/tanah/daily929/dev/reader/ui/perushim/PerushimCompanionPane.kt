@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -26,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -162,7 +164,9 @@ private fun CompanionBlock(
     heights: MutableMap<String, Int>,
 ) {
     val key = "${row.pasukNum}:${row.display.perushId}:${inputs.fontFactor}"
-    var ready by remember(chapter, key) { mutableStateOf(false) }
+    // Link colors are baked in at render time, so a theme switch reloads the block.
+    val dark = LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    var ready by remember(chapter, key, dark) { mutableStateOf(false) }
     val placeholder = with(LocalDensity.current) { (if (ready) 0 else heights[key] ?: 0).toDp() }
     AndroidView(
         factory = { viewContext ->
@@ -175,7 +179,7 @@ private fun CompanionBlock(
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = placeholder),
         update = { block ->
-            val binding = listOf(chapter, key)
+            val binding = listOf(chapter, key, dark)
             if (block.tag != binding) {
                 block.tag = binding
                 block.pasukNum = row.pasukNum
