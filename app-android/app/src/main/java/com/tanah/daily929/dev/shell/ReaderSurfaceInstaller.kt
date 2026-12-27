@@ -64,15 +64,14 @@ internal class ReaderSurfaceInstaller(
         installCallbacks(surface)
         val resolution = resolveReaderLaunch(route)
         val restoration = applyRestoration(surface, resolution)
-        if (restoration.searchPerushLanding != null) {
-            surface.openLandingAt(resolution.perekId, restoration.searchPerushLanding)
-        } else {
-            surface.openLandingAt(
-                resolution.perekId,
-                resolution.pasukNumber?.let(ReaderLandingTarget::Pasuk),
-                resolution.segmentRange,
-            )
+        val pasukLanding = resolution.pasukNumber?.let { pasukNumber ->
+            ReaderLandingTarget.Pasuk(pasukNumber, resolution.pasukAnchorFractionMilli)
         }
+        surface.openLandingAt(
+            resolution.perekId,
+            restoration.searchPerushLanding ?: pasukLanding,
+            resolution.segmentRange,
+        )
         // Initial navigation intentionally clears selection like any perek change;
         // the restored logical selection belongs to the resolved perek and is applied after it.
         controller.restoreSelection(restoration.selectedPasukNums)
@@ -128,6 +127,7 @@ internal class ReaderSurfaceInstaller(
             perekId = resolution.perekId,
             pasukNumber = resolution.pasukNumber,
             articleId = resolution.articleId,
+            pasukAnchorFractionMilli = resolution.pasukAnchorFractionMilli,
             preserveSegment = true,
         )
         return RestorationOutcome(searchPerushLanding, interaction?.selectedPasukNums.orEmpty())
@@ -148,11 +148,12 @@ internal class ReaderSurfaceInstaller(
                 articleId = null,
             )
         }
-        surface.onPasukPositionChanged = { perekId, pasukNum ->
+        surface.onPasukPositionChanged = { perekId, anchor ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
-                pasukNumber = pasukNum,
+                pasukNumber = anchor.pasukNum,
                 articleId = null,
+                pasukAnchorFractionMilli = anchor.intraPasukFractionMilli,
                 preserveSegment = true,
             )
         }

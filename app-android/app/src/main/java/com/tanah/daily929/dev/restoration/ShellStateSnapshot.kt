@@ -80,12 +80,13 @@ private object TransientVisibilityCodec {
  */
 object ShellStateSnapshot {
     /** Current snapshot schema version — bump when the shape changes; unsupported versions discard. */
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
 
     /** Deepest restorable stack — the reference never grows unbounded either. */
     const val MAX_DEPTH = 16
 
     private const val LEGACY_SCHEMA_VERSION = 2
+    private const val ARTICLE_STATE_SCHEMA_VERSION = 3
     private const val ENTRY_SEPARATOR = ";"
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
@@ -126,6 +127,7 @@ object ShellStateSnapshot {
                     add(route.perekId?.toString().orEmpty())
                     add(route.pasukNumber?.toString().orEmpty())
                     add(route.articleId?.toString().orEmpty())
+                    add(route.pasukAnchorFractionMilli?.toString().orEmpty())
                     if (route.segmentStart != null || route.segmentEnd != null) {
                         add(route.segmentStart?.toString().orEmpty())
                         add(route.segmentEnd?.toString().orEmpty())
@@ -147,14 +149,16 @@ object ShellStateSnapshot {
      * Validates and restores a snapshot. Returns null — discarding routes and
      * transient surfaces atomically — for an unsupported version, malformed flags,
      * mutually impossible visibility, article state without its owning reader,
-     * over-deep stacks, unknown routes, or out-of-range reader parameters.
-     * Schema v2 remains accepted and restores with reader articles closed.
+     * over-deep stacks, unknown routes, or out-of-range/inconsistent reader
+     * parameters. Schemas v2 and v3 remain accepted: v2 restores with reader
+     * articles closed, and both restore without intra-pasuk progression.
      */
     fun deserialize(payload: String?): ShellNavigationSnapshot? {
         val separator = payload?.indexOf(ENTRY_SEPARATOR)?.takeIf { it >= 0 } ?: return null
         val versionToken = payload.substring(0, separator)
         val schemaVersion = when (versionToken) {
             "v$LEGACY_SCHEMA_VERSION" -> LEGACY_SCHEMA_VERSION
+            "v$ARTICLE_STATE_SCHEMA_VERSION" -> ARTICLE_STATE_SCHEMA_VERSION
             "v$SCHEMA_VERSION" -> SCHEMA_VERSION
             else -> null
         }
@@ -163,11 +167,11 @@ object ShellStateSnapshot {
 
     private fun deserializeEntries(body: String, schemaVersion: Int): ShellNavigationSnapshot? {
         val entries = body.split(ENTRY_SEPARATOR)
-        val currentSchema = schemaVersion == SCHEMA_VERSION
-        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull(), currentSchema)
+        val includesReaderArticles = schemaVersion >= ARTICLE_STATE_SCHEMA_VERSION
+        val visibility = TransientVisibilityCodec.deserialize(entries.firstOrNull(), includesReaderArticles)
         val routeEntries = entries.drop(1)
         val routes = visibility?.let {
-            if (routeEntries.size <= MAX_DEPTH) parseAll(routeEntries) else null
+            if (routeEntries.size <= MAX_DEPTH) parseAll(routeEntries, schemaVersion) else null
         }
         val validArticleOwner = visibility?.readerArticlesOpen != true ||
             routes?.any { it is ShellRoute.PerekReader } == true
@@ -184,12 +188,12 @@ object ShellStateSnapshot {
     }
 
     /** Parses every entry, discarding the whole snapshot atomically when any one is invalid. */
-    private fun parseAll(entries: List<String>): List<ShellRoute>? {
-        val routes = entries.map { parseEntry(it) }
+    private fun parseAll(entries: List<String>, schemaVersion: Int): List<ShellRoute>? {
+        val routes = entries.map { parseEntry(it, schemaVersion) }
         return if (routes.any { it == null }) null else routes.filterNotNull()
     }
 
-    private fun parseEntry(entry: String): ShellRoute? {
+    private fun parseEntry(entry: String, schemaVersion: Int): ShellRoute? {
         val scaffold = ShellRoute.ScaffoldDestination.entries.firstOrNull { it.routeName == entry }
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
@@ -198,32 +202,8 @@ object ShellStateSnapshot {
             entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
-            else -> parsePediaEntry(entry) ?: parseArticleEntry(entry) ?: parseReaderEntry(entry)
-        }
-    }
-
-    private fun parseReaderEntry(entry: String): ShellRoute? {
-        val fields = entry.split(FIELD_SEPARATOR)
-        val kind = fields.takeIf { it.size == READER_FIELD_COUNT || it.size == SEGMENT_READER_FIELD_COUNT }
-            ?.let { parts -> ShellRoute.PerekReader.Kind.entries.firstOrNull { it.routeName == parts[0] } }
-        return kind?.let { buildReaderRoute(it, fields) }
-    }
-
-    private fun buildReaderRoute(kind: ShellRoute.PerekReader.Kind, fields: List<String>): ShellRoute? {
-        val perekId = fields[1].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
-        val pasuk = fields[2].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
-        val article = fields[3].takeIf(String::isNotEmpty)?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
-        val validPerek = perekId == null || perekId in 1..AppLink.LAST_PEREK_ID
-        val validPasuk = pasuk == null || pasuk >= 1
-        val validArticle = article == null || article >= 1
-        return if (validPerek && validPasuk && validArticle) {
-            ShellRoute.PerekReader(
-                kind, perekId, pasuk, article,
-                fields.getOrNull(SEGMENT_START_FIELD)?.toIntOrNull(),
-                fields.getOrNull(SEGMENT_END_FIELD)?.toIntOrNull(),
-            )
-        } else {
-            null
+            else -> parsePediaEntry(entry) ?: parseArticleEntry(entry)
+                ?: ReaderEntrySnapshotCodec.parse(entry, currentSchema = schemaVersion == SCHEMA_VERSION)
         }
     }
 
@@ -265,13 +245,92 @@ object ShellStateSnapshot {
         }
     }
 
-    private const val READER_FIELD_COUNT = 4
-    private const val SEGMENT_START_FIELD = READER_FIELD_COUNT
-    private const val SEGMENT_END_FIELD = READER_FIELD_COUNT + 1
-    private const val SEGMENT_READER_FIELD_COUNT = 6
     private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"
     private const val PENDING_LINK_FIELD_COUNT = 3
-    private const val INVALID_OPTIONAL_FIELD = -1
+}
+
+/** Version-aware reader-route entry codec. Legacy field layouts remain readable; only the current schema is written. */
+private object ReaderEntrySnapshotCodec {
+    /** Parses a reader entry in either the current or legacy schema shape. */
+    fun parse(entry: String, currentSchema: Boolean): ShellRoute? {
+        val fields = entry.split(FIELD_SEPARATOR)
+        val kind = if (validShape(fields.size, currentSchema)) {
+            ShellRoute.PerekReader.Kind.entries.firstOrNull { it.routeName == fields[0] }
+        } else {
+            null
+        }
+        return kind?.let { buildRoute(it, parseFields(fields, currentSchema)) }
+    }
+
+    private fun validShape(fieldCount: Int, currentSchema: Boolean): Boolean = if (currentSchema) {
+        fieldCount == READER_FIELD_COUNT || fieldCount == SEGMENT_READER_FIELD_COUNT
+    } else {
+        fieldCount == LEGACY_READER_FIELD_COUNT || fieldCount == LEGACY_SEGMENT_READER_FIELD_COUNT
+    }
+
+    private fun parseFields(fields: List<String>, currentSchema: Boolean): ParsedReaderEntry {
+        val segmentStartField = if (currentSchema) SEGMENT_START_FIELD else LEGACY_SEGMENT_START_FIELD
+        val segmentEndField = if (currentSchema) SEGMENT_END_FIELD else LEGACY_SEGMENT_END_FIELD
+        return ParsedReaderEntry(
+            perekId = optionalInt(fields[PEREK_FIELD]),
+            pasuk = optionalInt(fields[PASUK_FIELD]),
+            article = optionalInt(fields[ARTICLE_FIELD]),
+            fraction = if (currentSchema) optionalInt(fields[FRACTION_FIELD]) else null,
+            segmentStart = fields.getOrNull(segmentStartField)?.toIntOrNull(),
+            segmentEnd = fields.getOrNull(segmentEndField)?.toIntOrNull(),
+        )
+    }
+
+    private fun buildRoute(kind: ShellRoute.PerekReader.Kind, fields: ParsedReaderEntry): ShellRoute? =
+        if (validTarget(fields) && validFraction(fields)) {
+            ShellRoute.PerekReader(
+                kind = kind,
+                perekId = fields.perekId,
+                pasukNumber = fields.pasuk,
+                articleId = fields.article,
+                segmentStart = fields.segmentStart,
+                segmentEnd = fields.segmentEnd,
+                pasukAnchorFractionMilli = fields.fraction,
+            )
+        } else {
+            null
+        }
+
+    private fun optionalInt(raw: String): Int? = raw.takeIf(String::isNotEmpty)
+        ?.let { it.toIntOrNull() ?: INVALID_OPTIONAL_FIELD }
+
+    private fun validTarget(fields: ParsedReaderEntry): Boolean {
+        val validPerek = fields.perekId == null || fields.perekId in 1..AppLink.LAST_PEREK_ID
+        val validPasuk = fields.pasuk == null || fields.pasuk >= 1
+        val validArticle = fields.article == null || fields.article >= 1
+        return validPerek && validPasuk && validArticle
+    }
+
+    private fun validFraction(fields: ParsedReaderEntry): Boolean = fields.fraction == null ||
+        (fields.fraction in 0 until INTRA_PASUK_FRACTION_SCALE && fields.pasuk != null)
+
+    private data class ParsedReaderEntry(
+        val perekId: Int?,
+        val pasuk: Int?,
+        val article: Int?,
+        val fraction: Int?,
+        val segmentStart: Int?,
+        val segmentEnd: Int?,
+    )
+
+    private const val PEREK_FIELD = 1
+    private const val PASUK_FIELD = 2
+    private const val ARTICLE_FIELD = 3
+    private const val LEGACY_READER_FIELD_COUNT = 4
+    private const val LEGACY_SEGMENT_START_FIELD = LEGACY_READER_FIELD_COUNT
+    private const val LEGACY_SEGMENT_END_FIELD = LEGACY_READER_FIELD_COUNT + 1
+    private const val LEGACY_SEGMENT_READER_FIELD_COUNT = 6
+    private const val FRACTION_FIELD = 4
+    private const val READER_FIELD_COUNT = 5
+    private const val SEGMENT_START_FIELD = READER_FIELD_COUNT
+    private const val SEGMENT_END_FIELD = READER_FIELD_COUNT + 1
+    private const val SEGMENT_READER_FIELD_COUNT = 7
+    private const val INTRA_PASUK_FRACTION_SCALE = 1000
 }
 
 private fun parsePediaEntry(entry: String): ShellRoute? {
@@ -315,6 +374,7 @@ private fun parseParashaEntry(entry: String): ShellRoute? {
 }
 
 private const val FIELD_SEPARATOR = ","
+private const val INVALID_OPTIONAL_FIELD = -1
 private const val PEDIA_CATEGORY_FIELD_COUNT = 3
 private const val ARTICLE_LIST_FIELDS = 3
 private const val ARTICLE_DETAIL_FIELDS = 5

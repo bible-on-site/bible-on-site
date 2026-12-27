@@ -145,9 +145,7 @@ internal class ReaderSearchOverlay(
             }
             close()
             if (perekId == surface.displayedPerekId) {
-                (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
-                    page.post { page.pasukLanding.scrollAfterLayout(target) }
-                }
+                surface.openLandingOnCurrentPage(target)
             } else {
                 surface.openLandingAt(perekId, target, userInitiated = true)
             }

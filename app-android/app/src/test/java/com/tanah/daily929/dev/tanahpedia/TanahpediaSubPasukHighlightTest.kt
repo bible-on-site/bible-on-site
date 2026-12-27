@@ -55,6 +55,15 @@ class TanahpediaSubPasukHighlightTest {
         navigation.updateCurrentReaderTarget(9, 3, null, preserveSegment = true)
         assertEquals(route, navigation.currentRoute())
 
+        navigation.updateCurrentReaderTarget(
+            perekId = 9,
+            pasukNumber = 3,
+            articleId = null,
+            pasukAnchorFractionMilli = 420,
+            preserveSegment = true,
+        )
+        assertEquals(route.copy(pasukAnchorFractionMilli = 420), navigation.currentRoute())
+
         navigation.openLinkedTarget(AppLink.Target(perekId = 9, pasukNumber = 3))
         assertEquals(route.readerWithoutSegment(), navigation.currentRoute())
 

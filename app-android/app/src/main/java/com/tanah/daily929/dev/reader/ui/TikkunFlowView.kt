@@ -4,11 +4,19 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
+import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import kotlin.math.floor
+
+/** A flow-local vertical target of one scripture line. */
+internal data class TikkunScrollTarget(
+    val topPx: Float,
+    val heightPx: Float,
+)
 
 /**
  * The תיקון קוראים continuous-flow rendering surface — pesukim flow inline
@@ -82,29 +90,129 @@ class TikkunFlowView(
 
     private var rawWords: List<PositionedWord> = emptyList()
     private var linesDirty = true
+    internal val anchorGeometry = AnchorGeometry()
 
     /**
-     * The canonical pasuk of the first drawable scripture word intersecting
-     * [viewportTopPx] in this view's coordinates. Pasuk markers and paragraph
+     * The canonical pasuk position of the first drawable scripture line at
+     * [viewportTopPx]. The fraction counts rendered scripture words, including
+     * repeated שניים מקרא copies in flow order, so it remains meaningful after
+     * the flow is rewrapped by a fold or resize. Pasuk markers and paragraph
      * whitespace carry no progress metadata, exactly like the reference.
      */
-    fun anchorPasukAt(viewportTopPx: Float): Int? {
-        var anchor: Int? = null
-        if (lines.isNotEmpty() && lineHeightPx > 0f) {
-            val firstLine = floor((viewportTopPx - paddingTop) / lineHeightPx)
-                .toInt()
-                .coerceIn(0, lines.lastIndex)
-            for (lineIndex in firstLine..lines.lastIndex) {
-                val word = lines[lineIndex].words.firstOrNull { positioned ->
-                    positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum > 0
-                }
-                if (word != null) {
-                    anchor = word.word.pasukNum
-                    break
+    internal fun anchorAt(viewportTopPx: Float): PasukViewportAnchor? = anchorGeometry.anchorAt(viewportTopPx)
+
+    /**
+     * Returns the flow-local line target of [pasukNum]. A precise fraction is
+     * resolved back to its scripture word after rewrap; a whole-pasuk landing
+     * includes the pasuk marker line when one is rendered.
+     */
+    internal fun scrollTargetPasuk(pasukNum: Int, fractionMilli: Int?): TikkunScrollTarget? =
+        anchorGeometry.scrollTargetPasuk(pasukNum, fractionMilli)
+
+    /** Canonical anchor measurement over the private shaped-flow model. */
+    internal inner class AnchorGeometry {
+        /** Whether the current logical flow owns [pasukNum], even before its first measure completes. */
+        fun containsPasuk(pasukNum: Int): Boolean = rawWords.any { positioned ->
+            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum == pasukNum
+        }
+
+        /** Measures the first drawable scripture line at [viewportTopPx]. */
+        fun anchorAt(viewportTopPx: Float): PasukViewportAnchor? {
+            val positioned = firstTextWordAt(viewportTopPx)
+            return positioned?.let { word ->
+                val pasukNum = word.word.pasukNum
+                val indices = textWordIndices(pasukNum)
+                val wordIndex = rawWords.indexOfFirst { it === word }
+                val ordinal = indices.indexOf(wordIndex)
+                if (ordinal < 0) {
+                    null
+                } else {
+                    PasukViewportAnchor(
+                        pasukNum,
+                        PasukAnchorProgression.measuredFractionMilli(
+                            occurrenceIndex = 0,
+                            unitIndex = ordinal,
+                            occurrenceUnitCounts = listOf(indices.size),
+                        ),
+                    )
                 }
             }
         }
-        return anchor
+
+        /** Resolves [fractionMilli] back to the line containing its scripture word after rewrap. */
+        fun scrollTargetPasuk(pasukNum: Int, fractionMilli: Int?): TikkunScrollTarget? {
+            val indices = if (lines.isNotEmpty() && lineHeightPx > 0f) textWordIndices(pasukNum) else emptyList()
+            val location = if (indices.isEmpty()) {
+                null
+            } else {
+                PasukAnchorProgression.locate(fractionMilli ?: 0, occurrenceUnitCounts = listOf(indices.size))
+            }
+            val positioned = location?.let { anchorLocation ->
+                val scriptureIndex = indices[anchorLocation.unitIndex]
+                val targetIndex = if (fractionMilli == null) {
+                    markerIndexBefore(scriptureIndex) ?: scriptureIndex
+                } else {
+                    scriptureIndex
+                }
+                rawWords.getOrNull(targetIndex)
+            }
+            return positioned?.let {
+                TikkunScrollTarget(
+                    topPx = paddingTop + it.line * lineHeightPx,
+                    heightPx = lineHeightPx,
+                )
+            }
+        }
+
+        private fun firstTextWordAt(
+            viewportTopPx: Float,
+        ): PositionedWord? = if (lines.isEmpty() || lineHeightPx <= 0f) {
+            null
+        } else {
+            val firstLine = floor((viewportTopPx - paddingTop) / lineHeightPx)
+                .toInt()
+                .coerceIn(0, lines.lastIndex)
+            val upcoming = (firstLine..lines.lastIndex).asSequence()
+                .mapNotNull { lineIndex -> textWordAt(lineIndex, fromEnd = false) }
+                .firstOrNull()
+            val trailingStart = (firstLine - 1).coerceAtMost(lines.lastIndex)
+            val trailing = if (trailingStart < 0) {
+                null
+            } else {
+                // Intentional trailing whitespace has no upcoming scripture. The end of
+                // the last realized pasuk remains the canonical reading edge there.
+                (trailingStart downTo 0).asSequence()
+                    .mapNotNull { lineIndex -> textWordAt(lineIndex, fromEnd = true) }
+                    .firstOrNull()
+            }
+            upcoming ?: trailing
+        }
+
+        private fun textWordAt(lineIndex: Int, fromEnd: Boolean): PositionedWord? {
+            val words = lines[lineIndex].words
+            return if (fromEnd) {
+                words.lastOrNull(::isScriptureWord)
+            } else {
+                words.firstOrNull(::isScriptureWord)
+            }
+        }
+
+        private fun isScriptureWord(positioned: PositionedWord): Boolean =
+            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum > 0
+
+        private fun markerIndexBefore(scriptureIndex: Int): Int? {
+            for (index in scriptureIndex - 1 downTo 0) {
+                val positioned = rawWords[index]
+                if (positioned.word.kind == TikkunWordKind.TEXT) {
+                    return index.takeIf { positioned.word.pasukNum == 0 }
+                }
+            }
+            return null
+        }
+
+        private fun textWordIndices(pasukNum: Int): List<Int> = rawWords.mapIndexedNotNull { index, positioned ->
+            if (positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum == pasukNum) index else null
+        }
     }
 
     /**

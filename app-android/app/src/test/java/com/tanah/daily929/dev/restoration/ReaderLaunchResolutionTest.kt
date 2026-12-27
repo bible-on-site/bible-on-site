@@ -4,7 +4,6 @@ import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The reader initial-perek resolution chain — first match wins in reference order. */
@@ -49,7 +48,12 @@ class ReaderLaunchResolutionTest {
         val navigation = ShellNavigationModel()
         navigation.push(ShellRoute.HomeSearch)
         navigation.push(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId = 42))
-        navigation.updateCurrentReaderTarget(perekId = 42, pasukNumber = 7, articleId = null)
+        navigation.updateCurrentReaderTarget(
+            perekId = 42,
+            pasukNumber = 7,
+            articleId = null,
+            pasukAnchorFractionMilli = 388,
+        )
         navigation.navigateRailDestination(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
         navigation.pop()
 
@@ -60,6 +64,7 @@ class ReaderLaunchResolutionTest {
 
         assertEquals(42, resolution.perekId)
         assertEquals(7, resolution.pasukNumber)
+        assertEquals(388, resolution.pasukAnchorFractionMilli)
         assertEquals(ReaderLaunchResolution.Source.SEARCH_LANDING, resolution.source)
     }
 

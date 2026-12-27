@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.reader.ui
 
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -7,61 +8,77 @@ import org.junit.Test
 internal class PasukLandingRequestTest {
     @Test
     fun `scrolling in Tikkun Korim supersedes a link queued for pasuk rows`() {
-        val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11) }
+        val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11, 625) }
+        val movement = anchor(19, 120)
 
         assertNull(request.takeIfReady(ready = false))
-        assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
+        assertEquals(movement, request.positionToSave(movement, ReaderAnchorChange.MOVEMENT))
 
         assertNull(request.takeIfReady(ready = true))
     }
 
     @Test
     fun `layout measurement does not cancel a landing while rows load`() {
-        val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11) }
+        val target = ReaderLandingTarget.Pasuk(11, 625)
+        val request = PasukLandingRequest().apply { this.target = target }
 
         assertNull(request.takeIfReady(ready = false))
-        assertNull(request.positionToSave(1, ReaderAnchorChange.MEASUREMENT))
+        assertNull(request.positionToSave(anchor(1, 0), ReaderAnchorChange.MEASUREMENT))
 
-        assertEquals(ReaderLandingTarget.Pasuk(11), request.takeIfReady(ready = true))
+        assertEquals(target, request.takeIfReady(ready = true))
         assertNull(request.takeIfReady(ready = true))
     }
 
     @Test
     fun `layout clamping after changing Shnayim Mikra keeps a queued pasuk link`() {
-        val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11) }
+        val target = ReaderLandingTarget.Pasuk(11)
+        val request = PasukLandingRequest().apply { this.target = target }
 
-        assertNull(request.positionToSave(23, ReaderAnchorChange.LAYOUT))
+        assertNull(request.positionToSave(anchor(23, 990), ReaderAnchorChange.LAYOUT))
 
-        assertEquals(ReaderLandingTarget.Pasuk(11), request.takeIfReady(ready = true))
+        assertEquals(target, request.takeIfReady(ready = true))
     }
 
     @Test
     fun `layout keeps an intentional anchor but can save a position when none exists`() {
         val request = PasukLandingRequest()
+        val durable = anchor(2, 800)
+        val measured = anchor(1, 100)
+        val movement = anchor(3, 350)
+        val target = ReaderLandingTarget.Pasuk(11, 625)
 
-        assertEquals(2, request.positionToSave(1, ReaderAnchorChange.LAYOUT, durableAnchor = 2))
-        assertEquals(1, request.positionToSave(1, ReaderAnchorChange.LAYOUT))
-        assertEquals(3, request.positionToSave(3, ReaderAnchorChange.MOVEMENT, durableAnchor = 2))
+        assertEquals(durable, request.positionToSave(measured, ReaderAnchorChange.LAYOUT, durableAnchor = durable))
+        assertEquals(measured, request.positionToSave(measured, ReaderAnchorChange.LAYOUT))
+        assertEquals(movement, request.positionToSave(movement, ReaderAnchorChange.MOVEMENT, durableAnchor = durable))
 
-        request.target = ReaderLandingTarget.Pasuk(11)
-        assertNull(request.positionToSave(1, ReaderAnchorChange.LAYOUT, durableAnchor = 2))
-        assertEquals(ReaderLandingTarget.Pasuk(11), request.takeIfReady(ready = true))
+        request.target = target
+        assertNull(request.positionToSave(measured, ReaderAnchorChange.LAYOUT, durableAnchor = durable))
+        assertEquals(target, request.takeIfReady(ready = true))
+    }
+
+    @Test
+    fun `completed landings save their measured intra pasuk position`() {
+        val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11, 625) }
+        val landed = anchor(11, 620)
+
+        assertEquals(landed, request.positionToSave(landed, ReaderAnchorChange.LANDING))
+        assertNull(request.takeIfReady(ready = true))
     }
 
     @Test
     fun `scroll to beginning saves the new position after the menu moves the viewport`() {
         val request = PasukLandingRequest()
-        assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
+        assertEquals(anchor(19, 450), request.positionToSave(anchor(19, 450), ReaderAnchorChange.MOVEMENT))
 
-        assertEquals(1, request.positionToSave(1, ReaderAnchorChange.MOVEMENT))
+        assertEquals(anchor(1, 0), request.positionToSave(anchor(1, 0), ReaderAnchorChange.MOVEMENT))
     }
 
     @Test
     fun `keyboard and accessibility viewport movements save the reached pasuk without a touch gesture`() {
         val request = PasukLandingRequest()
 
-        assertEquals(14, request.positionToSave(14, ReaderAnchorChange.MOVEMENT))
-        assertEquals(20, request.positionToSave(20, ReaderAnchorChange.MOVEMENT))
+        assertEquals(anchor(14, 10), request.positionToSave(anchor(14, 10), ReaderAnchorChange.MOVEMENT))
+        assertEquals(anchor(20, 20), request.positionToSave(anchor(20, 20), ReaderAnchorChange.MOVEMENT))
     }
 
     @Test
@@ -75,9 +92,12 @@ internal class PasukLandingRequestTest {
                 searchPhrase = "הערה",
             )
         }
+        val movement = anchor(19, 120)
 
-        assertEquals(19, request.positionToSave(19, ReaderAnchorChange.MOVEMENT))
+        assertEquals(movement, request.positionToSave(movement, ReaderAnchorChange.MOVEMENT))
 
         assertNull(request.takeIfReady(ready = true))
     }
+
+    private fun anchor(pasukNum: Int, fractionMilli: Int? = null) = PasukViewportAnchor(pasukNum, fractionMilli)
 }

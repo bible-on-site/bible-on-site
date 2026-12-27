@@ -1,0 +1,43 @@
+package com.tanah.daily929.dev.restoration
+
+import com.tanah.daily929.dev.navigation.ShellRoute
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Reader-route snapshot schema compatibility and segmented intra-pasuk progression. */
+class ShellReaderSnapshotSchemaTest {
+    /** Legacy segmented reader payloads keep their original field positions. */
+    @Test
+    fun `schema v3 segmented search reader routes restore without progression`() {
+        val restored = ShellStateSnapshot.deserialize("v3;transient,0,0,0;searchReader,9,3,,0,1")
+
+        assertEquals(
+            ShellRoute.PerekReader(
+                ShellRoute.PerekReader.Kind.SEARCH,
+                perekId = 9,
+                pasukNumber = 3,
+                segmentStart = 0,
+                segmentEnd = 1,
+            ),
+            restored?.routes?.singleOrNull(),
+        )
+    }
+
+    /** Search segment bounds keep their field positions when intra-pasuk progression is present. */
+    @Test
+    fun `segmented search reader routes round trip with intra pasuk progression`() {
+        val route = ShellRoute.PerekReader(
+            ShellRoute.PerekReader.Kind.SEARCH,
+            perekId = 9,
+            pasukNumber = 3,
+            segmentStart = 0,
+            segmentEnd = 1,
+            pasukAnchorFractionMilli = 640,
+        )
+
+        val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, route))
+
+        assertEquals("v4;transient,0,0,0;searchReader,9,3,,640,0,1", payload)
+        assertEquals(route, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
+    }
+}

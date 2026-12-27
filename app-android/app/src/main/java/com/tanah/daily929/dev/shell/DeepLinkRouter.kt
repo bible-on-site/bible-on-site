@@ -84,7 +84,7 @@ internal class DeepLinkRouter(
 
 internal fun PerekReaderSurface.openScriptureLink(target: AppLink.Target) {
     deliverScriptureLink(target, leaveArticles = { if (articleMode.open) articleMode.show(false) }) { perek, pasuk ->
-        openLandingAt(perek, pasuk?.let(ReaderLandingTarget::Pasuk))
+        openLandingAt(perek, pasuk?.let { ReaderLandingTarget.Pasuk(it) })
     }
 }
 

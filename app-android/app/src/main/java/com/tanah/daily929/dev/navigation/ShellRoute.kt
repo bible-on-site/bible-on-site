@@ -35,6 +35,12 @@ sealed interface ShellRoute {
         val articleId: Int? = null,
         val segmentStart: Int? = null,
         val segmentEnd: Int? = null,
+        /**
+         * Live intra-pasuk reading progression in thousandths of the rendered canonical
+         * units of [pasukNumber], or null for an explicit whole-pasuk landing. This is
+         * recreation state only; deep links and search landings never carry it.
+         */
+        val pasukAnchorFractionMilli: Int? = null,
     ) : ShellRoute {
         override val routeName: String = kind.routeName
 

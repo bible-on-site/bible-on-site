@@ -57,10 +57,18 @@ class ShellNavigationModelReaderPositionTest {
             ),
         )
 
-        assertTrue(model.updateCurrentReaderTarget(perekId = 11, pasukNumber = 9, articleId = null))
+        assertTrue(
+            model.updateCurrentReaderTarget(
+                perekId = 11,
+                pasukNumber = 9,
+                articleId = null,
+                pasukAnchorFractionMilli = 512,
+            ),
+        )
         val updated = model.currentRoute() as ShellRoute.PerekReader
         assertEquals(11, updated.perekId)
         assertEquals(9, updated.pasukNumber)
+        assertEquals(512, updated.pasukAnchorFractionMilli)
         assertNull(updated.articleId)
         assertEquals(2, model.stackSnapshot().size)
     }
