@@ -34,6 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.perushim.PerushNoteChapter
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.readerWheelOverflow
 import com.tanah.daily929.dev.shell.automationResourceId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -91,7 +92,9 @@ private fun DockedPerushim(
         Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
             when (view) {
                 PerushimCompanionView.LOADING -> CircularProgressIndicator()
-                PerushimCompanionView.SELECTOR -> PerushimSelector(controller) { memory.choosing = true }
+                PerushimCompanionView.SELECTOR -> PerushimSelector(controller, surface.readerInput::overflow) {
+                    memory.choosing = true
+                }
                 PerushimCompanionView.READING -> CompanionReading(controller, surface, memory, rows)
             }
         }
@@ -124,7 +127,11 @@ private fun CompanionReading(
     val listState = memory.readingListFor(surface.displayedPerekId)
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().automationResourceId("CompanionPerushimReading"),
+        modifier = Modifier.fillMaxSize().automationResourceId("CompanionPerushimReading")
+            .readerWheelOverflow(
+                canScroll = { if (it > 0) listState.canScrollForward else listState.canScrollBackward },
+                onOverflow = surface.readerInput::overflow,
+            ),
     ) {
         items(rows, key = { row -> "${row.pasukNum}:${row.display.perushId}" }) { row ->
             Column {

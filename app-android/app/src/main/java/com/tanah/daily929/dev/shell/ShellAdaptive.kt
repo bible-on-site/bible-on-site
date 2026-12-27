@@ -137,13 +137,13 @@ internal object ShellAdaptive {
      * child, so it occupies the physical right edge: the content origin does
      * not move, but its usable width excludes the rail lane.
      */
-    fun windowInsideNavigationRail(window: ShellWindowMetrics, railVisible: Boolean): ShellWindowMetrics =
-        if (railVisible) {
+    fun windowInsideNavigationRail(window: ShellWindowMetrics, contentWidthDp: Float): ShellWindowMetrics =
+        if (contentWidthDp < window.widthDp) {
             windowInsideInsets(
                 window = window,
                 leftDp = 0f,
                 topDp = 0f,
-                rightDp = NAVIGATION_RAIL_WIDTH_DP,
+                rightDp = window.widthDp - contentWidthDp,
                 bottomDp = 0f,
             )
         } else {

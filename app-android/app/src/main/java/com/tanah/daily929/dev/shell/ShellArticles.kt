@@ -99,6 +99,7 @@ internal class ShellArticles(
                     ShellRoute.ArticleList(perekId = perek),
                     ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates()),
                     listActions(back = null),
+                    onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
                 )
             }
         }

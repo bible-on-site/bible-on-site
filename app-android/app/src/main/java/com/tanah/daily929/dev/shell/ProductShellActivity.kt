@@ -14,6 +14,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
+import com.tanah.daily929.dev.reader.ui.ReaderScrollView
+import com.tanah.daily929.dev.reader.ui.readerKeyCommand
+import com.tanah.daily929.dev.reader.ui.readerSpacePreemptsScroll
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import java.util.UUID
 
@@ -131,12 +135,43 @@ open class ProductShellActivity : ComponentActivity() {
     }
 
     private inner class ReaderKeyCallback(private val delegate: Window.Callback) : Window.Callback by delegate {
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        private val ownedKeys = mutableSetOf<Int>()
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean = when {
+            event.keyCode in ownedKeys -> {
+                if (event.action == KeyEvent.ACTION_UP) ownedKeys.remove(event.keyCode)
+                true
+            }
+            event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
+            readerSpacePreemptsScroll(
+                event.keyCode,
+                focusedOnScripture = currentFocus is ReaderScrollView,
+                initialUnmodifiedDown =
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
+            ) && handleReaderKey(event) -> true
+            delegate.dispatchKeyEvent(event) -> true
+            event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
+            else -> handleReaderKey(event)
+        }
+
+        private fun dismissOnEscape(event: KeyEvent): Boolean =
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers() &&
+                controller.backPipeline.dismissTransient().also { handled ->
+                    if (handled) ownedKeys.add(event.keyCode)
+                }
+
+        private fun handleReaderKey(event: KeyEvent): Boolean {
             val state = controller.state
-            val carousel = state.readerSurface?.carousel
-            val readerOwnsKeys = !state.indexPickerVisible && !state.exitPromptVisible &&
-                currentFocus?.onCheckIsTextEditor() != true
-            return (readerOwnsKeys && carousel?.handlePageTurnKey(event) == true) || delegate.dispatchKeyEvent(event)
+            val command = readerKeyCommand(event.keyCode)
+            return when {
+                state.indexPickerVisible || state.exitPromptVisible || currentFocus?.onCheckIsTextEditor() == true ->
+                    false
+                command == null || (command != ReaderKeyCommand.SCROLL && event.repeatCount != 0) ->
+                    false
+                else -> (state.readerSurface?.readerInput?.key(event) == true).also { handled ->
+                    if (handled && command != ReaderKeyCommand.SCROLL) ownedKeys.add(event.keyCode)
+                }
+            }
         }
     }
 

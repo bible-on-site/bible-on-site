@@ -34,7 +34,10 @@ internal fun HingeClearAlertDialog(
     WithHingeClearDialog(onDismissRequest, properties) { placement, windowProperties ->
         AlertDialog(
             onDismissRequest = onDismissRequest,
-            confirmButton = content.confirmButton,
+            confirmButton = {
+                if (windowProperties.dismissOnBackPress) DismissDialogOnEscape(onDismissRequest)
+                content.confirmButton()
+            },
             modifier = placement.then(modifier),
             dismissButton = content.dismissButton,
             title = content.title,
@@ -53,6 +56,7 @@ internal fun HingeClearDialog(
 ) {
     WithHingeClearDialog(onDismissRequest, properties) { placement, windowProperties ->
         Dialog(onDismissRequest, windowProperties) {
+            if (windowProperties.dismissOnBackPress) DismissDialogOnEscape(onDismissRequest)
             val width = if (properties.usePlatformDefaultWidth && !windowProperties.usePlatformDefaultWidth) {
                 Modifier.widthIn(max = 560.dp)
             } else {

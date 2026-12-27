@@ -9,6 +9,17 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     private var programmaticScrollDepth = 0
     var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
     var onTouchStart: (() -> Unit)? = null
+    var onWheelOverflow: ((Int) -> Boolean)? = null
+
+    init {
+        isFocusableInTouchMode = true
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val step = event.readerWheelStep()
+        val atEdge = step != 0 && !canScrollVertically(step)
+        return super.dispatchGenericMotionEvent(event) || (atEdge && onWheelOverflow?.invoke(step) == true)
+    }
 
     /**
      * Set while a nested horizontal control has not locked its drag axis. Scoped to this
@@ -19,6 +30,7 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             holdScroll = false
+            if (!hasFocus() && rootView.findFocus()?.onCheckIsTextEditor() != true) requestFocus()
             onTouchStart?.invoke()
         }
         return super.dispatchTouchEvent(event)

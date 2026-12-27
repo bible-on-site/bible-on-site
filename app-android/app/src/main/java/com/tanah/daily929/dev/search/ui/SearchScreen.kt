@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.search.SearchFilterState
 import com.tanah.daily929.dev.search.SearchSelectionSummary
 import com.tanah.daily929.dev.search.SearchSort
+import com.tanah.daily929.dev.shell.DismissDialogOnEscape
 
 /**
  * The unified search surface — the Compose port of the reference
@@ -276,6 +277,7 @@ private fun SearchSheetHost(
 ) {
     sheet ?: return
     ModalBottomSheet(onDismissRequest = actions.dismiss) {
+        DismissDialogOnEscape(actions.dismiss)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(
                 modifier = Modifier

@@ -174,7 +174,7 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue(
             "focused pasuk overlay did not open after a true double tap at $pasukBounds " +
                 "on ${device.displayWidth}x${device.displayHeight}",
-            ui.waitForResource("FocusedPasukOverlay", INTERACTION_TIMEOUT_MS),
+            ui.waitForResource(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS),
         )
         for (automationId in listOf(
             "FocusedPerushimCollection",
@@ -193,7 +193,7 @@ class ReaderPerushimUiAutomatorTest {
         device.pressBack()
         assertTrue(
             "focused pasuk overlay did not close through Back",
-            ui.waitUntilGone("FocusedPasukOverlay", INTERACTION_TIMEOUT_MS),
+            ui.waitUntilGone(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS),
         )
         assertTrue(
             "scripture carousel did not return to accessibility after the focused overlay closed",
@@ -252,7 +252,7 @@ class ReaderPerushimUiAutomatorTest {
         )
     }
 
-    /** Physical page keys retarget the live reader in Hebrew reading order. */
+    /** Horizontal keys retarget the live reader in Hebrew reading order. */
     @Test
     fun eHardwarePageKeysRetargetTheReader() {
         assertTrue(
@@ -264,9 +264,7 @@ class ReaderPerushimUiAutomatorTest {
         ui.objectForResource(ID_PASUK_TEXT).click()
         for ((key, expectedTitle) in listOf(
             KeyEvent.KEYCODE_DPAD_LEFT to "בראשית יב",
-            KeyEvent.KEYCODE_PAGE_DOWN to "בראשית יג",
-            KeyEvent.KEYCODE_DPAD_RIGHT to "בראשית יב",
-            KeyEvent.KEYCODE_PAGE_UP to "בראשית יא",
+            KeyEvent.KEYCODE_DPAD_RIGHT to "בראשית יא",
         )) {
             assertTrue("could not inject key $key", device.pressKeyCode(key))
             assertTrue(
@@ -279,7 +277,7 @@ class ReaderPerushimUiAutomatorTest {
         }
     }
 
-    /** Page Down must transfer vertical keyboard scrolling to the newly visible scripture. */
+    /** A turn transfers vertical keyboard scrolling to the newly visible scripture. */
     @Test
     fun fPageDownMovesVerticalScrollingToTheVisiblePerek() {
         val pages = ScripturePages()
@@ -291,7 +289,7 @@ class ReaderPerushimUiAutomatorTest {
         }
         assertTrue("the starting scripture ScrollView did not take focus", focused)
 
-        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue("could not inject Left", device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         val visible = pages.awaitVisibleScroll(NEXT_PEREK)
         val before = pages.offsets(previous, visible)
         assertTrue("the previous perek must remain attached to reproduce stale focus", before.previousAttached)
@@ -300,6 +298,9 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue("the previous perek was detached during vertical scrolling", after.previousAttached)
         assertEquals("Down scrolled the hidden perek", before.previous, after.previous)
         assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
+        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue("Page Down did not scroll the visible perek", pages.awaitMovement(previous, visible, after).visible >
+            after.visible)
     }
 
     /** Exact commentary landings expose inline rows even when the chapter is in the continuous tikkun flow. */
@@ -334,6 +335,27 @@ class ReaderPerushimUiAutomatorTest {
             "pesukim rows did not return for the exact perush landing",
             ui.waitForResource(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
         )
+    }
+
+    /** Escape dismisses focused reading before exiting the fullscreen beneath it. */
+    @Test
+    fun hEscapeClosesFocusedPasukBeforeExitingFullscreen() {
+        ui.objectForResource(ID_FULLSCREEN).click()
+        assertTrue(ui.waitForResource(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS))
+        val bounds = ui.objectForResource(ID_PASUK_TEXT).visibleBounds
+        ReaderTaps(instrumentation).doubleTapAt(bounds.centerX(), bounds.centerY())
+        assertTrue(ui.waitForResource(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS))
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue(
+            "the first Escape did not close the focused pasuk",
+            ui.waitUntilGone(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(
+            "the first Escape also exited fullscreen",
+            ui.waitForResource(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue(ui.waitUntilGone(ID_EXIT_FULLSCREEN, INTERACTION_TIMEOUT_MS))
     }
 
     /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
@@ -449,6 +471,7 @@ class ReaderPerushimUiAutomatorTest {
         private const val ID_PERUSHIM_CHEVRON = "PerushimChevronButton"
         private const val ID_READER_BOTTOM_BAR = "ReaderBottomBarSurface"
         private const val ID_FULLSCREEN = "FullScreenButton"
+        private const val ID_FOCUSED_PASUK = "FocusedPasukOverlay"
         private const val ID_EXIT_FULLSCREEN = "ExitFullScreenButton"
         private const val ID_SELECTION_BAR = "SelectionBar"
         private const val ID_SELECTION_BACK = "SelectionBackButton"
