@@ -29,7 +29,11 @@ The changes update repository assets for subsequent builds. App-store listing ar
 
 ## Release upgrades
 
-[Upgrade Al Heperek Font](../../.github/workflows/upgrade-al-heperek-font.yml) runs daily and supports a manual run on the default branch. If a PR from `automation/al-heperek-font` to the default branch is open, the workflow waits for it to merge or close before preparing another upgrade. This preserves the PR's commits and review evidence. The workflow reads the private release with a GitHub App installation token scoped to Contents read on the font repository. The consumer repository holds the app client ID in `FONT_RELEASE_READER_CLIENT_ID` and its key in the `FONT_RELEASE_READER_PRIVATE_KEY` Actions secret. The workflow uses `BOT_PAT` to open the upgrade PR on the automation branch. The workflow imports only a newer stable release into `web/shared/branding/`, verifies the GitHub archive digest and each copied asset against the release manifest, and regenerates the shared derived assets every consumer stages from. The PR stays open for typography, logo and license review before merge.
+[Upgrade Al Heperek Font](../../.github/workflows/upgrade-al-heperek-font.yml) runs daily and accepts manual runs on `master`. When the font repository publishes a stable release, its notifier on `main` uses the separate Al Heperek Release Dispatch app to trigger the same workflow on `master`. If a PR from `automation/al-heperek-font` to the default branch is open, the workflow skips the upgrade to preserve that PR's commits and review evidence.
+
+The Al Heperek Font Reader app's workload federation policy trusts only `.github/workflows/upgrade-al-heperek-font.yml` in `bible-on-site/bible-on-site` on `master` for `schedule` and `workflow_dispatch` events. The upgrade job uses the `FONT_RELEASE_READER_CLIENT_ID` repository variable and its GitHub Actions OIDC token to obtain a short-lived installation token with read access to contents in `bible-on-site/al-heperek-font` only.
+
+The workflow imports only a newer stable release into `web/shared/branding/`. It verifies the archive against GitHub's SHA-256 digest and each copied asset against the release manifest, then regenerates the shared derived assets. It uses the separate `BOT_PAT` secret to open the upgrade PR for typography, logo and license review before merge.
 
 ## Validation and rollback
 
