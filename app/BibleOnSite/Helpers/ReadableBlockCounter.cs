@@ -497,13 +497,15 @@ public static class ReadableBlockCounter
     /// would classify every astral letter or digit as a surrogate.</summary>
     private static bool HasWordChar(string text)
     {
-        for (var i = 0; i < text.Length; i += 1)
+        var i = 0;
+        while (i < text.Length)
         {
             int codePoint;
+            var width = 1;
             if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
             {
                 codePoint = char.ConvertToUtf32(text[i], text[i + 1]);
-                i += 1;
+                width = 2;
             }
             else
             {
@@ -513,6 +515,7 @@ public static class ReadableBlockCounter
             {
                 return true;
             }
+            i += width;
         }
         return false;
     }

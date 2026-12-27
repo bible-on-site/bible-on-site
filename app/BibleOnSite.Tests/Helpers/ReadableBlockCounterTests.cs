@@ -75,10 +75,12 @@ public sealed class ReadableBlockCounterTests
         // it is visible when no valid close follows.
         ReadableBlockCounter.Count("<script>x</scriptx><p>א</p>").Should().Be(0);
         ReadableBlockCounter.Count("<script>x</scriptש><p>א</p>").Should().Be(0);
-        // Unterminated script/style raw text consumes through EOF.
+        // Unterminated script/style raw text consumes through EOF, including a
+        // close-prefix fragment that itself reaches EOF without a closing '>'.
         ReadableBlockCounter.Count("א<script").Should().Be(1);
         ReadableBlockCounter.Count("<script>hidden<p>א</p>").Should().Be(0);
         ReadableBlockCounter.Count("<style>hidden<p>א</p>").Should().Be(0);
+        ReadableBlockCounter.Count("<script>x</script").Should().Be(0);
     }
 
     [Fact]
@@ -88,6 +90,9 @@ public sealed class ReadableBlockCounterTests
         ReadableBlockCounter.Count(concrete).Should().Be(2);
         ReadableBlockCounter.Count("<p title=\"<script>\">one</p><script>x</script><p>two</p>").Should().Be(2);
         ReadableBlockCounter.Count("<p title='<style>'>one</p><style>x</style><p>two</p>").Should().Be(2);
+        // Unquoted attribute text is scanned through its whitespace boundary;
+        // a script-looking substring there is still attribute text.
+        ReadableBlockCounter.Count("<p title=<script x>>one</p><script>x</script><p>two</p>").Should().Be(2);
     }
 
     [Fact]
