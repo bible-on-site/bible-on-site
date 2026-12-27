@@ -42,11 +42,17 @@ internal fun HomeHeaderSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = ShellCopy.WORDMARK,
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(HomeIcon.Book.vector, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = ShellCopy.WORDMARK,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
             TextButton(
                 onClick = onPreferences,
                 modifier = Modifier

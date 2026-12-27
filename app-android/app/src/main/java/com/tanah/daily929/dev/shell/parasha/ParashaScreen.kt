@@ -38,12 +38,11 @@ internal fun ParashaScreen(
     state: ShellState,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
-    onSelectParasha: (Int) -> Unit,
-    onBackToList: () -> Unit,
-    onOpenPerek: (Int) -> Unit,
+    navigation: ParashaNavigation,
 ) {
     val context = LocalContext.current
     val perekCatalog = state.catalog
+    val scroll = remember(state) { state.parashaScroll }
     val uiState = remember(context, perekCatalog, state.preferenceStore) {
         ParashaUiState(context, perekCatalog, state.preferenceStore)
     }
@@ -56,36 +55,34 @@ internal fun ParashaScreen(
 
     val loadedCatalog = uiState.catalog
     val activeUnit = selectedUnitId?.let { loadedCatalog?.getParasha(it) }
+    val layout = ParashaLayout(capsuleVisible, windowMetrics)
     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         when {
             uiState.catalogLoading -> ParashaLoadingState()
             loadedCatalog == null || !loadedCatalog.isAvailable -> ParashaUnavailableState()
             activeUnit != null -> ParashaReaderContent(
                 unit = activeUnit,
-                adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId),
-                rows = uiState.rows,
-                rowsLoading = uiState.rowsLoading,
-                aliyahCustom = uiState.aliyahCustom,
-                haftaraCustom = uiState.haftaraCustom,
-                perekCatalog = perekCatalog,
-                preferences = state.preferences,
-                taamimTable = uiState.taamimTable,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
+                listState = remember(scroll, activeUnit.unitId) { scroll.readerFor(activeUnit.unitId) },
+                data = ParashaReaderData(
+                    adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId),
+                    rows = uiState.rows,
+                    rowsLoading = uiState.selectedUnitId != activeUnit.unitId || uiState.rowsLoading,
+                    aliyahCustom = uiState.aliyahCustom,
+                    haftaraCustom = uiState.haftaraCustom,
+                ),
+                display = ParashaDisplay(perekCatalog, state.preferences, uiState.taamimTable, layout),
                 callbacks = ParashaReaderCallbacks(
-                    onBackToList = onBackToList,
-                    onSelectParasha = onSelectParasha,
+                    navigation = navigation,
                     onSelectAliyahCustom = uiState::selectAliyahCustom,
                     onSelectHaftaraCustom = uiState::selectHaftaraCustom,
-                    onOpenPerek = onOpenPerek,
                 ),
             )
             else -> ParashaListContent(
                 catalog = loadedCatalog,
+                listState = scroll.catalog,
                 perekCatalog = perekCatalog,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
-                onSelectParasha = onSelectParasha,
+                layout = layout,
+                onSelectParasha = navigation.onSelectParasha,
             )
         }
     }

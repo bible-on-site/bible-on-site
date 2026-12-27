@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -24,7 +23,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -46,6 +44,31 @@ import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 import kotlinx.coroutines.launch
 
+internal class ParashaReaderData(
+    val adjacent: Pair<ParashaUnit?, ParashaUnit?>,
+    val rows: List<ParashaDisplayRow>,
+    val rowsLoading: Boolean,
+    val aliyahCustom: String,
+    val haftaraCustom: String,
+)
+
+internal class ParashaLayout(val capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
+    val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
+}
+
+internal class ParashaDisplay(
+    val perekCatalog: PerekCatalog?,
+    val preferences: AppPreferences?,
+    val taamimTable: TaamimVariantsTable?,
+    val layout: ParashaLayout,
+)
+
+private class ParashaRowText(
+    val inputs: PasukDisplayInputs,
+    val fontSp: Float,
+    val letterSpacingSp: Float,
+)
+
 /**
  * Renders one weekly parasha unit with live Aliyah & Haftarah custom selectors,
  * Torah + Haftarah scripture rows respecting user masking/font preferences,
@@ -54,30 +77,26 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ParashaReaderContent(
     unit: ParashaUnit,
-    adjacent: Pair<ParashaUnit?, ParashaUnit?>,
-    rows: List<ParashaDisplayRow>,
-    rowsLoading: Boolean,
-    aliyahCustom: String,
-    haftaraCustom: String,
-    perekCatalog: PerekCatalog?,
-    preferences: AppPreferences?,
-    taamimTable: TaamimVariantsTable?,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    listState: LazyListState,
+    data: ParashaReaderData,
+    display: ParashaDisplay,
     callbacks: ParashaReaderCallbacks,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(unit.unitId) { listState.scrollToItem(0) }
     val coroutineScope = rememberCoroutineScope()
-    val displayInputs = remember(preferences, taamimTable) { parashaDisplayInputs(preferences, taamimTable) }
-    val pasukFontSp = readerFontSp(preferences)
-    val letterSpacingSp = readerLetterSpacingSp(preferences)
-    val torahRangeLabel = remember(unit, perekCatalog) {
-        ParashaDisplayBuilder.rangeLabel(unit.torahRange, perekCatalog)
+    val displayInputs = remember(display.preferences, display.taamimTable) {
+        parashaDisplayInputs(display.preferences, display.taamimTable)
     }
-    val firstHaftaraIndex = remember(rows) { firstHaftaraRowIndex(rows) }
-    val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
-    val topPadding = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else HEADER_PADDING_DP.dp
+    val rowText = ParashaRowText(
+        displayInputs,
+        readerFontSp(display.preferences),
+        readerLetterSpacingSp(display.preferences),
+    )
+    val torahRangeLabel = remember(unit, display.perekCatalog) {
+        ParashaDisplayBuilder.rangeLabel(unit.torahRange, display.perekCatalog)
+    }
+    val firstHaftaraIndex = remember(data.rows) { firstHaftaraRowIndex(data.rows) }
+    val maxWidthDp = display.layout.maxWidthDp
+    val topPadding = if (display.layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else HEADER_PADDING_DP.dp
 
     Column(
         modifier = Modifier
@@ -86,77 +105,72 @@ internal fun ParashaReaderContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ParashaReaderHeader(
-            unit = unit,
-            torahRangeLabel = torahRangeLabel,
-            adjacent = adjacent,
-            hasHaftara = firstHaftaraIndex >= 0,
-            topPaddingDp = topPadding.value,
-            maxWidthDp = maxWidthDp,
-            onBackToList = callbacks.onBackToList,
-            onSelectParasha = callbacks.onSelectParasha,
-            onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
-            onJumpHaftara = {
-                if (firstHaftaraIndex >= 0) {
-                    coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) }
-                }
-            },
-        )
+            adjacent = data.adjacent,
+            navigation = callbacks.navigation,
+            modifier = Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth()
+                .padding(horizontal = CONTENT_PADDING_DP.dp)
+                .padding(top = topPadding, bottom = 8.dp),
+        ) {
+            ParashaTitleAndJumpRow(
+                heading = unit.heading,
+                torahRangeLabel = torahRangeLabel,
+                hasHaftara = firstHaftaraIndex >= 0,
+                onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
+                onJumpHaftara = {
+                    if (firstHaftaraIndex >= 0) {
+                        coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) }
+                    }
+                },
+            )
+        }
         CustomSelectorPanel(
-            aliyahCustom = aliyahCustom,
-            haftaraCustom = haftaraCustom,
+            aliyahCustom = data.aliyahCustom,
+            haftaraCustom = data.haftaraCustom,
             maxWidthDp = maxWidthDp,
             onSelectAliyahCustom = callbacks.onSelectAliyahCustom,
             onSelectHaftaraCustom = callbacks.onSelectHaftaraCustom,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ParashaReaderBody(
-            rows = rows,
-            rowsLoading = rowsLoading,
+            data = data,
             listState = listState,
-            displayInputs = displayInputs,
-            pasukFontSp = pasukFontSp,
-            letterSpacingSp = letterSpacingSp,
-            maxWidthDp = maxWidthDp,
-            onOpenPerek = callbacks.onOpenPerek,
-            modifier = Modifier.weight(1f),
+            rowText = rowText,
+            onOpenPerek = callbacks.navigation.onOpenPerek,
+            modifier = Modifier.weight(1f).then(
+                if (data.rowsLoading) Modifier else Modifier.widthIn(max = maxWidthDp.dp),
+            ),
         )
     }
 }
 
 @Composable
 private fun ParashaReaderBody(
-    rows: List<ParashaDisplayRow>,
-    rowsLoading: Boolean,
+    data: ParashaReaderData,
     listState: LazyListState,
-    displayInputs: PasukDisplayInputs,
-    pasukFontSp: Float,
-    letterSpacingSp: Float,
-    maxWidthDp: Float,
+    rowText: ParashaRowText,
     onOpenPerek: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (rowsLoading) {
+    if (data.rowsLoading) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier
-                .widthIn(max = maxWidthDp.dp)
-                .fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(items = rows, key = { it.key }) { row ->
+            items(items = data.rows, key = { it.key }) { row ->
                 ParashaRowItem(
                     row = row,
-                    displayInputs = displayInputs,
-                    pasukFontSp = pasukFontSp,
-                    letterSpacingSp = letterSpacingSp,
+                    displayInputs = rowText.inputs,
+                    pasukFontSp = rowText.fontSp,
+                    letterSpacingSp = rowText.letterSpacingSp,
                     onOpenPerek = onOpenPerek,
                 )
             }
@@ -166,38 +180,20 @@ private fun ParashaReaderBody(
 
 @Composable
 private fun ParashaReaderHeader(
-    unit: ParashaUnit,
-    torahRangeLabel: String,
     adjacent: Pair<ParashaUnit?, ParashaUnit?>,
-    hasHaftara: Boolean,
-    topPaddingDp: Float,
-    maxWidthDp: Float,
-    onBackToList: () -> Unit,
-    onSelectParasha: (Int) -> Unit,
-    onJumpTorah: () -> Unit,
-    onJumpHaftara: () -> Unit,
+    navigation: ParashaNavigation,
+    modifier: Modifier,
+    title: @Composable () -> Unit,
 ) {
     val (prevUnit, nextUnit) = adjacent
-    Column(
-        modifier = Modifier
-            .widthIn(max = maxWidthDp.dp)
-            .fillMaxWidth()
-            .padding(horizontal = CONTENT_PADDING_DP.dp)
-            .padding(top = topPaddingDp.dp, bottom = 8.dp),
-    ) {
+    Column(modifier) {
         ParashaTopActionRow(
             prevUnit = prevUnit,
             nextUnit = nextUnit,
-            onBackToList = onBackToList,
-            onSelectParasha = onSelectParasha,
+            onBackToList = navigation.onBackToList,
+            onSelectParasha = navigation.onSelectParasha,
         )
-        ParashaTitleAndJumpRow(
-            heading = unit.heading,
-            torahRangeLabel = torahRangeLabel,
-            hasHaftara = hasHaftara,
-            onJumpTorah = onJumpTorah,
-            onJumpHaftara = onJumpHaftara,
-        )
+        title()
     }
 }
 

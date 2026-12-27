@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.bookmarks.BookmarksManager
+import com.tanah.daily929.dev.shell.bookmarks.BookmarksList
 import com.tanah.daily929.dev.shell.bookmarks.BookmarksScreen
 
 @Composable
@@ -18,7 +19,8 @@ internal fun BookmarksDestination(
         val rows = remember(manager, state.preferenceVersion, state.catalog) {
             manager.rows { state.catalog?.perekSource(it) }
         }
-        BookmarksScreen(manager, rows, capsuleVisible, windowMetrics) { perekId ->
+        val listState = remember(state) { state.bookmarksScroll }
+        BookmarksScreen(manager, BookmarksList(rows, listState), capsuleVisible, windowMetrics) { perekId ->
             navigator.pushUser(ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.SEARCH, perekId))
         }
     }

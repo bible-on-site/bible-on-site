@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +20,7 @@ import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
 import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
+import com.tanah.daily929.dev.shell.parasha.ParashaScrollState
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 
@@ -46,6 +48,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     /** The learning calendar's view, kept while its route stays on the stack. */
     var learningCalendar = LearningCalendarState()
+
+    var bookmarksScroll = LazyListState()
+    var parashaScroll = ParashaScrollState()
 
     /** Durable preferences once startup loads them. */
     var preferences by mutableStateOf<AppPreferences?>(null)
@@ -115,4 +120,14 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface by mutableStateOf<com.tanah.daily929.dev.reader.ui.PerekReaderSurface?>(null)
+}
+
+internal fun ShellState.retainListScrollFor(stack: List<ShellRoute>) {
+    if (ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) !in stack) {
+        bookmarksScroll = LazyListState()
+    }
+    val parashaList = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PARASHA_LIST)
+    if (parashaList !in stack && stack.none { it is ShellRoute.ParashaReader }) {
+        parashaScroll = ParashaScrollState()
+    }
 }

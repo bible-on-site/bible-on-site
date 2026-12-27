@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.articles.ui.ArticleDetailData
 import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
 import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.articles.ui.AuthorsRefresh
 import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
@@ -27,6 +28,7 @@ import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
+import com.tanah.daily929.dev.shell.parasha.ParashaNavigation
 import com.tanah.daily929.dev.shell.parasha.ParashaScreen
 import com.tanah.daily929.dev.search.ui.SearchScreenHost
 
@@ -76,10 +78,9 @@ internal fun AuthorsDestination(state: ShellState, capsuleVisible: Boolean, wind
     val feature = state.articleFeature ?: return
     AuthorsScreen(
         authors = state.starterSnapshot?.content?.authors,
-        loading = state.articleStarterLoading,
+        refresh = AuthorsRefresh(state.articleStarterLoading, feature::refresh),
         capsuleVisible = capsuleVisible,
         contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
-        onRetry = feature::refresh,
         onOpenAuthor = feature::openAuthor,
     )
 }
@@ -172,17 +173,19 @@ internal fun ParashaDestinationContent(
         state = state,
         capsuleVisible = capsuleVisible,
         windowMetrics = windowMetrics,
-        onSelectParasha = { unitId ->
-            if (parashaRoute != null) {
-                navigator.pop()
-            }
-            navigator.pushUser(ShellRoute.ParashaReader(unitId))
-        },
-        onBackToList = { navigator.pop() },
-        onOpenPerek = { perekId ->
-            navigator.pushUser(
-                ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
-            )
-        },
+        navigation = ParashaNavigation(
+            onSelectParasha = { unitId ->
+                if (parashaRoute != null) {
+                    navigator.pop()
+                }
+                navigator.pushUser(ShellRoute.ParashaReader(unitId))
+            },
+            onBackToList = { navigator.pop() },
+            onOpenPerek = { perekId ->
+                navigator.pushUser(
+                    ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                )
+            },
+        ),
     )
 }
