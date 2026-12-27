@@ -12,12 +12,14 @@ import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 
 internal class GlobalContentSearchTest {
     @get:Rule val temp = TemporaryFolder()
+    private val cache by lazy { File(temp.root, CACHE_NAME) }
     private val search by lazy { createSearch(temp) }
 
     @Test
@@ -45,11 +48,80 @@ internal class GlobalContentSearchTest {
     }
 
     @Test
-    fun `returns empty without loading and reports a local database error`() = runBlocking {
+    fun `returns empty without loading and reports a local database error once`() = runBlocking {
         assertEquals(ContentSearchResult(), search.findPesukim("  ״  ") { _, _ -> error("Empty query read data") })
-        val failed = search.findPesukim(OR) { _, _ -> throw SqliteAccessException("Unusable", IllegalStateException()) }
+        var reads = 0
+        val failed = search.findPesukim(OR) { _, _ ->
+            reads++
+            throw SqliteAccessException("Unusable", IllegalStateException())
+        }
         assertTrue(failed.hits.isEmpty())
-        assertNotNull(failed.status)
+        assertEquals("חיפוש פסוקים אינו זמין כרגע", failed.status)
+        assertEquals(1, reads)
+        assertTrue(cache.isFile)
+    }
+
+    @Test
+    fun `replaces a byte-corrupted cache and returns verse results again`() = runBlocking {
+        var reads = 0
+        val readChapters: ReadVerseChapters = { ids, visit ->
+            reads++
+            ids.forEach { id -> visit(listOf(Pasuk(id, 3, OR, emptyList()))) }
+        }
+        val initial = search.findPesukim(OR, readChapters = readChapters)
+        assertNull(initial.status)
+        assertEquals(reader(1, 3), initial.hits.first().route)
+
+        corruptSqliteSchemaPage(cache)
+        File(cache.path + "-wal").writeBytes(byteArrayOf(1))
+        File(cache.path + "-shm").writeBytes(byteArrayOf(1))
+
+        val recovered = search.findPesukim(OR, readChapters = readChapters)
+        assertNull(recovered.status)
+        assertEquals(reader(1, 3), recovered.hits.first().route)
+        assertEquals(2, reads)
+        assertFalse(File(cache.path + "-wal").exists())
+        assertFalse(File(cache.path + "-shm").exists())
+        assertEquals(reader(1, 3), search.findPesukim(OR) { _, _ ->
+            error(RECOVERED_INDEXED_ERROR)
+        }.hits.first().route)
+    }
+
+    @Test
+    fun `rebuilds a non-database cache instead of letting it poison verse search`() = runBlocking {
+        cache.writeBytes("not sqlite".toByteArray(Charsets.UTF_8))
+        var reads = 0
+        val result = search.findPesukim(OR) { ids, visit ->
+            reads++
+            ids.forEach { id -> visit(listOf(Pasuk(id, 1, OR, emptyList()))) }
+        }
+
+        assertNull(result.status)
+        assertEquals(1, reads)
+        assertEquals(reader(1, 1), result.hits.first().route)
+        assertEquals(reader(1, 1), search.findPesukim(OR) { _, _ ->
+            error(RECOVERED_INDEXED_ERROR)
+        }.hits.first().route)
+    }
+
+    @Test
+    fun `rebuilds a valid sqlite cache whose search schema is unusable`() = runBlocking {
+        JdbcSearchDatabase.open(cache, false).use { db ->
+            db.execute("CREATE TABLE search_metadata (name TEXT PRIMARY KEY)")
+        }
+        var reads = 0
+
+        val result = search.findPesukim(OR) { ids, visit ->
+            reads++
+            ids.forEach { id -> visit(listOf(Pasuk(id, 1, OR, emptyList()))) }
+        }
+
+        assertNull(result.status)
+        assertEquals(1, reads)
+        assertEquals(reader(1, 1), result.hits.first().route)
+        assertEquals(reader(1, 1), search.findPesukim(OR) { _, _ ->
+            error(RECOVERED_INDEXED_ERROR)
+        }.hits.first().route)
     }
 
     @Test
@@ -170,8 +242,8 @@ internal class DeliveredNotesSearchIndexTest {
         val fatSource = source(delivery = fat) { _, _ -> error("Fat layout should not consult note blobs") }
         assertEquals(listOf(reader(1, 2), reader(1, 1)), search.findPerushim(OR, fatSource).hits.map { it.route })
         val slim = temp.index(listOf(Note(1, 3, 1, OR)))
-        val slimSource = source(delivery = slim) { _, visit -> visit(PerushNoteRecord(1, 3, 0, "אור חדש")) }
-        assertEquals("אור חדש", search.findPerushim(OR, slimSource).hits.single().subtitle)
+        val slimSource = source(delivery = slim) { _, visit -> visit(PerushNoteRecord(1, 3, 0, NEW_NOTE_BODY)) }
+        assertEquals(NEW_NOTE_BODY, search.findPerushim(OR, slimSource).hits.single().subtitle)
     }
 
     @Test
@@ -186,6 +258,36 @@ internal class DeliveredNotesSearchIndexTest {
         assertTrue(cache.delete())
         assertEquals(reader(1, 1), search.findPerushim(OR, installed).hits.single().route)
         assertEquals(3, opens)
+    }
+
+    @Test
+    fun `re-adopts delivered notes after the adopted cache is byte-corrupted`() = runBlocking {
+        val slim = temp.index(listOf(Note(1, 3, 1, OR)))
+        val installed = source(delivery = slim) { _, visit -> visit(PerushNoteRecord(1, 3, 0, NEW_NOTE_BODY)) }
+        assertEquals(NEW_NOTE_BODY, search.findPerushim(OR, installed).hits.single().subtitle)
+
+        corruptSqliteSchemaPage(cache)
+
+        val recovered = search.findPerushim(OR, installed)
+        assertNull(recovered.status)
+        assertEquals(NEW_NOTE_BODY, recovered.hits.single().subtitle)
+    }
+
+    @Test
+    fun `re-adopts delivered notes when corruption surfaces after cache validation`() = runBlocking {
+        val slim = temp.index(listOf(Note(1, 3, 1, OR)))
+        val corruptingDatabase = CorruptAfterValidationDatabase(JdbcSearchDatabase, cache)
+        val corruptingSearch = GlobalContentSearch(
+            catalog, cache, File(temp.root, MARKER_NAME), corruptingDatabase, "variant-1",
+        )
+        val installed = source(delivery = slim) { _, visit -> visit(PerushNoteRecord(1, 3, 0, NEW_NOTE_BODY)) }
+        assertEquals(NEW_NOTE_BODY, corruptingSearch.findPerushim(OR, installed).hits.single().subtitle)
+
+        val recovered = corruptingSearch.findPerushim(OR, installed)
+
+        assertNull(recovered.status)
+        assertEquals(NEW_NOTE_BODY, recovered.hits.single().subtitle)
+        assertTrue(corruptingDatabase.corrupted)
     }
 
     @Test
@@ -215,6 +317,46 @@ internal class DeliveredNotesSearchIndexTest {
         assertNotNull(search.findPerushim(OR, installed).status)
         assertEquals(1, opens)
         assertEquals("$FINGERPRINT|${delivery.size}", File(marker.path + ".rejected").readText())
+    }
+}
+
+private class CorruptAfterValidationDatabase(
+    private val delegate: SearchDatabase,
+    private val cache: File,
+) : SearchDatabase {
+    private var readOnlyCacheOpens = 0
+    var corrupted = false
+        private set
+
+    override fun open(file: File, readOnly: Boolean): SearchConnection {
+        val connection = delegate.open(file, readOnly)
+        if (file != cache || !readOnly) return connection
+        readOnlyCacheOpens++
+        return if (readOnlyCacheOpens != VALIDATION_OPEN) {
+            connection
+        } else {
+            object : SearchConnection {
+                override fun prepare(sql: String): SearchStatement = connection.prepare(sql)
+                override fun close() {
+                    connection.close()
+                    corruptSqliteSchemaPage(cache)
+                    corrupted = true
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val VALIDATION_OPEN = 2
+    }
+}
+
+private fun corruptSqliteSchemaPage(file: File) {
+    RandomAccessFile(file, "rw").use { output ->
+        output.seek(SQLITE_SCHEMA_PAGE_TYPE_OFFSET)
+        val original = output.read()
+        output.seek(SQLITE_SCHEMA_PAGE_TYPE_OFFSET)
+        output.write(original xor 0xff)
     }
 }
 
@@ -251,6 +393,9 @@ private const val OR = "אור"
 private const val CACHE_NAME = "hebrew-search.sqlite"
 private const val MARKER_NAME = "$CACHE_NAME.delivered-fat"
 private const val FINGERPRINT = "v4:123:n2"
+private const val NEW_NOTE_BODY = "אור חדש"
+private const val RECOVERED_INDEXED_ERROR = "Recovered verses were not indexed"
+private const val SQLITE_SCHEMA_PAGE_TYPE_OFFSET = 100L
 
 private val catalog = PerekCatalog(
     mapOf(
