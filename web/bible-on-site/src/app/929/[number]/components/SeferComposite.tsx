@@ -1,14 +1,18 @@
 "use client";
-import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+	type ComponentProps,
+	Suspense,
+	lazy,
 	startTransition,
+	use,
 	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { browser } from "react-dom";
 import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import type { PerekObj } from "@/data/perek-dto";
@@ -46,10 +50,18 @@ import type { SeferPresentationData } from "./sefer-presentation-data";
 // chunk is fetched asynchronously, which keeps the interaction-to-next-paint
 // well below 200 ms because the browser only needs to paint the light
 // overlay — not mount the entire FlipBook tree — in the same frame.
-const Sefer = dynamic(() => import("./LoadedSefer"), {
-	ssr: false,
-	loading: () => <SeferLoadingIndicator />,
-});
+const Sefer = lazy(() => import("./LoadedSefer"));
+
+function ViewportSefer({
+	isWideEnough,
+	...props
+}: ComponentProps<typeof Sefer> & { isWideEnough: boolean | undefined }) {
+	use(browser("The initial sefer viewport is only known in the browser"));
+	if (!(isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH)) {
+		return null;
+	}
+	return <Sefer {...props} />;
+}
 
 const ClientWrapper = (props: {
 	perekObj: PerekObj;
@@ -278,29 +290,32 @@ const ClientWrapper = (props: {
 				}${measureDeepLinkWithCss ? ` ${styles.pendingDeepLink}` : ""}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
 			>
 				{everToggled || (pendingDeepLink && bookVisible) ? (
-					<Sefer
-						key={props.perekObj.sefer}
-						perekObj={props.perekObj}
-						articles={props.articles}
-						furtherArticles={props.furtherArticles}
-						perushim={props.perushim}
-						perekIds={props.perekIds}
-						entityRefsByPerek={entityRefsByPerek}
-						imagesByPerek={imagesByPerek}
-						seferDedications={
-							presentation?.seferDedications ?? props.seferDedications
-						}
-						perekDedications={
-							presentation?.perekDedications ?? props.perekDedications
-						}
-						initialSlug={initialSlug}
-						initialFurther={initialFurther}
-						initialBookPage={initialBookPage}
-						perekPasukUnits={props.perekPasukUnits}
-						perekMetric={props.perekMetric}
-						qaEnabled={props.qaEnabled}
-						isVisible={bookVisible}
-					/>
+					<Suspense fallback={<SeferLoadingIndicator />}>
+						<ViewportSefer
+							isWideEnough={narrowFallback ? true : isWideEnough}
+							key={props.perekObj.sefer}
+							perekObj={props.perekObj}
+							articles={props.articles}
+							furtherArticles={props.furtherArticles}
+							perushim={props.perushim}
+							perekIds={props.perekIds}
+							entityRefsByPerek={entityRefsByPerek}
+							imagesByPerek={imagesByPerek}
+							seferDedications={
+								presentation?.seferDedications ?? props.seferDedications
+							}
+							perekDedications={
+								presentation?.perekDedications ?? props.perekDedications
+							}
+							initialSlug={initialSlug}
+							initialFurther={initialFurther}
+							initialBookPage={initialBookPage}
+							perekPasukUnits={props.perekPasukUnits}
+							perekMetric={props.perekMetric}
+							qaEnabled={props.qaEnabled}
+							isVisible={bookVisible}
+						/>
+					</Suspense>
 				) : bookOpen ? (
 					<SeferLoadingIndicator />
 				) : null}

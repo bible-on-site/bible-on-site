@@ -23,6 +23,7 @@ const mockGet = jest.fn().mockReturnValue(null);
 const mockReplace = jest.fn();
 let mockPathname = "/929/5";
 let mockSeferMountCount = 0;
+let mockSuspendSefer = false;
 jest.mock("next/navigation", () => ({
 	useSearchParams: () => ({
 		get: mockGet,
@@ -51,19 +52,17 @@ jest.mock("@/app/929/[number]/components/read-mode-toggler.module.css", () => ({
 	noteIcon: "noteIcon",
 }));
 
-jest.mock("next/dynamic", () => {
-	return (
-		_loader: () => Promise<unknown>,
-		opts?: { ssr?: boolean; loading?: () => React.ReactElement },
-	) => {
-		(globalThis as Record<string, unknown>).__capturedDynamicLoading =
-			opts?.loading ?? null;
+jest.mock("react", () => ({
+	...jest.requireActual("react"),
+	lazy: () => {
+		const pending = new Promise(() => {});
 		return function MockSefer(props: {
 			initialBookPage?: string | null;
 			isVisible?: boolean;
 		}) {
 			(globalThis as Record<string, unknown>).__lastSeferProps = props;
 			const [mount] = useState(() => ++mockSeferMountCount);
+			if (mockSuspendSefer) throw pending;
 			return (
 				<div
 					data-testid="sefer"
@@ -73,8 +72,8 @@ jest.mock("next/dynamic", () => {
 				/>
 			);
 		};
-	};
-});
+	},
+}));
 
 import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import SeferComposite from "@/app/929/[number]/components/SeferComposite";
@@ -115,6 +114,7 @@ describe("SeferComposite (wide screen)", () => {
 		mockPathname = "/929/5";
 		mockReplace.mockClear();
 		mockSeferMountCount = 0;
+		mockSuspendSefer = false;
 		mockUseIsWideEnough.mockReturnValue(true);
 		mockGetSeferPresentationData.mockReset();
 		mockGetSeferPresentationData.mockImplementation(
@@ -122,6 +122,21 @@ describe("SeferComposite (wide screen)", () => {
 		);
 		localStorage.clear();
 		window.history.replaceState(null, "", "/929/5");
+	});
+
+	it("does not mount a book deep link on a phone before the viewport effect runs", () => {
+		const width = jest.replaceProperty(window, "innerWidth", 390);
+		try {
+			mockUseIsWideEnough.mockReturnValue(undefined);
+			mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
+			render(
+				<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
+			);
+			expect(mockSeferMountCount).toBe(0);
+			expect(screen.queryByTestId("sefer")).toBeNull();
+		} finally {
+			width.restore();
+		}
 	});
 
 	it("keeps a pasuk citation visible despite a saved sefer preference", () => {
@@ -532,13 +547,11 @@ describe("SeferComposite (wide screen)", () => {
 	});
 
 	it("provides a loading indicator for the dynamic Sefer import", () => {
-		render(
+		mockSuspendSefer = true;
+		mockGet.mockImplementation((key: string) => (key === "book" ? "" : null));
+		const { container } = render(
 			<SeferComposite perekObj={minimalPerek} articles={[]} perushim={[]} />,
 		);
-		const loadingFn = (globalThis as Record<string, unknown>)
-			.__capturedDynamicLoading as (() => React.ReactElement) | null;
-		if (!loadingFn) throw new Error("expected loadingFn to be defined");
-		const { container } = render(loadingFn());
 		expect(
 			container.querySelector('[aria-label="טוען תצוגת ספר..."]'),
 		).toBeTruthy();
