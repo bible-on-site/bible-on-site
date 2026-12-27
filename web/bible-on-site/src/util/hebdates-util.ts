@@ -7,6 +7,8 @@ const JERUSALEM_LAT = 31.778;
 const JERUSALEM_LON = 35.235;
 const JERUSALEM_TIMEZONE = "Asia/Jerusalem";
 const HEBREW_MONTH_NAMES = new Map<string, string>();
+const JERUSALEM_TSET_CACHE = new Map<string, number>();
+const MAX_TSET_CACHE_ENTRIES = 64;
 
 /**
  * Map from uniform month number (used in our date number format) to Temporal month code
@@ -292,6 +294,12 @@ function jerusalemCivilDate(date: Date): Temporal.PlainDate {
  * Halachic tzeit is typically at sun -7.083° to -8.5° depending on opinion
  */
 function calculateTset(date: Temporal.PlainDate): Date {
+	const cacheKey = `${date.year}-${date.month}-${date.day}`;
+	const cachedEpochMs = JERUSALEM_TSET_CACHE.get(cacheKey);
+	if (cachedEpochMs !== undefined) {
+		return new Date(cachedEpochMs);
+	}
+
 	// Use the same input instant for every calculation on this civil date.
 	const noon = date.toZonedDateTime({
 		timeZone: JERUSALEM_TIMEZONE,
@@ -309,6 +317,11 @@ function calculateTset(date: Temporal.PlainDate): Date {
 		throw new Error("Unable to calculate tzeit for the given date/location");
 	}
 
+	if (JERUSALEM_TSET_CACHE.size >= MAX_TSET_CACHE_ENTRIES) {
+		const oldestKey = JERUSALEM_TSET_CACHE.keys().next().value;
+		if (oldestKey !== undefined) JERUSALEM_TSET_CACHE.delete(oldestKey);
+	}
+	JERUSALEM_TSET_CACHE.set(cacheKey, twilight.civilDusk.getTime());
 	return twilight.civilDusk;
 }
 

@@ -5,6 +5,7 @@ import { seferFixture } from "../../util/sefer-fixture";
 
 jest.mock("@/data/load-sefer", () => ({
 	...jest.requireActual("@/data/load-sefer"),
+	getCachedSefer: jest.fn(),
 	loadSefer: jest.fn(),
 }));
 jest.mock("@/app/929/[number]/components/Sefer", () => ({
@@ -23,8 +24,9 @@ jest.mock("@/app/929/[number]/components/Sefer", () => ({
 }));
 
 import LoadedSefer from "@/app/929/[number]/components/LoadedSefer";
-import { BookRequestError, loadSefer } from "@/data/load-sefer";
+import { BookRequestError, getCachedSefer, loadSefer } from "@/data/load-sefer";
 
+const mockGetCached = jest.mocked(getCachedSefer);
 const mockLoad = jest.mocked(loadSefer);
 function perek(perekId = 1): PerekObj {
 	return {
@@ -43,8 +45,18 @@ const props = (perekId = 1) => ({
 	perushim: [],
 });
 beforeEach(() => {
+	mockGetCached.mockReset();
 	mockLoad.mockReset();
 	localStorage.clear();
+});
+
+it("renders a pre-warmed cached book synchronously without showing the loading indicator", () => {
+	const cached = seferFixture(perek());
+	mockGetCached.mockReturnValue(cached);
+	render(<LoadedSefer {...props()} />);
+	expect(screen.queryByLabelText("טוען תצוגת ספר...")).toBeNull();
+	expect(screen.getByTestId("loaded-book")).toHaveTextContent("בראשית/1");
+	expect(mockLoad).not.toHaveBeenCalled();
 });
 
 it("shows loading feedback before displaying the selected book", async () => {
