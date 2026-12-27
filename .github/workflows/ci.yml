@@ -544,7 +544,7 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: website
-      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-26.04-arm","machine":"aarch64"}]}'
 
   validate_api_architectures:
     name: Validate API Architectures
@@ -555,7 +555,7 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: api
-      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-26.04-arm","machine":"aarch64"}]}'
 
   validate_admin_architectures:
     name: Validate Admin Architectures
@@ -566,7 +566,7 @@ jobs:
     uses: ./.github/workflows/architecture-validation.yml
     with:
       service: admin
-      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-24.04-arm","machine":"aarch64"}]}'
+      arch_matrix: '{"include":[{"arch":"arm64","runner":"ubuntu-26.04-arm","machine":"aarch64"}]}'
 
   # Production runs ARM64 only (#3794): the single native ARM64 leg is the
   # release contract. Historical paired amd64+arm64 releases stay readable by
@@ -891,7 +891,7 @@ jobs:
           )
         )
       ) }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       # GitHub caps fork PR tokens to read-only, so only trusted runs can publish.
@@ -3163,7 +3163,7 @@ jobs:
   data_ci:
     timeout-minutes: 60
     name: Data CI
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     needs:
       [
         setup_env,
@@ -3401,7 +3401,7 @@ jobs:
   perushim_data:
     timeout-minutes: 60
     name: Perushim Data
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     needs:
       [
         setup_env,

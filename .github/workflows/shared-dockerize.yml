@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 60
     needs: setup_env
     name: Package
-    runs-on: ${{ inputs.image_arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.image_arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     outputs:
       module_version: ${{ steps.get_module_version.outputs.MODULE_VERSION }}
       docker_artifact_name: ${{ steps.prepare_dockerizing.outputs.DOCKER_ARTIFACT_NAME }}
