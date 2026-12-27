@@ -111,7 +111,7 @@ internal fun ParashaReaderContent(
         ParashaReaderHeader(
             adjacent = data.adjacent,
             actions = callbacks.unitActions,
-            onBackToList = callbacks.onBackToList,
+            onShowPicker = callbacks.onShowPicker,
             modifier = Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth()
                 .padding(horizontal = CONTENT_PADDING_DP.dp)
                 .padding(top = topPadding, bottom = 8.dp),
@@ -185,7 +185,7 @@ private fun ParashaReaderBody(
 private fun ParashaReaderHeader(
     adjacent: Pair<ParashaUnit?, ParashaUnit?>,
     actions: DivisionReaderActions,
-    onBackToList: () -> Unit,
+    onShowPicker: () -> Unit,
     modifier: Modifier,
     title: @Composable () -> Unit,
 ) {
@@ -197,8 +197,8 @@ private fun ParashaReaderHeader(
                 DivisionReaderControl(nextUnit?.heading ?: COPY_NEXT_PARASHA, "ParashaNextButton"),
             ),
             actions = actions,
-            picker = DivisionReaderControl(COPY_ALL_PARASHIYOT, "ParashaBackToListButton"),
-            onShowPicker = onBackToList,
+            picker = DivisionReaderControl("בחירת פרשה", "UnitPickerButton"),
+            onShowPicker = onShowPicker,
         )
         title()
     }
@@ -328,7 +328,6 @@ private fun firstHaftaraRowIndex(rows: List<ParashaDisplayRow>): Int =
     rows.indexOfFirst { it is ParashaDisplayRow.SectionHeader && it.isHaftara }
 
 private const val COPY_PARASHA_PREFIX = "פרשת "
-private const val COPY_ALL_PARASHIYOT = "כל הפרשות"
 private const val COPY_PREV_PARASHA = "הקודמת"
 private const val COPY_NEXT_PARASHA = "הבאה"
 private const val COPY_TORAH = "תורה"

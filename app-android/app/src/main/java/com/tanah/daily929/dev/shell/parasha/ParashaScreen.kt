@@ -15,7 +15,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +59,7 @@ internal fun ParashaScreen(
 
     val loadedCatalog = uiState.catalog
     val activeUnit = selectedUnitId?.let { loadedCatalog?.getParasha(it) }
+    var pickerVisible by rememberSaveable(selectedUnitId) { mutableStateOf(false) }
     val layout = ParashaLayout(capsuleVisible, windowMetrics)
     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         when {
@@ -74,7 +79,7 @@ internal fun ParashaScreen(
                     ),
                     display = ParashaDisplay(perekCatalog, state.preferences, uiState.taamimTable, layout),
                     callbacks = ParashaReaderCallbacks(
-                        onBackToList = navigation.onBackToList,
+                        onShowPicker = { pickerVisible = true },
                         onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },
                         unitActions = parashaReaderActions(adjacent, navigation.onSelectParasha),
                         onSelectAliyahCustom = uiState::selectAliyahCustom,
@@ -89,6 +94,12 @@ internal fun ParashaScreen(
                 layout = layout,
                 onSelectParasha = navigation.onSelectParasha,
             )
+        }
+    }
+    if (pickerVisible && loadedCatalog != null && activeUnit != null) {
+        ParashaUnitPickerDialog(loadedCatalog, activeUnit, onDismiss = { pickerVisible = false }) { unitId ->
+            pickerVisible = false
+            if (unitId != activeUnit.unitId) navigation.onSelectParasha(unitId)
         }
     }
 }
