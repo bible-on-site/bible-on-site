@@ -213,9 +213,15 @@ metadata-driven optional content, never a rendering prerequisite:
 - Pixel loading is a durable-cache concern only in the disposable cache
   directory: `perek-illustrations/{sha256(s3Key)}.webp`. The asset URL is
   the assets origin plus each S3 key segment percent-encoded; downloads use
-  a 15 s client timeout, share concurrent requests for the same key, write
-  atomically, and delete an empty result. Any failure or missing bytes
-  yields null rather than an error surface.
+  a 15 s client timeout and an 8 MiB asset cap, share concurrent requests
+  for the same key while a consumer remains, write atomically, discard empty
+  or oversized downloads without writing them, and replace undecodable disk
+  entries. Disk entries are evicted least-recently-used within 32 MiB,
+  decoded memory entries within 24 MiB and 32 entries, and bitmap decoding
+  samples down to at most 1600×1600 pixels. Gallery frames keep only their
+  latest generation in flight, cancel loads that lose their final consumer,
+  and never present a stale bitmap. Any failure or missing bytes yields null
+  rather than an error surface.
 - While pixels load, the frame shows a spinner described `טוען איור`; on
   failure it shows `האיור אינו זמין כרגע` inside the reserved frame. The
   caption remains available. Captions render at most two lines with tail
