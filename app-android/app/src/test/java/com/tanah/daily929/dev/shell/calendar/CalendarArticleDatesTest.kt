@@ -44,7 +44,8 @@ class CalendarArticleDatesTest {
         val shabbat = CalendarFixtures.date(13)
         val policy = CalendarFixtures.policy(13)
         val days = policy.days(CalendarMonth.of(shabbat))
-        val cell = calendarWeeks(days, CalendarFixtures.catalog, shabbat).flatten().filterNotNull().single { it.isToday }
+        val weeks = calendarWeeks(days, CalendarFixtures.catalog, shabbat)
+        val cell = weeks.flatten().filterNotNull().single { it.isToday }
         val perek = requireNotNull(cell.perekId)
         val state = LearningCalendarState()
         listOf(friday to cell.date, shabbat to requireNotNull(cell.shabbatDate)).forEach { (expected, date) ->
