@@ -22,7 +22,10 @@ internal fun readerKeyCommand(keyCode: Int): ReaderKeyCommand? = when (keyCode) 
 
 internal enum class ReaderKeyCommand { TURN, SCROLL, PLAYBACK }
 
-/** Reader shortcuts are fallback actions, never the focused control's first chance at the event. */
+internal fun readerSpacePreemptsScroll(keyCode: Int, focusedOnScripture: Boolean, initialUnmodifiedDown: Boolean) =
+    keyCode == KeyEvent.KEYCODE_SPACE && focusedOnScripture && initialUnmodifiedDown
+
+/** Reader shortcuts are fallback actions, except Space when scripture itself has focus. */
 internal class ReaderInput(private val surface: PerekReaderSurface) {
     private var forwardingTurn = false
 

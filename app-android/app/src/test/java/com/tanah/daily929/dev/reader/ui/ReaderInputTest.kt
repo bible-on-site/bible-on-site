@@ -2,7 +2,9 @@ package com.tanah.daily929.dev.reader.ui
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Shortcut and wheel ownership rules for the native reader. */
@@ -27,6 +29,15 @@ class ReaderInputTest {
         assertEquals(ReaderKeyCommand.PLAYBACK, readerKeyCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
         assertNull(readerKeyCommand(KeyEvent.KEYCODE_TAB))
         assertNull(readerKeyCommand(KeyEvent.KEYCODE_ENTER))
+    }
+
+    /** Only an initial unmodified Space can override scripture's native page-down. */
+    @Test
+    fun `space gets playback priority only when scripture has focus`() {
+        assertTrue(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, true, true))
+        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, false, true))
+        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_SPACE, true, false))
+        assertFalse(readerSpacePreemptsScroll(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, true, true))
     }
 
     /** An event cannot skip perakim even if it reports more than one detent. */

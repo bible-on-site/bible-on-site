@@ -15,7 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
+import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.readerKeyCommand
+import com.tanah.daily929.dev.reader.ui.readerSpacePreemptsScroll
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import java.util.UUID
 
@@ -141,6 +143,12 @@ open class ProductShellActivity : ComponentActivity() {
                 true
             }
             event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
+            readerSpacePreemptsScroll(
+                event.keyCode,
+                focusedOnScripture = currentFocus is ReaderScrollView,
+                initialUnmodifiedDown =
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
+            ) && handleReaderKey(event) -> true
             delegate.dispatchKeyEvent(event) -> true
             event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
             else -> handleReaderKey(event)
