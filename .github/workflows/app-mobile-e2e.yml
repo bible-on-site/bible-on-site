@@ -268,10 +268,14 @@ jobs:
       workload: maui-android
       mode: release-smoke
 
-  # Build exactly once without a simulator competing for CPU and memory.
+  # Build exactly once without a simulator competing for CPU and memory. A
+  # one-shard plan builds inside its only leg instead: a separate build job
+  # would queue on xcode27-fleet and acquire a runner a second time, then
+  # transfer the app to the only job that consumes it.
   build_ios:
     name: Build shared iOS app
-    if: ${{ always() && !cancelled() && !failure() }}
+    needs: plan_ios
+    if: ${{ always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '1' }}
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
     # fifteen minutes, so any lane that overlaps a shard-length execution dies
     # runnerless with zero steps. Every heavy macOS lane serializes through one
@@ -400,7 +404,7 @@ jobs:
       queue: max
     # The job-level if is evaluated before the matrix expands, so a zero-shard
     # plan skips cleanly instead of failing on an empty matrix.
-    if: ${{ always() && !cancelled() && needs.build_ios.result == 'success' && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' }}
+    if: ${{ always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan_ios.outputs.ios-matrix) }}
@@ -413,9 +417,10 @@ jobs:
       workload: maui-ios
       shard: ${{ matrix.shard }}
       shard_manifest: ${{ matrix.manifest }}
-      mode: prebuilt-run
+      mode: ${{ needs.plan_ios.outputs.ios-shards == '1' && 'build-and-run' || 'prebuilt-run' }}
       e2e_selection_mode: ${{ inputs.e2e_selection_mode }}
       force_full_suite: ${{ inputs.force_full_suite }}
+      perushim_notes_sqlite_artifact: ${{ inputs.perushim_notes_sqlite_artifact }}
 
   merge_ios:
     timeout-minutes: 60

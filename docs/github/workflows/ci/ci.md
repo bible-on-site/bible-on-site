@@ -4,7 +4,7 @@
 |----------|---------|
 | [`ci.yml`](../../../../.github/workflows/ci.yml) | Main CI pipeline (detect, test, package, release, dispatch CD) |
 | [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) | Native E2E orchestrator — resolves perushim input, plans runtime-balanced iOS shards, fans out Android and shared-build + planned iOS legs, merges iOS results |
-| [`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml) | Reusable native leg — one Android `build-and-run`, one iOS `build`, or one iOS `prebuilt-run` shard |
+| [`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml) | Reusable native leg — one Android or single-shard iOS `build-and-run`, one iOS `build`, or one iOS `prebuilt-run` shard |
 | [`shared-dockerize.yml`](../../../../.github/workflows/shared-dockerize.yml) | Docker image packaging |
 | [`app-package.yml`](../../../../.github/workflows/app-package.yml) | App packaging (MSIX, AAB, IPA + asset packs/payloads) |
 | [`shared-release.yml`](../../../../.github/workflows/shared-release.yml) | Release automation (tag, GitHub Release, trigger CD) |
@@ -423,10 +423,10 @@ The reusable orchestrator composes one orchestration layer over reusable legs:
 plan_android     (select -> runtime plan -> android-matrix)
 android_shard_N  (runner: build-and-run, needs plan_android)
 merge_android    (always(), needs every planned shard)
-build_ios        (runner: build)
 plan_ios         (select -> runtime plan -> ios-matrix)
-ios_shard_N      (runner: prebuilt-run, needs
-                  build_ios + plan_ios)
+build_ios        (runner: build, needs plan_ios; skipped for a one-shard plan)
+ios_shard_N      (runner: prebuilt-run, needs build_ios + plan_ios;
+                  one-shard plan: build-and-run)
 merge_ios        (always(), needs every planned shard)
 ```
 
@@ -434,13 +434,14 @@ merge_ios        (always(), needs every planned shard)
   Android shards run on `ubuntu-latest` with a warm AVD snapshot
   (booted emulator + state, keyed by the config recipe +
   `KVM-EMU-PACKAGE`/`SDK-PACKAGE`, saved only on trusted pushes);
-  `ios_build` / `ios_prebuilt_run` run on `xcode-27` (arm64, Xcode 27).
-  iOS is split into a single shared build plus a `plan_ios`-decided number
-  of independent `prebuilt-run` shards (#2263); Android plans its shards in
+  iOS legs run on `xcode-27` (arm64, Xcode 27).
+  A `plan_ios` plan with several shards is split into a single shared build
+  plus independent `prebuilt-run` shards (#2263); a one-shard plan builds and
+  runs on one runner, acquiring the serialized fleet once (#4257); Android plans its shards in
   the same control plane. Each leg lives inside its own slice of
   `app/.artifacts/mobile-e2e/<platform|ios-shardN>/`, so per-leg caches,
   diagnostics and merge artifacts never collide.
-- **Shared iOS build** (#2266): `ios_build` compiles the app once, uploads
+- **Shared iOS build** (#2266): for multi-shard plans, `build_ios` compiles the app once, uploads
   `app-mobile-e2e-build.<run>.ios`, each shard restores it byte-for-byte and
   rewrites embedded `artifact_upload_base_url`/`artifact_key`/`run` markers
   (`rewrite-shared-app-runtime-markers.mjs`) before validating the runtime
@@ -469,7 +470,7 @@ merge_ios        (always(), needs every planned shard)
   per-test/batch deadlines bound runaway legs; cleanup captures diagnostics,
   deletes the cloned device, and reports the bounded outcome.
 - **Perushim input** (`perushim_notes_sqlite_artifact`): the Android legs and
-  the shared iOS build package the same `perushim-sqlite-v2-indexed`
+  the iOS build package the same `perushim-sqlite-v2-indexed`
   catalog/notes pair `package_app` ships — this run's artifact via
   `actions/download-artifact` when the pipeline regenerated it, else the
   `master` baseline fetched by name through the REST API.
@@ -491,12 +492,13 @@ actions. Keys are derived on every leg by `hash-native-deps.mjs`
 / `nuget-cache-key.ts` (bounded `hashFiles` — the manifest file is hashed
 directly when the file enumeration budget would be exceeded, #2184). Save
 policy differs per cache: NuGet, node_modules and iOS `obj` intermediates save
-only on `refs/heads/master`; the AVD snapshot, Android SDK and mobile-e2e MAUI
-workload caches are event-gated (`!= pull_request && != merge_group`, so a
+only on `refs/heads/master`; the AVD snapshot, Android SDK and Android mobile-e2e
+MAUI workload caches are event-gated (`!= pull_request && != merge_group`, so a
 dispatch on any branch may save); the iOS simulator state saves whenever the
 quiesce step succeeds — its key is content-scoped (toolchain id + device
 recipe), so a PR save can only rewrite the state that same key already
-describes.
+describes. iOS legs do not cache MAUI workload packs: installing them from
+NuGet is faster than restoring the archive.
 
 | Cache | Key content | Notes |
 |-------|-------------|-------|

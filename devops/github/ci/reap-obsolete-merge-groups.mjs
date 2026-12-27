@@ -308,7 +308,7 @@ const reusableXcodeJobNames = new Set([
 ]);
 function reusableXcodeJobName(name) {
   if (reusableXcodeJobNames.has(name)) return true;
-  const shard = /^App Mobile E2E \/ Appium iOS shard ([1-9][0-9]{0,2}) \/ iOS prebuilt-run shard ([1-9][0-9]{0,2})$/.exec(name);
+  const shard = /^App Mobile E2E \/ Appium iOS shard ([1-9][0-9]{0,2}) \/ iOS (?:prebuilt-run|build-and-run) shard ([1-9][0-9]{0,2})$/.exec(name);
   return shard !== null && shard[1] === shard[2];
 }
 function runnerlessCancellation(job) {

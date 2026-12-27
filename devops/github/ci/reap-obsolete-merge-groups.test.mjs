@@ -789,6 +789,20 @@ test("unannotated reusable structural evidence re-enqueues a checks-timed-out ej
   ["structural-reusable-xcode", "structural-reusable-xcode"]);
 });
 
+test("an unannotated one-shard build-and-run leg is structural acquisition evidence", async () => {
+ const f = dequeuedFixture({conclusion: "cancelled", jobs: [
+  acquisitionJob(905, 1, "App Mobile E2E / Appium iOS shard 1 / iOS build-and-run shard 1",
+   {labels:[],created_at:"2026-12-25T05:46:08Z",started_at:"2026-12-25T05:46:08Z",completed_at:"2026-12-25T06:02:29Z"}),
+  instantCascadeJob(906, "Cross Module CI"),
+ ]});
+ f.state.annotations.clear();
+ f.state.timeline.timelineItems.nodes[1].reason = "checks_timed_out";
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.deepEqual(f.state.journal[0].evidence.map(entry => entry.proof), ["structural-reusable-xcode"]);
+});
+
 test("unannotated reusable inference requires xcode workload identity and acquisition-length waiting", async () => {
  for (const [reason, spoil] of [
   ["real-failure-present", leaf => {
