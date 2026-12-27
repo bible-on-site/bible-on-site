@@ -163,6 +163,8 @@
     <!-- Perushim sheet, inline commentary, focused pasuk, and reading axis -->
     <item name="PerushimChevronButton" type="id" />
     <item name="PerushimContentViewport" type="id" />
+    <item name="CompanionPerushimToggle" type="id" />
+    <item name="CompanionPerushimReading" type="id" />
     <item name="PerushimDragHandle" type="id" />
     <item name="PerushimHeading" type="id" />
     <item name="PerushNameSearch" type="id" />
@@ -217,6 +219,13 @@
     <item name="ParashaReaderScreen" type="id" />
     <item name="ParashaUnavailableState" type="id" />
     <item name="ParashaBackToListButton" type="id" />
+    <item name="UnitPickerButton" type="id" />
+    <item name="ParashaPickerPopup" type="id" />
+    <item name="ParashaPickerSeferList" type="id" />
+    <item name="ParashaPickerSeferItem" type="id" />
+    <item name="ParashaPickerUnitList" type="id" />
+    <item name="ParashaPickerUnitItem" type="id" />
+    <item name="ParashaPickerCancel" type="id" />
     <item name="ParashaPrevButton" type="id" />
     <item name="ParashaNextButton" type="id" />
     <item name="ParashaJumpHaftaraButton" type="id" />

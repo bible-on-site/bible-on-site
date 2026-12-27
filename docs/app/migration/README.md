@@ -8,7 +8,11 @@ New specs and criteria appear automatically as `unassessed`.
 ## Updating alongside a migration PR
 
 Edit [`progress.json`](progress.json) in the same PR as the Android (#4169) or
-iOS (#4170) work. Each entry applies one state to a list of criteria, named
+iOS (#4170) work. CI checks PRs that change `app/`, `app-android/`, or
+`app-ios/`. If the changes don't affect migration progress, include
+`Migration-Dashboard: no-impact — <reason>` on its own line in the PR body.
+
+Each entry applies one state to a list of criteria, named
 `<spec file without .md>#AC-<n>`, on one or both platforms:
 
 | Status | Meaning |

@@ -154,7 +154,7 @@ reference text scale, adjusted by §2.1 when text scale changes:
 | Platform | First-lane activation calibration |
 | --- | --- |
 | Website | Keep the 768 CSS px live width gate for the immersive Sefer spread, after viewport insets and hinge occlusion. Below it, use the flat one-pane reader with the mounted-state retention contract. |
-| Android | Use 720 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
+| Android | Use 504 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
 | iOS/iPadOS | Start from regular horizontal size class plus non-accessibility Dynamic Type, as in #4290. Treat that size class as the platform's multitasking-aware width proxy, but re-check actual pane geometry so a narrow regular-width window cannot produce clipped or overlapping panes. Compact width or accessibility layout always uses one pane. |
 | Windows | Use the explicit 1076 dip plan: scripture at least 700 dip, companion 360-560 dip at the 0.38 preferred ratio, and a 16 dip separation, after navigation/pane allowances. Below the plan, use the existing single-pane compact surfaces. |
 
@@ -668,8 +668,24 @@ Existing evidence suites:
   encoding, and reader-article ownership; `DeepLinkContinuityUiAutomatorTest.kt`
   pins explicit-activity-recreation restoration of logical selection and reader
   article mode. The `reader/perushim` host tests pin pure selection,
-  compatibility, payload and progress logic. No persistent automated test yet
-  pins the process-death restoration of perushim sheet interaction state.
+  compatibility, payload and progress logic. Committed API 35 UiAutomator
+  regression suites under `app-android/app/src/androidTest/java/com/tanah/daily929/dev/`
+  now pin the device-level adaptive matrix rows:
+  `AdaptiveRecreationUiAutomatorTest.kt` (AR-L1, AR-S5, AR-S6, AR-S15: RTL
+  spread order, docked perushim reading/selector toggle, commentary scroll,
+  docked articles scroll, hidden commentary preservation while articles are
+  docked, and logical pasuk selection across Activity recreation),
+  `AdaptiveResizeUiAutomatorTest.kt` (AR-L2, AR-L3, AR-S5, AR-S14: live
+  compact fallback and wide RTL spread restore with persistent rail, docked
+  articles, docked perushim reading, and selection without Activity reload),
+  `AdaptiveFoldPostureUiAutomatorTest.kt` (AR-L6, AR-L7, AR-S14: unfolded flat,
+  book-posture vertical hinge separation, tabletop horizontal split, rail
+  suppression over separating hinges, and hinge-clear ordinary surfaces and
+  transient dialogs), and `AdaptivePlaybackAndFontScaleUiAutomatorTest.kt`
+  (AR-L4, AR-S2, AR-S6: live `fontScale` recreation with spread re-evaluation
+  and selection preservation, plus on-device `MediaPlayer` recitation
+  continuity across same-activity recreation with no autoplay on paused or
+  relaunch restore).
 - iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`
   in the upstream checkout for library behavior. The app's
   `HomeLayoutPolicyTests` and reader tests cover usable width and accessibility
@@ -712,16 +728,16 @@ Required implementation mapping:
   controls and transient surfaces; the upstream generic exclusion covers
   editable targets, while local wrappers suppress only the conflicts they
   know about.
-- Android merged evidence does not yet subtract persistent navigation-rail
-  width or apply font/text scaling before evaluating the reader spread, and
-  does not yet cover physical keyboard unit input, platform-cancelled gesture
-  classification, pager-specific reduced-motion behavior, text-selection
-  conflict coverage, navigation open-state continuity or scripture
-  anchor-pasuk/pesukim-selection restoration after process death.
-  Real perushim interaction exists in compact sheet/inline/focused surfaces,
-  but the adaptive spread companion is still a placeholder, process-death
-  restoration of that interaction lacks persistent automated coverage, and
-  playback is not yet implemented in the rewrite slice.
+- Android now has persistent API 35 tablet/foldable UiAutomator regression
+  coverage for spread RTL geometry, docked perushim reading/toggle and docked
+  articles across Activity recreation, live compact/wide resize without reload,
+  book/tabletop separating hinge clearance across reader, ordinary surfaces,
+  and transient dialogs, live `fontScale` recreation, and on-device recitation
+  restoration without autoplay. Remaining Android validation gaps are physical
+  keyboard unit input, platform-cancelled gesture classification,
+  pager-specific reduced-motion behavior, text-selection conflict coverage, and
+  device-level validation of intra-pasuk anchor precision across process death.
+  Article detail continues to open full screen rather than in the companion lane.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget

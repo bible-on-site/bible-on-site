@@ -37,6 +37,33 @@ public class MoedServiceTests
     private static MoedService ServiceWith(GraphQLTransport http, TestStorage storage) =>
         new(http.Client, storage.FileSystem.Object);
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("  ", false)]
+    [InlineData("isolated", true)]
+    public async Task Load_ReadsAndWritesTheSelectedCacheDirectory(string? overrideDirectory, bool useOverride)
+    {
+        await using var storage = new TestStorage();
+        var isolatedDirectory = Path.Join(storage.Root, "isolated");
+        Directory.CreateDirectory(isolatedDirectory);
+        var cacheOverride = useOverride ? isolatedDirectory : overrideDirectory;
+        using var http = new GraphQLTransport(Response);
+        var online = new MoedService(http.Client, storage.FileSystem.Object, cacheOverride);
+
+        await online.LoadWithRetryAsync();
+
+        var expectedDirectory = useOverride ? isolatedDirectory : storage.Root;
+        var otherDirectory = useOverride ? storage.Root : isolatedDirectory;
+        File.Exists(Path.Join(expectedDirectory, "moadim_cache.json")).Should().BeTrue();
+        File.Exists(Path.Join(otherDirectory, "moadim_cache.json")).Should().BeFalse();
+
+        var offline = new MoedService(http.Client, storage.FileSystem.Object, cacheOverride);
+        (await offline.LoadCachedAsync()).Should().BeTrue();
+        offline.IsFromCache.Should().BeTrue();
+        offline.Moadim.Select(m => m.Slug).Should().Equal("rosh-hashana", "tisha-bav");
+    }
+
     [Fact]
     public async Task Load_ReadsThePublicQuery_AndOrdersByAnnualOrder()
     {

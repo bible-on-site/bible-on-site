@@ -33,6 +33,7 @@ internal class RecitationButton(
         button.setTextColor(ink)
         button.gravity = Gravity.CENTER
         button.foregroundGravity = Gravity.CENTER
+        button.announceAsButton()
         button.setOnClickListener { onClick() }
         spinner.id = spinnerId
         ProductionAutomation.apply(spinner, context.resources.getResourceEntryName(spinnerId))

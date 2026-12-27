@@ -32,13 +32,12 @@ const refresh = () => {
 	lastRefreshAt = Date.now();
 	const gen = generation;
 	const now = new Date();
-	const todaysPerekId = getPerekIdByDate(now);
 	const hebrewDate = constructTsetAwareHDate(now);
 	getDailyArticleOverride(hebrewDate.getUniformMonth(), hebrewDate.day)
 		.then((article) => {
 			if (gen !== generation) return; // store was torn down mid-flight
 			currentOverride = article
-				? { perekId: todaysPerekId, articles: [article] }
+				? { perekId: getPerekIdByDate(now), articles: [article] }
 				: null;
 			emit();
 		})

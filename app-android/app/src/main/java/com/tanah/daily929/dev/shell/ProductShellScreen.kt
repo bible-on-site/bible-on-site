@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,7 +88,10 @@ internal fun ProductShellScreen(
             .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
-        CompositionLocalProvider(LocalShellWindowMetrics provides windowMetrics) {
+        CompositionLocalProvider(
+            LocalShellWindowMetrics provides windowMetrics,
+            LocalShellBackPipeline provides backPipeline,
+        ) {
             ProductShellContent(state, navigator, backPipeline, windowMetrics)
         }
     }
@@ -172,10 +176,14 @@ private fun ShellNavigationContent(
         }
     }
     val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
-    val contentWindowMetrics = ShellAdaptive.windowInsideNavigationRail(windowMetrics, railVisible)
     Row(modifier = Modifier.fillMaxSize()) {
         ShellAdaptiveRail(frame.route, navigator, railVisible)
-        Box(modifier = Modifier.weight(1f)) {
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val contentWindowMetrics = if (railVisible) {
+                ShellAdaptive.windowInsideNavigationRail(windowMetrics, contentWidthDp = maxWidth.value)
+            } else {
+                windowMetrics
+            }
             ShellAnimatedNavigationContent(
                 frame = frame,
                 state = state,

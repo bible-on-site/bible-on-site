@@ -4,11 +4,32 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
+import com.tanah.daily929.dev.reader.model.PasukAnchorProgression
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import kotlin.math.floor
+
+/** A flow-local vertical target of one scripture line. */
+internal data class TikkunScrollTarget(
+    val topPx: Float,
+    val heightPx: Float,
+)
+
+/** One distinct canonical spoken segment in one rendered copy of the flow. */
+private data class TikkunCanonicalUnit(
+    val canonicalSegmentIndex: Int,
+    val copyIndex: Int,
+    val firstRawIndex: Int,
+)
+
+/** The ordered canonical units of one rendered שניים מקרא copy. */
+private data class TikkunCopyUnits(
+    val copyIndex: Int,
+    val units: List<TikkunCanonicalUnit>,
+)
 
 /**
  * The תיקון קוראים continuous-flow rendering surface — pesukim flow inline
@@ -82,29 +103,175 @@ class TikkunFlowView(
 
     private var rawWords: List<PositionedWord> = emptyList()
     private var linesDirty = true
+    internal val anchorGeometry = AnchorGeometry()
 
     /**
-     * The canonical pasuk of the first drawable scripture word intersecting
-     * [viewportTopPx] in this view's coordinates. Pasuk markers and paragraph
-     * whitespace carry no progress metadata, exactly like the reference.
+     * The canonical pasuk position of the first drawable scripture line at
+     * [viewportTopPx]. The fraction counts canonical spoken segments inside one
+     * rendered copy, while the copy index is preserved separately, so the value
+     * remains meaningful across שניים מקרא, row mode, masking and rewraps.
+     * Pasuk markers and paragraph whitespace carry no progress metadata.
      */
-    fun anchorPasukAt(viewportTopPx: Float): Int? {
-        var anchor: Int? = null
-        if (lines.isNotEmpty() && lineHeightPx > 0f) {
-            val firstLine = floor((viewportTopPx - paddingTop) / lineHeightPx)
-                .toInt()
-                .coerceIn(0, lines.lastIndex)
-            for (lineIndex in firstLine..lines.lastIndex) {
-                val word = lines[lineIndex].words.firstOrNull { positioned ->
-                    positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum > 0
-                }
-                if (word != null) {
-                    anchor = word.word.pasukNum
-                    break
+    internal fun anchorAt(viewportTopPx: Float): PasukViewportAnchor? = anchorGeometry.anchorAt(viewportTopPx)
+
+    /**
+     * Returns the flow-local line target of [pasukNum]. A precise fraction is
+     * resolved back to its canonical segment after rewrap; a whole-pasuk landing
+     * includes the pasuk marker line when one is rendered.
+     */
+    internal fun scrollTargetPasuk(
+        pasukNum: Int,
+        fractionMilli: Int?,
+        copyIndex: Int? = null,
+    ): TikkunScrollTarget? = anchorGeometry.scrollTargetPasuk(pasukNum, fractionMilli, copyIndex)
+
+    /** Canonical anchor measurement over the private shaped-flow model. */
+    internal inner class AnchorGeometry {
+        /** Whether the current logical flow owns [pasukNum], even before its first measure completes. */
+        fun containsPasuk(pasukNum: Int): Boolean = rawWords.any { positioned ->
+            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum == pasukNum
+        }
+
+        /** Measures the first drawable scripture line at [viewportTopPx]. */
+        fun anchorAt(viewportTopPx: Float): PasukViewportAnchor? {
+            val positioned = firstTextWordAt(viewportTopPx)
+            return positioned?.let { scripture ->
+                val pasukNum = scripture.word.pasukNum
+                val copyIndex = scripture.word.copyIndex ?: 0
+                val copy = canonicalCopies(pasukNum).firstOrNull { it.copyIndex == copyIndex }
+                val ordinal = copy?.units?.indexOfFirst {
+                    it.canonicalSegmentIndex == scripture.word.canonicalSegmentIndex
+                } ?: -1
+                if (copy == null || ordinal < 0) {
+                    null
+                } else {
+                    PasukViewportAnchor(
+                        pasukNum,
+                        PasukAnchorProgression.measuredFractionMilli(ordinal, copy.units.size),
+                        copyIndex = copyIndex,
+                    )
                 }
             }
         }
-        return anchor
+
+        /** Resolves [fractionMilli] back to the line containing its canonical segment after rewrap. */
+        fun scrollTargetPasuk(pasukNum: Int, fractionMilli: Int?, copyIndex: Int? = null): TikkunScrollTarget? {
+            val targetIndex = if (lines.isEmpty() || lineHeightPx <= 0f) {
+                null
+            } else if (fractionMilli == null) {
+                firstScriptureIndex(pasukNum, copyIndex)?.let { scriptureIndex ->
+                    markerIndexBefore(scriptureIndex) ?: scriptureIndex
+                }
+            } else {
+                val copy = selectCopy(canonicalCopies(pasukNum), copyIndex)
+                val unitIndex = copy?.let { PasukAnchorProgression.locate(fractionMilli, it.units.size) }
+                copy?.units?.getOrNull(unitIndex ?: -1)?.firstRawIndex
+            }
+            return targetIndex?.let { index ->
+                rawWords.getOrNull(index)?.let { positioned ->
+                    TikkunScrollTarget(
+                        topPx = paddingTop + positioned.line * lineHeightPx,
+                        heightPx = lineHeightPx,
+                    )
+                }
+            }
+        }
+
+        private fun selectCopy(copies: List<TikkunCopyUnits>, copyIndex: Int?): TikkunCopyUnits? =
+            copyIndex?.let { preferred -> copies.firstOrNull { it.copyIndex == preferred } }
+                ?: copies.firstOrNull()
+
+        /**
+         * Distinct canonical spoken segments in emission order for every rendered copy.
+         * Multiple shaped words can belong to one segment (maqaf joins and split pieces);
+         * anchoring tracks the segment once rather than treating render pieces as units.
+         */
+        private fun canonicalCopies(pasukNum: Int): List<TikkunCopyUnits> {
+            val byCopy = mutableMapOf<Int, LinkedHashMap<Int, Int>>()
+            rawWords.forEachIndexed { rawIndex, positioned ->
+                val word = positioned.word
+                val segmentIndex = word.canonicalSegmentIndex
+                if (word.kind == TikkunWordKind.TEXT && word.pasukNum == pasukNum && segmentIndex != null) {
+                    val copyIndex = word.copyIndex ?: 0
+                    val segments = byCopy.getOrPut(copyIndex) { linkedMapOf() }
+                    for (covered in segmentIndex until segmentIndex + word.canonicalSegmentCount) {
+                        segments.putIfAbsent(covered, rawIndex)
+                    }
+                }
+            }
+            return byCopy.toSortedMap().map { (copyIndex, segments) ->
+                TikkunCopyUnits(
+                    copyIndex = copyIndex,
+                    units = segments.map { (segmentIndex, rawIndex) ->
+                        TikkunCanonicalUnit(
+                            canonicalSegmentIndex = segmentIndex,
+                            copyIndex = copyIndex,
+                            firstRawIndex = rawIndex,
+                        )
+                    },
+                )
+            }
+        }
+
+        private fun firstScriptureIndex(pasukNum: Int, copyIndex: Int?): Int? {
+            val indices = rawWords.mapIndexedNotNull { index, positioned ->
+                val word = positioned.word
+                if (isScriptureWord(positioned) && word.pasukNum == pasukNum) index else null
+            }
+            if (indices.isEmpty()) {
+                return null
+            }
+            val selectedCopy = copyIndex?.let { preferred ->
+                indices.firstOrNull { index -> (rawWords[index].word.copyIndex ?: 0) == preferred }
+            }
+            return selectedCopy ?: indices.first()
+        }
+
+        private fun firstTextWordAt(
+            viewportTopPx: Float,
+        ): PositionedWord? = if (lines.isEmpty() || lineHeightPx <= 0f) {
+            null
+        } else {
+            val firstLine = floor((viewportTopPx - paddingTop) / lineHeightPx)
+                .toInt()
+                .coerceIn(0, lines.lastIndex)
+            val upcoming = (firstLine..lines.lastIndex).asSequence()
+                .mapNotNull { lineIndex -> textWordAt(lineIndex, fromEnd = false) }
+                .firstOrNull()
+            val trailingStart = (firstLine - 1).coerceAtMost(lines.lastIndex)
+            val trailing = if (trailingStart < 0) {
+                null
+            } else {
+                // Intentional trailing whitespace has no upcoming scripture. The end of
+                // the last realized pasuk remains the canonical reading edge there.
+                (trailingStart downTo 0).asSequence()
+                    .mapNotNull { lineIndex -> textWordAt(lineIndex, fromEnd = true) }
+                    .firstOrNull()
+            }
+            upcoming ?: trailing
+        }
+
+        private fun textWordAt(lineIndex: Int, fromEnd: Boolean): PositionedWord? {
+            val words = lines[lineIndex].words
+            return if (fromEnd) {
+                words.lastOrNull(::isScriptureWord)
+            } else {
+                words.firstOrNull(::isScriptureWord)
+            }
+        }
+
+        private fun isScriptureWord(positioned: PositionedWord): Boolean =
+            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.canonicalSegmentIndex != null
+
+        private fun markerIndexBefore(scriptureIndex: Int): Int? {
+            for (index in scriptureIndex - 1 downTo 0) {
+                val positioned = rawWords[index]
+                if (positioned.word.kind == TikkunWordKind.TEXT) {
+                    return index.takeIf { positioned.word.pasukNum == 0 }
+                }
+            }
+            return null
+        }
     }
 
     /**

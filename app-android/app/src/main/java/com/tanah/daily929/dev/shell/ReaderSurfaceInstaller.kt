@@ -5,6 +5,7 @@ import android.os.Handler
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
@@ -64,15 +65,18 @@ internal class ReaderSurfaceInstaller(
         installCallbacks(surface)
         val resolution = resolveReaderLaunch(route)
         val restoration = applyRestoration(surface, resolution)
-        if (restoration.searchPerushLanding != null) {
-            surface.openLandingAt(resolution.perekId, restoration.searchPerushLanding)
-        } else {
-            surface.openLandingAt(
-                resolution.perekId,
-                resolution.pasukNumber?.let(ReaderLandingTarget::Pasuk),
-                resolution.segmentRange,
+        val pasukLanding = resolution.pasukNumber?.let { pasukNumber ->
+            ReaderLandingTarget.Pasuk(
+                pasukNumber,
+                resolution.pasukAnchorFractionMilli,
+                resolution.pasukAnchorCopyIndex,
             )
         }
+        surface.openLandingAt(
+            resolution.perekId,
+            restoration.searchPerushLanding ?: pasukLanding,
+            resolution.segmentRange,
+        )
         // Initial navigation intentionally clears selection like any perek change;
         // the restored logical selection belongs to the resolved perek and is applied after it.
         controller.restoreSelection(restoration.selectedPasukNums)
@@ -126,7 +130,13 @@ internal class ReaderSurfaceInstaller(
         }
         state.navigationModel.updateCurrentReaderTarget(
             perekId = resolution.perekId,
-            pasukNumber = resolution.pasukNumber,
+            pasukAnchor = resolution.pasukNumber?.let { pasukNumber ->
+                PasukViewportAnchor(
+                    pasukNum = pasukNumber,
+                    intraPasukFractionMilli = resolution.pasukAnchorFractionMilli,
+                    copyIndex = resolution.pasukAnchorCopyIndex,
+                )
+            },
             articleId = resolution.articleId,
             preserveSegment = true,
         )
@@ -144,14 +154,14 @@ internal class ReaderSurfaceInstaller(
         controller.onUserPerekNavigation = { perekId ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
-                pasukNumber = null,
+                pasukAnchor = null,
                 articleId = null,
             )
         }
-        surface.onPasukPositionChanged = { perekId, pasukNum ->
+        surface.onPasukPositionChanged = { perekId, anchor ->
             state.navigationModel.updateCurrentReaderTarget(
                 perekId = perekId,
-                pasukNumber = pasukNum,
+                pasukAnchor = anchor,
                 articleId = null,
                 preserveSegment = true,
             )

@@ -9,6 +9,7 @@ import { BOOK_VIEW_BOOTSTRAP_JS } from "@/lib/book-view-bootstrap";
 // production serves.
 function runBootstrap() {
 	const el = document.createElement("script");
+	el.dataset.bookFile = "/generated/sefarim/example.json";
 	el.textContent = BOOK_VIEW_BOOTSTRAP_JS;
 	document.body.appendChild(el);
 }
@@ -21,6 +22,7 @@ beforeEach(() => {
 	localStorage.clear();
 	delete document.documentElement.dataset.bookView;
 	delete document.documentElement.dataset.bookViewOwned;
+	document.head.querySelector('link[rel="preload"]')?.remove();
 	setLocation("/929/300");
 });
 
@@ -29,6 +31,12 @@ describe("book view bootstrap", () => {
 		setLocation("/929/300?book");
 		runBootstrap();
 		expect(document.documentElement.dataset.bookView).toBe("");
+		const preload = document.head.querySelector<HTMLLinkElement>(
+			'link[rel="preload"]',
+		);
+		expect(preload).toHaveAttribute("href", "/generated/sefarim/example.json");
+		expect(preload?.as).toBe("fetch");
+		expect(preload?.crossOrigin).toBe("anonymous");
 	});
 
 	it("hides the flat chapter for a stored book preference", () => {
@@ -40,6 +48,7 @@ describe("book view bootstrap", () => {
 	it("leaves the flat chapter visible for a plain navigation", () => {
 		runBootstrap();
 		expect(document.documentElement.dataset.bookView).toBeUndefined();
+		expect(document.head.querySelector('link[rel="preload"]')).toBeNull();
 	});
 
 	it("leaves the flat chapter visible when a pasuk citation overrides the preference", () => {

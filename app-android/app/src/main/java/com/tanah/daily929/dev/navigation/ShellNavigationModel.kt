@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.navigation
 
 import com.tanah.daily929.dev.links.AppLink
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 
 /**
  * The shell navigation back-stack as a pure state machine. The root entry is
@@ -96,17 +97,24 @@ class ShellNavigationModel {
      */
     fun updateCurrentReaderTarget(
         perekId: Int,
-        pasukNumber: Int?,
+        pasukAnchor: PasukViewportAnchor?,
         articleId: Int?,
         preserveSegment: Boolean = false,
     ): Boolean {
         val current = currentRoute() as? ShellRoute.PerekReader
-        val sameTarget = current?.perekId == perekId &&
-            current.pasukNumber == pasukNumber && current.articleId == articleId
-        val updated = if (preserveSegment && sameTarget) {
-            current
+        val retargeted = current?.retarget(
+            perekId = perekId,
+            pasukNumber = pasukAnchor?.pasukNum,
+            articleId = articleId,
+            pasukAnchorFractionMilli = pasukAnchor?.intraPasukFractionMilli,
+            pasukAnchorCopyIndex = pasukAnchor?.copyIndex,
+        )
+        val sameLogicalTarget = current?.perekId == perekId &&
+            current.pasukNumber == pasukAnchor?.pasukNum && current.articleId == articleId
+        val updated = if (preserveSegment && sameLogicalTarget && retargeted != null) {
+            retargeted.copy(segmentStart = current.segmentStart, segmentEnd = current.segmentEnd)
         } else {
-            current?.retarget(perekId, pasukNumber, articleId)
+            retargeted
         }
         val changed = updated != null && updated != current
         if (changed) {
@@ -153,8 +161,21 @@ internal fun ShellNavigationModel.openLinkedTarget(target: AppLink.Target) {
     target.articleId?.let { push(ShellRoute.ArticleDetail(it, target.perekId)) }
 }
 
-internal fun ShellRoute.PerekReader.retarget(perekId: Int, pasukNumber: Int?, articleId: Int?) =
-    copy(perekId = perekId, pasukNumber = pasukNumber, articleId = articleId, segmentStart = null, segmentEnd = null)
+internal fun ShellRoute.PerekReader.retarget(
+    perekId: Int,
+    pasukNumber: Int?,
+    articleId: Int?,
+    pasukAnchorFractionMilli: Int? = null,
+    pasukAnchorCopyIndex: Int? = null,
+) = copy(
+    perekId = perekId,
+    pasukNumber = pasukNumber,
+    articleId = articleId,
+    segmentStart = null,
+    segmentEnd = null,
+    pasukAnchorFractionMilli = pasukAnchorFractionMilli,
+    pasukAnchorCopyIndex = pasukAnchorCopyIndex,
+)
 
 /** Search and preferences are the rail's push-capable top-level destinations. */
 private fun isRailDestination(route: ShellRoute): Boolean =

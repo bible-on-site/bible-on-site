@@ -77,15 +77,15 @@ internal class ShellArticles(
         if (state.navigationModel.currentRoute() != route) navigator.pushUser(route)
     }
 
-    fun learningDates(): List<ArticleListPolicy.LearningDate> {
-        val schedule = state.schedule ?: return emptyList()
+    fun learningDates(perekId: Int? = null): List<ArticleListPolicy.LearningDate> {
         val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
         val date = LearningDateResolver.learningHebrewDate(System.currentTimeMillis()) {
             timezone.getOffset(it).toLong()
         }
-        return schedule.resolveDay(date.toDateNumber()).perekId?.let {
-            listOf(ArticleListPolicy.LearningDate(date.month, date.day, it))
-        }.orEmpty()
+        val today = state.schedule?.resolveDay(date.toDateNumber())?.perekId?.let {
+            ArticleListPolicy.LearningDate(date.month, date.day, it)
+        }
+        return state.learningCalendar.learningDates(today, perekId)
     }
 
     fun installReaderArticles(surface: PerekReaderSurface) {
@@ -97,8 +97,9 @@ internal class ShellArticles(
             CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
                 ArticleListScreen(
                     ShellRoute.ArticleList(perekId = perek),
-                    ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates()),
+                    ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates(perek)),
                     listActions(back = null),
+                    onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
                 )
             }
         }

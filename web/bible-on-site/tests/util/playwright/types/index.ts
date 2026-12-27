@@ -24,6 +24,7 @@ export enum TestType {
 	E2E = "e2e",
 	PERF = "perf",
 	UNIT = "unit",
+	ANDROID_OSK = "android-osk",
 }
 
 export type { TestConfigWebServer };

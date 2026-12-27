@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.reader.ui
 
 import android.app.AlertDialog
+import android.view.KeyEvent
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.recitation.RecitationEngine
 import com.tanah.daily929.dev.recitation.RecitationFailure
@@ -149,6 +150,11 @@ internal class RecitationSurfaceController(
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton("אישור", null)
+            .setOnKeyListener { dialog, keyCode, event ->
+                val escape = keyCode == KeyEvent.KEYCODE_ESCAPE && event.hasNoModifiers()
+                if (escape && event.action == KeyEvent.ACTION_UP && !event.isCanceled) dialog.cancel()
+                escape
+            }
             .show()
     }
 }
