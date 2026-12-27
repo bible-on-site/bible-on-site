@@ -94,6 +94,9 @@ public partial class DailyBulletinPage : ContentPage, IQueryAttributable
         {
             var card = (Border)template.CreateContent();
             card.BindingContext = item;
+            var joinButton = card.FindByName<Button>("JoinButton");
+            joinButton.RemoveBinding(Button.CommandProperty);
+            joinButton.Command = _viewModel.JoinCommand;
             card.Margin = 0;
             card.MaximumWidthRequest = double.PositiveInfinity;
             card.ClearValue(ShadowProperty);
