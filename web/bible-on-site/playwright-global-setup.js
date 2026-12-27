@@ -43,6 +43,9 @@ const WARMUP_ROUTES = [
 	// workers instead of letting that first hit queue behind their work.
 	encodeURIComponent("מועדים"),
 	`${encodeURIComponent("מועדים")}/${encodeURIComponent("פסח")}`,
+	// The fullscreen FlipBook debug surface compiles its own heavy route. Keep
+	// that first hit out of the landmark/header specs' unchanged page budget.
+	"dev/sefer/1",
 	// [section]
 	"tos",
 ];

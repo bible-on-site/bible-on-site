@@ -27,6 +27,6 @@ MySQL must be running locally (Windows service, port 3306). The launcher (`launc
 ## Dev-server warmup and coverage
 
 - `coverage:e2e` starts the dev server; SWC coverage plugin is enabled automatically in non-production mode.
-- Global setup warms key routes (`/`, `/929`, `/929/1`, `search?type=perek`, the search API, the מועדים landing/detail, a מסורה unit, a פרשה unit, etc.) so dev-server cold compilation and first-hit static-param resolution stay outside the unchanged per-test interaction budget.
+- Global setup warms key routes (`/`, `/929`, `/929/1`, `search?type=perek`, the search API, the מועדים landing/detail, a מסורה unit, a פרשה unit, `/dev/sefer/1`, etc.) so dev-server cold compilation and first-hit static-param resolution stay outside the unchanged per-test interaction budget.
 - Coverage LCOV is written to `.coverage/e2e/lcov.info`.
 - `coverage:merge` combines unit + e2e LCOV into `.coverage/merged/lcov.info`.
