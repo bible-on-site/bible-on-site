@@ -69,25 +69,31 @@ object PerushNoteBlobCodec {
     fun decodeSelected(
         compressedBlob: ByteArray,
         include: (perushId: Int, pasuk: Int, noteIdx: Int) -> Boolean,
-    ): List<PerushNoteRecord> = withBlobStream(compressedBlob) { reader ->
+    ): List<PerushNoteRecord> = buildList { visit(compressedBlob, include) { add(it) } }
+
+    internal fun visit(
+        compressedBlob: ByteArray,
+        include: (perushId: Int, pasuk: Int, noteIdx: Int) -> Boolean = { _, _, _ -> true },
+        visit: (PerushNoteRecord) -> Unit,
+    ) = withBlobStream(compressedBlob) { reader ->
         reader.requireMagic()
         val count = reader.recordCount()
-        val notes = ArrayList<PerushNoteRecord>()
         repeat(count) {
             val header = reader.recordHeader()
             if (include(header.perushId, header.pasuk, header.noteIdx)) {
-                notes += PerushNoteRecord(
-                    perushId = header.perushId,
-                    pasuk = header.pasuk,
-                    noteIdx = header.noteIdx,
-                    content = decodeUtf8(reader.readBytesExact(header.contentBytes)),
+                visit(
+                    PerushNoteRecord(
+                        perushId = header.perushId,
+                        pasuk = header.pasuk,
+                        noteIdx = header.noteIdx,
+                        content = decodeUtf8(reader.readBytesExact(header.contentBytes)),
+                    ),
                 )
             } else {
                 reader.skipExactly(header.contentBytes)
             }
         }
         reader.requireNoTrailingCompressedInput()
-        notes
     }
 
     /** Reads note identities and byte lengths without materializing commentary strings. */

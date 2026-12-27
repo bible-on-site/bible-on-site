@@ -45,7 +45,9 @@ internal fun InfoDestinationContent(
 
 @Composable
 internal fun GlobalSearchDestination(state: ShellState, navigator: ShellNavigator, capsuleVisible: Boolean) {
-    GlobalSearchScreen(state.catalog, state.starterSnapshot?.content, capsuleVisible) { hit ->
+    GlobalSearchScreen(
+        state.catalog, state.starterSnapshot?.content, state.perushimEnvironment, capsuleVisible,
+    ) { hit ->
         when (val destination = hit.route) {
             null -> navigator.openIndexPicker()
             ShellRoute.Home -> navigator.navigateHome()

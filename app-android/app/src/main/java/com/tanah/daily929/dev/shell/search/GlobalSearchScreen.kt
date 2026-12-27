@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -35,12 +37,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
+import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
+import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.tanahpedia.PediaLoad
@@ -55,6 +62,7 @@ import kotlinx.coroutines.withContext
 internal fun GlobalSearchScreen(
     catalog: PerekCatalog?,
     starter: GetStarterOperation.StarterSnapshot?,
+    perushim: AndroidPerushimEnvironment?,
     capsuleVisible: Boolean,
     onOpenHit: (GlobalSearchHit) -> Unit,
 ) {
@@ -70,6 +78,7 @@ internal fun GlobalSearchScreen(
     var enabled by rememberSaveable { mutableIntStateOf(GlobalSearchKind.entries.sumOf { it.flag }) }
     val kinds = remember(enabled) { GlobalSearchKind.entries.filterTo(mutableSetOf()) { enabled and it.flag != 0 } }
     val matches = rememberSearchMatches(index, phrase, kinds)
+    val content = rememberContentSearchMatches(catalog, perushim, phrase, kinds)
     val remote = rememberTanahpediaMatches(repository, phrase, GlobalSearchKind.TANAHPEDIA in kinds)
     val (articles, loadMoreArticles) = rememberArticleSearch(articleService, phrase, GlobalSearchKind.ARTICLE in kinds)
     val onQueryChanged: (String) -> Unit = { query ->
@@ -87,23 +96,21 @@ internal fun GlobalSearchScreen(
         if (matches == null) {
             SearchLabel("מחפש...", Modifier.automationResourceId("SearchStatus"))
         } else {
-            val moreLocal = matches.size > limit && limit < MAX_RESULTS
-            val moreLabel = when {
-                moreLocal || (articles.canLoadMore && !articles.failed) -> "תוצאות נוספות"
-                articles.canLoadMore -> "נסה שוב"
-                else -> null
-            }
-            val visible = visibleGlobalSearchHits(matches, (remote as? PediaLoad.Ready)?.value.orEmpty(), limit, kinds)
+            val local = matches + content.verses.hits + content.notes.hits
+            val moreLocal = local.size > limit && limit < MAX_LOCAL_SEARCH_RESULTS
+            val visible = visibleGlobalSearchHits(local, (remote as? PediaLoad.Ready)?.value.orEmpty(), limit, kinds)
             key(phrase) {
                 SearchResultList(
                     hits = mergeArticleSearchHits(visible, articles.hits, phrase),
-                    statuses = listOfNotNull(remote.tanahpediaStatus(), articles.status),
+                    statuses = listOfNotNull(
+                        content.verses.status, content.notes.status, remote.tanahpediaStatus(), articles.status,
+                    ),
                     recent = if (phrase.isBlank()) recent else emptyList(),
-                    moreLabel = moreLabel,
+                    moreLabel = moreResultsLabel(moreLocal, articles.canLoadMore, articles.failed),
                     actions = SearchResultActions(
                         onRecent = onQueryChanged,
                         onMore = {
-                            if (moreLocal) limit = (limit + PAGE_SIZE).coerceAtMost(MAX_RESULTS)
+                            if (moreLocal) limit = (limit + PAGE_SIZE).coerceAtMost(MAX_LOCAL_SEARCH_RESULTS)
                             loadMoreArticles()
                         },
                         onHit = { hit ->
@@ -111,11 +118,22 @@ internal fun GlobalSearchScreen(
                             focus.clearFocus()
                             onOpenHit(hit)
                         },
+                        onSettings = { focus.clearFocus(); onOpenHit(preferencesHit) },
                     ),
                 )
             }
         }
     }
+}
+
+private val preferencesHit = GlobalSearchHit(
+    "הגדרות", "", ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES),
+)
+
+private fun moreResultsLabel(moreLocal: Boolean, moreArticles: Boolean, articlesFailed: Boolean): String? = when {
+    moreLocal || (moreArticles && !articlesFailed) -> "תוצאות נוספות"
+    moreArticles -> "נסה שוב"
+    else -> null
 }
 
 @Composable
@@ -178,6 +196,8 @@ private fun rememberSearchMatches(
 
 @Composable
 private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubmit: () -> Unit) {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(requester) { requester.requestFocus() }
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = "חיפוש כללי",
@@ -187,10 +207,11 @@ private fun SearchField(phrase: String, onQueryChanged: (String) -> Unit, onSubm
         OutlinedTextField(
             value = phrase,
             onValueChange = onQueryChanged,
-            label = { Text("מסך, פרק, רב, מאמר או תנכפדיה") },
+            label = { Text("מסך, רב, פרק, פסוק, פירוש, מאמר או תנכפדיה") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .focusRequester(requester)
                 .automationResourceId("PerekSearchInput"),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -213,6 +234,7 @@ private class SearchResultActions(
     val onRecent: (String) -> Unit,
     val onMore: () -> Unit,
     val onHit: (GlobalSearchHit) -> Unit,
+    val onSettings: () -> Unit,
 )
 
 @Composable
@@ -240,6 +262,9 @@ private fun SearchResultList(
         if (status != null) {
             item { SearchLabel(status, Modifier.automationResourceId("SearchStatus")) }
         }
+        if (PERUSH_DOWNLOAD_HINT in statuses) {
+            item { TextButton(onClick = actions.onSettings) { Text("להגדרות פירושים") } }
+        }
         items(hits) { hit -> SearchResultRow(hit) { actions.onHit(hit) } }
         if (moreLabel != null) {
             item {
@@ -259,7 +284,14 @@ private fun SearchResultRow(hit: GlobalSearchHit, onClick: () -> Unit) {
         supportingContent = if (hit.subtitle.isNotBlank() || readingTime != null) {
             {
                 Column {
-                    if (hit.subtitle.isNotBlank()) Text(hit.subtitle)
+                    if (hit.subtitle.isNotBlank()) {
+                        Text(buildAnnotatedString {
+                            append(hit.subtitle)
+                            hit.snippetMatch?.let {
+                                addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1)
+                            }
+                        })
+                    }
                     readingTime?.let { Text(it) }
                 }
             }
@@ -285,5 +317,4 @@ private fun SearchLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 private const val PAGE_SIZE = 10
-private const val MAX_RESULTS = 50
-private const val SEARCH_DEBOUNCE_MS = 250L
+internal const val SEARCH_DEBOUNCE_MS = 250L

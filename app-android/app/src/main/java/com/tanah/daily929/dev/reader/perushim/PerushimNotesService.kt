@@ -132,6 +132,19 @@ class PerushimNotesService(
     /** Loads the compressed chapter object without decoding note strings. */
     fun loadChapter(perekId: Int): PerushNoteChapter? = PerushimNotesQueries.loadChapter(store, perekId)
 
+    internal fun searchChapter(perekId: Int, visit: (PerushNoteRecord) -> Unit) {
+        PerushimNotesQueries.chapterBytes(store, perekId)?.let { PerushNoteBlobCodec.visit(it, visit = visit) }
+    }
+
+    internal val searchIndexFingerprint: String?
+        get() = store.withLock {
+            if (store.refreshAvailabilityLocked() != PerushimNotesAvailability.AVAILABLE) return@withLock null
+            val timestamp = store.connection?.query(
+                "SELECT value FROM _metadata WHERE key = 'build_timestamp'",
+            ) { it.string("value") }?.firstOrNull()?.takeIf { it.isNotBlank() }
+            timestamp?.let { "v4:$it:n2" }
+        }
+
     /** All stored perush metrics of one perek; older packs degrade to an empty map. */
     fun getPerushMetricsForPerek(perekId: Int): Map<Int, ReadingMetric> =
         PerushimNotesQueries.perushMetrics(store, perekId)
