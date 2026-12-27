@@ -69,7 +69,7 @@ internal class FtsContentQuery(private val terms: List<String>, private val cont
             listOf((term.length - edits).toString(), (term.length + edits).toString()),
         ) { it.getText(0) }
         return candidates.asSequence().filterNotNull()
-            .filterNot { candidate -> terms.any(candidate::startsWith) }
+            .filterNot { candidate -> candidate.startsWith(term) || candidate in terms }
             .map { candidate ->
                 context.ensureActive()
                 candidate to searchEditDistance(candidate, term, edits)

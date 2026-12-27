@@ -11,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-internal class PasukQuoteSearchTest {
+internal class PasukSearchQueryTest {
     @get:Rule val temp = TemporaryFolder()
     private val catalog = PerekCatalog(mapOf(1 to CatalogPerek(1, 1, "בראשית", 1, null, "", 31)))
     private val search by lazy {
@@ -30,5 +30,13 @@ internal class PasukQuoteSearchTest {
         assertEquals(emptyList<GlobalSearchHit>(), search.findPesukim(quote.reversed()) { _, _ ->
             error("Verses were already indexed")
         }.hits)
+    }
+
+    @Test
+    fun `finds a transposed token even when its correction starts with another query term`() = runBlocking {
+        val results = search.findPesukim("ברא בראשתי") { _, visit ->
+            visit(listOf(Pasuk(1, 1, "בראשית ברא אלהים את השמים ואת הארץ", emptyList())))
+        }
+        assertEquals("בראשית א א", results.hits.single().title)
     }
 }
