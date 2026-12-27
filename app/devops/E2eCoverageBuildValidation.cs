@@ -94,7 +94,7 @@ internal static class E2eCoverageBuildValidation
         var handwrittenHashes = handwrittenPoints.Select(point => point.ModuleHash).ToHashSet(StringComparer.Ordinal);
         var handwrittenPointIds = handwrittenPoints.Select(point => point.PointId).ToHashSet();
         var handwrittenProbes = methods
-            .Where(method => method.TypeName == PerekPageType && method.Name == HandwrittenMethod)
+            .Where(method => method.DeclaringType == PerekPageType && method.Name == HandwrittenMethod)
             .SelectMany(method => method.Probes)
             .ToList();
         if (!handwrittenProbes.Any(probe => handwrittenHashes.Contains(probe.ModuleHash)))
@@ -112,7 +112,7 @@ internal static class E2eCoverageBuildValidation
         }
 
         var initializerProbes = methods
-            .Where(method => method.TypeName == PerekPageType && method.Name == GeneratedInitializer)
+            .Where(method => method.DeclaringType == PerekPageType && method.Name == GeneratedInitializer)
             .SelectMany(method => method.Probes)
             .Count();
         if (initializerProbes != 0)
@@ -150,9 +150,8 @@ internal static class E2eCoverageBuildValidation
 
     private static IEnumerable<MethodCoverage> ReadMethods(PEReader assembly, MetadataReader metadata)
     {
-        foreach (var handle in metadata.MethodDefinitions)
+        foreach (var method in metadata.MethodDefinitions.Select(metadata.GetMethodDefinition))
         {
-            var method = metadata.GetMethodDefinition(handle);
             if (method.RelativeVirtualAddress == 0)
             {
                 continue;
@@ -249,6 +248,6 @@ internal static class E2eCoverageBuildValidation
 
     private sealed record TemplateModule(string Hash, XElement Element, IReadOnlyDictionary<string, string> Files);
     private sealed record TemplatePoint(string ModuleHash, int PointId);
-    private sealed record MethodCoverage(string TypeName, string Name, IReadOnlyCollection<CoverageProbe> Probes);
+    private sealed record MethodCoverage(string DeclaringType, string Name, IReadOnlyCollection<CoverageProbe> Probes);
     private readonly record struct CoverageProbe(string ModuleHash, int PointId);
 }

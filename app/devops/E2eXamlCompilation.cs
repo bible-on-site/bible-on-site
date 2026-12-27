@@ -111,8 +111,6 @@ internal static class E2eXamlCompilation
                 targets.Add($"{handle.Kind} 0x{MetadataTokens.GetToken(handle):x8} -> "
                     + $"{target.Parent.Kind} 0x{MetadataTokens.GetToken(target.Parent):x8} {target.Type}::{target.Name}");
             }
-            // Direct control construction is the positive compiled-XAML proof;
-            // RuntimePaths separately rejects the debug-only hooks around it.
             constructsControl |= target.Name == ".ctor" && target.Type == controlType;
         }
         return constructsControl;

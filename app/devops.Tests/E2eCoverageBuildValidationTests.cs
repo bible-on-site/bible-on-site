@@ -82,7 +82,7 @@ public sealed class E2eCoverageBuildValidationTests
     [Fact]
     public void TheHandwrittenProbeMustMatchAHandwrittenTemplateSequencePoint()
     {
-        using var fixture = new Fixture(CreateAssembly(point: 43), point: 42);
+        using var fixture = new Fixture(CreateAssembly(point: 43));
         var error = Assert.Throws<InvalidOperationException>(() =>
             E2eCoverageBuildValidation.Verify(fixture.AssemblyPath, fixture.TemplatePath));
 
@@ -186,7 +186,7 @@ public sealed class E2eCoverageBuildValidationTests
         return new XDocument(new XElement("CoverageSession", new XElement("Modules", module)));
     }
 
-    private static XElement[] Points(params (int Id, int File)[] points) => points
+    private static XElement[] Points(params (int Id, int File)[] ids) => ids
         .Select(point => new XElement("SequencePoint",
             new XAttribute("uspid", point.Id), new XAttribute("fileid", point.File)))
         .ToArray();

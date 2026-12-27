@@ -267,6 +267,7 @@ namespace E2eXamlFixtures
 
         private void InitializeComponentRuntime()
         {
+            // This fixture tests the call in the initializer, not the fallback body.
         }
     }
 
