@@ -19,10 +19,15 @@ class SupportDiagnosticsExporterTest {
     @Test
     fun writesRedactedReportAndPrunesOlderReports() {
         val cache = temporary.newFolder()
-        val directory = checkNotNull(SupportDiagnosticsProvider.directory(cache)).apply { mkdir() }
+        val directory = checkNotNull(SupportDiagnosticsProvider.directory(cache, hostSymlinkProbe)).apply { mkdir() }
         val unrelated = File(directory, "unrelated.txt").apply { writeText("keep") }
         repeat(7) { index ->
-            SupportDiagnosticsExporter.export({ cache }, { "secret=sample" }, index * 1_000L) { file, text ->
+            SupportDiagnosticsExporter.export(
+                { cache },
+                { "secret=sample" },
+                hostSymlinkProbe,
+                index * 1_000L,
+            ) { file, text ->
                 assertEquals("support_diagnostics_19700101_00000$index.txt", file.name)
                 assertEquals("secret=[REDACTED]", text)
                 assertEquals(text, file.readText())
@@ -40,7 +45,7 @@ class SupportDiagnosticsExporterTest {
     fun returnsLauncherFailureForEmptyReport() {
         val cache = temporary.newFolder()
         val failure = IllegalStateException("No share activity")
-        val result = SupportDiagnosticsExporter.export({ cache }, { "" }, 0) { file, text ->
+        val result = SupportDiagnosticsExporter.export({ cache }, { "" }, hostSymlinkProbe, 0) { file, text ->
             assertEquals("", text)
             assertEquals("", file.readText())
             throw failure
@@ -52,12 +57,17 @@ class SupportDiagnosticsExporterTest {
     @Test
     fun returnsWriteOrCollectionFailure() {
         val blocked = temporary.newFile()
-        val result = SupportDiagnosticsExporter.export({ blocked }, { "report" }, 0) { _, _ ->
+        val result = SupportDiagnosticsExporter.export({ blocked }, { "report" }, hostSymlinkProbe, 0) { _, _ ->
             error("An unwritten report must not be shared")
         }
         assertTrue(result.exceptionOrNull() is IOException)
         val failure = IOException("Collection failed")
-        val collectionResult = SupportDiagnosticsExporter.export({ blocked }, { throw failure }, 0) { _, _ ->
+        val collectionResult = SupportDiagnosticsExporter.export(
+            { blocked },
+            { throw failure },
+            hostSymlinkProbe,
+            0,
+        ) { _, _ ->
             error("A missing report must not be shared")
         }
         assertSame(failure, collectionResult.exceptionOrNull())

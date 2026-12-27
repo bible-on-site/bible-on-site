@@ -15,6 +15,7 @@ internal object SupportDiagnosticsExporter {
     fun export(context: Context, configuration: LayeredAppConfiguration): Result<Unit> = export(
         cache = { context.cacheDir },
         collect = { SupportDiagnosticsCollector.collect(context, configuration) },
+        isSymbolicLink = SupportDiagnosticsProvider.androidSymlinkProbe,
         share = { file, report ->
             val uri = SupportDiagnosticsProvider.contentUri(context.packageName, file.name)
             val send = Intent(Intent.ACTION_SEND).apply {
@@ -32,16 +33,22 @@ internal object SupportDiagnosticsExporter {
     fun export(
         cache: () -> File,
         collect: () -> String,
+        isSymbolicLink: (File) -> Boolean,
         timestampMillis: Long = System.currentTimeMillis(),
         share: (File, String) -> Unit,
     ): Result<Unit> = runCatching {
         val report = SupportLogRedactor.redact(collect())
-        share(writeReport(cache(), report, timestampMillis), report)
+        share(writeReport(cache(), report, timestampMillis, isSymbolicLink), report)
     }
 
     @Synchronized
-    private fun writeReport(cache: File, report: String, timestampMillis: Long): File {
-        val directory = SupportDiagnosticsProvider.directory(cache)
+    private fun writeReport(
+        cache: File,
+        report: String,
+        timestampMillis: Long,
+        isSymbolicLink: (File) -> Boolean,
+    ): File {
+        val directory = SupportDiagnosticsProvider.directory(cache, isSymbolicLink)
             ?: throw IOException("Invalid diagnostics directory")
         val stamp = supportUtcFormat("yyyyMMdd_HHmmss").format(Date(timestampMillis))
         val file = File(directory, "support_diagnostics_$stamp.txt")
