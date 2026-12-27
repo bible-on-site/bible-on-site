@@ -158,7 +158,12 @@ class PerekPageContentView(
     var perekId: Int = 0
         private set
 
-    private val scrollView = ReaderScrollView(context)
+    internal val scrollView = ReaderScrollView(context)
+    internal var onWheelOverflow: ((Int) -> Boolean)?
+        get() = scrollView.onWheelOverflow
+        set(value) {
+            scrollView.onWheelOverflow = value
+        }
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }

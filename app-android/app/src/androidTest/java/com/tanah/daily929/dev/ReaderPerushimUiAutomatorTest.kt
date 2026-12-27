@@ -252,7 +252,7 @@ class ReaderPerushimUiAutomatorTest {
         )
     }
 
-    /** Physical page keys retarget the live reader in Hebrew reading order. */
+    /** Horizontal keys retarget the live reader in Hebrew reading order. */
     @Test
     fun eHardwarePageKeysRetargetTheReader() {
         assertTrue(
@@ -264,9 +264,7 @@ class ReaderPerushimUiAutomatorTest {
         ui.objectForResource(ID_PASUK_TEXT).click()
         for ((key, expectedTitle) in listOf(
             KeyEvent.KEYCODE_DPAD_LEFT to "בראשית יב",
-            KeyEvent.KEYCODE_PAGE_DOWN to "בראשית יג",
-            KeyEvent.KEYCODE_DPAD_RIGHT to "בראשית יב",
-            KeyEvent.KEYCODE_PAGE_UP to "בראשית יא",
+            KeyEvent.KEYCODE_DPAD_RIGHT to "בראשית יא",
         )) {
             assertTrue("could not inject key $key", device.pressKeyCode(key))
             assertTrue(
@@ -279,7 +277,7 @@ class ReaderPerushimUiAutomatorTest {
         }
     }
 
-    /** Page Down must transfer vertical keyboard scrolling to the newly visible scripture. */
+    /** A turn transfers vertical keyboard scrolling to the newly visible scripture. */
     @Test
     fun fPageDownMovesVerticalScrollingToTheVisiblePerek() {
         val pages = ScripturePages()
@@ -291,7 +289,7 @@ class ReaderPerushimUiAutomatorTest {
         }
         assertTrue("the starting scripture ScrollView did not take focus", focused)
 
-        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue("could not inject Left", device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         val visible = pages.awaitVisibleScroll(NEXT_PEREK)
         val before = pages.offsets(previous, visible)
         assertTrue("the previous perek must remain attached to reproduce stale focus", before.previousAttached)
@@ -300,6 +298,9 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue("the previous perek was detached during vertical scrolling", after.previousAttached)
         assertEquals("Down scrolled the hidden perek", before.previous, after.previous)
         assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
+        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue("Page Down did not scroll the visible perek", pages.awaitMovement(previous, visible, after).visible >
+            after.visible)
     }
 
     /** Exact commentary landings expose inline rows even when the chapter is in the continuous tikkun flow. */

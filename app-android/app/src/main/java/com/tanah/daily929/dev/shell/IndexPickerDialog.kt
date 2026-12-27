@@ -148,6 +148,7 @@ private fun IndexPickerBottomSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
     ) {
+        DismissDialogOnEscape(callbacks.onDismiss)
         Box(
             modifier = Modifier
                 .fillMaxWidth()

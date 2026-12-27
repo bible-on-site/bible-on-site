@@ -45,8 +45,8 @@ class ShellAdaptiveReaderWidthTest {
     @Test
     fun `spread activation measures reader width after the persistent navigation rail`() {
         val fullWindow = adaptiveTestWindow(width = 584f, heightDp = 600f)
-        assertEquals(fullWindow, ShellAdaptive.windowInsideNavigationRail(fullWindow, railVisible = false))
-        val contentWindow = ShellAdaptive.windowInsideNavigationRail(fullWindow, railVisible = true)
+        assertEquals(fullWindow, ShellAdaptive.windowInsideNavigationRail(fullWindow, contentWidthDp = 584f))
+        val contentWindow = ShellAdaptive.windowInsideNavigationRail(fullWindow, contentWidthDp = 504f)
         assertEquals(504f, contentWindow.widthDp, 0.001f)
         assertEquals(
             ReaderPaneArrangement.VERTICAL_SPREAD,
@@ -55,19 +55,19 @@ class ShellAdaptiveReaderWidthTest {
 
         val narrowerContent = ShellAdaptive.windowInsideNavigationRail(
             adaptiveTestWindow(width = 583f, heightDp = 600f),
-            railVisible = true,
+            contentWidthDp = 503f,
         )
         assertEquals(ReaderPaneArrangement.SINGLE, ReaderAdaptivePlanner.readerLayout(narrowerContent).arrangement)
 
         val compactContent = ShellAdaptive.windowInsideNavigationRail(
             adaptiveTestWindow(width = 679f, heightDp = 600f),
-            railVisible = true,
+            contentWidthDp = 599f,
         )
         assertEquals(ShellWindowWidthClass.COMPACT, compactContent.widthClass)
 
         val scaledContent = ShellAdaptive.windowInsideNavigationRail(
             fullWindow.copy(fontScale = 1.1f),
-            railVisible = true,
+            contentWidthDp = 504f,
         )
         assertEquals(ReaderPaneArrangement.SINGLE, ReaderAdaptivePlanner.readerLayout(scaledContent).arrangement)
     }
@@ -79,7 +79,7 @@ class ShellAdaptiveReaderWidthTest {
             .copy(separating = false, occluding = false)
         val opened = adaptiveTestWindow(width = 674f, heightDp = 841f)
         for (window in listOf(opened, opened.copy(hinge = fold))) {
-            val content = ShellAdaptive.windowInsideNavigationRail(window, railVisible = true)
+            val content = ShellAdaptive.windowInsideNavigationRail(window, contentWidthDp = window.widthDp - 80f)
             assertEquals(594f, content.widthDp, 0.001f)
             assertEquals(ReaderPaneArrangement.VERTICAL_SPREAD, ReaderAdaptivePlanner.readerLayout(content).arrangement)
             assertEquals(

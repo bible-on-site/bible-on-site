@@ -103,6 +103,7 @@ class PerekReaderSurface(
     var pendingFocusedPasuk: Int? = null
 
     internal val carousel = FlipBook(context, pageRange = 1..LAST_PEREK_ID, direction = ReadingDirection.RIGHT_TO_LEFT)
+    internal val readerInput = ReaderInput(this)
     internal val topChrome = LinearLayout(context)
     private val titleButton = alHeperekTextView(context, AlHeperekFace.Bold)
     private val menuButton = TextView(context).apply { typeface = Typeface.SANS_SERIF }
@@ -199,15 +200,14 @@ class PerekReaderSurface(
             }
         }
         controller.listener = controllerListener
-        carousel.keyboardTurnsAllowed = {
-            !menuOverlayFrame.isVisible && !controller.selectionActive &&
-                !perushimChrome.focusedPasuk.overlay.isShowing &&
-                (!perushimChrome.sheetOpen || perushimChrome.companionPaneActive)
-        }
+        carousel.keyboardTurnsAllowed = { readerInput.pagerMayTurnWithKey }
         carousel.adapter = object : FlipBook.PageAdapter {
             override fun bindPage(position: Int, recycled: View?): View {
                 val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
                 page.callbacks = pageCallbacks
+                page.onWheelOverflow = { delta ->
+                    carousel.currentPage() === page && readerInput.overflow(delta)
+                }
                 if (page.perekId != position) {
                     page.bind(position)
                 }
