@@ -3,7 +3,6 @@ package com.tanah.daily929.dev.reader.ui.perushim
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
 import com.tanah.daily929.dev.reader.perushim.PerushimReaderSnapshot
@@ -68,28 +67,33 @@ internal class PerushimCompanionMemory(
         return listState
     }
 
+    fun save(): HashMap<String, Any> = hashMapOf(
+        PEREK to perekId,
+        CHOOSING to choosing,
+        ROW to listState.firstVisibleItemIndex,
+        OFFSET to listState.firstVisibleItemScrollOffset,
+        HEIGHTS to HashMap(blockHeights),
+    )
+
     companion object {
-        val Saver = listSaver<PerushimCompanionMemory, Any>(
-            save = {
-                listOf(
-                    it.perekId,
-                    it.choosing,
-                    it.listState.firstVisibleItemIndex,
-                    it.listState.firstVisibleItemScrollOffset,
-                    it.blockHeights,
-                )
-            },
-            restore = {
-                PerushimCompanionMemory(
-                    perekId = it[0] as Int,
-                    choosing = it[1] as Boolean,
-                    firstRow = it[2] as Int,
-                    firstRowOffset = it[3] as Int,
-                    blockHeights = (it[4] as Map<*, *>).entries.associateTo(HashMap()) { (key, height) ->
-                        key as String to height as Int
-                    },
-                )
-            },
-        )
+        private const val PEREK = "perek"
+        private const val CHOOSING = "choosing"
+        private const val ROW = "row"
+        private const val OFFSET = "offset"
+        private const val HEIGHTS = "heights"
+
+        /** The memory written by [save], or a fresh one when there is none. */
+        fun restore(state: Map<*, *>?): PerushimCompanionMemory {
+            val heights = (state?.get(HEIGHTS) as? Map<*, *>).orEmpty()
+            return PerushimCompanionMemory(
+                perekId = state?.get(PEREK) as? Int ?: 0,
+                choosing = state?.get(CHOOSING) as? Boolean ?: false,
+                firstRow = state?.get(ROW) as? Int ?: 0,
+                firstRowOffset = state?.get(OFFSET) as? Int ?: 0,
+                blockHeights = heights.entries.associateTo(HashMap()) { (key, height) ->
+                    key.toString() to (height as? Int ?: 0)
+                },
+            )
+        }
     }
 }

@@ -19,11 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,12 +34,22 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.perushim.PerushNoteChapter
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.retainAcrossRecreation
 import com.tanah.daily929.dev.shell.automationResourceId
 import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 
 private val companionMemories = WeakHashMap<PerushimSurfaceController, PerushimCompanionMemory>()
+
+/** The lane memory of one reader, saved with the activity even while the lane shows articles. */
+private fun companionMemory(controller: PerushimSurfaceController): PerushimCompanionMemory =
+    companionMemories.getOrPut(controller) {
+        var memory: PerushimCompanionMemory? = null
+        val restored = controller.sheetHost.context
+            .retainAcrossRecreation("ReaderCompanionPerushim") { checkNotNull(memory).save() }
+        PerushimCompanionMemory.restore(restored).also { memory = it }
+    }
 
 /**
  * The docked companion lane beside scripture: articles while the reader dock
@@ -77,10 +85,7 @@ private fun DockedPerushim(
     surface: PerekReaderSurface,
 ) {
     val snapshot = controller.sheetSnapshot
-    val memory = rememberSaveable(controller, saver = PerushimCompanionMemory.Saver) {
-        companionMemories[controller] ?: PerushimCompanionMemory()
-    }
-    SideEffect { companionMemories[controller] = memory }
+    val memory = remember(controller) { companionMemory(controller) }
     val rows = remember(snapshot) { companionRows(snapshot) }
     val view = companionView(snapshot, memory.choosing, rows.isNotEmpty())
     Column(modifier = Modifier.fillMaxSize().automationResourceId("PerushimContentViewport")) {

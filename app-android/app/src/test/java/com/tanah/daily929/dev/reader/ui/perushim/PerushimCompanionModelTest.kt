@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.reader.ui.perushim
 
-import androidx.compose.runtime.saveable.SaverScope
 import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushNoteBlobCodec
 import com.tanah.daily929.dev.reader.perushim.PerushNoteChapter
@@ -90,10 +89,8 @@ class PerushimCompanionModelTest {
     fun `memory survives save and restore`() {
         val memory = PerushimCompanionMemory(perekId = 3, choosing = true, firstRow = 7, firstRowOffset = 90)
         memory.blockHeights[BLOCK] = 420
-        val scope = SaverScope { true }
-        val saved = with(PerushimCompanionMemory.Saver) { scope.save(memory) }
 
-        val restored = requireNotNull(PerushimCompanionMemory.Saver.restore(requireNotNull(saved)))
+        val restored = PerushimCompanionMemory.restore(memory.save())
 
         assertEquals(3, restored.perekId)
         assertTrue(restored.choosing)
