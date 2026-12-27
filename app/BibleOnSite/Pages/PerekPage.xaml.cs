@@ -99,6 +99,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, ChapterSearch,
+            PerekPickerPopup, ReaderMenuOverlay, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -1264,6 +1268,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return;
         }
 
+#if WINDOWS
+        UnitNavigationButtons.RefreshAvailability();
+#endif
         var count = _viewModel.SelectedPasukNums.Count;
         var focused = _focusedPasuk != null;
         // The focused pasuk keeps the shared reader toolbar (full pasuk source,

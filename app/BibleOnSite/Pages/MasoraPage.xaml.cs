@@ -127,6 +127,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, null,
+            MasoraUnitPickerPopup, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {

@@ -52,6 +52,7 @@ internal sealed class DesktopWindowChrome
 
 	private AppWindow? _appWindow;
 	private ThemeSettings? _themeSettings;
+	private readonly TypedEventHandler<ThemeSettings, object> _themeSettingsChanged;
 	private readonly UISettings _uiSettings = new();
 	private DesktopRect _lastNormalBounds;
 	private bool _hasNormalBounds;
@@ -67,6 +68,7 @@ internal sealed class DesktopWindowChrome
 	{
 		_window = window;
 		_shell = shell;
+		_themeSettingsChanged = (_, _) => _shell.Dispatcher.Dispatch(ApplyContrastTheme);
 	}
 
 	/// <summary>
@@ -333,7 +335,7 @@ internal sealed class DesktopWindowChrome
 		UnhookMeasuredNavigationView();
 		if (_themeSettings is not null)
 		{
-			_themeSettings.Changed -= OnThemeSettingsChanged;
+			_themeSettings.Changed -= _themeSettingsChanged;
 			_themeSettings = null;
 		}
 		PreferencesService.Instance.PreferencesChanged -= OnPreferencesChanged;
@@ -403,14 +405,11 @@ internal sealed class DesktopWindowChrome
 		if (_themeSettings is null && _appWindow is not null)
 		{
 			_themeSettings = ThemeSettings.CreateForWindowId(_appWindow.Id);
-			_themeSettings.Changed += OnThemeSettingsChanged;
+			_themeSettings.Changed += _themeSettingsChanged;
 		}
 
 		ApplyContrastTheme();
 	}
-
-	private void OnThemeSettingsChanged(ThemeSettings sender, object _) =>
-		_shell.Dispatcher.Dispatch(() => ApplyContrastTheme(sender));
 
 	private void ApplyContrastTheme()
 	{

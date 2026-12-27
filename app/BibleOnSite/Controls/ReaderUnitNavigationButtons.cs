@@ -1,4 +1,5 @@
-using System.ComponentModel;
+using System.Windows.Input;
+using BibleOnSite.Helpers;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BibleOnSite.Controls;
@@ -12,8 +13,18 @@ namespace BibleOnSite.Controls;
 /// </summary>
 public sealed class ReaderUnitNavigationButtons : HorizontalStackLayout
 {
-    private readonly Dictionary<Button, (IAsyncRelayCommand Command, PropertyChangedEventHandler Handler)> _trackedCommands = [];
-    private Button? _activatedButton;
+    private static readonly BindableProperty PreviousCommandProperty = BindableProperty.Create(
+        nameof(PreviousCommand), typeof(ICommand), typeof(ReaderUnitNavigationButtons), propertyChanged: OnSourceCommandChanged);
+    private static readonly BindableProperty NextCommandProperty = BindableProperty.Create(
+        nameof(NextCommand), typeof(ICommand), typeof(ReaderUnitNavigationButtons), propertyChanged: OnSourceCommandChanged);
+
+    private readonly Command _previousAction;
+    private readonly Command _nextAction;
+    private Func<ReaderBackSurface> _resolveBackOwner = static () => ReaderBackSurface.None;
+    private bool _trackAvailability = true;
+
+    private ICommand? PreviousCommand => (ICommand?)GetValue(PreviousCommandProperty);
+    private ICommand? NextCommand => (ICommand?)GetValue(NextCommandProperty);
 
     public Button PreviousButton { get; }
     public Button NextButton { get; }
@@ -43,95 +54,134 @@ public sealed class ReaderUnitNavigationButtons : HorizontalStackLayout
             automationId: "PreviousUnitToolbarButton",
             glyph: Fonts.FluentUI.chevron_right_24_regular,
             description: "היחידה הקודמת",
-            tooltip: "היחידה הקודמת (PageUp)",
-            commandPath: "LoadPreviousCommand");
+            tooltip: "היחידה הקודמת (PageUp)");
         NextButton = CreateButton(
             automationId: "NextUnitToolbarButton",
             glyph: Fonts.FluentUI.chevron_left_24_regular,
             description: "היחידה הבאה",
-            tooltip: "היחידה הבאה (PageDown)",
-            commandPath: "LoadNextCommand");
+            tooltip: "היחידה הבאה (PageDown)");
+        _previousAction = new Command(async () => await ActivateAsync(PreviousButton, NextButton, PreviousCommand),
+            () => CanStep(PreviousCommand));
+        _nextAction = new Command(async () => await ActivateAsync(NextButton, PreviousButton, NextCommand),
+            () => CanStep(NextCommand));
+        PreviousButton.Command = _previousAction;
+        NextButton.Command = _nextAction;
         Children.Add(PreviousButton);
         Children.Add(NextButton);
-        WireFocusRestore(PreviousButton);
-        WireFocusRestore(NextButton);
-        Loaded += (_, _) =>
-        {
-            TrackCommand(PreviousButton);
-            TrackCommand(NextButton);
-        };
-        Unloaded += (_, _) => UntrackCommands();
+        SetBinding(PreviousCommandProperty, new Binding("LoadPreviousCommand"));
+        SetBinding(NextCommandProperty, new Binding("LoadNextCommand"));
+        Loaded += (_, _) => SetTrackingAvailability(true);
+        Unloaded += (_, _) => SetTrackingAvailability(false);
     }
 
-    /// <summary>
-    /// Carousel navigation rebuilds the reading surface under a persistent
-    /// desktop toolbar. Async relay completion is the first reliable point at
-    /// which keyboard focus can return to the button the user activated.
-    /// </summary>
-    private void WireFocusRestore(Button button)
+    internal void ConfigureSurfaceOwner(Func<ReaderBackSurface> resolveBackOwner, ReaderFanMenu fanMenu,
+        IReaderPerushimSheetSurface perushim, IReaderSearchSurface? search, params VisualElement[] overlays)
     {
-        button.Clicked += (_, _) =>
+        _resolveBackOwner = resolveBackOwner;
+        fanMenu.PropertyChanged += (_, args) =>
         {
-            _activatedButton = button;
-            TrackCommand(button);
-        };
-        button.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(Button.Command))
+            if (args.PropertyName == nameof(ReaderFanMenu.IsOpen))
             {
-                TrackCommand(button);
+                RefreshAvailability();
             }
         };
-    }
-
-    private void TrackCommand(Button button)
-    {
-        var command = button.Command as IAsyncRelayCommand;
-        if (_trackedCommands.TryGetValue(button, out var existing))
+        perushim.IsOpenChanged += (_, _) => RefreshAvailability();
+        if (search is not null)
         {
-            if (ReferenceEquals(existing.Command, command))
-            {
-                return;
-            }
-            existing.Command.PropertyChanged -= existing.Handler;
-            _trackedCommands.Remove(button);
+            search.SearchOpenChanged += (_, _) => RefreshAvailability();
         }
+        foreach (var overlay in overlays)
+        {
+            overlay.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(IsVisible))
+                {
+                    RefreshAvailability();
+                }
+            };
+        }
+        RefreshAvailability();
+    }
+
+    internal void RefreshAvailability()
+    {
+        _previousAction.ChangeCanExecute();
+        _nextAction.ChangeCanExecute();
+    }
+
+    private bool CanStep(ICommand? command) => DesktopUnitNavigation.CanStep(_resolveBackOwner(), command);
+
+    private async Task ActivateAsync(Button activating, Button opposite, ICommand? command)
+    {
+        if (!CanStep(command))
+        {
+            return;
+        }
+
+        if (command is not IAsyncRelayCommand asyncCommand)
+        {
+            command!.Execute(null);
+            return;
+        }
+
+        await asyncCommand.ExecuteAsync(null);
+        DispatchFocus(activating, () =>
+        {
+            RefreshAvailability();
+            if (CanFocus(activating))
+            {
+                FocusButton(activating);
+            }
+            else if (CanFocus(opposite))
+            {
+                FocusButton(opposite);
+            }
+        });
+    }
+
+    private static bool CanFocus(Button button) => button.IsEnabled && button.Command?.CanExecute(null) == true;
+
+    private static void OnSourceCommandChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        var toolbar = (ReaderUnitNavigationButtons)bindable;
+        if (toolbar._trackAvailability)
+        {
+            toolbar.TrackAvailability(oldValue as ICommand, false);
+            toolbar.TrackAvailability(newValue as ICommand, true);
+        }
+        toolbar.RefreshAvailability();
+    }
+
+    private void SetTrackingAvailability(bool track)
+    {
+        if (track != _trackAvailability)
+        {
+            _trackAvailability = track;
+            TrackAvailability(PreviousCommand, track);
+            TrackAvailability(NextCommand, track);
+        }
+        RefreshAvailability();
+    }
+
+    private void TrackAvailability(ICommand? command, bool track)
+    {
         if (command is null)
         {
             return;
         }
-
-        PropertyChangedEventHandler handler = (_, args) => OnCommandPropertyChanged(button, command, args);
-        command.PropertyChanged += handler;
-        _trackedCommands[button] = (command, handler);
-    }
-
-    private void OnCommandPropertyChanged(Button button, IAsyncRelayCommand command, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName != nameof(IAsyncRelayCommand.IsRunning) || command.IsRunning || _activatedButton != button)
+        if (track)
         {
-            return;
+            command.CanExecuteChanged += OnCanExecuteChanged;
         }
-
-        _activatedButton = null;
-        DispatchFocus(button, () => FocusButton(button));
-    }
-
-    private void UntrackCommands()
-    {
-        foreach (var (command, handler) in _trackedCommands.Values)
+        else
         {
-            command.PropertyChanged -= handler;
+            command.CanExecuteChanged -= OnCanExecuteChanged;
         }
-        _trackedCommands.Clear();
     }
 
-    private static Button CreateButton(
-        string automationId,
-        string glyph,
-        string description,
-        string tooltip,
-        string commandPath)
+    private void OnCanExecuteChanged(object? sender, EventArgs args) => RefreshAvailability();
+
+    private static Button CreateButton(string automationId, string glyph, string description, string tooltip)
     {
         var button = new Button
         {
@@ -141,7 +191,6 @@ public sealed class ReaderUnitNavigationButtons : HorizontalStackLayout
         };
         SemanticProperties.SetDescription(button, description);
         ToolTipProperties.SetText(button, tooltip);
-        button.SetBinding(Button.CommandProperty, new Binding(commandPath));
         return button;
     }
 }

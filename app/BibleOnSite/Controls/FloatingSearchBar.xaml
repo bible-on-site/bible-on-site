@@ -34,7 +34,7 @@
      SemanticProperties.Description="סגירת החיפוש" Clicked="OnNavigationClicked"/>
     <Border Grid.Column="1" x:Name="SearchInputSurface" StrokeThickness="0" StrokeShape="RoundRectangle 16" Padding="10,0">
     <controls:SearchEntry x:Name="SearchInput" AutomationId="PerekSearchInput"
-     SemanticProperties.Description="חיפוש"
+     SemanticProperties.Description="{OnPlatform WinUI=חיפוש}"
      Text="{Binding SearchPhrase, Mode=TwoWay}" Placeholder="חיפוש" FontSize="17" VerticalOptions="Center" HeightRequest="48"
      TextColor="{AppThemeBinding Light=#26384E, Dark=#E7EEF8}" PlaceholderColor="{AppThemeBinding Light=#52647C, Dark=#B2C2D8}"
      TextChanged="OnSearchTextChanged" Focused="OnSearchFocused" Completed="OnSearchSubmitted"/>

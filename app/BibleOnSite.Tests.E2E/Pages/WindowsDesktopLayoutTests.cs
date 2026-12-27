@@ -256,6 +256,12 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         await InvokeButtonAsync("PerushimChevronButton");
         var sheet = await WaitForVisibleLayoutElementAsync("PerushimContentViewport");
         await WaitForVisibleLayoutElementAsync("PerushimCloseButton");
+        foreach (var automationId in new[] { "PreviousUnitToolbarButton", "NextUnitToolbarButton" })
+        {
+            var button = await FindOnscreenElementAsync(automationId, TimeSpan.FromSeconds(5));
+            button.Should().NotBeNull("the chevrons stay visible behind the docked pane");
+            button!.IsEnabled.Should().BeFalse("the docked perushim pane owns unit navigation");
+        }
         IsVisible(fixture.MainWindow, "PerushimDragGrip").Should().BeFalse("the docked pane has no drag grip");
         var reading = await WaitForVisibleLayoutElementAsync("PerekReadingColumn");
         var bottomBar = await WaitForVisibleLayoutElementAsync("ReaderBottomBarSurface");
@@ -339,6 +345,8 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
             },
             TimeSpan.FromSeconds(5));
         closedProof.Should().NotBeNull("touching the docked close action closes the companion");
+        (await fixture.WaitForVisibleAsync("NextUnitToolbarButton")).Should().NotBeNull(
+            "dismissing the docked pane restores navigation to the next perek");
 
         await InvokeButtonAsync("PerushimChevronButton");
         await WaitForVisibleLayoutElementAsync("PerushimContentViewport");

@@ -132,15 +132,15 @@ public class SearchFilterSheetFocusContractTests
     }
 
     [Theory]
-    [InlineData("FloatingSearchBar.xaml", "PerekSearchInput", "חיפוש")]
-    [InlineData("TanahpediaSearchPanel.xaml", "TanahpediaSearchInput", "חיפוש בתנכפדיה")]
-    public void SearchInputs_HaveExplicitAccessibleNames(string fileName, string automationId, string accessibleName)
+    [InlineData("FloatingSearchBar.xaml", "PerekSearchInput", "{OnPlatform WinUI=חיפוש}")]
+    [InlineData("TanahpediaSearchPanel.xaml", "TanahpediaSearchInput", "{OnPlatform WinUI='חיפוש בתנכפדיה'}")]
+    public void SearchInputs_HaveExplicitAccessibleNamesOnlyOnWinUI(string fileName, string automationId, string description)
     {
         var document = XDocument.Parse(ReadControl(fileName));
         var input = document.Descendants().Single(element => (string?)element.Attribute("AutomationId") == automationId);
 
-        ((string?)input.Attribute("SemanticProperties.Description")).Should().Be(accessibleName,
-            "placeholder text is visual affordance, not a reliable UIA/Narrator control name");
+        ((string?)input.Attribute("SemanticProperties.Description")).Should().Be(description,
+            "Narrator needs an explicit name, while TalkBack needs the native editing actions");
     }
 
     private static string ReadControl(string fileName) =>
