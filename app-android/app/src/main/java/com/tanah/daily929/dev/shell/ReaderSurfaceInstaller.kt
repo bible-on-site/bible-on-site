@@ -7,8 +7,10 @@ import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
 import com.tanah.daily929.dev.reader.ui.perushim.PerushimSheetInteraction
 import com.tanah.daily929.dev.restoration.ReaderLaunchResolution
+import com.tanah.daily929.dev.search.SearchResult
 import java.util.concurrent.ExecutorService
 import java.util.TimeZone
 
@@ -33,7 +35,7 @@ internal class ReaderSurfaceInstaller(
     var onOpenPerekLink: (AppLink.Target) -> Unit = {}
 
     /** Shell navigation requested by a chapter-search result outside the inline reader corpus. */
-    var onOpenSearchResult: (com.tanah.daily929.dev.search.SearchResult) -> Unit = {}
+    var onOpenSearchResult: (SearchResult) -> Unit = {}
 
     /**
      * Builds the reader surface for [route] with its launch resolution
@@ -43,7 +45,9 @@ internal class ReaderSurfaceInstaller(
         val catalog = state.catalog
         val prefs = state.preferences
         val environments = state.perushimEnvironment?.let { perushim ->
-            state.recitationEnvironment?.let { recitation -> perushim to recitation }
+            state.recitationEnvironment?.let { recitation ->
+                PerekReaderSurface.Environments(perushim, recitation, state.searchEnvironment)
+            }
         }
         if (catalog == null || prefs == null || environments == null) {
             return null
@@ -55,14 +59,20 @@ internal class ReaderSurfaceInstaller(
             preferences = prefs,
             handler = handler,
             background = background,
-            perushimEnvironment = environments.first,
-            recitationEnvironment = environments.second,
-            searchEnvironment = state.searchEnvironment,
+            environments = environments,
         )
         installCallbacks(surface)
         val resolution = resolveReaderLaunch(route)
-        applyRestoration(surface, resolution)
-        surface.openAt(resolution.perekId, userInitiated = false)
+        val searchPerushLanding = applyRestoration(surface, resolution)
+        if (searchPerushLanding != null) {
+            surface.openLandingAt(resolution.perekId, searchPerushLanding)
+        } else {
+            surface.openLandingAt(
+                resolution.perekId,
+                resolution.pasukNumber?.let(ReaderLandingTarget::Pasuk),
+                resolution.segmentRange,
+            )
+        }
         bindNavigationState(surface, controller)
         return surface
     }
@@ -78,21 +88,23 @@ internal class ReaderSurfaceInstaller(
             override fun onOpenPerekLink(target: AppLink.Target) =
                 this@ReaderSurfaceInstaller.onOpenPerekLink(target)
 
-            override fun onOpenSearchResult(result: com.tanah.daily929.dev.search.SearchResult) =
+            override fun onOpenSearchResult(result: SearchResult) =
                 this@ReaderSurfaceInstaller.onOpenSearchResult(result)
         }
     }
 
-    /** Consumes pending landing/interaction payloads exactly once and primes the surface before content load. */
-    private fun applyRestoration(surface: PerekReaderSurface, resolution: ReaderLaunchResolution.Resolution) {
+    /**
+     * Consumes pending landing/interaction payloads exactly once and primes the
+     * surface before content load. Returns the exact commentary hit when this
+     * reader launch belongs to a global-search perush result.
+     */
+    private fun applyRestoration(
+        surface: PerekReaderSurface,
+        resolution: ReaderLaunchResolution.Resolution,
+    ): ReaderLandingTarget.Perush? {
         val searchPerushLanding = state.pendingSearchReaderPerushLanding
             ?.takeIf { it.pasukNumber == resolution.pasukNumber }
         state.pendingSearchReaderPerushLanding = null
-        if (searchPerushLanding != null) {
-            surface.pendingReaderLanding = searchPerushLanding
-        } else {
-            surface.pendingPasukLanding = resolution.pasukNumber
-        }
         val interaction = state.readerInteractionRestore
         state.readerInteractionRestore = null
         if (interaction != null) {
@@ -117,7 +129,9 @@ internal class ReaderSurfaceInstaller(
             perekId = resolution.perekId,
             pasukNumber = resolution.pasukNumber,
             articleId = resolution.articleId,
+            preserveSegment = true,
         )
+        return searchPerushLanding
     }
 
     /** Mirrors user perek/pasuk movement back into the shell restoration model. */
@@ -134,6 +148,7 @@ internal class ReaderSurfaceInstaller(
                 perekId = perekId,
                 pasukNumber = pasukNum,
                 articleId = null,
+                preserveSegment = true,
             )
         }
     }

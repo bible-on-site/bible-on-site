@@ -100,7 +100,7 @@ class ReaderGraphQLServiceTest {
         )
         val cancellationProbe = { false }
 
-        service.searchArticles("שלום", 10, cancellationProbe)
+        service.searchArticles("שלום", 10, isCancelled = cancellationProbe)
 
         assertEquals(cancellationProbe, transport.cancellationProbes.single())
     }

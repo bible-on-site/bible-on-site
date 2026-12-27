@@ -139,11 +139,7 @@ internal class SearchRemoteServicesTest {
         val completions = LinkedBlockingQueue<SearchRemoteMerge>()
         SearchRemoteServices.startArticleSearch(
             service = service,
-            phrase = "שלום",
-            limit = 10,
-            remoteLane = DIRECT_EXECUTOR,
-            completions = completions,
-            isCancelled = { isCancelled },
+            request = SearchRemoteRequest("שלום", 10, DIRECT_EXECUTOR, completions) { isCancelled },
         )
         return completions.take().outcome()
     }
@@ -152,11 +148,7 @@ internal class SearchRemoteServicesTest {
         val completions = LinkedBlockingQueue<SearchRemoteMerge>()
         SearchRemoteServices.startTanahpediaSearch(
             executor = executor,
-            phrase = "אברהם",
-            limit = 10,
-            remoteLane = DIRECT_EXECUTOR,
-            completions = completions,
-            isCancelled = { isCancelled },
+            request = SearchRemoteRequest("אברהם", 10, DIRECT_EXECUTOR, completions) { isCancelled },
         )
         return completions.take().outcome()
     }

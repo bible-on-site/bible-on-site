@@ -40,15 +40,42 @@ class PasukRenderStyle(
     /** Whether the pasuk is currently selection-active. */
     val selected: Boolean,
 
+    /** Theme inks of the row. */
+    val palette: Palette = Palette(),
+
+    /** Transient playback/search emphasis of the row. */
+    val emphasis: Emphasis = Emphasis(),
+) {
     /** Whether the dark palette resolves. */
-    val dark: Boolean = false,
+    val dark: Boolean get() = palette.dark
 
     /** The body ink — defaults to the light reading ink. */
-    val bodyInk: Int = BODY_LIGHT_DEFAULT,
+    val bodyInk: Int get() = palette.bodyInk
 
     /** 1-based canonical segment index of the sounding word, null outside playback. */
-    val recitingSegment: Int? = null,
-) {
+    val recitingSegment: Int? get() = emphasis.recitingSegment
+
+    /** Canonical segment range highlighted by a scripture search/occurrence landing. */
+    val highlightedSegments: IntRange? get() = emphasis.highlightedSegments
+
+    /** Theme inputs that travel together through the renderer. */
+    class Palette(
+        /** Whether the dark palette resolves. */
+        val dark: Boolean = false,
+
+        /** The body ink — defaults to the light reading ink. */
+        val bodyInk: Int = BODY_LIGHT_DEFAULT,
+    )
+
+    /** Transient row emphasis inputs that travel together through the renderer. */
+    class Emphasis(
+        /** 1-based canonical segment index of the sounding word, null outside playback. */
+        val recitingSegment: Int? = null,
+
+        /** Canonical segment range highlighted by a scripture search/occurrence landing. */
+        val highlightedSegments: IntRange? = null,
+    )
+
     /** Style constants. */
     companion object {
         /** The default light body ink — resolved before the object exists. */
@@ -75,6 +102,8 @@ object PasukTextRenderer {
     private const val RECITING_BG_DARK = 0xFF2C4569.toInt()
     private const val RECITING_SELECTED_BG_LIGHT = 0xFFA8CBF4.toInt()
     private const val RECITING_SELECTED_BG_DARK = 0xFF3D5A80.toInt()
+    private const val OCCURRENCE_BG_LIGHT = 0xFFFFDA79.toInt()
+    private const val OCCURRENCE_BG_DARK = 0xFF715317.toInt()
     private const val MASORA_LIGHT = 0xFF9A92D1.toInt()
     private const val MASORA_DARK = 0xFFC3BBF2.toInt()
 
@@ -103,6 +132,7 @@ object PasukTextRenderer {
     private fun backgroundOf(background: PasukSpanBackground?, dark: Boolean): Int? = when (background) {
         PasukSpanBackground.RECITING -> if (dark) RECITING_BG_DARK else RECITING_BG_LIGHT
         PasukSpanBackground.RECITING_SELECTED -> if (dark) RECITING_SELECTED_BG_DARK else RECITING_SELECTED_BG_LIGHT
+        PasukSpanBackground.OCCURRENCE -> if (dark) OCCURRENCE_BG_DARK else OCCURRENCE_BG_LIGHT
         null -> null
     }
 
@@ -140,6 +170,7 @@ object PasukTextRenderer {
             inputs,
             recitingSegment = style.recitingSegment,
             selected = style.selected,
+            highlightedSegments = style.highlightedSegments,
         )
         for (span in spans) {
             appendSpan(builder, span, dark, bodyInk, boldFace)

@@ -62,6 +62,7 @@
          <trusted-key id="4F8FEC6785F611D9A712EA2734918B7D3969D2F5" group="com.google.dagger" name="dagger" version="2.28.3"/>
          <trusted-key id="517B94F8D0A46317A28D8AB30DA8A5EC02D11EAD" group="net.sf.jopt-simple" name="jopt-simple" version="4.9"/>
          <trusted-key id="5719E50EAC5A4B1DD390B72C2A742740E08E7F8D" group="org.antlr"/>
+         <trusted-key id="57527E3F3147878F2E45803E53DDC53A45CFDF8C" group="io.github.doradsoft" name="flip-book"/>
          <trusted-key id="5F6C2148AD4911FE308110E5F0D0AE433308B042">
             <trusting group="dev.detekt"/>
             <trusting group="io.github.detekt.sarif4k"/>

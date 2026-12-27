@@ -12,13 +12,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -30,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +55,7 @@ import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
 import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
+import com.tanah.daily929.dev.tanahpedia.TanahpediaShellContext
 import com.tanah.daily929.dev.tanahpedia.TanahpediaState
 import com.tanah.daily929.dev.tanahpedia.isTanahpedia
 import com.tanah.daily929.dev.tanahpedia.rememberTanahpediaState
@@ -145,34 +142,6 @@ private fun isBackCapsuleVisible(state: ShellState): Boolean =
     }
 
 @Composable
-private fun ShellCapsuleOverlay(
-    visible: Boolean,
-    backEnabled: Boolean,
-    railVisible: Boolean,
-    onBack: () -> Unit,
-    onHome: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = if (railVisible) ShellAdaptive.NAVIGATION_RAIL_WIDTH_DP.dp else 0.dp),
-    ) {
-        if (visible) {
-            // In the forced-RTL shell, start is the physical right edge.
-            CapsuleTopBar(
-                backEnabled = backEnabled,
-                onBack = onBack,
-                onHome = onHome,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun ShellNavigationContent(
     state: ShellState,
     navigator: ShellNavigator,
@@ -241,21 +210,26 @@ private fun ShellAnimatedNavigationContent(
     val context = LocalContext.current
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
     ShellAnimatedDestinations(
-        frame, state, navigator, capsuleVisible, windowMetrics, discoveryState, pediaState, moadim,
+        frame = frame,
+        environment = ShellNavigationEnvironment(state, navigator, capsuleVisible, windowMetrics),
+        discoveryState = discoveryState,
+        pediaState = pediaState,
+        moadim = moadim,
     )
 }
 
 @Composable
 private fun ShellAnimatedDestinations(
     frame: ShellNavigationFrame,
-    state: ShellState,
-    navigator: ShellNavigator,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    environment: ShellNavigationEnvironment,
     discoveryState: SaveableStateHolder,
     pediaState: TanahpediaState,
     moadim: MoadimRepository,
 ) {
+    val state = environment.state
+    val navigator = environment.navigator
+    val capsuleVisible = environment.capsuleVisible
+    val windowMetrics = environment.windowMetrics
     val context = LocalContext.current
     val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
@@ -305,7 +279,12 @@ private fun ShellAnimatedDestinations(
                 MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
             }
             else -> if (route.isTanahpedia()) {
-                TanahpediaDestination(route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics)
+                TanahpediaDestination(
+                    route,
+                    target.depth,
+                    pediaState,
+                    TanahpediaShellContext(state, navigator, capsuleVisible, windowMetrics),
+                )
             } else {
                 ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
             }
@@ -396,6 +375,13 @@ private data class ShellNavigationFrame(
     val route: ShellRoute,
     val version: Int,
     val depth: Int,
+)
+
+private data class ShellNavigationEnvironment(
+    val state: ShellState,
+    val navigator: ShellNavigator,
+    val capsuleVisible: Boolean,
+    val windowMetrics: ShellWindowMetrics,
 )
 
 /** Creates the route-binding callbacks exactly like the imperative home binder did. */

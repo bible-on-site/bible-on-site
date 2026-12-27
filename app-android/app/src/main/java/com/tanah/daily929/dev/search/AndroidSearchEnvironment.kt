@@ -249,11 +249,7 @@ class AndroidSearchEnvironment(
             isCancelled: () -> Boolean,
         ): SearchRemoteMerge = SearchRemoteServices.startArticleSearch(
             service = graphQLService,
-            phrase = phrase,
-            limit = limit,
-            remoteLane = remoteLane,
-            completions = completions,
-            isCancelled = isCancelled,
+            request = SearchRemoteRequest(phrase, limit, remoteLane, completions, isCancelled),
         )
 
         override fun startTanahpediaSearch(
@@ -267,11 +263,7 @@ class AndroidSearchEnvironment(
                     service.searchTanahpediaEntries(searchPhrase, searchLimit, cancellationProbe)
                 }
             },
-            phrase = phrase,
-            limit = limit,
-            remoteLane = remoteLane,
-            completions = completions,
-            isCancelled = isCancelled,
+            request = SearchRemoteRequest(phrase, limit, remoteLane, completions, isCancelled),
         )
     }
 

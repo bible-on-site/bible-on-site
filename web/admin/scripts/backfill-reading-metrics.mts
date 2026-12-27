@@ -27,6 +27,7 @@
  * Usage (from web/admin):
  *   bun run scripts/backfill-reading-metrics.mts
  *   bun run scripts/backfill-reading-metrics.mts --kinds perek --force
+ *   bun run scripts/backfill-reading-metrics.mts --dry-run
  * Env: DB_URL (defaults per src/server/db-config.ts) — run against a
  * sync-from-prod snapshot. VITE_WEBSITE_URL + REVALIDATE_SECRET enable the
  * post-backfill website invalidation.
@@ -49,13 +50,20 @@ import {
 } from "../../shared/reading-metrics/index";
 import type { CorpusPasuk } from "../../shared/reading-metrics/perek";
 import {
+	classifyAggregateMetricRow,
+	countOrphanedMetricKeys,
+	countOrphanedPerushMetrics,
+	diffPerushGroupMetrics,
 	type Executor,
+	emptyMetricReadinessCounts,
 	executePerushGroupPlan,
+	formatMetricReadinessCounts,
+	mergeMetricReadinessCounts,
 	metricRowRateDrifted,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
-	planPerushGroupMetrics,
 	pruneOrphanedPerushMetrics,
+	recordMetricRowReadiness,
 	refreshMetricRowRate,
 	revalidateWebsite,
 	type StoredAggregateMetricRow,
@@ -81,12 +89,14 @@ const { values: args } = parseArgs({
 		kinds: { type: "string", default: "perek,article,perush,entry" },
 		batch: { type: "string", default: "500" },
 		force: { type: "boolean", default: false },
+		"dry-run": { type: "boolean", default: false },
 	},
 });
 
 const BATCH = Math.max(1, Number.parseInt(args.batch, 10) || 500);
 const kinds = new Set(args.kinds.split(",").map((k) => k.trim()));
 const force = args.force;
+const dryRun = args["dry-run"];
 
 function executor(conn: mysql.PoolConnection | mysql.Pool): Executor {
 	const exec = conn.execute.bind(conn) as (
@@ -105,17 +115,12 @@ const pool = mysql.createPool({
 });
 const db = executor(pool);
 
-/** A metric row is fresh only when both the content hash and policy match. */
+/** A metric row is fresh only when the write path would leave it untouched. */
 function rowIsFresh(
-	row: { source_hash: string; calc_version: number } | undefined,
+	row: StoredAggregateMetricRow | undefined,
 	hash: string,
 ): boolean {
-	return (
-		!force &&
-		row !== undefined &&
-		row.source_hash === hash &&
-		row.calc_version === READING_METRICS_CALC_VERSION
-	);
+	return !force && classifyAggregateMetricRow(row, hash).state === "fresh";
 }
 
 type HtmlMetricKind = "article" | "entry";
@@ -305,12 +310,21 @@ async function backfillPerakim(): Promise<number> {
 	console.log(`perek: ${perakim.length} perakim in corpus`);
 
 	const existing = await storedPerekMetrics();
+	const sourceKeys = new Set(perakim.map((perek) => String(perek.perekId)));
+	const readiness = emptyMetricReadinessCounts();
 	let written = 0;
 	let unchanged = 0;
 	for (const perek of perakim) {
 		const texts = perek.pesukim.map(pasukCountedText);
 		const hash = sha256(texts.join("\n"));
 		const stored = existing.get(String(perek.perekId));
+		if (dryRun) {
+			recordMetricRowReadiness(
+				readiness,
+				classifyAggregateMetricRow(stored, hash).state,
+			);
+			continue;
+		}
 		if (!force && stored && metricRowRateDrifted(stored, hash)) {
 			await refreshMetricRowRate(db, "perek", perek.perekId, stored);
 			written += 1;
@@ -355,7 +369,14 @@ async function backfillPerakim(): Promise<number> {
 			conn.release();
 		}
 	}
-	console.log(`perek: ${written} written, ${unchanged} unchanged`);
+	if (dryRun) {
+		readiness.orphaned = countOrphanedMetricKeys(existing.keys(), sourceKeys);
+		console.log(
+			`perek dry-run aggregate rows: ${formatMetricReadinessCounts(readiness)}`,
+		);
+	} else {
+		console.log(`perek: ${written} written, ${unchanged} unchanged`);
+	}
 	return written;
 }
 
@@ -369,6 +390,8 @@ async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 		kind === "article"
 			? await storedArticleMetrics()
 			: await storedEntryMetrics();
+	const sourceKeys = new Set<string>();
+	const readiness = emptyMetricReadinessCounts();
 	let lastKey: number | string = kind === "article" ? 0 : "";
 	let written = 0;
 	let unchanged = 0;
@@ -396,7 +419,13 @@ async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 			const { wordCount, blocks } = counted;
 			const hash = sha256(counted.countedText);
 			const stored = existing.get(String(row.k));
-			if (!force && stored && metricRowRateDrifted(stored, hash)) {
+			sourceKeys.add(String(row.k));
+			if (dryRun) {
+				recordMetricRowReadiness(
+					readiness,
+					classifyAggregateMetricRow(stored, hash).state,
+				);
+			} else if (!force && stored && metricRowRateDrifted(stored, hash)) {
 				await refreshMetricRowRate(db, kind, row.k, stored);
 				written += 1;
 			} else if (rowIsFresh(stored, hash)) {
@@ -435,7 +464,14 @@ async function backfillHtmlContent(kind: HtmlMetricKind): Promise<number> {
 		}
 		if (batch.length < BATCH) break;
 	}
-	console.log(`${kind}: ${written} written, ${unchanged} unchanged`);
+	if (dryRun) {
+		readiness.orphaned = countOrphanedMetricKeys(existing.keys(), sourceKeys);
+		console.log(
+			`${kind} dry-run aggregate rows: ${formatMetricReadinessCounts(readiness)}`,
+		);
+	} else {
+		console.log(`${kind}: ${written} written, ${unchanged} unchanged`);
+	}
 	return written;
 }
 
@@ -472,6 +508,8 @@ async function backfillPerushim(): Promise<number> {
 	let notesWritten = 0;
 	let totalsWritten = 0;
 	let totalsUnchanged = 0;
+	const noteReadiness = emptyMetricReadinessCounts();
+	const totalReadiness = emptyMetricReadinessCounts();
 
 	// (perush,perek) groups are contiguous under the PK ordering, so a group is
 	// complete the moment the key changes — regardless of batch boundaries.
@@ -481,12 +519,20 @@ async function backfillPerushim(): Promise<number> {
 
 	const flushGroup = async () => {
 		if (groupKey === "") return;
-		const plan = planPerushGroupMetrics(
+		const diff = diffPerushGroupMetrics(
 			groupNotes,
 			storedGroupNotes,
 			existingTotals.get(groupKey),
 			force,
 		);
+		const plan = diff.plan;
+		if (dryRun) {
+			for (const state of diff.noteStates) {
+				recordMetricRowReadiness(noteReadiness, state);
+			}
+			recordMetricRowReadiness(totalReadiness, diff.totalState);
+			return;
+		}
 		// Unchanged groups plan no writes at all, so they need no transaction.
 		if (!plan.total.write && plan.noteRows.every((row) => !row.write)) {
 			totalsUnchanged += 1;
@@ -586,6 +632,25 @@ async function backfillPerushim(): Promise<number> {
 	}
 	await flushGroup();
 
+	if (dryRun) {
+		const orphaned = await countOrphanedPerushMetrics(db);
+		noteReadiness.orphaned = orphaned.notes;
+		totalReadiness.orphaned = orphaned.totals;
+		const readiness = emptyMetricReadinessCounts();
+		mergeMetricReadinessCounts(readiness, noteReadiness);
+		mergeMetricReadinessCounts(readiness, totalReadiness);
+		console.log(
+			`perush dry-run all metric rows: ${formatMetricReadinessCounts(readiness)}`,
+		);
+		console.log(
+			`perush dry-run note rows: ${formatMetricReadinessCounts(noteReadiness)}`,
+		);
+		console.log(
+			`perush dry-run total rows: ${formatMetricReadinessCounts(totalReadiness)}`,
+		);
+		return 0;
+	}
+
 	// Metric rows can predate import-time maintenance or drift when notes
 	// vanish outside it; the metric tables carry no FK on those coordinates,
 	// so orphaned rows would survive forever without this repair. Both prune
@@ -632,7 +697,13 @@ async function main(): Promise<void> {
 			const touched = await backfillHtmlContent("entry");
 			if (touched > 0) changed.add("entry");
 		}
-		await revalidateWebsite(changed);
+		if (dryRun) {
+			console.log(
+				"dry-run complete: no metrics written, no blocks replaced, no orphaned rows pruned, website revalidation skipped",
+			);
+		} else {
+			await revalidateWebsite(changed);
+		}
 	} finally {
 		// End the pool on failure too: idle pooled connections keep the event
 		// loop alive, so skipping this turns every failed run into a hang

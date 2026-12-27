@@ -149,8 +149,7 @@ internal class ReaderSearchOverlay(
                     page.post { page.pasukLanding.scrollAfterLayout(target) }
                 }
             } else {
-                surface.pendingReaderLanding = target
-                surface.openAt(perekId)
+                surface.openLandingAt(perekId, target, userInitiated = true)
             }
         }
     }

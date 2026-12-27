@@ -33,6 +33,8 @@ sealed interface ShellRoute {
         val pasukNumber: Int? = null,
         /** Article target carried by a deep link. */
         val articleId: Int? = null,
+        val segmentStart: Int? = null,
+        val segmentEnd: Int? = null,
     ) : ShellRoute {
         override val routeName: String = kind.routeName
 

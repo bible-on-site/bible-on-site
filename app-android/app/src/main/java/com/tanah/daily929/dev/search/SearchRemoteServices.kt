@@ -8,6 +8,15 @@ import java.util.concurrent.BlockingQueue
 import java.util.concurrent.Executor
 import kotlin.math.roundToInt
 
+/** One bounded remote-search dispatch: input, worker lane, completion queue and cancellation probe. */
+class SearchRemoteRequest(
+    val phrase: String,
+    val limit: Int,
+    val remoteLane: Executor,
+    val completions: BlockingQueue<SearchRemoteMerge>,
+    val isCancelled: () -> Boolean,
+)
+
 /**
  * Production remote-search starters — each dispatches the blocking GraphQL
  * call onto the remote lane immediately (the in-flight contract) and posts
@@ -31,37 +40,29 @@ object SearchRemoteServices {
     /** Remote semantic scores scale into the local 0-110 range exactly like the reference. */
     private const val ARTICLE_SCORE_SCALE = 100.0
 
-    /** Starts the article search on [remoteLane], posting completion into [completions]. */
+    /** Starts the article search on the request's lane, posting completion into its queue. */
     fun startArticleSearch(
         service: ReaderGraphQLService?,
-        phrase: String,
-        limit: Int,
-        remoteLane: Executor,
-        completions: BlockingQueue<SearchRemoteMerge>,
-        isCancelled: () -> Boolean,
+        request: SearchRemoteRequest,
     ): SearchRemoteMerge {
         val merge = QueuedMerge()
-        remoteLane.execute {
-            completions.put(merge.apply {
-                outcome = runArticleSearch(service, phrase, limit, isCancelled)
+        request.remoteLane.execute {
+            request.completions.put(merge.apply {
+                outcome = runArticleSearch(service, request.phrase, request.limit, request.isCancelled)
             })
         }
         return merge
     }
 
-    /** Starts the Tanahpedia search on [remoteLane], posting completion into [completions]. */
+    /** Starts the Tanahpedia search on the request's lane, posting completion into its queue. */
     fun startTanahpediaSearch(
         executor: TanahpediaSearchExecutor?,
-        phrase: String,
-        limit: Int,
-        remoteLane: Executor,
-        completions: BlockingQueue<SearchRemoteMerge>,
-        isCancelled: () -> Boolean,
+        request: SearchRemoteRequest,
     ): SearchRemoteMerge {
         val merge = QueuedMerge()
-        remoteLane.execute {
-            completions.put(merge.apply {
-                outcome = runTanahpediaSearch(executor, phrase, limit, isCancelled)
+        request.remoteLane.execute {
+            request.completions.put(merge.apply {
+                outcome = runTanahpediaSearch(executor, request.phrase, request.limit, request.isCancelled)
             })
         }
         return merge
@@ -79,7 +80,7 @@ object SearchRemoteServices {
             return RemoteSearchOutcome.Unavailable(ARTICLES_OFFLINE_MESSAGE)
         }
         return try {
-            val page = service.searchArticles(phrase, limit, isCancelled)
+            val page = service.searchArticles(phrase, limit, isCancelled = isCancelled)
             if (isCancelled()) {
                 null
             } else if (page == null) {

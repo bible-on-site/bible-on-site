@@ -60,12 +60,14 @@ internal class SearchGraphQLOperationsTest {
     }
 
     @Test
-    fun `operations carry only phrase and limit variables`() {
+    fun `operations carry the reference search variables`() {
         val articles = SearchArticlesOperation("בראשית", 25)
         val tanahpedia = SearchTanahpediaEntriesOperation("אברהם", 15)
 
         assertEquals("בראשית", articles.variables.phrase)
         assertEquals(25, articles.variables.limit)
+        assertEquals(0, articles.variables.offset)
+        assertEquals(null, articles.variables.authorId)
         assertEquals("אברהם", tanahpedia.variables.phrase)
         assertEquals(15, tanahpedia.variables.limit)
         assertEquals("SearchArticles", articles.operationName)

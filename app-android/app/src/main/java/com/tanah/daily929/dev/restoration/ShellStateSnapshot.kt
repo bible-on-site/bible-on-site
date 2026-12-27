@@ -110,6 +110,10 @@ object ShellStateSnapshot {
                     add(route.perekId?.toString().orEmpty())
                     add(route.pasukNumber?.toString().orEmpty())
                     add(route.articleId?.toString().orEmpty())
+                    if (route.segmentStart != null || route.segmentEnd != null) {
+                        add(route.segmentStart?.toString().orEmpty())
+                        add(route.segmentEnd?.toString().orEmpty())
+                    }
                 }.joinToString(FIELD_SEPARATOR)
             }
         }
@@ -169,24 +173,9 @@ object ShellStateSnapshot {
         }
     }
 
-    private fun parsePediaEntry(entry: String): ShellRoute? {
-        val fields = entry.split(FIELD_SEPARATOR)
-        return when {
-            fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
-                val sub = fields[2].ifEmpty { null }
-                fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
-                    ?.let { ShellRoute.TanahpediaCategory(it, sub) }
-            }
-            fields.size == 2 && fields[0] == "tanahpediaEntry" ->
-                runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
-                    ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
-            else -> null
-        }
-    }
-
     private fun parseReaderEntry(entry: String): ShellRoute? {
         val fields = entry.split(FIELD_SEPARATOR)
-        val kind = fields.takeIf { it.size == READER_FIELD_COUNT }
+        val kind = fields.takeIf { it.size == READER_FIELD_COUNT || it.size == SEGMENT_READER_FIELD_COUNT }
             ?.let { parts -> ShellRoute.PerekReader.Kind.entries.firstOrNull { it.routeName == parts[0] } }
         return kind?.let { buildReaderRoute(it, fields) }
     }
@@ -199,7 +188,11 @@ object ShellStateSnapshot {
         val validPasuk = pasuk == null || pasuk >= 1
         val validArticle = article == null || article >= 1
         return if (validPerek && validPasuk && validArticle) {
-            ShellRoute.PerekReader(kind, perekId, pasuk, article)
+            ShellRoute.PerekReader(
+                kind, perekId, pasuk, article,
+                fields.getOrNull(SEGMENT_START_FIELD)?.toIntOrNull(),
+                fields.getOrNull(SEGMENT_END_FIELD)?.toIntOrNull(),
+            )
         } else {
             null
         }
@@ -244,9 +237,27 @@ object ShellStateSnapshot {
     }
 
     private const val READER_FIELD_COUNT = 4
+    private const val SEGMENT_START_FIELD = READER_FIELD_COUNT
+    private const val SEGMENT_END_FIELD = READER_FIELD_COUNT + 1
+    private const val SEGMENT_READER_FIELD_COUNT = 6
     private const val PENDING_LINK_PREFIX = "linkv1$ENTRY_SEPARATOR"
     private const val PENDING_LINK_FIELD_COUNT = 3
     private const val INVALID_OPTIONAL_FIELD = -1
+}
+
+private fun parsePediaEntry(entry: String): ShellRoute? {
+    val fields = entry.split(FIELD_SEPARATOR)
+    return when {
+        fields.size == PEDIA_CATEGORY_FIELD_COUNT && fields[0] == "tanahpediaCategory" -> {
+            val sub = fields[2].ifEmpty { null }
+            fields[1].takeIf { TanahpediaTaxonomy.validRoute(it, sub) }
+                ?.let { ShellRoute.TanahpediaCategory(it, sub) }
+        }
+        fields.size == 2 && fields[0] == "tanahpediaEntry" ->
+            runCatching { URLDecoder.decode(fields[1], TEXT_ENCODING) }.getOrNull()
+                ?.takeIf(::validPediaSlug)?.let { ShellRoute.TanahpediaEntry(it) }
+        else -> null
+    }
 }
 
 private fun parseArticleEntry(entry: String): ShellRoute? {

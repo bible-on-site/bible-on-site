@@ -1,16 +1,25 @@
 package com.tanah.daily929.dev
 
+import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.widget.ScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.reader.ui.PerekPageContentView
+import io.github.doradsoft.flipbook.FlipBook
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -159,7 +168,7 @@ class ReaderPerushimUiAutomatorTest {
         )
 
         val pasukBounds = ui.objectForResource(ID_PASUK_TEXT).visibleBounds
-        doubleTapAt(pasukBounds.centerX(), pasukBounds.centerY())
+        ReaderTaps(instrumentation).doubleTapAt(pasukBounds.centerX(), pasukBounds.centerY())
         assertTrue(
             "focused pasuk overlay did not open after a true double tap at $pasukBounds " +
                 "on ${device.displayWidth}x${device.displayHeight}",
@@ -262,6 +271,29 @@ class ReaderPerushimUiAutomatorTest {
         }
     }
 
+    /** Page Down must transfer vertical keyboard scrolling to the newly visible scripture. */
+    @Test
+    fun fPageDownMovesVerticalScrollingToTheVisiblePerek() {
+        val pages = ScripturePages()
+        val previous = pages.awaitVisibleScroll(START_PEREK)
+        var focused = false
+        instrumentation.runOnMainSync {
+            previous.requestFocusFromTouch()
+            focused = previous.isFocused
+        }
+        assertTrue("the starting scripture ScrollView did not take focus", focused)
+
+        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
+        val visible = pages.awaitVisibleScroll(NEXT_PEREK)
+        val before = pages.offsets(previous, visible)
+        assertTrue("the previous perek must remain attached to reproduce stale focus", before.previousAttached)
+        assertTrue("could not inject Down", device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN))
+        val after = pages.awaitMovement(previous, visible, before)
+        assertTrue("the previous perek was detached during vertical scrolling", after.previousAttached)
+        assertEquals("Down scrolled the hidden perek", before.previous, after.previous)
+        assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
+    }
+
     /** Selects the first unchecked row in an already-open populated sheet and waits for inline content. */
     private fun selectFirstPerushFromOpenSheet() {
         val checkbox = ui.objectForResource("PerushCheckBox")
@@ -311,12 +343,93 @@ class ReaderPerushimUiAutomatorTest {
         return false
     }
 
+    private data class ScrollOffsets(val previous: Int, val visible: Int, val previousAttached: Boolean)
+
+    /** Observe both attached pages on the UI thread without touching or refocusing the new one. */
+    private inner class ScripturePages {
+        /** Wait for the committed page, its rows and a viewport that can scroll down. */
+        fun awaitVisibleScroll(perekId: Int): ScrollView {
+            val deadline = SystemClock.uptimeMillis() + CONTENT_TIMEOUT_MS
+            var scroll: ScrollView? = null
+            while (SystemClock.uptimeMillis() < deadline) {
+                instrumentation.runOnMainSync { scroll = visibleScroll(perekId) }
+                scroll?.let { return it }
+                SystemClock.sleep(VISIBLE_POLL_MS)
+            }
+            error("perek $perekId did not become visible and scrollable")
+        }
+
+        private fun visibleScroll(perekId: Int): ScrollView? {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .singleOrNull()
+            // Adjacent pages share resource IDs. Resolve the committed page before looking up its scroll view.
+            val book = activity?.findViewById<PerekPageContentView>(R.id.PerekReadingColumn)?.parent as? FlipBook
+            val page = book?.currentPage() as? PerekPageContentView
+            if (page == null || page.perekId != perekId || page.findViewById<View>(R.id.PasukText) == null) return null
+            return page.findViewById<ScrollView>(R.id.PasukimCollection)?.takeIf {
+                it.getGlobalVisibleRect(Rect()) && it.canScrollVertically(1)
+            }
+        }
+
+        /** Read both offsets in a single frame. */
+        fun offsets(previous: ScrollView, visible: ScrollView): ScrollOffsets {
+            lateinit var result: ScrollOffsets
+            instrumentation.runOnMainSync {
+                result = ScrollOffsets(previous.scrollY, visible.scrollY, previous.isAttachedToWindow)
+            }
+            return result
+        }
+
+        /** Give the platform's smooth key scroll time to start on either page. */
+        fun awaitMovement(previous: ScrollView, visible: ScrollView, before: ScrollOffsets): ScrollOffsets {
+            val deadline = SystemClock.uptimeMillis() + INTERACTION_TIMEOUT_MS
+            var after = offsets(previous, visible)
+            while (after == before && SystemClock.uptimeMillis() < deadline) {
+                SystemClock.sleep(VISIBLE_POLL_MS)
+                after = offsets(previous, visible)
+            }
+            return after
+        }
+    }
+
+    private companion object {
+        private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
+        private const val ID_READER_SURFACE = "PerekReaderSurface"
+        private const val ID_PEREK_SOURCE = "PerekSource"
+        private const val ID_PASUK_TEXT = "PasukText"
+        private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
+        private const val ID_PERUSHIM_CHEVRON = "PerushimChevronButton"
+        private const val ID_READER_BOTTOM_BAR = "ReaderBottomBarSurface"
+        private const val ID_FULLSCREEN = "FullScreenButton"
+        private const val ID_EXIT_FULLSCREEN = "ExitFullScreenButton"
+        private const val ID_SELECTION_BAR = "SelectionBar"
+        private const val ID_SELECTION_BACK = "SelectionBackButton"
+        private const val ID_SHEET_VIEWPORT = "PerushimContentViewport"
+        private const val ID_GO_TO_SETTINGS = "GoToPerushimSettingsButton"
+        private const val ID_CANCEL_DOWNLOAD = "CancelPerushimDownloadButton"
+        private const val ID_REMOVE_PACK = "RemovePerushimButton"
+        private const val STARTUP_TIMEOUT_MS = 30_000L
+        private const val CONTENT_TIMEOUT_MS = 20_000L
+        private const val INTERACTION_TIMEOUT_MS = 5_000L
+        private const val INSTALL_TIMEOUT_MS = 90_000L
+        private const val START_PEREK = 11
+        private const val NEXT_PEREK = 12
+        private const val VISIBLE_POLL_MS = 100L
+        private const val VISIBLE_ROW_DIAGNOSTIC_LIMIT = 8
+        private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
+        private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
+        private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
+    }
+}
+
+/** Native touch event injection for the reader's double-tap gesture. */
+private class ReaderTaps(private val instrumentation: Instrumentation) {
     /**
      * Injects two tight native taps. UiDevice.click gestures are too far apart for Android's
      * double-tap window, while back-to-back injected taps are rejected by the platform's
      * minimum first-up-to-second-down double-tap interval.
      */
-    private fun doubleTapAt(x: Int, y: Int) {
+    fun doubleTapAt(x: Int, y: Int) {
         repeat(DOUBLE_TAP_COUNT) { index ->
             val downTime = SystemClock.uptimeMillis()
             injectTapEvent(downTime, downTime, MotionEvent.ACTION_DOWN, x, y)
@@ -366,32 +479,8 @@ class ReaderPerushimUiAutomatorTest {
     }
 
     private companion object {
-        private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
-        private const val ID_READER_SURFACE = "PerekReaderSurface"
-        private const val ID_PEREK_SOURCE = "PerekSource"
-        private const val ID_PASUK_TEXT = "PasukText"
-        private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
-        private const val ID_PERUSHIM_CHEVRON = "PerushimChevronButton"
-        private const val ID_READER_BOTTOM_BAR = "ReaderBottomBarSurface"
-        private const val ID_FULLSCREEN = "FullScreenButton"
-        private const val ID_EXIT_FULLSCREEN = "ExitFullScreenButton"
-        private const val ID_SELECTION_BAR = "SelectionBar"
-        private const val ID_SELECTION_BACK = "SelectionBackButton"
-        private const val ID_SHEET_VIEWPORT = "PerushimContentViewport"
-        private const val ID_GO_TO_SETTINGS = "GoToPerushimSettingsButton"
-        private const val ID_CANCEL_DOWNLOAD = "CancelPerushimDownloadButton"
-        private const val ID_REMOVE_PACK = "RemovePerushimButton"
-        private const val STARTUP_TIMEOUT_MS = 30_000L
-        private const val CONTENT_TIMEOUT_MS = 20_000L
-        private const val INTERACTION_TIMEOUT_MS = 5_000L
-        private const val INSTALL_TIMEOUT_MS = 90_000L
         private const val DOUBLE_TAP_COUNT = 2
         private const val DOUBLE_TAP_UP_TO_DOWN_GAP_MS = 60L
-        private const val VISIBLE_POLL_MS = 100L
-        private const val VISIBLE_ROW_DIAGNOSTIC_LIMIT = 8
-        private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
-        private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
-        private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
     }
 }
 

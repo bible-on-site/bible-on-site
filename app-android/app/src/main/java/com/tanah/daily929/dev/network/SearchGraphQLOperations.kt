@@ -14,21 +14,27 @@ private const val SEARCH_TIMEOUT_MILLIS = 8_000
 class SearchArticlesOperation(
     phrase: String,
     limit: Int,
+    offset: Int = 0,
+    authorId: Int? = null,
 ) : GraphQLOperation<SearchArticlesOperation.Variables, SearchArticlesOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
     override val timeoutMillis: Int = SEARCH_TIMEOUT_MILLIS
-    override val variables = Variables(phrase, limit)
+    override val variables = Variables(phrase, limit, offset, authorId)
     override val variablesSerializer = Variables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
 
-    /** Query variables — phrase and hit budget. */
+    /** Query variables — phrase, hit budget, and the reference's paging/author-scope inputs. */
     @Serializable
     data class Variables(
         /** The normalized search phrase. */
         val phrase: String,
         /** Hit budget. */
         val limit: Int,
+        /** Pagination offset — zero for the unified and author searches' single ranked window. */
+        val offset: Int = 0,
+        /** Optional author scope applied server-side before ranking/windowing. */
+        val authorId: Int? = null,
     )
 
     /** One ranked article hit of the response. */

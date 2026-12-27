@@ -62,14 +62,20 @@ class ReaderGraphQLService(
         operation = DedicationsOperation(context),
     ).dedications
 
-    /** Runs the remote article-content search — the page, or null when the API served no data payload. */
+    /**
+     * Runs the remote article-content search — the page, or null when the API
+     * served no data payload. [authorId] scopes server-side before ranking and
+     * windowing exactly like the reference author article search.
+     */
     fun searchArticles(
         phrase: String,
         limit: Int,
+        offset: Int = 0,
+        authorId: Int? = null,
         isCancelled: () -> Boolean = { false },
     ): SearchArticlesOperation.Page? = execute(
         action = ACTION_SEARCH_ARTICLES,
-        operation = SearchArticlesOperation(phrase, limit),
+        operation = SearchArticlesOperation(phrase, limit, offset, authorId),
         isCancelled = isCancelled,
     ).searchArticles
 
@@ -97,7 +103,13 @@ class ReaderGraphQLService(
             }
             throw error
         } catch (error: GraphQLOperationException) {
-            logFailure(action, detailFor(error), severityFor(error), error)
+            val (detail, severity) = when (error) {
+                is GraphQLOperationException.HttpStatus -> DETAIL_HTTP_STATUS to DiagnosticSeverity.WARNING
+                is GraphQLOperationException.GraphQLErrors -> DETAIL_GRAPHQL_ERRORS to DiagnosticSeverity.ERROR
+                is GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA to DiagnosticSeverity.ERROR
+                is GraphQLOperationException.MalformedResponse -> DETAIL_MALFORMED_RESPONSE to DiagnosticSeverity.ERROR
+            }
+            logFailure(action, detail, severity, error)
             throw error
         }
     }
@@ -117,20 +129,6 @@ class ReaderGraphQLService(
                 exception = error,
             ),
         )
-    }
-
-    private fun detailFor(error: GraphQLOperationException): String = when (error) {
-        is GraphQLOperationException.HttpStatus -> DETAIL_HTTP_STATUS
-        is GraphQLOperationException.GraphQLErrors -> DETAIL_GRAPHQL_ERRORS
-        is GraphQLOperationException.MissingData -> DETAIL_MISSING_DATA
-        is GraphQLOperationException.MalformedResponse -> DETAIL_MALFORMED_RESPONSE
-    }
-
-    private fun severityFor(error: GraphQLOperationException): DiagnosticSeverity = when (error) {
-        is GraphQLOperationException.HttpStatus -> DiagnosticSeverity.WARNING
-        is GraphQLOperationException.GraphQLErrors -> DiagnosticSeverity.ERROR
-        is GraphQLOperationException.MissingData -> DiagnosticSeverity.ERROR
-        is GraphQLOperationException.MalformedResponse -> DiagnosticSeverity.ERROR
     }
 
     private companion object {

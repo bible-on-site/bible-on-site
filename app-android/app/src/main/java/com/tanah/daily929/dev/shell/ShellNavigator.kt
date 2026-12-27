@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Handler
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.navigation.openLinkedTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 import com.tanah.daily929.dev.search.ui.SearchResultNavigator
 import java.util.concurrent.ExecutorService
@@ -22,6 +23,9 @@ internal class ShellNavigator(
 ) {
     /** Binder for the featured card — wired by the controller after construction. */
     var featuredBinder: FeaturedCardBinder? = null
+
+    /** Reader-surface construction, grouped away from navigation decisions. */
+    internal val readerSurfaces = ReaderSurfaces()
 
     /** User-initiated push — absorbed while a transition is in flight. */
     fun pushUser(
@@ -96,51 +100,54 @@ internal class ShellNavigator(
     val readerSurfaceAvailable: Boolean
         get() = state.catalog != null && state.preferences != null && state.perushimEnvironment != null
 
-    /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
-    fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
-        val installer = ReaderSurfaceInstaller(activity, state, handler, background)
-        installer.onOpenPicker = { openIndexPicker() }
-        installer.onOpenPerushimDownloadPreferences = {
-            state.perushimDownloadRequested = true
-            pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
-        }
-        installer.onOpenPerekLink = { target ->
-            val liveReader = state.readerSurface
-            if (target.articleId != null) {
-                openContentTarget(target)
-            } else if (liveReader != null) {
-                state.navigationModel.updateCurrentReaderTarget(
-                    perekId = target.perekId,
-                    pasukNumber = target.pasukNumber,
-                    articleId = target.articleId,
-                )
-                liveReader.openScriptureLink(target)
-            } else {
-                pushUser(
-                    ShellRoute.PerekReader(
-                        ShellRoute.PerekReader.Kind.CALENDAR,
+    /** Reader-surface construction and shell action wiring. */
+    internal inner class ReaderSurfaces {
+        /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
+        fun create(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
+            val installer = ReaderSurfaceInstaller(activity, state, handler, background)
+            installer.onOpenPicker = { openIndexPicker() }
+            installer.onOpenPerushimDownloadPreferences = {
+                state.perushimDownloadRequested = true
+                pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+            }
+            installer.onOpenPerekLink = { target ->
+                val liveReader = state.readerSurface
+                if (target.articleId != null) {
+                    openContentTarget(target)
+                } else if (liveReader != null) {
+                    state.navigationModel.updateCurrentReaderTarget(
                         perekId = target.perekId,
                         pasukNumber = target.pasukNumber,
                         articleId = target.articleId,
-                    ),
-                )
+                    )
+                    liveReader.openScriptureLink(target)
+                } else {
+                    pushUser(
+                        ShellRoute.PerekReader(
+                            ShellRoute.PerekReader.Kind.CALENDAR,
+                            perekId = target.perekId,
+                            pasukNumber = target.pasukNumber,
+                            articleId = target.articleId,
+                        ),
+                    )
+                }
             }
-        }
-        installer.onOpenSearchResult = { result ->
-            when (val resolution = SearchResultNavigator.resolve(result)) {
-                is SearchResultNavigator.Resolution.Push -> pushUser(
-                    route = resolution.route,
-                    searchReaderPerushLanding = resolution.perushLanding,
-                )
-                SearchResultNavigator.Resolution.OpenPerekPicker -> openIndexPicker()
+            installer.onOpenSearchResult = { result ->
+                when (val resolution = SearchResultNavigator.resolve(result)) {
+                    is SearchResultNavigator.Resolution.Push -> pushUser(
+                        route = resolution.route,
+                        searchReaderPerushLanding = resolution.perushLanding,
+                    )
+                    SearchResultNavigator.Resolution.OpenPerekPicker -> openIndexPicker()
+                }
             }
+            state.readerSurface?.release()
+            val surface = installer.createSurface(route)
+            surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
+            state.readerSurface = surface
+            if (surface != null) state.articleFeature?.installReaderArticles(surface)
+            return surface
         }
-        state.readerSurface?.release()
-        val surface = installer.createSurface(route)
-        surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
-        state.readerSurface = surface
-        if (surface != null) state.articleFeature?.installReaderArticles(surface)
-        return surface
     }
 
     /**

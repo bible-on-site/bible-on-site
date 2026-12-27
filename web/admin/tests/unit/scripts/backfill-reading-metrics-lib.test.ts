@@ -6,14 +6,22 @@ import {
 	READING_WORDS_PER_MINUTE,
 } from "../../../../shared/reading-metrics/index";
 import {
+	classifyAggregateMetricRow,
+	countOrphanedMetricKeys,
+	countOrphanedPerushMetrics,
+	diffPerushGroupMetrics,
 	type Executor,
+	emptyMetricReadinessCounts,
 	estimateStoredMetricSeconds,
 	executePerushGroupPlan,
+	formatMetricReadinessCounts,
+	mergeMetricReadinessCounts,
 	metricRowRateDrifted,
 	type PerushNoteMetricSource,
 	perushNoteMetricStorageKey,
 	planPerushGroupMetrics,
 	pruneOrphanedPerushMetrics,
+	recordMetricRowReadiness,
 	refreshMetricRowRate,
 	revalidateWebsite,
 	revalidationTargets,
@@ -295,9 +303,157 @@ describe("planPerushGroupMetrics", () => {
 	});
 });
 
+describe("diffPerushGroupMetrics", () => {
+	it("classifies every row as missing before the first backfill", () => {
+		const diff = diffPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+
+		expect(diff.noteStates).toEqual(["missing", "missing"]);
+		expect(diff.totalState).toBe("missing");
+		expect(diff.plan.noteRows.map((row) => row.write)).toEqual([true, true]);
+		expect(diff.plan.total.write).toBe(true);
+	});
+
+	it("classifies current rows as fresh even when force drives a write plan", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const diff = diffPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+			true,
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "fresh"]);
+		expect(diff.totalState).toBe("fresh");
+		expect(diff.plan.noteRows.map((row) => row.write)).toEqual([true, true]);
+		expect(diff.plan.total.write).toBe(true);
+	});
+
+	it("classifies only changed note rows as stale and invalidates the total", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const changedNotes = [
+			note(1, 0, FIRST_HTML),
+			note(2, 0, "<p>שלוש ארבע שונה</p><p>שש</p>"),
+		];
+		const diff = diffPerushGroupMetrics(
+			changedNotes,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "stale"]);
+		expect(diff.totalState).toBe("stale");
+	});
+
+	it("classifies an unchanged note as stale when its cumulative position moved", () => {
+		const later = note(1, 1, SECOND_HTML);
+		const initial = planPerushGroupMetrics([later], new Map(), undefined);
+		const withEarlierNote = [note(1, 0, "<p>אחת שתים שלוש</p>"), later];
+		const diff = diffPerushGroupMetrics(
+			withEarlierNote,
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial),
+		);
+
+		expect(diff.noteStates).toEqual(["missing", "stale"]);
+		expect(diff.totalState).toBe("stale");
+	});
+
+	it("classifies rate-only aggregate drift as stale while notes remain fresh", () => {
+		const initial = planPerushGroupMetrics(sampleNotes(), new Map(), undefined);
+		const diff = diffPerushGroupMetrics(
+			sampleNotes(),
+			storedRowsFromPlan(initial),
+			storedTotalFromPlan(initial, {
+				wordsPerMinute: READING_WORDS_PER_MINUTE - 1,
+			}),
+		);
+
+		expect(diff.noteStates).toEqual(["fresh", "fresh"]);
+		expect(diff.totalState).toBe("stale");
+		expect(diff.plan.total.rateOnly).toBe(true);
+	});
+});
+
 describe("sha256", () => {
 	it("matches the persisted sha256 hex contract", () => {
 		expect(sha256("אבג\nד")).toBe(independentSha256("אבג\nד"));
+	});
+});
+
+describe("metric readiness reporting", () => {
+	const freshRow = {
+		word_count: 10,
+		words_per_minute: READING_WORDS_PER_MINUTE,
+		calc_version: READING_METRICS_CALC_VERSION,
+		source_hash: "hash",
+	};
+
+	it("classifies aggregate rows with the write-path freshness contract", () => {
+		expect(classifyAggregateMetricRow(undefined, "hash")).toEqual({
+			state: "missing",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+		expect(classifyAggregateMetricRow(freshRow, "hash")).toEqual({
+			state: "fresh",
+			contentFresh: true,
+			rateDrifted: false,
+		});
+		expect(classifyAggregateMetricRow(freshRow, "other-hash")).toEqual({
+			state: "stale",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+		expect(
+			classifyAggregateMetricRow(
+				{ ...freshRow, calc_version: READING_METRICS_CALC_VERSION - 1 },
+				"hash",
+			),
+		).toEqual({
+			state: "stale",
+			contentFresh: false,
+			rateDrifted: false,
+		});
+	});
+
+	it("classifies a current hash with an old reading rate as stale rate drift", () => {
+		expect(
+			classifyAggregateMetricRow(
+				{ ...freshRow, words_per_minute: READING_WORDS_PER_MINUTE - 1 },
+				"hash",
+			),
+		).toEqual({
+			state: "stale",
+			contentFresh: true,
+			rateDrifted: true,
+		});
+	});
+
+	it("accumulates, merges and formats missing, stale, fresh and orphaned counts", () => {
+		const counts = emptyMetricReadinessCounts();
+		recordMetricRowReadiness(counts, "missing");
+		recordMetricRowReadiness(counts, "stale");
+		recordMetricRowReadiness(counts, "fresh");
+		mergeMetricReadinessCounts(counts, {
+			missing: 1,
+			stale: 0,
+			fresh: 2,
+			orphaned: 3,
+		});
+
+		expect(counts).toEqual({ missing: 2, stale: 1, fresh: 3, orphaned: 3 });
+		expect(formatMetricReadinessCounts(counts)).toBe(
+			"2 missing, 1 stale, 3 fresh, 3 orphaned",
+		);
+	});
+
+	it("counts stored keys absent from the current source key set as orphaned", () => {
+		expect(
+			countOrphanedMetricKeys(
+				["1", "2", "orphaned-a", "orphaned-b"],
+				new Set(["1", "2"]),
+			),
+		).toBe(2);
 	});
 });
 
@@ -530,6 +686,36 @@ describe("executePerushGroupPlan", () => {
 		};
 
 		await expect(executePerushGroupPlan(db, plan)).rejects.toThrow("deadlock");
+	});
+});
+
+describe("countOrphanedPerushMetrics", () => {
+	it("counts notes and totals through the prune anti-joins without deleting", async () => {
+		const calls: { sql: string; params?: unknown[] }[] = [];
+		const db: Executor = {
+			execute: (sql, params) => {
+				calls.push({ sql, params });
+				return Promise.resolve([
+					[{ orphaned_count: calls.length === 1 ? 2 : "3" }],
+					undefined,
+				]);
+			},
+		};
+
+		await expect(countOrphanedPerushMetrics(db)).resolves.toEqual({
+			notes: 2,
+			totals: 3,
+		});
+		expect(calls).toHaveLength(2);
+		expect(calls[0]?.sql).toContain("SELECT COUNT(*) AS orphaned_count FROM");
+		expect(calls[0]?.sql).toContain("FROM tanah_note_metric");
+		expect(calls[0]?.sql).toContain("LEFT JOIN note");
+		expect(calls[0]?.sql).not.toContain("DELETE");
+		expect(calls[1]?.sql).toContain("FROM tanah_perush_metric");
+		expect(calls[1]?.sql).toContain(
+			"SELECT DISTINCT perush_id, perek_id FROM note",
+		);
+		expect(calls[1]?.sql).not.toContain("DELETE");
 	});
 });
 

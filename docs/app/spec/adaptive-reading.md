@@ -87,8 +87,8 @@ contract, recommendation and option.
 | D-3 State continuity | Layout changes must not lose the logical unit, anchor pasuk, active pane, navigation open/pinned state, companion selection, pesukim selection, companion scroll/article state or active recitation. A completed turn has different semantics from a cancelled turn. |
 | D-4 Direction | Keyboard and sliding-pager input follow Hebrew logical flow: Left is next and Right is previous. Direct manipulation of a physical RTL page leaf follows the leaf itself: next is a left-edge drag toward the right. |
 | D-5 Reduced motion | Reduced-motion users must not receive a page-curl or rotating-fold animation. Use instant relocation or the platform's simple scroll/slide transition. |
-| D-6 Native engines | Port the page-turn **behavioral contract**, not the browser TypeScript/DOM engine. iOS uses a reusable Swift wrapper around `UIPageViewController`; Android extends its native pager; Windows keeps MAUI/WinUI carousel infrastructure. High-fidelity curl/fold polish on Android and Windows is optional and separable. |
-| D-7 Reusable code placement | Keep the web packages and Swift `FlipBook` library together in [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Each platform has its own build, tests and releases. The apps own content and reading state. |
+| D-6 Native engines | Implement the page-turn **behavioral contract** with native controls. iOS uses a reusable Swift wrapper around `UIPageViewController`. Android uses the portable Kotlin `FlipBook` pager for Android Views. Windows keeps MAUI/WinUI carousel infrastructure. High-fidelity curl/fold polish on Android and Windows is optional and separable. |
+| D-7 Reusable code placement | Keep the web packages, Swift library and Kotlin pager together in [doradsoft/flip-book](https://github.com/doradsoft/flip-book). Each platform has its own build, tests and releases. The apps own content and reading state. |
 
 ## 2. Single-pane versus spread rule
 
@@ -329,9 +329,9 @@ met.
   release/settle motion should be minimized when the system requests reduced
   motion.
 - iOS prototype evidence uses `.scroll` instead of `.pageCurl` when
-  `accessibilityReduceMotion` is set. Android shell navigation already honors
-  a zero animator-duration scale, but the perek pager itself still needs the
-  same explicit contract. The consumed upstream browser library already makes
+  `accessibilityReduceMotion` is set. The Android pager follows the system
+  animation setting and skips the settle animation under reduced motion.
+  The consumed upstream browser library already makes
   autonomous page-turn settle duration zero under `prefers-reduced-motion` in
   [`leaf.ts`](https://github.com/doradsoft/flip-book/blob/a95f046fe889a6864f24d4356d55fb900d7c1baf/base/src/leaf.ts#L275-L291),
   but its manual drag path still renders the fold while the finger moves.
@@ -410,7 +410,7 @@ into required assertions instead of treating any prototype as complete.
 | --- | --- | --- |
 | Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. Both the website and CI use the published `0.0.0-alpha.133` pair. |
 | iOS/iPadOS | Consume the `FlipBook` Swift package from `doradsoft/flip-book`. | The #4290 prototype establishes that UIKit can handle page curl, centered spreads and reduced-motion scrolling. The library owns controller configuration, RTL navigation, paired panes, programmatic turns and completion or cancellation. The reader supplies SwiftUI content and observes the selected unit. |
-| Android | Extend the merged native pager and shell adapters. Do not port the TypeScript engine. | `PerekCarousel` already implements continuous drag, Hebrew sliding direction, velocity/quarter-width settle, edge resistance, horizontal dominance, mid-flight re-drag, a commit notification and at most three realized pages. It lacks an explicit cancellation/turn-outcome API plus some input/reduced-motion surfaces, but those are smaller native additions than a browser-engine port. |
+| Android | Consume the Kotlin `FlipBook` pager from `doradsoft/flip-book`. | The library owns drag direction, velocity and distance thresholds, edge resistance, keyboard turns, reduced-motion settling and a window of at most three attached pages. The [perek reader](perek-reader.md) supplies Hebrew content and handles committed turns. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
 
 Both [React](https://registry.npmjs.org/html-flip-book-react/0.0.0-alpha.133)
@@ -434,15 +434,12 @@ contains four commits and touches only `.github/workflows/ci.yml`,
 file. Upstream master `a95f046fe889a6864f24d4356d55fb900d7c1baf` at that
 assessment was the alpha.133 preparation commit.
 
-The Android choice is not a claim that the existing pager is complete. Its
-native gesture core already solves the hardest platform-specific conflicts,
-while its missing pieces are explicit interfaces: user-cancellation,
-platform-cancellation and turn-outcome classification beside the existing
-commit notification, keyboard input, pager-specific reduced-motion behavior,
-text-selection conflict coverage and deeper restoration. Those are bounded
-additions. A port would instead start by
-rebuilding Hammer/browser hit-testing and then still need the same native
-interfaces.
+Android's `FlipBook.PageAdapter` receives `onPositionCommitted` only after
+a completed touch or keyboard turn changes the position. A cancelled drag
+keeps the current perek and its playback state. The app can observe commits,
+but the adapter does not distinguish a user cancellation from a platform
+interruption. That distinction belongs in the upstream turn API. The app
+must test selection, overlays and restoration with real reader content.
 
 The Windows choice likewise accepts the known MAUI/WinUI cost: carousel
 virtualization and resize realization need the existing careful resnap guards.
@@ -487,16 +484,16 @@ not justify porting browser rendering code to iOS.
 ### 6.1 Decision
 
 [doradsoft/flip-book](https://github.com/doradsoft/flip-book) is the upstream
-repository for reusable browser and Swift page turns. One issue tracker keeps
+repository for reusable browser, Swift and Kotlin page turns. One issue tracker keeps
 direction, spread and cancellation behavior comparable. Each implementation
 uses its platform's rendering stack. Separate builds and release paths let
-the Swift package ship independently of the npm packages.
+the npm packages, Swift package and Android library ship independently.
 
 | Placement | Trade-off | Decision |
 | --- | --- | --- |
-| One repository with platform packages | Shared maintenance and issue history require CI to identify which toolchains to run. | Use for the browser and Swift libraries. |
+| One repository with platform packages | Shared maintenance and issue history require CI to identify which toolchains to run. | Use for the browser, Swift and Kotlin libraries. |
 | Separate platform repositories | Independent permissions and tooling would duplicate release and issue management. | Keep a single upstream repository. |
-| App-local adapters | Easy to evolve with app code, but reusable page-turn behavior becomes coupled to an app release. | Keep the Android pager and Windows carousel in their app trees. Keep content and reading state in each app. |
+| App-local adapters | Adapters can evolve with the content they display. | Keep the Android page adapter, Windows carousel, content and reading state in their app trees. |
 
 The website consumes `html-flip-book-react` and `html-flip-book-vanilla`
 through npm. Their names, imports and version relationship stay stable. The
@@ -514,6 +511,13 @@ directions, spread pairing, reduced motion, cancellation and restoration.
 The app owns the selected perek, visible pasuk, companion content,
 recitation and route persistence. Its integration tests exercise the
 library with Hebrew reader content and the shared matrix in §7.
+
+The Android dependency is [`io.github.doradsoft:flip-book:0.1.2`](https://repo.maven.apache.org/maven2/io/github/doradsoft/flip-book/0.1.2/).
+Only adopt a new version once Maven Central serves the signed files. Pin the
+version in [the Android version catalog](../../../app-android/gradle/libs.versions.toml)
+and verify the resolved artifacts against Gradle's lockfile and verification
+metadata. The upstream `kotlin` module owns the pager. Bible On Site owns
+the perek range, Hebrew reading direction, page binding and route state.
 
 ### 6.2 Upstream and consumer work
 
@@ -539,11 +543,11 @@ library with Hebrew reader content and the shared matrix in §7.
    content, mouse selection, bounded-layout and performance tests green when
    changing the API. Published npm artifacts must precede a consumer version
    bump, as documented in the integration guide.
-5. **Native behavior parity**: Android and Windows need explicit
-   cancellation/turn-outcome classification beside commit notifications,
-   reduced-motion behavior and keyboard/pointer coverage; iOS needs exact-head
-   simulator validation and broader reader feature parity. These are app-lane
-   items, not upstream browser blockers.
+5. **Native behavior parity**: the Kotlin pager and Windows carousel need
+   explicit cancellation outcomes alongside commit notifications. Exercise
+   keyboard input, pointer conflicts and reduced motion in each reader.
+   iOS needs simulator validation on the current head and broader reader
+   feature parity.
 
 ## 7. Shared regression matrix
 
@@ -633,9 +637,9 @@ semantics are shared.
   adjacent turns on 1-929 scale content.
 - AC-10: Orderly relaunch restores a validated canonical unit and anchor
   pasuk; invalid snapshots discard atomically; audio never auto-starts.
-- AC-11: iOS uses a reusable Swift wrapper around `UIPageViewController`;
-  Android and Windows use native paging infrastructure rather than a port of
-  the browser TypeScript/DOM engine.
+- AC-11: iOS uses a reusable Swift wrapper around `UIPageViewController`.
+  Android uses the upstream Kotlin `FlipBook` pager with an app-owned
+  `PageAdapter`. Windows uses its native carousel.
 - AC-12: The web packages keep their npm identities. The Swift reader
   consumes the upstream `FlipBook` product through its public API.
   Platform-specific changes run the corresponding tests and release jobs.
@@ -653,11 +657,13 @@ Existing evidence suites:
   turn frame gaps; upstream `flip-book`
   direction/touch/keyboard-command/mouse-mode/native-content/retained-layout
   suites pin the browser engine primitives.
-- Android, merged: `app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellAdaptiveTest.kt`
-  and related adaptive host tests pin width/hinge outcomes;
-  `reader/ui/PerekCarouselGeometryTest.kt` pins pager geometry;
+- Android pager behavior belongs in the upstream Kotlin module's
+  `PageGestureTest`, `PageTurnsTest` and `PageWindowTest`. These cover
+  gesture ownership, turn decisions and the bounded page window.
+  In the app, `app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellAdaptiveTest.kt`
+  and related adaptive host tests pin width/hinge outcomes.
   `restoration/ShellStateSnapshotTest.kt` pins navigation/deep-link snapshot
-  validation; and the `reader/perushim` host tests pin pure selection,
+  validation. The `reader/perushim` host tests pin pure selection,
   compatibility, payload and progress logic. No persistent automated test yet
   pins the process-death restoration of perushim sheet interaction state.
 - iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`

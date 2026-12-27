@@ -272,7 +272,7 @@ private fun ReaderPane(
             // The navigator owns surface release: adaptive movable-content relocation is
             // a composition move, not a reader lifetime boundary.
             AndroidView(
-                factory = { requireNotNull(navigator.createReaderSurface(activity, route)) },
+                factory = { requireNotNull(navigator.readerSurfaces.create(activity, route)) },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

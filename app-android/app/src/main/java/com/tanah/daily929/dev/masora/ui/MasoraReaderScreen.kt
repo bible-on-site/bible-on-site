@@ -274,8 +274,10 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
             markerSizeSp = fontSize,
             showMarker = false,
             selected = false,
-            dark = isSystemInDarkTheme(),
-            bodyInk = MaterialTheme.colorScheme.onBackground.toArgb(),
+            palette = PasukRenderStyle.Palette(
+                dark = isSystemInDarkTheme(),
+                bodyInk = MaterialTheme.colorScheme.onBackground.toArgb(),
+            ),
         ),
         letterSpacing = preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT,
     )

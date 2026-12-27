@@ -45,6 +45,7 @@ class PasukRowRenderParams(
 
     /** The sounding recitation word of this perek. */
     val reciting: RecitationWord? = null,
+    val segmentLanding: Pair<Int, IntRange>? = null,
 )
 
 /** Finds the first or last rendered row carrying [pasukNum] without duplicating scan direction logic. */
@@ -234,7 +235,7 @@ class PerekPageContentView(
         rowsColumn.removeAllViews()
         // A recycled page must never show or measure the previous perek's flow
         // while its own payload is still loading.
-        removeTikkunView()
+        tikkunView?.visibility = View.GONE
         recyclingScrollReset = true
         try {
             scrollView.scrollTo(0, 0)
@@ -369,7 +370,7 @@ class PerekPageContentView(
         pesukim = payloadPesukim
         rowsColumn.removeAllViews()
         rowsColumn.visibility = View.VISIBLE
-        removeTikkunView()
+        tikkunView?.visibility = View.GONE
         val renderSerial = ++inlineRenderSerial
         inlineBlocksPending = 0
         inlineContentSettled = false
@@ -508,11 +509,6 @@ class PerekPageContentView(
         flow.render(words, marksHidden, fontFactor)
     }
 
-    /** Removes the tikkun flow when the list surface returns. */
-    private fun removeTikkunView() {
-        tikkunView?.visibility = View.GONE
-    }
-
     /**
      * Measures visible shares of the fully published inline commentary blocks
      * of [anchorPasukNum]. Null means at least one block is still in its fixed
@@ -530,8 +526,11 @@ class PerekPageContentView(
     inner class RowFactory {
         /** Moves the reciting highlight in place; only the rows it left or entered re-render. */
         fun showReciting(params: PasukRowRenderParams, previous: Int?) {
+            refreshRows(params, setOfNotNull(previous, params.reciting?.pasuk))
+        }
+
+        internal fun refreshRows(params: PasukRowRenderParams, changed: Set<Int>) {
             val seen = mutableSetOf<Int>()
-            val changed = setOfNotNull(previous, params.reciting?.pasuk)
             for (i in 0 until rowsColumn.childCount) {
                 val cell = rowsColumn.getChildAt(i) as? LinearLayout
                 val pasukNum = cell?.tag as? Int
@@ -580,9 +579,11 @@ class PerekPageContentView(
                     // שניים מקרא second copies carry no numeral — the marker shows once per pair.
                     showMarker = !repeatedCopy,
                     selected = params.selection.contains(pasuk.pasukNum),
-                    dark = dark,
-                    bodyInk = ReaderTheme.bodyInk(dark),
-                    recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
+                    palette = PasukRenderStyle.Palette(dark = dark, bodyInk = ReaderTheme.bodyInk(dark)),
+                    emphasis = PasukRenderStyle.Emphasis(
+                        recitingSegment = params.reciting?.takeIf { it.pasuk == pasuk.pasukNum }?.segment,
+                        highlightedSegments = params.segmentLanding?.takeIf { it.first == pasuk.pasukNum }?.second,
+                    ),
                 ),
             )
         }
@@ -702,6 +703,14 @@ class PerekPageContentView(
     fun scrollToPasuk(pasukNum: Int, onlyIfHidden: Boolean = false) =
         pasukLanding.scrollDirect(pasukNum, onlyIfHidden)
 
+    /** Cohesive verification state carried through a bounded landing-correction frame. */
+    private data class LandingFrame(
+        val generation: Int,
+        val attempt: Int,
+        val stablePasses: Int,
+        val topInsetPx: Int? = null,
+    )
+
     /** Frame-verified pasuk/perush landing state machine owned by this page. */
     internal inner class PasukLandingController {
         private var serial = 0
@@ -788,7 +797,7 @@ class PerekPageContentView(
                             align(pasukNum, generation, attempt + 1, stablePasses = 0, topInsetPx)
                         }
                     } else {
-                        alignPasukRow(row, pasukNum, generation, attempt, stablePasses, topInsetPx)
+                        alignPasukRow(row, pasukNum, LandingFrame(generation, attempt, stablePasses, topInsetPx))
                     }
                 }
             }
@@ -807,16 +816,13 @@ class PerekPageContentView(
         private fun alignPasukRow(
             row: View,
             pasukNum: Int,
-            generation: Int,
-            attempt: Int,
-            stablePasses: Int,
-            topInsetPx: Int?,
+            frame: LandingFrame,
         ) {
-            val delta = pasukAnchorDelta(row, topInsetPx)
+            val delta = pasukAnchorDelta(row, frame.topInsetPx)
             val anchored = kotlin.math.abs(delta) <= LANDING_ALIGNMENT_TOLERANCE_PX
-            val nextStablePasses = if (anchored) stablePasses + 1 else 0
+            val nextStablePasses = if (anchored) frame.stablePasses + 1 else 0
             if (nextStablePasses >= LANDING_STABLE_PASSES) {
-                if (topInsetPx == null) {
+                if (frame.topInsetPx == null) {
                     completeLanding(row, pasukNum)
                 } else {
                     scrollProbe.publishScrollAnchor()
@@ -830,7 +836,7 @@ class PerekPageContentView(
                     scrollView.scrollTo(0, scrollView.scrollY + delta)
                 }
                 scheduleVerification {
-                    align(pasukNum, generation, attempt + 1, nextStablePasses, topInsetPx)
+                    align(pasukNum, frame.generation, frame.attempt + 1, nextStablePasses, frame.topInsetPx)
                 }
             }
         }
@@ -880,7 +886,7 @@ class PerekPageContentView(
                     block == null || matchBounds == null -> anchorWhilePerushRealizes(
                         fallbackRow, target, generation, attempt,
                     )
-                    else -> alignMeasuredMatch(block, matchBounds, target, generation, attempt, stablePasses)
+                    else -> alignMeasuredMatch(block, matchBounds, target, LandingFrame(generation, attempt, stablePasses))
                 }
             }
 
@@ -905,9 +911,7 @@ class PerekPageContentView(
                 block: InlinePerushimBlockView,
                 matchBounds: Pair<Int, Int>,
                 target: ReaderLandingTarget.Perush,
-                generation: Int,
-                attempt: Int,
-                stablePasses: Int,
+                frame: LandingFrame,
             ) {
                 val viewport = PerushLandingViewport(
                     scrollY = scrollView.scrollY,
@@ -927,12 +931,12 @@ class PerekPageContentView(
                 correction.targetScroll?.let { desired ->
                     scrollReaderToward(scrollView, desired, LANDING_ALIGNMENT_TOLERANCE_PX)
                 }
-                val nextStablePasses = if (correction.stable) stablePasses + 1 else 0
+                val nextStablePasses = if (correction.stable) frame.stablePasses + 1 else 0
                 if (nextStablePasses >= LANDING_STABLE_PASSES) {
                     completeLanding(null, target.pasukNumber)
                 } else {
                     scheduleVerification {
-                        align(target, generation, attempt + 1, nextStablePasses)
+                        align(target, frame.generation, frame.attempt + 1, nextStablePasses)
                     }
                 }
             }

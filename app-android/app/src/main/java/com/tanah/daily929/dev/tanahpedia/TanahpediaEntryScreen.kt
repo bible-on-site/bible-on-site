@@ -40,15 +40,19 @@ import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.shell.automationResourceId
 
+internal class PediaEntryActions(
+    val back: () -> Unit,
+    val openEntry: (String) -> Unit,
+    val openLink: (String) -> Unit,
+    val source: (Int) -> String?,
+    val openOccurrence: (PediaOccurrenceTarget) -> Unit,
+)
+
 @Composable
 internal fun TanahpediaEntryScreen(
     slug: String,
     repository: TanahpediaRepository,
-    back: () -> Unit,
-    openEntry: (String) -> Unit,
-    openLink: (String) -> Unit,
-    source: (Int) -> String?,
-    openOccurrence: (PediaOccurrenceTarget) -> Unit,
+    actions: PediaEntryActions,
     fontScale: Float,
     modifier: Modifier,
 ) {
@@ -61,16 +65,16 @@ internal fun TanahpediaEntryScreen(
     Column(modifier.padding(horizontal = 16.dp)) {
         val value = (state as? PediaLoad.Ready)?.value
         val title = (value as? PediaEntryResult.Found)?.detail?.title ?: "תנכפדיה"
-        PediaTopBar(title, "TanahpediaEntryMenuButton", null, back)
+        PediaTopBar(title, "TanahpediaEntryMenuButton", null, actions.back)
         PediaLoadStatus(state) { attempt++ }
         when (value) {
-            is PediaEntryResult.Found -> PediaEntryContent(
-                value.detail, repository, openEntry, openLink, source, openOccurrence, fontScale,
-            )
+            is PediaEntryResult.Found -> PediaEntryContent(value.detail, repository, actions, fontScale)
             is PediaEntryResult.Ambiguous -> {
                 PediaHeading("בחרו ערך")
                 value.targets.forEach { target ->
-                    TextButton(onClick = { openEntry(target.uniqueName) }) { PediaText(target.label ?: target.title) }
+                    TextButton(onClick = { actions.openEntry(target.uniqueName) }) {
+                        PediaText(target.label ?: target.title)
+                    }
                 }
             }
             PediaEntryResult.NotFound -> PediaText("הערך לא נמצא")
@@ -83,10 +87,7 @@ internal fun TanahpediaEntryScreen(
 private fun PediaEntryContent(
     detail: PediaDetail,
     repository: TanahpediaRepository,
-    openEntry: (String) -> Unit,
-    openLink: (String) -> Unit,
-    source: (Int) -> String?,
-    openOccurrence: (PediaOccurrenceTarget) -> Unit,
+    actions: PediaEntryActions,
     fontScale: Float,
 ) {
     val scroll = rememberScrollState()
@@ -101,7 +102,7 @@ private fun PediaEntryContent(
         }
         detail.orderedImages.forEach { PediaImageCard(it.image) }
         detail.content?.takeIf { it.isNotBlank() }?.let { html ->
-            PediaHtml(html, openLink, fontScale, Modifier.onGloballyPositioned {
+            PediaHtml(html, actions.openLink, fontScale, Modifier.onGloballyPositioned {
                 progress.bodyTop = it.positionInRoot().y - progress.top + scroll.value
                 progress.bodyHeight = it.size.height
             })
@@ -110,8 +111,13 @@ private fun PediaEntryContent(
             PediaHeading("ישויות מקושרות")
             detail.entities.forEach { PediaText(it.entityName) }
         }
-        PediaEntryFamily(repository, detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId, openEntry)
-        PediaOccurrences(detail.occurrences, source, openOccurrence)
+        PediaEntryFamily(
+            repository,
+            detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId,
+            actions.openEntry,
+        )
+        if (detail.entities.any { it.entityType == "PLACE" }) TanahpediaPlaceMapSection(repository, detail.id)
+        PediaOccurrences(detail.occurrences, actions.source, actions.openOccurrence)
     }
 }
 
