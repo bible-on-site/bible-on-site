@@ -72,11 +72,14 @@ internal fun MasoraCommentaryDialog(
 private fun MasoraCommentaryDisplay(display: PerushNoteDisplay, fontFactor: Double, onLink: (String) -> Unit) {
     val dark = isSystemInDarkTheme()
     val ink = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val titleStyle = MaterialTheme.typography.titleSmall
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = display.perushName,
-            style = MaterialTheme.typography.titleSmall,
-            fontSize = (PERUSH_NAME_BASE_SP * fontFactor).toFloat().sp,
+            style = titleStyle.copy(
+                fontSize = (PERUSH_NAME_BASE_SP * fontFactor).toFloat().sp,
+                lineHeight = titleStyle.lineHeight * fontFactor,
+            ),
         )
         AndroidView(
             modifier = Modifier.fillMaxWidth(),

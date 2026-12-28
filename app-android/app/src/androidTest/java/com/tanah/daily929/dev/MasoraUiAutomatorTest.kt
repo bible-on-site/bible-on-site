@@ -101,6 +101,13 @@ class MasoraUiAutomatorTest {
                     "Commentary did not scale with both font settings",
                     note.visibleBounds.height() >= minimumHeight,
                 )
+                val wrappedTitleHeight = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, MIN_WRAPPED_TITLE_HEIGHT_SP, context.resources.displayMetrics,
+                )
+                assertTrue(
+                    "Wrapped commentary title did not reserve space for the enlarged lines",
+                    text(LONG_PERUSH_NAME).visibleBounds.height() >= wrappedTitleHeight,
+                )
                 text(CLOSE_COMMENTARY).click()
 
                 checkNotNull(device.wait(Until.findObject(By.textStartsWith("בְּנֵ֣י לֵאָ֔ה")), CONTENT_TIMEOUT_MS))
@@ -168,9 +175,12 @@ private const val PREVIOUS_UNIT = "MasoraPrevUnitButton"
 private const val BOUNDARY_PEREK = 35
 private const val BOUNDARY_PASUK = 22
 private const val ONKELOS_ID = 101
+private const val LONG_PERUSH_ID = 89
+private const val LONG_PERUSH_NAME = "שיעורים במנהיגות; מהדורה עברית"
 private const val MASTER_FONT_FACTOR = 1.4
 private const val PERUSH_FONT_PERCENT = 140.0
 private const val MIN_SCALED_NOTE_HEIGHT_SP = 35f
+private const val MIN_WRAPPED_TITLE_HEIGHT_SP = 58f
 
 private fun Context.withMasoraNotesFixture(test: (File) -> Unit) {
     val notes = File(filesDir, PerushimNotesService.NOTES_DB_NAME)
@@ -217,8 +227,9 @@ private fun SQLiteDatabase.writeMasoraNotes(buildTimestamp: Long) {
     execSQL("INSERT INTO _metadata VALUES ('build_timestamp', ?)", arrayOf(buildTimestamp.toString()))
     execSQL("CREATE TABLE note_blob (perek_id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
     val note = PerushNoteRecord(ONKELOS_ID, BOUNDARY_PASUK, 0, "<b>$BOUNDARY_COMMENTARY</b>")
+    val longTitleNote = PerushNoteRecord(LONG_PERUSH_ID, BOUNDARY_PASUK, 0, "פירוש נוסף")
     execSQL(
         "INSERT INTO note_blob VALUES (?, ?)",
-        arrayOf(BOUNDARY_PEREK, PerushNoteBlobCodec.encode(listOf(note))),
+        arrayOf(BOUNDARY_PEREK, PerushNoteBlobCodec.encode(listOf(note, longTitleNote))),
     )
 }
