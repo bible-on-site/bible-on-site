@@ -1,6 +1,5 @@
 package com.tanah.daily929.dev.shell
 
-import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Bundle
@@ -41,7 +40,7 @@ import kotlinx.coroutines.cancel
  * declarative Compose state rather than imperative view hierarchy mutation.
  */
 internal class ProductShellController(
-    private val activity: Activity,
+    private val activity: ProductShellActivity,
     private val recreationId: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -72,7 +71,7 @@ internal class ProductShellController(
         checkNotNull(activity.getSystemService(ConnectivityManager::class.java)),
         handler,
     ) {
-        refreshAppData()
+        refreshAppData(reconnect = true)
         preferenceSync.onReconnect()
         Log.i("ProductShell", "Connectivity restored; refreshing app data")
     }
@@ -151,8 +150,8 @@ internal class ProductShellController(
         }
     }
 
-    private fun refreshAppData() {
-        state.articleFeature?.refresh()
+    private fun refreshAppData(reconnect: Boolean = false) {
+        state.articleFeature?.refresh(reconnect)
         reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
     }
 
