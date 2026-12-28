@@ -132,6 +132,13 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 emulator UI tests in airplane mode capture the share-sheet and clipboard payloads of the perek reader and article detail, including masked divine names. Division-reader sharing is tracked under AC-3 and AC-4.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/d15d17cbc1225d3fbbe04a3449abde3f3b610dcb/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SharingUiAutomatorTest.kt"],
+			"criteria": ["sharing#AC-1", "sharing#AC-2", "sharing#AC-5", "sharing#AC-6", "sharing#AC-7"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "implemented",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": [
@@ -140,10 +147,6 @@
 				"perek-reader#AC-6",
 				"perek-reader#AC-9",
 				"perek-reader#AC-10",
-				"sharing#AC-1",
-				"sharing#AC-2",
-				"sharing#AC-5",
-				"sharing#AC-7",
 				"text-display#AC-1"
 			]
 		},
