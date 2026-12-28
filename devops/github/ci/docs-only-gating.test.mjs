@@ -205,15 +205,22 @@ test("the mobile workflow gates every platform job and preserves full baseline r
 	const caller = jobs.app_mobile_e2e;
 	const crossModule = jobs.cross_module_ci;
 	const recovery = "needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false'";
+	const callerTriggers = new Set(
+		caller.if.split("&& (")[1].split(")")[0].trim().split(/\s*\|\|\s*/),
+	);
+	assert.ok(callerTriggers.delete(recovery));
 	for (const [platform, platformJobs] of [
 		["android", ["plan_android", "android", "merge_android", "android_device_tests", "android_release_smoke"]],
 		["ios", ["plan_ios", "build_ios", "ios", "merge_ios"]],
 	]) {
 		const input = `run_${platform}`;
 		const flag = `needs.determine_changes.outputs.app_${platform}_e2e_ci_changed == 'true'`;
+		const platformRecovery = `needs.determine_baseline_availability.outputs.is_app_e2e_${platform}_coverage_available == 'false'`;
 		const run = `RUN_APP_${platform.toUpperCase()}_E2E`;
-		assert.ok(caller.if.includes(flag));
-		assert.equal(caller.with[input], `\${{ ${flag} || ${recovery} }}`);
+		assert.ok(callerTriggers.delete(flag));
+		assert.ok(callerTriggers.delete(platformRecovery));
+		assert.equal(caller.with[input], `\${{ ${flag} || ${recovery} || ${platformRecovery} }}`);
+		assert.ok(caller.with.force_full_suite.includes(platformRecovery));
 		assert.equal(crossModule.env[run], caller.with[input]);
 		for (const trigger of ["workflow_call", "workflow_dispatch"]) {
 			assert.equal(mobile.on[trigger].inputs[input].type, "boolean");
@@ -227,9 +234,12 @@ test("the mobile workflow gates every platform job and preserves full baseline r
 		const baseline = crossModule.steps.find((step) => step.name.startsWith("Restore App E2E coverage (master baseline") && step.if.includes(`is_app_e2e_${platform}_coverage_available`));
 		assert.ok(baseline.if.startsWith(`env.${run} != 'true' && `));
 	}
-	assert.ok(caller.if.includes(recovery));
+	assert.deepEqual([...callerTriggers], []);
 	assert.ok(caller.with.force_full_suite.includes(recovery));
-	assert.equal(jobs.app_ci.env.RUN_ANDROID_RELEASE_VALIDATION, caller.with.run_android);
+	assert.equal(
+		jobs.app_ci.env.RUN_ANDROID_RELEASE_VALIDATION,
+		`\${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || ${recovery} }}`,
+	);
 	assert.equal(
 		jobs.app_ci.steps.find((step) => step.name === "Verify Android release package").if,
 		"env.RUN_ANDROID_RELEASE_VALIDATION == 'true'",

@@ -2817,18 +2817,31 @@ jobs:
     # the master baseline otherwise — never a stale committed fixture.
     # determine_baseline_availability: a missing app-coverage.master forces a
     # full recovery run, and the rebuilt baseline must include the E2E layer
-    # (#1232), not just unit+integration.
+    # (#1232), not just unit+integration. A missing platform report also
+    # recovers that leg even when the combined report still exists.
     needs: [setup_env, determine_changes, perushim_data, determine_baseline_availability]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
+    if: >-
+      ${{ always() && !cancelled() && !failure() && (
+        needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' ||
+        needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' ||
+        needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
+        needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
+        needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+      ) }}
     permissions:
       contents: read
       # Reads the master coverage-tree baseline artifacts through the REST API (#2085).
       actions: read
     uses: ./.github/workflows/app-mobile-e2e.yml
     with:
-      run_android: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
-      run_ios: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
-      force_full_suite: ${{ github.event_name == 'merge_group' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
+      run_android: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      run_ios: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
+      force_full_suite: >-
+        ${{ github.event_name == 'merge_group' ||
+          needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
+          needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
+          needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+        }}
       perushim_notes_sqlite_artifact: ${{ needs.perushim_data.result != 'skipped' && format('perushim-sqlite-v2-indexed.{0}', github.run_id) || 'perushim-sqlite-v2-indexed.master' }}
 
   app_ios_ci:
@@ -3731,8 +3744,8 @@ jobs:
     # Evaluate failures, but release the PR concurrency slot when replaced.
     if: ${{ always() && !cancelled() }}
     env:
-      RUN_APP_ANDROID_E2E: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
-      RUN_APP_IOS_E2E: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
+      RUN_APP_ANDROID_E2E: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      RUN_APP_IOS_E2E: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
     permissions:
       contents: read
       # Reads the master baseline coverage artifacts through the REST API.

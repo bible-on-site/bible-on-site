@@ -2723,10 +2723,9 @@ describe("merge-group workflow contract", () => {
 				`FORCE_FULL_SUITE: \${{ github.event_name == 'merge_group' && 'true' || inputs.force_full_suite || vars.E2E_FORCE_FULL_SUITE || '' }}`,
 			),
 		);
-		assert.ok(
-			job("app_mobile_e2e").includes(
-				`force_full_suite: \${{ github.event_name == 'merge_group' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}`,
-			),
+		assert.match(
+			job("app_mobile_e2e"),
+			/force_full_suite: >-\s+\$\{\{ github\.event_name == 'merge_group' \|\|/,
 		);
 	});
 
@@ -2899,6 +2898,7 @@ describe("merge-group workflow contract", () => {
 			succeeds = false,
 			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
+			expiredMobileBaseline?: "android" | "ios",
 		) => {
 			const script = prerequisiteSource.replace(
 				/\$\{\{ ([^}]+) \}\}/g,
@@ -2943,8 +2943,8 @@ describe("merge-group workflow contract", () => {
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
 					"PREVIEW_WEBSITE_PACKAGE_VERSION=0.2.600",
-					`RUN_APP_ANDROID_E2E=${ciChanged || !baselineAvailable}`,
-					`RUN_APP_IOS_E2E=${ciChanged || !baselineAvailable}`,
+					`RUN_APP_ANDROID_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "android"}`,
+					`RUN_APP_IOS_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "ios"}`,
 					script,
 				].join("\n"),
 			});
@@ -3006,6 +3006,9 @@ describe("merge-group workflow contract", () => {
 			evaluate("pull_request", name, false, true, true);
 		}
 		evaluate("pull_request", "app_mobile_e2e", false, false);
+		for (const platform of ["android", "ios"] as const) {
+			evaluate("pull_request", "app_mobile_e2e", false, true, false, undefined, undefined, platform);
+		}
 		// Baseline recovery alone never selects the PR native-audio producer.
 		evaluate("pull_request", "app_ios_ci", false, false, true);
 		evaluate("pull_request", "app_ios_swift_ci");
