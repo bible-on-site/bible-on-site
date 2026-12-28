@@ -58,7 +58,7 @@ object SearchPipelineCore {
         private val authorPhrase = phrase.removePrefix("הרב ")
         private val hitLimit = input.limits.window.coerceIn(1, MAX_RESULTS_LIMIT)
         private val results = mutableListOf<SearchResult>()
-        private val additionalTierResults = mutableListOf<SearchResult>()
+        private val additionalTierResults = mutableSetOf<SearchResult>()
         private val availability = mutableListOf<String>()
         private var showPerushimDownloadLink = false
         private val completions = java.util.concurrent.LinkedBlockingQueue<SearchRemoteMerge>()
@@ -208,18 +208,25 @@ object SearchPipelineCore {
             if (!isCurrent()) {
                 return
             }
-            val primary = visibleSlice(results, input.sort, hitLimit)
-            val visible = if (primary.size < hitLimit && additionalTierResults.isNotEmpty()) {
-                primary + visibleSlice(additionalTierResults, input.sort, hitLimit - primary.size)
-            } else {
-                primary
-            }
             publish(
                 SearchPublication(
-                    results = visible,
+                    results = pagedSlice(),
                     availabilityMessage = availability.joinToString("\n"),
                     showPerushimDownloadLink = showPerushimDownloadLink,
                 ),
+            )
+        }
+
+        private fun pagedSlice(): List<SearchResult> {
+            val firstPageLimit = input.limits.firstPage.coerceIn(1, hitLimit)
+            if (additionalTierResults.isEmpty() || firstPageLimit == hitLimit) {
+                return visibleSlice(results, input.sort, hitLimit)
+            }
+
+            val firstPage = visibleSlice(results, input.sort, firstPageLimit)
+            val remaining = (results + additionalTierResults) - firstPage.toSet()
+            return firstPage + visibleSlice(
+                remaining, input.sort, hitLimit - firstPage.size, additionalTierResults,
             )
         }
     }
@@ -232,10 +239,16 @@ object SearchPipelineCore {
     }
 
     /** The ordering + cap of one publication — exact reference `PublishResults` semantics. */
-    fun visibleSlice(results: List<SearchResult>, sort: SearchSort, limit: Int): List<SearchResult> =
+    fun visibleSlice(
+        results: List<SearchResult>,
+        sort: SearchSort,
+        limit: Int,
+        additionalTierResults: Set<SearchResult> = emptySet(),
+    ): List<SearchResult> =
         (if (sort == SearchSort.GENERATION) {
             results.sortedWith(
                 compareBy<SearchResult> { it.generationOrder }
+                    .thenBy { it in additionalTierResults }
                     .thenBy { it.sourceOrder }
                     .thenByDescending { it.score },
             )

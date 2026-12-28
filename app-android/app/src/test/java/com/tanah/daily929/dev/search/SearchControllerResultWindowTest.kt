@@ -1,7 +1,16 @@
 package com.tanah.daily929.dev.search
 
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
+import com.tanah.daily929.dev.search.index.FixtureDocLocation
+import com.tanah.daily929.dev.search.index.FixtureFingerprints
+import com.tanah.daily929.dev.search.index.FixtureIndexDoc
+import com.tanah.daily929.dev.search.index.SearchIndexFixtures
+import com.tanah.daily929.dev.search.index.SearchIndexTestText
+import com.tanah.daily929.dev.search.index.notesFingerprint
+import com.tanah.daily929.dev.search.index.versesFingerprint
 import com.tanah.daily929.dev.search.index.withSearchIndexFixture
+import com.tanah.daily929.dev.search.ui.SearchResultWindow
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -61,6 +70,58 @@ internal class SearchControllerResultWindowTest {
                 controller.search(phrase, includeResultWindow = true)
                 val pooled = checkNotNull(controller.latestPublication).results.filterIsInstance<PasukSearchResult>()
                 assertEquals((9..20).toList() + (1..8).toList(), pooled.map { it.pasukNumber })
+            } finally {
+                engine.close()
+            }
+        }
+
+    @Test
+    fun `generation window shows paging-only pesukim before commentary at the cap`() =
+        withSearchIndexFixture { fixture ->
+            val phrase = SearchIndexTestText.OPENING_WORD
+            val verses = (1..20).map { number ->
+                val text = if (number <= 8) "${phrase}ה" else phrase
+                fixture.addVerse(number, 1, number, text)
+                FixtureIndexDoc(number.toLong(), text, text, FixtureDocLocation(1, number, 0, 1))
+            }
+            fixture.writeTanah()
+            fixture.writeNotes()
+            val staged = File(fixture.directory, SearchIndexTestText.DELIVERED_FILE)
+            SearchIndexFixtures.createDeliveredIndex(
+                staged,
+                fingerprints = FixtureFingerprints(versesFingerprint(), notesFingerprint()),
+                slimNotes = false,
+                versesDocs = verses,
+                notesDocs = (1..38).map {
+                    FixtureIndexDoc(it.toLong(), phrase, phrase, FixtureDocLocation(it, 1, 7, 1))
+                },
+            )
+            fixture.sources.stagedPath = staged.absolutePath
+            val engine = fixture.engine()
+            try {
+                val services = object : SearchServices by PipelineFakeServices() {
+                    override val indexEngine = engine
+                }
+                val controller = SearchController(
+                    worker = { it.run() },
+                    servicesFactory = { services },
+                    history = GlobalSearchHistory(InMemoryPreferenceStore()),
+                ).apply {
+                    sorting = SearchSort.GENERATION
+                    SearchKind.entries.forEach {
+                        filters.setKindEnabled(it, it == SearchKind.PASUK || it == SearchKind.PERUSH)
+                    }
+                }
+                controller.search(phrase, includeResultWindow = true)
+                val pooled = checkNotNull(controller.latestPublication).results
+                val firstPage = SearchResultWindow.start(controller.resultsLimit)
+                assertEquals((9..18).toList(), pooled.take(firstPage.size).filterIsInstance<PasukSearchResult>()
+                    .map { it.pasukNumber })
+                val secondPage = firstPage.grow(pooled.size)
+                assertEquals((9..20).toList() + (1..8).toList(), pooled.take(secondPage.size)
+                    .filterIsInstance<PasukSearchResult>().map { it.pasukNumber })
+                assertEquals(50, pooled.size)
+                assertEquals(30, pooled.drop(secondPage.size).count { it is PerushSearchResult })
             } finally {
                 engine.close()
             }
