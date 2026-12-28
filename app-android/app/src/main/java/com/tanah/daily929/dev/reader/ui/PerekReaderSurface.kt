@@ -210,6 +210,9 @@ class PerekReaderSurface(
                 page.onWheelOverflow = { delta ->
                     carousel.currentPage() === page && readerInput.overflow(delta)
                 }
+                page.scrollView.onEdgeDrag = {
+                    if (carousel.currentPage() === page) chromeIdle.onReadingMovement()
+                }
                 if (page.perekId != position) {
                     page.bind(position)
                 }

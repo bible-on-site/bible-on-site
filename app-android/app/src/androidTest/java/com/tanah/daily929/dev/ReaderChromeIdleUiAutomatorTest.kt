@@ -40,6 +40,10 @@ class ReaderChromeIdleUiAutomatorTest {
         assertTrue("scroll did not reveal the dock", device.hasObject(dock))
         assertTrue("dock remained visible away from the end", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
         assertTrue("toolbar disappeared at the start edge", device.hasObject(title))
+
+        swipeScripture(towardEnd = false)
+        assertTrue("a drag against the start edge did not reveal the dock", device.hasObject(dock))
+        assertTrue("dock did not hide again at the start edge", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
     }
 
     private fun launchReader() {
