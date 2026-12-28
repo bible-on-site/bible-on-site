@@ -1,0 +1,85 @@
+package com.tanah.daily929.dev
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Checks native reader chrome against real scripture gestures on the product shell. */
+@RunWith(AndroidJUnit4::class)
+class ReaderChromeIdleUiAutomatorTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+    private val title = By.res(AUTOMATION_PACKAGE, "PerekSource")
+    private val dock = By.res(AUTOMATION_PACKAGE, "ReaderBottomBarSurface")
+
+    /** Movement keeps both controls accessible until idle; the start edge retains its toolbar. */
+    @Test
+    fun scrollingRevealsChromeUntilIdleAndKeepsToolbarAtStart() {
+        launchReader()
+
+        swipeScripture(towardEnd = true)
+        assertTrue("toolbar hid on scroll instead of on idle", device.hasObject(title))
+        assertTrue("dock hid on scroll instead of on idle", device.hasObject(dock))
+        screenshot("reader-chrome-scrolling.png")
+        assertTrue("toolbar did not hide on idle", device.wait(Until.gone(title), IDLE_TIMEOUT_MS) == true)
+        assertTrue("dock did not hide on idle", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
+        screenshot("reader-chrome-idle.png")
+
+        swipeScripture(towardEnd = false)
+        assertTrue("scroll did not reveal the toolbar", device.hasObject(title))
+        assertTrue("scroll did not reveal the dock", device.hasObject(dock))
+        assertTrue("dock remained visible away from the end", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
+        assertTrue("toolbar disappeared at the start edge", device.hasObject(title))
+    }
+
+    private fun launchReader() {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.com/929/1"))
+                .setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        val pasuk = By.res(AUTOMATION_PACKAGE, "PasukText")
+        assertTrue("scripture did not load", device.wait(Until.hasObject(pasuk), STARTUP_TIMEOUT_MS) == true)
+        assertTrue("toolbar not visible on entry", device.hasObject(title))
+        assertTrue("dock not visible on entry", device.hasObject(dock))
+    }
+
+    private fun swipeScripture(towardEnd: Boolean) {
+        val scroll = checkNotNull(device.findObject(By.res(AUTOMATION_PACKAGE, "PasukimCollection")))
+        val bounds = scroll.visibleBounds
+        val inset = bounds.height() / if (towardEnd) 3 else 4
+        val top = bounds.top + inset
+        val bottom = bounds.bottom - inset
+        val start = if (towardEnd) bottom else top
+        val end = if (towardEnd) top else bottom
+        assertTrue("scripture swipe was not injected", device.swipe(bounds.centerX(), start, bounds.centerX(), end, 24))
+    }
+
+    private fun screenshot(name: String) {
+        val directory = checkNotNull(context.getExternalFilesDir(null))
+        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            File(directory, name).outputStream().use { output ->
+                assertTrue("could not save screenshot", bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private companion object {
+        const val AUTOMATION_PACKAGE = "com.tanah.daily929"
+        const val STARTUP_TIMEOUT_MS = 30_000L
+        const val IDLE_TIMEOUT_MS = 5_000L
+    }
+}

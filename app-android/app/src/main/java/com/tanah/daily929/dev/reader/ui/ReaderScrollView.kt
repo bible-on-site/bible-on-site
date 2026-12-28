@@ -10,6 +10,8 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     var onAnchorScroll: ((ReaderAnchorChange) -> Unit)? = null
     var onTouchStart: (() -> Unit)? = null
     var onWheelOverflow: ((Int) -> Boolean)? = null
+    var isTouchDown = false
+        private set
 
     init {
         isFocusableInTouchMode = true
@@ -28,12 +30,21 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
     var holdScroll = false
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            holdScroll = false
-            if (!hasFocus() && rootView.findFocus()?.onCheckIsTextEditor() != true) requestFocus()
-            onTouchStart?.invoke()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                isTouchDown = true
+                holdScroll = false
+                if (!hasFocus() && rootView.findFocus()?.onCheckIsTextEditor() != true) requestFocus()
+                onTouchStart?.invoke()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isTouchDown = false
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        isTouchDown = false
+        super.onDetachedFromWindow()
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean =

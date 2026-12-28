@@ -150,8 +150,8 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Comparison evidence is pending.",
-			"blocker": "Related reader chrome gap: user scrolling hides chrome immediately instead of revealing it and letting it hide on idle.",
+			"note": "The #4390 audit retains the Material 3 adaptive rail for direct access on wide screens and the draggable perushim sheet for quick access on compact screens. Scripture scrolling reveals the toolbar and dock immediately and hides them after idle, keeping the corresponding bar at each scroll edge.",
+			"blocker": "Side-by-side MAUI comparison and TalkBack verification are pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": ["perek-reader#AC-2"]
 		},
