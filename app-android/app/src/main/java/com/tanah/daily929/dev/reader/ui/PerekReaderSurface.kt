@@ -120,6 +120,7 @@ class PerekReaderSurface(
     internal val recitation by lazy { RecitationSurfaceController(this, environments.recitation) }
     internal var chromeVisible = true
     internal var fullscreen = false
+    private val chromeIdle = ReaderChromeIdle(this, handler)
     private var lastAnchorPasuk = 1
     private val resizeAnchor = ReaderPasukAnchor()
     private var contentEndReached = false
@@ -132,6 +133,7 @@ class PerekReaderSurface(
         perushimButton.isEnabled = !open
         dockMode.update(open)
         if (open) {
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.close()
             perushimChrome.selector.close()
         }
@@ -208,6 +210,9 @@ class PerekReaderSurface(
                 page.onWheelOverflow = { delta ->
                     carousel.currentPage() === page && readerInput.overflow(delta)
                 }
+                page.scrollView.onEdgeDrag = {
+                    if (carousel.currentPage() === page) chromeIdle.onReadingMovement()
+                }
                 if (page.perekId != position) {
                     page.bind(position)
                 }
@@ -224,6 +229,7 @@ class PerekReaderSurface(
                 displayedPerekId = position
                 perushimChrome.loadPerek(position)
                 recitation.refresh()
+                chromeIdle.reset()
                 navigation.refreshChrome()
                 (carousel.currentPage() as? PerekPageContentView)?.let { page ->
                     page.scrollProbe.publishScrollAnchor()
@@ -317,6 +323,7 @@ class PerekReaderSurface(
         userInitiated: Boolean = false,
     ) {
         if (perekId !in carousel.pageRange) return
+        chromeIdle.reset()
         leaveTikkunForPerushLanding(target)
         pageRenderer.clearLanding()
         pasukLandingRequest.target = target
@@ -435,6 +442,7 @@ class PerekReaderSurface(
             return
         }
         released = true
+        chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()
         searchOverlay?.close()
@@ -499,18 +507,18 @@ class PerekReaderSurface(
                 controller.toggleSelection(pasuk.pasukNum)
                 return
             }
-            if (!chromeVisible) {
-                navigation.showChrome(true)
-            }
+            chromeIdle.revealForInteraction()
             recitation.requests.playPasuk(pasuk)
         }
 
         override fun onPasukDoubleTap(pasuk: Pasuk) {
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.open(pasuk)
         }
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
+                chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
             }
         }
@@ -553,16 +561,10 @@ class PerekReaderSurface(
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchor.pasukNum, contentEndVisible)
             navigation.refreshProgress()
-            if (change != ReaderAnchorChange.MOVEMENT || controller.selectionActive || recitation.ownsBar) {
-                return
-            }
-            // Progress measurement never owns chrome. User scroll normally hides
-            // it; in תיקון קוראים the same gesture reveals it because taps are
-            // reserved for the marks and the menu is the mode's exit path.
-            if (controller.modes.tikkunKorimEnabled) {
-                navigation.showChrome(true)
-            } else if (chromeVisible) {
-                navigation.showChrome(false)
+            when (change) {
+                ReaderAnchorChange.MOVEMENT -> chromeIdle.onReadingMovement()
+                ReaderAnchorChange.LANDING -> chromeIdle.onReadingLanding()
+                else -> Unit
             }
         }
 
@@ -601,7 +603,7 @@ class PerekReaderSurface(
             }
             titleButton.setOnClickListener {
                 // Tap reveals hidden chrome first; the picker opens on visible chrome.
-                if (chromeVisible) callbacks?.onOpenPicker() else navigation.showChrome(true)
+                if (chromeVisible) chromeIdle.openPicker() else chromeIdle.revealForInteraction()
             }
             menuButton.id = R.id.ReaderMenuButton
             ProductionAutomation.apply(menuButton, "ReaderMenuButton")
@@ -649,7 +651,7 @@ class PerekReaderSurface(
 
             val dock = dockRow()
             val picker = barButton("ניווט בתנ\"ך", View.NO_ID, description = "ניווט בתנ\"ך ובחירת ספר ופרק") {
-                callbacks?.onOpenPicker()
+                chromeIdle.openPicker()
             }
             dock.addView(picker)
             fitDockLabel(picker)
@@ -801,12 +803,14 @@ class PerekReaderSurface(
                 perushimChrome.loadPerek(target)
                 carousel.snapTo(target)
                 recitation.refresh()
+                chromeIdle.reset()
                 refreshChrome()
             }
         }
 
         /** Fullscreen hides the interactive chrome; the reading hairlines stay on the reading surface. */
         fun setFullscreen(enabled: Boolean) {
+            chromeIdle.cancel()
             fullscreen = enabled
             themeController.applyPalette()
             if (enabled) {
@@ -824,12 +828,12 @@ class PerekReaderSurface(
         }
 
         /** Shows or hides the floating chrome — selection mode keeps the toolbar hidden. */
-        fun showChrome(visible: Boolean) {
+        fun showChrome(visible: Boolean, dockVisible: Boolean = visible) {
             chromeVisible = visible
             if (!fullscreen) {
                 val covered = controller.selectionActive || recitation.ownsBar
                 topChrome.visibility = if (visible && !covered) View.VISIBLE else View.GONE
-                bottomBar.visibility = if (visible) View.VISIBLE else View.GONE
+                bottomBar.visibility = if (dockVisible) View.VISIBLE else View.GONE
             }
             ReaderProgressPlacement.update(this@PerekReaderSurface)
             republishCurrentScrollAnchor()
