@@ -95,7 +95,7 @@ private fun UiDevice.awaitSettledArticleNode(selector: BySelector): UiObject2 {
 
 private fun UiDevice.withAirplaneMode(context: Context, block: () -> Unit) {
     val wasAirplaneMode = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
-    val wasWifiOn = executeShellCommand("settings get global wifi_on").trim() == "1"
+    val wasWifiOn = executeShellCommand("settings get global wifi_on").trim() in setOf("1", "2")
     val network = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
     try {
         executeShellCommand("cmd connectivity airplane-mode enable")
