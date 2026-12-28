@@ -2917,7 +2917,7 @@ jobs:
   app_ios_swift_linux_ci:
     timeout-minutes: 15
     name: App iOS Swift package CI
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: determine_changes
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
     permissions:
