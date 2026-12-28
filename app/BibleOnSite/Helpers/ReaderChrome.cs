@@ -209,8 +209,13 @@ public sealed class ReaderChrome
     private Thickness _bottomBarBaseMargin;
     private int _articlesBaseColumnCount;
 
+#if WINDOWS
+    private static readonly global::Windows.UI.ViewManagement.UISettings SystemTextSettings = new();
+#endif
+
 #if BIBLEONSITE_UNIT_TESTS
     internal static bool? TestWideCompanionSpread { get; set; }
+    internal static Func<double>? TestSystemTextScale { get; set; }
 #endif
 
     private static bool SupportsWideCompanionSpread =>
@@ -517,10 +522,20 @@ public sealed class ReaderChrome
     private bool TryGetWideSpreadPlan(out DesktopSpreadPlan plan)
     {
         plan = SupportsWideCompanionSpread
-            ? DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width, Math.Max(1.0, PreferencesService.Instance.FontFactor))
+            ? DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width,
+                Math.Max(1.0, PreferencesService.Instance.FontFactor) * Math.Max(1.0, SystemTextScale()))
             : DesktopSpreadPlan.None;
         return plan.IsActive;
     }
+
+    private static double SystemTextScale() =>
+#if WINDOWS
+        SystemTextSettings.TextScaleFactor;
+#elif BIBLEONSITE_UNIT_TESTS
+        TestSystemTextScale?.Invoke() ?? 1.0;
+#else
+        1.0;
+#endif
 
     private static Thickness MarginOf(object? element) => element is View view ? view.Margin : new Thickness();
 

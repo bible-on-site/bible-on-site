@@ -922,6 +922,39 @@ public class ReaderChromeTests : IDisposable
     }
 
     [Fact]
+    public void SystemTextScale_CollapsesArticlesSpreadOnNextLayout()
+    {
+        var previousSpread = ReaderChrome.TestWideCompanionSpread;
+        var previousScale = ReaderChrome.TestSystemTextScale;
+        var systemScale = 1.0;
+        ReaderChrome.TestWideCompanionSpread = true;
+        ReaderChrome.TestSystemTextScale = () => systemScale;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 700));
+            var chrome = rig.CreateChrome();
+            PreferencesService.Instance.FontFactor.Should().Be(1.0);
+            rig.BottomBar.RaiseArticles();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Right.Should().BeGreaterThan(0);
+
+            systemScale = 1.25;
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 701));
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Content.Margin.Should().Be(new Thickness());
+        }
+        finally
+        {
+            ReaderChrome.TestSystemTextScale = previousScale;
+            ReaderChrome.TestWideCompanionSpread = previousSpread;
+        }
+    }
+
+    [Fact]
     public void PerushimToggle_OnWideWindows_DocksThePaneBesideScripture()
     {
         var previous = ReaderChrome.TestWideCompanionSpread;
