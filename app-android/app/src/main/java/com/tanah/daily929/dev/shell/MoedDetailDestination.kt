@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.tanah.daily929.dev.moadim.MoadimRepository
 import com.tanah.daily929.dev.moadim.MoedDetailScreen
+import com.tanah.daily929.dev.moadim.MoedReadingDisplay
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 
@@ -26,6 +27,8 @@ internal fun MoedDetailDestination(
     }
     var selectedSlug by rememberSaveable(slug) { mutableStateOf(slug) }
     key(selectedSlug) {
-        MoedDetailScreen(moadim, selectedSlug, state.catalog, capsuleVisible, masking) { selectedSlug = it }
+        MoedDetailScreen(moadim, selectedSlug, capsuleVisible, MoedReadingDisplay(state.catalog, masking)) {
+            selectedSlug = it
+        }
     }
 }

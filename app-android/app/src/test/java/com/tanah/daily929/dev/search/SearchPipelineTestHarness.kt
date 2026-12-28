@@ -16,7 +16,7 @@ internal fun pipelineInput(
     enabledKinds = kinds,
     enabledSefarim = setOf(1),
     sort = sort,
-    limit = 10,
+    limits = SearchResultLimits(10),
 )
 
 /** Runs one pipeline version synchronously, collecting every publication. */

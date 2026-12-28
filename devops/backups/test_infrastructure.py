@@ -180,8 +180,19 @@ class InfrastructureTests(unittest.TestCase):
             if s.get("name") == "Restore database backup coverage"
         )
         self.assertEqual(restore["with"]["path"], ".coverage/db-backup")
-        package = (ROOT / "devops/package.json").read_text()
-        self.assertIn("--require ../.coverage/db-backup/lcov.info", package)
+        gate = workflow["jobs"]["database_backups"]["if"]
+        self.assertEqual(restore["if"], gate)
+        merge = next(
+            s
+            for s in cross["steps"]
+            if s.get("name") == "Merge Test Coverage (Website + API)"
+        )
+        self.assertIn(
+            'if [ "${{ needs.determine_changes.outputs.database_backups_ci_changed }}" = "true" ]; then\n'
+            '  EXTRA_REPORTS+=(--require ../.coverage/db-backup/lcov.info)\n',
+            merge["run"],
+        )
+        self.assertIn('bun run coverage:merge "${EXTRA_REPORTS[@]}"', merge["run"])
 
 
 if __name__ == "__main__":

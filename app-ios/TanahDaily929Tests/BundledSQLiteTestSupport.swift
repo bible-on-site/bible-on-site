@@ -2,31 +2,6 @@ import Foundation
 import TanahPlatform
 import XCTest
 
-final class DiagnosticWriteRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage = [String]()
-
-    func write(severity: DiagnosticSeverity, tag: String, message: String) {
-        lock.lock()
-        storage.append("\(severity)|\(tag)|\(message)")
-        lock.unlock()
-    }
-
-    func writes() -> [String] {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return storage
-    }
-
-    func logger() -> DiagnosticLogger {
-        DiagnosticLogger { severity, tag, message in
-            self.write(severity: severity, tag: tag, message: message)
-        }
-    }
-}
-
 final class CountingResourceLocator: PackagedResourceLocating, @unchecked Sendable {
     private let rootURL: URL
     private let lock = NSLock()
@@ -95,9 +70,9 @@ enum BundledSQLiteTestData {
         "CREATE TABLE tanah_pasuk_segment_value (id INTEGER, value TEXT)",
         "CREATE TABLE tanah_pasuk_segment_qri_ktiv_offset (id INTEGER, qri_ktiv_offset INTEGER)",
         "CREATE TABLE tanah_perek_date (perek_id INTEGER, cycle INTEGER, date INTEGER, hebdate TEXT, star_rise TEXT)",
-        "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id TEXT, slug TEXT, sefer_id INTEGER, "
-            + "unit_order INTEGER, heading TEXT, closing_break INTEGER)",
-        "CREATE TABLE tanah_reading_unit_range (division_id TEXT, unit_id TEXT, range_index INTEGER, "
+        "CREATE TABLE tanah_reading_unit (division_id TEXT, unit_id INTEGER, slug TEXT, sefer_id INTEGER, "
+            + "unit_order INTEGER, heading TEXT, closing_break TEXT)",
+        "CREATE TABLE tanah_reading_unit_range (division_id TEXT, unit_id INTEGER, range_index INTEGER, "
             + "auxiliary_ordinal INTEGER, auxiliary_id TEXT, auxiliary_label TEXT, start_perek_id INTEGER, "
             + "start_pasuk INTEGER, start_segment_index INTEGER, end_perek_id INTEGER, end_pasuk INTEGER, "
             + "end_segment_index INTEGER)",

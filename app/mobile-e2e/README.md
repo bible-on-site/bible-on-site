@@ -33,7 +33,8 @@ that every planned case ran exactly once before publishing combined coverage.
 
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
-(#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
+(#2263). A one-shard plan builds the app on that runner before booting its
+simulator. Each prebuilt ARM64 shard verifies the restored simulator app's
 bundle identity and Mach-O headers, then installs it on its exact simulator
 within the existing pilot budget. Successful completion of the synchronous
 install supplies the bundle ID to Appium, and the first session launch verifies
@@ -45,11 +46,18 @@ Before the matrix expands, the `plan_ios` job discovers the suite
 statically, resolves the diff against the published coverage baseline, and
 partitions the selected cases with a deterministic longest-processing-time
 assignment balanced by the baseline's rolling per-case runtimes — unmeasured
-cases take a fixed fallback weight and never narrow membership. The shard
-count is the fewest runners whose estimated work fits a 26-minute per-runner
-capacity (bounded by four): macOS runners are the queued, scarce resource and
-each extra shard repeats about six minutes of setup, so today's full suite runs
-on one runner and a legitimately empty selection starts no simulator at all.
+cases take a fixed fallback weight and never narrow membership. Android keeps
+capacity-only shard planning. The iOS planner also receives measured fleet
+inputs: effective runner width, successful acquisition latency, runnerless
+acquisition failure rate and cost, repeated setup time, and conservative
+runtime inflation. It scores candidate shard counts for runner occupancy,
+width-aware wall clock, acquisition retry exposure, capacity and supervisor
+deadline risk, and records the re-execution blast radius. It selects the
+lowest-cost deadline-safe plan, or the lowest-cost plan overall if none meet
+the deadline. On the currently serialized `xcode-27` fleet this normally
+consolidates the full suite onto one runner; a wider or cheaper fleet, or a
+larger suite, can restore finer runtime-balanced shards. A legitimately empty
+selection starts no simulator at all.
 Each runner executes exactly the case manifest it was assigned — it never
 re-selects — under a deadline of 1.5 × its planned estimate + 5 minutes,
 clamped to 15–45 minutes. A final merge requires each shard's executed manifest to
@@ -58,8 +66,8 @@ set exactly once, rejects duplicates, and combines native line coverage and
 execution/automation evidence. Only a full successful union can replace a
 trusted iOS baseline.
 
-A separate iOS build host restores MAUI and compiles/signs the app once, without
-booting a simulator. All three device hosts receive the same archive, including the
+For a multi-shard plan, a separate iOS build host restores MAUI and compiles/signs
+the app once, without booting a simulator. All device hosts receive the same archive, including the
 prebuilt Debug harness/build tool and the exact OpenCover template. The archive
 preserves executable modes and framework symlinks; its SHA256, source SHA,
 checkout path and toolchain must match before extraction, and each host strictly
@@ -429,7 +437,7 @@ failures fail CI and `android-emulator-cleanup.json` records the process IDs and
 duration. The SDK package directories are assigned to the runner before restoring
 their cached modes, avoiding root-owned directory extraction failures.
 
-CI runs the shared iOS build on the dynamically planned shard legs: each
+CI runs the iOS build on the dynamically planned shard legs: each
 runner's cases come from its assigned manifest, so groupings follow measured
 runtimes rather than a fixed partition (#2263). The merge requires one
 artifact per planned shard and a disjoint union covering the whole planned
