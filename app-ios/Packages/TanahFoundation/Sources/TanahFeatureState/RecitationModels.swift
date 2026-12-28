@@ -1,5 +1,8 @@
-import CryptoKit
 import Foundation
+
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 public enum RecitationValidationError: Error {
     case invalidMetadata
@@ -33,6 +36,7 @@ public struct RecitationWord: Codable, Equatable, Sendable {
         }
     }
 
+    #if canImport(CryptoKit)
     static func textHash(_ words: [Self]) -> String {
         let stream = words.map { "\($0.pasuk):\($0.segment):\($0.text)" }.joined(separator: "\n")
         return SHA256.hash(data: Data(stream.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -41,6 +45,7 @@ public struct RecitationWord: Codable, Equatable, Sendable {
     func hasSameText(as word: Self) -> Bool {
         pasuk == word.pasuk && segment == word.segment && text.utf8.elementsEqual(word.text.utf8)
     }
+    #endif
 }
 
 public struct RecitationPlaybackVariant: Codable, Equatable, Sendable {
@@ -67,6 +72,7 @@ public struct RecitationTrack: Codable, Equatable, Sendable {
         playback.map { "\($0.sha256).ogg" } ?? "\(audioSha256).mp3"
     }
 
+    #if canImport(CryptoKit)
     public func matches(pesukim: [SegmentedPerekPasuk]) -> Bool {
         let canonical = RecitationWord.canonicalWords(pesukim)
         return RecitationWord.textHash(canonical) == textSha256
@@ -74,12 +80,17 @@ public struct RecitationTrack: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
+        try validate(textHash: RecitationWord.textHash)
+    }
+    #endif
+
+    func validate(textHash: ([RecitationWord]) -> String) throws {
         try validateMetadata()
         if alignmentStatus != "ready" {
             guard words.isEmpty else { throw RecitationValidationError.invalidAlignment }
             return
         }
-        guard !words.isEmpty, RecitationWord.textHash(words) == textSha256 else {
+        guard !words.isEmpty, textHash(words) == textSha256 else {
             throw RecitationValidationError.invalidAlignment
         }
         var previous = (0, 0)
@@ -135,7 +146,13 @@ public struct RecitationExtensionCatalog: Codable, Equatable, Sendable {
     public let package: Package
     public let books: [RecitationBookPack]
 
+    #if canImport(CryptoKit)
     public func validate() throws {
+        try validate(textHash: RecitationWord.textHash)
+    }
+    #endif
+
+    func validate(textHash: ([RecitationWord]) -> String) throws {
         let ids = package.tracks.map(\.perekId)
         let covered = books.flatMap(\.perekIds)
         guard version == 1, package.version == 1, !ids.isEmpty, !books.isEmpty,
@@ -146,7 +163,7 @@ public struct RecitationExtensionCatalog: Codable, Equatable, Sendable {
                     && isRecitationHash($0.sha256) && !$0.perekIds.isEmpty
             })
         else { throw RecitationValidationError.invalidMetadata }
-        for track in package.tracks { try track.validate() }
+        for track in package.tracks { try track.validate(textHash: textHash) }
     }
 }
 

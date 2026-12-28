@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public struct MoedUnit: Equatable, Sendable {
     public let id: Int

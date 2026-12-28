@@ -201,6 +201,9 @@ final class MasoraReadingTests: XCTestCase {
         )
     }
 
+}
+
+extension MasoraReadingTests {
     func testCatalogPasukAddressResolutionKeepsEarlierBoundaryOwner() {
         let first = makeMasoraUnit(
             unitID: 153,

@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 /// Binary cache persistence edge shared by startup snapshots. Implementations
 /// are responsible for atomic publication.
