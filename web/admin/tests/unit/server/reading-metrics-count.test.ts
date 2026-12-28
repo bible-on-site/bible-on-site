@@ -284,6 +284,23 @@ describe("stripScriptsAndStyles", () => {
 		});
 	});
 
+	it("does not treat close lookalikes inside opening-tag attributes as raw-text closes", () => {
+		const scripted =
+			'<script type="</script>"><p>Hidden words</p></script><p>Visible words</p>';
+		expect(stripScriptsAndStyles(scripted)).toBe("<p>Visible words</p>");
+		expect(htmlToPlainText(scripted)).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				"<style data-close='</style>'>hidden</style><p>Visible words</p>",
+			),
+		).toBe("Visible words");
+		expect(
+			htmlToPlainText(
+				'<p>before</p><script type="unterminated>hidden</script><p>still hidden</p>',
+			),
+		).toBe("before");
+	});
+
 	it("still resumes after a valid script/style close tag", () => {
 		expect(
 			htmlToPlainText("<p>before</p><script>hidden</SCRIPT><p>after</p>"),

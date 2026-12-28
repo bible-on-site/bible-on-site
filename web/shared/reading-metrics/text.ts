@@ -280,8 +280,15 @@ export function stripScriptsAndStyles(text: string): string {
 		if (name !== null) {
 			const at = lt + 1 + name.length;
 			if (at >= text.length) break;
+			// The raw-text scan starts only after the opening tag; a close-looking
+			// sequence inside one of its quoted attributes is still attribute text.
+			const { end: openEnd, terminated } = scanTagEnd(text, at);
+			if (!terminated) {
+				i = text.length;
+				continue;
+			}
 			const close = `</${name}`;
-			const closeEnd = findClosingTagEnd(text, close, at);
+			const closeEnd = findClosingTagEnd(text, close, openEnd);
 			// Raw script/style text has no recovery boundary: without a valid
 			// close tag it consumes the remainder of the document through EOF.
 			i = closeEnd === -1 ? text.length : closeEnd;

@@ -169,7 +169,15 @@ public static class ReadableBlockCounter
                 {
                     break;
                 }
-                var closeEnd = FindClosingTagEnd(text, $"</{name}", at);
+                // The raw-text scan starts only after the opening tag; a close-looking
+                // sequence inside one of its quoted attributes is still attribute text.
+                var (openEnd, terminated) = ScanTagEnd(text, at);
+                if (!terminated)
+                {
+                    i = text.Length;
+                    continue;
+                }
+                var closeEnd = FindClosingTagEnd(text, $"</{name}", openEnd);
                 i = closeEnd < 0 ? text.Length : closeEnd;
                 continue;
             }

@@ -411,10 +411,17 @@ pub fn strip_scripts_and_styles(text: &str) -> String {
             if at >= bytes.len() {
                 break;
             }
+            // The raw-text scan starts only after the opening tag; a close-looking
+            // sequence inside one of its quoted attributes is still attribute text.
+            let (open_end, terminated) = scan_tag_end(bytes, at);
+            if !terminated {
+                i = bytes.len();
+                continue;
+            }
             let close = format!("</{name}");
             // Raw script/style text has no recovery boundary: without a valid
             // close tag it consumes the remainder of the document through EOF.
-            i = find_closing_tag_end(text, &close, at).unwrap_or(bytes.len());
+            i = find_closing_tag_end(text, &close, open_end).unwrap_or(bytes.len());
             continue;
         }
         if bytes
@@ -1011,6 +1018,24 @@ mod tests {
         assert_eq!(
             strip_scripts_and_styles(r#"keep<script>const s = "</scriptש";"#),
             "keep"
+        );
+    }
+
+    #[test]
+    fn strip_scripts_and_styles_ignores_close_lookalikes_inside_opening_tag_attributes() {
+        let scripted =
+            r#"<script type="</script>"><p>Hidden words</p></script><p>Visible words</p>"#;
+        assert_eq!(strip_scripts_and_styles(scripted), "<p>Visible words</p>");
+        assert_eq!(html_to_plain_text(scripted), "Visible words");
+        assert_eq!(
+            html_to_plain_text("<style data-close='</style>'>hidden</style><p>Visible words</p>"),
+            "Visible words"
+        );
+        assert_eq!(
+            html_to_plain_text(
+                r#"<p>before</p><script type="unterminated>hidden</script><p>still hidden</p>"#
+            ),
+            "before"
         );
     }
 

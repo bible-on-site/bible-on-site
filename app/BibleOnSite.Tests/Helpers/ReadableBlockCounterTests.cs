@@ -99,6 +99,14 @@ public sealed class ReadableBlockCounterTests
     }
 
     [Fact]
+    public void ScriptCloseLookalikesInsideOpeningTagAttributes_DoNotLeakRawText()
+    {
+        ReadableBlockCounter.Count("<script type=\"</script>\"><p>א</p></script><p>ב</p>").Should().Be(1);
+        ReadableBlockCounter.Count("<style data-close='</style>'>hidden</style><p>א</p>").Should().Be(1);
+        ReadableBlockCounter.Count("<p>א</p><script type=\"unterminated>hidden</script><p>ב</p>").Should().Be(1);
+    }
+
+    [Fact]
     public void WordFreeSegments_AreDropped()
     {
         // Whitespace/markup-only blocks are not stored rows.
