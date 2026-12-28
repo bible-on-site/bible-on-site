@@ -1,11 +1,15 @@
 import type { PerushNote } from "@/lib/perushim";
 import type { ReadingProgressUnit } from "@/lib/reading-metrics/types";
 
-async function readPerushim<T>(
-	read: "notes" | "units",
-	perekId: number,
-	perushIds: number[],
-): Promise<Record<number, T[]>> {
+async function readPerushim<T>({
+	read,
+	perekId,
+	perushIds,
+}: {
+	read: "notes" | "units";
+	perekId: number;
+	perushIds: number[];
+}): Promise<Record<number, T[]>> {
 	const response = await fetch(
 		`/api/tanah/perush-reads/${perekId}?read=${read}&perushIds=${perushIds.join(",")}`,
 	);
@@ -20,7 +24,7 @@ export function getPerushNotesForPerekBatch(
 	perekId: number,
 	perushIds: number[],
 ) {
-	return readPerushim<PerushNote>("notes", perekId, perushIds);
+	return readPerushim<PerushNote>({ read: "notes", perekId, perushIds });
 }
 
 /** Stored note-level units that weight the commentary reading progress. */
@@ -28,5 +32,9 @@ export function getNoteProgressUnitsForPerekBatch(
 	perekId: number,
 	perushIds: number[],
 ) {
-	return readPerushim<ReadingProgressUnit>("units", perekId, perushIds);
+	return readPerushim<ReadingProgressUnit>({
+		read: "units",
+		perekId,
+		perushIds,
+	});
 }
