@@ -44,7 +44,7 @@ internal class SearchScreenState(
     var query by mutableStateOf("")
         internal set
 
-    private var resultWindow by mutableStateOf(SearchResultWindow.start(controller.resultsLimit))
+    internal var resultWindow by mutableStateOf(SearchResultWindow.start(controller.resultsLimit))
 
     var resultPool by mutableStateOf<List<SearchResult>>(emptyList())
         internal set
@@ -135,7 +135,7 @@ internal class SearchScreenState(
         isPanelOpen = true
         environment.ensureAuthorsLoaded()
         if (query.isNotBlank()) {
-            scheduleSearch(0)
+            scheduleSearch(0, resetWindow = false)
         }
     }
 

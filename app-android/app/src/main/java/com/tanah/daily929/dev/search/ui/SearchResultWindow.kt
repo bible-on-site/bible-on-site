@@ -12,9 +12,9 @@ internal class SearchResultWindow private constructor(private val pageSize: Int,
     }
 
     companion object {
-        fun start(limit: Int): SearchResultWindow {
+        fun start(limit: Int, visibleCount: Int = limit): SearchResultWindow {
             val pageSize = limit.coerceIn(1, SearchPipelineCore.MAX_RESULTS_LIMIT)
-            return SearchResultWindow(pageSize, pageSize)
+            return SearchResultWindow(pageSize, visibleCount.coerceIn(pageSize, SearchPipelineCore.MAX_RESULTS_LIMIT))
         }
     }
 }

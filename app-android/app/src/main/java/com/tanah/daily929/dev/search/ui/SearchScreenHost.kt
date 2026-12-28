@@ -49,9 +49,8 @@ internal fun SearchScreenHost(
             restoredSession?.let(::restoreSession)
         }
     }
-    SideEffect {
-        sessionPayload = SearchSessionSnapshotCodec.serialize(state.sessionSnapshot())
-    }
+    val session = state.sessionSnapshot()
+    SideEffect { sessionPayload = SearchSessionSnapshotCodec.serialize(session) }
     DisposableEffect(Unit) {
         state.seferNameLookup = { seferId ->
             catalog?.perakim?.values?.firstOrNull { it.seferId == seferId }?.seferName
