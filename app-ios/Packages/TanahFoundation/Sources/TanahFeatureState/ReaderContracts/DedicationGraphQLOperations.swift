@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 public enum DedicationScopeKind: String, Codable, Equatable, Sendable {
     case perek = "PEREK"

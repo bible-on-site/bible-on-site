@@ -37,14 +37,11 @@
 		103B0D375566423C81059365 /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */; };
 		88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */; };
 		34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */; };
-		71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */; };
-		D74889A7D8D1C770B94562F7 /* DiagnosticEventTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472142722D3380E451151114 /* DiagnosticEventTests.swift */; };
-		32A05A54B17F734BABE051D3 /* DiagnosticLoggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C5DD93C9D9001057F7BA385 /* DiagnosticLoggerTests.swift */; };
 		F7471AF9474A9F6C60909546 /* BundledSQLiteDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */; };
 		210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */; };
 		AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */; };
+		AF68AAA54EC2A4A2060077A1 /* DiagnosticWriteRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FD3228635FD0D223BCB8539 /* DiagnosticWriteRecorder.swift */; };
 		4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */; };
-		41F72C3C2F26B6A5AB41AC02 /* LayeredAppConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */; };
 		6C0DC9A5CBD93A12D5929500 /* PackagedAppConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E82DCC84A27CBA7EDC2BCE4 /* PackagedAppConfigurationTests.swift */; };
 		297680C54DEFBAA4BD790E70 /* ReaderGraphQLRustAPIIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D5A885FA4BEE747E004B418 /* ReaderGraphQLRustAPIIntegrationTests.swift */; };
 		B6F1D6CB79A040A69D6189D4 /* TanahPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 0FD34EF8F3684338ABFEB626 /* TanahPlatform */; };
@@ -180,14 +177,11 @@
 		9ADEEA67B8E14E8A89C333B1 /* sefaria-dump-5784-sivan-4.tanah_view.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite"; sourceTree = "<group>"; };
 		FF245F8A7371496FA3BCEFAA /* sefaria-dump-5784-sivan-4.perushim_catalog.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite"; sourceTree = "<group>"; };
 		FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApiRequestSignerTests.swift; sourceTree = "<group>"; };
-		2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphQLOperationTests.swift; sourceTree = "<group>"; };
-		472142722D3380E451151114 /* DiagnosticEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticEventTests.swift; sourceTree = "<group>"; };
-		6C5DD93C9D9001057F7BA385 /* DiagnosticLoggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLoggerTests.swift; sourceTree = "<group>"; };
 		80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSQLiteDatabaseTests.swift; sourceTree = "<group>"; };
 		3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledContentDatabaseTests.swift; sourceTree = "<group>"; };
 		4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledSQLiteTestSupport.swift; sourceTree = "<group>"; };
+		4FD3228635FD0D223BCB8539 /* DiagnosticWriteRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DiagnosticWriteRecorder.swift; path = Packages/TanahFoundation/Tests/TanahFoundationTests/DiagnosticWriteRecorder.swift; sourceTree = SOURCE_ROOT; };
 		52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLiteDatabaseTests.swift; sourceTree = "<group>"; };
-		49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayeredAppConfigurationTests.swift; sourceTree = "<group>"; };
 		9E82DCC84A27CBA7EDC2BCE4 /* PackagedAppConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackagedAppConfigurationTests.swift; sourceTree = "<group>"; };
 		6D5A885FA4BEE747E004B418 /* ReaderGraphQLRustAPIIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderGraphQLRustAPIIntegrationTests.swift; sourceTree = "<group>"; };
 		922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineShellTestSupport.swift; sourceTree = "<group>"; };
@@ -313,14 +307,11 @@
 			children = (
 				FC0AFB4B2FBC8E0462286B1D /* ApiRequestSignerTests.swift */,
 				2D1C7A87ECB94C5C9EE41B65 /* ApiSignedURLSessionTransportTests.swift */,
-				2F663CE15A09E98198EC41C1 /* GraphQLOperationTests.swift */,
-				472142722D3380E451151114 /* DiagnosticEventTests.swift */,
-				6C5DD93C9D9001057F7BA385 /* DiagnosticLoggerTests.swift */,
 				80F3687578ADE4F652DFD2F1 /* BundledSQLiteDatabaseTests.swift */,
 				3A70D00524845CFEAF18842F /* BundledContentDatabaseTests.swift */,
 				4FD3228635FD0D223BCB8538 /* BundledSQLiteTestSupport.swift */,
+				4FD3228635FD0D223BCB8539 /* DiagnosticWriteRecorder.swift */,
 				52BD80DAE1B04E33065264A9 /* SQLiteDatabaseTests.swift */,
-				49543791A4E7E66CEEC27CAB /* LayeredAppConfigurationTests.swift */,
 				9E82DCC84A27CBA7EDC2BCE4 /* PackagedAppConfigurationTests.swift */,
 				6D5A885FA4BEE747E004B418 /* ReaderGraphQLRustAPIIntegrationTests.swift */,
 				922551884CB7E21E79760A82 /* OfflineShellTestSupport.swift */,
@@ -579,14 +570,11 @@
 			files = (
 				88440825EDDA6AC76702B393 /* ApiRequestSignerTests.swift in Sources */,
 				34A81DCB2CDA40A2840A3329 /* ApiSignedURLSessionTransportTests.swift in Sources */,
-				71235400B2DBA989EB41127D /* GraphQLOperationTests.swift in Sources */,
-				D74889A7D8D1C770B94562F7 /* DiagnosticEventTests.swift in Sources */,
-				32A05A54B17F734BABE051D3 /* DiagnosticLoggerTests.swift in Sources */,
 				F7471AF9474A9F6C60909546 /* BundledSQLiteDatabaseTests.swift in Sources */,
 				210AC2BB531FEC6A4324329E /* BundledContentDatabaseTests.swift in Sources */,
 				AF68AAA54EC2A4A2060077A0 /* BundledSQLiteTestSupport.swift in Sources */,
+				AF68AAA54EC2A4A2060077A1 /* DiagnosticWriteRecorder.swift in Sources */,
 				4704C2097AB91A9C4B79456A /* SQLiteDatabaseTests.swift in Sources */,
-				41F72C3C2F26B6A5AB41AC02 /* LayeredAppConfigurationTests.swift in Sources */,
 				6C0DC9A5CBD93A12D5929500 /* PackagedAppConfigurationTests.swift in Sources */,
 				297680C54DEFBAA4BD790E70 /* ReaderGraphQLRustAPIIntegrationTests.swift in Sources */,
 				060C7C6ECC84916E0451EEB0 /* OfflineShellTestSupport.swift in Sources */,

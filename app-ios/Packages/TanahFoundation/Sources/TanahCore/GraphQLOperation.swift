@@ -210,8 +210,6 @@ public protocol GraphQLHTTPTransport {
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
 }
 
-extension ApiSignedURLSessionTransport: GraphQLHTTPTransport {}
-
 /// Thin typed boundary above the signing transport. Feature services decide
 /// their own degradation policy; this boundary never turns GraphQL errors into
 /// successful empty data.

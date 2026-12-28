@@ -62,7 +62,7 @@ public struct BundledContentDatabaseContract: Equatable, Sendable {
         self.fingerprintMetadataKey = fingerprintMetadataKey
     }
 
-    static func isValidFileName(_ fileName: String) -> Bool {
+    package static func isValidFileName(_ fileName: String) -> Bool {
         !fileName.isEmpty && fileName != "." && fileName != ".." && !fileName.contains("/") && !fileName.contains("\\")
             && !fileName.contains("\0")
     }

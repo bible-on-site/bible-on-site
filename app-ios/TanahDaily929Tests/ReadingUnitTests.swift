@@ -331,6 +331,10 @@ extension ReadingUnitPresentationTests {
                 readingID: "Bereshit", schemeID: scheme, schemeLabel: scheme, customID: custom, boundaries: boundaries
             )
         }
-        return [layer(scheme: "שבת", second: 2), layer(scheme: "שבת", custom: "חב\"ד", second: 3), layer(scheme: "חול")]
+        return [
+            layer(scheme: "שבת", second: 2),
+            layer(scheme: "שבת", custom: "חב\"ד", second: 3),
+            layer(scheme: "חול")
+        ]
     }
 }

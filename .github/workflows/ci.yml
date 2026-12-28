@@ -2914,6 +2914,36 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-shell-webkit-${{ needs.setup_env.outputs.website_playwright_version }}
 
+  app_ios_swift_linux_ci:
+    timeout-minutes: 15
+    name: App iOS Swift package CI
+    runs-on: ubuntu-24.04
+    needs: determine_changes
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Validate Swift formatting
+        working-directory: app-ios
+        run: |
+          swift-format lint --strict --recursive --parallel \
+            --configuration .swift-format \
+            TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages
+
+      - name: Test Swift package
+        working-directory: app-ios/Packages/TanahFoundation
+        run: swift test
+
   app_ios_swift_ci:
     # Run 52027533745 spent 11m31s through unit tests and finished only
     # 12 of 19 serial UI tests before the previous 20-minute deadline.
@@ -2979,13 +3009,6 @@ jobs:
         id: simulator
         working-directory: .
         run: bun run --cwd "$GITHUB_WORKSPACE/app/mobile-e2e" ios:boot:start
-
-      - name: Validate Swift formatting
-        run: |
-          swift_format="$(xcrun --find swift-format)"
-          "$swift_format" lint --strict --recursive --parallel \
-            --configuration .swift-format \
-            TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages
 
       - name: Install pinned SwiftLint
         run: |
@@ -3771,6 +3794,7 @@ jobs:
         app_ci,
         admin_ci,
         app_ios_ci,
+        app_ios_swift_linux_ci,
         app_ios_swift_ci,
         package_ios_pr,
         package_windows_pr,
@@ -4030,9 +4054,14 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_module_changed }}" = "true" ]; then APP_IOS_SWIFT_MODULE_CHANGED=true; else APP_IOS_SWIFT_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_ci_changed }}" = "true" ]; then APP_IOS_SWIFT_CI_CHANGED=true; else APP_IOS_SWIFT_CI_CHANGED=false; fi
-          # Match app_ios_swift_ci exactly: the scaffold has no master
-          # publication path, but a triggered PR or queue lane must succeed.
+          # Match both Swift jobs: the scaffold has no master publication path,
+          # but both jobs must succeed when triggered on a PR or queue head.
           if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_IOS_SWIFT_MODULE_CHANGED" = "true" ] || [ "$APP_IOS_SWIFT_CI_CHANGED" = "true" ]; }; then
+            if [ "${{ needs.app_ios_swift_linux_ci.result }}" != "success" ]; then
+              echo "App iOS Swift package CI failed or did not run"
+              echo "Overall status: failure"
+              exit 1
+            fi
             if [ "${{ needs.app_ios_swift_ci.result }}" != "success" ]; then
               echo "App iOS Swift scaffold CI failed or did not run"
               echo "Overall status: failure"

@@ -2978,6 +2978,7 @@ describe("merge-group workflow contract", () => {
 			"the CI-only scaffold must not have a shared-release caller",
 		);
 		const scaffold = condition("app_ios_swift_ci");
+		assert.equal(condition("app_ios_swift_linux_ci"), scaffold);
 		assert.ok(
 			scaffold.includes("outputs.app_ios_swift_module_changed == 'true'"),
 		);
@@ -2988,14 +2989,24 @@ describe("merge-group workflow contract", () => {
 		assert.ok(!scaffold.includes("outputs.app_ci_changed"));
 	});
 
-	test("iOS scaffold CI gates formatting and pinned strict lint before build", () => {
+	test("iOS package CI gates Linux formatting and tests; scaffold CI gates pinned strict lint before build", () => {
+		const linux = job("app_ios_swift_linux_ci");
+		for (const fragment of [
+			"runs-on: ubuntu-24.04",
+			"- name: Validate Swift formatting",
+			"swift-format lint --strict --recursive --parallel",
+			"--configuration .swift-format",
+			"TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages",
+			"working-directory: app-ios/Packages/TanahFoundation",
+			"run: swift test",
+		]) {
+			assert.ok(linux.includes(fragment), fragment);
+		}
 		const scaffold = job("app_ios_swift_ci");
+		assert.ok(!scaffold.includes("- name: Validate Swift formatting"));
 		for (const fragment of [
 			"- name: Start iPhone simulator boot",
 			"bun run --cwd \"$GITHUB_WORKSPACE/app/mobile-e2e\" ios:boot:start",
-			"- name: Validate Swift formatting",
-			"lint --strict --recursive --parallel",
-			"--configuration .swift-format",
 			"- name: Install pinned SwiftLint",
 			"SwiftLint/releases/download/",
 			"shasum -a 256 -c -",
@@ -3023,7 +3034,6 @@ describe("merge-group workflow contract", () => {
 			"the archive must carry a pinned SHA-256 without pinning the test to that digest",
 		);
 		const bootStart = scaffold.indexOf("- name: Start iPhone simulator boot");
-		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
 		const install = scaffold.indexOf("- name: Install pinned SwiftLint");
 		const checksum = scaffold.indexOf("shasum -a 256 -c -");
 		const extract = scaffold.indexOf("unzip -q -o");
@@ -3034,11 +3044,9 @@ describe("merge-group workflow contract", () => {
 		const uiRun = scaffold.indexOf("- name: Test Swift UI automation");
 		assert.ok(
 			bootStart >= 0 &&
-				formatting > bootStart &&
-				install >= 0 &&
+				install > bootStart &&
 				checksum > install &&
 				extract > checksum &&
-				lint > formatting &&
 				lint > extract &&
 				build > lint &&
 				bootFinish > build &&
@@ -3056,7 +3064,7 @@ describe("merge-group workflow contract", () => {
 				"(github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true')",
 			),
 		);
-		for (const name of ["app_ios_ci", "app_ios_swift_ci"]) {
+		for (const name of ["app_ios_ci", "app_ios_swift_ci", "app_ios_swift_linux_ci"]) {
 			assert.ok(
 				condition(name).includes(
 					"(github.event_name == 'pull_request' || github.event_name == 'merge_group')",
@@ -3166,6 +3174,7 @@ describe("merge-group workflow contract", () => {
 			"app_mobile_e2e",
 			"app_ios_ci",
 			"app_ios_swift_ci",
+			"app_ios_swift_linux_ci",
 			"perushim_data",
 			"package_windows_pr",
 			"package_api",
@@ -3203,8 +3212,10 @@ describe("merge-group workflow contract", () => {
 		// Baseline recovery alone never selects the PR native-audio producer.
 		evaluate("pull_request", "app_ios_ci", false, false, true);
 		evaluate("pull_request", "app_ios_swift_ci");
+		evaluate("pull_request", "app_ios_swift_linux_ci");
+		evaluate("pull_request", "app_ios_swift_linux_ci", false, true, true);
 		for (const event of ["push", "workflow_dispatch"]) {
-			for (const name of ["app_ios_ci", "app_ios_swift_ci", "perushim_data"]) {
+			for (const name of ["app_ios_ci", "app_ios_swift_ci", "app_ios_swift_linux_ci", "perushim_data"]) {
 				evaluate(event, name, true, true, true);
 			}
 		}

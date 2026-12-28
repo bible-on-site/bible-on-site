@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 /// Server-fresh article headers for one perek. Ordinary swiping reads the
 /// starter snapshot; this operation is the targeted freshness path.

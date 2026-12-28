@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 /// Cheap durable-revision probe used before downloading a replacement starter snapshot.
 public struct GetStarterRevisionOperation: GraphQLOperation {
