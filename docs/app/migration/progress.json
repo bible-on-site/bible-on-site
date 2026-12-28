@@ -865,6 +865,18 @@
 			"blocker": "Under review in #4290; not on master. Store identity, versioning, release-artifact validation, and privacy-answer gates remain outside this slice.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": ["platform-and-release#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Local daily-perek reminders: the rolling study-day window is armed offline and restored after reboot, a tapped notification opens its perek from a killed process, and blocked or revoked permission keeps the switch off or the stored preference. Covered by unit tests, API 35 emulator UI tests and emulator checks.",
+			"criteria": [
+				"notifications#AC-1",
+				"notifications#AC-2",
+				"notifications#AC-3",
+				"notifications#AC-5",
+				"notifications#AC-6"
+			]
 		}
 	],
 	"gates": [
