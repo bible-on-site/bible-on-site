@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public enum SnapshotRefreshOutcome: Equatable, Sendable {
     case refreshed

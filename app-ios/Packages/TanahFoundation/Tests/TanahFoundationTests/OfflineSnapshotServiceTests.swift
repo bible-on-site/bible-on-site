@@ -1,6 +1,6 @@
 import Foundation
+import TanahCore
 import TanahFeatureState
-import TanahPlatform
 import XCTest
 
 final class OfflineSnapshotServiceTests: XCTestCase {
@@ -202,6 +202,9 @@ final class OfflineSnapshotServiceTests: XCTestCase {
         await xctAssertEqualAsync(await recorder.count(of: "fetch"), 1)
     }
 
+}
+
+extension OfflineSnapshotServiceTests {
     func testMoadimCacheRoundTripFiltersUnpublishedAndOrdersCatalogue() async throws {
         let response = try makeMoadimResponseData()
         let encoded = try GraphQLJSON.makeEncoder().encode(response)

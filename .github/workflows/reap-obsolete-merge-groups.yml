@@ -21,6 +21,13 @@ on:
     # full-run rerun while any part of the workflow is still active.
     types: [in_progress, completed]
   delete:
+  # An indefinitely queued acquisition produces no job or workflow lifecycle
+  # event, so completion-triggered recovery can never observe it. A half-hour
+  # bounded sweep is the only event source that exists while the fleet is
+  # stuck; workflow_dispatch provides the same read-only proof on demand.
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -112,6 +119,39 @@ jobs:
         if: always()
         with:
           name: xcode-acquisition-recovery-proof-${{ github.run_id }}
+          path: .artifacts/obsolete-merge-groups/
+          if-no-files-found: error
+  watch:
+    if: >-
+      github.repository == 'bible-on-site/bible-on-site' &&
+      github.ref == 'refs/heads/master' &&
+      contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: xcode-queued-acquisition-watchdog
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      # This event runs trusted default-branch code, never candidate code/artifacts.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Detect runnerless xcode acquisition without mutating validation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node devops/github/ci/reap-obsolete-merge-groups.mjs --apply
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: xcode-queued-acquisition-proof-${{ github.run_id }}
           path: .artifacts/obsolete-merge-groups/
           if-no-files-found: error
   merged:
