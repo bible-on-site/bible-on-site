@@ -23,7 +23,7 @@ const WARMUP_ROUTES = [
 	// first interaction. Compile that handler before the search tests submit.
 	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
 	// The reader's commentary panel reads from its own route handler.
-	"api/tanah/perush-reads/1?read=notes&perushIds=1",
+	"api/tanah/perush-reads",
 	"929",
 	"929/1",
 	"929/188",
