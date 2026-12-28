@@ -464,6 +464,17 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
+			"note": "The Parasha reader supports long-press pasuk selection with copy and share. The shared /פרשה link anchors at the first pressed occurrence in reading order, with its canonical coordinates and Haftarah variant, covered by unit and API 35 emulator tests.",
+			"blocker": "Opening a shared Haftarah link on the website is not yet verified, and the Tikkun Korim layout does not offer selection.",
+			"criteria": [
+				"sharing#AC-3",
+				"sharing#AC-4",
+				"division-readers#AC-8"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
 			"note": "Article/Tanahpedia relative text-size control and live fontScale configuration re-render are implemented with unit and API 35 emulator tests.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4408",
