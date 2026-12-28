@@ -460,7 +460,7 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Unified offline-first FTS5 search (bundled SQLite), remote article search, exact pasuk/perush landing, and corrupt-cache recovery are implemented with unit tests and API 35 emulator evidence; full criterion-by-criterion verification remains open.",
+			"note": "Unified offline-first FTS5 search (bundled SQLite), remote article search, exact pasuk/perush landing, and corrupt-cache recovery are implemented with unit tests and API 35 emulator evidence; search#AC-2, AC-4, AC-6, AC-7 and AC-9 still need end-to-end verification.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4402",
 				"https://github.com/bible-on-site/bible-on-site/pull/4407",
@@ -469,16 +469,22 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4423"
 			],
 			"criteria": [
-				"search#AC-1",
 				"search#AC-2",
-				"search#AC-3",
 				"search#AC-4",
-				"search#AC-5",
 				"search#AC-6",
 				"search#AC-7",
-				"search#AC-8",
 				"search#AC-9"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Airplane-mode kinds and availability copy, screens first in both sorts, superseded queries and the first commentary search from the delivered index, on an API 35 emulator with the search-index artifact packaged.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/search/SearchPipelineCoreTest.kt"
+			],
+			"criteria": ["search#AC-1", "search#AC-3", "search#AC-5", "search#AC-8"]
 		},
 		{
 			"platforms": ["android"],
