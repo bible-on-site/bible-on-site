@@ -29,13 +29,11 @@ import {
 	getPerushimByPerekId,
 	getPerushimByPerekIds,
 	getPerushNotes,
-	getPerushNotesBatch,
 } from "@/lib/perushim";
 import {
 	getArticleProgressUnits,
 	getPerekMetrics,
 	getPerekProgressUnitsBatch,
-	getPerushProgressUnitsBatch,
 	metricOrFallback,
 	type ReadingMetric,
 } from "@/lib/reading-metrics";
@@ -170,18 +168,6 @@ export async function getPerushNotesForPage(
 }
 
 /**
- * Fetch notes for several perushim on one perek in a single query (server
- * action) — the Sefer commentary panel shows every selected perush at once.
- * Keys are perush ids; a perush with no notes on the perek has no key.
- */
-export async function getPerushNotesForPerekBatch(
-	perekId: number,
-	perushIds: number[],
-): Promise<Record<number, PerushNote[]>> {
-	return getPerushNotesBatch(perekId, perushIds);
-}
-
-/**
  * Stored readable-block units for an in-book article's scroll progress
  * (#2607) — same block rows as the standalone article route, keyed
  * positionally (`key: null`); the view segments the rendered body.
@@ -190,19 +176,6 @@ export async function getArticleProgressUnitsForBook(
 	articleId: number,
 ): Promise<ReadingProgressUnit[]> {
 	return getArticleProgressUnits(articleId);
-}
-
-/**
- * Stored note-level units for several perushim on one perek (server
- * action) — the Sefer commentary pane weights scroll progress by each
- * note's stored word count. Keys are perush ids.
- */
-export async function getNoteProgressUnitsForPerekBatch(
-	perekId: number,
-	perushIds: number[],
-): Promise<Record<number, ReadingProgressUnit[]>> {
-	const batch = await getPerushProgressUnitsBatch(perekId, perushIds);
-	return Object.fromEntries(batch);
 }
 
 /**
