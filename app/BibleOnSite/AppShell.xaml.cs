@@ -334,6 +334,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// and the flyout's העדפות entry targets that same location (#2926).
 	/// </summary>
 	private readonly NavigationSettleWatch _settleWatch = new();
+	private readonly ShellScreenVisit _screenVisit = new();
 	private bool _startupContentSwapPending;
 
 	private void OnShellNavigating(object? sender, ShellNavigatingEventArgs e) =>
@@ -395,6 +396,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// first frame (#2467). Loaded waits for the swapped visual tree.
 		destination.Loaded += (_, _) => BackChrome.Apply(destination);
 		ReaderContent.Content = destination;
+		ReportNavigationScreen(destination);
 	}
 
 	private void OnStartupPageLoaded(object? sender, EventArgs e)
@@ -582,7 +584,12 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// automatic tracking only saw MainActivity/renderer classes before it
 		// was disabled in the manifests — the page's logical name, public
 		// path (when shared), screen family and content parameters replace both.
-		if (AnalyticsScreens.ScreenFor(CurrentPage) is { } screen)
+		ReportNavigationScreen(CurrentPage);
+	}
+
+	private void ReportNavigationScreen(Page? page)
+	{
+		if (_screenVisit.ScreenFor(page) is { } screen)
 		{
 			AnalyticsScreens.Report(screen);
 		}
