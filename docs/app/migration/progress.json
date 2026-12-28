@@ -170,9 +170,18 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Authors browsing with counts, offline exact-revision article bodies, retryable detail failures, and author-to-scoped-list navigation are implemented. The #4390 parity changes restore the two-column portrait card grid, with one column in narrow windows or with enlarged fonts so labels can wrap. Local search and retry stay available. The column policy has host tests; visual comparison and the full offline matrix remain pending. Article detail still lacks MAUI's inline audio/video segments.",
+			"note": "Author-to-scoped-list navigation is implemented. The #4390 parity changes restore the two-column portrait card grid, with one column in narrow windows or with enlarged fonts so labels can wrap. Local search and retry stay available. The column policy has host tests; visual comparison remains pending. Article detail still lacks MAUI's inline audio/video segments.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4395"],
-			"criteria": ["articles#AC-1", "articles#AC-6"]
+			"criteria": ["articles#AC-6"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On an API 35 emulator in airplane mode, Authors displays cached counts, a body with a matching starter revision opens offline, and a never-cached article shows an error with a working retry.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleOfflineParityUiAutomatorTest.kt"
+			],
+			"criteria": ["articles#AC-1"]
 		},
 		{
 			"platforms": ["android"],
