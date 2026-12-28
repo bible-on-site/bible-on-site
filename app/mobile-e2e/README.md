@@ -33,7 +33,8 @@ that every planned case ran exactly once before publishing combined coverage.
 
 CI runs the iOS suite across a dynamically planned set of independent
 `xcode-27` runners, each with one simulator and one shared Appium session
-(#2263). Each prebuilt ARM64 shard verifies the restored simulator app's
+(#2263). A one-shard plan builds the app on that runner before booting its
+simulator. Each prebuilt ARM64 shard verifies the restored simulator app's
 bundle identity and Mach-O headers, then installs it on its exact simulator
 within the existing pilot budget. Successful completion of the synchronous
 install supplies the bundle ID to Appium, and the first session launch verifies
@@ -58,8 +59,8 @@ set exactly once, rejects duplicates, and combines native line coverage and
 execution/automation evidence. Only a full successful union can replace a
 trusted iOS baseline.
 
-A separate iOS build host restores MAUI and compiles/signs the app once, without
-booting a simulator. All three device hosts receive the same archive, including the
+For a multi-shard plan, a separate iOS build host restores MAUI and compiles/signs
+the app once, without booting a simulator. All device hosts receive the same archive, including the
 prebuilt Debug harness/build tool and the exact OpenCover template. The archive
 preserves executable modes and framework symlinks; its SHA256, source SHA,
 checkout path and toolchain must match before extraction, and each host strictly
@@ -429,7 +430,7 @@ failures fail CI and `android-emulator-cleanup.json` records the process IDs and
 duration. The SDK package directories are assigned to the runner before restoring
 their cached modes, avoiding root-owned directory extraction failures.
 
-CI runs the shared iOS build on the dynamically planned shard legs: each
+CI runs the iOS build on the dynamically planned shard legs: each
 runner's cases come from its assigned manifest, so groupings follow measured
 runtimes rather than a fixed partition (#2263). The merge requires one
 artifact per planned shard and a disjoint union covering the whole planned
