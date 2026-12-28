@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.compositionContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -141,6 +143,7 @@ class ArticleParityUiAutomatorTest {
                 ArticleDetailData(starterSnapshot(), ArticleRepository(cache) { freshArticle() }),
                 1f,
                 detailActions(),
+                modifier = Modifier.width(PROGRESS_TEST_WIDTH_DP.dp),
             )
         }
         assertTrue(harness.waitForResource(PROGRESS_BAR))
@@ -223,7 +226,7 @@ private fun lineBottom(body: TextView, lastWords: String): Int {
     )
 }
 
-private fun detailActions() = ArticleDetailActions({}, {}, {})
+private fun detailActions() = ArticleDetailActions(back = {}, openAuthor = {}, openLink = {})
 
 private fun starterSnapshot(): GetStarterOperation.StarterSnapshot {
     val article = GetStarterOperation.StarterArticle(
@@ -260,6 +263,8 @@ private const val ARTICLE_TITLE = "מאמר לבדיקת קריאה"
 private const val PHRASE = "שלום עולם"
 private const val FIRST_PROSE_END = "סוף הפסקה הראשונה"
 private const val PROSE_END = "סוף חלק הקריאה"
+// The progress fixture needs one prose block outside the viewport even on wide tablets.
+private const val PROGRESS_TEST_WIDTH_DP = 480
 private const val READING_BADGE = "זמן קריאה משוער: 2 דקות"
 private const val LIST_BADGE = "ArticleReadingTimeBadge"
 private const val PROGRESS_BAR = "ArticleReadingProgressBar"

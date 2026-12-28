@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.articles
 
+import androidx.compose.runtime.saveable.SaverScope
+import com.tanah.daily929.dev.articles.ui.ArticleDetailScrollPositions
 import com.tanah.daily929.dev.articles.ui.ArticleSearchMatch
 import com.tanah.daily929.dev.articles.ui.articleReadingProgress
 import com.tanah.daily929.dev.articles.ui.articleReadingTimeLabel
@@ -31,6 +33,22 @@ class ArticleReadingPresentationTest {
         assertEquals(ArticleSearchMatch(0, 9), articleSearchMatch(rendered, "קטע שהוסר", "שלום עולם"))
         assertNull(articleSearchMatch(rendered, "קטע שהוסר", "בראשית"))
         assertNull(articleSearchMatch("", null, null))
+    }
+
+    /** Detail body positions restore by article instead of leaking one article's offset into another. */
+    @Test
+    fun `article detail scroll positions restore per article`() {
+        val positions = ArticleDetailScrollPositions()
+        positions.update(articleId = 10, scrollY = 240)
+        positions.update(articleId = 20, scrollY = 480)
+
+        val saver = ArticleDetailScrollPositions.saver
+        val saved = requireNotNull(with(saver) { (SaverScope { true }).save(positions) })
+        val restored = requireNotNull(saver.restore(saved))
+
+        assertEquals(240, restored.scrollY(10))
+        assertEquals(480, restored.scrollY(20))
+        assertEquals(0, restored.scrollY(30))
     }
 
     /** The badge reads persisted time rather than estimating an unseen body. */

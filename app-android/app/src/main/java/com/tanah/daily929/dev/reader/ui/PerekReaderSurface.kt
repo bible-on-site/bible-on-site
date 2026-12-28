@@ -426,6 +426,7 @@ class PerekReaderSurface(
                 true
             }
             perushimChrome.selector.close() -> true
+            articleMode.open && articleMode.closeDetail() -> true
             articleMode.open -> {
                 articleMode.show(false)
                 true
