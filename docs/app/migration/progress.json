@@ -404,6 +404,25 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "verified",
+			"note": "Offline API 35 emulator (not a physical device); outgoing intents intercepted by the test.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b"
+			],
+			"criteria": ["misc-screens#AC-1", "misc-screens#AC-3", "misc-screens#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "in-progress",
+			"note": "The appeal renders offline and its action opens Contact, as in MAUI.",
+			"blocker": "The spec requires the donate action to open an external donation target in the browser; neither app defines a donation URL.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/commit/36868bb9fa231a1007f4e34f6ce095dfe289207b"
+			],
+			"criteria": ["misc-screens#AC-2"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "implemented",
 			"note": "Unified offline-first FTS5 search (bundled SQLite), remote article search, exact pasuk/perush landing, and corrupt-cache recovery are implemented with unit tests and API 35 emulator evidence; full criterion-by-criterion verification remains open.",
 			"evidence": [
