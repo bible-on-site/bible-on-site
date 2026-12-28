@@ -431,14 +431,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Versioned snapshots with atomic discard, intra-pasuk anchors, and no-autoplay relaunch are implemented and tested; device-level intra-pasuk precision across process death remains open.",
+			"status": "verified",
+			"note": "Host tests cover atomic rejection of invalid snapshots. The API 35 phone emulator regression restores the same task in a new process after HOME and am kill, preserving the perek, pasuk, and rendered intra-pasuk line; active recitation restores paused with a saved playback position.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4343",
 				"https://github.com/bible-on-site/bible-on-site/pull/4401",
 				"https://github.com/bible-on-site/bible-on-site/pull/4411",
 				"https://github.com/bible-on-site/bible-on-site/pull/4423",
-				"https://github.com/bible-on-site/bible-on-site/pull/4424"
+				"https://github.com/bible-on-site/bible-on-site/pull/4424",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/reader-process-death.mjs"
 			],
 			"criteria": ["adaptive-reading#AC-10"]
 		},
