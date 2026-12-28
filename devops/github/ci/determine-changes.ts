@@ -445,6 +445,9 @@ export function detectFlowChanges(files: string[]) {
 	const touches = (paths: string[]) =>
 		files.some((file) => paths.some((path) => isAt(file, path)));
 	const app = MODULES.app;
+	const sharedNotesChanged = files.some((file) =>
+		isModuleChange(file, MODULES.perushim_pipeline),
+	);
 	const appFiles = files.filter(
 		(file) =>
 			!isModuleEvidenceDocumentation(file) &&
@@ -462,19 +465,27 @@ export function detectFlowChanges(files: string[]) {
 			!isAt(file, "app/BibleOnSite.Tests.MobileE2E"),
 	);
 	return {
-		app_ios_package_ci_changed: packageInputs.some(
-			(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
-		),
-		app_windows_package_ci_changed: packageInputs.some(
-			(file) =>
-				(!APP_ANDROID_ONLY.test(file) && !APP_IOS_ONLY.test(file)) ||
-				isAt(file, APP_SHARED_DEBUG_NOTES),
-		),
+		app_ios_package_ci_changed:
+			sharedNotesChanged ||
+			packageInputs.some(
+				(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+			),
+		app_windows_package_ci_changed:
+			sharedNotesChanged ||
+			packageInputs.some(
+				(file) =>
+					(!APP_ANDROID_ONLY.test(file) && !APP_IOS_ONLY.test(file)) ||
+					isAt(file, APP_SHARED_DEBUG_NOTES),
+			),
 		app_ios_e2e_ci_changed:
-			ios || appFiles.some((file) => isAt(file, APP_SHARED_DEBUG_NOTES)),
-		app_android_e2e_ci_changed: appFiles.some(
-			(file) => !APP_IOS_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
-		),
+			sharedNotesChanged ||
+			ios ||
+			appFiles.some((file) => isAt(file, APP_SHARED_DEBUG_NOTES)),
+		app_android_e2e_ci_changed:
+			sharedNotesChanged ||
+			appFiles.some(
+				(file) => !APP_IOS_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+			),
 		app_ios_audio_ci_changed: touches(APP_IOS_AUDIO_CI_PATHS),
 		database_backups_ci_changed: touches(DATABASE_BACKUPS_CI_PATHS),
 		transcription_ci_changed: touches(TRANSCRIPTION_CI_PATHS),
@@ -709,20 +720,23 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	);
 }
 
+function isModuleChange(file: string, rule: ModuleRule): boolean {
+	return (
+		(isAt(file, rule.directory) &&
+			!isModuleEvidenceDocumentation(file) &&
+			!(rule.ciOnlyPattern?.test(file) ?? false)) ||
+		(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
+		(rule.extraModulePattern?.test(file) ?? false)
+	);
+}
+
 export function detectChanges(changedFiles: string[]): ModuleChanges {
 	const rules: Record<ModuleKey, ModuleRule> = MODULES;
 	return Object.fromEntries(
 		Object.entries(rules).map(([key, rule]) => [
 			key,
 			{
-				module_changed: changedFiles.some(
-					(file) =>
-						(isAt(file, rule.directory) &&
-							!isModuleEvidenceDocumentation(file) &&
-							!(rule.ciOnlyPattern?.test(file) ?? false)) ||
-						(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
-						(rule.extraModulePattern?.test(file) ?? false),
-				),
+				module_changed: changedFiles.some((file) => isModuleChange(file, rule)),
 				ci_changed: changedFiles.some(
 					(file) =>
 						rule.ciPaths.some((path) => isAt(file, path)) ||

@@ -50,6 +50,14 @@ describe("detectFlowChanges", () => {
 		[["app/BibleOnSite/Platforms/Windows/App.xaml.cs"], [windowsPackage]],
 		[["app/BibleOnSite.Tests.E2E/MainWindowTests.cs"], [windowsPackage]],
 		[["app/BibleOnSite/Platforms/Android/MainActivity.cs"], [androidE2E]],
+		[
+			[
+				"app/BibleOnSite/Platforms/Android/MainActivity.cs",
+				"data/sefaria/pipelines/perushim-view/src/main.rs",
+			],
+			sharedApp,
+		],
+		[["data/reading-metrics/src/lib.rs"], sharedApp],
 		[["app/BibleOnSite.DeviceTests/Tests/DeviceTests.cs"], [androidE2E]],
 		[["app/mobile-e2e/android-install.test.mjs"], [androidE2E]],
 		[["app/mobile-e2e/configure-avd-display.mjs"], [androidE2E]],
