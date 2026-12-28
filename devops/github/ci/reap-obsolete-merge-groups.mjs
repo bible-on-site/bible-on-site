@@ -308,7 +308,7 @@ const reusableXcodeJobNames = new Set([
 ]);
 function reusableXcodeJobName(name) {
   if (reusableXcodeJobNames.has(name)) return true;
-  const shard = /^App Mobile E2E \/ Appium iOS shard ([1-9][0-9]{0,2}) \/ iOS prebuilt-run shard ([1-9][0-9]{0,2})$/.exec(name);
+  const shard = /^App Mobile E2E \/ Appium iOS shard ([1-9][0-9]{0,2}) \/ iOS (?:prebuilt-run|build-and-run) shard ([1-9][0-9]{0,2})$/.exec(name);
   return shard !== null && shard[1] === shard[2];
 }
 function runnerlessCancellation(job) {
@@ -374,6 +374,12 @@ async function evaluateRecoveryJobs(api, jobs, attempt) {
     requireValue(!ids.has(job.id), "DUPLICATE_JOB_CHANGED");
     ids.add(job.id);
     latest.push(job);
+  }
+  if (jobs.length === 0) {
+    // A run cancelled before any job row materialized has no acquisition
+    // cancellation to recover: the empty inventory is the stable end state,
+    // not replication lag, so the pass skips without mutating.
+    return { eligible: false, reason: "empty-job-inventory" };
   }
   requireValue(latest.length > 0, "LATEST_JOB_ATTEMPT_MISSING");
   const leafCandidates = [], aggregates = [], cascades = [], blockers = [];

@@ -17,9 +17,24 @@ internal class SearchSessionSnapshotTest {
             sefarim = setOf(1, 35),
             sorting = SearchSort.GENERATION,
             resultsLimit = 25,
+            visibleCount = 50,
         )
 
         assertEquals(session, SearchSessionSnapshotCodec.deserialize(SearchSessionSnapshotCodec.serialize(session)))
+    }
+
+    @Test
+    fun `restored window grows from the saved visible count by the original page size`() {
+        val session = checkNotNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "30")))
+        val window = SearchResultWindow.start(session.resultsLimit, session.visibleCount)
+        assertEquals(30, window.size)
+        assertEquals(40, window.grow(50).size)
+        assertEquals(10, SearchResultWindow.start(session.resultsLimit).size)
+    }
+
+    @Test
+    fun `legacy payload without a visible count restores the first page`() {
+        assertEquals(25, SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_RESULTS_LIMIT to "25"))?.visibleCount)
     }
 
     /** Empty explicit selections are valid user state rather than corruption. */
@@ -51,6 +66,8 @@ internal class SearchSessionSnapshotTest {
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SEFARIM to """["1"]""")))
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SORTING to "\"BOGUS\"")))
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_QUERY to "1")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "9")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "51")))
     }
 
     private companion object {
@@ -60,6 +77,7 @@ internal class SearchSessionSnapshotTest {
         private const val FIELD_SEFARIM = "sefarim"
         private const val FIELD_SORTING = "sorting"
         private const val FIELD_RESULTS_LIMIT = "resultsLimit"
+        private const val FIELD_VISIBLE_COUNT = "visibleCount"
     }
 
     /** Compact schema fixture — each corruption case overrides exactly one JSON field fragment. */

@@ -1,0 +1,1847 @@
+{
+  "version": 1,
+  "source": {
+    "title": "עשרת הדברות בסיס/טעמים",
+    "url": "https://he.wikisource.org/wiki/עשרת_הדברות_בסיס/טעמים",
+    "attribution": "תורמי ויקיטקסט העברי, \"עשרת הדברות בסיס/טעמים\"",
+    "license": {
+      "name": "Creative Commons Attribution-ShareAlike 4.0 International",
+      "spdx": "CC-BY-SA-4.0",
+      "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    "modifications": "טבלת הטעם התחתון מול הטעם העליון לפי המסורה הטברנית חולקה למיפוי מילים לפי קואורדינטות קנוניות של פרק, פסוק ואינדקס קטע גולמי (כולל קטעי פרשה); נוסח המשולב נשאר נוסח הקורפוס הקנוני הקיים ואינו משוכפל כאן.",
+    "notes": "טקסט מקורי מנוקד לפי המסורה הטברנית, כפי שפורסם בוויקיטקסט העברי."
+  },
+  "passages": [
+    {
+      "key": "shemot-20",
+      "perekId": 70,
+      "reference": "שמות כ ב-יד",
+      "startPasuk": 2,
+      "endPasuk": 14,
+      "source": "עשרת הדברות בסיס/טעמים — הטעם התחתון מול הטעם העליון (לפי המסורה הטברנית)",
+      "segments": [
+        {
+          "coordinate": "2:1",
+          "tachton": "אָֽנֹכִי֙",
+          "elyon": "אָֽנֹכִ֖י"
+        },
+        {
+          "coordinate": "2:2",
+          "tachton": "יְהֹוָ֣ה",
+          "elyon": "יְהֹוָ֣ה"
+        },
+        {
+          "coordinate": "2:3",
+          "tachton": "אֱלֹהֶ֔יךָ",
+          "elyon": "אֱלֹהֶ֑יךָ"
+        },
+        {
+          "coordinate": "2:4",
+          "tachton": "אֲשֶׁ֧ר",
+          "elyon": "אֲשֶׁ֧ר"
+        },
+        {
+          "coordinate": "2:5",
+          "tachton": "הוֹצֵאתִ֛יךָ",
+          "elyon": "הוֹצֵאתִ֛יךָ"
+        },
+        {
+          "coordinate": "2:6",
+          "tachton": "מֵאֶ֥רֶץ",
+          "elyon": "מֵאֶ֥רֶץ"
+        },
+        {
+          "coordinate": "2:7",
+          "tachton": "מִצְרַ֖יִם",
+          "elyon": "מִצְרַ֖יִם"
+        },
+        {
+          "coordinate": "2:8",
+          "tachton": "מִבֵּ֣ית",
+          "elyon": "מִבֵּ֥ית"
+        },
+        {
+          "coordinate": "2:9",
+          "tachton": "עֲבָדִ֑ים",
+          "elyon": "עֲבָדִֽים׃"
+        },
+        {
+          "coordinate": "3:1",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "3:2",
+          "tachton": "יִהְיֶ֥ה",
+          "elyon": "יִהְיֶֽה־"
+        },
+        {
+          "coordinate": "3:3",
+          "tachton": "לְךָ֛",
+          "elyon": "לְךָ֩"
+        },
+        {
+          "coordinate": "3:4",
+          "tachton": "אֱלֹהִ֥ים",
+          "elyon": "אֱלֹהִ֨ים"
+        },
+        {
+          "coordinate": "3:5",
+          "tachton": "אֲחֵרִ֖ים",
+          "elyon": "אֲחֵרִ֜ים"
+        },
+        {
+          "coordinate": "3:6",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "3:7",
+          "tachton": "פָּנָֽי׃",
+          "elyon": "פָּנַ֗י"
+        },
+        {
+          "coordinate": "4:1",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "4:2",
+          "tachton": "תַעֲשֶׂ֨ה",
+          "elyon": "תַעֲשֶֽׂה־"
+        },
+        {
+          "coordinate": "4:3",
+          "tachton": "לְךָ֥",
+          "elyon": "לְךָ֣"
+        },
+        {
+          "coordinate": "4:4",
+          "tachton": "פֶ֙סֶל֙",
+          "elyon": "פֶ֣סֶל ׀"
+        },
+        {
+          "coordinate": "4:5",
+          "tachton": "וְכׇל־",
+          "elyon": "וְכׇל־"
+        },
+        {
+          "coordinate": "4:6",
+          "tachton": "תְּמוּנָ֔ה",
+          "elyon": "תְּמוּנָ֡ה"
+        },
+        {
+          "coordinate": "4:7",
+          "tachton": "אֲשֶׁ֤ר",
+          "elyon": "אֲשֶׁ֣ר"
+        },
+        {
+          "coordinate": "4:8",
+          "tachton": "בַּשָּׁמַ֙יִם֙",
+          "elyon": "בַּשָּׁמַ֣יִם ׀"
+        },
+        {
+          "coordinate": "4:9",
+          "tachton": "מִמַּ֔עַל",
+          "elyon": "מִמַּ֡עַל"
+        },
+        {
+          "coordinate": "4:10",
+          "tachton": "וַֽאֲשֶׁ֥ר",
+          "elyon": "וַֽאֲשֶׁר֩"
+        },
+        {
+          "coordinate": "4:11",
+          "tachton": "בָּאָ֖רֶץ",
+          "elyon": "בָּאָ֨רֶץ"
+        },
+        {
+          "coordinate": "4:12",
+          "tachton": "מִתָּ֑חַת",
+          "elyon": "מִתַּ֜חַת"
+        },
+        {
+          "coordinate": "4:13",
+          "tachton": "וַאֲשֶׁ֥ר",
+          "elyon": "וַאֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "4:14",
+          "tachton": "בַּמַּ֖יִם",
+          "elyon": "בַּמַּ֣יִם ׀"
+        },
+        {
+          "coordinate": "4:15",
+          "tachton": "מִתַּ֥חַת",
+          "elyon": "מִתַּ֣חַת"
+        },
+        {
+          "coordinate": "4:16",
+          "tachton": "לָאָֽרֶץ׃",
+          "elyon": "לָאָ֗רֶץ"
+        },
+        {
+          "coordinate": "5:1",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹֽא־"
+        },
+        {
+          "coordinate": "5:2",
+          "tachton": "תִשְׁתַּחֲוֶ֥ה",
+          "elyon": "תִשְׁתַּחֲוֶ֣ה"
+        },
+        {
+          "coordinate": "5:3",
+          "tachton": "לָהֶ֖ם",
+          "elyon": "לָהֶם֮"
+        },
+        {
+          "coordinate": "5:4",
+          "tachton": "וְלֹ֣א",
+          "elyon": "וְלֹ֣א"
+        },
+        {
+          "coordinate": "5:5",
+          "tachton": "תׇעׇבְדֵ֑ם",
+          "elyon": "תׇעׇבְדֵם֒"
+        },
+        {
+          "coordinate": "5:6",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּ֣י"
+        },
+        {
+          "coordinate": "5:7",
+          "tachton": "אָֽנֹכִ֞י",
+          "elyon": "אָֽנֹכִ֞י"
+        },
+        {
+          "coordinate": "5:8",
+          "tachton": "יְהֹוָ֤ה",
+          "elyon": "יְהֹוָ֤ה"
+        },
+        {
+          "coordinate": "5:9",
+          "tachton": "אֱלֹהֶ֙יךָ֙",
+          "elyon": "אֱלֹהֶ֙יךָ֙"
+        },
+        {
+          "coordinate": "5:10",
+          "tachton": "אֵ֣ל",
+          "elyon": "אֵ֣ל"
+        },
+        {
+          "coordinate": "5:11",
+          "tachton": "קַנָּ֔א",
+          "elyon": "קַנָּ֔א"
+        },
+        {
+          "coordinate": "5:12",
+          "tachton": "פֹּ֠קֵ֠ד",
+          "elyon": "פֹּ֠קֵ֠ד"
+        },
+        {
+          "coordinate": "5:13",
+          "tachton": "עֲוֺ֨ן",
+          "elyon": "עֲוֺ֨ן"
+        },
+        {
+          "coordinate": "5:14",
+          "tachton": "אָבֹ֧ת",
+          "elyon": "אָבֹ֧ת"
+        },
+        {
+          "coordinate": "5:15",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "5:16",
+          "tachton": "בָּנִ֛ים",
+          "elyon": "בָּנִ֛ים"
+        },
+        {
+          "coordinate": "5:17",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "5:18",
+          "tachton": "שִׁלֵּשִׁ֥ים",
+          "elyon": "שִׁלֵּשִׁ֥ים"
+        },
+        {
+          "coordinate": "5:19",
+          "tachton": "וְעַל־",
+          "elyon": "וְעַל־"
+        },
+        {
+          "coordinate": "5:20",
+          "tachton": "רִבֵּעִ֖ים",
+          "elyon": "רִבֵּעִ֖ים"
+        },
+        {
+          "coordinate": "5:21",
+          "tachton": "לְשֹׂנְאָֽי׃",
+          "elyon": "לְשֹׂנְאָ֑י"
+        },
+        {
+          "coordinate": "6:1",
+          "tachton": "וְעֹ֥שֶׂה",
+          "elyon": "וְעֹ֤שֶׂה"
+        },
+        {
+          "coordinate": "6:2",
+          "tachton": "חֶ֖סֶד",
+          "elyon": "חֶ֙סֶד֙"
+        },
+        {
+          "coordinate": "6:3",
+          "tachton": "לַאֲלָפִ֑ים",
+          "elyon": "לַאֲלָפִ֔ים"
+        },
+        {
+          "coordinate": "6:4",
+          "tachton": "לְאֹהֲבַ֖י",
+          "elyon": "לְאֹהֲבַ֖י"
+        },
+        {
+          "coordinate": "6:5",
+          "tachton": "וּלְשֹׁמְרֵ֥י",
+          "elyon": "וּלְשֹׁמְרֵ֥י"
+        },
+        {
+          "coordinate": "6:6",
+          "tachton": "מִצְוֺתָֽי׃",
+          "elyon": "מִצְוֺתָֽי׃"
+        },
+        {
+          "coordinate": "7:1",
+          "tachton": "לֹ֥א",
+          "elyon": "לֹ֥א"
+        },
+        {
+          "coordinate": "7:2",
+          "tachton": "תִשָּׂ֛א",
+          "elyon": "תִשָּׂ֛א"
+        },
+        {
+          "coordinate": "7:3",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "7:4",
+          "tachton": "שֵֽׁם־",
+          "elyon": "שֵֽׁם־"
+        },
+        {
+          "coordinate": "7:5",
+          "tachton": "יְהֹוָ֥ה",
+          "elyon": "יְהֹוָ֥ה"
+        },
+        {
+          "coordinate": "7:6",
+          "tachton": "אֱלֹהֶ֖יךָ",
+          "elyon": "אֱלֹהֶ֖יךָ"
+        },
+        {
+          "coordinate": "7:7",
+          "tachton": "לַשָּׁ֑וְא",
+          "elyon": "לַשָּׁ֑וְא"
+        },
+        {
+          "coordinate": "7:8",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּ֣י"
+        },
+        {
+          "coordinate": "7:9",
+          "tachton": "לֹ֤א",
+          "elyon": "לֹ֤א"
+        },
+        {
+          "coordinate": "7:10",
+          "tachton": "יְנַקֶּה֙",
+          "elyon": "יְנַקֶּה֙"
+        },
+        {
+          "coordinate": "7:11",
+          "tachton": "יְהֹוָ֔ה",
+          "elyon": "יְהֹוָ֔ה"
+        },
+        {
+          "coordinate": "7:12",
+          "tachton": "אֵ֛ת",
+          "elyon": "אֵ֛ת"
+        },
+        {
+          "coordinate": "7:13",
+          "tachton": "אֲשֶׁר־",
+          "elyon": "אֲשֶׁר־"
+        },
+        {
+          "coordinate": "7:14",
+          "tachton": "יִשָּׂ֥א",
+          "elyon": "יִשָּׂ֥א"
+        },
+        {
+          "coordinate": "7:15",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "7:16",
+          "tachton": "שְׁמ֖וֹ",
+          "elyon": "שְׁמ֖וֹ"
+        },
+        {
+          "coordinate": "7:17",
+          "tachton": "לַשָּֽׁוְא׃",
+          "elyon": "לַשָּֽׁוְא׃"
+        },
+        {
+          "coordinate": "8:1",
+          "tachton": "זָכ֛וֹר",
+          "elyon": "זָכוֹר֩"
+        },
+        {
+          "coordinate": "8:2",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "8:3",
+          "tachton": "י֥וֹם",
+          "elyon": "י֨וֹם"
+        },
+        {
+          "coordinate": "8:4",
+          "tachton": "הַשַּׁבָּ֖ת",
+          "elyon": "הַשַּׁבָּ֜ת"
+        },
+        {
+          "coordinate": "8:5",
+          "tachton": "לְקַדְּשֽׁוֹ׃",
+          "elyon": "לְקַדְּשׁ֗וֹ"
+        },
+        {
+          "coordinate": "9:1",
+          "tachton": "שֵׁ֤שֶׁת",
+          "elyon": "שֵׁ֣שֶׁת"
+        },
+        {
+          "coordinate": "9:2",
+          "tachton": "יָמִים֙",
+          "elyon": "יָמִ֣ים"
+        },
+        {
+          "coordinate": "9:3",
+          "tachton": "תַּֽעֲבֹ֔ד",
+          "elyon": "תַּֽעֲבֹד֮"
+        },
+        {
+          "coordinate": "9:4",
+          "tachton": "וְעָשִׂ֖יתָ",
+          "elyon": "וְעָשִׂ֣יתָ"
+        },
+        {
+          "coordinate": "9:5",
+          "tachton": "כׇּל־",
+          "elyon": "כׇל־"
+        },
+        {
+          "coordinate": "9:6",
+          "tachton": "מְלַאכְתֶּֽךָ׃",
+          "elyon": "מְלַאכְתֶּ֒ךָ֒"
+        },
+        {
+          "coordinate": "10:1",
+          "tachton": "וְיוֹם֙",
+          "elyon": "וְי֨וֹם"
+        },
+        {
+          "coordinate": "10:2",
+          "tachton": "הַשְּׁבִיעִ֔י",
+          "elyon": "הַשְּׁבִיעִ֜י"
+        },
+        {
+          "coordinate": "10:3",
+          "tachton": "שַׁבָּ֖ת",
+          "elyon": "שַׁבָּ֣ת ׀"
+        },
+        {
+          "coordinate": "10:4",
+          "tachton": "לַיהֹוָ֣ה",
+          "elyon": "לַיהֹוָ֣ה"
+        },
+        {
+          "coordinate": "10:5",
+          "tachton": "אֱלֹהֶ֑יךָ",
+          "elyon": "אֱלֹהֶ֗יךָ"
+        },
+        {
+          "coordinate": "10:6",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "10:7",
+          "tachton": "תַעֲשֶׂ֨ה",
+          "elyon": "תַעֲשֶׂ֣ה"
+        },
+        {
+          "coordinate": "10:8",
+          "tachton": "כׇל־",
+          "elyon": "כׇל־"
+        },
+        {
+          "coordinate": "10:9",
+          "tachton": "מְלָאכָ֜ה",
+          "elyon": "מְלָאכָ֡ה"
+        },
+        {
+          "coordinate": "10:10",
+          "tachton": "אַתָּ֣ה ׀",
+          "elyon": "אַתָּ֣ה"
+        },
+        {
+          "coordinate": "10:11",
+          "tachton": "וּבִנְךָ֣",
+          "elyon": "וּבִנְךָֽ־"
+        },
+        {
+          "coordinate": "10:12",
+          "tachton": "וּבִתֶּ֗ךָ",
+          "elyon": "וּ֠בִתֶּ֠ךָ"
+        },
+        {
+          "coordinate": "10:13",
+          "tachton": "עַבְדְּךָ֤",
+          "elyon": "עַבְדְּךָ֨"
+        },
+        {
+          "coordinate": "10:14",
+          "tachton": "וַאֲמָֽתְךָ֙",
+          "elyon": "וַאֲמָֽתְךָ֜"
+        },
+        {
+          "coordinate": "10:15",
+          "tachton": "וּבְהֶמְתֶּ֔ךָ",
+          "elyon": "וּבְהֶמְתֶּ֗ךָ"
+        },
+        {
+          "coordinate": "10:16",
+          "tachton": "וְגֵרְךָ֖",
+          "elyon": "וְגֵרְךָ֙"
+        },
+        {
+          "coordinate": "10:17",
+          "tachton": "אֲשֶׁ֥ר",
+          "elyon": "אֲשֶׁ֣ר"
+        },
+        {
+          "coordinate": "10:18",
+          "tachton": "בִּשְׁעָרֶֽיךָ׃",
+          "elyon": "בִּשְׁעָרֶ֔יךָ"
+        },
+        {
+          "coordinate": "11:1",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּ֣י"
+        },
+        {
+          "coordinate": "11:2",
+          "tachton": "שֵֽׁשֶׁת־",
+          "elyon": "שֵֽׁשֶׁת־"
+        },
+        {
+          "coordinate": "11:3",
+          "tachton": "יָמִים֩",
+          "elyon": "יָמִים֩"
+        },
+        {
+          "coordinate": "11:4",
+          "tachton": "עָשָׂ֨ה",
+          "elyon": "עָשָׂ֨ה"
+        },
+        {
+          "coordinate": "11:5",
+          "tachton": "יְהֹוָ֜ה",
+          "elyon": "יְהֹוָ֜ה"
+        },
+        {
+          "coordinate": "11:6",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "11:7",
+          "tachton": "הַשָּׁמַ֣יִם",
+          "elyon": "הַשָּׁמַ֣יִם"
+        },
+        {
+          "coordinate": "11:8",
+          "tachton": "וְאֶת־",
+          "elyon": "וְאֶת־"
+        },
+        {
+          "coordinate": "11:9",
+          "tachton": "הָאָ֗רֶץ",
+          "elyon": "הָאָ֗רֶץ"
+        },
+        {
+          "coordinate": "11:10",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "11:11",
+          "tachton": "הַיָּם֙",
+          "elyon": "הַיָּם֙"
+        },
+        {
+          "coordinate": "11:12",
+          "tachton": "וְאֶת־",
+          "elyon": "וְאֶת־"
+        },
+        {
+          "coordinate": "11:13",
+          "tachton": "כׇּל־",
+          "elyon": "כׇּל־"
+        },
+        {
+          "coordinate": "11:14",
+          "tachton": "אֲשֶׁר־",
+          "elyon": "אֲשֶׁר־"
+        },
+        {
+          "coordinate": "11:15",
+          "tachton": "בָּ֔ם",
+          "elyon": "בָּ֔ם"
+        },
+        {
+          "coordinate": "11:16",
+          "tachton": "וַיָּ֖נַח",
+          "elyon": "וַיָּ֖נַח"
+        },
+        {
+          "coordinate": "11:17",
+          "tachton": "בַּיּ֣וֹם",
+          "elyon": "בַּיּ֣וֹם"
+        },
+        {
+          "coordinate": "11:18",
+          "tachton": "הַשְּׁבִיעִ֑י",
+          "elyon": "הַשְּׁבִיעִ֑י"
+        },
+        {
+          "coordinate": "11:19",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "11:20",
+          "tachton": "כֵּ֗ן",
+          "elyon": "כֵּ֗ן"
+        },
+        {
+          "coordinate": "11:21",
+          "tachton": "בֵּרַ֧ךְ",
+          "elyon": "בֵּרַ֧ךְ"
+        },
+        {
+          "coordinate": "11:22",
+          "tachton": "יְהֹוָ֛ה",
+          "elyon": "יְהֹוָ֛ה"
+        },
+        {
+          "coordinate": "11:23",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "11:24",
+          "tachton": "י֥וֹם",
+          "elyon": "י֥וֹם"
+        },
+        {
+          "coordinate": "11:25",
+          "tachton": "הַשַּׁבָּ֖ת",
+          "elyon": "הַשַּׁבָּ֖ת"
+        },
+        {
+          "coordinate": "11:26",
+          "tachton": "וַֽיְקַדְּשֵֽׁהוּ׃",
+          "elyon": "וַֽיְקַדְּשֵֽׁהוּ׃"
+        },
+        {
+          "coordinate": "12:1",
+          "tachton": "כַּבֵּ֥ד",
+          "elyon": "כַּבֵּ֥ד"
+        },
+        {
+          "coordinate": "12:2",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "12:3",
+          "tachton": "אָבִ֖יךָ",
+          "elyon": "אָבִ֖יךָ"
+        },
+        {
+          "coordinate": "12:4",
+          "tachton": "וְאֶת־",
+          "elyon": "וְאֶת־"
+        },
+        {
+          "coordinate": "12:5",
+          "tachton": "אִמֶּ֑ךָ",
+          "elyon": "אִמֶּ֑ךָ"
+        },
+        {
+          "coordinate": "12:6",
+          "tachton": "לְמַ֙עַן֙",
+          "elyon": "לְמַ֙עַן֙"
+        },
+        {
+          "coordinate": "12:7",
+          "tachton": "יַאֲרִכ֣וּן",
+          "elyon": "יַאֲרִכ֣וּן"
+        },
+        {
+          "coordinate": "12:8",
+          "tachton": "יָמֶ֔יךָ",
+          "elyon": "יָמֶ֔יךָ"
+        },
+        {
+          "coordinate": "12:9",
+          "tachton": "עַ֚ל",
+          "elyon": "עַ֚ל"
+        },
+        {
+          "coordinate": "12:10",
+          "tachton": "הָאֲדָמָ֔ה",
+          "elyon": "הָאֲדָמָ֔ה"
+        },
+        {
+          "coordinate": "12:11",
+          "tachton": "אֲשֶׁר־",
+          "elyon": "אֲשֶׁר־"
+        },
+        {
+          "coordinate": "12:12",
+          "tachton": "יְהֹוָ֥ה",
+          "elyon": "יְהֹוָ֥ה"
+        },
+        {
+          "coordinate": "12:13",
+          "tachton": "אֱלֹהֶ֖יךָ",
+          "elyon": "אֱלֹהֶ֖יךָ"
+        },
+        {
+          "coordinate": "12:14",
+          "tachton": "נֹתֵ֥ן",
+          "elyon": "נֹתֵ֥ן"
+        },
+        {
+          "coordinate": "12:15",
+          "tachton": "לָֽךְ׃",
+          "elyon": "לָֽךְ׃"
+        },
+        {
+          "coordinate": "13:1",
+          "tachton": "לֹ֥א",
+          "elyon": "לֹ֖א"
+        },
+        {
+          "coordinate": "13:2",
+          "tachton": "תִרְצָ֖ח",
+          "elyon": "תִּרְצָֽח׃"
+        },
+        {
+          "coordinate": "13:4",
+          "tachton": "לֹ֣א",
+          "elyon": "לֹ֖א"
+        },
+        {
+          "coordinate": "13:5",
+          "tachton": "תִנְאָ֑ף",
+          "elyon": "תִּנְאָֽף׃"
+        },
+        {
+          "coordinate": "13:7",
+          "tachton": "לֹ֣א",
+          "elyon": "לֹ֖א"
+        },
+        {
+          "coordinate": "13:8",
+          "tachton": "תִגְנֹ֔ב",
+          "elyon": "תִּגְנֹֽב׃"
+        },
+        {
+          "coordinate": "13:10",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹֽא־"
+        },
+        {
+          "coordinate": "13:11",
+          "tachton": "תַעֲנֶ֥ה",
+          "elyon": "תַעֲנֶ֥ה"
+        },
+        {
+          "coordinate": "13:12",
+          "tachton": "בְרֵעֲךָ֖",
+          "elyon": "בְרֵעֲךָ֖"
+        },
+        {
+          "coordinate": "13:13",
+          "tachton": "עֵ֥ד",
+          "elyon": "עֵ֥ד"
+        },
+        {
+          "coordinate": "13:14",
+          "tachton": "שָֽׁקֶר׃",
+          "elyon": "שָֽׁקֶר׃"
+        },
+        {
+          "coordinate": "14:1",
+          "tachton": "לֹ֥א",
+          "elyon": "לֹ֥א"
+        },
+        {
+          "coordinate": "14:2",
+          "tachton": "תַחְמֹ֖ד",
+          "elyon": "תַחְמֹ֖ד"
+        },
+        {
+          "coordinate": "14:3",
+          "tachton": "בֵּ֣ית",
+          "elyon": "בֵּ֣ית"
+        },
+        {
+          "coordinate": "14:4",
+          "tachton": "רֵעֶ֑ךָ",
+          "elyon": "רֵעֶ֑ךָ"
+        },
+        {
+          "coordinate": "14:5",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹֽא־"
+        },
+        {
+          "coordinate": "14:6",
+          "tachton": "תַחְמֹ֞ד",
+          "elyon": "תַחְמֹ֞ד"
+        },
+        {
+          "coordinate": "14:7",
+          "tachton": "אֵ֣שֶׁת",
+          "elyon": "אֵ֣שֶׁת"
+        },
+        {
+          "coordinate": "14:8",
+          "tachton": "רֵעֶ֗ךָ",
+          "elyon": "רֵעֶ֗ךָ"
+        },
+        {
+          "coordinate": "14:9",
+          "tachton": "וְעַבְדּ֤וֹ",
+          "elyon": "וְעַבְדּ֤וֹ"
+        },
+        {
+          "coordinate": "14:10",
+          "tachton": "וַאֲמָתוֹ֙",
+          "elyon": "וַאֲמָתוֹ֙"
+        },
+        {
+          "coordinate": "14:11",
+          "tachton": "וְשׁוֹר֣וֹ",
+          "elyon": "וְשׁוֹר֣וֹ"
+        },
+        {
+          "coordinate": "14:12",
+          "tachton": "וַחֲמֹר֔וֹ",
+          "elyon": "וַחֲמֹר֔וֹ"
+        },
+        {
+          "coordinate": "14:13",
+          "tachton": "וְכֹ֖ל",
+          "elyon": "וְכֹ֖ל"
+        },
+        {
+          "coordinate": "14:14",
+          "tachton": "אֲשֶׁ֥ר",
+          "elyon": "אֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "14:15",
+          "tachton": "לְרֵעֶֽךָ׃",
+          "elyon": "לְרֵעֶֽךָ׃"
+        }
+      ]
+    },
+    {
+      "key": "devarim-5",
+      "perekId": 158,
+      "reference": "דברים ה ו-יח",
+      "startPasuk": 6,
+      "endPasuk": 18,
+      "source": "עשרת הדברות בסיס/טעמים — הטעם התחתון מול הטעם העליון (לפי המסורה הטברנית)",
+      "segments": [
+        {
+          "coordinate": "6:1",
+          "tachton": "אָֽנֹכִי֙",
+          "elyon": "אָֽנֹכִ֖י"
+        },
+        {
+          "coordinate": "6:2",
+          "tachton": "יְהֹוָ֣ה",
+          "elyon": "יְהֹוָ֣ה"
+        },
+        {
+          "coordinate": "6:3",
+          "tachton": "אֱלֹהֶ֔יךָ",
+          "elyon": "אֱלֹהֶ֑יךָ"
+        },
+        {
+          "coordinate": "6:4",
+          "tachton": "אֲשֶׁ֧ר",
+          "elyon": "אֲשֶׁ֧ר"
+        },
+        {
+          "coordinate": "6:5",
+          "tachton": "הוֹצֵאתִ֛יךָ",
+          "elyon": "הוֹצֵאתִ֛יךָ"
+        },
+        {
+          "coordinate": "6:6",
+          "tachton": "מֵאֶ֥רֶץ",
+          "elyon": "מֵאֶ֥רֶץ"
+        },
+        {
+          "coordinate": "6:7",
+          "tachton": "מִצְרַ֖יִם",
+          "elyon": "מִצְרַ֖יִם"
+        },
+        {
+          "coordinate": "6:8",
+          "tachton": "מִבֵּ֣ית",
+          "elyon": "מִבֵּ֥ית"
+        },
+        {
+          "coordinate": "6:9",
+          "tachton": "עֲבָדִ֑ים",
+          "elyon": "עֲבָדִֽים׃"
+        },
+        {
+          "coordinate": "7:1",
+          "tachton": "לֹא־",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "7:2",
+          "tachton": "יִהְיֶ֥ה",
+          "elyon": "יִהְיֶֽה־"
+        },
+        {
+          "coordinate": "7:3",
+          "tachton": "לְךָ֛",
+          "elyon": "לְךָ֩"
+        },
+        {
+          "coordinate": "7:4",
+          "tachton": "אֱלֹהִ֥ים",
+          "elyon": "אֱלֹהִ֨ים"
+        },
+        {
+          "coordinate": "7:5",
+          "tachton": "אֲחֵרִ֖ים",
+          "elyon": "אֲחֵרִ֜ים"
+        },
+        {
+          "coordinate": "7:6",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "7:7",
+          "tachton": "פָּנָֽי׃",
+          "elyon": "פָּנַ֗י"
+        },
+        {
+          "coordinate": "8:1",
+          "tachton": "לֹֽא־",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "8:2",
+          "tachton": "תַעֲשֶׂ֨ה",
+          "elyon": "תַעֲשֶֽׂה־"
+        },
+        {
+          "coordinate": "8:3",
+          "tachton": "לְךָ֥",
+          "elyon": "לְךָ֣"
+        },
+        {
+          "coordinate": "8:4",
+          "tachton": "פֶ֙סֶל֙",
+          "elyon": "פֶ֣סֶל ׀"
+        },
+        {
+          "coordinate": "8:5",
+          "tachton": "כׇּל־",
+          "elyon": "כׇּל־"
+        },
+        {
+          "coordinate": "8:6",
+          "tachton": "תְּמוּנָ֔ה",
+          "elyon": "תְּמוּנָ֡ה"
+        },
+        {
+          "coordinate": "8:7",
+          "tachton": "אֲשֶׁ֤ר",
+          "elyon": "אֲשֶׁ֣ר"
+        },
+        {
+          "coordinate": "8:8",
+          "tachton": "בַּשָּׁמַ֙יִם֙",
+          "elyon": "בַּשָּׁמַ֣יִם ׀"
+        },
+        {
+          "coordinate": "8:9",
+          "tachton": "מִמַּ֔עַל",
+          "elyon": "מִמַּ֡עַל"
+        },
+        {
+          "coordinate": "8:10",
+          "tachton": "וַאֲשֶׁ֥ר",
+          "elyon": "וַאֲשֶׁר֩"
+        },
+        {
+          "coordinate": "8:11",
+          "tachton": "בָּאָ֖רֶץ",
+          "elyon": "בָּאָ֨רֶץ"
+        },
+        {
+          "coordinate": "8:12",
+          "tachton": "מִתָּ֑חַת",
+          "elyon": "מִתַּ֜חַת"
+        },
+        {
+          "coordinate": "8:13",
+          "tachton": "וַאֲשֶׁ֥ר",
+          "elyon": "וַאֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "8:14",
+          "tachton": "בַּמַּ֖יִם",
+          "elyon": "בַּמַּ֣יִם ׀"
+        },
+        {
+          "coordinate": "8:15",
+          "tachton": "מִתַּ֥חַת",
+          "elyon": "מִתַּ֣חַת"
+        },
+        {
+          "coordinate": "8:16",
+          "tachton": "לָאָֽרֶץ׃",
+          "elyon": "לָאָ֗רֶץ"
+        },
+        {
+          "coordinate": "9:1",
+          "tachton": "לֹא־",
+          "elyon": "לֹא־"
+        },
+        {
+          "coordinate": "9:2",
+          "tachton": "תִשְׁתַּחֲוֶ֥ה",
+          "elyon": "תִשְׁתַּחֲוֶ֣ה"
+        },
+        {
+          "coordinate": "9:3",
+          "tachton": "לָהֶ֖ם",
+          "elyon": "לָהֶם֮"
+        },
+        {
+          "coordinate": "9:4",
+          "tachton": "וְלֹ֣א",
+          "elyon": "וְלֹ֣א"
+        },
+        {
+          "coordinate": "9:5",
+          "tachton": "תׇעׇבְדֵ֑ם",
+          "elyon": "תׇעׇבְדֵם֒"
+        },
+        {
+          "coordinate": "9:6",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּ֣י"
+        },
+        {
+          "coordinate": "9:7",
+          "tachton": "אָנֹכִ֞י",
+          "elyon": "אָנֹכִ֞י"
+        },
+        {
+          "coordinate": "9:8",
+          "tachton": "יְהֹוָ֤ה",
+          "elyon": "יְהֹוָ֤ה"
+        },
+        {
+          "coordinate": "9:9",
+          "tachton": "אֱלֹהֶ֙יךָ֙",
+          "elyon": "אֱלֹהֶ֙יךָ֙"
+        },
+        {
+          "coordinate": "9:10",
+          "tachton": "אֵ֣ל",
+          "elyon": "אֵ֣ל"
+        },
+        {
+          "coordinate": "9:11",
+          "tachton": "קַנָּ֔א",
+          "elyon": "קַנָּ֔א"
+        },
+        {
+          "coordinate": "9:12",
+          "tachton": "פֹּ֠קֵ֠ד",
+          "elyon": "פֹּ֠קֵ֠ד"
+        },
+        {
+          "coordinate": "9:13",
+          "tachton": "עֲוֺ֨ן",
+          "elyon": "עֲוֺ֨ן"
+        },
+        {
+          "coordinate": "9:14",
+          "tachton": "אָב֧וֹת",
+          "elyon": "אָב֧וֹת"
+        },
+        {
+          "coordinate": "9:15",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "9:16",
+          "tachton": "בָּנִ֛ים",
+          "elyon": "בָּנִ֛ים"
+        },
+        {
+          "coordinate": "9:17",
+          "tachton": "וְעַל־",
+          "elyon": "וְעַל־"
+        },
+        {
+          "coordinate": "9:18",
+          "tachton": "שִׁלֵּשִׁ֥ים",
+          "elyon": "שִׁלֵּשִׁ֥ים"
+        },
+        {
+          "coordinate": "9:19",
+          "tachton": "וְעַל־",
+          "elyon": "וְעַל־"
+        },
+        {
+          "coordinate": "9:20",
+          "tachton": "רִבֵּעִ֖ים",
+          "elyon": "רִבֵּעִ֖ים"
+        },
+        {
+          "coordinate": "9:21",
+          "tachton": "לְשֹׂנְאָֽי׃",
+          "elyon": "לְשֹׂנְאָ֑י"
+        },
+        {
+          "coordinate": "10:1",
+          "tachton": "וְעֹ֥שֶׂה",
+          "elyon": "וְעֹ֤שֶׂה"
+        },
+        {
+          "coordinate": "10:2",
+          "tachton": "חֶ֖סֶד",
+          "elyon": "חֶ֙סֶד֙"
+        },
+        {
+          "coordinate": "10:3",
+          "tachton": "לַֽאֲלָפִ֑ים",
+          "elyon": "לַֽאֲלָפִ֔ים"
+        },
+        {
+          "coordinate": "10:4",
+          "tachton": "לְאֹהֲבַ֖י",
+          "elyon": "לְאֹהֲבַ֖י"
+        },
+        {
+          "coordinate": "10:5",
+          "tachton": "וּלְשֹׁמְרֵ֥י",
+          "elyon": "וּלְשֹׁמְרֵ֥י"
+        },
+        {
+          "coordinate": "10:6",
+          "tachton": "מצותו",
+          "elyon": "מצותו"
+        },
+        {
+          "coordinate": "10:7",
+          "tachton": "מִצְוֺתָֽי׃",
+          "elyon": "מִצְוֺתָֽי׃"
+        },
+        {
+          "coordinate": "11:1",
+          "tachton": "לֹ֥א",
+          "elyon": "לֹ֥א"
+        },
+        {
+          "coordinate": "11:2",
+          "tachton": "תִשָּׂ֛א",
+          "elyon": "תִשָּׂ֛א"
+        },
+        {
+          "coordinate": "11:3",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "11:4",
+          "tachton": "שֵֽׁם־",
+          "elyon": "שֵֽׁם־"
+        },
+        {
+          "coordinate": "11:5",
+          "tachton": "יְהֹוָ֥ה",
+          "elyon": "יְהֹוָ֥ה"
+        },
+        {
+          "coordinate": "11:6",
+          "tachton": "אֱלֹהֶ֖יךָ",
+          "elyon": "אֱלֹהֶ֖יךָ"
+        },
+        {
+          "coordinate": "11:7",
+          "tachton": "לַשָּׁ֑וְא",
+          "elyon": "לַשָּׁ֑וְא"
+        },
+        {
+          "coordinate": "11:8",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּ֣י"
+        },
+        {
+          "coordinate": "11:9",
+          "tachton": "לֹ֤א",
+          "elyon": "לֹ֤א"
+        },
+        {
+          "coordinate": "11:10",
+          "tachton": "יְנַקֶּה֙",
+          "elyon": "יְנַקֶּה֙"
+        },
+        {
+          "coordinate": "11:11",
+          "tachton": "יְהֹוָ֔ה",
+          "elyon": "יְהֹוָ֔ה"
+        },
+        {
+          "coordinate": "11:12",
+          "tachton": "אֵ֛ת",
+          "elyon": "אֵ֛ת"
+        },
+        {
+          "coordinate": "11:13",
+          "tachton": "אֲשֶׁר־",
+          "elyon": "אֲשֶׁר־"
+        },
+        {
+          "coordinate": "11:14",
+          "tachton": "יִשָּׂ֥א",
+          "elyon": "יִשָּׂ֥א"
+        },
+        {
+          "coordinate": "11:15",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "11:16",
+          "tachton": "שְׁמ֖וֹ",
+          "elyon": "שְׁמ֖וֹ"
+        },
+        {
+          "coordinate": "11:17",
+          "tachton": "לַשָּֽׁוְא׃",
+          "elyon": "לַשָּֽׁוְא׃"
+        },
+        {
+          "coordinate": "12:1",
+          "tachton": "שָׁמ֛וֹר",
+          "elyon": "שָׁמ֣וֹר"
+        },
+        {
+          "coordinate": "12:2",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "12:3",
+          "tachton": "י֥וֹם",
+          "elyon": "יוֹם֩"
+        },
+        {
+          "coordinate": "12:4",
+          "tachton": "הַשַּׁבָּ֖ת",
+          "elyon": "הַשַּׁבָּ֨ת"
+        },
+        {
+          "coordinate": "12:5",
+          "tachton": "לְקַדְּשׁ֑וֹ",
+          "elyon": "לְקַדְּשׁ֜וֹ"
+        },
+        {
+          "coordinate": "12:6",
+          "tachton": "כַּאֲשֶׁ֥ר",
+          "elyon": "כַּאֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "12:7",
+          "tachton": "צִוְּךָ֖",
+          "elyon": "צִוְּךָ֣ ׀"
+        },
+        {
+          "coordinate": "12:8",
+          "tachton": "יְהֹוָ֥ה",
+          "elyon": "יְהֹוָ֣ה"
+        },
+        {
+          "coordinate": "12:9",
+          "tachton": "אֱלֹהֶֽיךָ׃",
+          "elyon": "אֱלֹהֶ֗יךָ"
+        },
+        {
+          "coordinate": "13:1",
+          "tachton": "שֵׁ֤שֶׁת",
+          "elyon": "שֵׁ֣שֶׁת"
+        },
+        {
+          "coordinate": "13:2",
+          "tachton": "יָמִים֙",
+          "elyon": "יָמִ֣ים"
+        },
+        {
+          "coordinate": "13:3",
+          "tachton": "תַּֽעֲבֹ֔ד",
+          "elyon": "תַּֽעֲבֹד֮"
+        },
+        {
+          "coordinate": "13:4",
+          "tachton": "וְעָשִׂ֖יתָ",
+          "elyon": "וְעָשִׂ֣יתָ"
+        },
+        {
+          "coordinate": "13:5",
+          "tachton": "כׇּל־",
+          "elyon": "כׇל־"
+        },
+        {
+          "coordinate": "13:6",
+          "tachton": "מְלַאכְתֶּֽךָ׃",
+          "elyon": "מְלַאכְתֶּ֒ךָ֒"
+        },
+        {
+          "coordinate": "14:1",
+          "tachton": "וְיוֹם֙",
+          "elyon": "וְי֨וֹם"
+        },
+        {
+          "coordinate": "14:2",
+          "tachton": "הַשְּׁבִיעִ֔י",
+          "elyon": "הַשְּׁבִיעִ֜י"
+        },
+        {
+          "coordinate": "14:3",
+          "tachton": "שַׁבָּ֖ת",
+          "elyon": "שַׁבָּ֣ת ׀"
+        },
+        {
+          "coordinate": "14:4",
+          "tachton": "לַיהֹוָ֣ה",
+          "elyon": "לַיהֹוָ֣ה"
+        },
+        {
+          "coordinate": "14:5",
+          "tachton": "אֱלֹהֶ֑יךָ",
+          "elyon": "אֱלֹהֶ֗יךָ"
+        },
+        {
+          "coordinate": "14:6",
+          "tachton": "לֹ֣א",
+          "elyon": "לֹ֣א"
+        },
+        {
+          "coordinate": "14:7",
+          "tachton": "תַעֲשֶׂ֣ה",
+          "elyon": "תַעֲשֶׂ֣ה"
+        },
+        {
+          "coordinate": "14:8",
+          "tachton": "כׇל־",
+          "elyon": "כׇל־"
+        },
+        {
+          "coordinate": "14:9",
+          "tachton": "מְלָאכָ֡ה",
+          "elyon": "מְלָאכָ֡ה"
+        },
+        {
+          "coordinate": "14:10",
+          "tachton": "אַתָּ֣ה",
+          "elyon": "אַתָּ֣ה"
+        },
+        {
+          "coordinate": "14:11",
+          "tachton": "וּבִנְךָֽ־",
+          "elyon": "וּבִנְךָֽ־"
+        },
+        {
+          "coordinate": "14:12",
+          "tachton": "וּבִתֶּ֣ךָ",
+          "elyon": "וּבִתֶּ֣ךָ"
+        },
+        {
+          "coordinate": "14:13",
+          "tachton": "וְעַבְדְּךָֽ־",
+          "elyon": "וְעַבְדְּךָֽ־"
+        },
+        {
+          "coordinate": "14:14",
+          "tachton": "וַ֠אֲמָתֶ֠ךָ",
+          "elyon": "וַ֠אֲמָתֶ֠ךָ"
+        },
+        {
+          "coordinate": "14:15",
+          "tachton": "וְשׁוֹרְךָ֨",
+          "elyon": "וְשׁוֹרְךָ֨"
+        },
+        {
+          "coordinate": "14:16",
+          "tachton": "וַחֲמֹֽרְךָ֜",
+          "elyon": "וַחֲמֹֽרְךָ֜"
+        },
+        {
+          "coordinate": "14:17",
+          "tachton": "וְכׇל־",
+          "elyon": "וְכׇל־"
+        },
+        {
+          "coordinate": "14:18",
+          "tachton": "בְּהֶמְתֶּ֗ךָ",
+          "elyon": "בְּהֶמְתֶּ֗ךָ"
+        },
+        {
+          "coordinate": "14:19",
+          "tachton": "וְגֵֽרְךָ֙",
+          "elyon": "וְגֵֽרְךָ֙"
+        },
+        {
+          "coordinate": "14:20",
+          "tachton": "אֲשֶׁ֣ר",
+          "elyon": "אֲשֶׁ֣ר"
+        },
+        {
+          "coordinate": "14:21",
+          "tachton": "בִּשְׁעָרֶ֔יךָ",
+          "elyon": "בִּשְׁעָרֶ֔יךָ"
+        },
+        {
+          "coordinate": "14:22",
+          "tachton": "לְמַ֗עַן",
+          "elyon": "לְמַ֗עַן"
+        },
+        {
+          "coordinate": "14:23",
+          "tachton": "יָנ֛וּחַ",
+          "elyon": "יָנ֛וּחַ"
+        },
+        {
+          "coordinate": "14:24",
+          "tachton": "עַבְדְּךָ֥",
+          "elyon": "עַבְדְּךָ֥"
+        },
+        {
+          "coordinate": "14:25",
+          "tachton": "וַאֲמָתְךָ֖",
+          "elyon": "וַאֲמָתְךָ֖"
+        },
+        {
+          "coordinate": "14:26",
+          "tachton": "כָּמֽוֹךָ׃",
+          "elyon": "כָּמ֑וֹךָ"
+        },
+        {
+          "coordinate": "15:1",
+          "tachton": "וְזָכַרְתָּ֗",
+          "elyon": "וְזָכַרְתָּ֞"
+        },
+        {
+          "coordinate": "15:2",
+          "tachton": "כִּ֣י",
+          "elyon": "כִּי־"
+        },
+        {
+          "coordinate": "15:3",
+          "tachton": "עֶ֤בֶד",
+          "elyon": "עֶ֥בֶד"
+        },
+        {
+          "coordinate": "15:4",
+          "tachton": "הָיִ֙יתָ֙",
+          "elyon": "הָיִ֣יתָ ׀"
+        },
+        {
+          "coordinate": "15:5",
+          "tachton": "בְּאֶ֣רֶץ",
+          "elyon": "בְּאֶ֣רֶץ"
+        },
+        {
+          "coordinate": "15:6",
+          "tachton": "מִצְרַ֔יִם",
+          "elyon": "מִצְרַ֗יִם"
+        },
+        {
+          "coordinate": "15:7",
+          "tachton": "וַיֹּצִ֨אֲךָ֜",
+          "elyon": "וַיֹּצִאֲךָ֩"
+        },
+        {
+          "coordinate": "15:8",
+          "tachton": "יְהֹוָ֤ה",
+          "elyon": "יְהֹוָ֨ה"
+        },
+        {
+          "coordinate": "15:9",
+          "tachton": "אֱלֹהֶ֙יךָ֙",
+          "elyon": "אֱלֹהֶ֤יךָ"
+        },
+        {
+          "coordinate": "15:10",
+          "tachton": "מִשָּׁ֔ם",
+          "elyon": "מִשָּׁם֙"
+        },
+        {
+          "coordinate": "15:11",
+          "tachton": "בְּיָ֥ד",
+          "elyon": "בְּיָ֤ד"
+        },
+        {
+          "coordinate": "15:12",
+          "tachton": "חֲזָקָ֖ה",
+          "elyon": "חֲזָקָה֙"
+        },
+        {
+          "coordinate": "15:13",
+          "tachton": "וּבִזְרֹ֣עַ",
+          "elyon": "וּבִזְרֹ֣עַ"
+        },
+        {
+          "coordinate": "15:14",
+          "tachton": "נְטוּיָ֑ה",
+          "elyon": "נְטוּיָ֔ה"
+        },
+        {
+          "coordinate": "15:15",
+          "tachton": "עַל־",
+          "elyon": "עַל־"
+        },
+        {
+          "coordinate": "15:16",
+          "tachton": "כֵּ֗ן",
+          "elyon": "כֵּ֗ן"
+        },
+        {
+          "coordinate": "15:17",
+          "tachton": "צִוְּךָ֙",
+          "elyon": "צִוְּךָ֙"
+        },
+        {
+          "coordinate": "15:18",
+          "tachton": "יְהֹוָ֣ה",
+          "elyon": "יְהֹוָ֣ה"
+        },
+        {
+          "coordinate": "15:19",
+          "tachton": "אֱלֹהֶ֔יךָ",
+          "elyon": "אֱלֹהֶ֔יךָ"
+        },
+        {
+          "coordinate": "15:20",
+          "tachton": "לַעֲשׂ֖וֹת",
+          "elyon": "לַעֲשׂ֖וֹת"
+        },
+        {
+          "coordinate": "15:21",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "15:22",
+          "tachton": "י֥וֹם",
+          "elyon": "י֥וֹם"
+        },
+        {
+          "coordinate": "15:23",
+          "tachton": "הַשַּׁבָּֽת׃",
+          "elyon": "הַשַּׁבָּֽת׃"
+        },
+        {
+          "coordinate": "16:1",
+          "tachton": "כַּבֵּ֤ד",
+          "elyon": "כַּבֵּ֤ד"
+        },
+        {
+          "coordinate": "16:2",
+          "tachton": "אֶת־",
+          "elyon": "אֶת־"
+        },
+        {
+          "coordinate": "16:3",
+          "tachton": "אָבִ֙יךָ֙",
+          "elyon": "אָבִ֙יךָ֙"
+        },
+        {
+          "coordinate": "16:4",
+          "tachton": "וְאֶת־",
+          "elyon": "וְאֶת־"
+        },
+        {
+          "coordinate": "16:5",
+          "tachton": "אִמֶּ֔ךָ",
+          "elyon": "אִמֶּ֔ךָ"
+        },
+        {
+          "coordinate": "16:6",
+          "tachton": "כַּאֲשֶׁ֥ר",
+          "elyon": "כַּאֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "16:7",
+          "tachton": "צִוְּךָ֖",
+          "elyon": "צִוְּךָ֖"
+        },
+        {
+          "coordinate": "16:8",
+          "tachton": "יְהֹוָ֣ה",
+          "elyon": "יְהֹוָ֣ה"
+        },
+        {
+          "coordinate": "16:9",
+          "tachton": "אֱלֹהֶ֑יךָ",
+          "elyon": "אֱלֹהֶ֑יךָ"
+        },
+        {
+          "coordinate": "16:10",
+          "tachton": "לְמַ֣עַן ׀",
+          "elyon": "לְמַ֣עַן ׀"
+        },
+        {
+          "coordinate": "16:11",
+          "tachton": "יַאֲרִיכֻ֣ן",
+          "elyon": "יַאֲרִיכֻ֣ן"
+        },
+        {
+          "coordinate": "16:12",
+          "tachton": "יָמֶ֗יךָ",
+          "elyon": "יָמֶ֗יךָ"
+        },
+        {
+          "coordinate": "16:13",
+          "tachton": "וּלְמַ֙עַן֙",
+          "elyon": "וּלְמַ֙עַן֙"
+        },
+        {
+          "coordinate": "16:14",
+          "tachton": "יִ֣יטַב",
+          "elyon": "יִ֣יטַב"
+        },
+        {
+          "coordinate": "16:15",
+          "tachton": "לָ֔ךְ",
+          "elyon": "לָ֔ךְ"
+        },
+        {
+          "coordinate": "16:16",
+          "tachton": "עַ֚ל",
+          "elyon": "עַ֚ל"
+        },
+        {
+          "coordinate": "16:17",
+          "tachton": "הָֽאֲדָמָ֔ה",
+          "elyon": "הָֽאֲדָמָ֔ה"
+        },
+        {
+          "coordinate": "16:18",
+          "tachton": "אֲשֶׁר־",
+          "elyon": "אֲשֶׁר־"
+        },
+        {
+          "coordinate": "16:19",
+          "tachton": "יְהֹוָ֥ה",
+          "elyon": "יְהֹוָ֥ה"
+        },
+        {
+          "coordinate": "16:20",
+          "tachton": "אֱלֹהֶ֖יךָ",
+          "elyon": "אֱלֹהֶ֖יךָ"
+        },
+        {
+          "coordinate": "16:21",
+          "tachton": "נֹתֵ֥ן",
+          "elyon": "נֹתֵ֥ן"
+        },
+        {
+          "coordinate": "16:22",
+          "tachton": "לָֽךְ׃",
+          "elyon": "לָֽךְ׃"
+        },
+        {
+          "coordinate": "17:1",
+          "tachton": "לֹ֥א",
+          "elyon": "לֹ֖א"
+        },
+        {
+          "coordinate": "17:2",
+          "tachton": "תִרְצָ֖ח",
+          "elyon": "תִּרְצָֽח׃"
+        },
+        {
+          "coordinate": "17:4",
+          "tachton": "וְלֹ֣א",
+          "elyon": "וְלֹ֖א"
+        },
+        {
+          "coordinate": "17:5",
+          "tachton": "תִנְאָ֑ף",
+          "elyon": "תִּנְאָֽף׃"
+        },
+        {
+          "coordinate": "17:7",
+          "tachton": "וְלֹ֣א",
+          "elyon": "וְלֹ֖א"
+        },
+        {
+          "coordinate": "17:8",
+          "tachton": "תִגְנֹ֔ב",
+          "elyon": "תִּגְנֹֽב׃"
+        },
+        {
+          "coordinate": "17:10",
+          "tachton": "וְלֹֽא־",
+          "elyon": "וְלֹֽא־"
+        },
+        {
+          "coordinate": "17:11",
+          "tachton": "תַעֲנֶ֥ה",
+          "elyon": "תַעֲנֶ֥ה"
+        },
+        {
+          "coordinate": "17:12",
+          "tachton": "בְרֵֽעֲךָ֖",
+          "elyon": "בְרֵֽעֲךָ֖"
+        },
+        {
+          "coordinate": "17:13",
+          "tachton": "עֵ֥ד",
+          "elyon": "עֵ֥ד"
+        },
+        {
+          "coordinate": "17:14",
+          "tachton": "שָֽׁוְא׃",
+          "elyon": "שָֽׁוְא׃"
+        },
+        {
+          "coordinate": "18:1",
+          "tachton": "וְלֹ֥א",
+          "elyon": "וְלֹ֥א"
+        },
+        {
+          "coordinate": "18:2",
+          "tachton": "תַחְמֹ֖ד",
+          "elyon": "תַחְמֹ֖ד"
+        },
+        {
+          "coordinate": "18:3",
+          "tachton": "אֵ֣שֶׁת",
+          "elyon": "אֵ֣שֶׁת"
+        },
+        {
+          "coordinate": "18:4",
+          "tachton": "רֵעֶ֑ךָ",
+          "elyon": "רֵעֶ֑ךָ"
+        },
+        {
+          "coordinate": "18:6",
+          "tachton": "וְלֹ֨א",
+          "elyon": "וְלֹ֨א"
+        },
+        {
+          "coordinate": "18:7",
+          "tachton": "תִתְאַוֶּ֜ה",
+          "elyon": "תִתְאַוֶּ֜ה"
+        },
+        {
+          "coordinate": "18:8",
+          "tachton": "בֵּ֣ית",
+          "elyon": "בֵּ֣ית"
+        },
+        {
+          "coordinate": "18:9",
+          "tachton": "רֵעֶ֗ךָ",
+          "elyon": "רֵעֶ֗ךָ"
+        },
+        {
+          "coordinate": "18:10",
+          "tachton": "שָׂדֵ֜הוּ",
+          "elyon": "שָׂדֵ֜הוּ"
+        },
+        {
+          "coordinate": "18:11",
+          "tachton": "וְעַבְדּ֤וֹ",
+          "elyon": "וְעַבְדּ֤וֹ"
+        },
+        {
+          "coordinate": "18:12",
+          "tachton": "וַאֲמָתוֹ֙",
+          "elyon": "וַאֲמָתוֹ֙"
+        },
+        {
+          "coordinate": "18:13",
+          "tachton": "שׁוֹר֣וֹ",
+          "elyon": "שׁוֹר֣וֹ"
+        },
+        {
+          "coordinate": "18:14",
+          "tachton": "וַחֲמֹר֔וֹ",
+          "elyon": "וַחֲמֹר֔וֹ"
+        },
+        {
+          "coordinate": "18:15",
+          "tachton": "וְכֹ֖ל",
+          "elyon": "וְכֹ֖ל"
+        },
+        {
+          "coordinate": "18:16",
+          "tachton": "אֲשֶׁ֥ר",
+          "elyon": "אֲשֶׁ֥ר"
+        },
+        {
+          "coordinate": "18:17",
+          "tachton": "לְרֵעֶֽךָ׃",
+          "elyon": "לְרֵעֶֽךָ׃"
+        }
+      ]
+    }
+  ]
+}

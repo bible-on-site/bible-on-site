@@ -38,6 +38,7 @@ object SearchCopy {
 
     /** Empty-results status. */
     const val NO_RESULTS = "לא נמצאו תוצאות"
+    const val LOAD_MORE = "טעינת תוצאות נוספות"
 
     /** Empty-history label. */
     const val NO_RECENT = "עדיין אין חיפושים אחרונים"
