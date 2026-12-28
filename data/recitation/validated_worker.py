@@ -24,7 +24,7 @@ SAMPLE_DIGEST = "3cf4518992e002fb54d088e30e4d54ed4337e71cd676d52c07bf0b72a53b629
 # re-baselined suite records this exact benchmark.py/whisper_experiment.py pair;
 # stale hashes fail qualification instead of admitting a different source.
 ARCHIVED_RUNNER = {
-    "benchmark": "b50b7905b060560d5527c9708b7ba9d3c142e6bb32a76fbfdf8d88af417148b2",
+    "benchmark": "e3018b7f4bd0d21234e773728d8f3faf60dccc0d690cb28a5a1b80b329ae2b47",
     "experiment": "80094974c3b05925e23e536c1eefd0ad6f5b7e0ce69ae1cc5860dc886df562ea",
 }
 

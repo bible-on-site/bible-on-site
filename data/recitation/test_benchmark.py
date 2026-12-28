@@ -4,6 +4,7 @@ from copy import deepcopy
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -143,6 +144,12 @@ class GoldenComparisonTests(unittest.TestCase):
                         benchmark.run(goldens, Path("missing-recordings"), Path("missing-output"), ["baseline"], [338])
                     with self.assertRaisesRegex(ValueError, "Original held-control pipeline changed"):
                         held_controls.run(Path("missing-recordings"), Path("missing-output"))
+
+    def test_acceptance_pipeline_accepts_current_and_preserved_baseline_names(self):
+        current = SimpleNamespace(ACCEPTANCE_PIPELINE={"version": 3}, TRUSTED_PIPELINE={"version": 2})
+        preserved = SimpleNamespace(TRUSTED_PIPELINE={"version": 3})
+        self.assertIs(benchmark.trusted_acceptance_pipeline(current), current.ACCEPTANCE_PIPELINE)
+        self.assertIs(benchmark.trusted_acceptance_pipeline(preserved), preserved.TRUSTED_PIPELINE)
 
     def test_source_hashes_are_independent_of_checkout_line_endings(self):
         with tempfile.TemporaryDirectory() as folder:

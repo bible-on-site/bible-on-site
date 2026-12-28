@@ -24,7 +24,17 @@ from alignment import load_chapters, text_hash, validate_timings, words_for
 from awake import keep_awake
 from model_versions import ALIGN_MODEL, ALIGN_REVISION, ASR_MODEL, ASR_REVISION
 from recite import ROOT, align_track, audio_hash, decode, duration, transcribe, write_json
-from trusted import ACCEPTANCE_PIPELINE, approve_alignment
+import trusted
+from trusted import approve_alignment
+
+
+def trusted_acceptance_pipeline(module):
+    if hasattr(module, "ACCEPTANCE_PIPELINE"):
+        return module.ACCEPTANCE_PIPELINE
+    return module.TRUSTED_PIPELINE
+
+
+ACCEPTANCE_PIPELINE = trusted_acceptance_pipeline(trusted)
 from whisper_experiment import PROFILES, experimental_memory
 
 BASELINE_TAG = "recitation-baseline-2026-12-28"
