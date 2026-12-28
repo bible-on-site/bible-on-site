@@ -200,6 +200,7 @@ public sealed class ReaderChrome
     private object? _readerTransition;
     private double _readerTransitionWidth;
     private (bool InputTransparent, Action RestoreAccessibility)? _readerInteraction;
+    private PreferencesService? _spreadPreferences;
     private bool _spreadActive;
     private bool _articlesSpreadActive;
     private Thickness _readingBaseMargin;
@@ -247,6 +248,10 @@ public sealed class ReaderChrome
             }
         }
         _ui.ContentArea.SizeChanged += OnReaderViewportResized;
+        if (SupportsWideCompanionSpread)
+        {
+            _ui.ContentArea.Loaded += OnReaderViewportLoaded;
+        }
         _ui.ContentArea.Unloaded += OnReaderViewportUnloaded;
 
         _ui.BottomBar.PerushimToggleRequested += OnPerushimToggleRequested;
@@ -329,6 +334,8 @@ public sealed class ReaderChrome
         _ui.BottomBar.IsVisible = true;
         _ui.FanMenu.IsVisible = !Config.HomeUxPreview.Enabled;
         _actions.FullscreenStateChanged?.Invoke(false);
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(this, EventArgs.Empty);
     }
 
     /// <summary>Desktop F11 — flips between fullscreen and the normal reader chrome.</summary>
@@ -509,8 +516,10 @@ public sealed class ReaderChrome
 
     private bool TryGetWideSpreadPlan(out DesktopSpreadPlan plan)
     {
-        plan = DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width);
-        return SupportsWideCompanionSpread && plan.IsActive;
+        plan = SupportsWideCompanionSpread
+            ? DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width, Math.Max(1.0, PreferencesService.Instance.FontFactor))
+            : DesktopSpreadPlan.None;
+        return plan.IsActive;
     }
 
     private static Thickness MarginOf(object? element) => element is View view ? view.Margin : new Thickness();
@@ -630,12 +639,19 @@ public sealed class ReaderChrome
             return;
         }
 
+        RefreshCompanionLayout();
+    }
+
+    private void RefreshCompanionLayout()
+    {
         if (IsShowingArticles)
         {
             var useSpread = TryGetWideSpreadPlan(out _);
             if (useSpread != _articlesSpreadActive)
             {
-                FinishReaderMode(true, notify: false);
+                var wasTransitioning = _readerTransition is not null;
+                CancelReaderTransition();
+                FinishReaderMode(true, notify: wasTransitioning);
                 return;
             }
             ApplyCompanionSpreadLayout(true);
@@ -648,11 +664,30 @@ public sealed class ReaderChrome
         }
     }
 
+    private void OnReaderViewportLoaded(object? sender, EventArgs e)
+    {
+        if (_spreadPreferences is not null) { return; }
+        _spreadPreferences = PreferencesService.Instance;
+        _spreadPreferences.PreferencesChanged += OnSpreadPreferencesChanged;
+        OnSpreadPreferencesChanged(sender, e);
+    }
+
     private void OnReaderViewportUnloaded(object? sender, EventArgs e)
     {
+        if (_spreadPreferences is not null)
+        {
+            _spreadPreferences.PreferencesChanged -= OnSpreadPreferencesChanged;
+            _spreadPreferences = null;
+        }
         if (_readerTransition is null) { return; }
         CancelReaderTransition();
         FinishReaderMode(IsShowingArticles, notify: false);
+    }
+
+    private void OnSpreadPreferencesChanged(object? sender, EventArgs e)
+    {
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(sender, e);
     }
 
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
@@ -794,5 +829,7 @@ public sealed class ReaderChrome
         _ui.ExitFullscreenButton.ResetPosition();
         _ui.ExitFullscreenButton.IsVisible = true;
         _actions.FullscreenStateChanged?.Invoke(true);
+        RefreshCompanionLayout();
+        OnPerushimLayoutChanged(this, EventArgs.Empty);
     }
 }

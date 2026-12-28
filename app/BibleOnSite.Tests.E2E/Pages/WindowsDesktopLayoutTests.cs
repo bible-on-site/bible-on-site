@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BibleOnSite.Tests.E2E.Fixtures;
+using BibleOnSite.Tests.E2E.Navigation;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 
@@ -309,5 +310,90 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
         var artifacts = Path.GetFullPath(Path.Join(AppContext.BaseDirectory, "..", "..", "..", "..", "..", ".artifacts"));
         Directory.CreateDirectory(artifacts);
         return artifacts;
+    }
+}
+
+[Collection(nameof(LegacyNavigationCollection))]
+public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fixture)
+{
+    [Fact]
+    public async Task TogglingDockedSidebar_CollapsesAndRestoresSpreadWithoutClippingThePerek()
+    {
+        (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
+        var scale = fixture.WindowScale();
+        var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var width = Math.Min(1320, desktopWidth - 60);
+        width.Should().BeGreaterThan(1100, "the window must fit the spread only while the sidebar is closed");
+        await fixture.ResizeLogicalAsync(width, 840);
+        fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
+
+        var paneWasOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any();
+        if (paneWasOpen) { await ToggleSidebarAsync(); }
+
+        try
+        {
+            var chapter = (await WaitForRenderedAsync("PerekSource")).Name;
+            await ClickAsync("ArticlesButton");
+            var wideArticles = (await WaitForRenderedAsync("ReaderArticlesView")).BoundingRectangle;
+            var wideReading = (await WaitForRenderedAsync("PerekReadingColumn")).BoundingRectangle;
+            wideArticles.Right.Should().BeLessThanOrEqualTo(wideReading.Left + 4);
+
+            await ToggleSidebarAsync();
+            var sidebar = await WaitForRenderedAsync("FlyoutAlHaperek");
+            var collapsed = await fixture.WaitForElementAsync(window =>
+                Rendered(window, "ReaderArticlesView").FirstOrDefault(articles =>
+                    articles.BoundingRectangle.Width > wideArticles.Width + 100 * scale
+                    && !Rendered(window, "PerekReadingColumn").Any()));
+            collapsed.Should().NotBeNull("docking navigation leaves articles in single-pane mode");
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+
+            await ClickAsync("TextButton");
+            var dockedReading = await WaitForRenderedAsync("PerekReadingColumn");
+            var readingBounds = dockedReading.BoundingRectangle;
+            (readingBounds.Width / scale).Should().BeGreaterThanOrEqualTo(700);
+            fixture.MainWindow.BoundingRectangle.Contains(readingBounds).Should().BeTrue(
+                "the reading column stays inside the resized window");
+            readingBounds.IntersectsWith(sidebar.BoundingRectangle).Should().BeFalse(
+                "the docked sidebar must not obscure scripture");
+            (await WaitForRenderedAsync("PasukText")).Should().NotBeNull();
+            Rendered(fixture.MainWindow, "PerekReadingColumn").Should().ContainSingle(
+                "no adjacent perek may become visible beside the docked sidebar");
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+
+            await ClickAsync("ArticlesButton");
+            await WaitForRenderedAsync("ReaderArticlesView");
+            await ToggleSidebarAsync();
+            var restored = await fixture.WaitForElementAsync(window =>
+                Rendered(window, "PerekReadingColumn").FirstOrDefault(reading =>
+                    Rendered(window, "ReaderArticlesView").Any(articles =>
+                        articles.BoundingRectangle.Right <= reading.BoundingRectangle.Left + 4)));
+            restored.Should().NotBeNull("closing navigation restores both RTL spread lanes");
+            Rendered(fixture.MainWindow, "PerekReadingColumn").Should().ContainSingle();
+            (await WaitForRenderedAsync("PerekSource")).Name.Should().Be(chapter);
+        }
+        finally
+        {
+            if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any() != paneWasOpen)
+            {
+                await ToggleSidebarAsync();
+            }
+        }
+    }
+
+    private IEnumerable<AutomationElement> Rendered(AutomationElement window, string automationId) =>
+        window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
+            .Where(element => fixture.HasCenterInsideWindow(element) && fixture.IsRenderedAtCenter(element));
+
+    private async Task<AutomationElement> WaitForRenderedAsync(string automationId) =>
+        await fixture.WaitForElementAsync(window => Rendered(window, automationId).FirstOrDefault())
+            ?? throw new InvalidOperationException($"{automationId} must render inside the window.");
+
+    private Task ToggleSidebarAsync() => ClickAsync("TitleBarNavigationButton");
+
+    private async Task ClickAsync(string automationId)
+    {
+        var button = await WaitForRenderedAsync(automationId);
+        fixture.ActivateWindow();
+        fixture.Click(button);
     }
 }
