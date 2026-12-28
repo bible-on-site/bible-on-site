@@ -208,17 +208,24 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-js
         with:
-          module: devops
-          directory: devops
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitignore
+            /devops/package.json
+            /devops/github/ci/root-evidence-guard.mjs
+            /devops/github/ci/root-evidence-guard.test.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
       # Unconditional index scan, independent of determine_changes (#3319):
       # a PR that only adds root evidence must fail here.
       - name: Reject tracked repository-root evidence
         working-directory: devops
         run: |
-          bun run test:root-evidence-guard
-          bun run verify:root-evidence-guard
+          npm run test:root-evidence-guard
+          npm run verify:root-evidence-guard
 
   migration_dashboard:
     timeout-minutes: 5
