@@ -1,6 +1,20 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
+#if os(Linux)
+let featureState = Target.target(
+    name: "TanahFeatureState",
+    dependencies: ["TanahCore"],
+    path: "Sources/TanahFeatureState/ReaderContracts"
+)
+#else
+let featureState = Target.target(
+    name: "TanahFeatureState",
+    dependencies: ["TanahCore", "TanahPlatform"],
+    resources: [.process("Resources")]
+)
+#endif
+
 let package = Package(
     name: "TanahFoundation",
     platforms: [
@@ -15,10 +29,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "TanahCore"),
-        .target(
-            name: "TanahFeatureState",
-            dependencies: ["TanahCore"]
-        ),
+        featureState,
         .testTarget(name: "TanahFoundationTests", dependencies: ["TanahCore", "TanahFeatureState"])
     ]
 )
