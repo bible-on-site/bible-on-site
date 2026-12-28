@@ -14,10 +14,12 @@
 		A4384000000000000000000A /* AlHeperekUI-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A4384000000000000000000B /* AlHeperekUI-Bold.ttf */; };
 		A4384000000000000000000C /* AlHeperek-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = A4384000000000000000000D /* AlHeperek-license.txt */; };
 		AA4327990000000000000001 /* ReaderRecitationBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000002 /* ReaderRecitationBar.swift */; };
+		5C4A9E000000000000000001 /* ReaderScriptureSharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */; };
 		AA4327990000000000000003 /* RecitationModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000004 /* RecitationModelTests.swift */; };
 		AA4327990000000000000005 /* PlaybackAudioOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000006 /* PlaybackAudioOwnershipTests.swift */; };
 		AA4327990000000000000007 /* ReaderRecitationControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327990000000000000008 /* ReaderRecitationControllerTests.swift */; };
 		AA4327990000000000000009 /* ReaderRecitationChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432799000000000000000A /* ReaderRecitationChecks.swift */; };
+		5C4A9E000000000000000201 /* ReaderSharingChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4A9E000000000000000202 /* ReaderSharingChecks.swift */; };
 		AA432799000000000000000B /* recitation.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = AA432799000000000000000C /* recitation.sqlite */; };
 		362E233B429DF5A07C266227 /* ShellComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */; };
 		EB085C968037748FD9C404AB /* ShellNavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */; };
@@ -89,6 +91,7 @@
 		86B30C571FA4FD1B038E1901 /* PerekCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */; };
 		51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */; };
 		9C8E73337C398348D159A320 /* ShellNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */; };
+		5C4A9E000000000000000101 /* ScriptureShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4A9E000000000000000102 /* ScriptureShareTests.swift */; };
 		9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */; };
 		7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */; };
 		AA1000000000000000000001 /* TanahDaily929UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000003 /* TanahDaily929UITests.swift */; };
@@ -125,10 +128,12 @@
 		A4384000000000000000000B /* AlHeperekUI-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AlHeperekUI-Bold.ttf; sourceTree = "<group>"; };
 		A4384000000000000000000D /* AlHeperek-license.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = AlHeperek-license.txt; sourceTree = "<group>"; };
 		AA4327990000000000000002 /* ReaderRecitationBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationBar.swift; sourceTree = "<group>"; };
+		5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScriptureSharing.swift; sourceTree = "<group>"; };
 		AA4327990000000000000004 /* RecitationModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecitationModelTests.swift; sourceTree = "<group>"; };
 		AA4327990000000000000006 /* PlaybackAudioOwnershipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackAudioOwnershipTests.swift; sourceTree = "<group>"; };
 		AA4327990000000000000008 /* ReaderRecitationControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationControllerTests.swift; sourceTree = "<group>"; };
 		AA432799000000000000000A /* ReaderRecitationChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderRecitationChecks.swift; sourceTree = "<group>"; };
+		5C4A9E000000000000000202 /* ReaderSharingChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSharingChecks.swift; sourceTree = "<group>"; };
 		AA432799000000000000000C /* recitation.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../data/recitation/recitation.sqlite"; sourceTree = "<group>"; };
 		C21CB2BD5DB2F1EB2552E187 /* ShellComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellComposition.swift; sourceTree = "<group>"; };
 		B677E2DB87C99E7F0CF89E72 /* ShellNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigationController.swift; sourceTree = "<group>"; };
@@ -197,6 +202,7 @@
 		32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerekCatalogServiceTests.swift; sourceTree = "<group>"; };
 		D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteRestorationTests.swift; sourceTree = "<group>"; };
 		AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigationTests.swift; sourceTree = "<group>"; };
+		5C4A9E000000000000000102 /* ScriptureShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptureShareTests.swift; sourceTree = "<group>"; };
 		E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupConnectivityTests.swift; sourceTree = "<group>"; };
 		8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellViewModelScenePhaseTests.swift; sourceTree = "<group>"; };
 		AA1000000000000000000002 /* TanahDaily929UITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TanahDaily929UITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -297,6 +303,7 @@
 				AA4327000000000000000028 /* PreferencesView.swift */,
 				AA432700000000000000002A /* SearchView.swift */,
 				AA4327990000000000000002 /* ReaderRecitationBar.swift */,
+				5C4A9E000000000000000002 /* ReaderScriptureSharing.swift */,
 				FE437029F0B582206D142E83 /* Assets.xcassets */,
 			);
 			path = TanahDaily929;
@@ -327,6 +334,7 @@
 				32D48CF73215A9DBABA67939 /* PerekCatalogServiceTests.swift */,
 				D34B7FD5818097E658BE9BEF /* RouteRestorationTests.swift */,
 				AA0F986F4B6F2891CB3CF694 /* ShellNavigationTests.swift */,
+				5C4A9E000000000000000102 /* ScriptureShareTests.swift */,
 				E608907EC9C9B8E6D4BA1355 /* StartupConnectivityTests.swift */,
 				8D1A4CCE91764C3E93C5E102 /* ShellViewModelScenePhaseTests.swift */,
 				AABBCC000000000000000013 /* FlipBookTests.swift */,
@@ -359,6 +367,7 @@
 				AA4327000000000000000106 /* ReaderPreferencesChecks.swift */,
 				AA4327000000000000000108 /* ReaderLinkAndResizeChecks.swift */,
 				AA432799000000000000000A /* ReaderRecitationChecks.swift */,
+				5C4A9E000000000000000202 /* ReaderSharingChecks.swift */,
 			);
 			path = TanahDaily929UITests;
 			sourceTree = "<group>";
@@ -561,6 +570,7 @@
 				AA4327000000000000000027 /* PreferencesView.swift in Sources */,
 				AA4327000000000000000029 /* SearchView.swift in Sources */,
 				AA4327990000000000000001 /* ReaderRecitationBar.swift in Sources */,
+				5C4A9E000000000000000001 /* ReaderScriptureSharing.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -590,6 +600,7 @@
 				86B30C571FA4FD1B038E1901 /* PerekCatalogServiceTests.swift in Sources */,
 				51E997F7FFBA5D3E7A63B8E1 /* RouteRestorationTests.swift in Sources */,
 				9C8E73337C398348D159A320 /* ShellNavigationTests.swift in Sources */,
+				5C4A9E000000000000000101 /* ScriptureShareTests.swift in Sources */,
 				9E07CCD195100C306CF4450C /* StartupConnectivityTests.swift in Sources */,
 				7F2B60D75D0343C2B39EB881 /* ShellViewModelScenePhaseTests.swift in Sources */,
 				AABBCC000000000000000012 /* FlipBookTests.swift in Sources */,
@@ -622,6 +633,7 @@
 				AA4327000000000000000105 /* ReaderPreferencesChecks.swift in Sources */,
 				AA4327000000000000000107 /* ReaderLinkAndResizeChecks.swift in Sources */,
 				AA4327990000000000000009 /* ReaderRecitationChecks.swift in Sources */,
+				5C4A9E000000000000000201 /* ReaderSharingChecks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

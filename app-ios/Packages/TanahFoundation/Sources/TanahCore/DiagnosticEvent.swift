@@ -37,6 +37,22 @@ public struct DiagnosticEvent: Equatable, Sendable {
     /// Sanitized error type, without its message.
     public let errorType: String?
 
+    package init(
+        severity: DiagnosticSeverity,
+        component: String,
+        action: String,
+        detail: String,
+        subject: String?,
+        errorType: String?
+    ) {
+        self.severity = severity
+        self.component = component
+        self.action = action
+        self.detail = detail
+        self.subject = subject
+        self.errorType = errorType
+    }
+
     /// Formats the stable single-line message passed to platform logging.
     public var logMessage: String {
         var message = "\(component).\(action)"
