@@ -102,5 +102,14 @@ describe("perush reads", () => {
 
 			await expect(getPerushNotesForPerekBatch(14, [1])).rejects.toThrow("500");
 		});
+
+		it("rejects invalid perekId before fetching", async () => {
+			const fetchSpy = jest.spyOn(global, "fetch");
+
+			await expect(getPerushNotesForPerekBatch(0, [1])).rejects.toThrow(
+				RangeError,
+			);
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
 	});
 });

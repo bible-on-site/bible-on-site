@@ -1,6 +1,21 @@
 import type { PerushNote } from "@/lib/perushim";
 import type { ReadingProgressUnit } from "@/lib/reading-metrics/types";
 
+function buildPerushReadsUrl(
+	read: "notes" | "units",
+	perekId: number,
+	perushIds: number[],
+): string {
+	if (!Number.isInteger(perekId) || perekId < 1 || perekId > 929) {
+		throw new RangeError(`Invalid perekId: ${perekId}`);
+	}
+	const params = new URLSearchParams({
+		read,
+		perushIds: perushIds.map((id) => String(Math.trunc(id))).join(","),
+	});
+	return `/api/tanah/perush-reads/${encodeURIComponent(String(perekId))}?${params.toString()}`;
+}
+
 async function readPerushim<T>({
 	read,
 	perekId,
@@ -10,9 +25,7 @@ async function readPerushim<T>({
 	perekId: number;
 	perushIds: number[];
 }): Promise<Record<number, T[]>> {
-	const response = await fetch(
-		`/api/tanah/perush-reads/${perekId}?read=${read}&perushIds=${perushIds.join(",")}`,
-	);
+	const response = await fetch(buildPerushReadsUrl(read, perekId, perushIds));
 	if (!response.ok) {
 		throw new Error(`Commentary ${read} read failed: ${response.status}`);
 	}
