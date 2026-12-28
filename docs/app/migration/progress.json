@@ -80,10 +80,11 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The Moadim catalogue shows its last successful response offline, degrades to a clean empty state without a cache, and refreshes in place on reconnect even if the previous refresh succeeded.",
+			"status": "verified",
+			"note": "API 35 UiAutomator tests open Moadim from Home in airplane mode with and without a cache. Restoring connectivity displays an edited catalogue in the same activity.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798421138-moadim-offline-reconnect/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MoadimCatalogueUiAutomatorTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MoadimCatalogueUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798472354-android-moadim-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MoadimShellParityUiAutomatorTest.kt"
 			],
 			"criteria": ["learning-calendar#AC-6", "learning-calendar#AC-7"]
 		},
@@ -318,7 +319,14 @@
 			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure.",
 			"blocker": "Masora playback and Moadim article mode and section playback remain open. Device comparison and Moadim offline/reconnect verification are pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
-			"criteria": ["division-readers#AC-3", "division-readers#AC-4"]
+			"criteria": ["division-readers#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On API 35, entering from Home offline shows the last successful catalogue. Reconnecting replaces it with the edited response without restarting or updating the app.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798472354-android-moadim-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MoadimShellParityUiAutomatorTest.kt"],
+			"criteria": ["division-readers#AC-4"]
 		},
 		{
 			"platforms": ["android"],
