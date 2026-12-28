@@ -1,0 +1,174 @@
+package com.tanah.daily929.dev
+
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiObject2
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.recitation.RecitationState
+import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val MISMATCH_HINT = "ההקלטה אינה תואמת לטקסט המותקן"
+private const val FOLLOWED_WORDS = 12
+private const val PREVIEW_WORD_MS = 500.0
+
+/** recitation AC-1 to AC-5 through the product reader controls. */
+@RunWith(AndroidJUnit4::class)
+class RecitationParityUiAutomatorTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val harness = AdaptiveDeviceHarness(instrumentation)
+    private val device = harness.device
+
+    /** Skips the lanes without the product shell. */
+    @Before
+    fun setUp() {
+        harness.assumeProductShellLane()
+    }
+
+    /** Removes the synthetic recording. */
+    @After
+    fun tearDown() {
+        instrumentation.resetRecitationState()
+    }
+
+    /** AC-1: browsing leaves other audio alone; playback interrupts it and then hands it back. */
+    @Test
+    fun otherAudioIsInterruptedOnlyWhilePlaying() {
+        val manager = instrumentation.targetContext.getSystemService(AudioManager::class.java)
+        val changes = CopyOnWriteArrayList<Int>()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setOnAudioFocusChangeListener { changes += it }
+            .build()
+        harness.launchReader()
+        val opened = instrumentation.readerSurface()
+        assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, manager.requestAudioFocus(request))
+        try {
+            harness.launchReader()
+            harness.clickResource("NextPerekButton")
+            harness.clickResource("PrevPerekButton")
+            val surface = instrumentation.readerSurface(opened)
+            instrumentation.await("the first perek") { surface.displayedPerekId == ADAPTIVE_TEST_PEREK_ID }
+            instrumentation.installRecitationFixture(surface)
+            assertEquals("browsing interrupted other audio", emptyList<Int>(), changes.toList())
+
+            resource(ID_PASUK_TEXT).click()
+            instrumentation.await(PLAYBACK) { surface.playingState == RecitationState.PLAYING }
+            instrumentation.await("focus loss") { changes.contains(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
+
+            instrumentation.await("the pasuk to end") { surface.playingState == RecitationState.IDLE }
+            instrumentation.await("focus return") { changes.lastOrNull() == AudioManager.AUDIOFOCUS_GAIN }
+        } finally {
+            manager.abandonAudioFocusRequest(request)
+        }
+    }
+
+    /** AC-2: a recording of another text edition is explained and never plays. */
+    @Test
+    fun mismatchedRecordingIsExplainedAndNeverPlays() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(textMatches = false))
+
+        assertFalse("header play stayed enabled", resource(ID_HEADER_PLAY).isEnabled)
+        resource("PasukText").click()
+        device.waitForIdle()
+        assertEquals(RecitationState.IDLE, instrumentation.onMain { surface.playingState })
+
+        resource("PasukText").longClick()
+        assertTrue(harness.waitForResource(ID_SELECTION_BAR))
+        val button = resource(ID_SELECTION_PLAY)
+        assertFalse("selection play stayed enabled", button.isEnabled)
+        assertEquals(MISMATCH_HINT, button.contentDescription)
+    }
+
+    /** AC-3: a tap plays one pasuk and a double tap opens the focused view without restarting it. */
+    @Test
+    fun tapPlaysOnePasukAndDoubleTapKeepsItPlaying() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = PREVIEW_WORD_MS))
+        val pasuk = device.findObjects(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_PASUK_TEXT))[1]
+        val center = pasuk.visibleCenter
+
+        device.click(center.x, center.y)
+        instrumentation.await("pasuk preview") {
+            surface.playingState == RecitationState.PLAYING && surface.recitation.recitingWord != null
+        }
+        val key = instrumentation.onMain { surface.engine.cursor.playingKey }
+        assertTrue("not a single pasuk request: $key", key?.startsWith("pasuk:$ADAPTIVE_TEST_PEREK_ID:") == true)
+        val before = instrumentation.onMain { surface.engine.resumePoint?.sourceMs ?: 0.0 }
+
+        instrumentation.doubleTapAt(center.x, center.y)
+        assertTrue("focused view did not open", harness.waitForResource("FocusedPasukOverlay"))
+        assertEquals(key, instrumentation.onMain { surface.engine.cursor.playingKey })
+        assertEquals(RecitationState.PLAYING, instrumentation.onMain { surface.playingState })
+        assertTrue("audio restarted", instrumentation.onMain { surface.engine.resumePoint!!.sourceMs } > before)
+    }
+
+    /** AC-4: chapter playback highlights the sounding word and scrolls it into view. */
+    @Test
+    fun chapterPlaybackHighlightsAndFollowsTheSpokenPasuk() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface)
+        instrumentation.runOnMainSync { surface.preferences.recitationSpeed = 2.0 }
+        val top = instrumentation.onMain { surface.pageScrollY }
+
+        harness.clickResource(ID_HEADER_PLAY)
+        val spoken = mutableSetOf<Pair<Int, Int>>()
+        instrumentation.await("auto-scroll") {
+            surface.recitation.recitingWord?.let { spoken += it.pasuk to it.segment }
+            surface.pageScrollY > top
+        }
+        assertTrue("words were not highlighted in turn", spoken.size > FOLLOWED_WORDS)
+        instrumentation.await("the spoken pasuk on screen") {
+            surface.recitation.recitingWord?.let { surface.isPasukOnScreen(it.pasuk) } == true
+        }
+    }
+
+    /** AC-5: the selection bar recites the selected pesukim and nothing else. */
+    @Test
+    fun selectionPlaysExactlyTheSelectedPesukim() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface)
+        val rows = device.findObjects(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_PASUK_TEXT))
+        val third = rows[2].visibleCenter
+
+        rows[0].longClick()
+        assertTrue(harness.waitForResource(ID_SELECTION_BAR))
+        instrumentation.await("the first selection") { surface.controller.selectedPasukNums.size == 1 }
+        device.click(third.x, third.y)
+        instrumentation.await("two selected pesukim") { surface.controller.selectedPasukNums.size == 2 }
+        val selected = instrumentation.onMain { surface.controller.selectedPasukNums.toSet() }
+
+        harness.clickResource(ID_SELECTION_PLAY)
+        val heard = surface.collectSpokenPesukim()
+        assertEquals(selected, heard)
+    }
+
+    private fun PerekReaderSurface.collectSpokenPesukim(): Set<Int> {
+        val heard = mutableSetOf<Int>()
+        var started = false
+        instrumentation.await("selection playback to end") {
+            recitation.recitingWord?.let { heard += it.pasuk }
+            started = started || playingState == RecitationState.PLAYING
+            started && playingState == RecitationState.IDLE
+        }
+        return heard
+    }
+
+    private fun resource(id: String): UiObject2 {
+        assertTrue("$id did not appear", harness.waitForResource(id))
+        return device.findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, id))
+    }
+}
