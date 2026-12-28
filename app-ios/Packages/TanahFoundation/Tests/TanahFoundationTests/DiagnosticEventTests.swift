@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 import XCTest
 
 private struct SensitiveLocalizedError: LocalizedError {

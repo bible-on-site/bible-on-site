@@ -132,6 +132,7 @@ test("a one-shard iOS plan builds inside its only leg", () => {
   const build = workflow.slice(workflow.indexOf("\n  build_ios:"), workflow.indexOf("\n  plan_ios:"));
   const legs = workflow.slice(workflow.indexOf("\n  ios:"), workflow.indexOf("\n  merge_ios:"));
   assert(build.includes("needs: plan_ios"));
+	assert(build.includes("needs.plan_ios.outputs.ios-shards != '0'"));
   assert(build.includes("needs.plan_ios.outputs.ios-shards != '1'"));
   assert(legs.includes("needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success')"));
   assert(legs.includes("mode: ${{ needs.plan_ios.outputs.ios-shards == '1' && 'build-and-run' || 'prebuilt-run' }}"));

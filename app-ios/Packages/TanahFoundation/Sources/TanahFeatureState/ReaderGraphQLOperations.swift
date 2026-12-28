@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public struct ReaderAuthor: Decodable, Equatable, Sendable {
     public let id: Int
