@@ -42,6 +42,10 @@ describe("app package PR signing gates", () => {
 		const compile = steps.find((step) => step.name === "Compile Windows Release");
 		assert.equal(compile.if, "${{ inputs.compile_only }}");
 		assert.match(compile.run, /dotnet build .* -c Release -f net11\.0-windows/);
+		assert.match(
+			compile.run,
+			/(?:^|\s)-p:TargetFrameworks=net11\.0-windows10\.0\.19041\.0(?:\s|$)/,
+		);
 		for (const step of steps.filter((step) =>
 			JSON.stringify(step).includes("secrets."),
 		)) {
