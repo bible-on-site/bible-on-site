@@ -34,6 +34,18 @@ class ReaderShareTest {
         assertEquals("", readerShareText("בראשית א", emptyList(), inputs, url))
     }
 
+    /** A partial selection lands on its lowest pasuk, whatever order it was selected in. */
+    @Test
+    fun `a partial selection anchors at its first pasuk in ascending order`() {
+        assertEquals("$url#pasuk-2", ShareCopyComposition.forPerekSelection(1, listOf(4, 2, 3), 31))
+    }
+
+    /** Covering every pasuk is the whole-perek share. */
+    @Test
+    fun `selecting every pasuk drops the anchor`() {
+        assertEquals(url, ShareCopyComposition.forPerekSelection(1, listOf(2, 1), 2))
+    }
+
     private fun pasuk(number: Int, text: String) =
         Pasuk(1, number, text, listOf(PasukSegment(PasukSegment.Type.KTIV, text, 1)))
 }
