@@ -2918,6 +2918,9 @@ jobs:
     timeout-minutes: 15
     name: App iOS Swift package CI
     runs-on: ubuntu-26.04
+    # Swift 6.4 is the first release line published for Ubuntu 26.04. The
+    # official image build verifies the signed swift.org toolchain tarball.
+    container: swift:6.4.4-resolute@sha256:59c13ac6d7906b5e6ce9a8c2173c561ff8e21b9a0da3273a4953d880b3c89b1e
     needs: determine_changes
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
     permissions:
@@ -2927,11 +2930,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-
-      - name: Setup Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.2.1"
 
       - name: Validate Swift formatting
         working-directory: app-ios
