@@ -539,7 +539,7 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "API 35 verifies combined master and scripture-category sizing when turning to the next perek. Article/Tanahpedia relative sizing and system font-scale re-render also have coverage; API 35 also verifies live resizing of the open and pre-rendered neighbouring perek. Live perush, Masora and parasha row sizing is not demonstrated.",
+			"note": "API 35 verifies combined master and scripture-category sizing when turning to the next perek. Article/Tanahpedia relative sizing and system font-scale re-render also have coverage; live updates to the open perek and recycled rows are not demonstrated.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4408",
 				"https://github.com/bible-on-site/bible-on-site/pull/4411",
