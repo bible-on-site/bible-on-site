@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -35,6 +36,8 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -257,15 +260,14 @@ private fun ShellAnimatedDestinations(
     val animationsEnabled = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
-    AnimatedContent(
-        targetState = frame,
-        modifier = Modifier.fillMaxSize(),
+    val transition = updateTransition(frame, label = "ShellNavigation")
+    transition.AnimatedContent(
+        modifier = Modifier.fillMaxSize().ignoreTouchesWhile { transition.currentState != transition.targetState },
         transitionSpec = {
             shellNavigationTransition(
                 animationsEnabled, windowMetrics.hasObstructingHinge, initialState.depth, targetState.depth,
             )
         },
-        label = "ShellNavigation",
         contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
         OrdinaryHingePane(windowMetrics, avoidHinge = target.route !is ShellRoute.PerekReader) { windowMetrics ->
@@ -389,6 +391,16 @@ private fun ScaffoldDestinationContent(
                 navigator = navigator,
             ),
         )
+    }
+}
+
+/** Keeps the second tap of a double tap off the page that is still sliding in. */
+private fun Modifier.ignoreTouchesWhile(active: () -> Boolean): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (active()) event.changes.forEach { it.consume() }
+        }
     }
 }
 
