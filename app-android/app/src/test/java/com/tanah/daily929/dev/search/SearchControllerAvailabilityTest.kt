@@ -39,6 +39,11 @@ internal class SearchControllerAvailabilityTest {
 
         services.packAvailable = true
         assertTrue(controller.hasRegainedAvailableKind())
+
+        controller.search("שלום")
+        assertFalse(checkNotNull(controller.latestPublication).showPerushimDownloadLink)
+        assertFalse(controller.hasRegainedAvailableKind())
+        assertEquals(setOf(SearchKind.PERUSH), controller.filters.enabledKinds())
     }
 
     @Test

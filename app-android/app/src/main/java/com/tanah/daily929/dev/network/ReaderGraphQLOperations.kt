@@ -2,6 +2,12 @@ package com.tanah.daily929.dev.network
 
 import kotlinx.serialization.Serializable
 
+/** Bounded end-to-end budget of the cheap durable starter-revision probe. */
+private const val STARTER_REVISION_TIMEOUT_MILLIS = 2_000
+
+/** Bounded end-to-end budget of the complete starter snapshot fetch. */
+private const val STARTER_FETCH_TIMEOUT_MILLIS = 5_000
+
 /** Author summary consumed by the first reader milestone. */
 @Serializable
 data class ReaderAuthor(
@@ -54,6 +60,7 @@ data class ReaderArticleCoveringSource(
 class GetStarterRevisionOperation : GraphQLOperation<GraphQLNoVariables, GetStarterRevisionOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = STARTER_REVISION_TIMEOUT_MILLIS
     override val variables = GraphQLNoVariables()
     override val variablesSerializer = GraphQLNoVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()
@@ -87,6 +94,7 @@ class GetStarterRevisionOperation : GraphQLOperation<GraphQLNoVariables, GetStar
 class GetStarterOperation : GraphQLOperation<GraphQLNoVariables, GetStarterOperation.ResponseData> {
     override val operationName = OPERATION_NAME
     override val query = QUERY
+    override val timeoutMillis: Int = STARTER_FETCH_TIMEOUT_MILLIS
     override val variables = GraphQLNoVariables()
     override val variablesSerializer = GraphQLNoVariables.serializer()
     override val responseDataDeserializer = ResponseData.serializer()

@@ -45,7 +45,7 @@ internal fun Instrumentation.awaitReaderSurface(timeoutMs: Long): PerekReaderSur
     return null
 }
 
-private fun findReaderSurface(view: View): PerekReaderSurface? = when {
+internal fun findReaderSurface(view: View): PerekReaderSurface? = when {
     view is PerekReaderSurface -> view
     view is ViewGroup -> (0 until view.childCount).asSequence()
         .mapNotNull { index -> findReaderSurface(view.getChildAt(index)) }

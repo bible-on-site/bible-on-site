@@ -132,7 +132,7 @@ private fun Context.withStartupCaches(test: () -> Unit) {
         .map(filesDir::resolve)
         .associateWith { it.takeIf { file -> file.isFile }?.readBytes() }
     try {
-        StarterSnapshotRepository.persist(filesDir, startupSnapshot("cached", CACHED_COUNT))
+        StarterSnapshotRepository.persist(filesDir, startupSnapshot("cached", CACHED_COUNT), AndroidAtomicFileRename)
         MoadimCache(filesDir, AndroidAtomicFileRename).write(
             MoadimCatalogue(listOf(Moed(1, "startup-cache", CACHED_MOED, annualOrder = 1, published = true))),
         )

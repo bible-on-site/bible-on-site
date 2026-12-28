@@ -250,7 +250,8 @@ internal class ProductShellController(
             }
             if (environment.graphQLService == null) {
                 environment.graphQLService = runCatching {
-                    com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
+                    activity.articleService
+                        ?: com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
                 }.getOrNull()
             }
         }
