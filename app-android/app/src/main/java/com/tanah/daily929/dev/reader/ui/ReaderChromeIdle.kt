@@ -14,8 +14,7 @@ internal class ReaderChromeIdle(
     fun onReadingMovement() {
         if (!surface.fullscreen && !hasActiveReaderSurface()) {
             reveal()
-            cancel()
-            handler.postDelayed(hideWhenIdle, COOLDOWN_MS)
+            scheduleHide()
         }
     }
 
@@ -33,10 +32,21 @@ internal class ReaderChromeIdle(
         surface.callbacks?.onOpenPicker()
     }
 
-    fun reveal() {
+    fun revealForInteraction() {
+        if (reveal()) scheduleHide()
+    }
+
+    private fun reveal(): Boolean {
         if (!surface.fullscreen && (!surface.chromeVisible || !surface.bottomBar.isVisible)) {
             surface.navigation.showChrome(true)
+            return true
         }
+        return false
+    }
+
+    private fun scheduleHide() {
+        cancel()
+        handler.postDelayed(hideWhenIdle, COOLDOWN_MS)
     }
 
     private fun applyIdleVisibility() {

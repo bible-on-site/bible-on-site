@@ -133,7 +133,7 @@ class PerekReaderSurface(
         perushimButton.isEnabled = !open
         dockMode.update(open)
         if (open) {
-            chromeIdle.reveal()
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.close()
             perushimChrome.selector.close()
         }
@@ -507,18 +507,18 @@ class PerekReaderSurface(
                 controller.toggleSelection(pasuk.pasukNum)
                 return
             }
-            chromeIdle.reveal()
+            chromeIdle.revealForInteraction()
             recitation.requests.playPasuk(pasuk)
         }
 
         override fun onPasukDoubleTap(pasuk: Pasuk) {
-            chromeIdle.reveal()
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.open(pasuk)
         }
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
-                chromeIdle.reveal()
+                chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
             }
         }
@@ -601,7 +601,7 @@ class PerekReaderSurface(
             }
             titleButton.setOnClickListener {
                 // Tap reveals hidden chrome first; the picker opens on visible chrome.
-                if (chromeVisible) chromeIdle.openPicker() else chromeIdle.reveal()
+                if (chromeVisible) chromeIdle.openPicker() else chromeIdle.revealForInteraction()
             }
             menuButton.id = R.id.ReaderMenuButton
             ProductionAutomation.apply(menuButton, "ReaderMenuButton")
