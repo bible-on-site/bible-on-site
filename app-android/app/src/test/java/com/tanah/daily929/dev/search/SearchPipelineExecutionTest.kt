@@ -70,7 +70,7 @@ internal class SearchPipelineExecutionTest {
                 enabledKinds = setOf(SearchKind.ARTICLES, SearchKind.TANAHPEDIA),
                 enabledSefarim = setOf(1),
                 sort = SearchSort.RELEVANCE,
-                limit = 500,
+                limits = SearchResultLimits(500),
             ),
             services = services,
             isCurrent = { true },

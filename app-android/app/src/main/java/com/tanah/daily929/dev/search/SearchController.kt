@@ -126,9 +126,11 @@ class SearchController(
         // Otherwise cancel-then-type could flip nothing and a stale queued
         // version would still open remote requests before its version probe ran.
         inFlightCancellation = cancellation
-        val limit = if (includeResultWindow) SearchPipelineCore.MAX_RESULTS_LIMIT else resultsLimit
+        val firstPageLimit = resultsLimit
+        val windowLimit = if (includeResultWindow) SearchPipelineCore.MAX_RESULTS_LIMIT else firstPageLimit
+        val limits = SearchResultLimits(firstPageLimit, windowLimit)
         worker.execute {
-            runVersion(version, phrase, isCancelled, cancellation, limit)
+            runVersion(version, phrase, isCancelled, cancellation, limits)
         }
     }
 
@@ -167,7 +169,7 @@ class SearchController(
         phrase: String,
         externalCancellation: AtomicBoolean,
         cancellation: AtomicBoolean,
-        limit: Int,
+        limits: SearchResultLimits,
     ) {
         val services = servicesFactory()
         val input = SearchInput(
@@ -175,7 +177,7 @@ class SearchController(
             enabledKinds = filters.enabledKinds(),
             enabledSefarim = filters.enabledSefarim(),
             sort = sorting,
-            limit = limit,
+            limits = limits,
             contentScope = contentScope,
         )
         val online = safeProbe(networkProbe)

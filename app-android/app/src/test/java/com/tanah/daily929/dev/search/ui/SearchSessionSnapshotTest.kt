@@ -25,7 +25,7 @@ internal class SearchSessionSnapshotTest {
 
     @Test
     fun `restored window grows from the saved visible count by the original page size`() {
-        val session = checkNotNull(SearchSessionSnapshotCodec.deserialize(sessionJson("visibleCount" to "30")))
+        val session = checkNotNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "30")))
         val window = SearchResultWindow.start(session.resultsLimit, session.visibleCount)
         assertEquals(30, window.size)
         assertEquals(40, window.grow(50).size)
@@ -66,8 +66,8 @@ internal class SearchSessionSnapshotTest {
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SEFARIM to """["1"]""")))
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_SORTING to "\"BOGUS\"")))
         assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_QUERY to "1")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson("visibleCount" to "9")))
-        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson("visibleCount" to "51")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "9")))
+        assertNull(SearchSessionSnapshotCodec.deserialize(sessionJson(FIELD_VISIBLE_COUNT to "51")))
     }
 
     private companion object {
@@ -77,6 +77,7 @@ internal class SearchSessionSnapshotTest {
         private const val FIELD_SEFARIM = "sefarim"
         private const val FIELD_SORTING = "sorting"
         private const val FIELD_RESULTS_LIMIT = "resultsLimit"
+        private const val FIELD_VISIBLE_COUNT = "visibleCount"
     }
 
     /** Compact schema fixture — each corruption case overrides exactly one JSON field fragment. */

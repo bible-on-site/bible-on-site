@@ -56,8 +56,9 @@ object SearchPipelineCore {
 
         /** The reference's OptimizedSearchPhrase — only author identity strips the optional honorific. */
         private val authorPhrase = phrase.removePrefix("הרב ")
-        private val hitLimit = input.limit.coerceIn(1, MAX_RESULTS_LIMIT)
+        private val hitLimit = input.limits.window.coerceIn(1, MAX_RESULTS_LIMIT)
         private val results = mutableListOf<SearchResult>()
+        private val additionalTierResults = mutableListOf<SearchResult>()
         private val availability = mutableListOf<String>()
         private var showPerushimDownloadLink = false
         private val completions = java.util.concurrent.LinkedBlockingQueue<SearchRemoteMerge>()
@@ -156,11 +157,13 @@ object SearchPipelineCore {
                         limit = hitLimit,
                         ordering = ordering,
                         contentScope = input.contentScope,
+                        firstPageLimit = if (input.sort == SearchSort.GENERATION) input.limits.firstPage else hitLimit,
                     ),
                     isCancelled = isCancelled,
                 )
                 for (hit in hits) {
-                    results += contentResult(hit, input, phrase, ordering, services)
+                    val target = if (hit.isAdditionalTier) additionalTierResults else results
+                    target += contentResult(hit, input, phrase, ordering, services)
                 }
                 throwIfCancelled(isCancelled)
                 publishStage()
@@ -205,7 +208,12 @@ object SearchPipelineCore {
             if (!isCurrent()) {
                 return
             }
-            val visible = visibleSlice(results, input.sort, hitLimit)
+            val primary = visibleSlice(results, input.sort, hitLimit)
+            val visible = if (primary.size < hitLimit && additionalTierResults.isNotEmpty()) {
+                primary + visibleSlice(additionalTierResults, input.sort, hitLimit - primary.size)
+            } else {
+                primary
+            }
             publish(
                 SearchPublication(
                     results = visible,
