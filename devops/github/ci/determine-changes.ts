@@ -445,9 +445,6 @@ export function detectFlowChanges(files: string[]) {
 	const touches = (paths: string[]) =>
 		files.some((file) => paths.some((path) => isAt(file, path)));
 	const app = MODULES.app;
-	const sharedNotesChanged = files.some((file) =>
-		isModuleChange(file, MODULES.perushim_pipeline),
-	);
 	const appFiles = files.filter(
 		(file) =>
 			!isModuleEvidenceDocumentation(file) &&
@@ -456,6 +453,8 @@ export function detectFlowChanges(files: string[]) {
 				isAt(file, path),
 			),
 	);
+	const sharedNotesChanged =
+		appFiles.length > 0 && detectChanges(files).perushim_pipeline.module_changed;
 	const ios = appFiles.some(
 		(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
 	);
@@ -720,23 +719,20 @@ export function isSchemaOnlyDataChange(files: string[]): boolean {
 	);
 }
 
-function isModuleChange(file: string, rule: ModuleRule): boolean {
-	return (
-		(isAt(file, rule.directory) &&
-			!isModuleEvidenceDocumentation(file) &&
-			!(rule.ciOnlyPattern?.test(file) ?? false)) ||
-		(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
-		(rule.extraModulePattern?.test(file) ?? false)
-	);
-}
-
 export function detectChanges(changedFiles: string[]): ModuleChanges {
 	const rules: Record<ModuleKey, ModuleRule> = MODULES;
 	return Object.fromEntries(
 		Object.entries(rules).map(([key, rule]) => [
 			key,
 			{
-				module_changed: changedFiles.some((file) => isModuleChange(file, rule)),
+				module_changed: changedFiles.some(
+					(file) =>
+						(isAt(file, rule.directory) &&
+							!isModuleEvidenceDocumentation(file) &&
+							!(rule.ciOnlyPattern?.test(file) ?? false)) ||
+						(rule.extraModulePaths ?? []).some((path) => isAt(file, path)) ||
+						(rule.extraModulePattern?.test(file) ?? false),
+				),
 				ci_changed: changedFiles.some(
 					(file) =>
 						rule.ciPaths.some((path) => isAt(file, path)) ||
