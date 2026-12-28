@@ -502,8 +502,8 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "verified",
-			"note": "On API 35, the scripture renderer applies letter spacing while keeping the playback highlight on the active word even when the preceding word has identical text.",
+			"status": "implemented",
+			"note": "On API 35, PasukTextRenderer applies letter spacing while keeping the reciting-word BackgroundColorSpan on the active word even when the preceding word has identical text; end-to-end playback-driven highlight verification under letter spacing remains open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L103"],
 			"criteria": ["text-display#AC-4"]
 		},
