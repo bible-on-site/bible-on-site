@@ -217,17 +217,24 @@ fn is_db_populator_manifest_dir(path: &Path) -> bool {
 }
 
 fn load_test_env(base_path: &Path) -> Result<()> {
-    let test_env_path = base_path.join("../../.test.env");
-    if !test_env_path.exists() {
-        return Ok(());
+    // dotenvy never overwrites a variable that is already present. Load the
+    // historical repository-root file first, then let the checked-in data-level
+    // defaults fill only values the root file and the process environment omit.
+    for test_env_path in [
+        base_path.join("../../../.test.env"),
+        base_path.join("../../.test.env"),
+    ] {
+        if !test_env_path.exists() {
+            continue;
+        }
+        dotenvy::from_path(&test_env_path).with_context(|| {
+            format!(
+                "Failed to load test environment file: {}",
+                test_env_path.display()
+            )
+        })?;
     }
-
-    dotenvy::from_path(&test_env_path).with_context(|| {
-        format!(
-            "Failed to load test environment file: {}",
-            test_env_path.display()
-        )
-    })
+    Ok(())
 }
 
 #[rustfmt::skip]
@@ -1668,7 +1675,10 @@ mod tests {
     use std::env;
     use std::io::Write;
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn cli_from(args: &[&str]) -> Cli {
         let mut argv = vec!["db-populator", "--db-url", "mysql://u:p@localhost/test"];
@@ -1821,6 +1831,49 @@ mod tests {
 
         load_test_env(&manifest_dir).expect("valid .test.env should load");
         assert_eq!(env::var(key), Ok("loaded".to_string()));
+    }
+
+    #[test]
+    fn load_test_env_preserves_root_and_explicit_values_before_data_defaults() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let manifest_dir = write_fake_checkout(temp.path());
+        let suffix = std::process::id();
+        let shared_key = format!("DB_POPULATOR_SHARED_ENV_{suffix}");
+        let data_key = format!("DB_POPULATOR_DATA_ENV_{suffix}");
+        let explicit_key = format!("DB_POPULATOR_EXPLICIT_ENV_{suffix}");
+        let _guard = ENV_LOCK.lock().expect("env test lock poisoned");
+        // SAFETY: this test uses a process-unique variable and ENV_LOCK serializes
+        // the mutation with its restoration; no other test reads that variable.
+        // nosemgrep — Rust 2024 requires unsafe env mutation; serialized and restored.
+        unsafe { env::set_var(&explicit_key, "explicit") };
+        std::fs::write(
+            temp.path().join(".test.env"),
+            format!(
+                "{shared_key}=root
+{explicit_key}=root
+"
+            ),
+        )
+        .expect("failed to write root .test.env");
+        std::fs::write(
+            temp.path().join("data").join(".test.env"),
+            format!(
+                "{shared_key}=data
+{data_key}=data
+{explicit_key}=data
+"
+            ),
+        )
+        .expect("failed to write data .test.env");
+
+        load_test_env(&manifest_dir).expect("both .test.env files should load");
+
+        assert_eq!(env::var(&shared_key), Ok("root".to_string()));
+        assert_eq!(env::var(&data_key), Ok("data".to_string()));
+        assert_eq!(env::var(&explicit_key), Ok("explicit".to_string()));
+        // SAFETY: serialized by ENV_LOCK as documented above.
+        // nosemgrep — Rust 2024 requires unsafe env mutation; serialized and restored.
+        unsafe { env::remove_var(&explicit_key) };
     }
 
     #[test]
