@@ -20,6 +20,128 @@ const load = (name) => {
 const ci = load("ci.yml");
 const jobs = ci.jobs;
 
+function checkoutInputs(job) {
+	const step = jobs[job].steps.find((step) =>
+		step.uses?.startsWith("actions/checkout@"),
+	);
+	assert.equal(step.with["fetch-tags"], false, job);
+	assert.equal(step.with["sparse-checkout-cone-mode"], false, job);
+	return step.with["sparse-checkout"].trim().split("\n").sort();
+}
+
+test("lightweight CI checkouts materialize only their reporting, test, or policy inputs", () => {
+	const devopsBunInputs = [
+		"/devops/bun.lock",
+		"/devops/bunfig.toml",
+		"/devops/package.json",
+	];
+	const { scripts } = JSON.parse(
+		readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+	);
+	const timeoutTests = scripts["test:workflow-timeouts"]
+		.split(" ")
+		.filter((arg) => arg.endsWith(".test.mjs"))
+		.map((path) => `/devops/${path}`);
+	for (const [job, paths] of Object.entries({
+		workflow_timeouts: [
+			...devopsBunInputs,
+			...timeoutTests,
+			"/.github/actions/*/action.yml",
+			"/.github/workflows/*.yaml",
+			"/.github/workflows/*.yml",
+			"/devops/github/ci/assert-no-packaged-credential.mjs",
+			"/devops/github/ci/codacy-coverage.mjs",
+			"/devops/github/ci/pr-artifact.mjs",
+			"/devops/github/ci/release-coverage.mjs",
+			"/devops/github/ci/workflow-timeouts.mjs",
+			"/web/bible-on-site/.test.env",
+			"/web/bible-on-site/Dockerfile",
+		],
+		root_evidence_guard: [
+			"/.gitignore",
+			"/devops/package.json",
+			"/devops/github/ci/root-evidence-guard.mjs",
+			"/devops/github/ci/root-evidence-guard.test.mjs",
+		],
+		migration_dashboard: [
+			...devopsBunInputs,
+			"/.github/actions/setup-js/action.yml",
+			"/devops/migration-dashboard/build.mjs",
+			"/devops/migration-dashboard/build.test.mjs",
+			"/devops/migration-dashboard/check-pr-drift.mjs",
+			"/docs/app/migration/criteria.lock.json",
+			"/docs/app/migration/progress.json",
+			"/docs/app/spec/*.md",
+			"!/docs/app/spec/README.md",
+		],
+		setup_env: ["/web/admin/package.json", "/web/bible-on-site/package.json"],
+		determine_changes: [
+			"/.github/workflows/ci.yml",
+			"/.github/workflows/ci-app-android.yml",
+			"/app-ios/TanahDaily929.xcodeproj/project.pbxproj",
+			"/data/annotations/baseline.py",
+			"/data/annotations/baseline_articles.py",
+			"/data/annotations/encoders.py",
+			"/data/annotations/golden_eval.py",
+			"/data/annotations/llm_detect.py",
+			"/data/annotations/lmfe_transformers.py",
+			"/data/annotations/local_llm.py",
+			"/data/annotations/publish.py",
+			"/devops/package.json",
+			"/devops/github/ci/determine-changes.ts",
+			"/devops/github/ci/determine-changes.test.ts",
+			"/devops/github/ci/fixtures/publish-audited-body.py.fixture",
+			"/devops/github/ci/pending-api-release.mjs",
+			"/devops/github/ci/pending-api-release.test.mjs",
+			"/devops/github/ci/publish-docstring-proof.py",
+			"/devops/github/ci/publish-docstring.mts",
+			"/devops/github/release/gh-api.mjs",
+			"/devops/github/release/recovery-request.mjs",
+			"/devops/github/release/release-provenance.mjs",
+		],
+		website_publish_test_results_to_codecov: ["/codecov.yml"],
+		cross_module_ci: [
+			"/codecov.yml",
+			"/devops/github/ci/codecov-report-state.mjs",
+			"/devops/merge-lcov.mts",
+			"*.c",
+			"*.cpp",
+			"*.cxx",
+			"*.dart",
+			"*.go",
+			"*.h",
+			"*.hpp",
+			"*.kt",
+			"*.m",
+			"*.php",
+			"*.swift",
+			"*.vala",
+		],
+	})) {
+		assert.deepEqual(checkoutInputs(job), paths.sort(), job);
+	}
+});
+
+test("Cross Module CI materializes the whole tree before any repo-wide audits", () => {
+	const steps = jobs.cross_module_ci.steps;
+	const materialize = steps.findIndex(
+		(step) => step.run === "git sparse-checkout disable",
+	);
+	const setup = steps.findIndex((step) => step.id === "devops-bun-cache");
+	assert.ok(materialize >= 0 && materialize < setup);
+	assert.equal(steps[materialize].if, steps[setup].if);
+	assert.equal(
+		steps[materialize].if,
+		"${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}",
+	);
+	for (const name of [
+		"Test release, deployment, and CI reporting guards",
+		"Validate Renovate configuration",
+	]) {
+		assert.ok(steps.findIndex((step) => step.name === name) > materialize, name);
+	}
+});
+
 // The router output every gate consumes.
 test("determine_changes publishes the docs_only output", () => {
 	assert.equal(

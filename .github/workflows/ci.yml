@@ -188,6 +188,35 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/*/action.yml
+            /.github/workflows/*.yaml
+            /.github/workflows/*.yml
+            /devops/bun.lock
+            /devops/bunfig.toml
+            /devops/package.json
+            /devops/github/ci/app-package-artifact-compression.test.mjs
+            /devops/github/ci/app-package-signing.test.mjs
+            /devops/github/ci/assert-no-packaged-credential.mjs
+            /devops/github/ci/buildkit-docker-mirror.test.mjs
+            /devops/github/ci/codacy-coverage.mjs
+            /devops/github/ci/codacy-coverage.test.mjs
+            /devops/github/ci/codeql-workflow.test.mjs
+            /devops/github/ci/docs-only-gating.test.mjs
+            /devops/github/ci/pr-artifact.mjs
+            /devops/github/ci/pr-artifact.test.mjs
+            /devops/github/ci/release-coverage.mjs
+            /devops/github/ci/store-listing-workflow.test.mjs
+            /devops/github/ci/upstream-fetch-retries.test.mjs
+            /devops/github/ci/website-performance-build.test.mjs
+            /devops/github/ci/windows-package-extraction.test.mjs
+            /devops/github/ci/workflow-timeouts.mjs
+            /devops/github/ci/workflow-timeouts.test.mjs
+            /web/bible-on-site/.test.env
+            /web/bible-on-site/Dockerfile
       - uses: ./.github/actions/setup-js
         with:
           module: devops
@@ -239,6 +268,20 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: blob:none
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/actions/setup-js/action.yml
+            /devops/bun.lock
+            /devops/bunfig.toml
+            /devops/package.json
+            /devops/migration-dashboard/build.mjs
+            /devops/migration-dashboard/build.test.mjs
+            /devops/migration-dashboard/check-pr-drift.mjs
+            /docs/app/migration/criteria.lock.json
+            /docs/app/migration/progress.json
+            /docs/app/spec/*.md
+            !/docs/app/spec/README.md
       - uses: ./.github/actions/setup-js
         with:
           module: devops
@@ -275,6 +318,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /web/admin/package.json
+            /web/bible-on-site/package.json
       - name: Get Website Playwright version
         id: get_website_playwright_version
         working-directory: ${{ env.WEBSITE_DIRECTORY }}
@@ -458,6 +506,31 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/ci.yml
+            /.github/workflows/ci-app-android.yml
+            /app-ios/TanahDaily929.xcodeproj/project.pbxproj
+            /data/annotations/baseline.py
+            /data/annotations/baseline_articles.py
+            /data/annotations/encoders.py
+            /data/annotations/golden_eval.py
+            /data/annotations/llm_detect.py
+            /data/annotations/lmfe_transformers.py
+            /data/annotations/local_llm.py
+            /data/annotations/publish.py
+            /devops/package.json
+            /devops/github/ci/determine-changes.ts
+            /devops/github/ci/determine-changes.test.ts
+            /devops/github/ci/fixtures/publish-audited-body.py.fixture
+            /devops/github/ci/pending-api-release.mjs
+            /devops/github/ci/pending-api-release.test.mjs
+            /devops/github/ci/publish-docstring-proof.py
+            /devops/github/ci/publish-docstring.mts
+            /devops/github/release/gh-api.mjs
+            /devops/github/release/recovery-request.mjs
+            /devops/github/release/release-provenance.mjs
       - uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.DEVOPS_NODE_VERSION_FILE }}
@@ -3732,6 +3805,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /codecov.yml
 
       - name: Restore Website JUnit Reports
         uses: actions/download-artifact@v8
@@ -4151,6 +4228,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          # Codecov file fixes open matching source paths from git ls-files,
+          # including paths Git would otherwise leave outside the worktree.
+          sparse-checkout: |
+            /codecov.yml
+            /devops/github/ci/codecov-report-state.mjs
+            /devops/merge-lcov.mts
+            *.c
+            *.cpp
+            *.cxx
+            *.dart
+            *.go
+            *.h
+            *.hpp
+            *.kt
+            *.m
+            *.php
+            *.swift
+            *.vala
 
       - name: Restore Website Coverage Report
         if: needs.website_e2e.result != 'skipped'
@@ -4325,6 +4422,12 @@ jobs:
           disable_search: true
           flags: data
           fail_ci_if_error: false
+
+      # The generic-catch and cargo-make audits read the whole source tree;
+      # the latter follows arbitrary Makefile includes. Keep both audits whole.
+      - name: Materialize repository for regression tests and whole-tree audits
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}
+        run: git sparse-checkout disable
 
       - name: Setup devops bun, Node.js and dependencies
         id: devops-bun-cache
