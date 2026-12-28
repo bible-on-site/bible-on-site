@@ -3,6 +3,7 @@ package com.tanah.daily929.dev
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.util.TypedValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -72,6 +73,8 @@ class MasoraUiAutomatorTest {
         val preferences = AppPreferences(AndroidPreferenceKeyValueStore(context))
         val original = preferences.masoraMenuEnabled
         val originalPerek = preferences.lastLearntPerek
+        val originalFontFactor = preferences.fontFactor
+        val originalPerushFontPercent = preferences.perushFontPercent
         try {
             preferences.masoraMenuEnabled = false
             preferences.lastLearntPerek = null
@@ -80,6 +83,8 @@ class MasoraUiAutomatorTest {
             context.withMasoraNotesFixture { removedMarker ->
                 preferences.masoraMenuEnabled = true
                 preferences.lastLearntPerek = 36
+                preferences.fontFactor = MASTER_FONT_FACTOR
+                preferences.perushFontPercent = PERUSH_FONT_PERCENT
                 launchMasoraFromHome()
                 assertHeading("בראשית פרשה עב")
                 resource(PREVIOUS_UNIT).click()
@@ -88,7 +93,14 @@ class MasoraUiAutomatorTest {
                 text(CLIPPED_PASUK).click()
                 text(COMMENTARY_ACTION).click()
                 text("תרגום אונקלוס")
-                text(BOUNDARY_COMMENTARY)
+                val note = text(BOUNDARY_COMMENTARY)
+                val minimumHeight = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, MIN_SCALED_NOTE_HEIGHT_SP, context.resources.displayMetrics,
+                )
+                assertTrue(
+                    "Commentary did not scale with both font settings",
+                    note.visibleBounds.height() >= minimumHeight,
+                )
                 text(CLOSE_COMMENTARY).click()
 
                 checkNotNull(device.wait(Until.findObject(By.textStartsWith("בְּנֵ֣י לֵאָ֔ה")), CONTENT_TIMEOUT_MS))
@@ -105,6 +117,8 @@ class MasoraUiAutomatorTest {
         } finally {
             preferences.masoraMenuEnabled = original
             preferences.lastLearntPerek = originalPerek
+            preferences.fontFactor = originalFontFactor
+            preferences.perushFontPercent = originalPerushFontPercent
         }
     }
 
@@ -154,6 +168,9 @@ private const val PREVIOUS_UNIT = "MasoraPrevUnitButton"
 private const val BOUNDARY_PEREK = 35
 private const val BOUNDARY_PASUK = 22
 private const val ONKELOS_ID = 101
+private const val MASTER_FONT_FACTOR = 1.4
+private const val PERUSH_FONT_PERCENT = 140.0
+private const val MIN_SCALED_NOTE_HEIGHT_SP = 35f
 
 private fun Context.withMasoraNotesFixture(test: (File) -> Unit) {
     val notes = File(filesDir, PerushimNotesService.NOTES_DB_NAME)

@@ -17,12 +17,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tanah.daily929.dev.masora.MasoraCommentary
 import com.tanah.daily929.dev.masora.MasoraCommentaryResult
 import com.tanah.daily929.dev.masora.MasoraPasukRow
 import com.tanah.daily929.dev.reader.perushim.PerushNoteDisplay
 import com.tanah.daily929.dev.reader.ui.perushim.CommentaryHtmlRenderer
+import com.tanah.daily929.dev.reader.ui.perushim.PERUSH_CONTENT_BASE_SP
+import com.tanah.daily929.dev.reader.ui.perushim.PERUSH_NAME_BASE_SP
 import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
@@ -33,6 +36,7 @@ import kotlinx.coroutines.withContext
 internal fun MasoraCommentaryDialog(
     row: MasoraPasukRow,
     commentary: MasoraCommentary,
+    fontFactor: Double,
     onLink: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -51,7 +55,7 @@ internal fun MasoraCommentaryDialog(
                         Text("הפירושים אינם זמינים. ניתן לבדוק את חבילת הפירושים בהגדרות.")
                     is MasoraCommentaryResult.Notes -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(loaded.displays, key = { it.perushId }) {
-                            MasoraCommentaryDisplay(it) { href ->
+                            MasoraCommentaryDisplay(it, fontFactor) { href ->
                                 onDismiss()
                                 onLink(href)
                             }
@@ -65,12 +69,15 @@ internal fun MasoraCommentaryDialog(
 }
 
 @Composable
-private fun MasoraCommentaryDisplay(display: PerushNoteDisplay, onLink: (String) -> Unit) {
+private fun MasoraCommentaryDisplay(display: PerushNoteDisplay, fontFactor: Double, onLink: (String) -> Unit) {
     val dark = isSystemInDarkTheme()
     val ink = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
-    val textSize = MaterialTheme.typography.bodyMedium.fontSize.value
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(display.perushName, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = display.perushName,
+            style = MaterialTheme.typography.titleSmall,
+            fontSize = (PERUSH_NAME_BASE_SP * fontFactor).toFloat().sp,
+        )
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
             factory = { context ->
@@ -78,7 +85,7 @@ private fun MasoraCommentaryDisplay(display: PerushNoteDisplay, onLink: (String)
             },
             update = { view ->
                 view.setTextColor(ink)
-                view.textSize = textSize
+                view.textSize = (PERUSH_CONTENT_BASE_SP * fontFactor).toFloat()
                 view.text = CommentaryHtmlRenderer.render(view.context, display.displayContent, onLink, dark)
             },
         )

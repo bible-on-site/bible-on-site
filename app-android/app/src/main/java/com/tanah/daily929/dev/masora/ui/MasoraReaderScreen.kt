@@ -216,7 +216,7 @@ private fun MasoraUnitReading(
         }
     }
     commentaryRow?.let { row ->
-        MasoraCommentaryDialog(row, commentary, onLink) { commentaryRow = null }
+        MasoraCommentaryDialog(row, commentary, presentation.perushFontFactor, onLink) { commentaryRow = null }
     }
 }
 
@@ -255,6 +255,7 @@ private class MasoraPresentation(
     val inputs: PasukDisplayInputs,
     val style: PasukRenderStyle,
     val letterSpacing: Double,
+    val perushFontFactor: Double,
 )
 
 @Composable
@@ -287,6 +288,7 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
             ),
         ),
         letterSpacing = preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT,
+        perushFontFactor = preferences?.perushFontFactor ?: 1.0,
     )
 }
 
