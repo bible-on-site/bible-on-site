@@ -1,0 +1,82 @@
+package com.tanah.daily929.dev.preferences
+
+import com.tanah.daily929.dev.contract.LegacyPreferenceParser
+import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
+import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Out-of-range writes clamp and unreadable bookmarks reset with a trace. */
+class PreferenceRecoveryTest {
+    private val store = InMemoryPreferenceStore()
+    private val events = mutableListOf<Pair<DiagnosticSeverity, String>>()
+    private val preferences = AppPreferences(store).apply {
+        diagnosticLogger = DiagnosticLogger { severity, _, message -> events.add(severity to message) }
+    }
+
+    @Test
+    /** Finite values clamp to the range; non-numbers fall back to the default. */
+    fun `programmatic out of range sizes clamp`() {
+        preferences.pasukFontPercent = 1000.0
+        preferences.perushFontPercent = -5.0
+
+        assertEquals(200.0, preferences.pasukFontPercent, 0.0)
+        assertEquals(50.0, preferences.perushFontPercent, 0.0)
+        preferences.readingLetterSpacing = 9.0
+        assertEquals(2.0, preferences.readingLetterSpacing, 0.0)
+        preferences.articleFontPercent = Double.NaN
+        assertEquals(100.0, preferences.articleFontPercent, 0.0)
+    }
+
+    @Test
+    /** Each corrupt value is traced once, however often it is read. */
+    fun `corrupt bookmarks reset to empty with one trace per corrupt value`() {
+        for (corrupt in listOf("[24,", "{\"24\":1}", "[24,\"x\"]")) {
+            store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, corrupt)
+
+            assertTrue(preferences.bookmarkedPerakim.isEmpty())
+            assertTrue(preferences.bookmarkedPerakim.isEmpty())
+        }
+
+        assertEquals(3, events.size)
+        assertTrue(events.all { (severity, message) ->
+            severity == DiagnosticSeverity.WARNING && "read-bookmarks" in message
+        })
+    }
+
+    @Test
+    /** The reset state accepts new bookmarks. */
+    fun `a bookmark saved after a reset replaces the corrupt value`() {
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[24,")
+
+        assertTrue(preferences.toggleBookmark(7))
+
+        assertEquals(setOf(7), preferences.bookmarkedPerakim)
+    }
+
+    @Test
+    /** Unreadable names are dropped with a trace while the bookmarks survive. */
+    fun `corrupt bookmark names reset with a trace`() {
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[7]")
+        store.putString(LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY, "{\"7\":")
+
+        assertTrue(preferences.bookmarkedPerekNames(setOf(7)).isEmpty())
+        assertEquals(setOf(7), preferences.bookmarkedPerakim)
+
+        assertTrue("read-bookmark-names" in events.single().second)
+    }
+
+    @Test
+    /** Valid values are never reported as corrupt. */
+    fun `readable bookmarks keep valid perek ids without a trace`() {
+        for (stored in listOf("", "null", "[]")) {
+            store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, stored)
+            assertTrue(preferences.bookmarkedPerakim.isEmpty())
+        }
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[0,1,929,930]")
+
+        assertEquals(setOf(1, 929), preferences.bookmarkedPerakim)
+        assertTrue(events.isEmpty())
+    }
+}

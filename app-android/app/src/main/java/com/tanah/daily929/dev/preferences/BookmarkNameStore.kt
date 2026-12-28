@@ -3,6 +3,8 @@ package com.tanah.daily929.dev.preferences
 import com.tanah.daily929.dev.content.AtomicFileRename
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY
+import com.tanah.daily929.dev.diagnostics.DiagnosticEvent
+import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.KEY_BOOKMARKED_PERAKIM
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.MAX_PEREK_ID
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.MIN_PEREK_ID
@@ -15,10 +17,20 @@ internal class BookmarkNameStore(
     private val preferences: PreferenceKeyValueStore,
     private val file: File?,
     private val atomicRename: AtomicFileRename,
+    private val report: (DiagnosticEvent) -> Unit = {},
 ) {
-    fun readIds(): Set<Int> = IDS.findAll(preferences.getString(KEY_BOOKMARKED_PERAKIM, ""))
-        .mapNotNull { it.value.toIntOrNull()?.takeIf { id -> id in MIN_PEREK_ID..MAX_PEREK_ID } }
-        .toSet()
+    private var reportedCorruptIds: String? = null
+    private var reportedCorruptNames: String? = null
+
+    fun readIds(): Set<Int> {
+        val stored = preferences.getString(KEY_BOOKMARKED_PERAKIM, "")
+        val ids = LegacyPreferenceParser.decodeBookmarkedPerakim(stored)
+        if (ids == null && stored != reportedCorruptIds) {
+            reportedCorruptIds = stored
+            reportCorruptReset("read-bookmarks")
+        }
+        return ids.orEmpty().filterTo(mutableSetOf()) { it in MIN_PEREK_ID..MAX_PEREK_ID }
+    }
 
     fun writeIds(ids: Set<Int>) {
         val previous = readIds()
@@ -47,8 +59,16 @@ internal class BookmarkNameStore(
         } else {
             preferences.getString(BOOKMARKED_PEREK_NAMES_KEY, "")
         }
-        return LegacyPreferenceParser.parseBookmarkedPerekNames(json, ids)
+        val names = LegacyPreferenceParser.decodeBookmarkedPerekNames(json, ids)
+        if (names == null && json != reportedCorruptNames) {
+            reportedCorruptNames = json
+            reportCorruptReset("read-bookmark-names")
+        }
+        return names.orEmpty()
     }
+
+    private fun reportCorruptReset(action: String) =
+        report(DiagnosticEvent(DiagnosticSeverity.WARNING, "preferences", action, "corrupt-json-reset"))
 
     fun write(names: Map<Int, String>) {
         val json = JsonObject(names.toSortedMap().mapKeys { it.key.toString() }.mapValues {
@@ -71,6 +91,5 @@ internal class BookmarkNameStore(
     companion object {
         const val FILE_NAME = "bookmarked-perek-names.json"
         private const val EMPTY_NAMES = "{}"
-        private val IDS = Regex("-?\\d+")
     }
 }
