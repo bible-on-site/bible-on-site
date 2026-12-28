@@ -224,8 +224,10 @@ extension ReaderFlipBookPageView {
             .contentShape(Rectangle())
             .simultaneousGesture(pasukTapGesture(pasuk), including: recitationSelection.pesukim == nil ? .all : .none)
             .simultaneousGesture(
-                selectionTapGesture(pasuk), including: recitationSelection.pesukim == nil ? .none : .all
+                TapGesture().onEnded { toggleSelection(pasuk) },
+                including: recitationSelection.pesukim == nil ? .none : .all
             )
+            .onLongPressGesture { toggleSelection(pasuk) }
             .accessibilityAction(named: Text(recitationSelection.pesukim == nil ? "בחירת פסוק" : "שינוי בחירה")) {
                 toggleSelection(pasuk)
             }
@@ -245,24 +247,16 @@ extension ReaderFlipBookPageView {
     }
 
     private func pasukTapGesture(_ pasuk: PerekPasuk) -> some Gesture {
-        LongPressGesture()
-            .exclusively(before: TapGesture(count: 2).exclusively(before: TapGesture()))
-            .onEnded { gesture in
-                switch gesture {
-                case .first:
-                    toggleSelection(pasuk)
-                case .second(.first):
-                    guard isVisible, viewModel.preferencesSnapshot.qriynotEnabled else { return }
-                    playPreview(pasuk)
-                    focusedPasuk = pasuk
-                case .second(.second):
-                    activatePasuk(pasuk)
-                }
+        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+            guard isVisible, viewModel.preferencesSnapshot.qriynotEnabled else { return }
+            switch gesture {
+            case .first where recitationSelection.pesukim == nil:
+                playPreview(pasuk)
+                focusedPasuk = pasuk
+            default:
+                activatePasuk(pasuk)
             }
-    }
-
-    private func selectionTapGesture(_ pasuk: PerekPasuk) -> some Gesture {
-        LongPressGesture().exclusively(before: TapGesture()).onEnded { _ in toggleSelection(pasuk) }
+        }
     }
 
     private func activatePasuk(_ pasuk: PerekPasuk) {

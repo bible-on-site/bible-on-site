@@ -76,6 +76,7 @@ struct ReaderPerekShareButton: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
+        .padding(.vertical, -8)
         .hoverEffect(.highlight)
         .accessibilityLabel("שיתוף הפרק")
         .accessibilityIdentifier("ReaderPerekShare")
