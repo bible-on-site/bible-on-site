@@ -135,6 +135,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             {
                 // Discard this entire partial read. Never retry a failed gesture.
             }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within this deadline without re-flicking.
+            }
             if (present == false)
             {
                 return;
@@ -874,11 +878,27 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                         Convert.ToInt32(match.Snapshot.Height)))))
                 .ToArray();
         }
-        return driver!.FindElements(locator)
-            .Where(element => element.Displayed)
-            .Select(element => (element, text(element).Trim(),
-                MobilePlatformAdapter.ReadFrame(element)))
-            .ToArray();
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt < maxAttempts; attempt++)
+        {
+            try
+            {
+                return ReadRenderedElements();
+            }
+            catch (StaleElementReferenceException)
+            {
+                // Android RecyclerView rows can recycle between FindElements and
+                // per-element attribute reads; discard the torn snapshot and re-read.
+            }
+        }
+        return ReadRenderedElements();
+
+        (AppiumElement Element, string Text, (Point Location, Size Size) Frame)[] ReadRenderedElements() =>
+            driver!.FindElements(locator)
+                .Where(element => element.Displayed)
+                .Select(element => (element, text(element).Trim(),
+                    MobilePlatformAdapter.ReadFrame(element)))
+                .ToArray();
     }
 
     /// <summary>

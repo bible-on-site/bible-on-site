@@ -233,6 +233,10 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
             {
                 // The column re-realizes while the open scroll lands — retry.
             }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within the existing landing deadline.
+            }
             Thread.Sleep(200);
         }
         Assert.Fail($"chapter '{text}' never rendered fully inside the perek column viewport ({last}).");
@@ -274,6 +278,10 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
             catch (StaleElementReferenceException)
             {
                 // The column re-realizes while the open scroll lands — retry.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within the existing centering deadline.
             }
             Thread.Sleep(200);
         }
