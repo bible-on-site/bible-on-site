@@ -521,12 +521,18 @@ public sealed class ReaderChrome
 
     private bool TryGetWideSpreadPlan(out DesktopSpreadPlan plan)
     {
-        plan = SupportsWideCompanionSpread
-            ? DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width,
-                Math.Max(1.0, PreferencesService.Instance.FontFactor) * Math.Max(1.0, SystemTextScale()))
-            : DesktopSpreadPlan.None;
+        if (!SupportsWideCompanionSpread)
+        {
+            plan = DesktopSpreadPlan.None;
+            return false;
+        }
+
+        var textScale = NormalizeTextScale(PreferencesService.Instance.FontFactor) * NormalizeTextScale(SystemTextScale());
+        plan = DesktopSpreadPlan.ForWidth(_ui.ContentArea.Width, textScale);
         return plan.IsActive;
     }
+
+    private static double NormalizeTextScale(double scale) => double.IsFinite(scale) && scale > 0 ? scale : 1.0;
 
     private static double SystemTextScale() =>
 #if WINDOWS
