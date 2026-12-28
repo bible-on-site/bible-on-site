@@ -247,7 +247,8 @@ object SearchPipelineCore {
     ): List<SearchResult> =
         (if (sort == SearchSort.GENERATION) {
             results.sortedWith(
-                compareBy<SearchResult> { it.generationOrder }
+                compareBy<SearchResult> { it is PerushSearchResult && it in additionalTierResults }
+                    .thenBy { it.generationOrder }
                     .thenBy { it in additionalTierResults }
                     .thenBy { it.sourceOrder }
                     .thenByDescending { it.score },

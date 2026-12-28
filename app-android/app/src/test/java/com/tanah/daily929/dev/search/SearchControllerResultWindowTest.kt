@@ -126,6 +126,56 @@ internal class SearchControllerResultWindowTest {
                 engine.close()
             }
         }
+
+    @Test
+    fun `generation window keeps exact commentary ahead of older prefix commentary at the cap`() =
+        withSearchIndexFixture { fixture ->
+            val phrase = SearchIndexTestText.OPENING_WORD
+            val verses = (1..20).map { number ->
+                fixture.addVerse(number, 1, number, phrase)
+                FixtureIndexDoc(number.toLong(), phrase, phrase, FixtureDocLocation(1, number, 0, 1))
+            }
+            fixture.writeTanah()
+            fixture.writeNotes()
+            val staged = File(fixture.directory, SearchIndexTestText.DELIVERED_FILE)
+            SearchIndexFixtures.createDeliveredIndex(
+                staged,
+                fingerprints = FixtureFingerprints(versesFingerprint(), notesFingerprint()),
+                slimNotes = false,
+                versesDocs = verses,
+                notesDocs = (1..50).map { number ->
+                    val perushId = if (number <= 20) 7 else 8
+                    val text = if (perushId == 7) "${phrase}ים" else phrase
+                    FixtureIndexDoc(number.toLong(), text, text, FixtureDocLocation(number, 1, perushId, 1))
+                },
+            )
+            fixture.sources.stagedPath = staged.absolutePath
+            val engine = fixture.engine()
+            try {
+                val services = object : SearchServices by PipelineFakeServices() {
+                    override val indexEngine = engine
+                    override fun commentaryPriorities(): Map<Int, Int> = mapOf(7 to 1, 8 to 2)
+                }
+                val controller = SearchController(
+                    worker = { it.run() },
+                    servicesFactory = { services },
+                    history = GlobalSearchHistory(InMemoryPreferenceStore()),
+                ).apply {
+                    sorting = SearchSort.GENERATION
+                    SearchKind.entries.forEach {
+                        filters.setKindEnabled(it, it == SearchKind.PASUK || it == SearchKind.PERUSH)
+                    }
+                }
+                controller.search(phrase, includeResultWindow = true)
+                val pooled = checkNotNull(controller.latestPublication).results
+                assertEquals((1..20).toList(), pooled.take(20).filterIsInstance<PasukSearchResult>()
+                    .map { it.pasukNumber })
+                assertEquals((21..50).toList(), pooled.drop(20).filterIsInstance<PerushSearchResult>()
+                    .map { it.perekId })
+            } finally {
+                engine.close()
+            }
+        }
 }
 
 private fun resultWindowController(): SearchController {
