@@ -19,6 +19,7 @@ import {
 	baseRevision,
 	codeqlLanguages,
 	detectChanges,
+	detectFlowChanges,
 	isAppAndroidCiChange,
 	isDataDeployChange,
 	isDataDeployCiChange,
@@ -34,6 +35,99 @@ import {
 
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
+
+describe("detectFlowChanges", () => {
+	const iosPackage = "app_ios_package_ci_changed";
+	const windowsPackage = "app_windows_package_ci_changed";
+	const iosE2E = "app_ios_e2e_ci_changed";
+	const androidE2E = "app_android_e2e_ci_changed";
+	const audio = "app_ios_audio_ci_changed";
+	const backups = "database_backups_ci_changed";
+	const transcription = "transcription_ci_changed";
+	const sharedApp = [iosPackage, windowsPackage, iosE2E, androidE2E];
+	const scenarios: [string[], string[]][] = [
+		[[], []],
+		[["app/BibleOnSite/Platforms/Windows/App.xaml.cs"], [windowsPackage]],
+		[["app/BibleOnSite.Tests.E2E/MainWindowTests.cs"], [windowsPackage]],
+		[["app/BibleOnSite/Platforms/Android/MainActivity.cs"], [androidE2E]],
+		[
+			[
+				"app/BibleOnSite/Platforms/Android/MainActivity.cs",
+				"data/sefaria/pipelines/perushim-view/src/main.rs",
+			],
+			sharedApp,
+		],
+		[["data/sefaria/pipelines/perushim-view/src/main.rs"], []],
+		[["data/reading-metrics/src/lib.rs"], []],
+		[["app/BibleOnSite.DeviceTests/Tests/DeviceTests.cs"], [androidE2E]],
+		[["app/mobile-e2e/android-install.test.mjs"], [androidE2E]],
+		[["app/mobile-e2e/configure-avd-display.mjs"], [androidE2E]],
+		[["devops/github/ci/android-sdk-install.mjs"], [androidE2E]],
+		[["devops/github/ci/audit-android-aab-size.test.mjs"], [androidE2E]],
+		[
+			["app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/.gitkeep"],
+			[windowsPackage, iosE2E, androidE2E],
+		],
+		[["app/BibleOnSite/Platforms/iOS/AppDelegate.cs"], [iosPackage, iosE2E]],
+		[["app/mobile-e2e/boot-ios.mjs"], [iosE2E]],
+		[["app/mobile-e2e/prepare-wda.mjs"], [iosE2E, androidE2E]],
+		[["app/mobile-e2e/android-install.mjs"], [iosE2E, androidE2E]],
+		[
+			["app/extensions/AssetPackDownloader/AssetPackDownloader/DownloaderExtension.swift"],
+			[iosPackage, iosE2E],
+		],
+		[["app/BibleOnSite.Tests/Services/RecitationServiceTests.cs"], []],
+		[
+			["app/BibleOnSite.Tests.MobileE2E/Configuration/ConfigurationTests.cs"],
+			[iosE2E, androidE2E],
+		],
+		[["app/BibleOnSite/Pages/PerekPage.xaml"], sharedApp],
+		[["app/mobile-e2e/run.mjs"], [iosE2E, androidE2E]],
+		[["data/recitation/recitation.sqlite"], sharedApp],
+		[["web/shared/branding/icon.svg"], sharedApp],
+		[["global.json"], sharedApp],
+		[[".github/workflows/app-package.yml"], sharedApp],
+		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
+		[[".github/workflows/app-mobile-e2e-runner.yml"], sharedApp],
+		[["devops/github/ci/dotnet-toolchain.mjs"], sharedApp],
+		[["app/BibleOnSite/Resources/Raw/recitation-audio.html"], [...sharedApp, audio]],
+		[["app/devops/recitation-decoder/bun.lock"], [...sharedApp, audio]],
+		[["app/BibleOnSite.Tests/Fixtures/esther-10.mp3"], [audio]],
+		[["data/recitation/fixtures/seek.ogg"], [audio]],
+		[["web/bible-on-site/playwright.recitation.config.ts"], [audio]],
+		[["web/bible-on-site/package.json"], [audio]],
+		[["app-android/app/build.gradle.kts"], []],
+		[[".github/workflows/ci-app-android.yml"], []],
+		[["app-ios/BibleOnSite/App.swift"], []],
+		[["web/bible-on-site/src/app/page.tsx"], []],
+		[["web/api/src/main.rs"], []],
+		[["web/admin/src/routes/index.tsx"], []],
+		[["web/bulletin/src/main.rs"], []],
+		[["data/mysql/tanah_structure.sql"], []],
+		[["docs/practices/testing.md", "app/docs/evidence/review.md"], []],
+		[["devops/backups/restore.py"], [backups]],
+		[["docs/aws/cloudformation/db-backups.yaml"], [backups]],
+		[[".github/workflows/ci-db-backup.yml"], [backups]],
+		[[".github/workflows/db-backup.yml"], [backups]],
+		[["devops/transcription/compare.py"], [transcription]],
+		[[".github/workflows/ci-transcription.yml"], [transcription]],
+		[["devops/backups-old/restore.py", "devops/transcription-notes.md"], []],
+		[[".github/workflows/ci.yml"], [...sharedApp, audio, backups, transcription]],
+		[["devops/github/ci/determine-changes.ts"], [...sharedApp, audio, backups, transcription]],
+		[
+			["app/BibleOnSite/Platforms/iOS/AppDelegate.cs", "app/BibleOnSite/Platforms/Android/MainActivity.cs", "devops/backups/restore.py"],
+			[iosPackage, iosE2E, androidE2E, backups],
+		],
+	];
+	for (const [files, expected] of scenarios) {
+		test(`selects only the affected flows for ${files.join(", ") || "an empty diff"}`, () => {
+			const selected = Object.entries(detectFlowChanges(files))
+				.filter(([, value]) => value)
+				.map(([name]) => name);
+			assert.deepEqual(selected, expected);
+		});
+	}
+});
 
 describe("explicit service release recovery selection", () => {
 	test("harness and recovery tooling fixes validate normal master without a store release or version bump", () => {
@@ -587,7 +681,7 @@ describe("detectChanges", () => {
 				continue;
 			assert.deepEqual(
 				[...(released.get(module) ?? [])].sort(),
-				[...(rule.extraModulePaths ?? [])].sort(),
+				[...("extraModulePaths" in rule ? rule.extraModulePaths : [])].sort(),
 				`release notes extras for ${module}`,
 			);
 		}
@@ -1882,7 +1976,7 @@ describe("main", () => {
 			const output = readFileSync(outputPath, "utf8");
 			assert.equal(
 				output.trim().split("\n").length,
-				Object.keys(MODULES).length * 2 + 9,
+				Object.keys(MODULES).length * 2 + 9 + Object.keys(detectFlowChanges([])).length,
 			);
 			return { changes, output };
 		} finally {
@@ -1918,6 +2012,19 @@ describe("main", () => {
 				`app-android must not select ${key}`,
 			);
 		assert.match(output, /^app_android_ci_changed=true$/m);
+		assert.match(output, /^app_android_e2e_ci_changed=false$/m);
+		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
+	});
+
+	test("a Windows-only push emits packaging without mobile validation", () => {
+		const { output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"app/BibleOnSite/Platforms/Windows/App.xaml.cs",
+		);
+		assert.match(output, /^app_windows_package_ci_changed=true$/m);
+		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
+		assert.match(output, /^app_android_e2e_ci_changed=false$/m);
 	});
 
 	test("native scaffold routing reads Git-quoted non-ASCII paths", () => {
@@ -2625,10 +2732,9 @@ describe("merge-group workflow contract", () => {
 				`FORCE_FULL_SUITE: \${{ github.event_name == 'merge_group' && 'true' || inputs.force_full_suite || vars.E2E_FORCE_FULL_SUITE || '' }}`,
 			),
 		);
-		assert.ok(
-			job("app_mobile_e2e").includes(
-				`force_full_suite: \${{ github.event_name == 'merge_group' }}`,
-			),
+		assert.match(
+			job("app_mobile_e2e"),
+			/force_full_suite: >-\s+\$\{\{ github\.event_name == 'merge_group' \|\|/,
 		);
 	});
 
@@ -2801,6 +2907,7 @@ describe("merge-group workflow contract", () => {
 			succeeds = false,
 			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
+			expiredMobileBaseline?: "android" | "ios",
 		) => {
 			const script = prerequisiteSource.replace(
 				/\$\{\{ ([^}]+) \}\}/g,
@@ -2845,6 +2952,8 @@ describe("merge-group workflow contract", () => {
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
 					"PREVIEW_WEBSITE_PACKAGE_VERSION=0.2.600",
+					`RUN_APP_ANDROID_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "android"}`,
+					`RUN_APP_IOS_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "ios"}`,
 					script,
 				].join("\n"),
 			});
@@ -2885,6 +2994,7 @@ describe("merge-group workflow contract", () => {
 			"validate_api_architectures",
 			"validate_admin_architectures",
 			"recitation_ci",
+			"database_backups",
 			"transcription_ci",
 			"native_android_ci",
 			"deploy_verifier",
@@ -2895,6 +3005,19 @@ describe("merge-group workflow contract", () => {
 		// The signed iOS distribution gates the pull request, not the queue.
 		evaluate("merge_group", "package_ios_pr", true, true, true);
 		evaluate("pull_request", "package_ios_pr");
+		for (const name of [
+			"package_ios_pr",
+			"package_windows_pr",
+			"app_mobile_e2e",
+			"database_backups",
+			"transcription_ci",
+		]) {
+			evaluate("pull_request", name, false, true, true);
+		}
+		evaluate("pull_request", "app_mobile_e2e", false, false);
+		for (const platform of ["android", "ios"] as const) {
+			evaluate("pull_request", "app_mobile_e2e", false, true, false, undefined, undefined, platform);
+		}
 		// Baseline recovery alone never selects the PR native-audio producer.
 		evaluate("pull_request", "app_ios_ci", false, false, true);
 		evaluate("pull_request", "app_ios_swift_ci");
