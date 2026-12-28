@@ -51,21 +51,20 @@ extension TanahDaily929UITests {
     @MainActor
     func testDailyNotificationPreferencesTogglePersistsAndHandlesDeniedPermission() {
         let grantedApp = launchReminderPreferences(permission: "granted")
-        openDailyReminderSection(in: grantedApp)
-        let toggle = grantedApp.switches["DailyPerekPushSwitch"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let toggle = dailyReminderSwitch(in: grantedApp)
         XCTAssertEqual(toggle.value as? String, "0")
         captureScreenshot(name: "daily-reminders-off")
 
         tapRTLSwitch(toggle)
-        XCTAssertTrue(waitForSwitchValue("1", on: toggle))
+        XCTAssertTrue(
+            waitForSwitchValue("1", on: toggle),
+            "Reminder did not enable. \(toggle.debugDescription) Alerts: \(grantedApp.alerts.debugDescription)"
+        )
         captureScreenshot(name: "daily-reminders-on")
 
         grantedApp.terminate()
         grantedApp.launch()
-        openDailyReminderSection(in: grantedApp)
-        let reloadedToggle = grantedApp.switches["DailyPerekPushSwitch"]
-        XCTAssertTrue(reloadedToggle.waitForExistence(timeout: 5))
+        let reloadedToggle = dailyReminderSwitch(in: grantedApp)
         XCTAssertEqual(reloadedToggle.value as? String, "1")
 
         tapRTLSwitch(reloadedToggle)
@@ -73,9 +72,7 @@ extension TanahDaily929UITests {
         grantedApp.terminate()
 
         let deniedApp = launchReminderPreferences(permission: "denied")
-        openDailyReminderSection(in: deniedApp)
-        let deniedToggle = deniedApp.switches["DailyPerekPushSwitch"]
-        XCTAssertTrue(deniedToggle.waitForExistence(timeout: 5))
+        let deniedToggle = dailyReminderSwitch(in: deniedApp)
         XCTAssertEqual(deniedToggle.value as? String, "0")
 
         tapRTLSwitch(deniedToggle)
@@ -104,7 +101,7 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
-    private func openDailyReminderSection(in app: XCUIApplication) {
+    private func dailyReminderSwitch(in app: XCUIApplication) -> XCUIElement {
         // Relaunching with the same state ID restores Preferences after a transient Home screen.
         XCTAssertTrue(app.buttons["AliyahMinhagPicker"].waitForExistence(timeout: 15))
         let form =
@@ -112,10 +109,17 @@ extension TanahDaily929UITests {
             ? app.collectionViews["PreferencesForm"]
             : app.tables["PreferencesForm"]
         let toggle = app.switches["DailyPerekPushSwitch"]
-        for _ in 0..<8 where !toggle.exists || !toggle.isHittable {
-            form.swipeUp()
+        // XCTest exposes the whole RTL row as the switch. A sliver of the label can
+        // be hittable while the switch at the row's left edge is still clipped.
+        let viewport = form.frame.intersection(app.frame)
+        for attempt in 0...8 {
+            if toggle.exists, toggle.isEnabled, toggle.isHittable, viewport.contains(toggle.frame) {
+                return toggle
+            }
+            if attempt < 8 { form.swipeUp(velocity: .fast) }
         }
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTFail("Expected the entire daily reminder switch row inside \(viewport). \(toggle.debugDescription)")
+        return toggle
     }
 
     @MainActor
