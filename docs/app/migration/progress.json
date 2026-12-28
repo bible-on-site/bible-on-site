@@ -317,12 +317,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "ArrowLeft/ArrowRight turns, RTL swipes, and pointer wheel overflow are implemented and tested on API 35/36 emulators. Wide-tablet Left/Right keys route to the reader before focus traversal, including with docked Perushim. Page Up/Page Down still scroll rather than turn perakim.",
+			"status": "verified",
+			"note": "ArrowLeft/ArrowRight turns, RTL swipes, and pointer wheel overflow are tested on API 35/36 emulators. Wide-tablet Left/Right keys route to the reader before focus traversal, including with docked Perushim. On API 35, Page Down/Page Up turn exactly one next/previous perek from scripture focus, and scroll without turning when the focused pasuk pane owns focus.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4425",
-				"https://github.com/bible-on-site/bible-on-site/pull/4429"
+				"https://github.com/bible-on-site/bible-on-site/pull/4429",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798423309-reader-page-key-ownership/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-6"]
 		},

@@ -11,11 +11,10 @@ internal fun wheelStep(vertical: Float, horizontal: Float, modified: Boolean): I
     else -> 0
 }
 
-internal fun readerKeyCommand(keyCode: Int): ReaderKeyCommand? = when (keyCode) {
+internal fun readerKeyCommand(keyCode: Int, focusedOnScripture: Boolean): ReaderKeyCommand? = when (keyCode) {
     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> ReaderKeyCommand.TURN
-    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
-    -> ReaderKeyCommand.SCROLL
+    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> ReaderKeyCommand.TURN.takeIf { focusedOnScripture }
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> ReaderKeyCommand.SCROLL
     KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> ReaderKeyCommand.PLAYBACK
     else -> null
 }
@@ -27,7 +26,7 @@ internal fun readerKeyPreemptsFocusDispatch(
     focusedOnScripture: Boolean,
     initialUnmodifiedDown: Boolean,
 ): Boolean = focusedOnScripture && initialUnmodifiedDown &&
-    (readerKeyCommand(keyCode) == ReaderKeyCommand.TURN || keyCode == KeyEvent.KEYCODE_SPACE)
+    (readerKeyCommand(keyCode, focusedOnScripture) == ReaderKeyCommand.TURN || keyCode == KeyEvent.KEYCODE_SPACE)
 
 /** Reader shortcuts are fallback actions, except turns and Space when scripture itself has focus. */
 internal class ReaderInput(private val surface: PerekReaderSurface) {
@@ -43,13 +42,12 @@ internal class ReaderInput(private val surface: PerekReaderSurface) {
     private val canTurn: Boolean
         get() = scriptureVisible && !surface.controller.selectionActive && !surface.recitation.ownsBar
 
-    fun key(event: KeyEvent): Boolean = when (readerKeyCommand(event.keyCode)) {
+    fun key(event: KeyEvent, command: ReaderKeyCommand): Boolean = when (command) {
         ReaderKeyCommand.TURN -> canTurn && forwardTurn(event)
         ReaderKeyCommand.SCROLL -> scriptureVisible && page()?.scrollView?.performKeyboardScroll(event.keyCode) == true
         ReaderKeyCommand.PLAYBACK -> scriptureVisible && !surface.controller.selectionActive &&
             surface.recitation.requests.controlInputs().headerState().enabled &&
             play()
-        null -> false
     }
 
     fun overflow(delta: Int): Boolean {
@@ -78,7 +76,5 @@ internal class ReaderInput(private val surface: PerekReaderSurface) {
 internal fun ReaderScrollView.performKeyboardScroll(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_DPAD_UP -> arrowScroll(View.FOCUS_UP)
     KeyEvent.KEYCODE_DPAD_DOWN -> arrowScroll(View.FOCUS_DOWN)
-    KeyEvent.KEYCODE_PAGE_UP -> pageScroll(View.FOCUS_UP)
-    KeyEvent.KEYCODE_PAGE_DOWN -> pageScroll(View.FOCUS_DOWN)
     else -> false
 }

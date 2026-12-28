@@ -167,13 +167,13 @@ open class ProductShellActivity : ComponentActivity() {
 
         private fun handleReaderKey(event: KeyEvent): Boolean {
             val state = controller.state
-            val command = readerKeyCommand(event.keyCode)
+            val command = readerKeyCommand(event.keyCode, hasScriptureFocus())
             return when {
                 state.indexPickerVisible || state.exitPromptVisible || currentFocus?.onCheckIsTextEditor() == true ->
                     false
                 command == null || (command != ReaderKeyCommand.SCROLL && event.repeatCount != 0) ->
                     false
-                else -> (state.readerSurface?.readerInput?.key(event) == true).also { handled ->
+                else -> (state.readerSurface?.readerInput?.key(event, command) == true).also { handled ->
                     if (handled && command != ReaderKeyCommand.SCROLL) ownedKeys.add(event.keyCode)
                 }
             }
