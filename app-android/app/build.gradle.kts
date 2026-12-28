@@ -1,3 +1,5 @@
+import com.tanah.buildsrc.GenerateAdIdPrivacyManifest
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -233,7 +235,6 @@ android {
             applicationIdSuffix = ".internal"
             isDebuggable = false
             isMinifyEnabled = false
-            isShrinkResources = false
             // Internal validation stays installable next to the debug lane without
             // granting it production signing or store capability.
             signingConfig = signingConfigs.getByName(debugBuildType)
@@ -274,6 +275,11 @@ android {
     }
 }
 
+private fun dependencyAarFiles(configurationName: String) =
+    configurations.getByName(configurationName).incoming.artifactView {
+        attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+    }.artifacts.artifactFiles
+
 androidComponents {
     // AGP creates an implicit release build type. It is disabled as a
     // variant so debug/internal/production are the only delivery lanes; the two
@@ -288,6 +294,18 @@ androidComponents {
         check(variant.productFlavors.isEmpty()) {
             "Product flavors require a separate product-axis design; delivery lanes stay in build types"
         }
+        // Emit the AD_ID removal guard only when the runtime dependency closure gives it
+        // a real target; an unconditional no-op removal makes every manifest merge warn.
+        val lane = variant.name.replaceFirstChar { it.uppercase() }
+        val generateAdIdPrivacyManifest = tasks.register<GenerateAdIdPrivacyManifest>(
+            "generate${lane}AdIdPrivacyManifest",
+        ) {
+            getDependencyAars().from(dependencyAarFiles("${variant.buildType}RuntimeClasspath"))
+        }
+        variant.sources.manifests.addGeneratedManifestFile(
+            generateAdIdPrivacyManifest,
+            GenerateAdIdPrivacyManifest::getOutputManifest,
+        )
         variant.sources.assets?.addGeneratedSourceDirectory(copyBundledContentAssets) { task ->
             task.destinationDirectory
         }
