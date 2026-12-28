@@ -400,9 +400,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Upstream Kotlin Flip Book 0.1.2 owns turn commit/cancel; platform-cancelled gesture classification remains an open Android validation gap.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4400"],
+			"status": "verified",
+			"note": "On an API 35 phone emulator, a platform ACTION_CANCEL after a horizontal drag preserves the perek, pasuk anchor, selection, and playback. Releasing the same drag commits one adjacent perek, clears the selection, stops playback, and starts at the first pasuk.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4400",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798473511-adaptive-reader-pager-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPagerGestureParityUiAutomatorTest.kt"
+			],
 			"criteria": ["adaptive-reading#AC-5"]
 		},
 		{
@@ -419,11 +422,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Android uses slide navigation (no curl/fold); shell picker transitions and PerekPageContentView reader jumps under ANIMATOR_DURATION_SCALE=0 are verified on API 35 emulator, while pager-specific reduced-motion validation in PerekReaderSurface remains open.",
+			"status": "verified",
+			"note": "On an API 35 phone emulator with system animations disabled, both RTL pager directions show flat, adjacent pages moving horizontally during the drag and commit on release without a settle animation. Shell picker transitions and reader jumps are covered separately.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
-				"https://github.com/bible-on-site/bible-on-site/pull/4433"
+				"https://github.com/bible-on-site/bible-on-site/pull/4433",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798473511-adaptive-reader-pager-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPagerGestureParityUiAutomatorTest.kt"
 			],
 			"criteria": ["adaptive-reading#AC-8"]
 		},
