@@ -2829,7 +2829,7 @@ describe("merge-group workflow contract", () => {
 	test("iOS package CI gates Linux formatting and tests; scaffold CI gates pinned strict lint before build", () => {
 		const linux = job("app_ios_swift_linux_ci");
 		for (const fragment of [
-			"runs-on: ubuntu-latest",
+			"runs-on: ubuntu-24.04",
 			"- name: Validate Swift formatting",
 			"swift-format lint --strict --recursive --parallel",
 			"--configuration .swift-format",
