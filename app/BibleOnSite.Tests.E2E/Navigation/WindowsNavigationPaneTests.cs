@@ -29,15 +29,22 @@ public sealed class WindowsNavigationPaneTests(LegacyNavigationFixture fixture)
         await PrepareWindowAsync(720, 720);
         var source = await WaitForSourceAsync();
         var chapter = source.Name;
+        await WaitForVisiblePasukAsync();
         var list = await fixture.WaitForElementAsync(window =>
             window.FindAllDescendants(fixture.CF.ByAutomationId("PasukimCollection"))
                 .FirstOrDefault(fixture.HasCenterInsideWindow), TimeSpan.FromSeconds(30));
         list.Should().NotBeNull("the regular reader list must be active");
-        await WaitForVisiblePasukAsync();
-        ScrollReaderDown(list!);
+        var scroll = list!.Patterns.Scroll.Pattern;
+        scroll.VerticallyScrollable.Value.Should().BeTrue("the reader needs a scrollable perek");
+        var initialScrollPercent = scroll.VerticalScrollPercent.Value;
+        // A burst of wheel input keeps scrolling after the first new row is
+        // visible. Move directly so wheel inertia cannot change the anchor.
+        scroll.SetScrollPercent(-1, 50);
         var scrolledPasuk = await fixture.WaitForElementAsync(window =>
-            window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
-                .FirstOrDefault(element => fixture.HasCenterInsideWindow(element) && element.Name.Length > 0 && !element.Name.StartsWith("א ", StringComparison.Ordinal)));
+            scroll.VerticalScrollPercent.Value > initialScrollPercent
+                ? window.FindAllDescendants(fixture.CF.ByAutomationId("PasukText"))
+                    .FirstOrDefault(element => fixture.HasCenterInsideWindow(element) && element.Name.Length > 0 && !element.Name.StartsWith("א ", StringComparison.Ordinal))
+                : null);
         scrolledPasuk.Should().NotBeNull("the reader must really scroll before the overlay opens");
         var pasukName = scrolledPasuk!.Name;
 
@@ -212,24 +219,6 @@ public sealed class WindowsNavigationPaneTests(LegacyNavigationFixture fixture)
         // pointer presence can close it the instant it opens.
         fixture.ActivateWindow();
         fixture.Click(element);
-    }
-
-    private void ScrollReaderDown(AutomationElement list)
-    {
-        // Real wheel input over the list — the same gesture a user performs.
-        // The UIA scroll pattern is unreliable inside the virtualized carousel:
-        // its element references go stale as containers re-realize across the
-        // startup resize, while a wheel over live pixels always reaches the
-        // active chapter.
-        fixture.MainWindow.Focus();
-        var bounds = list.BoundingRectangle;
-        var point = new System.Drawing.Point(
-            (int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
-        FlaUI.Core.Input.Mouse.MoveTo(point);
-        for (var i = 0; i < 6; i++)
-        {
-            FlaUI.Core.Input.Mouse.Scroll(-4);
-        }
     }
 
     private void CaptureScreenshot(string name)
