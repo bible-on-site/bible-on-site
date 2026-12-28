@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 public enum LearningCalendarMode: String, CaseIterable {
     case month = "חודשי"
     case year = "שנתי"
@@ -300,6 +304,7 @@ public struct LearningCalendarPDFRequest: Equatable, Sendable {
     ) async -> Resolution {
         guard let base = Self.httpBase(assetsBase) else { return .loadFailed }
         var request = URLRequest(url: base.appendingPathComponent("generated/calendar-pdf/manifest.json"))
+        request.timeoutInterval = 5
         request.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
         do {
             let (data, response) = try await load(request)

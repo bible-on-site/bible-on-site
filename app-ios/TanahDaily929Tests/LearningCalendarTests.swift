@@ -2,6 +2,10 @@ import Foundation
 import TanahFeatureState
 import XCTest
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
 final class LearningCalendarTests: XCTestCase {
     private let today = 5_784_0102  // Sunday
 
@@ -279,6 +283,7 @@ extension LearningCalendarTests {
             XCTAssertEqual(
                 manifest.url?.absoluteString, "https://example.com/bucket/generated/calendar-pdf/manifest.json")
             XCTAssertEqual(manifest.value(forHTTPHeaderField: "Cache-Control"), "no-cache, no-store")
+            XCTAssertEqual(manifest.timeoutInterval, 5)
             return try pdfResponse(
                 manifest,
                 json: #"{"version":1,"artifacts":{"month:578401":{"object":"generated/calendar-pdf/month.pdf"}}}"#
