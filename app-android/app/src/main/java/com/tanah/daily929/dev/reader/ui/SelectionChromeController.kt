@@ -17,10 +17,12 @@ import com.tanah.daily929.dev.reader.model.ShareCopyComposition
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
+internal fun readerCopyText(source: String, pesukim: List<Pasuk>, inputs: PasukDisplayInputs): String =
+    ShareCopyComposition.formatPerekText(source, pesukim, inputs.masking, inputs.taamim, inputs.taamimMode)
+
 internal fun readerShareText(source: String, pesukim: List<Pasuk>, inputs: PasukDisplayInputs, url: String): String {
     if (pesukim.isEmpty()) return ""
-    val body = ShareCopyComposition.formatPerekText(source, pesukim, inputs.masking, inputs.taamim, inputs.taamimMode)
-    return ShareCopyComposition.appendToSharedText(body, url)
+    return ShareCopyComposition.appendToSharedText(readerCopyText(source, pesukim, inputs), url)
 }
 
 /**
@@ -139,7 +141,7 @@ internal class SelectionChromeController(
         return state.payload.pesukim.filter { selected.contains(it.pasukNum) }
     }
 
-    /** Composes the copy/share payload exactly like the reference — body plus one URL line. */
+    /** Composes the share payload exactly like the reference — body plus one URL line. */
     private fun composeSharedText(): String {
         val pesukim = selectedPesukim()
         if (pesukim.isEmpty()) {
@@ -170,7 +172,11 @@ internal class SelectionChromeController(
     }
 
     private fun copySelection() {
-        val text = composeSharedText()
+        val text = readerCopyText(
+            surface.controller.perekSource(surface.displayedPerekId),
+            selectedPesukim(),
+            surface.controller.modes.displayInputs(),
+        )
         if (text.isEmpty()) {
             return
         }

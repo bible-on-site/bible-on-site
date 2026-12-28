@@ -61,6 +61,7 @@ internal class ParashaReaderCallbacks(
 internal class ParashaScrollState {
     val catalog = LazyListState()
     val readingModes = ParashaReadingModes()
+    val selection = ParashaSelection()
     private var readerUnitId: Int? = null
     private var readerState = LazyListState()
 

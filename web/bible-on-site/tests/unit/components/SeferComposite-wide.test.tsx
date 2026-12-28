@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { type ReactNode, startTransition, useLayoutEffect, useState } from "react";
 
 jest.mock("@/app/929/[number]/components/sefer-composite.module.css", () => ({
 	seferOverlay: "seferOverlay",
@@ -54,6 +54,7 @@ jest.mock("@/app/929/[number]/components/read-mode-toggler.module.css", () => ({
 
 jest.mock("react", () => ({
 	...jest.requireActual("react"),
+	startTransition: jest.fn(jest.requireActual("react").startTransition),
 	lazy: () => {
 		const pending = new Promise(() => {});
 		return function MockSefer(props: {
@@ -453,6 +454,43 @@ describe("SeferComposite (wide screen)", () => {
 		);
 		expect(document.documentElement).toHaveAttribute("data-book-view");
 	});
+
+	it.each([true, undefined])(
+		"keeps the same deep-linked book when resized before its opening transition commits (width: %s)",
+		(initialWidth) => {
+			const transitions: Array<() => void> = [];
+			const transition = jest.mocked(startTransition);
+			const width = jest.replaceProperty(window, "innerWidth", 1024);
+			transition.mockImplementation((open) => {
+				transitions.push(open);
+			});
+			try {
+				mockUseIsWideEnough.mockReturnValue(initialWidth);
+				mockGet.mockReturnValue("");
+				const props = { perekObj: minimalPerek, articles: [], perushim: [] };
+				const { rerender } = render(<SeferComposite {...props} />);
+				const book = screen.getByTestId("sefer");
+				expect(book).toBeVisible();
+				expect(transitions.length).toBeGreaterThan(0);
+
+				width.replaceValue(600);
+				mockUseIsWideEnough.mockReturnValue(false);
+				rerender(<SeferComposite {...props} />);
+
+				expect(book.parentElement).toHaveAttribute("data-narrow-fallback");
+				expect(screen.getByTestId("sefer")).toBe(book);
+				expect(book).not.toBeVisible();
+
+				act(() => {
+					for (const open of transitions) open();
+				});
+				expect(screen.getByTestId("sefer")).toBe(book);
+			} finally {
+				transition.mockImplementation(jest.requireActual("react").startTransition);
+				width.restore();
+			}
+		},
+	);
 
 	it("reopens an already mounted book after closing it", async () => {
 		jest.useFakeTimers();

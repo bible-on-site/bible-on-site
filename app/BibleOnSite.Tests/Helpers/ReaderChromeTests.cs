@@ -537,6 +537,9 @@ public class ReaderChromeTests
 
         public bool IsPerushimOpen { get => _isPerushimOpen; set => _isPerushimOpen = value; }
         public bool IsArticlesActive { get => _isArticlesActive; set => _isArticlesActive = value; }
+        public int PerushimFocusRequests { get; private set; }
+
+        public void FocusPerushimToggle() => PerushimFocusRequests++;
 
         public void RaisePerushimToggle() => _perushimToggleRequested?.Invoke(this, EventArgs.Empty);
         public void RaiseTextMode() => _textModeRequested?.Invoke(this, EventArgs.Empty);
@@ -559,6 +562,7 @@ public class ReaderChromeTests
         public List<(double Host, double Max, double Width, double DockedWidth)> Sizes { get; } = new();
         public int CloseImmediateCount { get; private set; }
         public bool IsOpen { get; private set; }
+        public bool ContainsKeyboardFocus { get; set; }
 
         public Task ToggleAsync(double hostHeight, double maxExpandedHeight, double hostWidth, double dockedWidth)
         {
@@ -795,6 +799,34 @@ public class ReaderChromeTests
     }
 
     [Fact]
+    public void PerushimClose_ReturnsFocusToTheVisibleEntryPoint()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaisePerushimToggle();
+        rig.BottomBar.PerushimFocusRequests.Should().Be(0, "opening the sheet leaves focus in its content");
+        rig.Sheet.ContainsKeyboardFocus = true;
+
+        rig.Sheet.RaiseOpenChanged(false);
+
+        rig.BottomBar.PerushimFocusRequests.Should().Be(1,
+            "a close button inside the disappearing sheet must not leave keyboard focus on hidden chrome");
+    }
+
+    [Fact]
+    public void PerushimClose_WhenFocusIsAlreadyOutside_DoesNotStealItBack()
+    {
+        var rig = new Rig();
+        _ = rig.CreateChrome();
+        rig.BottomBar.RaisePerushimToggle();
+
+        rig.Sheet.RaiseOpenChanged(false);
+
+        rig.BottomBar.PerushimFocusRequests.Should().Be(0,
+            "a pointer dismissal or a close caused by another focused action must not override that action's focus");
+    }
+
+    [Fact]
     public void PerushimToggle_WhenToolbarHidden_CapsAtContentOnly()
     {
         var rig = new Rig();
@@ -974,6 +1006,8 @@ public class ReaderChromeTests
         rig.Content.IsVisible.Should().BeFalse();
         rig.Articles.IsVisible.Should().BeTrue();
         rig.BottomBar.IsArticlesActive.Should().BeTrue();
+        rig.BottomBar.PerushimFocusRequests.Should().Be(0,
+            "the articles action keeps keyboard focus when its own transition closes the sheet");
     }
 
     [Fact]
@@ -1593,5 +1627,24 @@ public class ReaderChromeTests
 
         changes.Should().BeEmpty(
             "a failed articles load never swapped the surfaces — no phantom list visit reports");
+    }
+
+    [Fact]
+    public void ReaderChromeFocus_ManagedFallback_IncludesChromeAndDescendants()
+    {
+        var chrome = new Grid();
+        var child = new Button();
+        chrome.Children.Add(child);
+
+        ReaderChromeFocus.HasKeyboardFocus(chrome).Should().BeFalse();
+
+        child.SetValue(VisualElement.IsFocusedPropertyKey, true);
+        ReaderChromeFocus.HasKeyboardFocus(chrome).Should().BeTrue(
+            "focus anywhere inside auto-hidden or disappearing chrome counts as chrome focus");
+
+        child.SetValue(VisualElement.IsFocusedPropertyKey, false);
+        chrome.SetValue(VisualElement.IsFocusedPropertyKey, true);
+        ReaderChromeFocus.HasKeyboardFocus(chrome).Should().BeTrue(
+            "the chrome root itself is also a valid keyboard owner");
     }
 }

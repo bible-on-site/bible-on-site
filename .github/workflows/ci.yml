@@ -2914,8 +2914,40 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-shell-webkit-${{ needs.setup_env.outputs.website_playwright_version }}
 
+  app_ios_swift_linux_ci:
+    timeout-minutes: 15
+    name: App iOS Swift package CI
+    runs-on: ubuntu-24.04
+    needs: determine_changes
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Validate Swift formatting
+        working-directory: app-ios
+        run: |
+          swift-format lint --strict --recursive --parallel \
+            --configuration .swift-format \
+            TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages
+
+      - name: Test Swift package
+        working-directory: app-ios/Packages/TanahFoundation
+        run: swift test
+
   app_ios_swift_ci:
-    timeout-minutes: 20
+    # Run 52027533745 spent 11m31s through unit tests and finished only
+    # 12 of 19 serial UI tests before the previous 20-minute deadline.
+    timeout-minutes: 40
     name: App iOS Swift scaffold CI
     runs-on: xcode-27
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
@@ -2960,12 +2992,23 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
-      - name: Validate Swift formatting
-        run: |
-          swift_format="$(xcrun --find swift-format)"
-          "$swift_format" lint --strict --recursive --parallel \
-            --configuration .swift-format \
-            TanahDaily929 TanahDaily929Tests Packages
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+
+      # The dependency-free boot starter owns the same PosterBoard and runtime
+      # selection contract as the mobile iOS lanes. Starting boot before lint
+      # and compilation overlaps first-boot provisioning, while the explicit
+      # readiness step keeps a CoreSimulator stall attributable instead of
+      # hiding it inside xcodebuild's test launcher.
+      - name: Start iPhone simulator boot
+        id: simulator
+        working-directory: .
+        run: bun run --cwd "$GITHUB_WORKSPACE/app/mobile-e2e" ios:boot:start
 
       - name: Install pinned SwiftLint
         run: |
@@ -2987,31 +3030,59 @@ jobs:
             --strict --no-cache \
             --config "$GITHUB_WORKSPACE/.swiftlint.yml"
 
-      - name: Select an available iPhone simulator
-        id: simulator
-        run: |
-          udid="$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next((d["udid"] for runtime in json.load(sys.stdin)["devices"].values() for d in runtime if d["name"].startswith("iPhone")), ""))')"
-          if [ -z "$udid" ]; then
-            echo "::error::No available iPhone simulator device"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
-      # The test action includes the build. Keep the lane artifact-free: Xcode
-      # writes only ignored DerivedData and the workflow uploads nothing.
+      # Keep the lane artifact-free: Xcode writes only ignored DerivedData and
+      # the workflow uploads nothing. Build, unit execution, and UI execution
+      # run as separate phases so a deadline death still leaves the completed
+      # phase's log behind and attributes the cost instead of losing everything
+      # to one cancelled combined step.
       # Parallel XCTest runners clone the simulator through CoreSimulatorService;
       # on the hosted Xcode 27 fleet that boot handoff can stall after "Testing
       # started" until the lane deadline. This contract suite is small enough
       # that avoiding clone boot is the reliable shape.
-      - name: Build and test the Swift scaffold
+      - name: Build the Swift scaffold for testing
         run: |
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Finish iPhone simulator setup
+        working-directory: .
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl listapps "${{ steps.simulator.outputs.udid }}" >/dev/null
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl managerpid >/dev/null
+
+      - name: Test Swift unit contracts
+        run: |
+          xcodebuild test-without-building \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929Tests \
+            -parallel-testing-enabled NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test Swift UI automation
+        run: |
+          xcodebuild test-without-building \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929UITests \
             -parallel-testing-enabled NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
@@ -3723,6 +3794,7 @@ jobs:
         app_ci,
         admin_ci,
         app_ios_ci,
+        app_ios_swift_linux_ci,
         app_ios_swift_ci,
         package_ios_pr,
         package_windows_pr,
@@ -3982,9 +4054,14 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_module_changed }}" = "true" ]; then APP_IOS_SWIFT_MODULE_CHANGED=true; else APP_IOS_SWIFT_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_ci_changed }}" = "true" ]; then APP_IOS_SWIFT_CI_CHANGED=true; else APP_IOS_SWIFT_CI_CHANGED=false; fi
-          # Match app_ios_swift_ci exactly: the scaffold has no master
-          # publication path, but a triggered PR or queue lane must succeed.
+          # Match both Swift jobs: the scaffold has no master publication path,
+          # but both jobs must succeed when triggered on a PR or queue head.
           if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_IOS_SWIFT_MODULE_CHANGED" = "true" ] || [ "$APP_IOS_SWIFT_CI_CHANGED" = "true" ]; }; then
+            if [ "${{ needs.app_ios_swift_linux_ci.result }}" != "success" ]; then
+              echo "App iOS Swift package CI failed or did not run"
+              echo "Overall status: failure"
+              exit 1
+            fi
             if [ "${{ needs.app_ios_swift_ci.result }}" != "success" ]; then
               echo "App iOS Swift scaffold CI failed or did not run"
               echo "Overall status: failure"

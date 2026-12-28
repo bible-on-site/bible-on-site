@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +22,7 @@ import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
+import com.tanah.daily929.dev.reader.ui.perushim.FocusedPasukOverlayView
 import io.github.doradsoft.flipbook.FlipBook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -191,6 +193,13 @@ class ReaderPerushimUiAutomatorTest {
             "the underlying scripture carousel remained accessibility-visible behind the focused overlay",
             ui.waitUntilGone(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
         )
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS))
+        assertFocusedPasukPageScrolling(
+            instrumentation, device, surface.perushimChrome.focusedPasuk.overlay, INTERACTION_TIMEOUT_MS,
+        )
+        instrumentation.runOnMainSync {
+            assertEquals("page keys turned the perek behind the focused pasuk", START_PEREK, surface.displayedPerekId)
+        }
         device.pressBack()
         assertTrue(
             "focused pasuk overlay did not close through Back",
@@ -278,9 +287,9 @@ class ReaderPerushimUiAutomatorTest {
         }
     }
 
-    /** A turn transfers vertical keyboard scrolling to the newly visible scripture. */
+    /** Arrow Down scrolls the committed scripture; Page Down/Up navigate from scripture focus. */
     @Test
-    fun fPageDownMovesVerticalScrollingToTheVisiblePerek() {
+    fun fKeyboardScrollAndPageTurnsUseTheVisiblePerek() {
         val pages = ScripturePages()
         val previous = pages.awaitVisibleScroll(START_PEREK)
         var focused = false
@@ -299,9 +308,18 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue("the previous perek was detached during vertical scrolling", after.previousAttached)
         assertEquals("Down scrolled the hidden perek", before.previous, after.previous)
         assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
-        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-        assertTrue("Page Down did not scroll the visible perek", pages.awaitMovement(previous, visible, after).visible >
-            after.visible)
+
+        for ((key, source, target) in listOf(
+            Triple(KeyEvent.KEYCODE_PAGE_DOWN, NEXT_PEREK, NEXT_PEREK + 1),
+            Triple(KeyEvent.KEYCODE_PAGE_UP, NEXT_PEREK + 1, NEXT_PEREK),
+        )) {
+            val scroll = pages.awaitVisibleScroll(source)
+            instrumentation.runOnMainSync {
+                assertTrue("scripture in perek $source did not take focus", scroll.requestFocusFromTouch())
+            }
+            assertTrue("could not inject page key $key in scripture", device.pressKeyCode(key))
+            pages.awaitVisibleScroll(target)
+        }
     }
 
     /** Exact commentary landings expose inline rows even when the chapter is in the continuous tikkun flow. */
@@ -603,6 +621,39 @@ class ReaderPerushimUiAutomatorTest {
         private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
         private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
         private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
+    }
+}
+
+private fun assertFocusedPasukPageScrolling(
+    instrumentation: Instrumentation,
+    device: UiDevice,
+    overlay: FocusedPasukOverlayView,
+    timeoutMs: Long,
+) {
+    for ((key, atTop) in listOf(KeyEvent.KEYCODE_PAGE_DOWN to false, KeyEvent.KEYCODE_PAGE_UP to true)) {
+        instrumentation.runOnMainSync {
+            assertTrue(
+                "the focused pasuk is not scrollable in the requested direction",
+                overlay.canScrollVertically(if (atTop) -1 else 1),
+            )
+            val descendantFocusability = overlay.descendantFocusability
+            overlay.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            try {
+                overlay.requestFocusFromTouch()
+            } finally {
+                overlay.descendantFocusability = descendantFocusability
+            }
+            assertTrue("keyboard focus did not land on the scroll pane itself", overlay.isFocused)
+        }
+        assertTrue("could not inject page key $key in focused pasuk", device.pressKeyCode(key))
+        assertTrue(
+            "key $key did not scroll the focused pasuk",
+            device.wait({
+                var reachedTop = false
+                instrumentation.runOnMainSync { reachedTop = overlay.scrollY == 0 }
+                reachedTop == atTop
+            }, timeoutMs),
+        )
     }
 }
 

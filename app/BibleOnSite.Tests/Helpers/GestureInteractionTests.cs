@@ -1,5 +1,6 @@
 using BibleOnSite.Helpers;
 using FluentAssertions;
+using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Tests.Helpers;
 
@@ -77,5 +78,26 @@ public class GestureInteractionTests
 
         swipe.End(new(800, 1100, 3000), 1080, 20, 150, true, 929).Should().Be(19);
         press.End().Should().BeFalse();
+    }
+
+    [Fact]
+    public void InactivePanRecognizerLeavesTheHitTestChainAndReattachesOnce()
+    {
+        var owner = new VerticalStackLayout();
+        var recognizer = new PanGestureRecognizer();
+
+        PanRecognizerAttachment.SetActive(owner, recognizer, active: true);
+        PanRecognizerAttachment.SetActive(owner, recognizer, active: true);
+        owner.GestureRecognizers.Should().ContainSingle()
+            .Which.Should().BeSameAs(recognizer);
+
+        PanRecognizerAttachment.SetActive(owner, recognizer, active: false);
+        PanRecognizerAttachment.SetActive(owner, recognizer, active: false);
+        owner.GestureRecognizers.Should().BeEmpty(
+            "an inactive recognizer must not participate in WinUI direct-manipulation hit testing");
+
+        PanRecognizerAttachment.SetActive(owner, recognizer, active: true);
+        owner.GestureRecognizers.Should().ContainSingle()
+            .Which.Should().BeSameAs(recognizer);
     }
 }

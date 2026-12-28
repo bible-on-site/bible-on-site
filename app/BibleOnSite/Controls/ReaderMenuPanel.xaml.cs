@@ -184,7 +184,7 @@ public partial class ReaderMenuPanel : Grid, IReaderMenuSurface
 
     private Button ToolAction(string title, string glyph, string id, EventHandler selected, string? description = null)
     {
-        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 20 };
+        var icon = new FontImageSource { Glyph = glyph, FontFamily = "FluentIcons", Size = 20, FontAutoScalingEnabled = false };
         icon.SetAppThemeColor(FontImageSource.ColorProperty, AppButtonStyles.InkLight, AppButtonStyles.InkDark);
         var action = new Button
         {

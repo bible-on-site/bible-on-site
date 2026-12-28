@@ -72,6 +72,7 @@ internal class ParashaDisplay(
     val inputs: PasukDisplayInputs,
     val layout: ParashaLayout,
     val modes: ParashaReadingModes,
+    val selection: ParashaSelection,
 )
 
 internal class ParashaRowText(display: ParashaDisplay) {
@@ -81,6 +82,7 @@ internal class ParashaRowText(display: ParashaDisplay) {
     val letterSpacingSp =
         (display.preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT).toFloat()
     val modes = display.modes
+    val selection = display.selection
 }
 
 /**
@@ -151,6 +153,7 @@ internal fun ParashaReaderContent(
             callbacks = callbacks,
             modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
         )
+        ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
     }
 }
 
@@ -181,6 +184,7 @@ private fun ParashaReaderBody(
                 ParashaRowItem(
                     row = row,
                     rowText = rowText,
+                    selection = rowText.selection,
                     onOpenPerek = callbacks.onOpenPerek,
                 )
             }

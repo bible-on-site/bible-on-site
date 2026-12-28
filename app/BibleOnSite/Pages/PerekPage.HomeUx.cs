@@ -15,6 +15,9 @@ public partial class PerekPage
     private (bool Toolbar, bool Dock)? _homeUxVisibleTarget;
     private bool _homeUxActive;
     private const string HomeUxChromeAnimation = "HomeUxChrome";
+#if WINDOWS
+    private readonly Dictionary<VisualElement, Microsoft.UI.Xaml.UIElement> _homeUxFocusHookedChrome = [];
+#endif
 #if !ANDROID
     private double _homeUxTikkunOffset;
 #endif
@@ -36,6 +39,18 @@ public partial class PerekPage
         MainGrid.IsClippedToBounds = true;
         ContentArea.Margin = new Thickness(0, -SharedTopBar.BarHeight, 0, 0);
         ReaderToolbar.ZIndex = 500;
+#if WINDOWS
+        HookHomeUxChromeFocus(ReaderToolbar);
+        HookHomeUxChromeFocus(BottomBar);
+        Loaded += (_, _) =>
+        {
+            HookHomeUxChromeFocus(ReaderToolbar);
+            HookHomeUxChromeFocus(BottomBar);
+        };
+        Unloaded += (_, _) => UnhookHomeUxChromeFocus();
+        ReaderToolbar.HandlerChanged += (_, _) => HookHomeUxChromeFocus(ReaderToolbar);
+        BottomBar.HandlerChanged += (_, _) => HookHomeUxChromeFocus(BottomBar);
+#endif
 #if ANDROID
         ReaderToolbar.Loaded += (_, _) =>
         {
@@ -129,6 +144,45 @@ public partial class PerekPage
             }
         }
     }
+
+#if WINDOWS
+    private void HookHomeUxChromeFocus(VisualElement chrome)
+    {
+        if (_homeUxFocusHookedChrome.TryGetValue(chrome, out var previous))
+        {
+            if (ReferenceEquals(previous, chrome.Handler?.PlatformView))
+            {
+                return;
+            }
+
+            previous.GotFocus -= OnHomeUxChromeGotFocus;
+            _homeUxFocusHookedChrome.Remove(chrome);
+        }
+
+        if (chrome.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement native)
+        {
+            native.GotFocus += OnHomeUxChromeGotFocus;
+            _homeUxFocusHookedChrome[chrome] = native;
+        }
+    }
+
+    private void UnhookHomeUxChromeFocus()
+    {
+        foreach (var native in _homeUxFocusHookedChrome.Values)
+        {
+            native.GotFocus -= OnHomeUxChromeGotFocus;
+        }
+        _homeUxFocusHookedChrome.Clear();
+    }
+
+    /// <summary>
+    /// Keyboard focus is chrome activity just like a scroll or drag. Revealing
+    /// here also recovers if focus reaches a control in the instant the idle
+    /// fade is removing its hit target.
+    /// </summary>
+    private void OnHomeUxChromeGotFocus(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) =>
+        RevealHomeUxControls();
+#endif
 
     private void ConfigureHomeUxReadingSurface(CollectionView? list)
     {
@@ -271,6 +325,7 @@ public partial class PerekPage
 
     private bool KeepHomeUxControlsVisible => ReaderSurfaceState.IsActive(_viewModel.SelectedPasukNums.Count,
             _chapterRecitationSelection, _focusedPasuk != null, _recitationCursor.PlayingKey != null)
+            || ReaderChromeFocus.HasKeyboardFocus(ReaderToolbar) || ReaderChromeFocus.HasKeyboardFocus(BottomBar)
             || _chrome.IsShowingArticles || ChapterSearch.IsSearchOpen || ReaderMenuOverlay.IsVisible
             || PerushimPanel.IsOpen || PerekPickerPopup.IsVisible;
 

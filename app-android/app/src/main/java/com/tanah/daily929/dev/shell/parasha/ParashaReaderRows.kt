@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.shell.parasha
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -33,12 +37,14 @@ import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.text.TikkunWord
 import com.tanah.daily929.dev.reader.text.TikkunWordKind
 import com.tanah.daily929.dev.reader.ui.TikkunFlowView
+import com.tanah.daily929.dev.shell.automationResourceId
 
 /** Renders one item inside the Parasha reader list. */
 @Composable
 internal fun ParashaRowItem(
     row: ParashaReadingItem,
     rowText: ParashaRowText,
+    selection: ParashaSelection,
     onOpenPerek: (Int) -> Unit,
 ) {
     when (row) {
@@ -47,7 +53,7 @@ internal fun ParashaRowItem(
             is ParashaDisplayRow.SectionHeader -> SectionHeaderCard(displayRow)
             is ParashaDisplayRow.PerekHeader -> PerekSubheader(displayRow, onOpenPerek)
             is ParashaDisplayRow.AliyahMarker -> AliyahMarkerBadge(displayRow)
-            is ParashaDisplayRow.PasukRow -> PasukTextRow(displayRow, rowText, row.showPasukNumber)
+            is ParashaDisplayRow.PasukRow -> PasukTextRow(displayRow, rowText, row.showPasukNumber, selection)
         }
     }
 }
@@ -138,6 +144,7 @@ private fun PasukTextRow(
     row: ParashaDisplayRow.PasukRow,
     rowText: ParashaRowText,
     showPasukNumber: Boolean,
+    selection: ParashaSelection,
 ) {
     val bodyColor = MaterialTheme.colorScheme.onSurface
     val qriColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -173,8 +180,24 @@ private fun PasukTextRow(
         style = pasukRowStyle(rowText),
         modifier = Modifier
             .fillMaxWidth()
+            .pasukSelection(row, selection)
             .padding(vertical = 2.dp),
     )
+}
+
+/** Long press starts a selection; while one is active a tap toggles. */
+@Composable
+private fun Modifier.pasukSelection(row: ParashaDisplayRow.PasukRow, selection: ParashaSelection): Modifier {
+    val isSelected = row in selection
+    val background = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    return background(background)
+        .combinedClickable(
+            onLongClickLabel = COPY_SELECT_PASUK,
+            onLongClick = { selection.toggle(row) },
+            onClick = { if (selection.isActive) selection.toggle(row) },
+        )
+        .semantics { selected = isSelected }
+        .automationResourceId("ParashaPasukRow")
 }
 
 @Composable
@@ -209,6 +232,7 @@ private fun pasukRowStyle(rowText: ParashaRowText) = MaterialTheme.typography.bo
 )
 
 private const val COPY_OPEN_PEREK = "פתח פרק"
+private const val COPY_SELECT_PASUK = "בחירת פסוק"
 private const val ROW_MIN_TOUCH_TARGET_DP = 48
 private const val ROW_LINE_HEIGHT_MULTIPLIER = 1.55f
 private const val TIKKUN_BASE_FONT_SP = 18.0

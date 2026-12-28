@@ -1242,6 +1242,25 @@ test("incomplete job inventory fails closed before a full-run rerun POST", async
  assert.deepEqual(changed.state.reruns, []);
 });
 
+test("a cancelled run with a structurally empty job inventory skips without mutating", async () => {
+ const f = recoveryFixture({conclusion: "cancelled", jobs: []});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.complete, true);
+ assert.equal(result.mutationConfirmed, 0);
+ assert.equal(result.actions[0].outcome, "skipped");
+ assert.equal(result.actions[0].reason, "empty-job-inventory");
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal, []);
+});
+
+test("a non-empty inventory missing the latest attempt still fails closed", async () => {
+ const jobs = [acquisitionJob(901, 1), crossModuleJob(903, 1)];
+ const f = recoveryFixture({attempt: 2, conclusion: "cancelled", jobs});
+ await assert.rejects(recoverCall(f, {dryRun: false}), /LATEST_JOB_ATTEMPT_MISSING/);
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal, []);
+});
+
 test("a confirmed rerun rejection is journaled without retrying the POST", async () => {
  const f = recoveryFixture();
  f.api.rerunWorkflow = async id => {

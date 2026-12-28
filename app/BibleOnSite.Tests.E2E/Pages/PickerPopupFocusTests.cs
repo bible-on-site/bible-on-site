@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
@@ -272,10 +271,10 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
                     ? FocusVerdict.Inside
                     : FocusVerdict.Outside;
             }
-            catch (Exception exception) when (exception is COMException or TimeoutException)
+            catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
             {
                 // UIA peers can vanish while the virtualized picker tree rebuilds.
-                // FlaUI also wraps the transient UIA_TIMEOUT COMException in TimeoutException.
+                // FlaUI can also wrap the transient COM failure or time out.
                 await Task.Delay(100, TestContext.Current.CancellationToken);
             }
         }
@@ -383,7 +382,7 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
             {
                 return !element.IsOffscreen;
             }
-            catch (COMException)
+            catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
             {
                 return false;
             }
@@ -462,7 +461,7 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
                 chain.Add($"{type}#{id}\"{(name.Length > 24 ? name[..24] : name)}\"");
             }
         }
-        catch (COMException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             chain.Add("<broken peer>");
         }
@@ -476,15 +475,7 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
         {
             return read();
         }
-        catch (COMException)
-        {
-            return null;
-        }
-        catch (TimeoutException)
-        {
-            return null;
-        }
-        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             return null;
         }
@@ -504,14 +495,9 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
         {
             return fixture.Automation.FocusedElement();
         }
-        catch (COMException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
-            // A disappearing peer is an inconclusive focus read, not a verdict.
-            return null;
-        }
-        catch (TimeoutException)
-        {
-            // FlaUI wraps the transient UIA_TIMEOUT COMException in TimeoutException.
+            // A disappearing or busy peer is an inconclusive focus read, not a verdict.
             return null;
         }
     }
@@ -528,7 +514,7 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
                 }
             }
         }
-        catch (COMException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             // A peer can vanish mid-walk while the tree mutates.
             return false;
@@ -543,13 +529,9 @@ public sealed class PickerPopupFocusTests(OfflineReaderFixture fixture)
         {
             return element.AutomationId;
         }
-        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
-            // Native WinUI panes without an explicit id do not support the property.
-            return null;
-        }
-        catch (COMException)
-        {
+            // Unsupported native ids and transient peer loss both make the id unavailable.
             return null;
         }
     }
