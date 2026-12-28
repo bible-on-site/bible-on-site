@@ -97,7 +97,7 @@ class SharingUiAutomatorTest {
         device.resource("SelectionCopyButton").click()
         assertTrue(device.wait(Until.gone(By.res(AUTOMATION_PACKAGE, "SelectionBar")), TIMEOUT_MS) == true)
         val copied = instrumentation.clipboardText()
-        assertEquals(expected + "https://תנך.co.il/929/1#pasuk-2", copied.lines())
+        assertEquals(expected, copied.lines())
     }
 
     /** Selecting every pasuk of a perek is the whole-perek share. */

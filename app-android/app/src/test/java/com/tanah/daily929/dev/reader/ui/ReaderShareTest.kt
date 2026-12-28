@@ -9,9 +9,10 @@ import com.tanah.daily929.dev.reader.text.TaamimMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Plain-text payloads passed from the reader to the Android share sheet. */
+/** Plain-text payloads passed from the reader to the Android share sheet and clipboard. */
 class ReaderShareTest {
     private val inputs = PasukDisplayInputs(DivineNameMaskingOptions.DISABLED, null, TaamimMode.MESHULAV)
+    private val source = "בראשית א"
     private val url = ShareCopyComposition.forPerek(1)
 
     /** Input order does not affect the canonical order or whole-perek link. */
@@ -25,13 +26,24 @@ class ReaderShareTest {
             ב. שני
             $url
         """.trimIndent()
-        assertEquals(expected, readerShareText("בראשית א", pesukim, inputs, url))
+        assertEquals(expected, readerShareText(source, pesukim, inputs, url))
     }
 
     /** An unloaded or empty text body never opens a URL-only share. */
     @Test
     fun `an empty chapter does not share a bare URL`() {
-        assertEquals("", readerShareText("בראשית א", emptyList(), inputs, url))
+        assertEquals("", readerShareText(source, emptyList(), inputs, url))
+    }
+
+    /** The clipboard carries the plain text format; only shares append a URL. */
+    @Test
+    fun `copied text carries no URL`() {
+        val expected = """
+            בראשית א
+
+            ב. שני
+        """.trimIndent()
+        assertEquals(expected, readerCopyText(source, listOf(pasuk(2, "שני")), inputs))
     }
 
     /** A partial selection lands on its lowest pasuk, whatever order it was selected in. */
