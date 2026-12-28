@@ -74,6 +74,12 @@ Historical events and older clients retain their prior values.
   - `ArticleDetailPage` and the Tanahpedia entry page self-report after
     resolving metadata.
   - `LoadingPage` never reports.
+- The startup replacement of `LoadingPage` with the root destination bypasses
+  Shell `Navigated`; that replacement path reports the swapped destination
+  once, with a late or replayed navigation unable to double the same visit.
+- A Tanahpedia entry's loading/error state does not consume its visit; a
+  retry that resolves the entry emits the canonical `/pedia/{uniqueName}`
+  screen once.
 - Articles catalogue/in-reader panels report their **browsing scope**
   (`Articles/{all|perek|author|parasha|masora|moed}[/{id} {label}]`) — a
   list visit is never a chapter or article detail row. Only the standalone
@@ -114,7 +120,8 @@ may add interaction events deliberately.
 ## Test mapping
 
 - Unit: `AnalyticsScreens` naming/clamping/spoof-protection tests,
-  scope-naming tests.
+  scope-naming tests, startup-swap and Tanahpedia retry lifecycle regression
+  tests.
 - E2e: analytics are suppressed in e2e; verification is by unit tests and
   manual Firebase DebugView sessions (documented gap — no automated
   end-to-end analytics assertion exists).
