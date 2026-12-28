@@ -116,6 +116,44 @@ class AlignmentTests(unittest.TestCase):
         self.assertFalse(completed_alignment(accepted, {"asrRevision": "new"}, True))
         self.assertFalse(completed_alignment({**accepted, "reviewMethod": None}, {"asrRevision": "new"}, False))
 
+    def test_whisper_pipeline_disables_hub_kernels(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from recite import transcribe
+        pipe = Mock()
+        pipe.model = object()
+        pipe.return_value = {"chunks": []}
+        args = SimpleNamespace(asr_model="asr", device="cpu", asr_revision="rev")
+        factory = Mock(return_value=pipe)
+        with patch("whisper_memory.bounded_whisper_memory", side_effect=lambda model: nullcontext()) as memory:
+            self.assertEqual(transcribe(np.zeros(1600, dtype=np.float32), args, factory), [])
+        positional, keywords = factory.call_args
+        self.assertEqual(positional, ("automatic-speech-recognition",))
+        self.assertEqual(keywords["model"], "asr")
+        self.assertEqual(keywords["revision"], "rev")
+        self.assertEqual(keywords["model_kwargs"], {"use_kernels": False})
+        memory.assert_called_once_with(pipe.model)
+
+    def test_acoustic_model_disables_hub_kernels(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from acoustic import HebrewAligner
+        tokenizer = Mock()
+        tokenizer.get_vocab.return_value = {}
+        processor = SimpleNamespace(tokenizer=tokenizer)
+        model = Mock()
+        model.config.pad_token_id = 0
+        model.to.return_value = model
+        model.eval.return_value = model
+        with (patch("transformers.AutoProcessor.from_pretrained", return_value=processor) as processor_loader,
+              patch("transformers.AutoModelForCTC.from_pretrained", return_value=model) as model_loader):
+            HebrewAligner("ctc", "cpu", "rev")
+        processor_loader.assert_called_once_with("ctc", revision="rev")
+        model_loader.assert_called_once_with("ctc", revision="rev", use_kernels=False)
+        model.to.assert_called_once_with("cpu")
+        model.eval.assert_called_once_with()
+
     def test_normalization_and_spoken_divine_names(self):
         self.assertEqual(normalize("אֶת־ הָאָֽרֶץ׃"), "אתהארץ")
         self.assertEqual(spoken("יְהוָה"), "אדני")

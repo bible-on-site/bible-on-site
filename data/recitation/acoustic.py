@@ -54,7 +54,8 @@ class HebrewAligner:
         self.torch = torch
         self.device = device
         self.processor = AutoProcessor.from_pretrained(model_id, revision=revision)
-        self.model = AutoModelForCTC.from_pretrained(model_id, revision=revision).to(device).eval()
+        self.model = AutoModelForCTC.from_pretrained(
+            model_id, revision=revision, use_kernels=False).to(device).eval()
         self.vocab = self.processor.tokenizer.get_vocab()
         self.blank = self.model.config.pad_token_id
 

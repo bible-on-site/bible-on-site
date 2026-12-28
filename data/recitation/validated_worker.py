@@ -19,12 +19,12 @@ from whisper_experiment import experimental_memory
 
 PROFILE = "selected-heads-resident-self"
 CONTROLS = (338, 354, 203, 531)
-SAMPLE_DIGEST = "503a12856851514816c8a9e7076878beef1ad91b8984f619930f76abaf47172a"
+SAMPLE_DIGEST = "3cf4518992e002fb54d088e30e4d54ed4337e71cd676d52c07bf0b72a53b6299"
 # Runner source that must produce the accepted full-suite evidence. The
 # re-baselined suite records this exact benchmark.py/whisper_experiment.py pair;
 # stale hashes fail qualification instead of admitting a different source.
 ARCHIVED_RUNNER = {
-    "benchmark": "937f1ec0d6a52aae54344109224c6aabf7e88c79037949359310a6df57c4049e",
+    "benchmark": "b50b7905b060560d5527c9708b7ba9d3c142e6bb32a76fbfdf8d88af417148b2",
     "experiment": "80094974c3b05925e23e536c1eefd0ad6f5b7e0ce69ae1cc5860dc886df562ea",
 }
 

@@ -6,10 +6,17 @@ import unittest
 import torch
 from transformers import WhisperConfig, WhisperForConditionalGeneration
 
-from whisper_memory import bounded_whisper_memory
+from whisper_memory import _cache_argument, bounded_whisper_memory
 
 
 class WhisperMemoryTests(unittest.TestCase):
+    def test_cache_argument_accepts_current_and_legacy_keywords(self):
+        current, legacy = object(), object()
+        self.assertIs(_cache_argument({"cache": current}), current)
+        self.assertIs(_cache_argument({"past_key_values": legacy}), legacy)
+        self.assertIs(_cache_argument({"cache": current, "past_key_values": legacy}), current)
+        self.assertIsNone(_cache_argument({}))
+
     def compare(self, device):
         torch.manual_seed(17)
         torch.set_num_threads(2)

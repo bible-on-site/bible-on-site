@@ -10,7 +10,7 @@ import sys
 from unittest.mock import patch
 
 import whisper_experiment
-from whisper_memory import _cache_layer, _onload_cache, _offload_cache
+from whisper_memory import _cache_argument, _cache_layer, _onload_cache, _offload_cache
 
 PROFILE = "cross-cache-cpu-shadow-v1"
 PARENT_PROFILE = "selected-heads-resident-self"
@@ -48,7 +48,7 @@ def shadow_hooks(counters):
 
     def onload(module, args, kwargs):
         layer = _cache_layer(module, kwargs)
-        cache = kwargs.get("past_key_values")
+        cache = _cache_argument(kwargs)
         shadow = None
         if (kwargs.get("key_value_states") is not None and layer is not None
                 and layer.is_initialized and cache.is_updated.get(module.layer_idx)):

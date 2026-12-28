@@ -27,25 +27,28 @@ from recite import ROOT, align_track, audio_hash, decode, duration, transcribe, 
 from trusted import ACCEPTANCE_PIPELINE, approve_alignment
 from whisper_experiment import PROFILES, experimental_memory
 
-BASELINE_TAG = "recitation-baseline-2026-10-12"
-BASELINE_COMMIT = "d67d3c84e9ac850b92b604668c0df230e114dcf1"
-GOLDEN_DIGEST = "e75f4256887027ddb220fa93fc3d6a6a33aa459d3fc92ef56d9bd495f7624c4b"
+BASELINE_TAG = "recitation-baseline-2026-12-28"
+BASELINE_COMMIT = "e770faa2875bc50261c52ba2b94c21ed00e0bd0f"
+GOLDEN_DIGEST = "48bceb32403b8c8c737156e42f72419199983bf3503e6e36c3ef173190094c2c"
 BASELINE_FILES = ("recite.py", "whisper_memory.py", "alignment.py", "acoustic.py",
                   "model_versions.py", "trusted.py", "awake.py", "requirements.txt")
-# The frozen golden run used the original offload implementation. This exact
-# hash is the reviewed memory-lifetime fix: it only removes attention maps after
-# token timestamps are extracted, while generation, DTW and model inputs are
-# unchanged. Any further memory implementation hash requires the same explicit
-# review instead of silently bypassing the fallback-pipeline freeze.
+# The frozen golden run used the original offload implementation. These exact
+# hashes are the reviewed memory-lifetime fix and its Transformers cache-keyword
+# compatibility revision: attention maps are removed only after token timestamps
+# are extracted, generation, DTW and model inputs are unchanged, and cache reuse
+# still keys off the same encoder-decoder cache object. Any further memory
+# implementation hash requires the same explicit review instead of silently
+# bypassing the fallback-pipeline freeze.
 APPROVED_WHISPER_MEMORY_HASHES = {
     "d5b916c8b95d12c08ddfc7f539c682ca221ea34547582552512ff4a8586a8900",
+    "1d3f35ecaa7b3a3dadd39f856d3b8e559fd3648f56c1abc8fe902ad559ff654c",
 }
 # These exact reviewed recite.py revisions add corrected-edition source pinning,
 # unambiguous hash-bound source selection, validated-transition rollback guards,
-# and corrected-edition baseline bookkeeping around catalog/export behavior.
-# Their decode, transcription and alignment implementations are unchanged; any
-# further file hash requires explicit review rather than silently joining the
-# benchmark baseline.
+# corrected-edition baseline bookkeeping around catalog/export behavior, the
+# Transformers 5.25 kernel opt-out, and testable pipeline construction. Their
+# decode, transcription and alignment implementations are unchanged; any further
+# file hash requires explicit review rather than silently joining the benchmark baseline.
 APPROVED_RECITE_HASHES = {
     "1605d8153e30ac3c4041e10b7da6cde1f391f55450b68d5e541ec3c7b81234b9",
     "7bbd9d4239d6a43a680a38ee7f55b0f317a781466efb817caac0193c97974c69",
@@ -55,6 +58,13 @@ APPROVED_RECITE_HASHES = {
     "13077d378dbb9c8a0a0a6c83679f46463aa971a1fa167a04afdedbc55eae7083",
     "d3a4e6f1c30a929ba347b388d5e8bdd6c7ea444dc45643da7e9ded35c6f7fdde",
     "e06bff45cf6a31889acf682aad376063c7eb6c2cfea94713fe65773c86951946",
+    "f30ea95d78ff2b1a0a84d617c467993f4db064a114406c27df49f0c459602d92",
+}
+# This exact reviewed acoustic.py revision only disables Transformers Hub kernel
+# resolution so the pinned offline CTC model keeps its previous implementation.
+# The tokenizer, CTC lattice, scores and acceptance thresholds are unchanged.
+APPROVED_ACOUSTIC_HASHES = {
+    "2e9cb3d9ea3ed51ed37f9e64e8588c79a86776d646ea711cbb90a5539e7dfb87",
 }
 SETTINGS = {"dtype": "float32", "numBeams": 5, "language": "he", "task": "transcribe",
             "nativeLongForm": True, "pipeline": ACCEPTANCE_PIPELINE}
@@ -92,14 +102,15 @@ def changed_frozen_sources(reference, current):
         if name == "trusted.py":
             continue
         approved = (APPROVED_WHISPER_MEMORY_HASHES if name == "whisper_memory.py"
-                    else APPROVED_RECITE_HASHES if name == "recite.py" else set())
+                    else APPROVED_RECITE_HASHES if name == "recite.py"
+                    else APPROVED_ACOUSTIC_HASHES if name == "acoustic.py" else set())
         if current[name] != archived and current[name] not in approved:
             changed.append(name)
     return changed
 
 
 def require_frozen_sources(reference, current, error):
-    """Apply the shared archival freeze plus the explicitly reviewed memory exception."""
+    """Apply the shared archival freeze plus explicitly reviewed source exceptions."""
     if changed_frozen_sources(reference, current):
         raise ValueError(error)
 
