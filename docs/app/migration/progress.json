@@ -260,9 +260,9 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. The Masora heading opens the hinge-safe picker. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure.",
-			"blocker": "Masora commentary and playback, and Moadim article mode and section playback remain open. Device comparison and Moadim offline/reconnect verification are pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure.",
+			"blocker": "Masora playback and Moadim article mode and section playback remain open. Device comparison and Moadim offline/reconnect verification are pending.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
 			"criteria": ["division-readers#AC-3", "division-readers#AC-4"]
 		},
 		{

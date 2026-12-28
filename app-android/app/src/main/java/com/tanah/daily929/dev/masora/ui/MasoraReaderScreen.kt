@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -48,6 +50,7 @@ import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.content.SqliteDatabase
 import com.tanah.daily929.dev.masora.MasoraCatalog
+import com.tanah.daily929.dev.masora.MasoraCommentary
 import com.tanah.daily929.dev.masora.MasoraPasukRow
 import com.tanah.daily929.dev.masora.MasoraUnit
 import com.tanah.daily929.dev.masora.MasoraUnitLoader
@@ -91,6 +94,8 @@ internal fun MasoraReaderScreen(
     database: BundledContentDatabase?,
     preferences: AppPreferences?,
     capsuleVisible: Boolean,
+    commentary: MasoraCommentary,
+    onLink: (String) -> Unit,
 ) {
     val catalog by produceState<MasoraCatalog?>(null, database) {
         value = database.read { MasoraUnitLoader.load(it) } ?: MasoraCatalog()
@@ -107,7 +112,7 @@ internal fun MasoraReaderScreen(
             when {
                 loaded == null -> MasoraStatus()
                 loaded.units.isEmpty() -> MasoraStatus(UNAVAILABLE_COPY)
-                else -> MasoraReaderContent(loaded, database, preferences)
+                else -> MasoraReaderContent(loaded, database, preferences, commentary, onLink)
             }
         }
     }
@@ -118,6 +123,8 @@ private fun MasoraReaderContent(
     catalog: MasoraCatalog,
     database: BundledContentDatabase?,
     preferences: AppPreferences?,
+    commentary: MasoraCommentary,
+    onLink: (String) -> Unit,
 ) {
     val lastLearntPerek = preferences?.lastLearntPerek
     val initialUnit = remember(catalog, lastLearntPerek) { checkNotNull(catalog.initialUnit(lastLearntPerek)) }
@@ -137,7 +144,7 @@ private fun MasoraReaderContent(
         DivisionReaderControls(masoraControls, actions, masoraPicker, showPicker)
         val presentation = rememberMasoraPresentation(preferences)
         key(unit.unitId) {
-            MasoraUnitReading(database, unit, presentation, Modifier.divisionReaderSwipe(actions))
+            MasoraUnitReading(database, unit, presentation, commentary, onLink, Modifier.divisionReaderSwipe(actions))
         }
     }
     if (pickerVisible) {
@@ -174,6 +181,8 @@ private fun MasoraUnitReading(
     database: BundledContentDatabase?,
     unit: MasoraUnit,
     presentation: MasoraPresentation,
+    commentary: MasoraCommentary,
+    onLink: (String) -> Unit,
     modifier: Modifier,
 ) {
     val rows by produceState<List<MasoraPasukRow>?>(null, database, unit) {
@@ -181,6 +190,7 @@ private fun MasoraUnitReading(
     }
     val loaded = rows
     var focusedRow by remember { mutableIntStateOf(-1) }
+    var commentaryRow by remember { mutableStateOf<MasoraPasukRow?>(null) }
     when {
         loaded == null -> MasoraStatus()
         loaded.isEmpty() -> MasoraStatus(UNREADABLE_COPY)
@@ -194,11 +204,19 @@ private fun MasoraUnitReading(
                     MasoraPasukText(row, presentation, focused) { focusedRow = if (focused) -1 else index }
                     if (focused) {
                         val text = PasukDisplaySpans.build(row.pasuk, presentation.inputs).joinToString("") { it.text }
-                        DivisionVerseActions(text)
+                        Row {
+                            DivisionVerseActions(text)
+                            TextButton(onClick = { commentaryRow = row }) {
+                                Text("פירושים")
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+    commentaryRow?.let { row ->
+        MasoraCommentaryDialog(row, commentary, onLink) { commentaryRow = null }
     }
 }
 
