@@ -23,35 +23,40 @@ import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
 import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.startup.ReconnectRefreshGate
 import com.tanah.daily929.dev.startup.StarterSnapshotRepository
 import com.tanah.daily929.dev.tanahpedia.pediaSlug
 import java.util.TimeZone
 import java.util.concurrent.Executor
 
 internal class ShellArticles(
-    context: Context,
+    private val activity: ProductShellActivity,
     private val state: ShellState,
     private val handler: Handler,
     background: Executor,
     private val navigator: ShellNavigator,
     private val router: DeepLinkRouter,
 ) {
-    private val directory = context.applicationContext.filesDir
-    private val service = AndroidReaderGraphQLFactory.create(context)
+    private val directory = activity.applicationContext.filesDir
+    private val service = activity.articleService ?: AndroidReaderGraphQLFactory.create(activity)
+    private val refreshGate = ReconnectRefreshGate()
     private val cache = ArticleContentCache(SqliteArticleContentStore(directory))
     val articles = ArticleRepository(cache, service::getArticleById)
-    val portraits = createAuthorPortraitLoader(context)
+    val portraits = createAuthorPortraitLoader(activity)
     private val starter = StarterSnapshotRepository(
         background, service::getStarterRevision, service::getStarter,
         { StarterSnapshotRepository.persist(directory, it) },
         { snapshot -> cache.prune(snapshot.articles.associate { it.id to it.revision }) },
     )
 
-    fun refresh() {
-        if (state.articleStarterLoading) return
+    fun refresh() = refresh(reconnect = false)
+
+    fun refresh(reconnect: Boolean) {
+        if (!refreshGate.begin(reconnect)) return
         state.articleStarterLoading = true
         starter.refresh(state.starterSnapshot) { snapshot ->
             handler.post {
+                if (activity.isDestroyed) return@post
                 if (snapshot != null) {
                     state.starterSnapshot = snapshot
                     PerekIllustrationStore.publish(snapshot.content)
@@ -60,6 +65,7 @@ internal class ShellArticles(
                     if (state.navigationModel.currentRoute() is ShellRoute.Home) navigator.featuredBinder?.bind()
                 }
                 state.articleStarterLoading = false
+                if (refreshGate.finish()) refresh()
             }
         }
     }

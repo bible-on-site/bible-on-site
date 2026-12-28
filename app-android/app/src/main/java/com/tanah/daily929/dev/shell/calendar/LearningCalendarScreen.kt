@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.calendar.HebrewCalendar
 import com.tanah.daily929.dev.calendar.HebrewDateFormatting
-import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.calendar.learning.CalendarCell
 import com.tanah.daily929.dev.calendar.learning.CalendarMonth
 import com.tanah.daily929.dev.calendar.learning.CalendarRow
@@ -41,6 +40,7 @@ import com.tanah.daily929.dev.calendar.learning.CalendarViewMode
 import com.tanah.daily929.dev.calendar.learning.LearningCalendarPolicy
 import com.tanah.daily929.dev.calendar.learning.calendarWeeks
 import com.tanah.daily929.dev.calendar.learning.initialSelection
+import com.tanah.daily929.dev.calendar.learning.jerusalemLearningDate
 import com.tanah.daily929.dev.calendar.learning.normalize
 import com.tanah.daily929.dev.calendar.learning.revealIndex
 import com.tanah.daily929.dev.calendar.learning.rows
@@ -53,7 +53,6 @@ import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.network.JavaNetApiTransport
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.info.openExternal
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,12 +76,13 @@ internal fun LearningCalendarScreen(
     schedule: PerekSchedule?,
     catalog: PerekCatalog?,
     host: LearningCalendarHost,
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    var today by remember { mutableIntStateOf(learningToday()) }
+    var today by remember { mutableIntStateOf(jerusalemLearningDate(nowMillis())) }
     // Keyed on window focus so returning to the app re-reads the date immediately.
     LaunchedEffect(LocalWindowInfo.current.isWindowFocused) {
         while (true) {
-            today = learningToday()
+            today = jerusalemLearningDate(nowMillis())
             delay(DATE_REFRESH_MILLIS)
         }
     }
@@ -104,10 +104,7 @@ internal fun LearningCalendarScreen(
                 Text("טעינת הלוח נכשלה", color = MaterialTheme.colorScheme.error)
             } else {
                 val policy = remember(schedule, today) { LearningCalendarPolicy(schedule, today) }
-                val selection = policy.normalize(calendar.selection ?: policy.initialSelection())
-                LaunchedEffect(selection) { calendar.show(selection) }
-                val export = rememberCalendarExport()
-                CalendarBody(policy, catalog, selection, calendar, host.onOpenPerek) { export(selection) }
+                CalendarBody(policy, catalog, calendar, host.onOpenPerek)
             }
         }
     }
@@ -140,28 +137,23 @@ private fun rememberCalendarExport(): (CalendarSelection) -> Unit {
     }
 }
 
-private fun learningToday(): Int {
-    val timezone = TimeZone.getTimeZone(LearningDateResolver.JERUSALEM_TIMEZONE_ID)
-    return LearningDateResolver.learningHebrewDate(System.currentTimeMillis()) { timezone.getOffset(it).toLong() }
-        .toDateNumber()
-}
-
 @Composable
 private fun CalendarBody(
     policy: LearningCalendarPolicy,
     catalog: PerekCatalog,
-    selection: CalendarSelection,
     calendar: LearningCalendarState,
     onOpenPerek: (Int) -> Unit,
-    onExport: () -> Unit,
 ) {
+    val selection = policy.normalize(calendar.selection ?: policy.initialSelection())
+    LaunchedEffect(selection) { calendar.show(selection) }
+    val export = rememberCalendarExport()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Short windows scroll the controls with the grid so it keeps usable space.
         val pinned = maxHeight >= PINNED_CONTROLS_MIN_HEIGHT_DP.dp
         SideEffect { calendar.layOut(if (pinned) 0 else 1) }
         val header: @Composable () -> Unit = {
             Column {
-                LearningCalendarControls(policy, selection, calendar::show, onExport) { revealed, day ->
+                LearningCalendarControls(policy, selection, calendar::show, { export(selection) }) { revealed, day ->
                     val month = revealed.month
                     calendar.reveal(revealed, policy.rows(revealed).revealIndex(month, day))
                 }

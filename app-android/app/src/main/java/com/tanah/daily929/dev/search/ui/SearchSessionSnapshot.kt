@@ -19,6 +19,7 @@ internal data class SearchSessionSnapshot(
     val sefarim: Set<Int>,
     val sorting: SearchSort,
     val resultsLimit: Int,
+    val visibleCount: Int = resultsLimit,
 )
 
 /**
@@ -38,6 +39,7 @@ internal object SearchSessionSnapshotCodec {
         put("sefarim", JsonArray(session.sefarim.sorted().map { JsonPrimitive(it) }))
         put("sorting", JsonPrimitive(session.sorting.name))
         put("resultsLimit", JsonPrimitive(session.resultsLimit))
+        put("visibleCount", JsonPrimitive(session.visibleCount))
     }.toString()
 
     /** Validates and restores [payload], returning null for any malformed or out-of-range field. */
@@ -60,7 +62,10 @@ internal object SearchSessionSnapshotCodec {
         val resultsLimit = numericInt(root["resultsLimit"])
             ?.takeIf { it in 1..MAX_RESULTS_LIMIT }
             ?: invalidSnapshot()
-        return SearchSessionSnapshot(query, kinds, sefarim, sorting, resultsLimit)
+        val visibleCount = root["visibleCount"]?.let { value ->
+            numericInt(value)?.takeIf { it in resultsLimit..MAX_RESULTS_LIMIT } ?: invalidSnapshot()
+        } ?: resultsLimit
+        return SearchSessionSnapshot(query, kinds, sefarim, sorting, resultsLimit, visibleCount)
     }
 
     /** Validation failure is private control flow; the public codec degrades it atomically to no session. */
@@ -101,12 +106,13 @@ internal fun SearchScreenState.sessionSnapshot(): SearchSessionSnapshot = Search
     sefarim = filters.enabledSefarim(),
     sorting = controller.sorting,
     resultsLimit = controller.resultsLimit,
+    visibleCount = resultWindow.size,
 )
 
 /** Restores a validated session without recording history; the next open re-runs its query. */
 internal fun SearchScreenState.restoreSession(session: SearchSessionSnapshot) {
     query = session.query
-    results = emptyList()
+    resultPool = emptyList()
     availabilityMessage = ""
     errorMessage = ""
     for (kind in SearchKind.entries) {
@@ -117,6 +123,7 @@ internal fun SearchScreenState.restoreSession(session: SearchSessionSnapshot) {
     }
     controller.sorting = session.sorting
     controller.resultsLimit = session.resultsLimit
+    resultWindow = SearchResultWindow.start(session.resultsLimit, session.visibleCount)
     if (query.isBlank()) {
         recentSearches = controller.history.read()
     }

@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { SeferPage } from "../../../util/playwright/page-objects/sefer-page";
 import { test } from "../../../util/playwright/test-fixture";
+import { waitForFlipBookNavigationInputReady } from "../../../util/turn-probe";
 
 test.describe("Sefer commentary navigation", () => {
 	test.beforeEach(({ skipOnNotWideEnough }) => {
@@ -1180,6 +1181,26 @@ test.describe("Sefer commentary navigation", () => {
 		});
 	});
 
+	test("opens perush while the reader's server actions are still pending", async ({
+		page,
+	}) => {
+		await page.goto("/929/1?book");
+		const rashi = page
+			.locator('.he-book .page[data-page-index="4"]')
+			.getByRole("button", { name: /בחירת רש"י/ });
+		await expect(rashi).toBeVisible();
+		await page.route("**/929/**", async (route) => {
+			// Left unanswered: Next.js runs server actions one at a time.
+			if (!route.request().headers()["next-action"]) await route.fallback();
+		});
+		await rashi.click();
+		await expect(
+			page
+				.locator('.he-book .page[data-page-index="4"]')
+				.getByText(/אמר רבי יצחק/),
+		).toBeVisible();
+	});
+
 	for (const kind of ["perush", "article"] as const) {
 		test(`opens ${kind} after a TOC jump to a different chapter`, async ({
 			page,
@@ -1190,6 +1211,7 @@ test.describe("Sefer commentary navigation", () => {
 			);
 			test.setTimeout(90_000);
 			await page.goto("/929/2?book&toc");
+			await waitForFlipBookNavigationInputReady(page);
 			const chapter = page
 				.locator('.he-book .page[data-page-index="2"] .toc-link[href]')
 				.first();

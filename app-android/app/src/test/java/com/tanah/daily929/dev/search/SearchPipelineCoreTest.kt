@@ -61,6 +61,30 @@ internal class SearchPipelineCoreTest {
         val generation = SearchPipelineCore.visibleSlice(listOf(commentary, early), SearchSort.GENERATION, 10)
         // Perakim pin at MIN_VALUE — before every commentary regardless of score.
         assertTrue(generation.first() is PerekSearchResult)
+        val screen = ScreenSearchResult(null, "title", "subtitle", "q")
+        val withScreen = SearchPipelineCore.visibleSlice(listOf(commentary, early, screen), SearchSort.GENERATION, 1)
+        assertEquals(listOf(screen), withScreen)
+    }
+
+    /** Relevance remains primary; equally relevant commentary ranks older before newer. */
+    @Test
+    fun relevanceBreaksCommentaryTiesByGeneration() {
+        val early = PerushSearchResult(7, 1, 1, 0, "note", "q").apply {
+            generationOrder = 100
+            score = 90
+        }
+        val late = PerushSearchResult(8, 1, 1, 0, "note", "q").apply {
+            generationOrder = 2_045
+            score = 90
+        }
+        val closerMatch = PerushSearchResult(8, 2, 1, 0, "note", "q").apply {
+            generationOrder = late.generationOrder
+            score = 100
+        }
+        assertEquals(
+            listOf(closerMatch, early, late),
+            SearchPipelineCore.visibleSlice(listOf(late, early, closerMatch), SearchSort.RELEVANCE, 10),
+        )
     }
 
     /** The numeric-word transform matches digit queries against letter-rendered sources. */

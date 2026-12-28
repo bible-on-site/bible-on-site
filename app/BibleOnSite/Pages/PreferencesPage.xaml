@@ -30,7 +30,7 @@
 
                 <!-- תצוגה -->
                 <controls:TappableView AutomationId="SettingsDisplayRow"
-                                       SemanticProperties.Description="תצוגה"
+                                       SemanticProperties.Description="{Binding FontFactor, StringFormat='תצוגה, גודל גופן {0:P0}'}"
                                        Command="{Binding OpenDisplayCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -64,7 +64,7 @@
 
                 <!-- על הפרק -->
                 <controls:TappableView AutomationId="SettingsPerekRow"
-                                       SemanticProperties.Description="על הפרק"
+                                       SemanticProperties.Description="{Binding PerekToLoadSummary, StringFormat='על הפרק, {0}'}"
                                        Command="{Binding OpenPerekCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -98,7 +98,7 @@
 
                 <!-- סימניות -->
                 <controls:TappableView AutomationId="SettingsBookmarksRow"
-                                       SemanticProperties.Description="סימניות"
+                                       SemanticProperties.Description="{Binding BookmarksSummaryText, StringFormat='סימניות, {0}'}"
                                        Command="{Binding OpenBookmarksCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -133,7 +133,7 @@
 
                 <!-- חבילות הרחבה -->
                 <controls:TappableView AutomationId="SettingsPacksRow"
-                                       SemanticProperties.Description="חבילות הרחבה"
+                                       SemanticProperties.Description="{Binding PacksSummaryText, StringFormat='חבילות הרחבה, {0}'}"
                                        Command="{Binding OpenExtensionPacksCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -168,7 +168,7 @@
 
                 <!-- קריינות -->
                 <controls:TappableView AutomationId="RecitationSettingsRow"
-                                       SemanticProperties.Description="קריינות"
+                                       SemanticProperties.Description="{Binding RecitationPlaybackSummary, StringFormat='קריינות, {0}'}"
                                        Command="{Binding OpenRecitationCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -202,7 +202,7 @@
 
                 <!-- שמע -->
                 <controls:TappableView AutomationId="SettingsSoundRow"
-                                       SemanticProperties.Description="שמע"
+                                       SemanticProperties.Description="{Binding SoundSummaryText, StringFormat='שמע, {0}'}"
                                        Command="{Binding OpenSoundCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">
@@ -236,7 +236,7 @@
 
                 <!-- תמיכה -->
                 <controls:TappableView AutomationId="SettingsSupportRow"
-                                       SemanticProperties.Description="תמיכה"
+                                       SemanticProperties.Description="תמיכה, ייצוא לוגים לתמיכה"
                                        Command="{Binding OpenSupportCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto"
                       Padding="16,14">

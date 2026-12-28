@@ -3,7 +3,10 @@ import sharp from "sharp";
 import { SeferPage } from "../../../util/playwright/page-objects/sefer-page";
 import { test } from "../../../util/playwright/test-fixture";
 import { prepareTurnInput } from "../../../util/turn-input";
-import { waitForVisibleTurnContent } from "../../../util/turn-probe";
+import {
+	waitForInitialTurnInputReady,
+	waitForVisibleTurnContent,
+} from "../../../util/turn-probe";
 
 /**
  * Test suite for sefer view functionality
@@ -275,7 +278,7 @@ test.describe("Sefer view", () => {
 				);
 			}, mode);
 			await page.goto("/929/300?book");
-			await waitForVisibleTurnContent(page);
+			await waitForInitialTurnInputReady(page);
 			await expect(
 				page.locator(
 					'.he-book .page.current-page article span[class$="_word"]',
@@ -413,7 +416,7 @@ test.describe("Sefer view", () => {
 				);
 			}, mode);
 			await page.goto("/929/300?book", { waitUntil: "load" });
-			await waitForVisibleTurnContent(page);
+			await waitForInitialTurnInputReady(page);
 			for (let chapter = 301; chapter <= 306; chapter++) {
 				await page.locator(".flipbook-toolbar-next").click();
 				await expect(page).toHaveURL(

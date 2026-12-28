@@ -39,6 +39,8 @@ jest.mock("@/lib/authors/url-utils", () => ({
 jest.mock("../../../src/app/929/[number]/actions", () => ({
 	getArticleForBook: jest.fn(),
 	getArticleProgressUnitsForBook: jest.fn(),
+}));
+jest.mock("../../../src/app/929/[number]/components/perush-reads", () => ({
 	getNoteProgressUnitsForPerekBatch: jest.fn(),
 	getPerushNotesForPerekBatch: jest.fn(),
 }));
@@ -75,9 +77,11 @@ import DOMPurify from "isomorphic-dompurify";
 import {
 	getArticleForBook,
 	getArticleProgressUnitsForBook,
+} from "../../../src/app/929/[number]/actions";
+import {
 	getNoteProgressUnitsForPerekBatch,
 	getPerushNotesForPerekBatch,
-} from "../../../src/app/929/[number]/actions";
+} from "../../../src/app/929/[number]/components/perush-reads";
 import { SeferPanel } from "../../../src/app/929/[number]/components/SeferPanel";
 import {
 	getSeferOpenPerush,

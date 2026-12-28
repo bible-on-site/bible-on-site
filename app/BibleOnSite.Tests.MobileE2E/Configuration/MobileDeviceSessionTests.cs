@@ -84,6 +84,41 @@ public sealed class MobileDeviceSessionTests
     }
 
     [Fact]
+    public async Task IosLaunchThatKeepsTimingOutInXcTestRebuildsTheSessionOnce()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var original = Assert.Single(factory.Executors);
+        original.FailLaunch(new WebDriverArgumentException(
+            "Error Domain=XCTDaemonErrorDomain Code=5 \"Timed out attempting to launch app.\""));
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.Equal(2, original.Launches.Count);
+        Assert.Equal(1, original.Quits);
+        Assert.Equal(2, factory.Executors.Count);
+        Assert.Equal(NextLaunchId,
+            CreatedEnvironment(factory.Options[1])[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
+    }
+
+    [Fact]
+    public async Task OtherIosLaunchFailuresKeepTheSession()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var original = Assert.Single(factory.Executors);
+        original.FailLaunch(new WebDriverArgumentException("App is not installed."));
+
+        Assert.Throws<WebDriverArgumentException>(() =>
+            session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false)));
+
+        Assert.Single(original.Launches);
+        Assert.Single(factory.Executors);
+    }
+
+    [Fact]
     public async Task PreinstalledWdaLaunchDeathDuringInitialAcquireRetriesCreationOnce()
     {
         var factory = new DriverFactory(MobilePlatform.IOS);
@@ -353,6 +388,7 @@ public sealed class MobileDeviceSessionTests
         private readonly Dictionary<string, CommandInfo> _commands = [];
         private WebDriverException? _terminationFailure;
         private WebDriverException? _quitFailure;
+        private WebDriverException? _launchFailure;
         private Exception? _disposalFailure;
         private bool _quitFailureOnce;
         public int SessionCreations { get; private set; }
@@ -361,6 +397,7 @@ public sealed class MobileDeviceSessionTests
         public int Quits { get; private set; }
         public int ConfirmedQuitRegistrations { get; private set; }
         public void FailTermination(WebDriverException exception) => _terminationFailure = exception;
+        public void FailLaunch(WebDriverException exception) => _launchFailure = exception;
         public void FailQuit(WebDriverException exception) => _quitFailure = exception;
         public void FailDisposal(Exception exception) => _disposalFailure = exception;
         public void FailNextQuit(WebDriverException exception)
@@ -420,6 +457,10 @@ public sealed class MobileDeviceSessionTests
                 var arguments = Assert.IsType<Dictionary<string, object>>(
                     Assert.Single((IEnumerable<object>)command.Parameters["args"]!));
                 Launches.Add(Assert.IsType<Dictionary<string, object>>(arguments["environment"]));
+                if (_launchFailure != null)
+                {
+                    throw _launchFailure;
+                }
             }
             else if (command.Name == "getOrientation")
             {

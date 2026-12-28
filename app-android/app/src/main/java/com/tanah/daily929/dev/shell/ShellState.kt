@@ -83,6 +83,7 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
 
     var articleStarterLoading by mutableStateOf(false)
     var dismissTanahpediaSearch: (() -> Boolean)? = null
+    var dismissParashaSelection: (() -> Boolean)? = null
     var readerArticlesOpen = false
     var articleFeature: ShellArticles? = null
 

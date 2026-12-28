@@ -101,7 +101,7 @@ private fun SearchHeader(state: SearchScreenState, onCloseSearch: () -> Unit) {
         }
     }
     LaunchedEffect(state.isPanelOpen) {
-        if (state.isPanelOpen) {
+        if (state.isPanelOpen && state.query.isBlank()) {
             focusRequester.requestFocus()
         }
     }

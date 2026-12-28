@@ -1013,6 +1013,7 @@ describe("Sefer component", () => {
 		expect(capturedFlipBookProps.mouseModeStorageKey).toBe(
 			"sefer-mouse-book-mode",
 		);
+		expect(capturedFlipBookProps.preparedTurnRunwayLeaves).toBe(6);
 	});
 
 	describe("chapter tabs (#2543)", () => {

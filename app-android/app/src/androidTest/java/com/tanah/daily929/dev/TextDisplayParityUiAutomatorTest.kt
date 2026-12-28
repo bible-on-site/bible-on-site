@@ -83,12 +83,41 @@ class TextDisplayParityUiAutomatorTest {
             awaitDisplayedChapter(NEXT_CHAPTER)
             instrumentation.runOnMainSync {
                 val scripture = checkNotNull(surface.scriptureRow())
-                val expectedPx = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_SP,
-                    SCALED_SCRIPTURE_SP,
-                    scripture.resources.displayMetrics,
-                )
-                assertEquals(expectedPx, scripture.textSize, 0.1f)
+                assertEquals(scripture.scaledPixels(SCALED_SCRIPTURE_SP), scripture.textSize, 0.1f)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                preferences.fontFactor = previousMaster
+                preferences.pasukFontPercent = previousCategory
+            }
+        }
+    }
+
+    /** A size change repaints the open perek and its recycled neighbours without any navigation. */
+    @Test
+    fun fontSizeChangesRepaintTheOpenAndRecycledChaptersLive() {
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
+        val preferences = surface.preferences
+        val previousMaster = preferences.fontFactor
+        val previousCategory = preferences.pasukFontPercent
+        try {
+            instrumentation.runOnMainSync {
+                preferences.fontFactor = 1.0
+                preferences.pasukFontPercent = 100.0
+            }
+            for ((master, category, expectedSp) in listOf(
+                Triple(1.25, 100.0, MASTER_SCALED_SCRIPTURE_SP),
+                Triple(1.25, 120.0, SCALED_SCRIPTURE_SP),
+            )) {
+                instrumentation.runOnMainSync {
+                    preferences.fontFactor = master
+                    preferences.pasukFontPercent = category
+                    for (perekId in listOf(ADAPTIVE_TEST_PEREK_ID, ADAPTIVE_TEST_PEREK_ID + 1)) {
+                        val row = checkNotNull(surface.carousel.pageAt(perekId)?.findViewById<TextView>(R.id.PasukText))
+                        assertEquals(row.scaledPixels(expectedSp), row.textSize, 0.1f)
+                    }
+                }
+                awaitDisplayedChapter(FIRST_CHAPTER)
             }
         } finally {
             instrumentation.runOnMainSync {
@@ -192,6 +221,9 @@ class TextDisplayParityUiAutomatorTest {
 
 private fun readerId(name: String) = By.res(ADAPTIVE_AUTOMATION_PACKAGE, name)
 
+private fun View.scaledPixels(sp: Float): Float =
+    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+
 private fun PerekReaderSurface.scriptureRow(): TextView? = carousel.currentPage()?.findViewById(R.id.PasukText)
 
 private fun PerekReaderSurface.hasReadingPalette(dark: Boolean): Boolean {
@@ -206,3 +238,4 @@ private const val NEXT_CHAPTER = "בראשית יב"
 private const val NEXT_BUTTON = "NextPerekButton"
 private const val HEADER = "PerekHeader"
 private const val SCALED_SCRIPTURE_SP = 27f
+private const val MASTER_SCALED_SCRIPTURE_SP = 22.5f

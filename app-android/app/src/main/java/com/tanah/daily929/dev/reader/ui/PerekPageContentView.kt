@@ -26,6 +26,7 @@ import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimRenderContext
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
+import io.github.doradsoft.flipbook.FlipBook
 
 /**
  * The grouped render inputs of the pasuk rows — display transforms, resolved
@@ -247,6 +248,15 @@ class PerekPageContentView(
             if (rowsColumn.isVisible) {
                 scrollProbe.publishScrollAnchor()
             }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val pager = parent as? FlipBook ?: return
+        // A recycled neighbor can attach during a turn before the pager's next layout.
+        if (pager.position != perekId) {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
     }
 

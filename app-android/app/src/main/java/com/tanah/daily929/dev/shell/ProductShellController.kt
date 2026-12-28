@@ -1,12 +1,12 @@
 package com.tanah.daily929.dev.shell
 
-import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
@@ -41,7 +41,7 @@ import kotlinx.coroutines.cancel
  * declarative Compose state rather than imperative view hierarchy mutation.
  */
 internal class ProductShellController(
-    private val activity: Activity,
+    private val activity: ProductShellActivity,
     private val recreationId: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -72,7 +72,7 @@ internal class ProductShellController(
         checkNotNull(activity.getSystemService(ConnectivityManager::class.java)),
         handler,
     ) {
-        refreshAppData()
+        refreshAppData(reconnect = true)
         preferenceSync.onReconnect()
         Log.i("ProductShell", "Connectivity restored; refreshing app data")
     }
@@ -151,8 +151,8 @@ internal class ProductShellController(
         }
     }
 
-    private fun refreshAppData() {
-        state.articleFeature?.refresh()
+    private fun refreshAppData(reconnect: Boolean = false) {
+        state.articleFeature?.refresh(reconnect)
         reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
     }
 
@@ -240,6 +240,7 @@ internal class ProductShellController(
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
             ?: AppPreferences(syncStore, bookmarkNamesFile)
+                .apply { diagnosticLogger = AndroidPlatformDiagnostics.createLogger() }
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
         state.searchEnvironment?.let { environment ->
@@ -249,7 +250,8 @@ internal class ProductShellController(
             }
             if (environment.graphQLService == null) {
                 environment.graphQLService = runCatching {
-                    com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
+                    activity.articleService
+                        ?: com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
                 }.getOrNull()
             }
         }

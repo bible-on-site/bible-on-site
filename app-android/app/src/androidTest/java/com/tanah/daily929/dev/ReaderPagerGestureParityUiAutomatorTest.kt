@@ -1,0 +1,218 @@
+package com.tanah.daily929.dev
+
+import android.app.Instrumentation
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.waitForStableInActiveWindow
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
+import com.tanah.daily929.dev.reader.ui.PerekPageContentView
+import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.recitation.RecitationState
+import io.github.doradsoft.flipbook.FlipBook
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.abs
+
+/** Covers interrupted reader turns and live reduced-motion pager geometry. */
+@RunWith(AndroidJUnit4::class)
+class ReaderPagerGestureParityUiAutomatorTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val harness = AdaptiveDeviceHarness(instrumentation)
+    private val device = harness.device
+    private val previousScales = linkedMapOf<String, String>()
+    private var restoreRecording = false
+    private var previousAutoScroll: Boolean? = null
+
+    /** Restores the animation settings and any recording fixture used by the test. */
+    @After
+    fun tearDown() {
+        for ((name, value) in previousScales) {
+            val command = if (value == "null") "settings delete global $name" else "settings put global $name $value"
+            device.executeShellCommand(command)
+        }
+        if (restoreRecording) {
+            val surface = instrumentation.readerSurface()
+            instrumentation.onMain { previousAutoScroll?.let { surface.preferences.recitationAutoScroll = it } }
+            instrumentation.resetRecitationState()
+        }
+    }
+
+    /** AC-5: cancellation preserves canonical state; releasing the same drag commits once. */
+    @Test
+    fun cancelledTurnPreservesAnchorSelectionAndPlaybackButCompletedTurnResetsThem() {
+        val surface = openReader()
+        val commits = instrumentation.onMain { surface.recordPagerCommits() }
+        restoreRecording = true
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = FIXTURE_WORD_MS))
+        instrumentation.onMain {
+            previousAutoScroll = surface.preferences.recitationAutoScroll
+            surface.preferences.recitationAutoScroll = false
+        }
+        harness.clickResource(ID_HEADER_PLAY)
+        instrumentation.await("chapter playback") { surface.playingState == RecitationState.PLAYING }
+        instrumentation.onMain {
+            surface.controller.toggleSelection(SELECTED_PASUK)
+            surface.activePage().scrollToPasuk(SELECTED_PASUK)
+        }
+        instrumentation.await("non-initial verse anchor") {
+            (surface.activePage().scrollProbe.measureScrollAnchor()?.pasukNum ?: 0) > 1
+        }
+        awaitSettled(surface, ADAPTIVE_TEST_PEREK_ID)
+        val before = instrumentation.onMain { surface.pagerReadingState() }
+        assertEquals(setOf(SELECTED_PASUK), before.selection)
+        assertEquals(RecitationState.PLAYING, before.playback)
+
+        drag(surface, forward = true, end = MotionEvent.ACTION_CANCEL)
+        awaitSettled(surface, before.perek)
+        assertEquals(before, instrumentation.onMain { surface.pagerReadingState() })
+        assertEquals(emptyList<Int>(), instrumentation.onMain { commits.toList() })
+
+        drag(surface, forward = true, end = MotionEvent.ACTION_UP)
+        awaitSettled(surface, before.perek + 1)
+        instrumentation.await("next perek's first verse") {
+            surface.activePage().scrollProbe.measureScrollAnchor()?.pasukNum == 1
+        }
+        val after = instrumentation.onMain { surface.pagerReadingState() }
+        assertEquals(listOf(before.perek + 1), instrumentation.onMain { commits.toList() })
+        assertTrue("A completed turn retained the old selection", after.selection.isEmpty())
+        assertEquals(RecitationState.IDLE, after.playback)
+    }
+
+    /** AC-8: both RTL turns slide under the finger and settle without a release animation. */
+    @Test
+    fun reducedMotionUsesFlatSlidesAndSettlesImmediatelyInBothDirections() {
+        for (name in ANIMATION_SCALES) {
+            previousScales[name] = device.executeShellCommand("settings get global $name").trim()
+            device.executeShellCommand("settings put global $name 0")
+            assertEquals("0", device.executeShellCommand("settings get global $name").trim())
+        }
+        val surface = openReader()
+        val start = ADAPTIVE_TEST_PEREK_ID
+        for ((source, target) in listOf(start to start + 1, start + 1 to start)) {
+            val forward = target > source
+            drag(surface, forward, end = MotionEvent.ACTION_UP)
+            instrumentation.onMain {
+                assertEquals("Reduced motion should commit on release", target, surface.carousel.position)
+                assertFlatPage(surface.activePage(), 0, surface.carousel.width)
+            }
+            awaitSettled(surface, target)
+        }
+    }
+
+    private fun openReader(): PerekReaderSurface {
+        harness.assumeProductShellLane()
+        harness.launchReader()
+        return instrumentation.readerSurface().also { awaitSettled(it, ADAPTIVE_TEST_PEREK_ID) }
+    }
+
+    private fun awaitSettled(surface: PerekReaderSurface, perek: Int) {
+        instrumentation.await("centered perek $perek") {
+            val page = surface.carousel.currentPage()
+            surface.carousel.position == perek && surface.displayedPerekId == perek &&
+                page is PerekPageContentView && page.perekId == perek && page.left == 0 &&
+                page.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS &&
+                !surface.carousel.isLayoutRequested
+        }
+        assertFalse(
+            "Reader accessibility tree did not stabilize",
+            device.waitForStableInActiveWindow(requireStableScreenshot = false).isTimeout,
+        )
+    }
+
+    private fun drag(surface: PerekReaderSurface, forward: Boolean, end: Int) {
+        val bounds = harness.requireBounds("PasukimCollection")
+        val margin = bounds.width() / 8f
+        val edges = (bounds.right - margin) to (bounds.left + margin)
+        val (start, finish) = if (forward) edges else edges.second to edges.first
+        val y = bounds.exactCenterY()
+        val downTime = SystemClock.uptimeMillis()
+        instrumentation.injectPagerTouch(downTime, MotionEvent.ACTION_DOWN, start, y)
+        try {
+            for (step in 1..DRAG_STEPS) {
+                val x = start + (finish - start) * step / DRAG_STEPS
+                instrumentation.injectPagerTouch(downTime, MotionEvent.ACTION_MOVE, x, y)
+                if (step > 1) instrumentation.onMain { surface.assertFlatDrag(forward) }
+            }
+            instrumentation.onMain {
+                assertTrue(
+                    "Drag did not cross the distance threshold",
+                    abs(surface.activePage().left) > surface.carousel.width / 4,
+                )
+            }
+        } finally {
+            instrumentation.injectPagerTouch(downTime, end, finish, y)
+        }
+    }
+}
+
+private data class PagerReadingState(
+    val perek: Int,
+    val anchor: PasukViewportAnchor,
+    val selection: Set<Int>,
+    val playback: RecitationState,
+)
+
+private fun PerekReaderSurface.activePage(): PerekPageContentView = carousel.currentPage() as PerekPageContentView
+
+private fun PerekReaderSurface.pagerReadingState() = PagerReadingState(
+    displayedPerekId,
+    checkNotNull(activePage().scrollProbe.measureScrollAnchor()),
+    controller.selectedPasukNums.toSet(),
+    playingState,
+)
+
+private fun PerekReaderSurface.recordPagerCommits(): List<Int> {
+    val commits = mutableListOf<Int>()
+    val adapter = checkNotNull(carousel.adapter)
+    carousel.adapter = object : FlipBook.PageAdapter by adapter {
+        override fun onPositionCommitted(position: Int) {
+            commits.add(position)
+            adapter.onPositionCommitted(position)
+        }
+    }
+    return commits
+}
+
+private fun PerekReaderSurface.assertFlatDrag(forward: Boolean) {
+    val page = activePage()
+    val width = carousel.width
+    val direction = if (forward) 1 else -1
+    val next = checkNotNull(carousel.pageAt(displayedPerekId + direction))
+    assertEquals("Drag committed before release", displayedPerekId, carousel.position)
+    assertTrue("Active page did not follow the drag", page.left * direction in -(width - 1)..-1)
+    assertFlatPage(page, page.left, width)
+    assertFlatPage(next, page.left + direction * width, width, roundingTolerance = 1)
+}
+
+private fun assertFlatPage(page: View, expectedLeft: Int, width: Int, roundingTolerance: Int = 0) {
+    assertTrue(
+        "Page left was ${page.left}, expected $expectedLeft within $roundingTolerance px",
+        abs(page.left - expectedLeft) <= roundingTolerance,
+    )
+    assertEquals(0, page.top)
+    assertEquals(width, page.width)
+    assertTrue("Pager applied a transform instead of a flat slide", page.matrix.isIdentity)
+}
+
+private fun Instrumentation.injectPagerTouch(downTime: Long, action: Int, x: Float, y: Float) {
+    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+    try {
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        assertTrue("Could not inject pager touch action $action", uiAutomation.injectInputEvent(event, true))
+    } finally {
+        event.recycle()
+    }
+}
+
+private val ANIMATION_SCALES = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+private const val SELECTED_PASUK = 8
+private const val FIXTURE_WORD_MS = 500.0
+private const val DRAG_STEPS = 6

@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -12,11 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.compositionContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,6 +50,7 @@ import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -139,7 +144,7 @@ class ArticleParityUiAutomatorTest {
             )
         }
         assertTrue(harness.waitForResource(PROGRESS_BAR))
-        assertEquals(0f, progress(), 0f)
+        assertEquals(0f, progress(activity), 0f)
         instrumentation.runOnMainSync {
             val (scroll, body) = articleViews(activity)
             val edge = lineBottom(body, FIRST_PROSE_END)
@@ -147,13 +152,13 @@ class ArticleParityUiAutomatorTest {
             assertEquals("native scroll position (viewport=${scroll.height}, body=${body.height})", edge,
                 scroll.scrollY)
         }
-        assertEquals(0.1f, progress(), 0.005f)
+        assertEquals(0.1f, progress(activity), 0.005f)
         instrumentation.runOnMainSync {
             val (scroll, body) = articleViews(activity)
             scroll.scrollTo(0, lineBottom(body, PROSE_END) - scroll.height)
             assertTrue("endnotes should still be below the viewport", scroll.canScrollVertically(1))
         }
-        assertEquals(1f, progress(), 0f)
+        assertEquals(1f, progress(activity), 0f)
     }
 
     private fun show(content: @Composable () -> Unit): ComponentActivity {
@@ -180,7 +185,14 @@ class ArticleParityUiAutomatorTest {
         }
     }
 
-    private fun progress(): Float {
+    private fun progress(activity: ComponentActivity): Float {
+        lateinit var recomposer: Recomposer
+        instrumentation.runOnMainSync {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            recomposer = checkNotNull(content.getChildAt(0).compositionContext as? Recomposer)
+            Snapshot.sendApplyNotifications()
+        }
+        runBlocking { recomposer.awaitIdle() }
         device.waitForIdle()
         instrumentation.waitForIdleSync()
         val root = checkNotNull(instrumentation.uiAutomation.rootInActiveWindow)

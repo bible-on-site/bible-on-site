@@ -39,6 +39,7 @@ internal class SearchRemoteServicesTest {
         assertEquals("article", hit.title)
         assertEquals(75, hit.score)
         assertNotNull(hit.readingTimeBadge)
+        assertEquals("זמן קריאה משוער: 2 דקות", hit.readingTimeBadge)
     }
 
     @Test
@@ -57,6 +58,19 @@ internal class SearchRemoteServicesTest {
 
         val hit = (outcome as RemoteSearchOutcome.Hits).results.filterIsInstance<ArticleSearchResult>().single()
         assertNull(hit.readingTimeBadge)
+    }
+
+    @Test
+    fun `article without a metric and scripture hits render no badge`() {
+        val outcome = runArticle(
+            articleService(
+                status = 200,
+                body = """{"data":{"searchArticles":{"hits":[{"articleId":19,"perekId":1,"excerpt":"excerpt"}]}}}""",
+            ),
+        )
+        val article = (outcome as RemoteSearchOutcome.Hits).results.single()
+        assertNull(article.readingTimeBadge)
+        assertNull(PasukSearchResult(1, 1, "verse", "phrase").readingTimeBadge)
     }
 
     @Test

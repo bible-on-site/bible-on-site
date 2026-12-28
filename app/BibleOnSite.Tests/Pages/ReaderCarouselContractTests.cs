@@ -126,12 +126,29 @@ public class ReaderCarouselContractTests
         var callback = body.Substring(enqueue, scroll - enqueue);
         callback.Should().Contain("_ui.Carousel.Position != realizationPosition",
             "a navigation before the callback must invalidate the stale realization target");
-        callback.Should().Contain("!Equals(_ui.Carousel.CurrentItem, realizationItem)",
-            "the callback must compare the logical item rather than trusting the old projection");
         callback.Should().Contain("list.Items[realizationPosition]",
             "the callback must re-resolve the current native projection before scrolling");
         body.Should().NotContain("list.ScrollIntoView(entry, Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Default)",
             "the originally captured ItemTemplateContext can be stale by the time the queued callback runs");
+    }
+
+    [Fact]
+    public void Windows_resnap_anchors_on_position_not_the_unpropagated_current_item()
+    {
+        // MAUI's Windows carousel never propagates Position into CurrentItem for
+        // programmatic scrolls — InitialPositionSet stays false once the first
+        // native measure precedes the item source — so CurrentItem permanently
+        // holds the initial unit. Gating the resnap correction on it disabled
+        // every correction beyond that unit and left far picker/search jumps
+        // physically misaligned through the realization storm (#2766).
+        var code = File.ReadAllText(Path.Join(AppRoot, "Helpers", "ReaderCarousel.cs"));
+        var body = BodyOf(code, "TryResnapAfterLoad");
+        body.Should().NotContain("Equals(entry.Item, current)",
+            "the anchoring gate must trust the logical Position, not the stale CurrentItem");
+        body.Should().NotContain("!Equals(_ui.Carousel.CurrentItem, realizationItem)",
+            "the realization callback must not validate against the stale CurrentItem either");
+        body.Should().Contain("_ui.Carousel.Position",
+            "Position is the logical truth the reader publishes itself — the correction anchors on it");
     }
 
     [Theory]

@@ -56,8 +56,9 @@ object SearchPipelineCore {
 
         /** The reference's OptimizedSearchPhrase — only author identity strips the optional honorific. */
         private val authorPhrase = phrase.removePrefix("הרב ")
-        private val hitLimit = input.limit.coerceIn(1, MAX_RESULTS_LIMIT)
+        private val hitLimit = input.limits.window.coerceIn(1, MAX_RESULTS_LIMIT)
         private val results = mutableListOf<SearchResult>()
+        private val additionalTierResults = mutableSetOf<SearchResult>()
         private val availability = mutableListOf<String>()
         private var showPerushimDownloadLink = false
         private val completions = java.util.concurrent.LinkedBlockingQueue<SearchRemoteMerge>()
@@ -156,11 +157,13 @@ object SearchPipelineCore {
                         limit = hitLimit,
                         ordering = ordering,
                         contentScope = input.contentScope,
+                        firstPageLimit = if (input.sort == SearchSort.GENERATION) input.limits.firstPage else hitLimit,
                     ),
                     isCancelled = isCancelled,
                 )
                 for (hit in hits) {
-                    results += contentResult(hit, input, phrase, ordering, services)
+                    val target = if (hit.isAdditionalTier) additionalTierResults else results
+                    target += contentResult(hit, input, phrase, ordering, services)
                 }
                 throwIfCancelled(isCancelled)
                 publishStage()
@@ -205,13 +208,25 @@ object SearchPipelineCore {
             if (!isCurrent()) {
                 return
             }
-            val visible = visibleSlice(results, input.sort, hitLimit)
             publish(
                 SearchPublication(
-                    results = visible,
+                    results = pagedSlice(),
                     availabilityMessage = availability.joinToString("\n"),
                     showPerushimDownloadLink = showPerushimDownloadLink,
                 ),
+            )
+        }
+
+        private fun pagedSlice(): List<SearchResult> {
+            val firstPageLimit = input.limits.firstPage.coerceIn(1, hitLimit)
+            if (additionalTierResults.isEmpty() || firstPageLimit == hitLimit) {
+                return visibleSlice(results, input.sort, hitLimit)
+            }
+
+            val firstPage = visibleSlice(results, input.sort, firstPageLimit)
+            val remaining = (results + additionalTierResults) - firstPage.toSet()
+            return firstPage + visibleSlice(
+                remaining, input.sort, hitLimit - firstPage.size, additionalTierResults,
             )
         }
     }
@@ -224,15 +239,25 @@ object SearchPipelineCore {
     }
 
     /** The ordering + cap of one publication — exact reference `PublishResults` semantics. */
-    fun visibleSlice(results: List<SearchResult>, sort: SearchSort, limit: Int): List<SearchResult> =
+    fun visibleSlice(
+        results: List<SearchResult>,
+        sort: SearchSort,
+        limit: Int,
+        additionalTierResults: Set<SearchResult> = emptySet(),
+    ): List<SearchResult> =
         (if (sort == SearchSort.GENERATION) {
             results.sortedWith(
-                compareBy<SearchResult> { it.generationOrder }
+                compareBy<SearchResult> { it is PerushSearchResult && it in additionalTierResults }
+                    .thenBy { it.generationOrder }
+                    .thenBy { it in additionalTierResults }
                     .thenBy { it.sourceOrder }
                     .thenByDescending { it.score },
             )
         } else {
-            results.sortedByDescending { it.score }
+            results.sortedWith(
+                compareByDescending<SearchResult> { it.score }
+                    .thenBy { if (it is PerushSearchResult) it.generationOrder else Int.MIN_VALUE },
+            )
         }).take(limit.coerceIn(1, MAX_RESULTS_LIMIT))
 
     /** Upper results cap of the reference clamp. */

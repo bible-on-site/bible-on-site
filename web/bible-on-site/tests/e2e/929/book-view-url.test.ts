@@ -1,4 +1,5 @@
 import { expect, test } from "../../util/playwright/test-fixture";
+import { waitForFlipBookNavigationInputReady } from "../../util/turn-probe";
 import {
 	isCI,
 	shouldMeasureCov,
@@ -38,6 +39,7 @@ test.describe("Book view URL navigation", () => {
 
 		const bookWrapper = overlay.locator('[class*="bookWrapper"]');
 		await expect(bookWrapper).toBeVisible({ timeout: bookMountTimeoutMs });
+		await waitForFlipBookNavigationInputReady(page);
 
 		const nextButton = page.locator('[aria-label="הדף הבא"]');
 		if (await nextButton.isVisible()) {

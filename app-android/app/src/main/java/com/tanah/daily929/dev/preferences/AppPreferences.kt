@@ -2,6 +2,7 @@ package com.tanah.daily929.dev.preferences
 
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.content.AtomicFileRename
+import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
 import com.tanah.daily929.dev.recitation.RecitationSettings
 import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
 import java.io.File
@@ -65,7 +66,11 @@ class AppPreferences(
     bookmarkNamesFile: File? = null,
     atomicRename: AtomicFileRename = AndroidAtomicFileRename,
 ) : RecitationSettings {
-    private val bookmarkNames = BookmarkNameStore(store, bookmarkNamesFile, atomicRename)
+    /** Receives recovery traces for unreadable stored values. */
+    var diagnosticLogger: DiagnosticLogger = DiagnosticLogger.NO_OP
+
+    private val bookmarkNames =
+        BookmarkNameStore(store, bookmarkNamesFile, atomicRename) { diagnosticLogger.log(it) }
 
     init {
         if (store is SyncStampingPreferenceStore) {
@@ -291,8 +296,12 @@ class AppPreferences(
     fun toggleBookmark(perekId: Int): Boolean {
         val current = bookmarkedPerakim
         if (perekId in current) return !removeBookmark(perekId)
-        bookmarkedPerakim = current + perekId
-        return true
+        return try {
+            bookmarkedPerakim = current + perekId
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     /** Removes a listener registered with [addChangeListener]. */
@@ -448,9 +457,9 @@ class AppPreferences(
             if (value == PEREK_TO_LOAD_LAST_LEARNT) PEREK_TO_LOAD_LAST_LEARNT else PEREK_TO_LOAD_DEFAULT
 
         private fun normalizeFontPercent(value: Double): Double =
-            if (value in FONT_PERCENT_MIN..FONT_PERCENT_MAX) value else FONT_PERCENT_DEFAULT
+            if (value.isFinite()) value.coerceIn(FONT_PERCENT_MIN, FONT_PERCENT_MAX) else FONT_PERCENT_DEFAULT
 
         private fun normalizeReadingLetterSpacing(value: Double): Double =
-            if (value in 0.0..READING_LETTER_SPACING_MAX) value else READING_LETTER_SPACING_DEFAULT
+            if (value.isFinite()) value.coerceIn(0.0, READING_LETTER_SPACING_MAX) else READING_LETTER_SPACING_DEFAULT
     }
 }

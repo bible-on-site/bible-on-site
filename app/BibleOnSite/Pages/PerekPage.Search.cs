@@ -59,6 +59,9 @@ public partial class PerekPage
         await ShellAppNavigator.Instance.GoToAsync(nameof(HomeSearchPage));
     }
 
+    /// <summary>Restores the toolbar source after a user closes the search host it opened.</summary>
+    internal void FocusChapterSource() => ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);
+
     private async Task OpenReaderSearchAsync()
     {
         ReaderMenuOverlay.Close();
@@ -80,12 +83,22 @@ public partial class PerekPage
 
     private void OnChapterSearchOpenChanged(object? sender, EventArgs e)
     {
+        // Capture containment before the visibility update: collapsing the
+        // search host can make WinUI move focus before the fallback is visible.
+        var chapterHasFocus = ReaderChromeFocus.HasKeyboardFocus(ChapterSearch);
+        var headerHasFocus = _searchHeader is not null && ReaderChromeFocus.HasKeyboardFocus(_searchHeader);
+        var restoreSearchFocus = !ChapterSearch.IsSearchOpen
+            && (ChapterSearch.RestoreFocusOnClose || chapterHasFocus || headerHasFocus);
         if (!ChapterSearch.IsSearchOpen)
         {
             this.AbortAnimation(SearchExpansionAnimation);
             ResetSearchHeader();
         }
         UpdateSelectionBar();
+        if (restoreSearchFocus)
+        {
+            ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);
+        }
     }
 
     private Task AnimateSearchExpansionAsync(Rect sourceBounds)
