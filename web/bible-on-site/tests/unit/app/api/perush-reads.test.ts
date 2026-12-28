@@ -53,6 +53,23 @@ describe("perush reads", () => {
 			expect(response.status).toBe(404);
 		});
 
+		it("deduplicates perushIds before querying", async () => {
+			mockNotes.mockResolvedValue({});
+
+			const response = await get("14", "read=notes&perushIds=1,2,1");
+
+			expect(response.status).toBe(200);
+			expect(mockNotes).toHaveBeenCalledWith(14, [1, 2]);
+		});
+
+		it("rejects queries with more than 100 unique perushIds", async () => {
+			const ids = Array.from({ length: 101 }, (_, i) => i + 1).join(",");
+			const response = await get("1", `read=notes&perushIds=${ids}`);
+
+			expect(response.status).toBe(400);
+			expect(mockNotes).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			"",
 			"read=notes",

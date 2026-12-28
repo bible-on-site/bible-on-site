@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getPerushNotesBatch } from "@/lib/perushim";
 import { getPerushProgressUnitsBatch } from "@/lib/reading-metrics/service";
 
+const MAX_PERUSH_IDS = 100;
+
 /**
  * Commentary reads for the in-book panel. A route handler rather than a
  * server action: Next.js runs a client's server actions one at a time, so
@@ -17,8 +19,11 @@ export async function GET(
 	}
 	const query = new URL(request.url).searchParams;
 	const read = query.get("read");
-	const perushIds = (query.get("perushIds") ?? "").split(",").map(Number);
+	const perushIds = [
+		...new Set((query.get("perushIds") ?? "").split(",").map(Number)),
+	];
 	if (
+		perushIds.length > MAX_PERUSH_IDS ||
 		!perushIds.every((id) => Number.isInteger(id) && id > 0) ||
 		(read !== "notes" && read !== "units")
 	) {
