@@ -14,6 +14,7 @@ import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.waitForStableInActiveWindow
 import com.tanah.daily929.dev.articles.ArticleContentCache
 import com.tanah.daily929.dev.articles.SqliteArticleContentStore
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.network.ArticleByIdOperation.ArticleDetail
 import com.tanah.daily929.dev.network.GetStarterOperation.StarterArticle
 import com.tanah.daily929.dev.network.GetStarterOperation.StarterSnapshot
@@ -137,6 +138,7 @@ private fun Context.withOfflineArticleFixture(block: (ArticleContentCache) -> Un
                 articleHebrewDateOverrides = emptyList(),
                 perekIllustrations = emptyList(),
             ),
+            AndroidAtomicFileRename,
         )
         block(cache)
     } finally {
