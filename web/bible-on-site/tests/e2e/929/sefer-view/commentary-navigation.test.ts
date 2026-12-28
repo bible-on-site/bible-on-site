@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { SeferPage } from "../../../util/playwright/page-objects/sefer-page";
 import { test } from "../../../util/playwright/test-fixture";
+import { waitForFlipBookNavigationInputReady } from "../../../util/turn-probe";
 
 test.describe("Sefer commentary navigation", () => {
 	test.beforeEach(({ skipOnNotWideEnough }) => {
@@ -1210,6 +1211,7 @@ test.describe("Sefer commentary navigation", () => {
 			);
 			test.setTimeout(90_000);
 			await page.goto("/929/2?book&toc");
+			await waitForFlipBookNavigationInputReady(page);
 			const chapter = page
 				.locator('.he-book .page[data-page-index="2"] .toc-link[href]')
 				.first();

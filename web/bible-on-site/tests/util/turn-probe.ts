@@ -1,9 +1,15 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import {
+	isCI,
+	shouldMeasureCov,
+} from "../../../shared/tests-util/environment.mjs";
 import type {
 	TurnInput,
 	TurnLongAnimationFrame,
 	TurnSamples,
 } from "./turn-metrics";
+
+export const flipBookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
 
 declare global {
 	interface Window {
@@ -238,4 +244,21 @@ export async function waitForVisibleTurnContent(page: Page) {
 		timeout: 5_000,
 		polling: "raf",
 	});
+}
+
+/**
+ * The initial turn runway deliberately rejects navigation input until its
+ * first leaves are prepared. The toolbar exposes that state publicly by
+ * disabling its navigation controls.
+ */
+export async function waitForFlipBookNavigationInputReady(page: Page) {
+	await expect(page.locator(".flipbook-toolbar-indicator")).toBeEnabled({
+		timeout: flipBookMountTimeoutMs,
+	});
+}
+
+/** Initial-entry synchronization for tests that inject turn input. */
+export async function waitForInitialTurnInputReady(page: Page) {
+	await waitForFlipBookNavigationInputReady(page);
+	await waitForVisibleTurnContent(page);
 }
