@@ -189,8 +189,18 @@ export const MODULES = {
 			".github/workflows/app-package.yml",
 			".github/workflows/app-mobile-e2e.yml",
 			".github/workflows/app-mobile-e2e-runner.yml",
+			"global.json",
+			".nvmrc",
+			"devops/package.json",
+			"devops/bun.lock",
+			"devops/github/ci/files-hash.mjs",
+			"devops/github/ci/nuget-cache-key.mjs",
 			"devops/github/ci/audit-android-aab-size.mjs",
 			"devops/github/ci/audit-android-aab-size.test.mjs",
+			"devops/github/ci/android-sdk-install.mjs",
+			"devops/github/ci/android-sdk-install.test.mjs",
+			"devops/github/ci/android-sdk-manifest.mjs",
+			"devops/github/ci/android-sdk-manifest.test.mjs",
 			"devops/github/ci/dotnet-toolchain.mjs",
 			"devops/github/ci/dotnet-toolchain.test.mjs",
 			"devops/github/ci/e2e-impact",
@@ -377,6 +387,99 @@ export type ModuleChanges = Record<
 
 const isAt = (file: string, path: string) =>
 	file === path || file.startsWith(`${path}/`);
+
+// run.mjs statically imports helpers for both platforms. Only standalone
+// platform scripts and their isolated tests can skip the opposite runner.
+const APP_ANDROID_ONLY =
+	/^(?:app\/(?:BibleOnSite\/Platforms\/Android|BibleOnSite\.DeviceTests)(?:\/|$)|app\/mobile-e2e\/(?:android-(?:pilot|ready|snapshot-check)|configure-avd-display|device-tests(?:-pilot)?|release-smoke|xharness-results)\.|app\/mobile-e2e\/android-[^/]+\.test\.mjs$|devops\/github\/ci\/(?:android-sdk-[^/]+|audit-android-aab-size)\.)/;
+const APP_IOS_ONLY =
+	/^app\/(?:(?:BibleOnSite\/Platforms\/iOS|extensions\/AssetPackDownloader)(?:\/|$)|mobile-e2e\/(?:ios-(?:boot-observation|build-artifact|discovery-trace|sim-state)|boot-ios|sign-simulator-app|simulator|(?:test_)?ios_simulator_wallpaper)\.|mobile-e2e\/(?:ios-[^/]+|prepare-wda|verify-ios-host-log)\.test\.mjs$)/;
+const APP_WINDOWS_ONLY =
+	/^app\/(?:BibleOnSite\/Platforms\/Windows|BibleOnSite\.Tests\.E2E)(?:\/|$)/;
+// Local Debug builds on iOS and Windows can bootstrap from the Android notes.
+const APP_SHARED_DEBUG_NOTES =
+	"app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes";
+
+// Inputs of playwright.recitation.config.ts, including its test fixture and
+// the website manifest used by check-decoder-pins.mjs.
+const APP_IOS_AUDIO_CI_PATHS = [
+	...SHARED_CI_PATHS,
+	...UBUNTU_MIRROR_CI_PATHS,
+	"app/devops/recitation-decoder",
+	"app/BibleOnSite/Resources/Raw/recitation-audio.html",
+	"app/BibleOnSite/Resources/Raw/recitation-mpeg.min.js",
+	"app/BibleOnSite.Tests/Fixtures/seek-reference.pcm.gz",
+	"app/BibleOnSite.Tests/Fixtures/esther-10.mp3",
+	"app/BibleOnSite.Tests/Fixtures/esther-10-reference.pcm.gz",
+	"app/BibleOnSite.Tests/Fixtures/esther-10-reference.json",
+	"data/recitation/fixtures/seek.mp3",
+	"data/recitation/fixtures/seek.ogg",
+	"data/recitation/fixtures/seek-opus.pcm.gz",
+	"web/bible-on-site/package.json",
+	"web/bible-on-site/bun.lock",
+	"web/bible-on-site/playwright.recitation.config.ts",
+	"web/bible-on-site/tests/e2e/929/sefer-view/app-recitation-decoder.test.ts",
+	"web/bible-on-site/tests/util/playwright/test-fixture.ts",
+	"web/bible-on-site/tests/util/coverage/sanitize-coverage.mjs",
+	"web/bible-on-site/src/hooks/useIsWideEnough.ts",
+	"web/shared/tests-util/e2e-impact",
+	"web/shared/tests-util/environment.mjs",
+];
+
+const DATABASE_BACKUPS_CI_PATHS = [
+	".github/workflows/ci.yml",
+	"devops/github/ci/determine-changes.ts",
+	".github/workflows/ci-db-backup.yml",
+	".github/workflows/db-backup.yml",
+	"devops/backups",
+	"docs/aws/cloudformation/db-backups.yaml",
+];
+const TRANSCRIPTION_CI_PATHS = [
+	".github/workflows/ci.yml",
+	"devops/github/ci/determine-changes.ts",
+	".github/workflows/ci-transcription.yml",
+	"devops/transcription",
+];
+
+export function detectFlowChanges(files: string[]) {
+	const touches = (paths: string[]) =>
+		files.some((file) => paths.some((path) => isAt(file, path)));
+	const app = MODULES.app;
+	const appFiles = files.filter(
+		(file) =>
+			!isModuleEvidenceDocumentation(file) &&
+			!isAt(file, "app/BibleOnSite.Tests") &&
+			[app.directory, ...app.extraModulePaths, ...app.ciPaths].some((path) =>
+				isAt(file, path),
+			),
+	);
+	const ios = appFiles.some(
+		(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+	);
+	const packageInputs = appFiles.filter(
+		(file) =>
+			!isAt(file, "app/mobile-e2e") &&
+			!isAt(file, "app/BibleOnSite.Tests.MobileE2E"),
+	);
+	return {
+		app_ios_package_ci_changed: packageInputs.some(
+			(file) => !APP_ANDROID_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+		),
+		app_windows_package_ci_changed: packageInputs.some(
+			(file) =>
+				(!APP_ANDROID_ONLY.test(file) && !APP_IOS_ONLY.test(file)) ||
+				isAt(file, APP_SHARED_DEBUG_NOTES),
+		),
+		app_ios_e2e_ci_changed:
+			ios || appFiles.some((file) => isAt(file, APP_SHARED_DEBUG_NOTES)),
+		app_android_e2e_ci_changed: appFiles.some(
+			(file) => !APP_IOS_ONLY.test(file) && !APP_WINDOWS_ONLY.test(file),
+		),
+		app_ios_audio_ci_changed: touches(APP_IOS_AUDIO_CI_PATHS),
+		database_backups_ci_changed: touches(DATABASE_BACKUPS_CI_PATHS),
+		transcription_ci_changed: touches(TRANSCRIPTION_CI_PATHS),
+	};
+}
 
 // The data delivery path whose change legitimately re-runs a data deployment
 // with unchanged payload content. `data_ci_changed` additionally covers shared
@@ -853,6 +956,9 @@ export function main(env = process.env, cwd?: string): ModuleChanges {
 		`${key}_module_changed=${flags.module_changed}`,
 		`${key}_ci_changed=${flags.ci_changed}`,
 	]);
+	for (const [name, changed] of Object.entries(detectFlowChanges(files))) {
+		lines.push(`${name}=${changed}`);
+	}
 	lines.push(
 		`data_schema_only_changed=${!mergeGroup && isSchemaOnlyDataChange(deliveryFiles)}`,
 	);
