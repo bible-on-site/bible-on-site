@@ -574,6 +574,25 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device, with a silent recording aligned to the installed text.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/7e6200dfa0b5bac2fe0b0495aaa3de37ddcf6ee8/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/7e6200dfa0b5bac2fe0b0495aaa3de37ddcf6ee8/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt"
+			],
+			"criteria": ["recitation#AC-1", "recitation#AC-2", "recitation#AC-3", "recitation#AC-4", "recitation#AC-5", "recitation#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "API 35 emulator: in-place download from a bundled test pack (release builds bundle no recitation packs), live speed and local persistence. Cross-device sync and live verse-pause changes are not demonstrated.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/7e6200dfa0b5bac2fe0b0495aaa3de37ddcf6ee8/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationSessionUiAutomatorTest.kt"
+			],
+			"criteria": ["recitation#AC-6", "recitation#AC-7"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "in-progress",
 			"note": "Hermetic Android tests cover local adoption of offline donor preferences, reading progress and named bookmarks, plus identity metadata decoding and recovery after a failed bookmark file write. This does not verify an in-place upgrade from the released MAUI app.",
 			"evidence": [
