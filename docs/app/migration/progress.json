@@ -120,16 +120,21 @@
 			"platforms": ["android"],
 			"status": "implemented",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
-			"criteria": [
-				"home-screen#AC-2",
-				"home-screen#AC-3",
-				"home-screen#AC-4",
-				"home-screen#AC-5",
-				"navigation#AC-1",
-				"navigation#AC-2",
-				"navigation#AC-3",
-				"startup-and-connectivity#AC-4"
-			]
+			"criteria": ["startup-and-connectivity#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage changes the perek-to-load and masora preferences and checks the card copy and grid on return, taps the loading card, and drives the featured card from an unreadable content store through retry to recovery.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798457549-android-home-shell-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeScreenParityUiAutomatorTest.kt"],
+			"criteria": ["home-screen#AC-2", "home-screen#AC-3", "home-screen#AC-4", "home-screen#AC-5"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage checks the drawerless home root and its Back and Home capsule, returns home from a parasha reader in one tap, and double-taps every tile and a parasha row. A second tap within the double-tap window never reaches the page the first tap opened.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798457549-android-home-shell-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeNavigationParityUiAutomatorTest.kt"],
+			"criteria": ["navigation#AC-1", "navigation#AC-2", "navigation#AC-3"]
 		},
 		{
 			"platforms": ["android"],
@@ -245,19 +250,16 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The #4390 parity changes restore the decorative wordmark book icon, destination icons, and full-width Parasha and Moadim hero cards with the MAUI calls to action and Moadim badge. Adaptive Material 3 columns stay for ordinary tiles to use wider windows without demoting the heroes. Comparable-width visual and navigation evidence is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage opens every home tile, including the index picker and the masora tile, and returns home with one Back.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798457549-android-home-shell-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeNavigationParityUiAutomatorTest.kt"],
 			"criteria": ["home-screen#AC-6"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Home search focuses the query field; the results list grows by the selected page size without resetting the query, filters, sort, or scroll position. Load more is omitted for empty or exhausted results and at the 50-result cap. Search retains the labeled Material 3 stepper and tri-state sefer filters. TalkBack and MAUI comparison remain pending.",
-			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4305",
-				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchResultLimitUiAutomatorTest.kt"
-			],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage taps the home search field and types without touching the search input; the field is already focused and the results status follows the query.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798457549-android-home-shell-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeScreenParityUiAutomatorTest.kt"],
 			"criteria": ["home-screen#AC-7"]
 		},
 		{
