@@ -95,6 +95,21 @@ public sealed class AndroidAccessibilityFlakeTests
         Assert.Equal(3, executor.FindElementsCount);
     }
 
+    [Fact]
+    public void RenderedElementsOnAndroidStopsRetryingOnceDeadlineElapses()
+    {
+        var executor = new AccessibilityFlakeExecutor(
+            staleDisplayedAttempts: 1,
+            elementText: "קיט");
+        using var driver = new AndroidTimedDriver(executor, new AppiumOptions { PlatformName = "Android" });
+        var page = new PerekPage(driver, new AndroidPlatformAdapter());
+        var elapsedDeadline = DateTime.UtcNow.AddSeconds(-1);
+
+        Assert.Throws<StaleElementReferenceException>(
+            () => page.RenderedElements("PickerPerekItem", elapsedDeadline));
+        Assert.Equal(1, executor.FindElementsCount);
+    }
+
     private sealed class AccessibilityFlakeExecutor(
         bool failFirstFindElementsWithRootTimeout = false,
         bool failAllFindElementsWithRootTimeout = false,
