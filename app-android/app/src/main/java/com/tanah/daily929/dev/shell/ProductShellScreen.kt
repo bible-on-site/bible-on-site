@@ -419,6 +419,7 @@ private fun Modifier.ignoreSecondTapOnOpenedPage(depth: State<Int>): Modifier = 
             }
             if (ignoring) {
                 event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) ignoring = false
             } else if (event.type == PointerEventType.Release) {
                 releasedAt = change.uptimeMillis
                 releasedPosition = change.position
