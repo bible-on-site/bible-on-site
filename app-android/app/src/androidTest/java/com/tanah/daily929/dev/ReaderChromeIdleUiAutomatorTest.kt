@@ -9,6 +9,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
+import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,6 +46,25 @@ class ReaderChromeIdleUiAutomatorTest {
         swipeScripture(towardEnd = false)
         assertTrue("a drag against the start edge did not reveal the dock", device.hasObject(dock))
         assertTrue("dock did not hide again at the start edge", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
+    }
+
+    /** A same-perek landing replaces the idle start-edge chrome with end-edge chrome. */
+    @Test
+    fun landingAtEndUpdatesIdleChrome() {
+        launchReader()
+        swipeScripture(towardEnd = true)
+        swipeScripture(towardEnd = false)
+        assertTrue("dock did not hide at the start", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
+        assertTrue("toolbar not visible at the start", device.hasObject(title))
+
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(STARTUP_TIMEOUT_MS))
+        instrumentation.runOnMainSync {
+            val state = surface.controller.loads.loadState(surface.displayedPerekId)
+            val pasuk = (state as PerekReaderController.LoadState.Loaded).payload.pesukim.last()
+            surface.openLandingOnCurrentPage(ReaderLandingTarget.Pasuk(pasuk.pasukNum))
+        }
+        assertTrue("dock did not appear at the landed end", device.wait(Until.hasObject(dock), IDLE_TIMEOUT_MS) == true)
+        assertTrue("toolbar remained visible after landing", device.wait(Until.gone(title), IDLE_TIMEOUT_MS) == true)
     }
 
     /** Focused pasuk temporarily reveals idle chrome without disarming its next hide. */

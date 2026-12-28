@@ -18,6 +18,10 @@ internal class ReaderChromeIdle(
         }
     }
 
+    fun onReadingLanding() {
+        if (!surface.chromeVisible || !surface.bottomBar.isVisible) applyIdleVisibility()
+    }
+
     fun reset() {
         cancel()
         reveal()

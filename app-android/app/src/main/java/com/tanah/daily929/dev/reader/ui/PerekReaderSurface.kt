@@ -561,8 +561,10 @@ class PerekReaderSurface(
             contentEndReached = contentEndVisible
             perushimChrome.progressHairline.scrollAnchor(anchor.pasukNum, contentEndVisible)
             navigation.refreshProgress()
-            if (change == ReaderAnchorChange.MOVEMENT) {
-                chromeIdle.onReadingMovement()
+            when (change) {
+                ReaderAnchorChange.MOVEMENT -> chromeIdle.onReadingMovement()
+                ReaderAnchorChange.LANDING -> chromeIdle.onReadingLanding()
+                else -> Unit
             }
         }
 
