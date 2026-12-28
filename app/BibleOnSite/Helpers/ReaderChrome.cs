@@ -337,6 +337,7 @@ public sealed class ReaderChrome
     /// <summary>Exits fullscreen — restores the toolbar, bottom bar and fan.</summary>
     public void ExitFullScreen()
     {
+        var wasExitFocused = ReaderKeyboardFocus.IsWithin(_ui.ExitFullscreenButton);
         _ui.ExitFullscreenButton.IsVisible = false;
         _ui.Toolbar.IsVisible = true;
         _ui.BottomBar.IsVisible = true;
@@ -344,6 +345,10 @@ public sealed class ReaderChrome
         _actions.FullscreenStateChanged?.Invoke(false);
         RefreshCompanionLayout();
         OnPerushimLayoutChanged(this, EventArgs.Empty);
+        if (wasExitFocused && !ReaderKeyboardFocus.MoveTo(_ui.BottomBar as VisualElement ?? _ui.Toolbar))
+        {
+            ReaderKeyboardFocus.MoveTo(ReadingSurface.IsVisible ? ReadingSurface : _ui.Toolbar);
+        }
     }
 
     /// <summary>Desktop F11 — flips between fullscreen and the normal reader chrome.</summary>
@@ -501,6 +506,7 @@ public sealed class ReaderChrome
     {
         var useSpread = articles && TryGetWideSpreadPlan(out _);
         var reading = ReadingSurface;
+        var handOffFocus = articles && !useSpread && reading.IsVisible && ReaderKeyboardFocus.IsWithin(reading);
         reading.IsVisible = !articles || useSpread;
         reading.TranslationX = 0;
         _ui.ArticlesView.IsVisible = articles;
@@ -519,6 +525,10 @@ public sealed class ReaderChrome
             _readerInteraction = null;
         }
         ApplyCompanionSpreadLayout(articles);
+        if (handOffFocus && _ui.ArticlesView is VisualElement articlesElement && !ReaderKeyboardFocus.MoveTo(articlesElement))
+        {
+            ReaderKeyboardFocus.MoveTo(_ui.BottomBar as VisualElement ?? _ui.Toolbar);
+        }
         if (notify) { _actions.ArticlesVisibilityChanged?.Invoke(articles); }
     }
 

@@ -868,6 +868,36 @@ public class ReaderChromeTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void ExitFullScreen_MovesFocusOnlyWhenTheExitButtonHadFocus(bool exitFocused)
+    {
+        var rig = new Rig();
+        var bottomBarFocus = TrackFocus(rig.BottomBar);
+        var chrome = rig.CreateChrome();
+        chrome.ToggleFullScreen();
+        rig.ExitButton.SetValue(VisualElement.IsFocusedPropertyKey, exitFocused);
+
+        chrome.ExitFullScreen();
+
+        bottomBarFocus.Verify(handler => handler.Invoke(nameof(IView.Focus), It.IsAny<object?>()),
+            exitFocused ? Times.Once() : Times.Never());
+    }
+
+    private static Mock<IViewHandler> TrackFocus(VisualElement view)
+    {
+        var handler = new Mock<IViewHandler>();
+        handler.Setup(h => h.Invoke(nameof(IView.Focus), It.IsAny<object?>()))
+            .Callback((string _, object? args) =>
+            {
+                view.IsVisible.Should().BeTrue("hidden reader surfaces cannot receive keyboard focus");
+                ((FocusRequest)args!).TrySetResult(true);
+            });
+        view.Handler = handler.Object;
+        return handler;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void FontScaleChange_CollapsesAndRestoresTheOpenCompanion(bool articles)
     {
         var previous = ReaderChrome.TestWideCompanionSpread;
@@ -975,9 +1005,13 @@ public class ReaderChromeTests : IDisposable
             var spreadMargin = rig.Content.Margin;
             spreadMargin.Right.Should().BeGreaterThan(0);
 
+            var articlesFocus = TrackFocus(rig.Articles);
+            rig.Content.SetValue(VisualElement.IsFocusedPropertyKey, articles);
             systemScale = 1.25;
             ReaderChrome.RaiseTestSystemTextScaleChanged();
 
+            articlesFocus.Verify(handler => handler.Invoke(nameof(IView.Focus), It.IsAny<object?>()),
+                articles ? Times.Once() : Times.Never());
             rig.Content.Margin.Should().Be(new Thickness());
             chrome.IsShowingArticles.Should().Be(articles);
             rig.Articles.IsVisible.Should().Be(articles);

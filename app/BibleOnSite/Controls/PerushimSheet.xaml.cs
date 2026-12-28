@@ -132,6 +132,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         var wasDocked = IsDocked;
         _hostWidth = Math.Max(0, hostWidth);
         _dockedWidth = Math.Max(0, dockedWidth);
+        var handOffFocus = wasDocked && !IsDocked && ReaderKeyboardFocus.IsWithin(PerushimCloseButton);
         PerushimDragGrip.IsVisible = !IsDocked;
         PerushimCloseButton.IsVisible = IsDocked;
 #if WINDOWS
@@ -165,6 +166,10 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
             CornerRadius = new CornerRadius(PerushimSheetChrome.SheetTopCornerRadius, PerushimSheetChrome.SheetTopCornerRadius, 0, 0),
         };
         VerticalOptions = LayoutOptions.End;
+        if (handOffFocus)
+        {
+            ReaderKeyboardFocus.MoveTo(PerushimContentViewport);
+        }
     }
 
     private bool UpdateHeights(double hostHeight, double maxExpandedHeight)

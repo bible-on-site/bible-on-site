@@ -3,6 +3,8 @@ using BibleOnSite.Tests.E2E.Fixtures;
 using BibleOnSite.Tests.E2E.Navigation;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
+using FlaUI.Core.Input;
+using FlaUI.Core.WindowsAPI;
 
 namespace BibleOnSite.Tests.E2E.Pages;
 
@@ -317,13 +319,53 @@ public sealed class WindowsDesktopLayoutTests(OfflineReaderFixture fixture)
 public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fixture)
 {
     [Fact]
+    public async Task PerushimDockDropoutAndFullscreenExit_KeepKeyboardFocusInTheReader()
+    {
+        (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
+        var scale = fixture.WindowScale();
+        var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
+        var width = Math.Min(1600, desktopWidth - 60);
+        await fixture.ResizeLogicalAsync(width, 840);
+        fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
+        if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any()) { await ToggleSidebarAsync(); }
+
+        await ClickAsync("PerushimChevronButton");
+        const string closeId = "PerushimCloseButton";
+        const string viewportId = "PerushimContentViewport";
+        await FocusAsync(closeId);
+        await fixture.ResizeLogicalAsync(1000, 840);
+        await WaitForHiddenAsync(closeId);
+        await WaitForRenderedAsync(viewportId);
+        await AssertVisibleFocusAsync(closeId);
+
+        await fixture.ResizeLogicalAsync(width, 840);
+        await WaitForRenderedAsync(closeId);
+        var beforeFullscreen = (await WaitForRenderedAsync(viewportId)).BoundingRectangle;
+        Keyboard.Type(VirtualKeyShort.F11);
+        const string exitId = "ExitFullScreenButton";
+        await FocusAsync(exitId);
+        var fullscreen = (await WaitForRenderedAsync(viewportId)).BoundingRectangle;
+        ((double)fullscreen.Width).Should().BeApproximately(beforeFullscreen.Width, 4);
+        Keyboard.Type(VirtualKeyShort.F11);
+        await WaitForHiddenAsync(exitId);
+        await WaitForRenderedAsync("PerushimChevronButton");
+        await AssertVisibleFocusAsync(exitId);
+        ((double)(await WaitForRenderedAsync(viewportId)).BoundingRectangle.Width).Should().BeApproximately(beforeFullscreen.Width, 4);
+
+        await ClickAsync(closeId);
+        await WaitForHiddenAsync(viewportId);
+    }
+
+    [Fact]
     public async Task TogglingDockedSidebar_CollapsesAndRestoresSpreadWithoutClippingThePerek()
     {
         (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
         var scale = fixture.WindowScale();
         var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
-        var width = Math.Min(1320, desktopWidth - 60);
-        width.Should().BeGreaterThan(1100, "the window must fit the spread only while the sidebar is closed");
+        var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var minSpreadWidth = Math.Min(920, 700 * textScale) + 360 * textScale + 16;
+        var width = Math.Min(Math.Min(1600, desktopWidth - 60), minSpreadWidth + 240);
+        width.Should().BeGreaterThan(minSpreadWidth, "the window must fit the spread only while the 300-DIP sidebar is closed");
         await fixture.ResizeLogicalAsync(width, 840);
         fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
 
@@ -389,6 +431,31 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
             ?? throw new InvalidOperationException($"{automationId} must render inside the window.");
 
     private Task ToggleSidebarAsync() => ClickAsync("TitleBarNavigationButton");
+
+    private async Task FocusAsync(string automationId)
+    {
+        fixture.ActivateWindow();
+        var button = await WaitForRenderedAsync(automationId);
+        button.Focus();
+        button.Properties.HasKeyboardFocus.Value.Should().BeTrue();
+    }
+
+    private async Task WaitForHiddenAsync(string automationId) =>
+        (await fixture.WaitForElementAsync(window =>
+            !Rendered(window, automationId).Any() ? window : null))
+        .Should().NotBeNull("{0} should no longer render", automationId);
+
+    private async Task AssertVisibleFocusAsync(string hiddenAutomationId)
+    {
+        var focused = await fixture.WaitForElementAsync(_ =>
+        {
+            var element = fixture.Automation.FocusedElement();
+            return element is not null && element.AutomationId != hiddenAutomationId && !element.IsOffscreen
+                && element.Properties.HasKeyboardFocus.ValueOrDefault && fixture.HasCenterInsideWindow(element)
+                && fixture.IsRenderedAtCenter(element) ? element : null;
+        });
+        focused.Should().NotBeNull("focus must move to a visible control inside the reader when {0} disappears", hiddenAutomationId);
+    }
 
     private async Task ClickAsync(string automationId)
     {
