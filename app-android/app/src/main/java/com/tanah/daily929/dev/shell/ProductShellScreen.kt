@@ -30,11 +30,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -259,7 +265,7 @@ private fun ShellAnimatedDestinations(
     }
     AnimatedContent(
         targetState = frame,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().ignoreSecondTapOnOpenedPage(rememberUpdatedState(frame.depth)),
         transitionSpec = {
             shellNavigationTransition(
                 animationsEnabled, windowMetrics.hasObstructingHinge, initialState.depth, targetState.depth,
@@ -389,6 +395,36 @@ private fun ScaffoldDestinationContent(
                 navigator = navigator,
             ),
         )
+    }
+}
+
+/** The platform's reach for a double tap (ViewConfiguration.DOUBLE_TAP_SLOP). */
+private val DOUBLE_TAP_SLOP = 100.dp
+
+/** Keeps the second tap of a double tap off the page that the first tap opened. */
+private fun Modifier.ignoreSecondTapOnOpenedPage(depth: State<Int>): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        var tappedDepth = 0
+        var releasedAt = 0L
+        var releasedPosition = Offset.Zero
+        var ignoring = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.first()
+            if (event.type == PointerEventType.Press && event.changes.size == 1) {
+                val repeatsTap = change.uptimeMillis - releasedAt < viewConfiguration.doubleTapTimeoutMillis &&
+                    (change.position - releasedPosition).getDistance() < DOUBLE_TAP_SLOP.toPx()
+                ignoring = repeatsTap && depth.value > tappedDepth
+                if (!ignoring) tappedDepth = depth.value
+            }
+            if (ignoring) {
+                event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) ignoring = false
+            } else if (event.type == PointerEventType.Release) {
+                releasedAt = change.uptimeMillis
+                releasedPosition = change.position
+            }
+        }
     }
 }
 

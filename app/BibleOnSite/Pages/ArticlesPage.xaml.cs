@@ -47,7 +47,21 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
         InitializeComponent();
         _viewModel = new ArticlesViewModel();
         BindingContext = _viewModel;
+#if WINDOWS
+        ArticlesCollectionView.Loaded += (_, _) => UpdateArticlesGridSpan();
+        ArticlesCollectionView.SizeChanged += (_, _) => UpdateArticlesGridSpan();
+#endif
     }
+
+#if WINDOWS
+    private void UpdateArticlesGridSpan()
+    {
+        if (ArticlesCollectionView.Width > 0)
+        {
+            ArticlesGridLayout.Span = DesktopGridLayout.CardGridSpan(ArticlesCollectionView.Width);
+        }
+    }
+#endif
 
     protected override async void OnAppearing()
     {

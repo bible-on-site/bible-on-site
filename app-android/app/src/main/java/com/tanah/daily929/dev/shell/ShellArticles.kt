@@ -18,6 +18,7 @@ import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
@@ -45,7 +46,7 @@ internal class ShellArticles(
     val portraits = createAuthorPortraitLoader(activity)
     private val starter = StarterSnapshotRepository(
         background, service::getStarterRevision, service::getStarter,
-        { StarterSnapshotRepository.persist(directory, it) },
+        { StarterSnapshotRepository.persist(directory, it, AndroidAtomicFileRename) },
         { snapshot -> cache.prune(snapshot.articles.associate { it.id to it.revision }) },
     )
 

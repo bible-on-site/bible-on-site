@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.tanah.daily929.dev.catalog.PerekCatalog
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
+import com.tanah.daily929.dev.content.AtomicTextFile
 import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
@@ -152,7 +154,11 @@ class AndroidSearchEnvironment(
                 notifyPrerequisitesPossiblyChanged()
                 val cacheFile = File(applicationContext.filesDir, StarterSnapshotCache.CACHE_FILE_NAME)
                 val existingPayload = cacheFile.takeIf { it.isFile }?.readText()
-                cacheFile.writeText(StarterSnapshotCache.renderPreservingUnknownFields(existingPayload, snapshot))
+                AtomicTextFile.write(
+                    cacheFile,
+                    StarterSnapshotCache.renderPreservingUnknownFields(existingPayload, snapshot),
+                    AndroidAtomicFileRename,
+                )
             } catch (ex: Exception) {
                 // A failed attempt must not pin the authors kind empty for the
                 // rest of the process: the next explicit open or connectivity

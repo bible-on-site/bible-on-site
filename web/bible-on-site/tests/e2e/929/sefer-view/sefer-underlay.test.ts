@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import sharp from "sharp";
 import { test } from "../../../util/playwright/test-fixture";
-import { waitForVisibleTurnContent } from "../../../util/turn-probe";
+import { waitForInitialTurnInputReady } from "../../../util/turn-probe";
 
 // All six cases load the same spread and compare overlapping book captures.
 // Use one worker for this file so concurrent loads do not compete for the
@@ -31,7 +31,7 @@ for (const mode of ["leaf", "pinned", "hidden"] as const) {
 			}, mode);
 			// Kings I 20 has real text on both neighboring spreads, away from the TOC.
 			await page.goto("/929/307?book", { waitUntil: "load" });
-			await waitForVisibleTurnContent(page);
+			await waitForInitialTurnInputReady(page);
 			await page.evaluate(() => document.fonts.ready);
 			const spread = await page
 				.locator(".he-book .page.current-page")

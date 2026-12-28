@@ -994,6 +994,7 @@ const Sefer = (props: {
 						direction="rtl"
 						leavesBuffer={0}
 						keepPageContentLayout
+						preparedTurnRunwayLeaves={6}
 						of={toHebrewChapterNumber(perakim.length)}
 						tocPageIndex={2}
 						coverConfig={{

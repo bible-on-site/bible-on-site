@@ -165,24 +165,93 @@ struct Cli {
     drop_only: bool,
 }
 
+/// Resolves the db-populator crate directory for this process invocation.
+///
+/// A shared `CARGO_TARGET_DIR` can reuse a binary whose compile-time
+/// `CARGO_MANIFEST_DIR` points at another git worktree. Cargo-make and the
+/// repository launchers invoke the binary from inside the checkout being
+/// populated, so prefer the nearest checkout-shaped ancestor of the runtime
+/// working directory. Direct binary invocation outside a checkout keeps the
+/// historical compile-time fallback.
+fn current_db_populator_manifest_dir() -> Result<std::path::PathBuf> {
+    let current_dir = std::env::current_dir().context("Failed to resolve current directory")?;
+    Ok(resolve_db_populator_manifest_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        &current_dir,
+    ))
+}
+
+fn resolve_db_populator_manifest_dir(
+    compile_time_manifest_dir: &Path,
+    current_dir: &Path,
+) -> std::path::PathBuf {
+    for ancestor in current_dir.ancestors() {
+        if let Some(manifest_dir) = checkout_manifest_dir_at(ancestor) {
+            return manifest_dir;
+        }
+        if ancestor.join(".git").exists() {
+            break;
+        }
+    }
+
+    compile_time_manifest_dir.to_path_buf()
+}
+
+fn checkout_manifest_dir_at(directory: &Path) -> Option<std::path::PathBuf> {
+    [
+        directory.to_path_buf(),
+        directory.join("db-populator"),
+        directory.join("mysql").join("db-populator"),
+        directory.join("data").join("mysql").join("db-populator"),
+    ]
+    .into_iter()
+    .find(|candidate| is_db_populator_manifest_dir(candidate))
+}
+
+fn is_db_populator_manifest_dir(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "db-populator")
+        && path.join("Cargo.toml").is_file()
+        && path
+            .parent()
+            .is_some_and(|mysql_dir| mysql_dir.join("tanah_static_structure.sql").is_file())
+}
+
+fn load_test_env(base_path: &Path) -> Result<()> {
+    // dotenvy never overwrites a variable that is already present. Load the
+    // historical repository-root file first, then let the checked-in data-level
+    // defaults fill only values the root file and the process environment omit.
+    for test_env_path in [
+        base_path.join("../../../.test.env"),
+        base_path.join("../../.test.env"),
+    ] {
+        if !test_env_path.exists() {
+            continue;
+        }
+        dotenvy::from_path(&test_env_path).with_context(|| {
+            format!(
+                "Failed to load test environment file: {}",
+                test_env_path.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
 #[rustfmt::skip]
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Load .test.env if it exists
-    let test_env_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.test.env");
-    if test_env_path.exists() {
-        dotenvy::from_path(&test_env_path).ok();
-    }
+    let base_path = current_db_populator_manifest_dir()?;
+    load_test_env(&base_path)?;
 
     let cli = Cli::parse();
 
     // Single-line tail: main itself is never test-executed, so each added
     // line here shows up as an uncovered diff line on the patch gate.
-    run(cli).await }
+    run(cli, &base_path).await }
 
 /// The full drop/populate flow, kept out of `main` so the MySQL-backed test
 /// can drive the real end-to-end path.
-async fn run(cli: Cli) -> Result<()> {
+async fn run(cli: Cli, base_path: &Path) -> Result<()> {
     let options = MySqlConnectOptions::from_str(&cli.db_url)
         .context("Failed to parse database URL")?
         .disable_statement_logging();
@@ -238,9 +307,6 @@ async fn run(cli: Cli) -> Result<()> {
         .context("Failed to connect to database")?;
 
     println!("Connected to database '{}'", database_name);
-
-    // Resolve script paths relative to this crate's directory
-    let base_path = Path::new(env!("CARGO_MANIFEST_DIR"));
 
     let tanahpedia_scripts = TanahpediaScripts::from_cli(base_path, &cli);
 
@@ -1609,12 +1675,222 @@ mod tests {
     use std::env;
     use std::io::Write;
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn cli_from(args: &[&str]) -> Cli {
         let mut argv = vec!["db-populator", "--db-url", "mysql://u:p@localhost/test"];
         argv.extend_from_slice(args);
         Cli::parse_from(argv)
+    }
+
+    fn write_fake_checkout(root: &Path) -> PathBuf {
+        let mysql_dir = root.join("data").join("mysql");
+        let manifest_dir = mysql_dir.join("db-populator");
+        std::fs::create_dir_all(&manifest_dir).expect("failed to create fake db-populator crate");
+        std::fs::write(
+            manifest_dir.join("Cargo.toml"),
+            "[package]\nname = \"db-populator\"\n",
+        )
+        .expect("failed to write fake Cargo.toml");
+        std::fs::write(
+            mysql_dir.join("tanah_static_structure.sql"),
+            "-- static structure fixture\n",
+        )
+        .expect("failed to write fake static structure fixture");
+        manifest_dir
+    }
+
+    #[test]
+    fn current_manifest_resolution_finds_a_valid_db_populator_checkout() {
+        let manifest_dir = current_db_populator_manifest_dir()
+            .expect("tests run inside the db-populator checkout");
+
+        assert!(is_db_populator_manifest_dir(&manifest_dir));
+    }
+
+    #[test]
+    fn runtime_manifest_resolution_prefers_the_checkout_containing_the_working_directory() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let compile_manifest = write_fake_checkout(&temp.path().join("compile-checkout"));
+        let runtime_root = temp.path().join("runtime-checkout");
+        let runtime_manifest = write_fake_checkout(&runtime_root);
+        let nested_cwd = runtime_root.join("web").join("bible-on-site").join("src");
+        let crate_src_cwd = runtime_manifest.join("src");
+        std::fs::create_dir_all(&nested_cwd).expect("failed to create nested working directory");
+        std::fs::create_dir_all(&crate_src_cwd).expect("failed to create crate src directory");
+
+        for cwd in [
+            runtime_manifest.clone(),
+            crate_src_cwd,
+            runtime_root.join("data"),
+            runtime_root.join("data").join("mysql"),
+            nested_cwd,
+        ] {
+            assert_eq!(
+                resolve_db_populator_manifest_dir(&compile_manifest, &cwd),
+                runtime_manifest,
+                "cwd {} should resolve to the runtime checkout",
+                cwd.display(),
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_manifest_resolution_prefers_a_valid_nested_git_worktree() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let compile_manifest = write_fake_checkout(&temp.path().join("compile-checkout"));
+        let outer_root = temp.path().join("outer-checkout");
+        write_fake_checkout(&outer_root);
+        let inner_root = outer_root.join("bos-wt").join("inner-worktree");
+        let inner_manifest = write_fake_checkout(&inner_root);
+        let inner_cwd = inner_root.join("web");
+        std::fs::create_dir_all(&inner_cwd).expect("failed to create inner working directory");
+        std::fs::write(
+            inner_root.join(".git"),
+            "gitdir: ../outer-checkout/.git/worktrees/inner\n",
+        )
+        .expect("failed to write inner worktree git marker");
+
+        assert_eq!(
+            resolve_db_populator_manifest_dir(&compile_manifest, &inner_cwd),
+            inner_manifest,
+        );
+    }
+
+    #[test]
+    fn runtime_manifest_resolution_falls_back_to_compile_time_outside_a_checkout() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let compile_manifest = write_fake_checkout(&temp.path().join("compile-checkout"));
+        let outside_cwd = temp.path().join("outside");
+        std::fs::create_dir_all(&outside_cwd).expect("failed to create outside working directory");
+
+        assert_eq!(
+            resolve_db_populator_manifest_dir(&compile_manifest, &outside_cwd),
+            compile_manifest,
+        );
+    }
+
+    #[test]
+    fn runtime_manifest_resolution_ignores_incomplete_checkout_shapes() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let compile_manifest = write_fake_checkout(&temp.path().join("compile-checkout"));
+        let incomplete_manifest = temp
+            .path()
+            .join("incomplete-checkout")
+            .join("data")
+            .join("mysql")
+            .join("db-populator");
+        std::fs::create_dir_all(&incomplete_manifest)
+            .expect("failed to create incomplete fake crate");
+        std::fs::write(incomplete_manifest.join("Cargo.toml"), "[package]\n")
+            .expect("failed to write incomplete fake Cargo.toml");
+
+        assert_eq!(
+            resolve_db_populator_manifest_dir(&compile_manifest, &incomplete_manifest),
+            compile_manifest,
+        );
+    }
+
+    #[test]
+    fn runtime_manifest_resolution_does_not_escape_a_git_worktree_into_its_parent_checkout() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let compile_manifest = write_fake_checkout(&temp.path().join("compile-checkout"));
+        let outer_root = temp.path().join("outer-checkout");
+        write_fake_checkout(&outer_root);
+        let inner_root = outer_root.join("bos-wt").join("inner-worktree");
+        let inner_cwd = inner_root.join("web");
+        std::fs::create_dir_all(&inner_cwd).expect("failed to create inner working directory");
+        std::fs::write(
+            inner_root.join(".git"),
+            "gitdir: ../outer-checkout/.git/worktrees/inner\n",
+        )
+        .expect("failed to write inner worktree git marker");
+
+        assert_eq!(
+            resolve_db_populator_manifest_dir(&compile_manifest, &inner_cwd),
+            compile_manifest,
+        );
+    }
+
+    #[test]
+    fn load_test_env_is_optional_and_reads_the_data_env_file() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let manifest_dir = write_fake_checkout(temp.path());
+
+        load_test_env(&manifest_dir).expect("missing .test.env should remain optional");
+
+        let key = format!("DB_POPULATOR_TEST_ENV_{}", std::process::id());
+        std::fs::write(
+            temp.path().join("data").join(".test.env"),
+            format!("{}=loaded\n", key),
+        )
+        .expect("failed to write fake .test.env");
+
+        load_test_env(&manifest_dir).expect("valid .test.env should load");
+        assert_eq!(env::var(key), Ok("loaded".to_string()));
+    }
+
+    #[test]
+    fn load_test_env_preserves_root_and_explicit_values_before_data_defaults() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let manifest_dir = write_fake_checkout(temp.path());
+        let suffix = std::process::id();
+        let shared_key = format!("DB_POPULATOR_SHARED_ENV_{suffix}");
+        let data_key = format!("DB_POPULATOR_DATA_ENV_{suffix}");
+        let explicit_key = format!("DB_POPULATOR_EXPLICIT_ENV_{suffix}");
+        let _guard = ENV_LOCK.lock().expect("env test lock poisoned");
+        // SAFETY: this test uses a process-unique variable and ENV_LOCK serializes
+        // the mutation with its restoration; no other test reads that variable.
+        // nosemgrep — Rust 2024 requires unsafe env mutation; serialized and restored.
+        unsafe { env::set_var(&explicit_key, "explicit") };
+        std::fs::write(
+            temp.path().join(".test.env"),
+            format!(
+                "{shared_key}=root
+{explicit_key}=root
+"
+            ),
+        )
+        .expect("failed to write root .test.env");
+        std::fs::write(
+            temp.path().join("data").join(".test.env"),
+            format!(
+                "{shared_key}=data
+{data_key}=data
+{explicit_key}=data
+"
+            ),
+        )
+        .expect("failed to write data .test.env");
+
+        load_test_env(&manifest_dir).expect("both .test.env files should load");
+
+        assert_eq!(env::var(&shared_key), Ok("root".to_string()));
+        assert_eq!(env::var(&data_key), Ok("data".to_string()));
+        assert_eq!(env::var(&explicit_key), Ok("explicit".to_string()));
+        // SAFETY: serialized by ENV_LOCK as documented above.
+        // nosemgrep — Rust 2024 requires unsafe env mutation; serialized and restored.
+        unsafe { env::remove_var(&explicit_key) };
+    }
+
+    #[test]
+    fn load_test_env_rejects_a_malformed_env_file() {
+        let temp = tempfile::tempdir().expect("failed to create tempdir");
+        let manifest_dir = write_fake_checkout(temp.path());
+        std::fs::write(temp.path().join("data").join(".test.env"), "=invalid\n")
+            .expect("failed to write malformed .test.env");
+
+        let error = load_test_env(&manifest_dir).expect_err("malformed .test.env should fail");
+
+        assert!(
+            error
+                .to_string()
+                .contains("Failed to load test environment file"),
+            "unexpected error: {error}",
+        );
     }
 
     #[test]
@@ -1954,7 +2230,8 @@ SELECT 1"#;
                     .with_context(|| {
                         format!("Failed to connect to test database '{}'", database_name)
                     })?;
-            let base_path = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let base_path = current_db_populator_manifest_dir()?;
+            let base_path = base_path.as_path();
             let cli = cli_from(&[]);
             let scripts = TanahpediaScripts::from_cli(base_path, &cli);
 
@@ -2572,7 +2849,11 @@ SELECT 1"#;
                     .unwrap_or(server_url.as_str()),
                 database_name
             );
-            run(Cli::parse_from(["db-populator", "--db-url", &populate_url])).await?;
+            run(
+                Cli::parse_from(["db-populator", "--db-url", &populate_url]),
+                base_path,
+            )
+            .await?;
 
             // Full local bootstrap must be repeatable even though the deployed
             // commentary schema is additive. Its fixed-ID fixtures need empty
@@ -2582,7 +2863,11 @@ SELECT 1"#;
                     (perush_id, perek_id, words_per_minute, calc_version, source_hash)
                     VALUES (30000, 1, 200, 1, REPEAT('a', 64));")
                 .execute(&mut conn).await?;
-            run(Cli::parse_from(["db-populator", "--db-url", &populate_url])).await?;
+            run(
+                Cli::parse_from(["db-populator", "--db-url", &populate_url]),
+                base_path,
+            )
+            .await?;
             anyhow::ensure!(query_scalar::<MySql, String>("SELECT name FROM perush WHERE id = 1").fetch_one(&mut conn).await? == "רש\"י", "Repeated bootstrap did not restore the Rashi fixture");
             anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM perush WHERE id = 30000").fetch_one(&mut conn).await? == 0, "Full bootstrap retained an old commentary row");
             anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_perush_metric WHERE perush_id = 30000").fetch_one(&mut conn).await? == 0, "Full bootstrap retained metrics for a reused commentary identity");
@@ -2614,7 +2899,7 @@ SELECT 1"#;
                 "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
                 "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
                 "--perushim-data-script", "missing-perushim-data.sql",
-            ])).await?;
+            ]), base_path).await?;
             assert!(!table_exists(&mut conn, "note").await?);
 
             // Recreate the table with the published two-column location index;
@@ -2637,7 +2922,7 @@ SELECT 1"#;
                 "db-populator", "--db-url", &populate_url, "--skip-structure", "--skip-tanah-test-data",
                 "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
                 "--perushim-data-script", "missing-perushim-data.sql",
-            ])).await?;
+            ]), base_path).await?;
             assert_eq!(query_scalar::<MySql, String>("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND INDEX_NAME = 'idx_note_perek_pasuk'").fetch_one(&mut conn).await?, "perek_id,pasuk,perush_id,note_idx");
 
             commentary_data_file.write_all(
@@ -2661,7 +2946,7 @@ SELECT 1"#;
                 "--tanah-view-data-script", reference_data_file.path().to_str().context("Non-UTF-8 reference fixture path")?,
                 "--data-script", article_metrics_data_file.path().to_str().context("Non-UTF-8 article-metrics fixture path")?,
                 "--perushim-data-script", commentary_data_file.path().to_str().context("Non-UTF-8 commentary fixture path")?,
-            ])).await?;
+            ]), base_path).await?;
             anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_article_metric WHERE article_id = 1").fetch_one(&mut conn).await? == 1, "Data-only fixture metrics did not load after the metric-table upgrade");
             anyhow::ensure!(query_scalar::<MySql, i64>("SELECT COUNT(*) FROM tanah_article_metric_block WHERE article_id = 1").fetch_one(&mut conn).await? == 1, "Data-only fixture metric blocks did not load after the metric-table upgrade");
             anyhow::ensure!(query_scalar::<MySql, String>("SELECT name FROM perush WHERE id = 1").fetch_one(&mut conn).await? == "אברבנאל", "Data-only import changed the published work identity");

@@ -1,3 +1,4 @@
+using BibleOnSite.Helpers;
 using BibleOnSite.ViewModels;
 
 namespace BibleOnSite.Pages;
@@ -71,4 +72,10 @@ public partial class LearningCalendarPage : ContentPage
             _ = _viewModel.OpenPerekCommand.ExecuteAsync(cell);
         }
     }
+}
+
+public partial class LearningCalendarPage : IWindowsUnitNavSurface
+{
+    bool IWindowsUnitNavSurface.TryNavigateUnit(int direction) =>
+        LearningCalendarDesktopNav.TryNavigateUnit(direction, _viewModel.NextMonthCommand, _viewModel.PrevMonthCommand);
 }
