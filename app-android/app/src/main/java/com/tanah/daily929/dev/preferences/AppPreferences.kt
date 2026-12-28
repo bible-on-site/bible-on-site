@@ -296,8 +296,12 @@ class AppPreferences(
     fun toggleBookmark(perekId: Int): Boolean {
         val current = bookmarkedPerakim
         if (perekId in current) return !removeBookmark(perekId)
-        bookmarkedPerakim = current + perekId
-        return true
+        return try {
+            bookmarkedPerakim = current + perekId
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     /** Removes a listener registered with [addChangeListener]. */

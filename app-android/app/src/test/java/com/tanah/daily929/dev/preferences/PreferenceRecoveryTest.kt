@@ -4,8 +4,11 @@ import com.tanah.daily929.dev.contract.LegacyPreferenceParser
 import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
 import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.io.IOException
 
 /** Out-of-range writes clamp and unreadable bookmarks reset with a trace. */
 class PreferenceRecoveryTest {
@@ -53,6 +56,34 @@ class PreferenceRecoveryTest {
         assertTrue(preferences.toggleBookmark(7))
 
         assertEquals(setOf(7), preferences.bookmarkedPerakim)
+    }
+
+    @Test
+    /** A new bookmark never inherits a name left behind by an earlier one. */
+    fun `a bookmark re-added after a reset has no stale name`() {
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[7,")
+        store.putString(LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY, """{"7":"old","8":"older"}""")
+
+        for (perekId in listOf(7, 8)) {
+            assertTrue(preferences.toggleBookmark(perekId))
+        }
+
+        assertTrue(preferences.bookmarkedPerekNames(setOf(7, 8)).isEmpty())
+        assertTrue(preferences.renameBookmark(7, "new"))
+        assertTrue(preferences.toggleBookmark(9))
+        assertEquals(mapOf(7 to "new"), preferences.bookmarkedPerekNames(setOf(7, 8, 9)))
+    }
+
+    @Test
+    /** If stale names cannot be cleared, the bookmark is not saved alongside them. */
+    fun `a bookmark is not added when stale names cannot be cleared`() {
+        val file = File.createTempFile("names", ".json").apply { deleteOnExit() }
+        val blocked = AppPreferences(store, file) { _, _ -> throw IOException("Replacement failed") }
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[7,")
+
+        assertFalse(blocked.toggleBookmark(7))
+
+        assertTrue(blocked.bookmarkedPerakim.isEmpty())
     }
 
     @Test

@@ -34,7 +34,10 @@ internal class BookmarkNameStore(
 
     fun writeIds(ids: Set<Int>) {
         val previous = readIds()
-        if (!ids.containsAll(previous)) {
+        val stored = preferences.getString(KEY_BOOKMARKED_PERAKIM, "")
+        if (LegacyPreferenceParser.decodeBookmarkedPerakim(stored) == null) {
+            write(emptyMap())
+        } else if (!ids.containsAll(previous)) {
             val names = read(previous)
             val remaining = names.filterKeys { it in ids }
             if (remaining != names) write(remaining)
