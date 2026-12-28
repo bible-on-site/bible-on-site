@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public protocol RouteSnapshotStoring: Sendable {
     func read() async throws -> Data?

@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public enum DailyReminderPermissionState: String, Equatable, Sendable {
     case notDetermined

@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public struct HomeFeaturedPresentation: Equatable, Sendable {
     public let perekID: Int
