@@ -253,6 +253,26 @@ extension LearningCalendarTests {
         XCTAssertNil(state.pdfRequest)
     }
 
+    func testOpenCalendarKeepsSelectedCycleAndUnlocksPDFAtJerusalemNightfall() throws {
+        var state = try makeCalendar()
+        state.setMode(.cycle)
+        state.selectCycle(2)
+        let start = HebrewDateCalendar.parts(for: state.cycle.startDate)
+        let openingDate = HebrewDateParts(year: start.year - 1, legacyMonth: start.legacyMonth, day: start.day).number
+        let previousDate = try HebrewDateCalendar.addingDays(-1, to: openingDate)
+        let clock = JerusalemHebrewClock()
+        let nightfall = clock.nextTzeit(after: try HebrewDateCalendar.gregorianDate(for: previousDate))
+        try state.refreshToday(clock.tzeitAwareHebrewParts(at: nightfall).number)
+        XCTAssertEqual(state.today, previousDate)
+        XCTAssertNil(state.pdfRequest)
+
+        try state.refreshToday(clock.tzeitAwareHebrewParts(at: nightfall.addingTimeInterval(1)).number)
+        XCTAssertEqual(state.today, openingDate)
+        XCTAssertEqual(state.mode, .cycle)
+        XCTAssertEqual(state.cycleNumber, 2)
+        XCTAssertEqual(state.pdfRequest?.artifactKey, "cycle:2")
+    }
+
     func testPDFResolvesPublishedObjectUnderConfiguredAssetsPath() async throws {
         let request = try XCTUnwrap(makeCalendar().pdfRequest)
         let result = await request.resolve(assetsBase: "https://example.com/bucket") { manifest in

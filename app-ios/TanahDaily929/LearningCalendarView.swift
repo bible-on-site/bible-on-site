@@ -35,10 +35,8 @@ struct LearningCalendarView: View {
         }
         .environment(\.layoutDirection, .rightToLeft)
         .task { if calendar == nil { await load() } }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                try? calendar?.refreshToday(viewModel.services.hebrewClock.todayDateNumber())
-            }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await refreshAcrossNightfall() }
         }
     }
 
@@ -241,11 +239,30 @@ struct LearningCalendarView: View {
     private func load() async {
         loadFailed = false
         do {
-            let today = viewModel.services.hebrewClock.todayDateNumber()
-            let catalog = try await viewModel.services.catalogService.loadCatalog(todayDateNumber: today)
-            calendar = try LearningCalendarViewModel(catalog: catalog, today: today)
+            let clock = viewModel.services.hebrewClock
+            let catalog = try await viewModel.services.catalogService.loadCatalog(
+                todayDateNumber: clock.todayDateNumber())
+            calendar = try LearningCalendarViewModel(catalog: catalog, today: clock.todayDateNumber())
         } catch {
             loadFailed = true
+        }
+    }
+}
+
+extension LearningCalendarView {
+    @MainActor
+    private func refreshAcrossNightfall() async {
+        let clock = viewModel.services.hebrewClock
+        while !Task.isCancelled {
+            // Use the same whole-second sample for the date and its next boundary.
+            let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+            try? calendar?.refreshToday(clock.tzeitAwareHebrewParts(at: now).number)
+            let next = clock.nextTzeit(after: now).addingTimeInterval(1)
+            do {
+                try await Task.sleep(nanoseconds: UInt64(max(0, next.timeIntervalSinceNow) * 1_000_000_000))
+            } catch {
+                return
+            }
         }
     }
 }
