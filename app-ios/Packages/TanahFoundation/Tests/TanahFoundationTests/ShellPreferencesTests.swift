@@ -1,6 +1,6 @@
 import Foundation
+import TanahCore
 import TanahFeatureState
-import TanahPlatform
 import XCTest
 
 final class ShellPreferencesTests: XCTestCase {

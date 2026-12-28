@@ -1,11 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import {
-	isCI,
-	shouldMeasureCov,
-} from "../../../../../shared/tests-util/environment.mjs";
-
-const flipBookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
+	flipBookMountTimeoutMs,
+	waitForFlipBookNavigationInputReady,
+} from "../../turn-probe";
 
 /**
  * Page Object Model for Sefer view functionality
@@ -83,6 +81,7 @@ export class SeferPage {
 		await expect(seferOverlay.locator(".he-book.flipbook")).toBeVisible({
 			timeout: flipBookMountTimeoutMs,
 		});
+		await waitForFlipBookNavigationInputReady(this.page);
 	}
 
 	/**
