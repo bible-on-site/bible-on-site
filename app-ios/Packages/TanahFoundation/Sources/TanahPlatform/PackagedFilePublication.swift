@@ -42,7 +42,7 @@ private func closeFileHandle(_ handle: FileHandle, path: String) {
 /// Publish only completed files. The temporary file and destination live in
 /// the same directory, so the final POSIX rename atomically replaces any prior
 /// copy without an intermediate missing-file window.
-enum AtomicFileReplacement {
+public enum AtomicFileReplacement {
     static func copyItem(at source: URL, to destination: URL, expectedSha256Hex: String? = nil) throws {
         try replaceFile(at: destination) { temporary in
             try Data().write(to: temporary, options: .withoutOverwriting)
@@ -73,7 +73,7 @@ enum AtomicFileReplacement {
         }
     }
 
-    static func write(_ data: Data, to destination: URL) throws {
+    public static func write(_ data: Data, to destination: URL) throws {
         try replaceFile(at: destination) { temporary in
             try data.write(to: temporary, options: .withoutOverwriting)
         }

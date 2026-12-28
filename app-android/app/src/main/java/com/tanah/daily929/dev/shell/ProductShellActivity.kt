@@ -137,21 +137,24 @@ open class ProductShellActivity : ComponentActivity() {
     private inner class ReaderKeyCallback(private val delegate: Window.Callback) : Window.Callback by delegate {
         private val ownedKeys = mutableSetOf<Int>()
 
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean = when {
-            event.keyCode in ownedKeys -> {
-                if (event.action == KeyEvent.ACTION_UP) ownedKeys.remove(event.keyCode)
-                true
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val focusedOnScripture = hasScriptureFocus()
+            return when {
+                event.keyCode in ownedKeys -> {
+                    if (event.action == KeyEvent.ACTION_UP) ownedKeys.remove(event.keyCode)
+                    true
+                }
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
+                readerKeyPreemptsFocusDispatch(
+                    event.keyCode,
+                    focusedOnScripture = focusedOnScripture,
+                    initialUnmodifiedDown =
+                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
+                ) && handleReaderKey(event, focusedOnScripture) -> true
+                delegate.dispatchKeyEvent(event) -> true
+                event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
+                else -> handleReaderKey(event, focusedOnScripture)
             }
-            event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
-            readerKeyPreemptsFocusDispatch(
-                event.keyCode,
-                focusedOnScripture = hasScriptureFocus(),
-                initialUnmodifiedDown =
-                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
-            ) && handleReaderKey(event) -> true
-            delegate.dispatchKeyEvent(event) -> true
-            event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
-            else -> handleReaderKey(event)
         }
 
         private fun hasScriptureFocus(): Boolean {
@@ -165,15 +168,15 @@ open class ProductShellActivity : ComponentActivity() {
                     if (handled) ownedKeys.add(event.keyCode)
                 }
 
-        private fun handleReaderKey(event: KeyEvent): Boolean {
+        private fun handleReaderKey(event: KeyEvent, focusedOnScripture: Boolean): Boolean {
             val state = controller.state
-            val command = readerKeyCommand(event.keyCode)
+            val command = readerKeyCommand(event.keyCode, focusedOnScripture)
             return when {
                 state.indexPickerVisible || state.exitPromptVisible || currentFocus?.onCheckIsTextEditor() == true ->
                     false
                 command == null || (command != ReaderKeyCommand.SCROLL && event.repeatCount != 0) ->
                     false
-                else -> (state.readerSurface?.readerInput?.key(event) == true).also { handled ->
+                else -> (state.readerSurface?.readerInput?.key(event, command) == true).also { handled ->
                     if (handled && command != ReaderKeyCommand.SCROLL) ownedKeys.add(event.keyCode)
                 }
             }

@@ -789,6 +789,20 @@ test("unannotated reusable structural evidence re-enqueues a checks-timed-out ej
   ["structural-reusable-xcode", "structural-reusable-xcode"]);
 });
 
+test("an unannotated one-shard build-and-run leg is structural acquisition evidence", async () => {
+ const f = dequeuedFixture({conclusion: "cancelled", jobs: [
+  acquisitionJob(905, 1, "App Mobile E2E / Appium iOS shard 1 / iOS build-and-run shard 1",
+   {labels:[],created_at:"2026-12-25T05:46:08Z",started_at:"2026-12-25T05:46:08Z",completed_at:"2026-12-25T06:02:29Z"}),
+  instantCascadeJob(906, "Cross Module CI"),
+ ]});
+ f.state.annotations.clear();
+ f.state.timeline.timelineItems.nodes[1].reason = "checks_timed_out";
+
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.actions[0].outcome, "reenqueued");
+ assert.deepEqual(f.state.journal[0].evidence.map(entry => entry.proof), ["structural-reusable-xcode"]);
+});
+
 test("unannotated reusable inference requires xcode workload identity and acquisition-length waiting", async () => {
  for (const [reason, spoil] of [
   ["real-failure-present", leaf => {
@@ -1226,6 +1240,25 @@ test("incomplete job inventory fails closed before a full-run rerun POST", async
  });
  await assert.rejects(recoverCall(changed, {dryRun: false}), /JOB_INVENTORY_CHANGED/);
  assert.deepEqual(changed.state.reruns, []);
+});
+
+test("a cancelled run with a structurally empty job inventory skips without mutating", async () => {
+ const f = recoveryFixture({conclusion: "cancelled", jobs: []});
+ const result = await recoverCall(f, {dryRun: false});
+ assert.equal(result.complete, true);
+ assert.equal(result.mutationConfirmed, 0);
+ assert.equal(result.actions[0].outcome, "skipped");
+ assert.equal(result.actions[0].reason, "empty-job-inventory");
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal, []);
+});
+
+test("a non-empty inventory missing the latest attempt still fails closed", async () => {
+ const jobs = [acquisitionJob(901, 1), crossModuleJob(903, 1)];
+ const f = recoveryFixture({attempt: 2, conclusion: "cancelled", jobs});
+ await assert.rejects(recoverCall(f, {dryRun: false}), /LATEST_JOB_ATTEMPT_MISSING/);
+ assert.deepEqual(f.state.reruns, []);
+ assert.deepEqual(f.state.journal, []);
 });
 
 test("a confirmed rerun rejection is journaled without retrying the POST", async () => {

@@ -39,6 +39,16 @@ Existing limits below an hour are retained, including backup and cleanup jobs.
 The fixture leak behind [#3305](https://github.com/bible-on-site/bible-on-site/issues/3305)
 is repaired separately; cancellation limits do not repair leaked child processes.
 
+### Swift simulator suite
+
+The Swift job has a 40-minute limit. Its UI suite grew from
+[three tests](https://github.com/bible-on-site/bible-on-site/actions/runs/51919640916/job/160524106445)
+to 19. On the [expanded run](https://github.com/bible-on-site/bible-on-site/actions/runs/52027533745/job/160866361018),
+setup, formatting, compilation and unit tests took 11m31s. After UI startup,
+12 cases took another 7m12s. The job timed out during case 13 at the old
+20-minute limit. The new limit covers the remaining serial cases and allows
+for variation in simulator and cold build times.
+
 ## Deployment impact and rollback
 
 This policy also caps AWS deployment runner jobs. A timeout cancels the runner;

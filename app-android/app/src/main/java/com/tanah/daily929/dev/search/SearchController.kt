@@ -43,9 +43,11 @@ class SearchController(
     private val cancelled = AtomicBoolean(false)
 
     /** Latest publication — null before the first search. Read on any thread, written on the worker. */
+    val latestPublication: SearchPublication?
+        get() = versionedPublication?.takeIf { it.first == searchVersion.get() }?.second
+
     @Volatile
-    var latestPublication: SearchPublication? = null
-        private set
+    private var versionedPublication: Pair<Int, SearchPublication>? = null
 
     /** Whether a search version is actively executing. */
     @Volatile
@@ -104,7 +106,11 @@ class SearchController(
      * synchronously — exactly the reference's CancelSearch-then-run ordering.
      * An empty/whitespace phrase clears results without searching.
      */
-    fun search(phrase: String, isCancelled: AtomicBoolean = AtomicBoolean(false)) {
+    fun search(
+        phrase: String,
+        isCancelled: AtomicBoolean = AtomicBoolean(false),
+        includeResultWindow: Boolean = false,
+    ) {
         cancelInFlight()
         val version = searchVersion.incrementAndGet()
         val normalized = SearchText.normalize(phrase)
@@ -120,8 +126,11 @@ class SearchController(
         // Otherwise cancel-then-type could flip nothing and a stale queued
         // version would still open remote requests before its version probe ran.
         inFlightCancellation = cancellation
+        val firstPageLimit = resultsLimit
+        val windowLimit = if (includeResultWindow) SearchPipelineCore.MAX_RESULTS_LIMIT else firstPageLimit
+        val limits = SearchResultLimits(firstPageLimit, windowLimit)
         worker.execute {
-            runVersion(version, phrase, isCancelled, cancellation)
+            runVersion(version, phrase, isCancelled, cancellation, limits)
         }
     }
 
@@ -160,6 +169,7 @@ class SearchController(
         phrase: String,
         externalCancellation: AtomicBoolean,
         cancellation: AtomicBoolean,
+        limits: SearchResultLimits,
     ) {
         val services = servicesFactory()
         val input = SearchInput(
@@ -167,7 +177,7 @@ class SearchController(
             enabledKinds = filters.enabledKinds(),
             enabledSefarim = filters.enabledSefarim(),
             sort = sorting,
-            limit = resultsLimit,
+            limits = limits,
             contentScope = contentScope,
         )
         val online = safeProbe(networkProbe)
@@ -208,7 +218,7 @@ class SearchController(
             if (searchVersion.get() != version) {
                 return
             }
-            latestPublication = publication
+            versionedPublication = version to publication
             publicationListener?.invoke(publication)
         }
 

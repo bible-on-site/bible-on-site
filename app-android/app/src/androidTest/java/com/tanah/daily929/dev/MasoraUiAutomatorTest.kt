@@ -1,6 +1,9 @@
 package com.tanah.daily929.dev
 
+import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.util.TypedValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -11,6 +14,12 @@ import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
+import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
+import com.tanah.daily929.dev.reader.perushim.PerushNoteBlobCodec
+import com.tanah.daily929.dev.reader.perushim.PerushNoteRecord
+import com.tanah.daily929.dev.reader.perushim.PerushimNotesService
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,13 +43,13 @@ class MasoraUiAutomatorTest {
         try {
             launchMasoraFromHome()
             assertHeading("בראשית פרשה א")
-            assertFalse(resource("MasoraPrevUnitButton").isEnabled)
+            assertFalse(resource(PREVIOUS_UNIT).isEnabled)
             assertTrue(resource("MasoraClosingBreak").text == "פרשה פתוחה")
             assertTrue(device.wait(Until.hasObject(By.textStartsWith("בְּרֵאשִׁ֖ית")), CONTENT_TIMEOUT_MS))
 
             resource("MasoraNextUnitButton").click()
             assertHeading("בראשית פרשה ב")
-            resource("MasoraPrevUnitButton").click()
+            resource(PREVIOUS_UNIT).click()
             assertHeading("בראשית פרשה א")
 
             resource("MasoraUnitPickerButton").click()
@@ -58,16 +67,81 @@ class MasoraUiAutomatorTest {
         }
     }
 
+    /** The opt-in reader opens commentary for the same canonical pasuk even where it starts mid-pasuk. */
+    @Test
+    fun opensCommentaryForClippedBoundaryAndDistinguishesEmptyFromUnavailable() {
+        val preferences = AppPreferences(AndroidPreferenceKeyValueStore(context))
+        val original = preferences.masoraMenuEnabled
+        val originalPerek = preferences.lastLearntPerek
+        val originalFontFactor = preferences.fontFactor
+        val originalPerushFontPercent = preferences.perushFontPercent
+        try {
+            preferences.masoraMenuEnabled = false
+            preferences.lastLearntPerek = null
+            assertFalse(launchHome().scrollIntoView(UiSelector().resourceId(id(HOME_MASORA_ID))))
+
+            context.withMasoraNotesFixture { removedMarker ->
+                preferences.masoraMenuEnabled = true
+                preferences.lastLearntPerek = 36
+                preferences.fontFactor = MASTER_FONT_FACTOR
+                preferences.perushFontPercent = PERUSH_FONT_PERCENT
+                launchMasoraFromHome()
+                assertHeading("בראשית פרשה עב")
+                resource(PREVIOUS_UNIT).click()
+                assertHeading("בראשית פרשה עא")
+
+                text(CLIPPED_PASUK).click()
+                text(COMMENTARY_ACTION).click()
+                text("תרגום אונקלוס")
+                val note = text(BOUNDARY_COMMENTARY)
+                val minimumHeight = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, MIN_SCALED_NOTE_HEIGHT_SP, context.resources.displayMetrics,
+                )
+                assertTrue(
+                    "Commentary did not scale with both font settings",
+                    note.visibleBounds.height() >= minimumHeight,
+                )
+                val wrappedTitleHeight = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, MIN_WRAPPED_TITLE_HEIGHT_SP, context.resources.displayMetrics,
+                )
+                assertTrue(
+                    "Wrapped commentary title did not reserve space for the enlarged lines",
+                    text(LONG_PERUSH_NAME).visibleBounds.height() >= wrappedTitleHeight,
+                )
+                text(CLOSE_COMMENTARY).click()
+
+                checkNotNull(device.wait(Until.findObject(By.textStartsWith("בְּנֵ֣י לֵאָ֔ה")), CONTENT_TIMEOUT_MS))
+                    .click()
+                text(COMMENTARY_ACTION).click()
+                text("אין פירושים לפסוק זה")
+                text(CLOSE_COMMENTARY).click()
+
+                removedMarker.writeText("test")
+                text(COMMENTARY_ACTION).click()
+                text("הפירושים אינם זמינים. ניתן לבדוק את חבילת הפירושים בהגדרות.")
+                text(CLOSE_COMMENTARY).click()
+            }
+        } finally {
+            preferences.masoraMenuEnabled = original
+            preferences.lastLearntPerek = originalPerek
+            preferences.fontFactor = originalFontFactor
+            preferences.perushFontPercent = originalPerushFontPercent
+        }
+    }
+
     private fun launchMasoraFromHome() {
+        assertTrue(launchHome().scrollIntoView(UiSelector().resourceId(id(HOME_MASORA_ID))))
+        resource(HOME_MASORA_ID).click()
+        resource("MasoraReaderSurface")
+    }
+
+    private fun launchHome(): UiScrollable {
         context.startActivity(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
         resource(HOME_SCROLL_ID, STARTUP_TIMEOUT_MS)
-        val home = UiScrollable(UiSelector().resourceId(id(HOME_SCROLL_ID)))
-        assertTrue(home.scrollIntoView(UiSelector().resourceId(id("HomeMasora"))))
-        resource("HomeMasora").click()
-        resource("MasoraReaderSurface")
+        return UiScrollable(UiSelector().resourceId(id(HOME_SCROLL_ID)))
     }
 
     private fun assertHeading(heading: String) {
@@ -86,8 +160,76 @@ class MasoraUiAutomatorTest {
     private fun id(name: String): String = "com.tanah.daily929:id/$name"
 
     private companion object {
+        const val HOME_MASORA_ID = "HomeMasora"
         const val HOME_SCROLL_ID = "HomeScrollView"
         const val STARTUP_TIMEOUT_MS = 30_000L
         const val CONTENT_TIMEOUT_MS = 5_000L
     }
+}
+
+private const val CLIPPED_PASUK = "וַיִּֽהְי֥וּ בְנֵֽי־יַעֲקֹ֖ב שְׁנֵ֥ים עָשָֽׂר׃"
+private const val BOUNDARY_COMMENTARY = "פירוש לפסוק כב"
+private const val COMMENTARY_ACTION = "פירושים"
+private const val CLOSE_COMMENTARY = "סגירה"
+private const val PREVIOUS_UNIT = "MasoraPrevUnitButton"
+private const val BOUNDARY_PEREK = 35
+private const val BOUNDARY_PASUK = 22
+private const val ONKELOS_ID = 101
+private const val LONG_PERUSH_ID = 89
+private const val LONG_PERUSH_NAME = "שיעורים במנהיגות; מהדורה עברית"
+private const val MASTER_FONT_FACTOR = 1.4
+private const val PERUSH_FONT_PERCENT = 140.0
+private const val MIN_SCALED_NOTE_HEIGHT_SP = 35f
+private const val MIN_WRAPPED_TITLE_HEIGHT_SP = 58f
+
+private fun Context.withMasoraNotesFixture(test: (File) -> Unit) {
+    val notes = File(filesDir, PerushimNotesService.NOTES_DB_NAME)
+    val removed = File(filesDir, PerushimNotesService.REMOVED_MARKER_NAME)
+    val backup = Files.createTempDirectory(filesDir.toPath(), "masora-notes-").toFile()
+    val saved = mutableListOf<File>()
+    var replacing = false
+    try {
+        for (file in listOf(notes, removed)) {
+            if (file.exists()) {
+                check(file.renameTo(File(backup, file.name)))
+                saved.add(file)
+            }
+        }
+        replacing = true
+        SQLiteDatabase.openOrCreateDatabase(notes, null).use { it.writeMasoraNotes(readCatalogBuildTimestamp()) }
+        test(removed)
+    } finally {
+        for (file in listOf(notes, removed)) {
+            val original = File(backup, file.name)
+            if (file in saved) {
+                check(original.renameTo(file))
+            } else if (replacing && file.exists()) {
+                check(file.delete())
+            }
+        }
+        check(backup.delete())
+    }
+}
+
+private fun Context.readCatalogBuildTimestamp(): Long {
+    val environment = AndroidPerushimEnvironment(this)
+    return try {
+        check(environment.catalogService.initialize())
+        checkNotNull(environment.catalogService.buildTimestamp())
+    } finally {
+        environment.close()
+    }
+}
+
+private fun SQLiteDatabase.writeMasoraNotes(buildTimestamp: Long) {
+    execSQL("CREATE TABLE _metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    execSQL("INSERT INTO _metadata VALUES ('schema_version', ?)", arrayOf(PerushNoteBlobCodec.SCHEMA_VERSION))
+    execSQL("INSERT INTO _metadata VALUES ('build_timestamp', ?)", arrayOf(buildTimestamp.toString()))
+    execSQL("CREATE TABLE note_blob (perek_id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
+    val note = PerushNoteRecord(ONKELOS_ID, BOUNDARY_PASUK, 0, "<b>$BOUNDARY_COMMENTARY</b>")
+    val longTitleNote = PerushNoteRecord(LONG_PERUSH_ID, BOUNDARY_PASUK, 0, "פירוש נוסף")
+    execSQL(
+        "INSERT INTO note_blob VALUES (?, ?)",
+        arrayOf(BOUNDARY_PEREK, PerushNoteBlobCodec.encode(listOf(note, longTitleNote))),
+    )
 }

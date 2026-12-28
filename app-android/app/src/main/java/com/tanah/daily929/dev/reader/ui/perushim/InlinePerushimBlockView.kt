@@ -21,6 +21,9 @@ import com.tanah.daily929.dev.search.SearchMatch
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
+internal const val PERUSH_NAME_BASE_SP = 14.0
+internal const val PERUSH_CONTENT_BASE_SP = 18.0
+
 /** Exact indexed identity of one perush hit a block must highlight and measure. */
 class InlinePerushMatchIdentity(
     /** Plain indexed body of the matched note row. */
@@ -258,8 +261,6 @@ class InlinePerushimBlockView(
     private companion object {
         private const val LOADING_SLOT_HEIGHT_DP = 36f
         private const val LOADING_SPINNER_SIZE_DP = 20f
-        private const val PERUSH_NAME_BASE_SP = 14.0
-        private const val PERUSH_CONTENT_BASE_SP = 18.0
         private const val COMMENTARY_LINE_HEIGHT_MULTIPLIER = 1.4f
 
         /** The reference search-match ink — translucent yellow over the exact matched glyph range. */
