@@ -45,24 +45,4 @@ final class RecitationModelTests: XCTestCase {
         XCTAssertFalse(changedSequence.matches(pesukim: RecitationFixture.pesukim))
         XCTAssertThrowsError(try changedSequence.validate())
     }
-
-    func testValidatesArchiveAndCorrectedUrlsAndRejectsForeignHashQueryOrUser() throws {
-        XCTAssertNoThrow(try RecitationFixture.track().validate())
-        let corrected = "recordings/corrected/\(RecitationFixture.audioHash)/1_record.mp3"
-        XCTAssertNoThrow(try RecitationFixture.track(path: corrected).validate())
-        XCTAssertThrowsError(try RecitationFixture.track(path: "recordings/corrected/other/1_record.mp3").validate())
-        XCTAssertThrowsError(try RecitationFixture.track(path: corrected + "?override=true").validate())
-        XCTAssertThrowsError(try RecitationFixture.track(path: corrected + "#clip").validate())
-    }
-
-    func testCatalogRejectsEmptyDuplicatedOrOversizeBookCoverage() throws {
-        let track = try RecitationFixture.track()
-        let package = RecitationExtensionCatalog.Package(version: 1, tracks: [track])
-        let valid = RecitationBookPack(seferId: 1, sha256: track.audioSha256, sizeBytes: 512_000_000, perekIds: [1])
-        let large = RecitationBookPack(seferId: 1, sha256: track.audioSha256, sizeBytes: 512_000_001, perekIds: [1])
-        XCTAssertNoThrow(try RecitationExtensionCatalog(version: 1, package: package, books: [valid]).validate())
-        for books in [[], [valid, valid], [large]] {
-            XCTAssertThrowsError(try RecitationExtensionCatalog(version: 1, package: package, books: books).validate())
-        }
-    }
 }

@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public struct RecentSearches: Sendable {
     public static let key = "RecentSearches.v1"

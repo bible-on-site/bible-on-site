@@ -1,6 +1,6 @@
 import Foundation
+import TanahCore
 import TanahFeatureState
-import TanahPlatform
 import XCTest
 
 final class ReadingUnitPresentationTests: XCTestCase {
@@ -182,6 +182,9 @@ final class ReadingUnitPresentationTests: XCTestCase {
         XCTAssertFalse(sections[1].showsPerekLabels)
     }
 
+}
+
+extension ReadingUnitPresentationTests {
     func testArticleSelectionUnionsCoveredPerakimInReadingOrder() throws {
         let snapshot = try makeStarterResponseData(
             revision: nil,

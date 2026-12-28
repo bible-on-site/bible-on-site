@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 public enum PerekToLoadPreference: Int, Codable, Equatable, Sendable {
     case todays = 0
