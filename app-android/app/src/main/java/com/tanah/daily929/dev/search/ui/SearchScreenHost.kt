@@ -44,6 +44,7 @@ internal fun SearchScreenHost(
                 }
             },
             onOpenPerushimDownload = onOpenPerushimDownload,
+            allowLoadMore = true,
         ).apply {
             restoredSession?.let(::restoreSession)
         }

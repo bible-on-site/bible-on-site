@@ -106,7 +106,7 @@ internal fun SearchScreenState.sessionSnapshot(): SearchSessionSnapshot = Search
 /** Restores a validated session without recording history; the next open re-runs its query. */
 internal fun SearchScreenState.restoreSession(session: SearchSessionSnapshot) {
     query = session.query
-    results = emptyList()
+    resultPool = emptyList()
     availabilityMessage = ""
     errorMessage = ""
     for (kind in SearchKind.entries) {

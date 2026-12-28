@@ -35,6 +35,7 @@ internal class SearchScreenState(
     val onOpenPerushimDownload: () -> Unit,
     /** The controller instance — the global surface uses the environment's, the in-reader bar its own scoped one. */
     internal val controller: SearchController = environment.controller,
+    private val allowLoadMore: Boolean = false,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val environment = environment
@@ -43,9 +44,17 @@ internal class SearchScreenState(
     var query by mutableStateOf("")
         internal set
 
-    /** Visible results — empty while typing or when nothing matched. */
-    var results by mutableStateOf<List<SearchResult>>(emptyList())
+    private var resultWindow by mutableStateOf(SearchResultWindow.start(controller.resultsLimit))
+
+    var resultPool by mutableStateOf<List<SearchResult>>(emptyList())
         internal set
+
+    /** Visible results — empty while typing or when nothing matched. */
+    val results: List<SearchResult>
+        get() = resultPool.take(resultWindow.size)
+
+    val hasMoreResults: Boolean
+        get() = allowLoadMore && resultWindow.hasMore(resultPool.size)
 
     /** True while a search version executes. */
     var isLoading by mutableStateOf(false)
@@ -99,9 +108,11 @@ internal class SearchScreenState(
         environment.addPrerequisiteChangedListener(prerequisiteChangedListener)
         controller.publicationListener = { publication ->
             mainHandler.post {
-                results = publication.results
-                availabilityMessage = publication.availabilityMessage
-                showPerushimDownloadLink = publication.showPerushimDownloadLink
+                if (controller.latestPublication === publication) {
+                    resultPool = publication.results
+                    availabilityMessage = publication.availabilityMessage
+                    showPerushimDownloadLink = publication.showPerushimDownloadLink
+                }
             }
         }
         controller.loadingListener = { loading ->
@@ -139,7 +150,6 @@ internal class SearchScreenState(
     /** Every keystroke: update, clear, debounce — exactly the reference ordering. */
     fun onQueryChange(text: String) {
         query = text
-        results = emptyList()
         availabilityMessage = ""
         if (text.isBlank()) {
             recentSearches = controller.history.read()
@@ -149,13 +159,14 @@ internal class SearchScreenState(
 
     /** Submit — or load a tapped history phrase — remember it and search immediately. */
     fun submit(phrase: String? = null) {
+        val changed = phrase != null && phrase != query
         if (phrase != null) {
             query = phrase
         }
         if (query.isNotBlank()) {
             controller.history.record(query)
         }
-        scheduleSearch(0)
+        scheduleSearch(0, resetWindow = changed)
     }
 
     /** Filter changes re-run immediately; [reset] first restores every filter and execution option. */
@@ -184,7 +195,7 @@ internal class SearchScreenState(
         val activeQuery = isPanelOpen && query.isNotBlank()
         val rerunNeeded = controller.hasRegainedAvailableKind() || authorsArrived
         if (activeQuery && rerunNeeded) {
-            scheduleSearch(0)
+            scheduleSearch(0, resetWindow = false)
         }
     }
 
@@ -217,12 +228,21 @@ internal class SearchScreenState(
             scheduleSearch(0)
         }
 
-    private fun scheduleSearch(delayMillis: Long) {
+    /** Expands the currently published results without restarting the search. */
+    fun loadMore() {
+        if (hasMoreResults) resultWindow = resultWindow.grow(resultPool.size)
+    }
+
+    private fun scheduleSearch(delayMillis: Long, resetWindow: Boolean = true) {
         debouncer.cancel()
         // Cancellation is versioned at keystroke time, not only when the
         // debounce fires: an older worker must never republish into the
         // freshly cleared result list during the 500 ms window.
         controller.cancelSearch()
+        if (resetWindow) {
+            resultWindow = SearchResultWindow.start(controller.resultsLimit)
+            resultPool = emptyList()
+        }
         if (!isPanelOpen || query.isBlank()) {
             debounceWaiting = false
             isLoading = false
@@ -232,7 +252,7 @@ internal class SearchScreenState(
         isLoading = true
         debouncer.schedule(delayMillis) {
             debounceWaiting = false
-            controller.search(query)
+            controller.search(query, includeResultWindow = allowLoadMore)
         }
     }
 

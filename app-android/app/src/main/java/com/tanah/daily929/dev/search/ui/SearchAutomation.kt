@@ -16,6 +16,7 @@ object SearchAutomation {
     const val CLEAR_BUTTON = PREFIX + "ClearSearchButton"
     const val NAVIGATION_BUTTON = PREFIX + "SearchNavigationButton"
     const val RESULTS = PREFIX + "SearchResults"
+    const val LOAD_MORE = PREFIX + "SearchLoadMoreButton"
     const val RESULT_TITLE = PREFIX + "SearchResultTitle"
     const val RESULT_BADGE = PREFIX + "SearchResultReadingTimeBadge"
     const val RECENT = PREFIX + "RecentSearches"

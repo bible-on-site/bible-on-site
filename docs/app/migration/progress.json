@@ -216,9 +216,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"note": "The #4390 parity changes give Search's 5–50 result-limit stepper labeled 48 dp Material 3 buttons (step 5) and restore the decorative recent-search clock. The step bounds have host tests; TalkBack and visual comparison are pending. Tri-state sefer filters stay because they show partial selection without changing the available filters. Neither implementation exposes the spec's load-more control in the results list.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "implemented",
+			"note": "Home search focuses the query field; the results list grows by the selected page size without resetting the query, filters, sort, or scroll position. Load more is omitted for empty or exhausted results and at the 50-result cap. Search retains the labeled Material 3 stepper and tri-state sefer filters. TalkBack and MAUI comparison remain pending.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4305",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchResultLimitUiAutomatorTest.kt"
+			],
 			"criteria": ["home-screen#AC-7"]
 		},
 		{
