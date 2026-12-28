@@ -459,6 +459,13 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "verified",
+			"note": "LearningCalendarParityTest and LearningCalendarParityUiAutomatorTest (API 35 phone emulator) cover the today-cell rollover at Jerusalem tzeit with a Los Angeles default timezone, Friday and Saturday opening Thursday's perek and showing the week's perakim, and the asterisk and accessibility label on projected dates.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4456"],
+			"criteria": ["learning-calendar#AC-1", "learning-calendar#AC-2", "learning-calendar#AC-3"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "implemented",
 			"note": "Unified offline-first FTS5 search (bundled SQLite), remote article search, exact pasuk/perush landing, and corrupt-cache recovery are implemented with unit tests and API 35 emulator evidence; search#AC-2, AC-4, AC-6, AC-7 and AC-9 still need end-to-end verification.",
 			"evidence": [
