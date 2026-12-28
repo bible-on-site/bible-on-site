@@ -3,6 +3,14 @@ name: App Mobile E2E
 on:
   workflow_call:
     inputs:
+      run_android:
+        description: "Run the Android CI jobs"
+        type: boolean
+        default: true
+      run_ios:
+        description: "Run the iOS CI jobs"
+        type: boolean
+        default: true
       e2e_selection_mode:
         # workflow_call inputs cannot be `choice`; only the exact value
         # "enforce" narrows the run — anything else stays the shadow report.
@@ -19,6 +27,14 @@ on:
         default: ""
   workflow_dispatch:
     inputs:
+      run_android:
+        description: "Run the Android CI jobs"
+        type: boolean
+        default: true
+      run_ios:
+        description: "Run the iOS CI jobs"
+        type: boolean
+        default: true
       e2e_selection_mode:
         description: "shadow reports the affected subset; enforce runs only it (#2085)"
         type: choice
@@ -43,6 +59,7 @@ jobs:
   plan_android:
     timeout-minutes: 60
     name: Plan Android shards
+    if: ${{ inputs.run_android }}
     runs-on: ubuntu-latest
     outputs:
       android-matrix: ${{ steps.matrix.outputs.matrix }}
@@ -108,7 +125,7 @@ jobs:
   android:
     name: Appium Android shard ${{ matrix.shard }}
     needs: plan_android
-    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' }}
+    if: ${{ inputs.run_android && always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan_android.outputs.android-matrix) }}
@@ -131,7 +148,7 @@ jobs:
     timeout-minutes: 60
     name: Merge complete Android suite
     needs: [android, plan_android]
-    if: ${{ always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' && needs.android.result == 'success' }}
+    if: ${{ inputs.run_android && always() && !cancelled() && needs.plan_android.result == 'success' && needs.plan_android.outputs.android-shards != '0' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -239,7 +256,7 @@ jobs:
   # speed. Additive to Appium, which keeps every packaged-app journey.
   android_device_tests:
     name: XHarness Android device tests
-    if: ${{ always() && !cancelled() && !failure() }}
+    if: ${{ inputs.run_android && always() && !cancelled() && !failure() }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: Android
@@ -258,7 +275,7 @@ jobs:
   # It needs no perushim/test-harness inputs, so it runs beside the Debug leg.
   android_release_smoke:
     name: Android Release startup smoke
-    if: ${{ always() && !cancelled() && !failure() }}
+    if: ${{ inputs.run_android && always() && !cancelled() && !failure() }}
     uses: ./.github/workflows/app-mobile-e2e-runner.yml
     with:
       platform: Android
@@ -275,7 +292,7 @@ jobs:
   build_ios:
     name: Build shared iOS app
     needs: plan_ios
-    if: ${{ always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '1' }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '1' }}
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
     # fifteen minutes, so any lane that overlaps a shard-length execution dies
     # runnerless with zero steps. Every heavy macOS lane serializes through one
@@ -306,6 +323,7 @@ jobs:
   plan_ios:
     timeout-minutes: 60
     name: Plan iOS shards
+    if: ${{ inputs.run_ios }}
     runs-on: ubuntu-latest
     outputs:
       ios-matrix: ${{ steps.matrix.outputs.matrix }}
@@ -404,7 +422,7 @@ jobs:
       queue: max
     # The job-level if is evaluated before the matrix expands, so a zero-shard
     # plan skips cleanly instead of failing on an empty matrix.
-    if: ${{ always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success') }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.build_ios.result == (needs.plan_ios.outputs.ios-shards == '1' && 'skipped' || 'success') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan_ios.outputs.ios-matrix) }}
@@ -428,7 +446,7 @@ jobs:
     needs: [ios, plan_ios]
     # Skips with the runner matrix on a legitimately empty plan; a failed plan
     # or a failed shard still fails the workflow before reaching this gate.
-    if: ${{ always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.ios.result == 'success' }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && needs.plan_ios.result == 'success' && needs.plan_ios.outputs.ios-shards != '0' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
