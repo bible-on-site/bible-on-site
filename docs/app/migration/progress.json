@@ -80,6 +80,18 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "implemented",
+			"note": "Host coverage verifies complete staged starter and moadim payloads before atomic rename, failed replacement retaining the last good files, unchanged-revision full-payload skips, changed-revision persistence before stale article-body pruning, refresh work staying off the caller lane, and the two-second probe and five-second payload budgets.",
+			"blocker": "Emulator evidence for a real process-kill window and first-navigation integration remains open.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/startup/StarterSnapshotRepositoryTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/moadim/MoadimRepositoryTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/network/ReaderGraphQLOperationsTest.kt"
+			],
+			"criteria": ["startup-and-connectivity#AC-5", "startup-and-connectivity#AC-7"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "verified",
 			"note": "API 35 UiAutomator tests open Moadim from Home in airplane mode with and without a cache. Restoring connectivity displays an edited catalogue in the same activity.",
 			"evidence": [
@@ -332,12 +344,9 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "In-article navigation and startup cache behavior still need criterion-specific verification.",
+			"blocker": "In-article navigation still needs criterion-specific verification.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
-			"criteria": [
-				"navigation#AC-6",
-				"startup-and-connectivity#AC-5"
-			]
+			"criteria": ["navigation#AC-6"]
 		},
 		{
 			"platforms": ["android"],
