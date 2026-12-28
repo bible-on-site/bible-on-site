@@ -364,9 +364,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Flip Book 0.1.2 bounds the three-page window and excludes parked neighbors from focus; rapid 1-929 accessibility stress coverage remains open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4400"],
+			"status": "verified",
+			"note": "An API 35 phone emulator verified 20 rapid adjacent turns in the 1–929 reader: at most three pages are realized and only the active perek is exposed to accessibility.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4400",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798447658-android-ac9-pager-window/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPagerWindowUiAutomatorTest.kt"
+			],
 			"criteria": ["adaptive-reading#AC-9"]
 		},
 		{
