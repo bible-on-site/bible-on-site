@@ -231,7 +231,11 @@ extension ReaderFlipBookPageView {
             .accessibilityAction(named: Text(recitationSelection.pesukim == nil ? "בחירת פסוק" : "שינוי בחירה")) {
                 toggleSelection(pasuk)
             }
-            .accessibilityAction(named: Text("נגן פסוק")) { activatePasuk(pasuk) }
+            .modifier(
+                PlayPasukAccessibilityAction(enabled: viewModel.preferencesSnapshot.qriynotEnabled) {
+                    activatePasuk(pasuk)
+                }
+            )
             .accessibilityAddTraits(selected ? [.isStaticText, .isSelected] : .isStaticText)
             .accessibilityRemoveTraits(.isButton)
             .accessibilityIdentifier(pasuk.number == 1 ? "ReaderFirstPasuk" : "ReaderPasuk-\(pasuk.number)")

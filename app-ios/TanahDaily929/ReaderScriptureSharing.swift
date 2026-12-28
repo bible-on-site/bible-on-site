@@ -83,6 +83,19 @@ struct ReaderPerekShareButton: View {
     }
 }
 
+struct PlayPasukAccessibilityAction: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAction(named: Text("נגן פסוק"), action)
+        } else {
+            content
+        }
+    }
+}
+
 struct ScriptureShareSheet: UIViewControllerRepresentable {
     let text: String
 
