@@ -60,4 +60,66 @@ extension TanahDaily929UITests {
         XCTAssertEqual(period.label, openedMonth)
         XCTAssertTrue(day.exists)
     }
+
+    @MainActor
+    func testLearningCalendarPDFHandsOffPublishedCycle() throws {
+        let entries = (1...20).map { #""cycle:\#($0)":{"object":"generated/calendar-pdf/cycle-\#($0).pdf"}"# }
+        let app = launchCalendarPDF(manifest: #"{"version":1,"artifacts":{"# + entries.joined(separator: ",") + "}}")
+        let period = app.staticTexts["CalendarPeriod"]
+        let cycle = try XCTUnwrap(period.label.split(separator: " ").dropFirst().first.flatMap { Int($0) })
+        let download = app.buttons["CalendarDownloadPdf"]
+        XCTAssertTrue(download.isEnabled)
+        download.tap()
+        let opened = app.staticTexts["CalendarPdfOpenedURL"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 5))
+        XCTAssertEqual(opened.label, "https://example.com/bucket/generated/calendar-pdf/cycle-\(cycle).pdf")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
+    func testLearningCalendarPDFExplainsMissingArtifactAndOffersWebsite() {
+        let app = launchCalendarPDF(manifest: #"{"version":1,"artifacts":{}}"#)
+        app.buttons["CalendarDownloadPdf"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.staticTexts["קובץ ה-PDF לתקופה זו טרם פורסם"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["CalendarPdfOpenedURL"].exists)
+        alert.buttons["פתיחה באתר"].tap()
+        let opened = app.staticTexts["CalendarPdfOpenedURL"]
+        XCTAssertTrue(opened.waitForExistence(timeout: 5))
+        XCTAssertTrue(opened.label.hasPrefix("http://localhost:3001/api/calendar-pdf?month="), opened.label)
+        XCTAssertTrue(opened.label.contains("&view=cycle&cycle="), opened.label)
+    }
+
+    @MainActor
+    func testLearningCalendarPDFExplainsManifestNetworkFailureAndCanRetry() {
+        let app = launchCalendarPDF(manifest: "")
+        let download = app.buttons["CalendarDownloadPdf"]
+        download.tap()
+        let alert = app.alerts.firstMatch
+        let message = alert.staticTexts["לא ניתן לבדוק את זמינות קובץ ה-PDF כרגע"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        alert.buttons["סגירה"].tap()
+        XCTAssertTrue(download.isEnabled)
+        download.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["CalendarPdfOpenedURL"].exists)
+    }
+
+    @MainActor
+    private func launchCalendarPDF(manifest: String) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["TANAH_UI_TEST_STATE_ID"] = UUID().uuidString
+        app.launchEnvironment["TANAH_UI_TEST_OFFLINE"] = "1"
+        app.launchEnvironment["TANAH_UI_TEST_CALENDAR_PDF_MANIFEST"] = manifest
+        app.launchEnvironment["ASSETS_BASE_URL"] = "https://example.com/bucket"
+        app.launch()
+        let calendar = app.buttons["HomeCalendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 15))
+        calendar.tap()
+        let cycle = app.buttons["CalendarModeCycle"]
+        XCTAssertTrue(cycle.waitForExistence(timeout: 8))
+        cycle.tap()
+        return app
+    }
 }

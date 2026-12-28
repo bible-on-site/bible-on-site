@@ -76,11 +76,14 @@ struct LearningCalendarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack { ForEach(pickers(state), id: \.identifier) { $0 } }
             }
-            Button("היום") {
-                try? calendar?.goToToday(viewModel.services.hebrewClock.todayDateNumber())
+            HStack {
+                Button("היום") {
+                    try? calendar?.goToToday(viewModel.services.hebrewClock.todayDateNumber())
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("CalendarToday")
+                CalendarPDFExportButton(request: state.pdfRequest)
             }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("CalendarToday")
         }
         .foregroundStyle(HomeColors.primaryText)
     }
