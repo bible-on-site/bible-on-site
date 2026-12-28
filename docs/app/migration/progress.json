@@ -78,6 +78,15 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
+			"note": "The Moadim catalogue shows its last successful response offline, degrades to a clean empty state without a cache, and refreshes in place on reconnect even if the previous refresh succeeded.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798421138-moadim-offline-reconnect/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MoadimCatalogueUiAutomatorTest.kt"
+			],
+			"criteria": ["learning-calendar#AC-6", "learning-calendar#AC-7"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
 			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented. The #4390 audit retains Material 3 filter chips because they expose the active scope. Entry and category intro HTML preserve headings, underlines, and RTL alignment in the parity changes; heading and underline spans were tested on API 35. Side-by-side RTL evidence is pending. The linked relative lists aid compact and screen-reader use, but do not replace the MAUI family tree's visual relationship structure.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
 			"criteria": [
