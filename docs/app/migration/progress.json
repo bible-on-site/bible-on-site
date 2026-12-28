@@ -93,10 +93,16 @@
 				"tanahpedia#AC-1",
 				"tanahpedia#AC-2",
 				"tanahpedia#AC-3",
-				"tanahpedia#AC-5",
 				"tanahpedia#AC-6",
 				"tanahpedia#AC-7"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage verifies that category pagination skips overlapping entity IDs and stops after the final page.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798440202-tanahpedia-category-paging/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TanahpediaCategoryPagingUiAutomatorTest.kt"],
+			"criteria": ["tanahpedia#AC-5"]
 		},
 		{
 			"platforms": ["android"],
