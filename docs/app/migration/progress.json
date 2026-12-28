@@ -464,29 +464,48 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Article/Tanahpedia relative text-size control and live fontScale configuration re-render are implemented with unit and API 35 emulator tests.",
+			"note": "API 35 verifies combined master and scripture-category sizing when turning to the next perek. Article/Tanahpedia relative sizing and system font-scale re-render also have coverage; live updates to the open perek and recycled rows are not demonstrated.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4408",
-				"https://github.com/bible-on-site/bible-on-site/pull/4411"
+				"https://github.com/bible-on-site/bible-on-site/pull/4411",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L72"
 			],
 			"criteria": ["text-display#AC-3"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Live light/dark uimode repaint without activity recreation is verified for the perek illustration gallery and reader surfaces on API 35 emulators, with API 31+ dynamic color, pre-31 brand fallback, and dark-mode search/info/progress tokens; full cross-surface physical-device verification remains open.",
+			"note": "On API 35, the open perek reader repaints scripture ink, page background, and bottom chrome in both theme directions without activity recreation. The illustration gallery also has live repaint coverage; verification across all reading surfaces remains open.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4418",
-				"https://github.com/bible-on-site/bible-on-site/pull/4433"
+				"https://github.com/bible-on-site/bible-on-site/pull/4433",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L131"
 			],
 			"criteria": ["text-display#AC-5"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Chained ViewCompat accessibility delegates preserve com.tanah.daily929:id/* automation IDs alongside TalkBack button/checkbox roles, Hebrew descriptions on icon-only controls, hidden decorative glyphs, and 48 dp touch targets (verified on API 35 emulator); live TalkBack walkthrough on a physical device remains open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
+			"status": "verified",
+			"note": "API 35 accessibility-tree checks cover Hebrew names and button roles on perek navigation, with only the displayed carousel page exposed before and after forward and backward turns. The earlier control checks cover other icon-only buttons and hidden decorative glyphs. No physical-device TalkBack walkthrough was performed.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4433",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L159"
+			],
 			"criteria": ["text-display#AC-6"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "The laid-out scripture row uses inter-word justification and its short final line is flush-right on an English-locale API 35 emulator.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L51"],
+			"criteria": ["text-display#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On API 35, the scripture renderer applies letter spacing while keeping the playback highlight on the active word even when the preceding word has identical text.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L103"],
+			"criteria": ["text-display#AC-4"]
 		},
 		{
 			"platforms": ["android"],
