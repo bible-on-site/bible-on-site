@@ -1,8 +1,15 @@
 package com.tanah.daily929.dev.preferences
 
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import com.tanah.daily929.dev.contract.LegacyPreferenceParser
 import com.tanah.daily929.dev.diagnostics.DiagnosticLogger
 import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
+import com.tanah.daily929.dev.sync.AUTHENTICATED_UID
+import com.tanah.daily929.dev.sync.MemoryCloud
+import com.tanah.daily929.dev.sync.ReconnectSyncCoordinator
+import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,6 +91,29 @@ class PreferenceRecoveryTest {
         assertFalse(blocked.toggleBookmark(7))
 
         assertTrue(blocked.bookmarkedPerakim.isEmpty())
+    }
+
+    @Test
+    /** Re-adding a synced bookmark after corruption takes its name back from the cloud. */
+    fun `recovery does not wipe synced bookmark names`() = runBlocking {
+        val cloud = MemoryCloud()
+        val file = File.createTempFile("names", ".json").apply { delete(); deleteOnExit() }
+        val syncStore =
+            SyncStampingPreferenceStore(store, bookmarkNamesFile = file, atomicRename = JavaAtomicFileRename)
+        val synced = AppPreferences(syncStore, file, JavaAtomicFileRename)
+        val sync = ReconnectSyncCoordinator(syncStore, cloud) { AUTHENTICATED_UID }
+        assertTrue(synced.toggleBookmark(7))
+        assertTrue(synced.renameBookmark(7, "kept"))
+        sync.syncNow()
+        store.putString(AppPreferences.KEY_BOOKMARKED_PERAKIM, "[7,")
+
+        assertTrue(synced.toggleBookmark(7))
+        assertTrue(synced.bookmarkedPerekNames(setOf(7)).isEmpty())
+        sync.syncNow()
+
+        assertEquals(mapOf(7 to "kept"), synced.bookmarkedPerekNames(setOf(7)))
+        val names = requireNotNull(cloud.document?.get(LegacyPreferenceParser.BOOKMARKED_PEREK_NAMES_KEY))
+        assertEquals("""{"7":"kept"}""", (names.value as JsonPrimitive).content)
     }
 
     @Test

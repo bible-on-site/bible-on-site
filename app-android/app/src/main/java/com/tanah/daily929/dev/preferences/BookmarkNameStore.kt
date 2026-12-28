@@ -8,6 +8,7 @@ import com.tanah.daily929.dev.diagnostics.DiagnosticSeverity
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.KEY_BOOKMARKED_PERAKIM
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.MAX_PEREK_ID
 import com.tanah.daily929.dev.preferences.AppPreferences.Companion.MIN_PEREK_ID
+import com.tanah.daily929.dev.sync.SyncStampingPreferenceStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
@@ -36,13 +37,22 @@ internal class BookmarkNameStore(
         val previous = readIds()
         val stored = preferences.getString(KEY_BOOKMARKED_PERAKIM, "")
         if (LegacyPreferenceParser.decodeBookmarkedPerakim(stored) == null) {
-            write(emptyMap())
+            clearLocalNames()
         } else if (!ids.containsAll(previous)) {
             val names = read(previous)
             val remaining = names.filterKeys { it in ids }
             if (remaining != names) write(remaining)
         }
         preferences.putString(KEY_BOOKMARKED_PERAKIM, ids.sorted().joinToString(",", "[", "]"))
+    }
+
+    /** Recovery is not a user edit: clearing must not outrank the names held in the cloud. */
+    private fun clearLocalNames() {
+        if (preferences is SyncStampingPreferenceStore) {
+            preferences.setWithoutSyncStamp { BookmarkNameStore(this, file, atomicRename).write(emptyMap()) }
+        } else {
+            write(emptyMap())
+        }
     }
 
     fun migrateLegacy() {
