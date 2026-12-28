@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -31,12 +30,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -260,14 +263,15 @@ private fun ShellAnimatedDestinations(
     val animationsEnabled = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     }
-    val transition = updateTransition(frame, label = "ShellNavigation")
-    transition.AnimatedContent(
-        modifier = Modifier.fillMaxSize().ignoreTouchesWhile { transition.currentState != transition.targetState },
+    AnimatedContent(
+        targetState = frame,
+        modifier = Modifier.fillMaxSize().ignoreSecondTapOnOpenedPage(rememberUpdatedState(frame.depth)),
         transitionSpec = {
             shellNavigationTransition(
                 animationsEnabled, windowMetrics.hasObstructingHinge, initialState.depth, targetState.depth,
             )
         },
+        label = "ShellNavigation",
         contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
         OrdinaryHingePane(windowMetrics, avoidHinge = target.route !is ShellRoute.PerekReader) { windowMetrics ->
@@ -394,12 +398,31 @@ private fun ScaffoldDestinationContent(
     }
 }
 
-/** Keeps the second tap of a double tap off the page that is still sliding in. */
-private fun Modifier.ignoreTouchesWhile(active: () -> Boolean): Modifier = pointerInput(Unit) {
+/** The platform's reach for a double tap (ViewConfiguration.DOUBLE_TAP_SLOP). */
+private val DOUBLE_TAP_SLOP = 100.dp
+
+/** Keeps the second tap of a double tap off the page that the first tap opened. */
+private fun Modifier.ignoreSecondTapOnOpenedPage(depth: State<Int>): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
+        var tappedDepth = 0
+        var releasedAt = 0L
+        var releasedPosition = Offset.Zero
+        var ignoring = false
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (active()) event.changes.forEach { it.consume() }
+            val change = event.changes.first()
+            if (event.type == PointerEventType.Press && event.changes.size == 1) {
+                val repeatsTap = change.uptimeMillis - releasedAt < viewConfiguration.doubleTapTimeoutMillis &&
+                    (change.position - releasedPosition).getDistance() < DOUBLE_TAP_SLOP.toPx()
+                ignoring = repeatsTap && depth.value > tappedDepth
+                if (!ignoring) tappedDepth = depth.value
+            }
+            if (ignoring) {
+                event.changes.forEach { it.consume() }
+            } else if (event.type == PointerEventType.Release) {
+                releasedAt = change.uptimeMillis
+                releasedPosition = change.position
+            }
         }
     }
 }

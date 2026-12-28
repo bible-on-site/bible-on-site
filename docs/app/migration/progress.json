@@ -132,7 +132,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "API 35 UiAutomator coverage checks the drawerless home root and its Back and Home capsule, returns home from a parasha reader in one tap, and double-taps every tile and a parasha row. Touches are ignored while a destination is sliding in.",
+			"note": "API 35 UiAutomator coverage checks the drawerless home root and its Back and Home capsule, returns home from a parasha reader in one tap, and double-taps every tile and a parasha row. A second tap within the double-tap window never reaches the page the first tap opened.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798457549-android-home-shell-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeNavigationParityUiAutomatorTest.kt"],
 			"criteria": ["navigation#AC-1", "navigation#AC-2", "navigation#AC-3"]
 		},
