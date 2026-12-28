@@ -211,11 +211,14 @@ public sealed class ReaderChrome
 
 #if WINDOWS
     private static readonly global::Windows.UI.ViewManagement.UISettings SystemTextSettings = new();
+    private Action? _unsubscribeSystemTextScale;
 #endif
 
 #if BIBLEONSITE_UNIT_TESTS
     internal static bool? TestWideCompanionSpread { get; set; }
     internal static Func<double>? TestSystemTextScale { get; set; }
+    private static event Action? TestSystemTextScaleChanged;
+    internal static void RaiseTestSystemTextScaleChanged() => TestSystemTextScaleChanged?.Invoke();
 #endif
 
     private static bool SupportsWideCompanionSpread =>
@@ -690,6 +693,15 @@ public sealed class ReaderChrome
         if (_spreadPreferences is not null) { return; }
         _spreadPreferences = PreferencesService.Instance;
         _spreadPreferences.PreferencesChanged += OnSpreadPreferencesChanged;
+#if WINDOWS
+        var dispatcher = _ui.ContentArea.Dispatcher;
+        void OnTextScaleChanged(global::Windows.UI.ViewManagement.UISettings settings, object args) =>
+            dispatcher.Dispatch(RefreshSystemTextScale);
+        SystemTextSettings.TextScaleFactorChanged += OnTextScaleChanged;
+        _unsubscribeSystemTextScale = () => SystemTextSettings.TextScaleFactorChanged -= OnTextScaleChanged;
+#elif BIBLEONSITE_UNIT_TESTS
+        TestSystemTextScaleChanged += RefreshSystemTextScale;
+#endif
         OnSpreadPreferencesChanged(sender, e);
     }
 
@@ -699,6 +711,12 @@ public sealed class ReaderChrome
         {
             _spreadPreferences.PreferencesChanged -= OnSpreadPreferencesChanged;
             _spreadPreferences = null;
+#if WINDOWS
+            _unsubscribeSystemTextScale?.Invoke();
+            _unsubscribeSystemTextScale = null;
+#elif BIBLEONSITE_UNIT_TESTS
+            TestSystemTextScaleChanged -= RefreshSystemTextScale;
+#endif
         }
         if (_readerTransition is null) { return; }
         CancelReaderTransition();
@@ -710,6 +728,16 @@ public sealed class ReaderChrome
         RefreshCompanionLayout();
         OnPerushimLayoutChanged(sender, e);
     }
+
+#if WINDOWS || BIBLEONSITE_UNIT_TESTS
+    private void RefreshSystemTextScale()
+    {
+        if (_spreadPreferences is not null)
+        {
+            OnSpreadPreferencesChanged(this, EventArgs.Empty);
+        }
+    }
+#endif
 
     /// <summary>Bottom-bar chevron — toggles the perushim sheet.</summary>
     private async void OnPerushimToggleRequested(object? sender, EventArgs e)

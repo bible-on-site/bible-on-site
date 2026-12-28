@@ -955,6 +955,62 @@ public class ReaderChromeTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SystemTextScaleChange_CollapsesAndRestoresTheOpenCompanionWithoutResize(bool articles)
+    {
+        var previousSpread = ReaderChrome.TestWideCompanionSpread;
+        var previousScale = ReaderChrome.TestSystemTextScale;
+        var systemScale = 1.0;
+        ReaderChrome.TestWideCompanionSpread = true;
+        ReaderChrome.TestSystemTextScale = () => systemScale;
+        var rig = new Rig();
+        try
+        {
+            rig.ContentArea.Arrange(new Rect(0, 0, 1320, 700));
+            var chrome = rig.CreateChrome();
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            if (articles) { rig.BottomBar.RaiseArticles(); }
+            else { rig.BottomBar.RaisePerushimToggle(); }
+            var spreadMargin = rig.Content.Margin;
+            spreadMargin.Right.Should().BeGreaterThan(0);
+
+            systemScale = 1.25;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+
+            rig.Content.Margin.Should().Be(new Thickness());
+            chrome.IsShowingArticles.Should().Be(articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            rig.Content.IsVisible.Should().Be(!articles);
+            rig.Sheet.IsOpen.Should().Be(!articles);
+            if (!articles) { rig.Sheet.Sizes.Last().DockedWidth.Should().Be(0); }
+
+            systemScale = 1.0;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Should().Be(spreadMargin);
+            if (!articles)
+            {
+                rig.Sheet.Sizes.Last().DockedWidth.Should().Be(DesktopSpreadPlan.ForWidth(1320).CompanionWidth);
+            }
+
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            systemScale = 1.25;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+            rig.Content.Margin.Should().Be(spreadMargin);
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            rig.Content.Margin.Should().Be(new Thickness());
+        }
+        finally
+        {
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            ReaderChrome.TestSystemTextScale = previousScale;
+            ReaderChrome.TestWideCompanionSpread = previousSpread;
+        }
+    }
+
+    [Theory]
     [InlineData(0.8, 1.25, true)]
     [InlineData(0, 1.25, false)]
     [InlineData(1.25, double.NaN, false)]
