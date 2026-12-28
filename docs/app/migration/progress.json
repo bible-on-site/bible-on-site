@@ -70,10 +70,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The reconnect listener and refresh trigger are implemented; the full offline-start article-count verification remains part of #4390.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4392"],
-			"criteria": ["startup-and-connectivity#AC-3"]
+			"status": "verified",
+			"note": "On an API 35 phone emulator, an airplane-mode cold start displayed cached Home article counts and the cached Moadim catalogue. Restoring the default network refreshed the Home count from a deterministic starter API response without recreating the activity.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/OfflineStartupUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/startup/ReconnectRefreshGateTest.kt"
+			],
+			"criteria": ["startup-and-connectivity#AC-2", "startup-and-connectivity#AC-3"]
 		},
 		{
 			"platforms": ["android"],
@@ -310,7 +313,6 @@
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
 			"criteria": [
 				"navigation#AC-6",
-				"startup-and-connectivity#AC-2",
 				"startup-and-connectivity#AC-5"
 			]
 		},

@@ -58,6 +58,22 @@ class StarterSnapshotRepositoryTest {
         background.removeFirst().run()
     }
 
+    /** The cached counter remains visible if startup refresh cannot reach the network. */
+    @Test
+    fun `offline refresh leaves the persisted startup count available`() {
+        val persisted = checkNotNull(
+            StarterSnapshotCache.parse("""{"starter":{"perekArticlesCounters":[4]}}"""),
+        )
+        val repository = StarterSnapshotRepository(
+            executor, { throw IOException("offline revision probe") }, { throw IOException("offline starter fetch") },
+            { error("Unexpected persist") }, { error("Unexpected refresh") },
+        )
+        var visible = persisted
+        repository.refresh(persisted) { replacement -> visible = replacement ?: visible }
+        background.removeFirst().run()
+        assertEquals(4, visible.articleCount(1))
+    }
+
     /** Ensures the next foreground refresh can prune stale revisions after an offline refresh. */
     @Test
     fun `retry after offline refresh publishes changed revision after pruning`() {
