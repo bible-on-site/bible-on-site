@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -49,6 +50,15 @@ internal fun ResultsList(state: SearchScreenState) {
             ResultRow(result) {
                 keyboardController?.hide()
                 state.selectResult(result)
+            }
+        }
+        if (state.hasMoreResults) {
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = state::loadMore, modifier = Modifier.testTag(SearchAutomation.LOAD_MORE)) {
+                        Text(SearchCopy.LOAD_MORE)
+                    }
+                }
             }
         }
     }

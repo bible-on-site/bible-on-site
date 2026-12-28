@@ -135,11 +135,13 @@ class SearchIndexEngine(
             if (!SearchIndexQueries.termsAcceptable(terms) || selection.books.isEmpty()) {
                 return emptyList()
             }
+            val limit = selection.limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT)
             val prepared = SearchIndexSelection(
                 books = selection.books,
-                limit = selection.limit.coerceIn(SearchIndexQueries.MIN_LIMIT, SearchIndexQueries.MAX_LIMIT),
+                limit = limit,
                 ordering = selection.ordering,
                 contentScope = selection.contentScope,
+                firstPageLimit = selection.firstPageLimit.coerceIn(SearchIndexQueries.MIN_LIMIT, limit),
             )
             val normalizedQuery = SearchText.normalize(query)
             val hits = mutableListOf<SearchIndexHit>()
@@ -160,6 +162,7 @@ class SearchIndexEngine(
             return (if (prepared.ordering.sort == SearchSort.GENERATION) {
                 hits.sortedWith(
                     compareBy(
+                        { it.isAdditionalTier },
                         { prepared.ordering.yearFor(it.perushId) },
                         { it.perekId },
                         { it.pasukNumber },
@@ -186,18 +189,19 @@ class SearchIndexEngine(
             gate.lock()
             try {
                 val generation = stateLock.withLock { ready[table] } ?: return emptyList()
-                val rows = queryTableRows(table, terms, selection, isCancelled)
-                if (table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false) {
+                val (rows, additionalTierStart) = queryTableRows(table, terms, selection, isCancelled)
+                val slimNotes =
+                    table == SearchIndexSchema.TABLE_NOTES && stateLock.withLock { notesDocumentsCarryText } == false
+                if (slimNotes) {
                     bodyResolver.resolve(rows, generation, isCancelled)
-                    // An indexed identity missing from the blob means a corrupt
-                    // pack — never surface a blank hit.
-                    rows.removeAll { it.body.isEmpty() }
                 }
-                return rows.map { row ->
-                    SearchIndexHit(
+                return rows.mapIndexedNotNull { index, row ->
+                    // An indexed identity missing from the blob means a corrupt pack.
+                    if (slimNotes && row.body.isEmpty()) null else SearchIndexHit(
                         isCommentary = table == SearchIndexSchema.TABLE_NOTES,
                         row = row,
                         score = SearchText.scoreNormalized(row.body, normalizedQuery),
+                        isAdditionalTier = index >= additionalTierStart,
                     )
                 }
             } finally {
@@ -210,15 +214,19 @@ class SearchIndexEngine(
             terms: List<String>,
             selection: SearchIndexSelection,
             isCancelled: () -> Boolean,
-        ): MutableList<SearchIndexHitRow> {
+        ): Pair<MutableList<SearchIndexHitRow>, Int> {
             val slimNotes = stateLock.withLock { notesDocumentsCarryText } == false
             val rows = mutableListOf<SearchIndexHitRow>()
             val connection = sharedConnection()
+            var additionalTierStart = Int.MAX_VALUE
             fun merge(extra: List<SearchIndexHitRow>) {
                 val seen = rows.map { it.rowId }.toHashSet()
                 rows += extra.filter { it.rowId !in seen }
             }
             fun runTier(match: String) {
+                if (rows.size >= selection.firstPageLimit) {
+                    additionalTierStart = minOf(additionalTierStart, rows.size)
+                }
                 merge(
                     SearchIndexRowQueries.queryRows(connection, table, match, selection, slimNotes),
                 )
@@ -238,7 +246,7 @@ class SearchIndexEngine(
                     SearchIndexRowQueries.queryRows(connection, table, fuzzy, selection, slimNotes),
                 )
             }
-            return rows
+            return rows to additionalTierStart
         }
     }
     // -- Connection management ------------------------------------------------
@@ -687,6 +695,8 @@ class SearchIndexSelection(
     val ordering: SearchOrdering = SearchOrdering(SearchSort.RELEVANCE, emptyMap()),
     /** The in-reader narrowing scope, or null for a global search. */
     val contentScope: SearchContentScope? = null,
+    /** A tier entered only because this limit was expanded must not displace initial hits. */
+    val firstPageLimit: Int = limit,
 )
 
 /** One scored hit of the index pipeline — the unit the search surface renders. */
@@ -696,6 +706,8 @@ class SearchIndexHit(
     row: SearchIndexHitRow,
     /** Normalized token-coverage score — the relevance ordering key. */
     val score: Int,
+    /** Whether the match comes from a tier the initial page would not have queried. */
+    val isAdditionalTier: Boolean = false,
 ) {
     /** Canonical perek id. */
     val perekId: Int = row.perekId
