@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
@@ -239,6 +240,7 @@ internal class ProductShellController(
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
             ?: AppPreferences(syncStore, bookmarkNamesFile)
+                .apply { diagnosticLogger = AndroidPlatformDiagnostics.createLogger() }
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
         state.searchEnvironment?.let { environment ->

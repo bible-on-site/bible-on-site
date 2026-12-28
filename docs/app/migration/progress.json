@@ -270,6 +270,20 @@
 		},
 		{
 			"platforms": ["android"],
+			"status": "verified",
+			"note": "Out-of-range size writes clamp to the specified range. Corrupt bookmark or bookmark-name JSON reads as empty and leaves a warning diagnostic.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/preferences/PreferenceRecoveryTest.kt"],
+			"criteria": ["preferences-and-sync#AC-2"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "implemented",
+			"note": "The open perek reader repaints scripture on a size change without navigation, including the already-rendered neighbouring perek. Restart persistence and live updates on the other reading surfaces are not demonstrated.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt"],
+			"criteria": ["preferences-and-sync#AC-1"]
+		},
+		{
+			"platforms": ["android"],
 			"status": "implemented",
 			"note": "Tapping a calendar day opens its scheduled perek. The calendar retains its selected month so Back restores the same month view.",
 			"blocker": "Device verification of day-to-perek navigation and month restoration is pending.",

@@ -182,6 +182,12 @@ class PerekReaderSurface(
     /** The floating chapter-search overlay — created when the composition supplies search services. */
     internal val searchOverlay: ReaderSearchOverlay? = environments.search?.let { ReaderSearchOverlay(this, it) }
 
+    internal val typography = ReaderTypographyObserver(preferences) {
+        refreshPerushimPages()
+        perushimChrome.focusedPasuk.displayInputsChanged()
+        reanchorReadingPosition()
+    }
+
     /** Controller events are one cohesive inbound adapter instead of surface-level behavior. */
     private val controllerListener = ControllerListener()
 
@@ -445,6 +451,7 @@ class PerekReaderSurface(
         chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()
+        typography.release()
         searchOverlay?.close()
         perushimChrome.close()
         controller.close()
