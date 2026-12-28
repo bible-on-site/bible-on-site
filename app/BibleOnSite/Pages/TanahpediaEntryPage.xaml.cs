@@ -200,12 +200,8 @@ public partial class TanahpediaEntryPage : ContentPage, IAnalyticsScreenName
         base.OnDisappearing();
     }
 
-    private void ReportEntryScreen()
-    {
-        var publicName = _viewModel.IsLoaded ? _viewModel.ResolvedPublicName : null;
-        _analyticsVisit.Report(_viewModel.UniqueName,
-            () => AnalyticsScreens.ForPediaEntry(publicName, publicName is null ? null : _viewModel.Title));
-    }
+    private void ReportEntryScreen() =>
+        _analyticsVisit.Report(_viewModel.UniqueName, _viewModel.DescribeAnalyticsScreen);
 
     /// <summary>
     /// Links inside the entry body: <c>/pedia/{slug}</c> hops the entry in

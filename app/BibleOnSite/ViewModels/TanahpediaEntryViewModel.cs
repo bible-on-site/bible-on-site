@@ -170,6 +170,17 @@ public partial class TanahpediaEntryViewModel : ObservableObject
     public bool HasContent => !string.IsNullOrEmpty(Content);
     public bool HasImages => Images.Count > 0;
 
+    internal AnalyticsScreen? DescribeAnalyticsScreen()
+    {
+        if (IsLoading || HasError)
+        {
+            return null;
+        }
+
+        var publicName = IsLoaded ? ResolvedPublicName : null;
+        return AnalyticsScreens.ForPediaEntry(publicName, publicName is null ? null : Title);
+    }
+
     /// <summary>The entry body renders as a single HtmlView — one counted
     /// child owns every stored block (issue #2607).</summary>
     private IReadOnlyList<CountedProgressRegion> _progressRegions = [];

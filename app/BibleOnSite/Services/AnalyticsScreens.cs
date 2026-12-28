@@ -273,6 +273,23 @@ public interface IAnalyticsScreenName
     AnalyticsScreen? AnalyticsScreen { get; }
 }
 
+internal sealed class ShellScreenVisit
+{
+    private Page? _reportedHome;
+
+    internal AnalyticsScreen? ScreenFor(Page? page)
+    {
+        if (page is null || ReferenceEquals(page, _reportedHome))
+        {
+            return null;
+        }
+
+        var screen = AnalyticsScreens.ScreenFor(page);
+        _reportedHome = screen?.Class == "/" ? page : null;
+        return screen;
+    }
+}
+
 internal sealed class AnalyticsVisit<TKey> where TKey : notnull
 {
     private bool _visible;
@@ -291,15 +308,18 @@ internal sealed class AnalyticsVisit<TKey> where TKey : notnull
 
     internal bool IsCurrent(long generation) => _visible && generation == _generation;
 
-    internal void Report(TKey key, Func<AnalyticsScreen> describe)
+    internal void Report(TKey key, Func<AnalyticsScreen?> describe)
     {
         if (!_visible || _reported && EqualityComparer<TKey>.Default.Equals(_key!, key))
         {
             return;
         }
 
-        _reported = true;
-        _key = key;
-        AnalyticsScreens.Report(describe());
+        if (describe() is { } screen)
+        {
+            _reported = true;
+            _key = key;
+            AnalyticsScreens.Report(screen);
+        }
     }
 }

@@ -1,4 +1,7 @@
+using BibleOnSite.Models;
 using BibleOnSite.Services;
+using BibleOnSite.Tests.Support;
+using BibleOnSite.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -17,6 +20,11 @@ namespace BibleOnSite.Tests.Services;
 public class AnalyticsScreensTests
 {
     private sealed class PlainPage : ContentPage { }
+
+    private sealed class HomeScreenPage : ContentPage, IAnalyticsScreenName
+    {
+        public AnalyticsScreen AnalyticsScreen => AnalyticsScreens.ForPage("HomePage");
+    }
 
     private sealed class ScopedPage : ContentPage, IAnalyticsScreenName
     {
@@ -65,6 +73,22 @@ public class AnalyticsScreensTests
     public void ScreenFor_SelfReportingPage_ReturnsNull()
     {
         AnalyticsScreens.ScreenFor(new SelfReportingPage()).Should().BeNull();
+    }
+
+    [Fact]
+    public void ShellScreenVisit_ReportsStartupHomeOnceAndReportsItAgainOnBack()
+    {
+        var visits = new ShellScreenVisit();
+        var home = new HomeScreenPage();
+        visits.ScreenFor(new SelfReportingPage()).Should().BeNull();
+
+        visits.ScreenFor(home).Should().BeEquivalentTo(AnalyticsScreens.ForPage("HomePage"));
+        visits.ScreenFor(null).Should().BeNull();
+        visits.ScreenFor(home).Should().BeNull();
+
+        visits.ScreenFor(new SelfReportingPage()).Should().BeNull();
+        visits.ScreenFor(home).Should().BeEquivalentTo(AnalyticsScreens.ForPage("HomePage"));
+        visits.ScreenFor(home).Should().BeNull();
     }
 
     // — Reading units ————————————————————————————————————————————————————
@@ -431,6 +455,59 @@ public class AnalyticsScreensTests
                     && (string)p["screen_type"] == "PerekPage")),
                 Times.Once,
                 "the shared lookup must deliver the descriptor's name, path, screen type and params");
+        }
+        finally
+        {
+            Application.Current = previous;
+        }
+    }
+
+    [Fact]
+    public async Task PediaEntryVisit_ReportsCanonicalScreenOnceAfterRetry()
+    {
+        var previous = Application.Current;
+        try
+        {
+            var analytics = new Mock<IAnalyticsService>();
+            using var services = new ServiceCollection().AddSingleton(analytics.Object).BuildServiceProvider();
+            var context = new Mock<IMauiContext>();
+            context.SetupGet(c => c.Services).Returns(services);
+            var handler = new Mock<IElementHandler>();
+            handler.SetupGet(h => h.MauiContext).Returns(context.Object);
+            Application.Current = new Application { Handler = handler.Object };
+
+            var service = new Mock<ITanahpediaService>();
+            var retry = new TaskCompletionSource<TanahpediaEntryDetail?>();
+            service.SetupSequence(s => s.GetEntryDetailAsync("alias", It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("offline"))
+                .Returns(retry.Task);
+            await using var storage = new TestStorage();
+            var viewModel = new TanahpediaEntryViewModel(service.Object, Mock.Of<IAppNavigator>(),
+                new PerekDataService(new LocalDatabaseService(storage.FileSystem.Object)),
+                StubDedicationService.Instance)
+            {
+                UniqueName = "alias",
+            };
+            var visit = new AnalyticsVisit<string>();
+            visit.Begin();
+
+            await viewModel.LoadAsync();
+            viewModel.HasError.Should().BeTrue();
+            visit.Report(viewModel.UniqueName, viewModel.DescribeAnalyticsScreen);
+            analytics.VerifyNoOtherCalls();
+
+            var pending = viewModel.LoadAsync();
+            visit.Report(viewModel.UniqueName, viewModel.DescribeAnalyticsScreen);
+            analytics.VerifyNoOtherCalls();
+            retry.SetResult(new TanahpediaEntryDetail { UniqueName = "canonical", Title = "Public title" });
+            await pending;
+            visit.Report(viewModel.UniqueName, viewModel.DescribeAnalyticsScreen);
+            visit.Report(viewModel.UniqueName, viewModel.DescribeAnalyticsScreen);
+
+            analytics.Verify(s => s.SetScreen("Public title", "/pedia/canonical",
+                It.Is<IReadOnlyDictionary<string, object>?>(p =>
+                    p != null && (string)p["screen_type"] == "TanahpediaEntryPage")), Times.Once);
+            analytics.VerifyNoOtherCalls();
         }
         finally
         {

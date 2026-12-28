@@ -16,6 +16,15 @@ public class AnalyticsScreenContractTests
     private static string CodeBehind(string file) =>
         File.ReadAllText(Path.Join(AppRoot, "Pages", file));
 
+    [Fact]
+    public void Startup_content_swap_and_shell_navigation_share_the_screen_reporter()
+    {
+        var shell = File.ReadAllText(Path.Join(AppRoot, "AppShell.xaml.cs"));
+        shell.Should().MatchRegex(@"ReaderContent.Content = destination;\s*ReportNavigationScreen\(destination\);");
+        shell.Should().MatchRegex(@"private void OnNavigated\([^}]+ReportNavigationScreen\(CurrentPage\);");
+        shell.Should().Contain("if (_screenVisit.ScreenFor(page) is { } screen)");
+    }
+
     [Theory]
     [InlineData("PerekPage.xaml.cs", "perek")]
     [InlineData("ParashaPage.xaml.cs", "parasha")]
@@ -104,6 +113,15 @@ public class AnalyticsScreenContractTests
         code.Should().Contain("ForArticle");
         EmitMethodBody(code, "article").Should().Contain("var perekId = article?.PerekId;",
             "only resolved article metadata establishes the canonical perek for a deep link");
+    }
+
+    [Fact]
+    public void Tanahpedia_entry_rechecks_analytics_when_each_load_finishes()
+    {
+        var code = CodeBehind("TanahpediaEntryPage.xaml.cs");
+        code.Should().MatchRegex(
+            @"nameof\(TanahpediaEntryViewModel.IsLoading\) && !_viewModel.IsLoading\)\s*\{\s*ReportEntryScreen\(\);");
+        code.Should().Contain("_analyticsVisit.Report(_viewModel.UniqueName, _viewModel.DescribeAnalyticsScreen)");
     }
 
     /// <summary>
