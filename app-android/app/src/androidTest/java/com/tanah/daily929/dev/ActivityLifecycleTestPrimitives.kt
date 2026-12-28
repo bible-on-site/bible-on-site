@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -12,9 +13,10 @@ import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 /** Returns the single currently resumed activity, or null while recreation is between instances. */
 internal fun Instrumentation.resumedActivity(): Activity? {
     var resumed: Activity? = null
-    runOnMainSync {
+    val readResumed = Runnable {
         resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).singleOrNull()
     }
+    if (Looper.myLooper() == Looper.getMainLooper()) readResumed.run() else runOnMainSync(readResumed)
     return resumed
 }
 
