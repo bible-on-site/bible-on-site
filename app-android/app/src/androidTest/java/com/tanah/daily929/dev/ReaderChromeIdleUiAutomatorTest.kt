@@ -85,7 +85,7 @@ class ReaderChromeIdleUiAutomatorTest {
         assertTrue("Back did not close focused pasuk", device.pressBack())
         assertTrue("focused pasuk remained open", device.wait(Until.gone(focused), IDLE_TIMEOUT_MS) == true)
         assertTrue("dock remained visible after focus closed", device.wait(Until.gone(dock), IDLE_TIMEOUT_MS) == true)
-        assertTrue("toolbar remained visible after focus closed", device.wait(Until.gone(title), IDLE_TIMEOUT_MS) == true)
+        assertTrue("toolbar did not hide after Back", device.wait(Until.gone(title), IDLE_TIMEOUT_MS) == true)
     }
 
     private fun launchReader() {

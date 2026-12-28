@@ -60,9 +60,8 @@ internal class ReaderScrollView(context: Context) : ScrollView(context) {
         !holdScroll && super.onInterceptTouchEvent(event)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1 && !holdScroll &&
-            !reportedEdgeDrag
-        ) {
+        val singlePointerMove = event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1
+        if (singlePointerMove && !holdScroll && !reportedEdgeDrag) {
             val dy = event.y - dragOrigin.y
             val direction = if (dy > 0) -1 else 1
             if (abs(dy) > touchSlop && abs(dy) > abs(event.x - dragOrigin.x) && !canScrollVertically(direction)) {
