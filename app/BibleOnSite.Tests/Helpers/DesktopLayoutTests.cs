@@ -79,7 +79,9 @@ public class DesktopLayoutTests
     [InlineData(1200, 1.25, false)]
     [InlineData(1340, 1.25, false)]
     [InlineData(1341, 1.25, true)]
-    [InlineData(1605, 1.5, false)]
+    [InlineData(1475, 1.5, false)]
+    [InlineData(1476, 1.5, true)]
+    [InlineData(1605, 1.5, true)]
     [InlineData(1606, 1.5, true)]
     [InlineData(1920, 1.0, true)]
     [InlineData(1920, 1.25, true)]
@@ -96,10 +98,21 @@ public class DesktopLayoutTests
 
         plan.IsActive.Should().BeTrue();
         plan.Gap.Should().Be(DesktopLayout.ReaderSpreadGap);
-        plan.ReaderWidth.Should().BeGreaterThanOrEqualTo(DesktopLayout.ReaderViewportMinWidth * scale);
+        plan.ReaderWidth.Should().BeGreaterThanOrEqualTo(
+            Math.Min(DesktopLayout.ReaderColumnMaxWidth, DesktopLayout.ReaderViewportMinWidth * scale));
         plan.CompanionWidth.Should().BeInRange(
             DesktopLayout.ReaderCompanionMinWidth * scale, DesktopLayout.ReaderCompanionMaxWidth * scale);
         (plan.ReaderWidth + plan.CompanionWidth + plan.Gap).Should().BeApproximately(width, 0.001);
+    }
+
+    [Fact]
+    public void SpreadPlan_At150PercentBreakpoint_CapsReaderMinimumButScalesCompanion()
+    {
+        var plan = DesktopSpreadPlan.ForWidth(1476, 1.5);
+
+        plan.IsActive.Should().BeTrue();
+        plan.ReaderWidth.Should().Be(920).And.Be(DesktopLayout.ReaderColumnMaxWidth);
+        plan.CompanionWidth.Should().Be(540).And.Be(DesktopLayout.ReaderCompanionMinWidth * 1.5);
     }
 
     [Theory]

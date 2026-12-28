@@ -23,7 +23,7 @@ public readonly record struct DesktopSpreadPlan(
         }
 
         var effectiveScale = double.IsFinite(textScale) && textScale > 1.0 ? textScale : 1.0;
-        var minReader = DesktopLayout.ReaderViewportMinWidth * effectiveScale;
+        var minReader = Math.Min(DesktopLayout.ReaderColumnMaxWidth, DesktopLayout.ReaderViewportMinWidth * effectiveScale);
         var minCompanion = DesktopLayout.ReaderCompanionMinWidth * effectiveScale;
         var maxCompanion = Math.Max(minCompanion, DesktopLayout.ReaderCompanionMaxWidth * effectiveScale);
         var gap = DesktopLayout.ReaderSpreadGap;
