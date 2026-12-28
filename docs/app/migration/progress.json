@@ -374,7 +374,8 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4419",
 				"https://github.com/bible-on-site/bible-on-site/pull/4423",
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
-				"https://github.com/bible-on-site/bible-on-site/pull/4425"
+				"https://github.com/bible-on-site/bible-on-site/pull/4425",
+				"https://github.com/bible-on-site/bible-on-site/pull/4508"
 			],
 			"criteria": ["adaptive-reading#AC-4"]
 		},
@@ -410,12 +411,13 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Diagonal drag arbitration, illustration gallery swipe, and pointer wheel ownership are implemented and tested on API 35/36 emulators; text-selection conflict coverage remains an open validation gap.",
+			"note": "Diagonal drag arbitration, illustration gallery swipe, pointer wheel ownership, docked article-detail wheel overflow, and post-long-press pasuk-selection drag ownership are implemented and tested on API 35/36 emulators; full pointer text-selection/mouse-mode parity remains an open validation gap.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4412",
 				"https://github.com/bible-on-site/bible-on-site/pull/4418",
-				"https://github.com/bible-on-site/bible-on-site/pull/4425"
+				"https://github.com/bible-on-site/bible-on-site/pull/4425",
+				"https://github.com/bible-on-site/bible-on-site/pull/4508"
 			],
 			"criteria": ["adaptive-reading#AC-7"]
 		},
