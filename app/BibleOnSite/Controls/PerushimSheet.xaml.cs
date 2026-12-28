@@ -28,6 +28,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     private double _panStartHeight;
     private double _lastPanY;
     private readonly PanVelocityTracker _panVelocity = new();
+    private readonly PanGestureRecognizer _panelPanRecognizer;
 #if WINDOWS
     private readonly PerushimPaneContrast _paneContrast;
 #endif
@@ -36,6 +37,9 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
 
     /// <summary>Whether the sheet is currently open.</summary>
     public bool IsOpen { get; private set; }
+
+    /// <inheritdoc/>
+    public bool ContainsKeyboardFocus => ReaderChromeFocus.HasKeyboardFocus(this);
 
     /// <summary>Raised whenever <see cref="IsOpen"/> changes (toggle, pan-dismiss).</summary>
 #pragma warning disable S3264 // Subscribed by the shared ReaderChrome/ReaderPlatformChrome coordinators; Codacy's per-file analysis misses them.
@@ -48,6 +52,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
     {
         DebugLog.Write("[Startup] PerushimSheet InitializeComponent");
         InitializeComponent();
+        _panelPanRecognizer = PerushimDragHandle.GestureRecognizers.OfType<PanGestureRecognizer>().Single();
 #if WINDOWS
         _paneContrast = new PerushimPaneContrast(this, () => IsDocked);
 #endif
@@ -132,9 +137,12 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         var wasDocked = IsDocked;
         _hostWidth = Math.Max(0, hostWidth);
         _dockedWidth = Math.Max(0, dockedWidth);
-        var handOffFocus = wasDocked && !IsDocked && ReaderKeyboardFocus.IsWithin(PerushimCloseButton);
+        var handOffFocus = wasDocked && !IsDocked && ReaderChromeFocus.HasKeyboardFocus(PerushimCloseButton);
         PerushimDragGrip.IsVisible = !IsDocked;
         PerushimCloseButton.IsVisible = IsDocked;
+        // Even an inert recognizer participates in WinUI hit testing, so docked
+        // chrome detaches the bottom-sheet pan rather than merely declining it.
+        PanRecognizerAttachment.SetActive(PerushimDragHandle, _panelPanRecognizer, !IsDocked);
 #if WINDOWS
         _paneContrast.Update();
 #endif
@@ -168,7 +176,7 @@ public partial class PerushimSheet : Border, IReaderPerushimSheetSurface
         VerticalOptions = LayoutOptions.End;
         if (handOffFocus)
         {
-            ReaderKeyboardFocus.MoveTo(PerushimContentViewport);
+            ReaderChromeFocus.RestoreFocusWithin(PerushimContentViewport);
         }
     }
 

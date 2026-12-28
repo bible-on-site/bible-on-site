@@ -9,26 +9,39 @@ import org.junit.Test
 
 /** Shortcut and wheel ownership rules for the native reader. */
 class ReaderInputTest {
-    /** Page keys scroll rather than turning a perek. */
+    /** Vertical keys remain scrolling shortcuts independently of page navigation. */
     @Test
-    fun `horizontal keys turn while vertical and page keys scroll`() {
+    fun `horizontal arrows turn while vertical arrows scroll`() {
         listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT).forEach {
-            assertEquals(ReaderKeyCommand.TURN, readerKeyCommand(it))
+            assertEquals(ReaderKeyCommand.TURN, readerKeyCommand(it, focusedOnScripture = true))
         }
-        listOf(
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN,
-        ).forEach {
-            assertEquals(ReaderKeyCommand.SCROLL, readerKeyCommand(it))
+        listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN).forEach {
+            assertEquals(ReaderKeyCommand.SCROLL, readerKeyCommand(it, focusedOnScripture = true))
+        }
+    }
+
+    /** Only scripture can claim Page Up and Page Down as turn shortcuts. */
+    @Test
+    fun `page keys turn only with scripture focus and leave other controls alone`() {
+        for (key in listOf(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_PAGE_UP)) {
+            assertEquals(ReaderKeyCommand.TURN, readerKeyCommand(key, focusedOnScripture = true))
+            assertNull(readerKeyCommand(key, focusedOnScripture = false))
+            assertTrue(readerKeyPreemptsFocusDispatch(key, true, true))
+            assertFalse(readerKeyPreemptsFocusDispatch(key, false, true))
+            assertFalse(readerKeyPreemptsFocusDispatch(key, true, false))
         }
     }
 
     /** Playback bindings leave Tab and Enter available for native controls. */
     @Test
     fun `playback shortcuts leave standard focus and activation keys unclaimed`() {
-        assertEquals(ReaderKeyCommand.PLAYBACK, readerKeyCommand(KeyEvent.KEYCODE_SPACE))
-        assertEquals(ReaderKeyCommand.PLAYBACK, readerKeyCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-        assertNull(readerKeyCommand(KeyEvent.KEYCODE_TAB))
-        assertNull(readerKeyCommand(KeyEvent.KEYCODE_ENTER))
+        assertEquals(ReaderKeyCommand.PLAYBACK, readerKeyCommand(KeyEvent.KEYCODE_SPACE, focusedOnScripture = true))
+        assertEquals(
+            ReaderKeyCommand.PLAYBACK,
+            readerKeyCommand(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, focusedOnScripture = true),
+        )
+        assertNull(readerKeyCommand(KeyEvent.KEYCODE_TAB, focusedOnScripture = true))
+        assertNull(readerKeyCommand(KeyEvent.KEYCODE_ENTER, focusedOnScripture = true))
     }
 
     /** Only an initial unmodified Space can override scripture's native page-down. */

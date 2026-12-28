@@ -32,13 +32,12 @@ import {
 	SEFER_PERUSH_SELECTION_EVENT,
 	setSeferPerushSelection,
 } from "@/lib/sefer-perush-selection";
+import { getArticleForBook, getArticleProgressUnitsForBook } from "../actions";
+import { ArticleFullView } from "./ArticleFullView";
 import {
-	getArticleForBook,
-	getArticleProgressUnitsForBook,
 	getNoteProgressUnitsForPerekBatch,
 	getPerushNotesForPerekBatch,
-} from "../actions";
-import { ArticleFullView } from "./ArticleFullView";
+} from "./perush-reads";
 import { ShareButton } from "./ShareButton";
 import {
 	articleDocumentTitle,

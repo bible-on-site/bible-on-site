@@ -292,7 +292,7 @@ jobs:
   build_ios:
     name: Build shared iOS app
     needs: plan_ios
-    if: ${{ inputs.run_ios && always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '1' }}
+    if: ${{ inputs.run_ios && always() && !cancelled() && !failure() && needs.plan_ios.outputs.ios-shards != '0' && needs.plan_ios.outputs.ios-shards != '1' }}
     # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
     # fifteen minutes, so any lane that overlaps a shard-length execution dies
     # runnerless with zero steps. Every heavy macOS lane serializes through one

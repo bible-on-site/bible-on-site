@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using BibleOnSite.Tests.E2E.Fixtures;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
@@ -323,7 +322,7 @@ public sealed class PasukRowKeyboardTests(OfflineReaderFixture fixture)
             var focused = fixture.Automation.FocusedElement();
             return focused?.Properties.ProcessId.ValueOrDefault == fixture.App.ProcessId ? focused : null;
         }
-        catch (Exception exception) when (exception is COMException or TimeoutException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             return null;
         }

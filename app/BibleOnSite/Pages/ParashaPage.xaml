@@ -62,6 +62,8 @@
                     </Grid>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
+                <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                    <controls:ReaderUnitNavigationButtons x:Name="UnitNavigationButtons" IsVisible="{OnPlatform Default=false, WinUI=true}"/>
                 <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                 <Grid VerticalOptions="Center">
                     <Button Style="{x:Static controls:AppButtonStyles.Icon}" x:Name="ReaderMenuButton" AutomationId="ReaderMenuButton"
@@ -70,6 +72,7 @@
                     <controls:ReaderToolsGlyph BindingContext="{x:Reference ReaderMenuButton}" x:DataType="Button"
                                                Opacity="{Binding Opacity}"/>
                 </Grid>
+                </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <ContentView x:Name="SearchTitleHost" IsVisible="False" Margin="0" VerticalOptions="Center"/>

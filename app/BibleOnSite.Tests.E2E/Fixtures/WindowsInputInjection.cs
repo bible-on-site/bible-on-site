@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using Windows.UI.Input.Preview.Injection;
 using InjectedInputVisualizationMode = Windows.UI.Input.Preview.Injection.InjectedInputVisualizationMode;
@@ -43,13 +44,21 @@ internal static class WindowsInputInjection
         RequiredInjector().InjectKeyboardInput(events);
     }
 
-    public static void Click(Point point)
+    public static void Click(Point point, MouseButton button = MouseButton.Left, bool doubleClick = false)
     {
         var (x, y) = Normalize(point);
-        // Keep the move and buttons in one ordered batch so the press
-        // hit-tests at the target rather than at the cursor's prior position.
-        RequiredInjector().InjectMouseInput([
-            new InjectedInputMouseInfo
+        var (down, up) = button switch
+        {
+            MouseButton.Left => (InjectedInputMouseOptions.LeftDown, InjectedInputMouseOptions.LeftUp),
+            MouseButton.Right => (InjectedInputMouseOptions.RightDown, InjectedInputMouseOptions.RightUp),
+            MouseButton.Middle => (InjectedInputMouseOptions.MiddleDown, InjectedInputMouseOptions.MiddleUp),
+            _ => throw new NotSupportedException($"Windows input injection does not map mouse button {button}."),
+        };
+        var events = new List<InjectedInputMouseInfo>
+        {
+            // Keep the move and buttons in one ordered batch so the press
+            // hit-tests at the target rather than at the cursor's prior position.
+            new()
             {
                 MouseOptions = InjectedInputMouseOptions.Move
                     | InjectedInputMouseOptions.Absolute
@@ -57,10 +66,28 @@ internal static class WindowsInputInjection
                 DeltaX = x,
                 DeltaY = y,
             },
-            new InjectedInputMouseInfo { MouseOptions = InjectedInputMouseOptions.LeftDown },
-            new InjectedInputMouseInfo { MouseOptions = InjectedInputMouseOptions.LeftUp },
-        ]);
+            new() { MouseOptions = down },
+            new() { MouseOptions = up },
+        };
+        if (doubleClick)
+        {
+            events.Add(new InjectedInputMouseInfo { MouseOptions = down });
+            events.Add(new InjectedInputMouseInfo { MouseOptions = up });
+        }
+        RequiredInjector().InjectMouseInput(events);
     }
+
+    /// <summary>Taps once with an injected finger at physical screen pixels.</summary>
+    public static Task TapTouchAsync(Point point) => TouchSwipeAsync(point, point);
+
+    /// <summary>Taps once with an injected pen tip at physical screen pixels.</summary>
+    public static Task TapPenAsync(Point point) => PenSwipeAsync(point, point);
+
+    /// <summary>Drags one injected finger across the screen in physical screen pixels.</summary>
+    public static Task DragTouchAsync(Point start, Point end) => TouchSwipeAsync(start, end);
+
+    /// <summary>Drags one injected pen tip across the screen in physical screen pixels.</summary>
+    public static Task DragPenAsync(Point start, Point end) => PenSwipeAsync(start, end);
 
     /// <summary>One touch contact dragged between two physical screen points.</summary>
     public static async Task TouchSwipeAsync(Point from, Point to)

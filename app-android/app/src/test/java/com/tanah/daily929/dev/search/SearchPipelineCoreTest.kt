@@ -61,6 +61,9 @@ internal class SearchPipelineCoreTest {
         val generation = SearchPipelineCore.visibleSlice(listOf(commentary, early), SearchSort.GENERATION, 10)
         // Perakim pin at MIN_VALUE — before every commentary regardless of score.
         assertTrue(generation.first() is PerekSearchResult)
+        val screen = ScreenSearchResult(null, "title", "subtitle", "q")
+        val withScreen = SearchPipelineCore.visibleSlice(listOf(commentary, early, screen), SearchSort.GENERATION, 1)
+        assertEquals(listOf(screen), withScreen)
     }
 
     /** The numeric-word transform matches digit queries against letter-rendered sources. */

@@ -100,6 +100,7 @@
         <!-- Scrollable content area for perushim list — the rows bind the
              name-filtered view so search narrows the picker in place (#3306). -->
         <CollectionView x:Name="PerushimCollection" Grid.Row="1" Margin="16,8,16,0"
+                        AutomationId="PerushimCollection"
                         ItemsSource="{Binding FilteredPerushim}"
                         VerticalScrollBarVisibility="Never"
                         SelectionMode="None"

@@ -19,7 +19,12 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
         {
             if (_active && !UnifiedSearch.IsSearchOpen)
             {
+                var restoreFocusToInvoker = UnifiedSearch.RestoreFocusOnClose;
                 await ShellAppNavigator.Instance.GoToAsync("..");
+                if (restoreFocusToInvoker && Shell.Current.CurrentPage is PerekPage perek)
+                {
+                    perek.FocusChapterSource();
+                }
             }
         };
     }

@@ -23,6 +23,9 @@ public interface IReaderBottomBarSurface
     /// <summary>Whether the articles view is selected.</summary>
     bool IsArticlesActive { get; set; }
 
+    /// <summary>Returns keyboard focus to the perushim entry point after the sheet closes.</summary>
+    void FocusPerushimToggle();
+
     bool IsVisible { get; set; }
 }
 
@@ -33,6 +36,9 @@ public interface IReaderBottomBarSurface
 public interface IReaderPerushimSheetSurface
 {
     bool IsOpen { get; }
+
+    /// <summary>Whether keyboard focus is still inside the sheet's disappearing surface.</summary>
+    bool ContainsKeyboardFocus { get; }
 
     /// <summary>Raised whenever the sheet's open state changes (toggle, pan-dismiss).</summary>
     event EventHandler<bool>? IsOpenChanged;
@@ -271,6 +277,14 @@ public sealed class ReaderChrome
         {
             _ui.BottomBar.IsPerushimOpen = isOpen;
             ApplyCompanionSpreadLayout(IsShowingArticles);
+            if (!isOpen && _ui.PerushimSheet.ContainsKeyboardFocus)
+            {
+                // A close control inside the sheet disappears with its surface,
+                // so keyboard focus must land back on the visible entry point.
+                // Focus already on another chrome action such as Articles, whose
+                // transition closes the sheet, stays on that action.
+                _ui.BottomBar.FocusPerushimToggle();
+            }
         };
         _ui.Host.SizeChanged += OnPerushimLayoutChanged;
         _ui.ContentArea.SizeChanged += OnPerushimLayoutChanged;
@@ -337,7 +351,7 @@ public sealed class ReaderChrome
     /// <summary>Exits fullscreen — restores the toolbar, bottom bar and fan.</summary>
     public void ExitFullScreen()
     {
-        var wasExitFocused = ReaderKeyboardFocus.IsWithin(_ui.ExitFullscreenButton);
+        var wasExitFocused = ReaderChromeFocus.HasKeyboardFocus(_ui.ExitFullscreenButton);
         _ui.ExitFullscreenButton.IsVisible = false;
         _ui.Toolbar.IsVisible = true;
         _ui.BottomBar.IsVisible = true;
@@ -345,9 +359,9 @@ public sealed class ReaderChrome
         _actions.FullscreenStateChanged?.Invoke(false);
         RefreshCompanionLayout();
         OnPerushimLayoutChanged(this, EventArgs.Empty);
-        if (wasExitFocused && !ReaderKeyboardFocus.MoveTo(_ui.BottomBar as VisualElement ?? _ui.Toolbar))
+        if (wasExitFocused && !ReaderChromeFocus.RestoreFocusWithin(_ui.BottomBar as VisualElement ?? _ui.Toolbar))
         {
-            ReaderKeyboardFocus.MoveTo(ReadingSurface.IsVisible ? ReadingSurface : _ui.Toolbar);
+            ReaderChromeFocus.RestoreFocusWithin(ReadingSurface.IsVisible ? ReadingSurface : _ui.Toolbar);
         }
     }
 
@@ -506,7 +520,7 @@ public sealed class ReaderChrome
     {
         var useSpread = articles && TryGetWideSpreadPlan(out _);
         var reading = ReadingSurface;
-        var handOffFocus = articles && !useSpread && reading.IsVisible && ReaderKeyboardFocus.IsWithin(reading);
+        var handOffFocus = articles && !useSpread && reading.IsVisible && ReaderChromeFocus.HasKeyboardFocus(reading);
         reading.IsVisible = !articles || useSpread;
         reading.TranslationX = 0;
         _ui.ArticlesView.IsVisible = articles;
@@ -525,9 +539,9 @@ public sealed class ReaderChrome
             _readerInteraction = null;
         }
         ApplyCompanionSpreadLayout(articles);
-        if (handOffFocus && _ui.ArticlesView is VisualElement articlesElement && !ReaderKeyboardFocus.MoveTo(articlesElement))
+        if (handOffFocus && _ui.ArticlesView is VisualElement articlesElement && !ReaderChromeFocus.RestoreFocusWithin(articlesElement))
         {
-            ReaderKeyboardFocus.MoveTo(_ui.BottomBar as VisualElement ?? _ui.Toolbar);
+            ReaderChromeFocus.RestoreFocusWithin(_ui.BottomBar as VisualElement ?? _ui.Toolbar);
         }
         if (notify) { _actions.ArticlesVisibilityChanged?.Invoke(articles); }
     }
