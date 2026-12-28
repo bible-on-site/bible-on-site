@@ -2931,7 +2931,7 @@ jobs:
       - name: Setup Swift
         uses: swift-actions/setup-swift@v2
         with:
-          swift-version: "6.2.1"
+          swift-version: "6.4.4"
 
       - name: Validate Swift formatting
         working-directory: app-ios
