@@ -63,6 +63,7 @@
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
                 <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                    <controls:ReaderUnitNavigationButtons x:Name="UnitNavigationButtons" IsVisible="{OnPlatform Default=false, WinUI=true}"/>
                 <!-- Contextual cantillation lives in the reader menu; see ReaderMenuPanel. -->
                     <!-- Fluent outlined/filled bookmark vectors: state must be visible
                          before and after the one-tap command, not only in preferences. -->

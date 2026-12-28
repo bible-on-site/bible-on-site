@@ -138,6 +138,24 @@ public static class MauiProgram
                 ListItemAutomationNames.Attach(list);
             }
         });
+
+        // Windows text scaling is for readable text, not vector glyphs held in
+        // a font. WinUI otherwise enlarges every Fluent icon with the user's
+        // text preference and breaks the fixed hit-target chrome (#4328).
+        Microsoft.Maui.Handlers.LabelHandler.Mapper.AppendToMapping(nameof(ITextStyle.Font), static (handler, label) =>
+        {
+            if (label is Label { FontFamily: "FluentIcons" })
+            {
+                handler.PlatformView.IsTextScaleFactorEnabled = false;
+            }
+        });
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(ITextStyle.Font), static (handler, button) =>
+        {
+            if (button is Button { FontFamily: "FluentIcons" })
+            {
+                handler.PlatformView.IsTextScaleFactorEnabled = false;
+            }
+        });
 #endif
 #if ANDROID
         // MAUI 11 workaround (dotnet/maui#13185 resurfacing): ScrollViewHandler's

@@ -25,7 +25,10 @@ public partial class ParashaPage : IWindowsDesktopSurface, IWindowsSearchSurface
 			return HomeUxPreview.Enabled && Shell.Current?.CurrentPage == this
 				&& NormalNavigationBar.NavigationFocusTarget.Focus();
 		}
-		ChapterSearch.FocusInput();
+		if (!ChapterSearch.ContainsKeyboardFocus)
+		{
+			ChapterSearch.FocusInput();
+		}
 		return true;
 	}
 
