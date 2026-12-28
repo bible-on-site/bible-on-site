@@ -206,7 +206,7 @@
 		{
 			"platforms": ["android"],
 			"status": "verified",
-			"note": "API 35 tests verify that Shnayim Mikra repeats the chapter in place with shared selection and recitation coordinates, and that lower and upper taamim affect display text without changing the recording's canonical match.",
+			"note": "API 35 tests verify doubled rows and shared selection in Shnayim Mikra, then exercise the reader selection playback handler with a silent local recording to check both copies play the same canonical range. Accessibility text verifies the tachton/elyon differences in Shemot 20; a canonical recording match remains valid in both modes.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798431919-perek-reading-modes/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderReadingModesUiAutomatorTest.kt"],
 			"criteria": ["perek-reader#AC-3", "perek-reader#AC-5"]
 		},
