@@ -14,7 +14,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,18 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.shell.automationResourceId
 import kotlin.math.roundToInt
 
-/** The קריינות preferences: the global switch, playback settings and installed recordings. */
+/** The קריינות pack management in the content-packs category. */
 @Composable
-internal fun RecitationPreferencesSection(
-    preferences: AppPreferences,
-    environment: AndroidRecitationEnvironment,
-) {
-    val interaction = remember(environment) { RecitationPackInteraction(environment) }
-    LaunchedEffect(interaction) { interaction.refresh() }
+internal fun RecitationPreferencesSection(interaction: RecitationPackInteraction) {
     Text(
         text = "קריינות",
         style = MaterialTheme.typography.titleMedium,
@@ -44,12 +37,16 @@ internal fun RecitationPreferencesSection(
     )
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaybackSettings(preferences)
+            InstalledRecordings(interaction)
         }
     }
-    OutlinedCard(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+}
+
+@Composable
+internal fun RecitationPlaybackCard(preferences: AppPreferences) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InstalledRecordings(interaction)
+            PlaybackSettings(preferences)
         }
     }
 }

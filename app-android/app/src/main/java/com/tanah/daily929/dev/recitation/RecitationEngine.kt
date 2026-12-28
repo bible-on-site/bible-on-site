@@ -283,27 +283,29 @@ class RecitationEngine(
                     request.perekId,
                     file,
                     timeline,
-                    onReady = {
-                        val saved = request.savedPlayback
-                        val seek = if (saved == null) {
-                            cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
-                        } else {
-                            timeline.restoredPosition(saved.sourceMs)
-                        }
-                        seek?.let(platform.player::seekTo)
-                        if (saved?.playing == false) {
-                            deck.showPaused(seek ?: 0.0)
+                    RecitationDeckCallbacks(
+                        onReady = {
+                            val saved = request.savedPlayback
+                            val seek = if (saved == null) {
+                                cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
+                            } else {
+                                timeline.restoredPosition(saved.sourceMs)
+                            }
+                            seek?.let(platform.player::seekTo)
+                            if (saved?.playing == false) {
+                                deck.showPaused(seek ?: 0.0)
+                                listener?.onRecitationChanged()
+                            } else resume()
+                        },
+                        onEnd = {
+                            deck.halt()
+                            active = null
+                            cursor.end()
+                            focus.idle()
                             listener?.onRecitationChanged()
-                        } else resume()
-                    },
-                    onEnd = {
-                        deck.halt()
-                        active = null
-                        cursor.end()
-                        focus.idle()
-                        listener?.onRecitationChanged()
-                    },
-                    onError = { fail(RecitationFailure.DEVICE) },
+                        },
+                        onError = { fail(RecitationFailure.DEVICE) },
+                    ),
                 )
             }
         }

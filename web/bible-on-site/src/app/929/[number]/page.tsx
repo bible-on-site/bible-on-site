@@ -1,6 +1,7 @@
 import { primaryPerekImage } from "@/lib/seo/perek-illustrations";
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
+import { Suspense } from "react";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
 import { loadRecitation } from "@/lib/recitation-loader";
@@ -229,39 +230,41 @@ export default async function Perek({
 				perekPasukUnits={perekProgressUnits}
 				perekMetric={perekMetric}
 			/>
-			<main className={`${styles.perekContainer} seo-content`}>
-				<ReadingProgress
-					units={perekProgressUnits}
-					scroller={`.${styles.perekContainer}`}
-					content={`.${styles.perekText}`}
-					unitSelector="#pasuk-{key}"
-				/>
-				<Breadcrumb perekObj={perekObj} />
-				<PerekHeading perekObj={perekObj} />
-				<DedicationLines lines={flatPageLines} />
-				<ReadingTime
-					estimatedSeconds={perekMetric?.estimatedSeconds}
-					className={styles.readingTime}
-				/>
-				<PerekIntro
-					images={illustrationPlacement.introduction}
-					priorityImageId={illustrationPlacement.priorityImageId}
-				/>
-				<PerekText
-					perekObj={perekObj}
-					entityRefs={entityRefs}
-					imagesByPasuk={illustrationPlacement.byPasuk}
-					priorityImageId={illustrationPlacement.priorityImageId}
-				/>
-				<PerekNav prev={prevPerek} next={nextPerek} />
+			<Suspense>
+				<main className={`${styles.perekContainer} seo-content`}>
+					<ReadingProgress
+						units={perekProgressUnits}
+						scroller={`.${styles.perekContainer}`}
+						content={`.${styles.perekText}`}
+						unitSelector="#pasuk-{key}"
+					/>
+					<Breadcrumb perekObj={perekObj} />
+					<PerekHeading perekObj={perekObj} />
+					<DedicationLines lines={flatPageLines} />
+					<ReadingTime
+						estimatedSeconds={perekMetric?.estimatedSeconds}
+						className={styles.readingTime}
+					/>
+					<PerekIntro
+						images={illustrationPlacement.introduction}
+						priorityImageId={illustrationPlacement.priorityImageId}
+					/>
+					<PerekText
+						perekObj={perekObj}
+						entityRefs={entityRefs}
+						imagesByPasuk={illustrationPlacement.byPasuk}
+						priorityImageId={illustrationPlacement.priorityImageId}
+					/>
+					<PerekNav prev={prevPerek} next={nextPerek} />
 
-				<PerekRelatedSections
-					perekId={perekId}
-					perushim={perushim}
-					articles={articles}
-					furtherArticles={furtherArticles}
-				/>
-			</main>
+					<PerekRelatedSections
+						perekId={perekId}
+						perushim={perushim}
+						articles={articles}
+						furtherArticles={furtherArticles}
+					/>
+				</main>
+			</Suspense>
 		</>
 	);
 }

@@ -7,7 +7,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 
 internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
-    fun categoryCounts(): List<PediaCount> = execute(
+    fun categoryCounts(): List<PediaCount> = service.executePedia(
         Operation(
             "TanahpediaCategoryCounts",
             "query TanahpediaCategoryCounts",
@@ -16,7 +16,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaCategoryCounts
 
-    fun recentEntries(): List<PediaEntry> = execute(
+    fun recentEntries(): List<PediaEntry> = service.executePedia(
         Operation(
             "TanahpediaRecentEntries",
             "query TanahpediaRecentEntries(\$limit: Int)",
@@ -25,7 +25,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaRecentEntries
 
-    fun todayEntities(month: Int, day: Int): List<PediaEntity> = execute(
+    fun todayEntities(month: Int, day: Int): List<PediaEntity> = service.executePedia(
         Operation(
             "TanahpediaTodayEntities",
             "query TanahpediaTodayEntities(\$hebrewMonth: Int!, \$hebrewDay: Int!)",
@@ -34,7 +34,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaTodayEntities
 
-    fun categoryHomepage(type: String): PediaHomepage? = execute(
+    fun categoryHomepage(type: String): PediaHomepage? = service.executePedia(
         Operation(
             "TanahpediaCategoryHomepage",
             "query TanahpediaCategoryHomepage(\$entityType: String!)",
@@ -43,7 +43,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaCategoryHomepage
 
-    fun entities(type: String, sub: String?, limit: Int, offset: Int): List<PediaEntity> = execute(
+    fun entities(type: String, sub: String?, limit: Int, offset: Int): List<PediaEntity> = service.executePedia(
         Operation(
             "TanahpediaEntities",
             "query TanahpediaEntities(\$entityType: String!, \$sub: String, \$limit: Int!, \$offset: Int!)",
@@ -53,7 +53,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaEntities
 
-    fun entry(slug: String): PediaDetail? = execute(
+    fun entry(slug: String): PediaDetail? = service.executePedia(
         Operation(
             "TanahpediaEntry",
             "query TanahpediaEntry(\$uniqueName: String!)",
@@ -62,7 +62,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaEntry
 
-    fun synonymTargets(name: String): List<PediaSynonym> = execute(
+    fun synonymTargets(name: String): List<PediaSynonym> = service.executePedia(
         Operation(
             "TanahpediaSynonymTargets",
             "query TanahpediaSynonymTargets(\$name: String!)",
@@ -71,7 +71,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaSynonymTargets
 
-    fun personFamily(entityId: String): PediaFamily? = execute(
+    fun personFamily(entityId: String): PediaFamily? = service.executePedia(
         Operation(
             "TanahpediaPersonFamily",
             "query TanahpediaPersonFamily(\$entityId: String!)",
@@ -80,7 +80,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaPersonFamily
 
-    fun placeGeometries(entryId: String?): List<PediaPlaceGeometry> = execute(
+    fun placeGeometries(entryId: String?): List<PediaPlaceGeometry> = service.executePedia(
         Operation(
             "TanahpediaPlaceGeometries",
             "query TanahpediaPlaceGeometries(\$entryId: String)",
@@ -90,7 +90,7 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
         ),
     ).tanahpediaPlaceGeometries
 
-    fun search(phrase: String, limit: Int, categories: List<String>?): List<PediaSearchHit> = execute(
+    fun search(phrase: String, limit: Int, categories: List<String>?): List<PediaSearchHit> = service.executePedia(
         Operation(
             "SearchTanahpediaEntries",
             "query SearchTanahpediaEntries(\$phrase: String!, \$limit: Int, \$categories: [String!])",
@@ -100,9 +100,6 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
             Search.serializer(), SearchTanahpediaEntriesData.serializer(),
         ),
     ).searchTanahpediaEntries
-
-    private fun <V, D> execute(operation: Operation<V, D>): D =
-        service.execute(DIAGNOSTIC_WORD_BOUNDARY.replace(operation.operationName, "$1-$2").lowercase(), operation)
 
     @Serializable private data class Category(val entityType: String)
     @Serializable private data class Today(val hebrewMonth: Int, val hebrewDay: Int)
@@ -144,23 +141,27 @@ internal class TanahpediaGraphQL(private val service: ReaderGraphQLService) {
     @Serializable
     private data class SearchTanahpediaEntriesData(val searchTanahpediaEntries: List<PediaSearchHit>)
 
-    private class Operation<V, D>(
-        override val operationName: String,
-        declaration: String,
-        selection: String,
-        override val variables: V,
-        override val variablesSerializer: KSerializer<V>,
-        override val responseDataDeserializer: KSerializer<D>,
-    ) : GraphQLOperation<V, D> {
-        override val query = "$declaration { $selection }"
-    }
-
     private companion object {
         const val RECENT_LIMIT = 8
         const val MAX_RESULTS = 50
-        val DIAGNOSTIC_WORD_BOUNDARY = Regex("([a-z])([A-Z])")
     }
 }
+
+private class Operation<V, D>(
+    override val operationName: String,
+    declaration: String,
+    selection: String,
+    override val variables: V,
+    override val variablesSerializer: KSerializer<V>,
+    override val responseDataDeserializer: KSerializer<D>,
+) : GraphQLOperation<V, D> {
+    override val query = "$declaration { $selection }"
+}
+
+private fun <V, D> ReaderGraphQLService.executePedia(operation: Operation<V, D>): D =
+    execute(DIAGNOSTIC_WORD_BOUNDARY.replace(operation.operationName, "$1-$2").lowercase(), operation)
+
+private val DIAGNOSTIC_WORD_BOUNDARY = Regex("([a-z])([A-Z])")
 
 private const val ENTITY_FIELDS = "entityId entityType entityName linkedEntries { id uniqueName title }"
 private const val IMAGE_FIELDS = """

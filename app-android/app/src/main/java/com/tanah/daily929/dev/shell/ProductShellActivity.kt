@@ -14,6 +14,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.tanah.daily929.dev.network.ReaderGraphQLService
+import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
+import com.tanah.daily929.dev.reader.ui.ReaderScrollView
+import com.tanah.daily929.dev.reader.ui.readerKeyCommand
+import com.tanah.daily929.dev.reader.ui.readerKeyPreemptsFocusDispatch
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import java.util.UUID
 
@@ -36,6 +41,8 @@ import java.util.UUID
  * contract.
  */
 open class ProductShellActivity : ComponentActivity() {
+    internal open val articleService: ReaderGraphQLService? get() = null
+
     private lateinit var controller: ProductShellController
     private var fontScale = 1f
 
@@ -131,12 +138,51 @@ open class ProductShellActivity : ComponentActivity() {
     }
 
     private inner class ReaderKeyCallback(private val delegate: Window.Callback) : Window.Callback by delegate {
+        private val ownedKeys = mutableSetOf<Int>()
+
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val focusedOnScripture = hasScriptureFocus()
+            return when {
+                event.keyCode in ownedKeys -> {
+                    if (event.action == KeyEvent.ACTION_UP) ownedKeys.remove(event.keyCode)
+                    true
+                }
+                event.keyCode == KeyEvent.KEYCODE_ESCAPE && dismissOnEscape(event) -> true
+                readerKeyPreemptsFocusDispatch(
+                    event.keyCode,
+                    focusedOnScripture = focusedOnScripture,
+                    initialUnmodifiedDown =
+                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers(),
+                ) && handleReaderKey(event, focusedOnScripture) -> true
+                delegate.dispatchKeyEvent(event) -> true
+                event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() -> false
+                else -> handleReaderKey(event, focusedOnScripture)
+            }
+        }
+
+        private fun hasScriptureFocus(): Boolean {
+            val focus = currentFocus ?: return false
+            return focus is ReaderScrollView || focus === controller.state.readerSurface?.carousel
+        }
+
+        private fun dismissOnEscape(event: KeyEvent): Boolean =
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers() &&
+                controller.backPipeline.dismissTransient().also { handled ->
+                    if (handled) ownedKeys.add(event.keyCode)
+                }
+
+        private fun handleReaderKey(event: KeyEvent, focusedOnScripture: Boolean): Boolean {
             val state = controller.state
-            val carousel = state.readerSurface?.carousel
-            val readerOwnsKeys = !state.indexPickerVisible && !state.exitPromptVisible &&
-                currentFocus?.onCheckIsTextEditor() != true
-            return (readerOwnsKeys && carousel?.handlePageTurnKey(event) == true) || delegate.dispatchKeyEvent(event)
+            val command = readerKeyCommand(event.keyCode, focusedOnScripture)
+            return when {
+                state.indexPickerVisible || state.exitPromptVisible || currentFocus?.onCheckIsTextEditor() == true ->
+                    false
+                command == null || (command != ReaderKeyCommand.SCROLL && event.repeatCount != 0) ->
+                    false
+                else -> (state.readerSurface?.readerInput?.key(event, command) == true).also { handled ->
+                    if (handled && command != ReaderKeyCommand.SCROLL) ownedKeys.add(event.keyCode)
+                }
+            }
         }
     }
 

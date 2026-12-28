@@ -139,6 +139,24 @@ public class AppButtonStyleContractTests
     }
 
     [Fact]
+    public void Windows_font_icons_do_not_scale_as_accessibility_text()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "MauiProgram.cs"));
+        code.Should().Contain("LabelHandler.Mapper.AppendToMapping(nameof(ITextStyle.Font)",
+            "decorative and indicator glyph Labels must keep fixed vector metrics at 200% Windows text scaling");
+        code.Should().Contain("ButtonHandler.Mapper.AppendToMapping(nameof(ITextStyle.Font)",
+            "glyph Buttons must keep fixed vector metrics inside their fixed hit targets");
+        code.Should().Contain("if (label is Label { FontFamily: \"FluentIcons\" })",
+            "only Fluent icon Labels are exempt; readable Labels still follow the user's text scaling preference");
+        code.Should().Contain("if (button is Button { FontFamily: \"FluentIcons\" })",
+            "only Fluent icon Buttons are exempt; captioned buttons still follow the user's text scaling preference");
+        code.Should().NotContain("IsTextScaleFactorEnabled = label is not",
+            "the exemption must not re-enable scaling where a readable control explicitly disabled it");
+        code.Should().NotContain("IsTextScaleFactorEnabled = button is not",
+            "the exemption must not re-enable scaling where a readable control explicitly disabled it");
+    }
+
+    [Fact]
     public void ReaderBottomBar_does_not_repaint_the_shared_palette_at_runtime()
     {
         var code = File.ReadAllText(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml.cs"));
@@ -155,6 +173,17 @@ public class AppButtonStyleContractTests
         code.Should().Contain("AppButtonStyles.CompactIconSelected",
             "the active articles icon must keep its FluentIcons glyph and 44dp target — " +
             "the text Selected variant carries AlHeperekRegular and the 48dp floor");
+    }
+
+    [Fact]
+    public void ReaderBottomBar_active_articles_do_not_disable_the_perushim_switch()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml.cs"));
+
+        code.Should().NotContain("PerushimChevronButton.IsEnabled",
+            "ReaderChrome now returns to reading before docking perushim, so articles must not block the switch");
+        code.Should().NotContain("_previewPerushim.IsEnabled",
+            "the preview dock exposes the same direct articles-to-perushim switch");
     }
 
     [Theory]

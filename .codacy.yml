@@ -86,6 +86,32 @@ engines:
       # constants. No request or remote input reaches those fs calls, while
       # literal-only paths would make the development-environment tool brittle.
       - "devops/setup-dev-env.mts"
+      # `Semgrep_kotlin.lang.security.unencrypted-socket` is categorical for any
+      # ServerSocket. This node of the transport test suite is a loopback-only
+      # blackhole server (bound to 127.0.0.1 inline so the bind is statically
+      # visible) that exists to never answer — plaintext is the point of the
+      # test double, no byte of production traffic or user data crosses it, and
+      # encrypting a loopback fixture would test nothing real. Scoped to the
+      # Opengrep engine only.
+      - "app-android/app/src/test/java/com/tanah/daily929/dev/network/JavaNetApiTransportTest.kt"
+      # `Semgrep_kotlin_inject_rule-SqlInjection` fires on any non-literal SQL
+      # reaching prepareStatement. This host-test shim IS the driver edge under
+      # test: it mirrors the Android connection contract one-to-one, always
+      # binds values through `?` parameters, and the SQL text is authored inside
+      # the same repository by the engine being verified — no remote or user
+      # input composes it, and a driver shim that rejects variable SQL cannot
+      # exist. Scoped to the Opengrep engine only.
+      - "app-android/app/src/test/java/com/tanah/daily929/dev/search/index/JdbcSearchIndexConnection.kt"
+      # `Semgrep_kotlin.lang.security.ssrf` targets server-side request
+      # deputies. This row renderer is a mobile client image loader: the fetch
+      # originates from the user's own device with the user's own network
+      # privileges, so there is no confused deputy to protect — and the decode
+      # path already validates structurally that only http(s) transport can
+      # ever open (the HttpURLConnection cast degrades file/jar/every other
+      # scheme to no thumbnail), while host restrictions would break the
+      # loopback dev lane without adding client-side protection. Scoped to the
+      # Opengrep engine only.
+      - "app-android/app/src/main/java/com/tanah/daily929/dev/search/ui/SearchResultRows.kt"
   # This migration fixture is deliberately invalid JSON: it pins how the
   # Android migration reader degrades a corrupt bookmark-names file, so syntax
   # validation cannot apply to it by design. Scoped to the Jackson Linter engine

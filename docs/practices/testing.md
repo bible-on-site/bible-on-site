@@ -110,6 +110,23 @@ Performance tests measure application behavior under load and track metrics over
 | E2E Coverage | `bun run coverage:e2e` |
 | Merge Coverage | `bun run coverage:merge` |
 
+#### Android hardware OSK verification
+
+The standard website E2E suite runs in desktop Chromium. Chromium viewport emulation can reproduce CSS pixel dimensions and browser-controlled visual-viewport behavior, but it cannot expose the platform Android input method editor (IME): there is no Gboard process, no IME window token, no Android compositor decision, and no Android Chrome viewport integration. Desktop emulation therefore remains useful for deterministic layout regression coverage, but it is not evidence that a real Android keyboard resizes the page.
+
+For hardware-truthful local verification, boot a dedicated disposable tablet-class Android emulator with Chrome and Gboard installed. Emulator serials are boot-order aliases rather than stable AVD identities, so verify the target with `adb -s <device-serial> emu avd name` before running; phone-class landscape hardware can put the IME into extract mode and is not a substitute for the tablet-width reader. Do not use a daily-use device: the suite force-stops Chrome, marks it as the debug app so its documented command-line file can suppress first-run/notification setup UI, and closes restored browser tabs. Build the standalone production server artifact, then run the explicit non-CI suite from `web/bible-on-site`:
+
+```bash
+bun x dotenv -e .test.env -- bun run build
+ANDROID_SERIAL=<device-serial> bun run test:android-osk
+```
+
+`ANDROID_ADB` may point at a non-PATH adb executable. The suite uses `adb reverse` so Android Chrome reaches the Playwright-managed standalone website through loopback. Because Playwright cannot install request interception inside an already-running Android Chrome instance, a local fixture proxy binds the deterministic recitation manifest, generated-sefer availability payload and checked-in silent audio bytes to the same loopback origin while forwarding every unrelated request to the E2E server. The proxy preserves the browser-visible host so production Server Actions validate the same origin the browser used.
+
+Chrome startup, first hydration, route warmup and recitation decoding run in Playwright global setup outside the unchanged 20s interaction deadline. Test workers reconnect to the prepared tabs; playback itself starts only in the foregrounded reader test because the application deliberately stops recitation when its tab is hidden.
+
+The tests drive Android Chrome over CDP, but that is only the control channel. Their keyboard assertions require the platform IME state from `dumpsys input_method` (`mInputShown`) in addition to viewport shrinkage, so desktop viewport emulation cannot satisfy them. They capture real device frames through binary-safe `adb exec-out screencap` and attach them, together with the measured heights and Web Audio playback positions, to the Playwright report rather than committing evidence files to Git. The suite is intentionally explicit and local-only: absence of `ANDROID_SERIAL`, an IME, Chrome, or adb fails loudly instead of silently degrading to emulation.
+
 ### API (web/api)
 
 | Task | Command |

@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.reader.perushim
 
+import com.tanah.daily929.dev.search.SearchText
+
 /** Inputs of one sheet content projection. */
 data class PerushimSheetInput(
     /** Whether the bundled catalog opened. */

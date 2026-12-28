@@ -15,6 +15,17 @@ public class HomePageLayoutTests
     }
 
     [Fact]
+    public void GlobalSearch_announces_its_action_and_windows_shortcut()
+    {
+        var markup = XDocument.Load(FindHomeMarkup());
+        var search = markup.Descendants().Single(element => (string?)element.Attribute("AutomationId") == "HomeGlobalSearch");
+
+        ((string?)search.Attribute("SemanticProperties.Description")).Should().Be("חיפוש בתנ\"ך ובפריטי הניווט באפליקציה");
+        ((string?)search.Attribute("ToolTipProperties.Text")).Should().Be("{OnPlatform Default='חיפוש', WinUI='חיפוש (Ctrl+F)'}",
+            "desktop shortcut discoverability belongs on the home search entry point (#2766)");
+    }
+
+    [Fact]
     public void HomeHonorsTheMasoraOptInWithoutLeavingAnEmptyTileSlot()
     {
         var markupPath = FindHomeMarkup();

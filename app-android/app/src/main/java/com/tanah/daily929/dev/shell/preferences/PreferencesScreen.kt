@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell.preferences
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +25,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,20 +42,16 @@ import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.shell.CatalogLanePayload
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
+import com.tanah.daily929.dev.shell.LocalShellBackPipeline
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
-import com.tanah.daily929.dev.shell.bookmarks.BookmarksEntry
 
 /**
- * The native preferences screen — the perushim pack lifecycle controls, the
- * durable inline-commentary cap, bookmarks, recitation, daily perek reminders and the
- * על הפרק and תצוגה settings the native surfaces consume. Other preference
- * families remain outside this native slice rather than rendering dead
- * scaffold rows. Pack behavior lives in [PerushimPackInteraction] and reading
- * and display setting behavior in [ReadingPreferencesState].
+ * The native preference categories and their dedicated views.
  */
 @Composable
 internal fun PreferencesScreen(
@@ -59,13 +60,51 @@ internal fun PreferencesScreen(
     consumeDownloadRequest: () -> Boolean,
     host: PreferencesHost,
 ) {
-    LaunchedEffect(Unit) {
-        interaction.refresh()
-        if (consumeDownloadRequest()) {
-            interaction.startDownload()
+    val navigation = rememberSaveable(saver = PreferencesCategoryNavigation.saver) { PreferencesCategoryNavigation() }
+    val selectedCategory = navigation.selectedCategory
+    BackHandler(enabled = selectedCategory != null) { navigation.back() }
+    val backPipeline = LocalShellBackPipeline.current
+    DisposableEffect(backPipeline, navigation) {
+        val dismiss = navigation::back
+        backPipeline?.dismissPreferencesCategory = dismiss
+        onDispose {
+            backPipeline?.let { pipeline ->
+                if (pipeline.dismissPreferencesCategory === dismiss) pipeline.dismissPreferencesCategory = null
+            }
         }
     }
-    val readingState = remember(state.preferences) { state.preferences?.let(::ReadingPreferencesState) }
+    val recitation = state.recitationEnvironment?.let { environment ->
+        remember(environment) { RecitationPackInteraction(environment) }
+    }
+    LaunchedEffect(recitation) { recitation?.refresh() }
+    LaunchedEffect(interaction) {
+        interaction.refresh()
+        navigation.openRequestedDownload(consumeDownloadRequest(), interaction::startDownload)
+    }
+    key(selectedCategory) {
+        PreferencesLayout(selectedCategory, host, { navigation.back() }) {
+            if (selectedCategory == null) {
+                PreferencesOverview(state, interaction, recitation) { navigation.open(it, host.onOpenBookmarks) }
+            } else {
+                PreferencesCategoryContent(selectedCategory, state, interaction, recitation)
+            }
+        }
+    }
+    if (interaction.removalConfirmationVisible) {
+        RemovalConfirmationDialog(interaction)
+    }
+    interaction.errorMessage?.let { message ->
+        ErrorDialog(message, interaction::dismissError)
+    }
+}
+
+@Composable
+private fun PreferencesLayout(
+    category: PreferencesCategory?,
+    host: PreferencesHost,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -78,40 +117,53 @@ internal fun PreferencesScreen(
             modifier = Modifier
                 .widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(host.windowMetrics).dp)
                 .fillMaxWidth()
-                .align(Alignment.CenterHorizontally),
+                .align(Alignment.CenterHorizontally)
+                .automationResourceId(if (category == null) "SettingsOverview" else "SettingsCategory"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (category != null) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.automationResourceId("SettingsCategoryBack"),
+                ) { Text("חזרה להעדפות") }
+            }
             Text(
-                text = COPY_SCREEN_TITLE,
+                text = category?.title ?: COPY_SCREEN_TITLE,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.semantics { heading() },
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule), state.preferenceStore)
-            Spacer(modifier = Modifier.height(16.dp))
-            PackCard(interaction)
-            Spacer(modifier = Modifier.height(16.dp))
-            val preferences = state.preferences
-            val recitation = state.recitationEnvironment
-            InlineLimitCard(preferences)
-            Spacer(modifier = Modifier.height(16.dp))
-            BookmarksEntry(host.onOpenBookmarks)
-            if (preferences != null && recitation != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                RecitationPreferencesSection(preferences, recitation)
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            readingState?.let {
-                PerekPreferenceCards(it)
-                DisplayPreferenceCards(it)
-            }
+            content()
         }
     }
-    if (interaction.removalConfirmationVisible) {
-        RemovalConfirmationDialog(interaction)
-    }
-    interaction.errorMessage?.let { message ->
-        ErrorDialog(message, interaction::dismissError)
+}
+
+@Composable
+private fun PreferencesCategoryContent(
+    category: PreferencesCategory,
+    state: ShellState,
+    interaction: PerushimPackInteraction,
+    recitation: RecitationPackInteraction?,
+) {
+    val preferences = state.preferences
+    val readingState = remember(preferences) { preferences?.let(::ReadingPreferencesState) }
+    when (category) {
+        PreferencesCategory.REMINDER ->
+            DailyReminderSettings(CatalogLanePayload(state.catalog, state.schedule), state.preferenceStore)
+        PreferencesCategory.PACKS -> {
+            PackCard(interaction)
+            InlineLimitCard(preferences)
+            recitation?.let { RecitationPreferencesSection(it) }
+        }
+        PreferencesCategory.PEREK -> readingState?.let { PerekPreferenceCards(it) }
+        PreferencesCategory.DISPLAY -> readingState?.let { DisplayPreferenceCards(it) }
+        PreferencesCategory.SOUND -> preferences?.let { RecitationPlaybackCard(it) }
+        PreferencesCategory.BOOKMARKS -> Unit
+        PreferencesCategory.SUPPORT -> {
+            var error by remember { mutableStateOf<String?>(null) }
+            PreferencesSupport { error = it }
+            error?.let { ErrorDialog(it) { error = null } }
+        }
     }
 }
 
@@ -283,18 +335,20 @@ private fun LimitStepper(limit: Int, onStep: (Int) -> Unit) {
 private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
     HingeClearAlertDialog(
         onDismissRequest = interaction::dismissRemoval,
-        title = { Text(COPY_REMOVE) },
-        text = { Text(COPY_REMOVE_CONFIRM) },
-        confirmButton = {
-            TextButton(onClick = interaction::confirmRemoval) {
-                Text(COPY_REMOVE_CONFIRM_ACTION, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = interaction::dismissRemoval) {
-                Text(COPY_CANCEL)
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text(COPY_REMOVE) },
+            text = { Text(COPY_REMOVE_CONFIRM) },
+            confirmButton = {
+                TextButton(onClick = interaction::confirmRemoval) {
+                    Text(COPY_REMOVE_CONFIRM_ACTION, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = interaction::dismissRemoval) {
+                    Text(COPY_CANCEL)
+                }
+            },
+        ),
     )
 }
 
@@ -302,13 +356,15 @@ private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
 private fun ErrorDialog(message: String, onDismiss: () -> Unit) {
     HingeClearAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(COPY_ERROR_TITLE) },
-        text = { Text(message) },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(COPY_ERROR_DISMISS)
-            }
-        },
+        content = HingeClearAlertContent(
+            title = { Text(COPY_ERROR_TITLE) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(COPY_ERROR_DISMISS)
+                }
+            },
+        ),
     )
 }
 

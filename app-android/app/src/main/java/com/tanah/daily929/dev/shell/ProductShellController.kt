@@ -1,12 +1,12 @@
 package com.tanah.daily929.dev.shell
 
-import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
@@ -16,6 +16,7 @@ import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
+import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.AndroidForegroundConnectivity
@@ -40,7 +41,7 @@ import kotlinx.coroutines.cancel
  * declarative Compose state rather than imperative view hierarchy mutation.
  */
 internal class ProductShellController(
-    private val activity: Activity,
+    private val activity: ProductShellActivity,
     private val recreationId: String,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -71,7 +72,7 @@ internal class ProductShellController(
         checkNotNull(activity.getSystemService(ConnectivityManager::class.java)),
         handler,
     ) {
-        refreshAppData()
+        refreshAppData(reconnect = true)
         preferenceSync.onReconnect()
         Log.i("ProductShell", "Connectivity restored; refreshing app data")
     }
@@ -97,6 +98,13 @@ internal class ProductShellController(
         state.perushimEnvironment = perushimEnvironment
         state.recitationEnvironment = AndroidRecitationEnvironment(activity)
         state.perushimPackInteraction = PerushimPackInteraction(perushimEnvironment, handler, background)
+        val searchEnvironment = AndroidSearchEnvironment(
+            context = activity,
+            perushimEnvironment = perushimEnvironment,
+            preferenceStore = AndroidPreferenceKeyValueStore(activity),
+        )
+        searchEnvironment.loadPersistedSnapshot()
+        state.searchEnvironment = searchEnvironment
         navigator = ShellNavigator(state, handler, background)
         navigator.featuredBinder = FeaturedCardBinder(activity, state, handler, background) { perekId ->
             navigator.pushUser(
@@ -143,8 +151,8 @@ internal class ProductShellController(
         }
     }
 
-    private fun refreshAppData() {
-        state.articleFeature?.refresh()
+    private fun refreshAppData(reconnect: Boolean = false) {
+        state.articleFeature?.refresh(reconnect)
         reminderCatalog.let { snapshot -> reminders.refresh({ snapshot }) }
     }
 
@@ -209,6 +217,8 @@ internal class ProductShellController(
         state.perushimEnvironment = null
         state.recitationEnvironment?.close()
         state.recitationEnvironment = null
+        state.searchEnvironment?.close()
+        state.searchEnvironment = null
         background.shutdown()
     }
 
@@ -230,8 +240,20 @@ internal class ProductShellController(
         state.preferences = (snapshotOutcomes.getOrNull(0) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? AppPreferences
             ?: AppPreferences(syncStore, bookmarkNamesFile)
+                .apply { diagnosticLogger = AndroidPlatformDiagnostics.createLogger() }
         state.starterSnapshot = (snapshotOutcomes.getOrNull(1) as? StartupPipeline.ReadOutcome.Ready)
             ?.value as? StarterSnapshotCache.StarterSnapshot
+        state.searchEnvironment?.let { environment ->
+            environment.catalog = state.catalog
+            if (environment.starterSnapshot == null) {
+                environment.starterSnapshot = state.starterSnapshot
+            }
+            if (environment.graphQLService == null) {
+                environment.graphQLService = runCatching {
+                    com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory.create(activity)
+                }.getOrNull()
+            }
+        }
         // Preference changes are live shell input: the masora grid reflows and
         // the featured card re-reads the mode-dependent resolution copy.
         state.preferences?.addChangeListener {

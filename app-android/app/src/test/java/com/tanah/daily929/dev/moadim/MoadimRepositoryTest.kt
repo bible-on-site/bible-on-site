@@ -90,6 +90,20 @@ class MoadimRepositoryTest {
         assertEquals(cached, cache.read())
     }
 
+    /** A new repository sees the last successful snapshot, including after an edit. */
+    @Test
+    fun rereadsTheLastCatalogueAfterRestartAndPersistsAnEditedCatalogue() {
+        val first = MoadimCatalogue(listOf(occasion(1)))
+        val edited = MoadimCatalogue(listOf(occasion(1).copy(name = "מועד מעודכן")))
+        val cache = cache()
+        MoadimRepository(cache, { first }) { null }.refreshCatalogue()
+        val reopened = MoadimRepository(cache, { edited }) { null }
+
+        assertEquals(first, reopened.cachedCatalogue())
+        assertEquals(MoadimState(edited), reopened.refreshCatalogue())
+        assertEquals(edited, MoadimRepository(cache, { error("unexpected fetch") }) { null }.cachedCatalogue())
+    }
+
     /** A failed rename leaves the old file intact and removes the temporary file. */
     @Test
     fun retainsLastGoodCatalogueWhenAtomicReplacementFails() {

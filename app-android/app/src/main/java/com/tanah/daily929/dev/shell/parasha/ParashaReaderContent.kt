@@ -14,19 +14,22 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -40,11 +43,47 @@ import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
-import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.shell.DivisionReaderActions
+import com.tanah.daily929.dev.shell.DivisionReaderControl
+import com.tanah.daily929.dev.shell.DivisionReaderControls
+import com.tanah.daily929.dev.shell.DivisionReaderLabels
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.divisionReaderSwipe
 import kotlinx.coroutines.launch
+
+internal class ParashaReaderData(
+    val adjacent: Pair<ParashaUnit?, ParashaUnit?>,
+    val rows: List<ParashaDisplayRow>,
+    val rowsLoading: Boolean,
+    val aliyahCustom: String,
+    val haftaraCustom: String,
+)
+
+internal class ParashaLayout(val capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
+    val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
+}
+
+internal class ParashaDisplay(
+    val perekCatalog: PerekCatalog?,
+    val preferences: AppPreferences?,
+    val inputs: PasukDisplayInputs,
+    val layout: ParashaLayout,
+    val modes: ParashaReadingModes,
+    val selection: ParashaSelection,
+)
+
+internal class ParashaRowText(display: ParashaDisplay) {
+    val inputs = display.inputs
+    val fontSp = (BASE_PASUK_SP * (display.preferences?.pasukFontFactor ?: 1.0))
+        .toFloat().coerceIn(MIN_PASUK_SP, MAX_PASUK_SP)
+    val letterSpacingSp =
+        (display.preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT).toFloat()
+    val modes = display.modes
+    val selection = display.selection
+}
 
 /**
  * Renders one weekly parasha unit with live Aliyah & Haftarah custom selectors,
@@ -54,30 +93,20 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ParashaReaderContent(
     unit: ParashaUnit,
-    adjacent: Pair<ParashaUnit?, ParashaUnit?>,
-    rows: List<ParashaDisplayRow>,
-    rowsLoading: Boolean,
-    aliyahCustom: String,
-    haftaraCustom: String,
-    perekCatalog: PerekCatalog?,
-    preferences: AppPreferences?,
-    taamimTable: TaamimVariantsTable?,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    listState: LazyListState,
+    data: ParashaReaderData,
+    display: ParashaDisplay,
     callbacks: ParashaReaderCallbacks,
 ) {
-    val listState = rememberLazyListState()
-    LaunchedEffect(unit.unitId) { listState.scrollToItem(0) }
     val coroutineScope = rememberCoroutineScope()
-    val displayInputs = remember(preferences, taamimTable) { parashaDisplayInputs(preferences, taamimTable) }
-    val pasukFontSp = readerFontSp(preferences)
-    val letterSpacingSp = readerLetterSpacingSp(preferences)
-    val torahRangeLabel = remember(unit, perekCatalog) {
-        ParashaDisplayBuilder.rangeLabel(unit.torahRange, perekCatalog)
+    val rowText = ParashaRowText(display)
+    val torahRangeLabel = remember(unit, display.perekCatalog) {
+        ParashaDisplayBuilder.rangeLabel(unit.torahRange, display.perekCatalog)
     }
+    val rows = rememberParashaReadingRows(data.rows, display.modes)
     val firstHaftaraIndex = remember(rows) { firstHaftaraRowIndex(rows) }
-    val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
-    val topPadding = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else HEADER_PADDING_DP.dp
+    val maxWidthDp = display.layout.maxWidthDp
+    val topPadding = if (display.layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else HEADER_PADDING_DP.dp
 
     Column(
         modifier = Modifier
@@ -86,54 +115,56 @@ internal fun ParashaReaderContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ParashaReaderHeader(
-            unit = unit,
-            torahRangeLabel = torahRangeLabel,
-            adjacent = adjacent,
-            hasHaftara = firstHaftaraIndex >= 0,
-            topPaddingDp = topPadding.value,
-            maxWidthDp = maxWidthDp,
-            onBackToList = callbacks.onBackToList,
-            onSelectParasha = callbacks.onSelectParasha,
-            onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
-            onJumpHaftara = {
-                if (firstHaftaraIndex >= 0) {
-                    coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) }
-                }
-            },
-        )
+            adjacent = data.adjacent,
+            actions = callbacks.unitActions,
+            onShowPicker = callbacks.onShowPicker,
+            modifier = Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth()
+                .padding(horizontal = CONTENT_PADDING_DP.dp)
+                .padding(top = topPadding, bottom = 8.dp),
+        ) {
+            ParashaTitleAndJumpRow(
+                heading = unit.heading,
+                torahRangeLabel = torahRangeLabel,
+                hasHaftara = firstHaftaraIndex >= 0,
+                onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
+                onJumpHaftara = { coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) } },
+            )
+        }
         CustomSelectorPanel(
-            aliyahCustom = aliyahCustom,
-            haftaraCustom = haftaraCustom,
+            aliyahCustom = data.aliyahCustom,
+            haftaraCustom = data.haftaraCustom,
             maxWidthDp = maxWidthDp,
             onSelectAliyahCustom = callbacks.onSelectAliyahCustom,
             onSelectHaftaraCustom = callbacks.onSelectHaftaraCustom,
         )
+        ParashaReadingModesRow(
+            display,
+            Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().padding(horizontal = CONTENT_PADDING_DP.dp),
+        ) {
+            restoreParashaRepeatAnchor(listState, rows, data.rows)
+            display.modes.toggleShnayimMikra()
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ParashaReaderBody(
             rows = rows,
-            rowsLoading = rowsLoading,
+            rowsLoading = data.rowsLoading,
             listState = listState,
-            displayInputs = displayInputs,
-            pasukFontSp = pasukFontSp,
-            letterSpacingSp = letterSpacingSp,
-            maxWidthDp = maxWidthDp,
-            onOpenPerek = callbacks.onOpenPerek,
-            modifier = Modifier.weight(1f),
+            rowText = rowText,
+            callbacks = callbacks,
+            modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
         )
+        ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
     }
 }
 
 @Composable
 private fun ParashaReaderBody(
-    rows: List<ParashaDisplayRow>,
+    rows: List<ParashaReadingItem>,
     rowsLoading: Boolean,
     listState: LazyListState,
-    displayInputs: PasukDisplayInputs,
-    pasukFontSp: Float,
-    letterSpacingSp: Float,
-    maxWidthDp: Float,
-    onOpenPerek: (Int) -> Unit,
-    modifier: Modifier = Modifier,
+    rowText: ParashaRowText,
+    callbacks: ParashaReaderCallbacks,
+    modifier: Modifier,
 ) {
     if (rowsLoading) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -142,9 +173,7 @@ private fun ParashaReaderBody(
     } else {
         LazyColumn(
             state = listState,
-            modifier = modifier
-                .widthIn(max = maxWidthDp.dp)
-                .fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().divisionReaderSwipe(callbacks.unitActions),
             contentPadding = PaddingValues(
                 horizontal = CONTENT_PADDING_DP.dp,
                 vertical = 12.dp,
@@ -154,10 +183,64 @@ private fun ParashaReaderBody(
             items(items = rows, key = { it.key }) { row ->
                 ParashaRowItem(
                     row = row,
-                    displayInputs = displayInputs,
-                    pasukFontSp = pasukFontSp,
-                    letterSpacingSp = letterSpacingSp,
-                    onOpenPerek = onOpenPerek,
+                    rowText = rowText,
+                    selection = rowText.selection,
+                    onOpenPerek = callbacks.onOpenPerek,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParashaReadingModesRow(
+    display: ParashaDisplay,
+    modifier: Modifier,
+    onToggleShnayimMikra: () -> Unit,
+) {
+    val modes = display.modes
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()).automationResourceId("ParashaReadingModesRow"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = modes.shnayimMikraEnabled,
+            onClick = onToggleShnayimMikra,
+            label = { Text("שניים מקרא") },
+            modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaShnayimMikraChip"),
+        )
+        FilterChip(
+            selected = modes.tikkunKorimEnabled,
+            onClick = modes::toggleTikkunKorim,
+            label = { Text("תיקון קוראים") },
+            modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaTikkunKorimChip"),
+        )
+        TaamimModeChip(display)
+    }
+}
+
+@Composable
+private fun TaamimModeChip(display: ParashaDisplay) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val current = display.inputs.taamimMode
+    Box {
+        FilterChip(
+            selected = current != TaamimMode.MESHULAV,
+            onClick = { menuOpen = true },
+            enabled = display.preferences != null,
+            label = { Text("טעמים") },
+            modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaTaamimModeChip"),
+        )
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            for ((mode, label) in taamimChoices) {
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { RadioButton(selected = mode == current, onClick = null) },
+                    onClick = {
+                        display.preferences?.let { display.modes.applyTaamimMode(it, mode) }
+                        menuOpen = false
+                    },
                 )
             }
         }
@@ -166,81 +249,24 @@ private fun ParashaReaderBody(
 
 @Composable
 private fun ParashaReaderHeader(
-    unit: ParashaUnit,
-    torahRangeLabel: String,
     adjacent: Pair<ParashaUnit?, ParashaUnit?>,
-    hasHaftara: Boolean,
-    topPaddingDp: Float,
-    maxWidthDp: Float,
-    onBackToList: () -> Unit,
-    onSelectParasha: (Int) -> Unit,
-    onJumpTorah: () -> Unit,
-    onJumpHaftara: () -> Unit,
+    actions: DivisionReaderActions,
+    onShowPicker: () -> Unit,
+    modifier: Modifier,
+    title: @Composable () -> Unit,
 ) {
     val (prevUnit, nextUnit) = adjacent
-    Column(
-        modifier = Modifier
-            .widthIn(max = maxWidthDp.dp)
-            .fillMaxWidth()
-            .padding(horizontal = CONTENT_PADDING_DP.dp)
-            .padding(top = topPaddingDp.dp, bottom = 8.dp),
-    ) {
-        ParashaTopActionRow(
-            prevUnit = prevUnit,
-            nextUnit = nextUnit,
-            onBackToList = onBackToList,
-            onSelectParasha = onSelectParasha,
+    Column(modifier) {
+        DivisionReaderControls(
+            labels = DivisionReaderLabels(
+                DivisionReaderControl(prevUnit?.heading ?: COPY_PREV_PARASHA, "ParashaPrevButton"),
+                DivisionReaderControl(nextUnit?.heading ?: COPY_NEXT_PARASHA, "ParashaNextButton"),
+            ),
+            actions = actions,
+            picker = DivisionReaderControl("בחירת פרשה", "UnitPickerButton"),
+            onShowPicker = onShowPicker,
         )
-        ParashaTitleAndJumpRow(
-            heading = unit.heading,
-            torahRangeLabel = torahRangeLabel,
-            hasHaftara = hasHaftara,
-            onJumpTorah = onJumpTorah,
-            onJumpHaftara = onJumpHaftara,
-        )
-    }
-}
-
-@Composable
-private fun ParashaTopActionRow(
-    prevUnit: ParashaUnit?,
-    nextUnit: ParashaUnit?,
-    onBackToList: () -> Unit,
-    onSelectParasha: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            onClick = onBackToList,
-            modifier = Modifier
-                .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                .automationResourceId("ParashaBackToListButton", COPY_ALL_PARASHIYOT),
-        ) {
-            Text(COPY_ALL_PARASHIYOT)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
-                onClick = { prevUnit?.let { onSelectParasha(it.unitId) } },
-                enabled = prevUnit != null,
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                    .automationResourceId("ParashaPrevButton", COPY_PREV_PARASHA),
-            ) {
-                Text(prevUnit?.heading ?: COPY_PREV_PARASHA)
-            }
-            TextButton(
-                onClick = { nextUnit?.let { onSelectParasha(it.unitId) } },
-                enabled = nextUnit != null,
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET_DP.dp)
-                    .automationResourceId("ParashaNextButton", COPY_NEXT_PARASHA),
-            ) {
-                Text(nextUnit?.heading ?: COPY_NEXT_PARASHA)
-            }
-        }
+        title()
     }
 }
 
@@ -358,17 +384,26 @@ private fun MinhagChipRow(
     }
 }
 
-private fun readerFontSp(preferences: AppPreferences?): Float =
-    (BASE_PASUK_SP * (preferences?.pasukFontFactor ?: 1.0)).toFloat().coerceIn(MIN_PASUK_SP, MAX_PASUK_SP)
+@Composable
+private fun rememberParashaReadingRows(
+    rows: List<ParashaDisplayRow>,
+    modes: ParashaReadingModes,
+): List<ParashaReadingItem> {
+    val repeat = modes.shnayimMikraEnabled
+    val tikkun = modes.tikkunKorimEnabled
+    return remember(rows, repeat, tikkun) { parashaReadingRows(rows, repeat, tikkun) }
+}
 
-private fun readerLetterSpacingSp(preferences: AppPreferences?): Float =
-    (preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT).toFloat()
+private fun firstHaftaraRowIndex(rows: List<ParashaReadingItem>): Int =
+    rows.indexOfFirst { ((it as? ParashaReadingRow)?.row as? ParashaDisplayRow.SectionHeader)?.isHaftara == true }
 
-private fun firstHaftaraRowIndex(rows: List<ParashaDisplayRow>): Int =
-    rows.indexOfFirst { it is ParashaDisplayRow.SectionHeader && it.isHaftara }
+private val taamimChoices = listOf(
+    TaamimMode.MESHULAV to "משולב",
+    TaamimMode.TACHTON to "טעם תחתון",
+    TaamimMode.ELYON to "טעם עליון",
+)
 
 private const val COPY_PARASHA_PREFIX = "פרשת "
-private const val COPY_ALL_PARASHIYOT = "כל הפרשות"
 private const val COPY_PREV_PARASHA = "הקודמת"
 private const val COPY_NEXT_PARASHA = "הבאה"
 private const val COPY_TORAH = "תורה"

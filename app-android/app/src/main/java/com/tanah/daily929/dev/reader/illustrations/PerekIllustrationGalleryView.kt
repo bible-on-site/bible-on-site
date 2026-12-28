@@ -3,12 +3,10 @@ package com.tanah.daily929.dev.reader.illustrations
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.TextUtils
@@ -23,7 +21,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import androidx.core.view.isVisible
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
@@ -32,7 +29,11 @@ import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.ReaderTheme
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.File
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The perek's editorial illustrations, one at a time, in the reading column's
@@ -85,6 +86,7 @@ internal class PerekIllustrationGalleryView(context: Context) : LinearLayout(con
         items = emptyList()
         index = 0
         readerContentShown = false
+        frame.cancelLoad()
         reload()
     }
 
@@ -96,7 +98,17 @@ internal class PerekIllustrationGalleryView(context: Context) : LinearLayout(con
 
     override fun onDetachedFromWindow() {
         PerekIllustrationStore.removeListener(storeListener)
+        frame.cancelLoad()
         super.onDetachedFromWindow()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        val dark = darkTheme(newConfig ?: context.resources.configuration)
+        val secondaryInk = ReaderTheme.secondaryInk(dark)
+        caption.setTextColor(secondaryInk)
+        controls.applyTheme(secondaryInk)
+        frame.applyTheme(dark, secondaryInk)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -122,6 +134,9 @@ internal class PerekIllustrationGalleryView(context: Context) : LinearLayout(con
         items = latest
         index = index.coerceIn(0, maxOf(items.lastIndex, 0))
         isVisible = readerContentShown && items.isNotEmpty()
+        if (items.isEmpty()) {
+            frame.cancelLoad()
+        }
         render()
     }
 
@@ -148,14 +163,26 @@ private class GalleryDrag(private val owner: ViewGroup, private val onStep: (Int
                 holdScroll(true)
             }
             MotionEvent.ACTION_MOVE -> when (gesture.move(event.rawX, event.rawY)) {
-                GallerySwipeGesture.Axis.VERTICAL -> holdScroll(false)
+                GallerySwipeGesture.Axis.VERTICAL -> releaseInterception()
                 GallerySwipeGesture.Axis.HORIZONTAL -> owner.parent?.requestDisallowInterceptTouchEvent(true)
                 GallerySwipeGesture.Axis.UNDECIDED -> Unit
             }
-            MotionEvent.ACTION_UP -> onStep(gesture.end(event.rawX))
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> gesture.begin(event.rawX, event.rawY)
+            MotionEvent.ACTION_UP -> {
+                onStep(gesture.end(event.rawX))
+                releaseInterception()
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                gesture.begin(event.rawX, event.rawY)
+                releaseInterception()
+            }
         }
         return gesture.axis == GallerySwipeGesture.Axis.HORIZONTAL
+    }
+
+    /** A second finger or a finished/cancelled gesture no longer owns the scroll chain. */
+    private fun releaseInterception() {
+        holdScroll(false)
+        owner.parent?.requestDisallowInterceptTouchEvent(false)
     }
 
     private fun holdScroll(hold: Boolean) {
@@ -176,7 +203,6 @@ private class IllustrationControls(context: Context, onStep: (Int) -> Unit) : Li
         ProductionAutomation.apply(position, "PerekIllustrationPosition")
         position.textSize = POSITION_TEXT_SP
         position.gravity = Gravity.CENTER
-        position.setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
         previous.id = R.id.PreviousIllustrationButton
         ProductionAutomation.apply(previous, "PreviousIllustrationButton")
         next.id = R.id.NextIllustrationButton
@@ -185,12 +211,23 @@ private class IllustrationControls(context: Context, onStep: (Int) -> Unit) : Li
         addView(previous, LayoutParams(dp(BUTTON_SIZE_DP), dp(BUTTON_SIZE_DP)))
         addView(position, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(next, LayoutParams(dp(BUTTON_SIZE_DP), dp(BUTTON_SIZE_DP)))
+        applyTheme(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
+    }
+
+    fun applyTheme(ink: Int) {
+        position.setTextColor(ink)
+        previous.imageTintList = ColorStateList.valueOf(ink)
+        next.imageTintList = ColorStateList.valueOf(ink)
     }
 
     fun show(index: Int, count: Int) {
         isVisible = count > 1
-        position.text = "${index + 1}/$count"
-        position.contentDescription = "איור ${index + 1} מתוך $count"
+        position.text = context.getString(R.string.perek_illustration_position, index + 1, count)
+        position.contentDescription = context.getString(
+            R.string.perek_illustration_position_description,
+            index + 1,
+            count,
+        )
         previous.enable(index > 0)
         next.enable(index < count - 1)
     }
@@ -199,7 +236,6 @@ private class IllustrationControls(context: Context, onStep: (Int) -> Unit) : Li
 private fun stepButton(context: Context, icon: Int, description: String, onClick: () -> Unit) =
     ImageButton(context).apply {
         setImageResource(icon)
-        imageTintList = ColorStateList.valueOf(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
         background = null
         contentDescription = description
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) tooltipText = description
@@ -209,11 +245,11 @@ private fun stepButton(context: Context, icon: Int, description: String, onClick
 private fun captionLabel(context: Context) = alHeperekTextView(context).apply {
     id = R.id.PerekIllustrationCaption
     ProductionAutomation.apply(this, "PerekIllustrationCaption")
+    setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
     textSize = CAPTION_TEXT_SP
     maxLines = 2
     ellipsize = TextUtils.TruncateAt.END
     textDirection = View.TEXT_DIRECTION_RTL
-    setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
 }
 
 private fun styledCaption(item: GalleryIllustration): CharSequence {
@@ -230,42 +266,71 @@ private fun styledCaption(item: GalleryIllustration): CharSequence {
 private class IllustrationFrame(context: Context) : FrameLayout(context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     private val spinner = ProgressBar(context).apply { contentDescription = "טוען איור" }
-    private val unavailable = TextView(context).apply {
+    private val unavailable = alHeperekTextView(context).apply {
         text = "האיור אינו זמין כרגע"
         textSize = UNAVAILABLE_TEXT_SP
         gravity = Gravity.CENTER
     }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var loadJob: Job? = null
+    private var loadGeneration = 0
     private var aspectRatio = 1.0
     private var key: String? = null
 
     init {
-        setBackgroundColor(if (ReaderTheme.isDark(context)) DARK_FRAME else LIGHT_FRAME)
-        unavailable.setTextColor(ReaderTheme.secondaryInk(ReaderTheme.isDark(context)))
         addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(spinner, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         addView(unavailable, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val dark = ReaderTheme.isDark(context)
+        applyTheme(dark, ReaderTheme.secondaryInk(dark))
+    }
+
+    fun applyTheme(dark: Boolean, fallbackInk: Int) {
+        setBackgroundColor(if (dark) DARK_FRAME else LIGHT_FRAME)
+        unavailable.setTextColor(fallbackInk)
+    }
+
+    /** Invalidates and cancels the frame's current consumer when its chapter or gallery disappears. */
+    fun cancelLoad() {
+        loadGeneration++
+        loadJob?.cancel()
     }
 
     fun show(item: GalleryIllustration) {
         image.contentDescription = item.accessibilityDescription
         aspectRatio = item.aspectRatio
         requestLayout()
-        if (key == item.s3Key && image.drawable != null) return
+        if (key == item.s3Key && (image.drawable != null || loadJob?.isActive == true)) return
         key = item.s3Key
+        val generation = ++loadGeneration
+        loadJob?.cancel()
         image.setImageDrawable(null)
-        spinner.isVisible = true
-        unavailable.isVisible = false
         val application = context.applicationContext
         val s3Key = item.s3Key
-        executor.execute {
-            val bitmap = decode(application, s3Key)
-            main.post {
-                if (key != s3Key) return@post
-                image.setImageBitmap(bitmap)
-                spinner.isVisible = false
-                unavailable.isVisible = bitmap == null
-            }
+        val imageLoader = loader(application)
+        imageLoader.cached(s3Key)?.let { bitmap ->
+            present(bitmap)
+            return
         }
+        spinner.isVisible = true
+        unavailable.isVisible = false
+        loadJob = scope.launch {
+            val bitmap = imageLoader.load(s3Key)
+            if (generation != loadGeneration || key != s3Key) return@launch
+            present(bitmap)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        loadGeneration++
+        loadJob?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    private fun present(bitmap: Bitmap?) {
+        image.setImageBitmap(bitmap)
+        spinner.isVisible = false
+        unavailable.isVisible = bitmap == null
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -277,30 +342,23 @@ private class IllustrationFrame(context: Context) : FrameLayout(context) {
     }
 }
 
-private val executor = Executors.newFixedThreadPool(2)
-private val main = Handler(Looper.getMainLooper())
+private typealias BitmapIllustrationLoader = PerekIllustrationImageLoader<Bitmap>
 
 @Volatile
-private var sharedLoader: PerekIllustrationImageLoader? = null
+private var sharedLoader: BitmapIllustrationLoader? = null
+private val loaderLock = Any()
 
-private fun loader(context: Context): PerekIllustrationImageLoader = sharedLoader ?: synchronized(executor) {
-    sharedLoader ?: PerekIllustrationImageLoader(
-        File(context.cacheDir, PerekIllustrationImageLoader.CACHE_DIRECTORY),
-        AndroidAppConfigurationFactory.create(context).assetsBaseUrl(),
+private fun loader(context: Context): BitmapIllustrationLoader = sharedLoader ?: synchronized(loaderLock) {
+    sharedLoader ?: BitmapIllustrationLoader(
+        directory = File(context.cacheDir, PerekIllustrationImageLoader.CACHE_DIRECTORY),
+        assetsBaseUrl = AndroidAppConfigurationFactory.create(context).assetsBaseUrl(),
+        decode = ::decodeIllustration,
+        byteCount = { it.byteCount },
     ).also { sharedLoader = it }
 }
 
-/** Null on any failure; an undecodable cache entry is dropped so a later load retries. */
-private fun decode(context: Context, s3Key: String): Bitmap? {
-    val file = loader(context).load(s3Key) ?: return null
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, options)
-    var sample = 1
-    while (options.outWidth / sample > MAX_DECODE_WIDTH_PX) sample *= 2
-    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-    if (bitmap == null) file.delete()
-    return bitmap
-}
+private fun darkTheme(configuration: Configuration): Boolean =
+    configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
 private fun View.enable(enabled: Boolean) {
     isEnabled = enabled
@@ -318,6 +376,5 @@ private const val MAX_WIDTH_DP = 520f
 private const val BUTTON_SIZE_DP = 48f
 private const val STEP_THRESHOLD_DP = 12f
 private const val DISABLED_ALPHA = 0.38f
-private const val MAX_DECODE_WIDTH_PX = 1600
-private const val LIGHT_FRAME = 0xFFDCE7F4.toInt()
-private const val DARK_FRAME = 0xFF243C5D.toInt()
+internal const val LIGHT_FRAME = 0xFFDCE7F4.toInt()
+internal const val DARK_FRAME = 0xFF243C5D.toInt()

@@ -284,9 +284,9 @@ The `app_mobile_e2e` job ([app-mobile-e2e.yml](../../../../.github/workflows/app
 + [app-mobile-e2e-runner.yml](../../../../.github/workflows/app-mobile-e2e-runner.yml)):
 
 1. Builds an instrumented Debug app (`MOBILE_E2E_COVERAGE=1` → `CompileMobileE2E`);
-   on iOS a single shared `build` leg compiles once and the planned
-   `prebuilt-run` shards restore that build, while Android builds and runs on
-   one leg.
+   on iOS a multi-shard plan compiles once in a shared `build` leg that the
+   `prebuilt-run` shards restore, while Android and one-shard iOS plans build
+   and run on one leg.
 2. Each leg runs its Appium slice; the harness collects a per-test coverage
    dump even when the scenario fails. Each iOS leg executes exactly the
    `case-manifest.json` `plan_ios` assigned to it (#2263), so every planned

@@ -132,18 +132,12 @@ class PerushimNotesService(
     /** Loads the compressed chapter object without decoding note strings. */
     fun loadChapter(perekId: Int): PerushNoteChapter? = PerushimNotesQueries.loadChapter(store, perekId)
 
-    internal fun searchChapter(perekId: Int, visit: (PerushNoteRecord) -> Unit) {
-        PerushimNotesQueries.chapterBytes(store, perekId)?.let { PerushNoteBlobCodec.visit(it, visit = visit) }
-    }
-
-    internal val searchIndexFingerprint: String?
-        get() = store.withLock {
-            if (store.refreshAvailabilityLocked() != PerushimNotesAvailability.AVAILABLE) return@withLock null
-            val timestamp = store.connection?.query(
-                "SELECT value FROM _metadata WHERE key = 'build_timestamp'",
-            ) { it.string("value") }?.firstOrNull()?.takeIf { it.isNotBlank() }
-            timestamp?.let { "v4:$it:n2" }
-        }
+    /**
+     * Loads the raw compressed blobs of several perakim in one batched query —
+     * the slim search-index hit-body resolution path. Perakim absent from the
+     * pack are missing keys, never errors.
+     */
+    fun loadNoteBlobs(perekIds: Set<Int>): Map<Int, ByteArray> = PerushimNotesQueries.loadNoteBlobs(store, perekIds)
 
     /** All stored perush metrics of one perek; older packs degrade to an empty map. */
     fun getPerushMetricsForPerek(perekId: Int): Map<Int, ReadingMetric> =
@@ -155,24 +149,21 @@ class PerushimNotesService(
         perushIds: Collection<Int>,
     ): Map<Int, List<ReadingProgressUnit>> = PerushimNotesQueries.noteUnits(store, perekId, perushIds)
 
-    /** Builds the support diagnostics exported from the sheet's download/empty state. */
-    fun diagnosticsText(): String {
-        val state = refreshAvailability()
-        return listOf(
-            "=== Perushim notes diagnostics ===",
-            "Time: ${Date()}",
-            "Platform: Android",
-            "IsAvailable: ${state == PerushimNotesAvailability.AVAILABLE}",
-            "Availability: $state",
-            "RemovedByUser: ${store.removedMarker.isFile}",
-            "Notes validation: ${store.validationStatus}",
-            "Installer failure: ${payloadInstaller.lastFailureDetail() ?: "none"}",
-            "Local DB path: ${store.notesFile.absolutePath}",
-            "Local DB exists: ${store.notesFile.isFile}",
-            "Rejected generation marker exists: ${store.rejectedMarker.isFile}",
-            "Catalog diagnostics: ${catalogService.unavailableDetail() ?: "available"}",
-        ).joinToString("\n")
-    }
+    /** Installer failure detail for diagnostics, or null when the last install had none. */
+    internal val installerFailureDetail: String?
+        get() = payloadInstaller.lastFailureDetail()
+
+    /** Catalog fetch diagnostics detail, or null when the catalog is available. */
+    internal val catalogDiagnosticsDetail: String?
+        get() = catalogService.unavailableDetail()
+
+    /** Whether the rejected-generation marker exists on disk. */
+    internal val hasRejectedGenerationMarker: Boolean
+        get() = store.rejectedMarker.isFile
+
+    /** Absolute path of the local notes database copy. */
+    internal val notesFilePath: String
+        get() = store.notesFile.absolutePath
 
     /** Closes the retained read-only connection; the next appearance revalidates the file. */
     fun close() {

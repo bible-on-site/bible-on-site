@@ -2,12 +2,14 @@ using BibleOnSite.Helpers;
 using BibleOnSite.Services;
 using Microsoft.Maui.Storage;
 using Microsoft.UI.Input;
+using Microsoft.UI.System;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using WinRT.Interop;
 using Windows.Foundation;
 using Windows.System;
+using Windows.UI.ViewManagement;
 using KeyboardAccelerator = Microsoft.UI.Xaml.Input.KeyboardAccelerator;
 using MauiWindow = Microsoft.Maui.Controls.Window;
 using WinWindow = Microsoft.UI.Xaml.Window;
@@ -49,6 +51,9 @@ internal sealed class DesktopWindowChrome
 	private double _pendingNavigationViewWidth;
 
 	private AppWindow? _appWindow;
+	private ThemeSettings? _themeSettings;
+	private readonly TypedEventHandler<ThemeSettings, object> _themeSettingsChanged;
+	private readonly UISettings _uiSettings = new();
 	private DesktopRect _lastNormalBounds;
 	private bool _hasNormalBounds;
 	private bool _pendingMaximized;
@@ -63,6 +68,7 @@ internal sealed class DesktopWindowChrome
 	{
 		_window = window;
 		_shell = shell;
+		_themeSettingsChanged = (_, _) => _shell.Dispatcher.Dispatch(ApplyContrastTheme);
 	}
 
 	/// <summary>
@@ -327,6 +333,11 @@ internal sealed class DesktopWindowChrome
 	{
 		SavePlacement();
 		UnhookMeasuredNavigationView();
+		if (_themeSettings is not null)
+		{
+			_themeSettings.Changed -= _themeSettingsChanged;
+			_themeSettings = null;
+		}
 		PreferencesService.Instance.PreferencesChanged -= OnPreferencesChanged;
 	}
 
@@ -366,6 +377,7 @@ internal sealed class DesktopWindowChrome
 
 		_appWindow = platformWindow.AppWindow;
 		_hwnd = WindowNative.GetWindowHandle(platformWindow);
+		AttachContrastThemeTracking();
 
 		if (_pendingMaximized
 			&& _appWindow?.Presenter is OverlappedPresenter presenter)
@@ -378,6 +390,49 @@ internal sealed class DesktopWindowChrome
 		AttachAccelerators(platformWindow);
 		AttachMouseBack(platformWindow);
 		ApplyTopmost();
+	}
+
+	/// <summary>
+	/// Contrast themes do not map onto MAUI's Light/Dark resource axis. Track
+	/// the real window theme and choose the authored palette whose ink/surface
+	/// polarity matches the system window color; otherwise WinUI's contrast
+	/// text backplates can put explicit black ink on a black plate. Returning
+	/// to <see cref="AppTheme.Unspecified"/> restores normal system theme
+	/// following when contrast mode turns off.
+	/// </summary>
+	private void AttachContrastThemeTracking()
+	{
+		if (_themeSettings is null && _appWindow is not null)
+		{
+			_themeSettings = ThemeSettings.CreateForWindowId(_appWindow.Id);
+			_themeSettings.Changed += _themeSettingsChanged;
+		}
+
+		ApplyContrastTheme();
+	}
+
+	private void ApplyContrastTheme()
+	{
+		if (_themeSettings is not null)
+		{
+			ApplyContrastTheme(_themeSettings);
+		}
+	}
+
+	private void ApplyContrastTheme(ThemeSettings settings)
+	{
+		if (Microsoft.Maui.Controls.Application.Current is null)
+		{
+			return;
+		}
+
+		var windowColor = settings.HighContrast
+			? _uiSettings.UIElementColor(UIElementType.Window)
+			: default;
+		var theme = HighContrastThemePolicy.ForWindowColor(
+			settings.HighContrast, windowColor.R, windowColor.G, windowColor.B);
+		// UserAppTheme itself ignores an unchanged assignment.
+		Microsoft.Maui.Controls.Application.Current.UserAppTheme = theme;
 	}
 
 	/// <summary>
@@ -661,6 +716,15 @@ internal sealed class DesktopWindowChrome
 	/// </summary>
 	private void FocusPageInitialElement(Page page)
 	{
+		// Navigation focus is dispatched behind content realization. A user or
+		// assistive focus client can legitimately choose a target inside the page
+		// before that queued hand-off runs; claiming focus then would yank it back
+		// to the chrome. Only fill an unclaimed/outside focus position.
+		if (ReaderChromeFocus.HasKeyboardFocus(page))
+		{
+			return;
+		}
+
 		if (page is IWindowsDesktopSurface surface && surface.FocusInitialElement())
 		{
 			return;

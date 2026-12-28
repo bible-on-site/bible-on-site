@@ -14,19 +14,19 @@ MySQL must be running locally (Windows service, port 3306). The launcher (`launc
 
 **Stale server pitfall**: `reuseExistingServer` stays `true` on CI and `WEB_PORT` runs, but is `false` for derived local ports — a leftover listener on a derived port fails fast ("already used") instead of being silently reused, because it cannot be distinguished from another worktree's colliding port. If a run dies leaving `next dev`/the launcher behind, find and kill the leftover on the suite's port (check `use.baseURL` in the config) before re-running.
 
-**Standalone mode**: `next start` does NOT work with `output: "standalone"` in `next.config.mjs`. The launcher resolves the traced app dir (`scripts/standalone-app-dir.mjs` — the app nests at `.next/standalone/bible-on-site/` since `turbopack.root` widened to `web/` for `web/shared`, #3710) and runs `node server.js` from it for production, `next dev` for coverage.
+**Standalone mode**: `next start` does NOT work with `output: "standalone"` in `next.config.mjs`. The launcher resolves the traced app dir (`scripts/standalone-app-dir.mjs` — the app nests at `.next/standalone/bible-on-site/` since `turbopack.root` widened to `web/` for `web/shared`, #3710) and runs `node server.js` from it for production perf/Android harnesses, `next dev` for plain e2e and coverage.
 
 ## Commands
 
 | Command | Server mode | Notes |
 |---|---|---|
-| `bun run test:e2e` | standalone server (production) | Requires `bun run build` first |
+| `bun run test:e2e` | `next dev` | No build needed |
 | `bun run coverage:e2e` | `next dev` (dev + SWC instrumentation) | No build needed |
 | `bun run coverage:all` | unit + e2e + merge | Runs `coverage:unit`, then `coverage:e2e`, then merges LCOV |
 
-## Coverage mode
+## Dev-server warmup and coverage
 
 - `coverage:e2e` starts the dev server; SWC coverage plugin is enabled automatically in non-production mode.
-- Global setup warms key routes (`/`, `/929`, `/929/1`, etc.) to stabilize coverage runs.
+- Global setup warms key routes (`/`, `/929`, `/929/1`, `search?type=perek`, the search API, the מועדים landing/detail, a מסורה unit, a פרשה unit, `/dev/sefer/1`, etc.) so dev-server cold compilation and first-hit static-param resolution stay outside the unchanged per-test interaction budget.
 - Coverage LCOV is written to `.coverage/e2e/lcov.info`.
 - `coverage:merge` combines unit + e2e LCOV into `.coverage/merged/lcov.info`.

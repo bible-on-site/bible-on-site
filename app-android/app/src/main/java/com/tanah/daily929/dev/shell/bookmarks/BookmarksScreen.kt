@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,7 +47,7 @@ internal fun BookmarksEntry(onOpen: () -> Unit) {
 @Composable
 internal fun BookmarksScreen(
     manager: BookmarksManager,
-    rows: List<BookmarkRow>,
+    list: BookmarksList,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
     onOpen: (Int) -> Unit,
@@ -58,19 +59,22 @@ internal fun BookmarksScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         LazyColumn(
+            state = list.scroll,
             modifier = Modifier.widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics).dp)
                 .fillMaxWidth().automationResourceId("BookmarksList"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { BookmarksHeading() }
-            if (rows.isEmpty()) item { BookmarksEmpty() }
-            items(rows, key = { it.perekId }) { row ->
+            if (list.rows.isEmpty()) item { BookmarksEmpty() }
+            items(list.rows, key = { it.perekId }) { row ->
                 BookmarkItem(row, manager) { onOpen(row.perekId) }
             }
         }
     }
     BookmarkEditor(manager)
 }
+
+internal class BookmarksList(val rows: List<BookmarkRow>, val scroll: LazyListState)
 
 @Composable
 private fun BookmarksHeading() {

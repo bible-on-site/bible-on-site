@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,8 +17,10 @@ import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.recitation.RecitationSessionSnapshot
+import com.tanah.daily929.dev.search.AndroidSearchEnvironment
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import com.tanah.daily929.dev.shell.home.FeaturedCardUiState
+import com.tanah.daily929.dev.shell.parasha.ParashaScrollState
 import com.tanah.daily929.dev.shell.preferences.PerushimPackInteraction
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 
@@ -46,6 +49,10 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The learning calendar's view, kept while its route stays on the stack. */
     var learningCalendar = LearningCalendarState()
 
+    internal val bookmarkVisitScroll = mutableMapOf<Int, LazyListState>()
+    var bookmarksScroll: LazyListState? = null
+    var parashaScroll = ParashaScrollState()
+
     /** Durable preferences once startup loads them. */
     var preferences by mutableStateOf<AppPreferences?>(null)
 
@@ -56,6 +63,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     var recitationEnvironment: AndroidRecitationEnvironment? = null
     var recitationRestore: RecitationSessionSnapshot? = null
 
+    /** Shell-scoped search services shared by the unified search surface. */
+    var searchEnvironment: AndroidSearchEnvironment? = null
+
     /** The preferences pack row's shell-lifetime interaction owner. */
     var perushimPackInteraction: PerushimPackInteraction? = null
 
@@ -65,11 +75,15 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** One-shot reader interaction restoration payload consumed by the next reader construction. */
     var readerInteractionRestore: ReaderInteractionRestore? = null
 
+    /** One-shot exact perush landing carried by a search-result push, consumed by the next reader construction. */
+    var pendingSearchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null
+
     /** The offline starter snapshot when a valid cache exists. */
     var starterSnapshot by mutableStateOf<StarterSnapshotCache.StarterSnapshot?>(null)
 
     var articleStarterLoading by mutableStateOf(false)
     var dismissTanahpediaSearch: (() -> Boolean)? = null
+    var dismissParashaSelection: (() -> Boolean)? = null
     var readerArticlesOpen = false
     var articleFeature: ShellArticles? = null
 
@@ -109,3 +123,18 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** The live perek reader surface while a reader route renders — the Back pipeline consults it. */
     var readerSurface by mutableStateOf<com.tanah.daily929.dev.reader.ui.PerekReaderSurface?>(null)
 }
+
+internal fun ShellState.retainListScrollFor(stack: List<ShellRoute>) {
+    bookmarkVisitScroll.keys.retainAll { stack.getOrNull(it) == BOOKMARKS_ROUTE }
+    bookmarksScroll = if (stack.lastOrNull() == BOOKMARKS_ROUTE) {
+        bookmarkVisitScroll.getOrPut(stack.lastIndex) { LazyListState() }
+    } else {
+        null
+    }
+    val parashaList = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PARASHA_LIST)
+    if (parashaList !in stack && stack.none { it is ShellRoute.ParashaReader }) {
+        parashaScroll = ParashaScrollState()
+    }
+}
+
+private val BOOKMARKS_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS)

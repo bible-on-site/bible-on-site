@@ -9,13 +9,17 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 internal class PediaCategoryBrowsingTest {
+    private companion object {
+        const val PERSON_TYPE = "PERSON"
+    }
+
     @Test
     fun `Back restores later pages but leaving the category discards them`() = runBlocking {
         val trails = PediaCategoryTrails()
-        val category = ShellRoute.TanahpediaCategory("PERSON")
+        val category = ShellRoute.TanahpediaCategory(PERSON_TYPE)
         val stack = listOf(ShellRoute.Home, category)
         val listing = trails.at(2, category).forFilter(null)
-        val firstPage = (1..TanahpediaRepository.PAGE_SIZE).map { PediaEntity("$it", "PERSON", "$it") }
+        val firstPage = (1..TanahpediaRepository.PAGE_SIZE).map { PediaEntity("$it", PERSON_TYPE, "$it") }
         listing.fetch { firstPage }
         listing.fetch { offset ->
             assertEquals(firstPage.size, offset)
@@ -31,7 +35,7 @@ internal class PediaCategoryBrowsingTest {
 
     @Test
     fun `filter changes reset the listing and a failed page leaves the offset unchanged`() = runBlocking {
-        val browsing = PediaCategoryBrowsing()
+        val browsing = PediaCategoryBrowsing(ShellRoute.TanahpediaCategory(PERSON_TYPE))
         val all = browsing.forFilter(null)
         all.fetch { throw IOException("offline") }
         assertEquals(PediaLoad.Failed, all.load)

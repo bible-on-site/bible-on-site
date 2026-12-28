@@ -235,6 +235,7 @@ public partial class PerekPage
         _chapterRecitationSelection = false;
         _focusedPasuk = null;
         _focusedWordSpans.Clear();
+        FocusedPasukOverlay.ExitDesktopFocusScope();
         FocusedPasukOverlay.IsVisible = false;
         FocusedPasukOverlay.PerushimSource = null;
         PerekCarousel.InputTransparent = false;
@@ -399,16 +400,67 @@ public partial class PerekPage
 #endif
     }
 
+    /// <summary>
+    /// Windows keyboard activation opens the full focused-pasuk surface instead
+    /// of merely previewing audio; in selection mode it keeps Button semantics
+    /// and toggles the focused row.
+    /// </summary>
+    private async void OnPasukKeyboardActivated(object? sender, TappedEventArgs e)
+    {
+        if (ResolvePasukParameter(e.Parameter) is not { } pasuk)
+        {
+            return;
+        }
+
+        if (_viewModel.SelectedPasukNums.Count > 0)
+        {
+            await HandlePasukTapAsync(pasuk);
+        }
+        else
+        {
+            await OpenFocusedPasukAsync(pasuk);
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+C on a focused pasuk row copies the active pesukim selection when
+    /// one exists, otherwise that row — the same canonical Hebrew text shape
+    /// the selection bar copies, without hijacking copy inside editable text.
+    /// </summary>
+    private async void OnPasukCopyActivated(object? sender, TappedEventArgs e)
+    {
+        if (_viewModel.Perek is not { Pasukim: { } pasukim })
+        {
+            return;
+        }
+
+        IEnumerable<Pasuk> copied;
+        if (_viewModel.SelectedPasukNums.Count > 0)
+        {
+            copied = pasukim.Where(pasuk => _viewModel.IsPasukSelected(pasuk.PasukNum));
+        }
+        else if (ResolvePasukParameter(e.Parameter) is { } pasuk)
+        {
+            copied = [pasuk];
+        }
+        else
+        {
+            return;
+        }
+
+        var text = ScriptureShareLinkBuilder.FormatPerekText(_viewModel.Source, copied);
+        if (!string.IsNullOrEmpty(text))
+        {
+            await Clipboard.SetTextAsync(text);
+        }
+    }
+
     private async Task OpenFocusedPasukAsync(Pasuk pasuk)
     {
         if (_focusedPasuk == pasuk)
         {
             return;
         }
-
-        // The focused overlay can take the pointer release from the verse row.
-        _longPressTokenSource?.Cancel();
-        _pressedPasukNum = -1;
 
         // A pasuk preview that is still playing keeps playing into the focused
         // view — its words highlight there live and the bar can pause it.
@@ -430,6 +482,7 @@ public partial class PerekPage
         }
         FocusedPasukOverlay.SourceText = $"{_viewModel.Source} {pasuk.PasukNumHeb}";
         FocusedPasukOverlay.IsVisible = true;
+        FocusedPasukOverlay.EnterDesktopFocusScope();
         PerekCarousel.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(PerekCarousel, true);
         RefreshFocusedRecitation();

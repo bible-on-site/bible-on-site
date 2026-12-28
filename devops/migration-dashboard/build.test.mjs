@@ -19,6 +19,7 @@ import {
 	parseSpec,
 	renderHtml,
 } from "./build.mjs";
+import { migrationDriftError } from "./check-pr-drift.mjs";
 
 const spec = parseSpec(
 	[
@@ -269,6 +270,60 @@ test("builds and accepts from a repository checkout", (t) => {
 	assert.ok(readFileSync(main([], root), "utf8").includes("Fresh"));
 	const out = main(["--out", join(root, "site")], root);
 	assert.equal(out, join(root, "site", "index.html"));
+});
+
+test("requires migration accounting for each native app directory", () => {
+	for (const dir of ["app", "app-android", "app-ios"]) {
+		const error = migrationDriftError([`${dir}/src/Reader`]);
+		assert.match(error, /update docs\/app\/migration\/progress\.json/);
+		assert.match(error, /Migration-Dashboard: no-impact —/);
+	}
+});
+
+test("accepts native changes with a migration tracker update", () => {
+	assert.equal(
+		migrationDriftError([
+			"app-android/app/src/Reader.kt",
+			"docs/app/migration/progress.json",
+		]),
+		undefined,
+	);
+});
+
+test("accepts native changes with a no-impact justification", () => {
+	for (const marker of [
+		"Migration-Dashboard: no-impact — Refactors test helpers only.",
+		"Migration-Dashboard: no-impact (Refactors test helpers only.)",
+	]) {
+		assert.equal(
+			migrationDriftError(
+				["app-ios/Tests/Reader.swift"],
+				`Summary\r\n${marker}\r\n`,
+			),
+			undefined,
+		);
+	}
+});
+
+test("rejects no-impact markers without a reason", () => {
+	for (const marker of [
+		"Migration-Dashboard: no-impact",
+		"Migration-Dashboard: no-impact —   ",
+		"Migration-Dashboard: no-impact ( )",
+	]) {
+		assert.match(
+			migrationDriftError(["app/BibleOnSite/Reader.cs"], marker),
+			/non-empty explanation/,
+		);
+	}
+});
+
+test("accepts unrelated or empty diffs without migration accounting", () => {
+	assert.equal(
+		migrationDriftError(["web/app/Reader.ts", "app-ios-notes.md"]),
+		undefined,
+	);
+	assert.equal(migrationDriftError([]), undefined);
 });
 
 test("repository data is valid and every spec has criteria", () => {

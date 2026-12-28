@@ -127,6 +127,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, null,
+            MasoraUnitPickerPopup, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -339,8 +343,22 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
         base.OnNavigatedFrom(args);
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is MasoraPasukRow row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated,
+                true);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>Loads the initial unit and snaps the carousel to it.</summary>
     private async Task LoadInitialUnitAsync()

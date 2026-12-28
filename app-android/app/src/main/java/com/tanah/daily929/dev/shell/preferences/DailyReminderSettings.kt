@@ -35,6 +35,7 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reminders.DailyReminderScheduler
 import com.tanah.daily929.dev.shell.CatalogLanePayload
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.automationResourceId
 
@@ -128,13 +129,15 @@ private fun DailyReminderCard(enabled: Boolean, available: Boolean, onCheckedCha
 private fun ReminderPermissionDialog(onDismiss: () -> Unit, openSettings: () -> Unit) {
     HingeClearAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.daily_reminder_permission_title)) },
-        text = { Text(stringResource(R.string.daily_reminder_permission_body)) },
-        confirmButton = {
-            TextButton(onClick = openSettings) { Text(stringResource(R.string.daily_reminder_open_settings)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.daily_reminder_cancel)) }
-        },
+        content = HingeClearAlertContent(
+            title = { Text(stringResource(R.string.daily_reminder_permission_title)) },
+            text = { Text(stringResource(R.string.daily_reminder_permission_body)) },
+            confirmButton = {
+                TextButton(onClick = openSettings) { Text(stringResource(R.string.daily_reminder_open_settings)) }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.daily_reminder_cancel)) }
+            },
+        ),
     )
 }

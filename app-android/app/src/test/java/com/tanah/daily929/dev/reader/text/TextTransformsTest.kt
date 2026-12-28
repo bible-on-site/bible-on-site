@@ -1,13 +1,23 @@
 package com.tanah.daily929.dev.reader.text
 
+import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.content.JdbcSqliteDatabase
 import com.tanah.daily929.dev.content.repositoryFile
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
+import com.tanah.daily929.dev.reader.data.PesukimLoader
 import java.text.Normalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+
+private fun meshulavInputs(): PasukDisplayInputs = PasukDisplayInputs(
+    DivineNameMaskingOptions.DISABLED,
+    null,
+    TaamimMode.MESHULAV,
+)
 
 /**
  * Display-pipeline contract coverage: taamim variant lookup over the real
@@ -17,18 +27,6 @@ import org.junit.Test
  */
 class TextTransformsTest {
 
-    private fun nfc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-
-    private fun loadTable(): TaamimVariantsTable {
-        val file = repositoryFile("web/shared/taamim/aseret-hadibrot.json")
-        return file.inputStream().use { TaamimVariantsTable.load(it) }
-    }
-
-    private fun meshulavInputs(): PasukDisplayInputs = PasukDisplayInputs(
-        DivineNameMaskingOptions.DISABLED,
-        null,
-        TaamimMode.MESHULAV,
-    )
 
     /** Tachton/Elyon display values resolve at canonical coordinates; Meshulav keeps canonical. */
     @Test
@@ -65,10 +63,10 @@ class TextTransformsTest {
         val pasuk = Pasuk(
             perekId = 8,
             pasukNum = 17,
-            text = "הוצא הַיְצֵא",
+            text = HOTZA_TEXT,
             segments = listOf(
-                PasukSegment(PasukSegment.Type.KTIV, "הוצא", 1),
-                PasukSegment(PasukSegment.Type.QRI, "הַיְצֵ֣א", -1),
+                PasukSegment(PasukSegment.Type.KTIV, HOTZA_KTIV, 1),
+                PasukSegment(PasukSegment.Type.QRI, HOTZA_QRI, -1),
             ),
         )
         val spans = PasukDisplaySpans.build(pasuk, meshulavInputs())
@@ -80,6 +78,133 @@ class TextTransformsTest {
         assertEquals(PasukDisplaySpans.QRI_FURNITURE_SIZE_SP, open.fixedSizeSp)
         val close = spans.first { it.text == PasukDisplaySpans.QRI_CLOSE }
         assertEquals(PasukSpanColor.QRI, close.color)
+    }
+
+    /** Canonical ranges keep ktiv and divergent qri as ordered progression units in the rendered row. */
+    @Test
+    fun `canonical segment ranges track rendered ktiv and divergent qri positions`() {
+        val pasuk = Pasuk(
+            perekId = 8,
+            pasukNum = 17,
+            text = HOTZA_TEXT,
+            segments = listOf(
+                PasukSegment(PasukSegment.Type.KTIV, HOTZA_KTIV, 1),
+                PasukSegment(PasukSegment.Type.QRI, HOTZA_QRI, -1),
+            ),
+        )
+        val inputs = meshulavInputs()
+        val rendered = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+
+        val ranges = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered)
+
+        assertEquals(listOf(1, 2), ranges.map { it.canonicalIndex })
+        assertEquals(HOTZA_KTIV, rendered.substring(ranges[0].start, ranges[0].end))
+        assertEquals(HOTZA_QRI, rendered.substring(ranges[1].start, ranges[1].end))
+        assertTrue(ranges[0].end <= ranges[1].start)
+    }
+
+    /** Masking changes rendered letters but not canonical segment identity or ordering. */
+    @Test
+    fun `canonical segment ranges survive divine name masking`() {
+        val pasuk = Pasuk(
+            perekId = 1,
+            pasukNum = 1,
+            text = "וַיֹּאמֶר יְהֹוָה",
+            segments = listOf(
+                PasukSegment(PasukSegment.Type.QRI, "וַיֹּאמֶר", null),
+                PasukSegment(PasukSegment.Type.QRI, "יְהֹוָה", null),
+            ),
+        )
+        val inputs = PasukDisplayInputs(MaskingTestSupport.enabled(), null, TaamimMode.MESHULAV)
+        val rendered = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+
+        val ranges = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered)
+
+        assertEquals(listOf(1, 2), ranges.map { it.canonicalIndex })
+        assertEquals("וַיֹּאמֶר", rendered.substring(ranges[0].start, ranges[0].end))
+        assertEquals("ה'", rendered.substring(ranges[1].start, ranges[1].end))
+    }
+
+    /** A letter shared with parsha furniture still ranges only at its own canonical position. */
+    @Test
+    fun `canonical segment ranges never relocate scripture into parsha furniture`() {
+        val pasuk = Pasuk(
+            perekId = 1,
+            pasukNum = 5,
+            text = "א פ",
+            segments = listOf(
+                PasukSegment(PasukSegment.Type.QRI, "א", null),
+                PasukSegment(PasukSegment.Type.PTUHA, "", null),
+                PasukSegment(PasukSegment.Type.QRI, "פ", null),
+            ),
+        )
+        val inputs = meshulavInputs()
+        val rendered = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+
+        val ranges = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered)
+
+        assertEquals(listOf(1, 3), ranges.map { it.canonicalIndex })
+        assertEquals(rendered.lastIndexOf('פ'), ranges[1].start)
+        assertEquals("פ", rendered.substring(ranges[1].start, ranges[1].end))
+    }
+
+    /** An empty divergent qri contributes no progression unit in either the row or tikkun canonical domain. */
+    @Test
+    fun `empty divergent qri has no canonical progression unit in either domain`() {
+        val pasuk = Pasuk(
+            perekId = 1,
+            pasukNum = 1,
+            text = "אב",
+            segments = listOf(
+                PasukSegment(PasukSegment.Type.KTIV, "אב", 1),
+                PasukSegment(PasukSegment.Type.QRI, "", -1),
+            ),
+        )
+        val inputs = meshulavInputs()
+        val rendered = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+        val rowCanonical = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered).map { it.canonicalIndex }
+        val tikkunCanonical = TikkunKorimTextBuilder.buildWords(
+            listOf(pasuk),
+            repeatEachPasuk = false,
+            inputs = inputs,
+        ) { it.toString() }.asSequence()
+            .filter { it.canonicalSegmentIndex != null }
+            .flatMap { word ->
+                val first = checkNotNull(word.canonicalSegmentIndex)
+                (first until first + word.canonicalSegmentCount).asSequence()
+            }
+            .distinct()
+            .toList()
+
+        assertEquals(listOf(1), rowCanonical)
+        assertEquals(rowCanonical, tikkunCanonical)
+    }
+
+    /** The golden maqaf/qri-ktiv pasuk has one canonical domain across row ranges and tikkun shaped words. */
+    @Test
+    fun `row and tikkun canonical domains agree on the golden maqaf qri ktiv pasuk`() {
+        val database = JdbcSqliteDatabase.Factory.openReadOnly(
+            repositoryFile("app/BibleOnSite/Resources/Raw/${BundledContentDatabaseContracts.TANAH_VIEW_FILE_NAME}"),
+        )
+        val pasuk = database.use { PesukimLoader.load(it, 8) }.first { it.pasukNum == 17 }
+        val inputs = meshulavInputs()
+        val rendered = PasukDisplaySpans.build(pasuk, inputs).joinToString("") { it.text }
+        val rowCanonical = PasukDisplaySpans.canonicalSegmentRanges(pasuk, inputs, rendered).map { it.canonicalIndex }
+        val tikkunCanonical = TikkunKorimTextBuilder.buildWords(
+            listOf(pasuk),
+            repeatEachPasuk = false,
+            inputs = inputs,
+        ) { it.toString() }.asSequence()
+            .filter { it.pasukNum == pasuk.pasukNum && it.canonicalSegmentIndex != null }
+            .flatMap { word ->
+                val first = checkNotNull(word.canonicalSegmentIndex)
+                (first until first + word.canonicalSegmentCount).asSequence()
+            }
+            .distinct()
+            .toList()
+
+        assertEquals(rowCanonical, tikkunCanonical)
+        assertTrue(rowCanonical.size > 1)
     }
 
     /** Parsha markers render in the masora tint with surrounding spaces and no join spacing. */
@@ -117,4 +242,15 @@ class TextTransformsTest {
         val text = spans.joinToString("") { it.text }
         assertEquals(nfc("כָּל־הַחַיָּה"), nfc(text))
     }
+}
+
+private const val HOTZA_TEXT = "הוצא הַיְצֵא"
+private const val HOTZA_KTIV = "הוצא"
+private const val HOTZA_QRI = "הַיְצֵ֣א"
+
+private fun nfc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
+
+private fun loadTable(): TaamimVariantsTable {
+    val file = repositoryFile("web/shared/taamim/aseret-hadibrot.json")
+    return file.inputStream().use { TaamimVariantsTable.load(it) }
 }

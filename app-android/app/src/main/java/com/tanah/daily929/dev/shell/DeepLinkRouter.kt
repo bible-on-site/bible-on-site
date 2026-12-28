@@ -5,6 +5,7 @@ import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.navigation.retarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
 
 /**
  * Shell-side deep-link routing exactly as the home-navigation model specifies:
@@ -83,7 +84,7 @@ internal class DeepLinkRouter(
 
 internal fun PerekReaderSurface.openScriptureLink(target: AppLink.Target) {
     deliverScriptureLink(target, leaveArticles = { if (articleMode.open) articleMode.show(false) }) { perek, pasuk ->
-        openLandingAt(perek, pasuk)
+        openLandingAt(perek, pasuk?.let { ReaderLandingTarget.Pasuk(it) })
     }
 }
 

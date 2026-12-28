@@ -2,10 +2,6 @@ package com.tanah.daily929.dev
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,9 +9,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.reader.illustrations.DARK_FRAME
+import com.tanah.daily929.dev.reader.illustrations.LIGHT_FRAME
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationImageLoader
-import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,16 +29,18 @@ class PerekIllustrationGalleryUiAutomatorTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val context: Context = instrumentation.targetContext
 
-    /** The app goes offline so a live starter refresh cannot replace the fixture metadata. */
+    /** The app goes offline and starts empty so no prior test or live refresh can replace the fixture metadata. */
     @Before
-    fun goOffline() {
+    fun isolateStoreAndGoOffline() {
         assumeTrue(context.packageName.endsWith(".internal") || context.packageName.endsWith(".production"))
         setNetwork(device, enabled = false)
+        resetPerekIllustrationStore()
     }
 
-    /** Leaves the device as other suites expect it. */
+    /** Leaves both the process-wide fixture store and the device network as other suites expect them. */
     @After
-    fun restoreNetwork() {
+    fun resetStoreAndRestoreNetwork() {
+        resetPerekIllustrationStore()
         setNetwork(device, enabled = true)
     }
 
@@ -83,6 +81,46 @@ class PerekIllustrationGalleryUiAutomatorTest {
         assertTrue(!resource(device, NEXT_BUTTON).isEnabled)
         resource(device, PREVIOUS_BUTTON).click()
         awaitPosition(device, "1/2")
+    }
+
+    /** Live uiMode changes repaint the gallery while the same activity instance survives. */
+    @Test
+    fun liveNightModeChangeRepaintsGalleryWithoutRecreatingActivity() {
+        openPerekWithGallery(device, context, count = 2)
+        val activity = checkNotNull(instrumentation.resumedActivity())
+        val initialNightMode = nightMode(device)
+        try {
+            setNightMode(device, NIGHT_MODE_NO)
+            awaitPerekIllustrationGalleryPalette(
+                instrumentation,
+                activity,
+                dark = false,
+                frame = LIGHT_FRAME,
+                timeoutMs = TIMEOUT_MS,
+            )
+
+            setNightMode(device, NIGHT_MODE_YES)
+            awaitPerekIllustrationGalleryPalette(
+                instrumentation,
+                activity,
+                dark = true,
+                frame = DARK_FRAME,
+                timeoutMs = TIMEOUT_MS,
+            )
+            assertTrue("activity was recreated entering night mode", instrumentation.resumedActivity() === activity)
+
+            setNightMode(device, NIGHT_MODE_NO)
+            awaitPerekIllustrationGalleryPalette(
+                instrumentation,
+                activity,
+                dark = false,
+                frame = LIGHT_FRAME,
+                timeoutMs = TIMEOUT_MS,
+            )
+            assertTrue("activity was recreated leaving night mode", instrumentation.resumedActivity() === activity)
+        } finally {
+            setNightMode(device, initialNightMode)
+        }
     }
 
     /** Vertical intent is chapter scrolling. */
@@ -129,6 +167,13 @@ class PerekIllustrationGalleryUiAutomatorTest {
     }
 }
 
+private fun nightMode(device: UiDevice): String =
+    device.executeShellCommand("cmd uimode night").substringAfter(':').trim()
+
+private fun setNightMode(device: UiDevice, mode: String) {
+    device.executeShellCommand("cmd uimode night $mode")
+}
+
 private fun setNetwork(device: UiDevice, enabled: Boolean) {
     val verb = if (enabled) "enable" else "disable"
     device.executeShellCommand("svc wifi $verb")
@@ -151,46 +196,11 @@ private fun openPerekWithGallery(device: UiDevice, context: Context, count: Int)
 private fun publishFixture(context: Context, count: Int) {
     val directory = File(context.cacheDir, PerekIllustrationImageLoader.CACHE_DIRECTORY)
     directory.mkdirs()
-    val loader = PerekIllustrationImageLoader(directory, "")
-    val illustrations = (1..count).map { number ->
-        val key = "android-test/illustration-$number.webp"
-        writeFixtureImage(loader.cacheFile(key), number)
-        GetStarterOperation.PerekIllustration(
-            id = number,
-            perekId = 11,
-            sortOrder = number,
-            altText = "איור בדיקה $number",
-            caption = "איור בדיקה $number",
-            captionMarkdown = "**איור** בדיקה $number",
-            description = null,
-            credit = "בדיקה",
-            variants = listOf(
-                GetStarterOperation.PerekIllustrationVariant("display", "webp", 800, 450, key, bytes = null),
-            ),
-        )
+    for (illustration in perekIllustrationFixture(count)) {
+        val key = illustration.variants.single().s3Key
+        writePerekIllustrationWebpFixture(PerekIllustrationImageLoader.cacheFile(directory, key), illustration.id)
     }
-    PerekIllustrationStore.publish(
-        GetStarterOperation.StarterSnapshot(
-            revision = "android-test",
-            authors = emptyList(),
-            articles = emptyList(),
-            perekArticlesCounters = emptyList(),
-            articleHebrewDateOverrides = emptyList(),
-            perekIllustrations = illustrations,
-        ),
-    )
-}
-
-private fun writeFixtureImage(target: File, number: Int) {
-    val bitmap = Bitmap.createBitmap(800, 450, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    canvas.drawColor(Color.HSVToColor(floatArrayOf(number * 100f, 0.5f, 0.8f)))
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 240f
-        textAlign = Paint.Align.CENTER
-    }
-    canvas.drawText(number.toString(), 400f, 310f, paint)
-    target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    publishPerekIllustrationFixture(count)
 }
 
 private fun resource(device: UiDevice, name: String): UiObject2 {
@@ -233,3 +243,5 @@ private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
 private const val OPENED_PEREK = "בראשית יא"
 private const val PREVIOUS_PEREK = "בראשית י"
 private const val TIMEOUT_MS = 20_000L
+private const val NIGHT_MODE_NO = "no"
+private const val NIGHT_MODE_YES = "yes"

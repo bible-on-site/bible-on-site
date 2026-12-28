@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.shell.parasha
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,19 +27,57 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskOption
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
-import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
+import com.tanah.daily929.dev.reader.ui.scriptureTaamimMode
+import com.tanah.daily929.dev.shell.DivisionReaderActions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /** User actions emitted by [ParashaReaderContent]. */
-internal class ParashaReaderCallbacks(
-    val onBackToList: () -> Unit,
+internal class ParashaNavigation(
     val onSelectParasha: (Int) -> Unit,
-    val onSelectAliyahCustom: (String) -> Unit,
-    val onSelectHaftaraCustom: (String) -> Unit,
     val onOpenPerek: (Int) -> Unit,
 )
+
+internal fun parashaReaderActions(
+    adjacent: Pair<ParashaUnit?, ParashaUnit?>,
+    onSelectParasha: (Int) -> Unit,
+): DivisionReaderActions {
+    val (previous, next) = adjacent
+    return DivisionReaderActions(
+        previous = previous?.let { unit -> { onSelectParasha(unit.unitId) } },
+        next = next?.let { unit -> { onSelectParasha(unit.unitId) } },
+    )
+}
+
+internal class ParashaReaderCallbacks(
+    val onShowPicker: () -> Unit,
+    val onOpenPerek: (Int) -> Unit,
+    val unitActions: DivisionReaderActions,
+    val onSelectAliyahCustom: (String) -> Unit,
+    val onSelectHaftaraCustom: (String) -> Unit,
+)
+
+internal class ParashaScrollState {
+    val catalog = LazyListState()
+    val readingModes = ParashaReadingModes()
+    val selection = ParashaSelection()
+    private var readerUnitId: Int? = null
+    private var readerState = LazyListState()
+
+    fun readerFor(unitId: Int): LazyListState {
+        if (readerUnitId != unitId) {
+            readerUnitId = unitId
+            readerState = LazyListState()
+        }
+        return readerState
+    }
+
+    fun openPerek(perekId: Int, navigate: (Int) -> Unit) {
+        readerState = LazyListState(readerState.firstVisibleItemIndex, readerState.firstVisibleItemScrollOffset)
+        navigate(perekId)
+    }
+}
 
 /** Observable UI state and background loader for the native Parasha list and reader. */
 internal class ParashaUiState(
@@ -216,7 +255,7 @@ internal fun parashaDisplayInputs(
                 shaddai = NameReplacement(DivineNameMaskOption.AS_IS),
             ),
             taamim = taamim,
-            taamimMode = TaamimMode.MESHULAV,
+            taamimMode = preferences.scriptureTaamimMode(),
         )
     }
     return PasukDisplayInputs(
@@ -239,11 +278,7 @@ internal fun parashaDisplayInputs(
             ),
         ),
         taamim = taamim,
-        taamimMode = when (preferences.taamimMode) {
-            AppPreferences.TAAMIM_TACHTON -> TaamimMode.TACHTON
-            AppPreferences.TAAMIM_ELYON -> TaamimMode.ELYON
-            else -> TaamimMode.MESHULAV
-        },
+        taamimMode = preferences.scriptureTaamimMode(),
     )
 }
 

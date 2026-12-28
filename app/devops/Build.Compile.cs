@@ -67,7 +67,7 @@ partial class Build
 
     Target CompileWindows => _ => _
         .Description("Build Windows target only (fast development build)")
-        .DependsOn(RestoreWindows)
+        .DependsOn(RestoreWindows, RestoreTests)
         .Executes(() =>
         {
             if (WindowsE2ECoverage)

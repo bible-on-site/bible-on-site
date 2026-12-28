@@ -18,6 +18,7 @@ import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.perushim.AndroidPerushimEnvironment
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
@@ -26,6 +27,8 @@ import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
 import com.tanah.daily929.dev.reader.text.TikkunKorimTextBuilder
 import com.tanah.daily929.dev.reader.ui.perushim.PerushimSurfaceController
+import com.tanah.daily929.dev.search.AndroidSearchEnvironment
+import com.tanah.daily929.dev.search.SearchResult
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import io.github.doradsoft.flipbook.FlipBook
@@ -53,12 +56,14 @@ class PerekReaderSurface(
     private val handler: Handler,
     private val background: ExecutorService,
     environments: Environments,
-) : FrameLayout(context), PerekReaderController.Listener {
+) : FrameLayout(context) {
 
     /** Services that the shell makes available together for each reader session. */
     class Environments(
         val perushim: AndroidPerushimEnvironment,
         val recitation: AndroidRecitationEnvironment,
+        /** Unified search services — absent only in tests or before startup finishes wiring them. */
+        val search: AndroidSearchEnvironment? = null,
     )
 
     /** Outward actions the shell wires. */
@@ -74,18 +79,21 @@ class PerekReaderSurface(
 
         /** An in-app commentary perek link navigates natively. */
         fun onOpenPerekLink(target: com.tanah.daily929.dev.links.AppLink.Target)
+
+        /** A chapter-search result outside the inline pasuk/perush corpus navigates through the shell. */
+        fun onOpenSearchResult(result: SearchResult)
     }
 
     /** The shell-wired outward actions. */
     var callbacks: Callbacks? = null
 
-    /** Reports the visible pasuk after user-driven or intentional reading movement. */
-    internal var onPasukPositionChanged: ((perekId: Int, pasukNum: Int) -> Unit)? = null
+    /** Reports the visible reading position after user-driven or intentional reading movement. */
+    internal var onPasukPositionChanged: ((perekId: Int, anchor: PasukViewportAnchor) -> Unit)? = null
 
     private val pasukLandingRequest = PasukLandingRequest()
 
-    /** A pending pasuk landing — scroll+highlight after the chapter loads. */
-    private val pendingPasukLanding: Int? get() = pasukLandingRequest.target
+    /** Whether an intentional scripture/commentary landing still waits for content settlement. */
+    private val hasPendingLanding: Boolean get() = pasukLandingRequest.target != null
 
     private data class SegmentLanding(val perekId: Int, val pasuk: Int, val segments: IntRange)
 
@@ -95,6 +103,7 @@ class PerekReaderSurface(
     var pendingFocusedPasuk: Int? = null
 
     internal val carousel = FlipBook(context, pageRange = 1..LAST_PEREK_ID, direction = ReadingDirection.RIGHT_TO_LEFT)
+    internal val readerInput = ReaderInput(this)
     internal val topChrome = LinearLayout(context)
     private val titleButton = alHeperekTextView(context, AlHeperekFace.Bold)
     private val menuButton = TextView(context).apply { typeface = Typeface.SANS_SERIF }
@@ -111,17 +120,20 @@ class PerekReaderSurface(
     internal val recitation by lazy { RecitationSurfaceController(this, environments.recitation) }
     internal var chromeVisible = true
     internal var fullscreen = false
+    private val chromeIdle = ReaderChromeIdle(this, handler)
     private var lastAnchorPasuk = 1
     private val resizeAnchor = ReaderPasukAnchor()
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
+    private val dockMode = DockModeController()
     internal val articleMode = ReaderArticleMode(context, { displayedPerekId }) { open ->
         carousel.visibility = if (open) View.INVISIBLE else View.VISIBLE
         progressTrack.visibility = if (open) View.INVISIBLE else View.VISIBLE
         perushimButton.isEnabled = !open
-        updateDockMode(open)
+        dockMode.update(open)
         if (open) {
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.close()
             perushimChrome.selector.close()
         }
@@ -134,14 +146,17 @@ class PerekReaderSurface(
     internal val menu = ReaderMenuController(this)
     internal val selectionChrome = SelectionChromeController(this)
 
-    private fun updateDockMode(articlesOpen: Boolean) {
-        readingTab.isSelected = !articlesOpen
-        val highlight = ReaderTheme.primaryInk(ReaderTheme.isDark(context))
-        readingTab.setBackgroundColor(if (articlesOpen) Color.TRANSPARENT else highlight)
-        articleMode.button?.setBackgroundColor(if (articlesOpen) highlight else Color.TRANSPARENT)
-        val selectedInk = if (ReaderTheme.isDark(context)) Color.BLACK else Color.WHITE
-        readingTab.setTextColor(if (articlesOpen) Color.WHITE else selectedInk)
-        articleMode.button?.setTextColor(if (articlesOpen) selectedInk else Color.WHITE)
+    /** Reading/articles dock selection tint, kept outside the surface's behavioral function budget. */
+    private inner class DockModeController {
+        fun update(articlesOpen: Boolean) {
+            readingTab.isSelected = !articlesOpen
+            val highlight = ReaderTheme.primaryInk(ReaderTheme.isDark(context))
+            readingTab.setBackgroundColor(if (articlesOpen) Color.TRANSPARENT else highlight)
+            articleMode.button?.setBackgroundColor(if (articlesOpen) highlight else Color.TRANSPARENT)
+            val selectedInk = if (ReaderTheme.isDark(context)) Color.BLACK else Color.WHITE
+            readingTab.setTextColor(if (articlesOpen) Color.WHITE else selectedInk)
+            articleMode.button?.setTextColor(if (articlesOpen) selectedInk else Color.WHITE)
+        }
     }
     internal val navigation = ReaderNavigation()
     internal val pageRenderer = PageRenderer()
@@ -164,6 +179,18 @@ class PerekReaderSurface(
     internal val exitFullscreenButton = ReaderExitFullscreenButton(context)
     private val themeController = ThemeController()
 
+    /** The floating chapter-search overlay — created when the composition supplies search services. */
+    internal val searchOverlay: ReaderSearchOverlay? = environments.search?.let { ReaderSearchOverlay(this, it) }
+
+    internal val typography = ReaderTypographyObserver(preferences) {
+        refreshPerushimPages()
+        perushimChrome.focusedPasuk.displayInputsChanged()
+        reanchorReadingPosition()
+    }
+
+    /** Controller events are one cohesive inbound adapter instead of surface-level behavior. */
+    private val controllerListener = ControllerListener()
+
     init {
         // The Compose adapter owns the single migration-facing PerekReaderSurface
         // resource id so validation lanes and production never duplicate it.
@@ -180,16 +207,18 @@ class PerekReaderSurface(
                 callbacks?.onOpenPerekLink(target)
             }
         }
-        controller.listener = this
-        carousel.keyboardTurnsAllowed = {
-            !menuOverlayFrame.isVisible && !controller.selectionActive &&
-                !perushimChrome.focusedPasuk.overlay.isShowing &&
-                (!perushimChrome.sheetOpen || perushimChrome.companionPaneActive)
-        }
+        controller.listener = controllerListener
+        carousel.keyboardTurnsAllowed = { readerInput.pagerMayTurnWithKey }
         carousel.adapter = object : FlipBook.PageAdapter {
             override fun bindPage(position: Int, recycled: View?): View {
                 val page = recycled as? PerekPageContentView ?: PerekPageContentView(context)
                 page.callbacks = pageCallbacks
+                page.onWheelOverflow = { delta ->
+                    carousel.currentPage() === page && readerInput.overflow(delta)
+                }
+                page.scrollView.onEdgeDrag = {
+                    if (carousel.currentPage() === page) chromeIdle.onReadingMovement()
+                }
                 if (page.perekId != position) {
                     page.bind(position)
                 }
@@ -206,6 +235,7 @@ class PerekReaderSurface(
                 displayedPerekId = position
                 perushimChrome.loadPerek(position)
                 recitation.refresh()
+                chromeIdle.reset()
                 navigation.refreshChrome()
                 (carousel.currentPage() as? PerekPageContentView)?.let { page ->
                     page.scrollProbe.publishScrollAnchor()
@@ -263,7 +293,7 @@ class PerekReaderSurface(
         if (paletteChanged) {
             // Text spans and rendered rows cache foreground colors, so the same
             // invalidation path used by typography preferences repaints them.
-            onDisplayInputsChanged()
+            controllerListener.onDisplayInputsChanged()
         }
     }
 
@@ -275,7 +305,7 @@ class PerekReaderSurface(
             val chrome = ReaderTheme.chromeBackground(dark)
             topChrome.setBackgroundColor(chrome)
             bottomBar.setBackgroundColor(chrome)
-            updateDockMode(articleMode.open)
+            dockMode.update(articleMode.open)
             selectionBarFrame.setBackgroundColor(ReaderTheme.selectionBackground(dark))
             progressFill.setFillColor(ReaderTheme.primaryInk(dark))
             perushimChrome.progressHairline.view.setFillColor(ReaderTheme.commentaryInk(dark))
@@ -287,20 +317,54 @@ class PerekReaderSurface(
 
     // --- Navigation entry ----------------------------------------------------
 
-    /** Opens the reader at [perekId] — the shell's initial resolution or a link retarget. */
-    internal fun openLandingAt(perekId: Int, pasuk: Int?, segments: IntRange? = null) {
+    /**
+     * Opens the reader at a scripture or exact search landing target. Null
+     * [target] opens the perek itself; [segments] optionally carries the
+     * process-restoration highlight of a scripture hit.
+     */
+    internal fun openLandingAt(
+        perekId: Int,
+        target: ReaderLandingTarget?,
+        segments: IntRange? = null,
+        userInitiated: Boolean = false,
+    ) {
         if (perekId !in carousel.pageRange) return
+        chromeIdle.reset()
+        leaveTikkunForPerushLanding(target)
         pageRenderer.clearLanding()
-        pasukLandingRequest.target = pasuk
+        pasukLandingRequest.target = target
+        val pasuk = target?.pasukNumber
         if (pasuk != null && segments != null) {
             segmentLanding = SegmentLanding(perekId, pasuk, segments)
         }
+        openInternal(perekId, userInitiated)
+    }
+
+    /** Lands an exact target on the already displayed page after applying its required content mode. */
+    internal fun openLandingOnCurrentPage(target: ReaderLandingTarget) {
+        leaveTikkunForPerushLanding(target)
+        pageRenderer.clearLanding()
+        (carousel.currentPage() as? PerekPageContentView)?.let { page ->
+            page.post { page.pasukLanding.scrollAfterLayout(target) }
+        }
+    }
+
+    private fun leaveTikkunForPerushLanding(target: ReaderLandingTarget?) {
+        if (target is ReaderLandingTarget.Perush && controller.modes.tikkunKorimEnabled) {
+            // Inline commentary exists only in the pesukim rows; an exact perush
+            // landing intentionally leaves the continuous tikkun flow.
+            controller.modes.toggleTikkunKorim()
+        }
+    }
+
+    private fun openInternal(perekId: Int, userInitiated: Boolean) {
+        if (perekId !in carousel.pageRange) return
         if (perekId == displayedPerekId) {
             // Re-rendering is deliberate: the landing remains pending while the
             // chapter or commentary generation is still settling, then the real
             // payload path consumes it exactly once. A same-perek link therefore
             // cannot lose its anchor to a spinner frame.
-            if (pendingPasukLanding != null) {
+            if (hasPendingLanding) {
                 (carousel.currentPage() as? PerekPageContentView)?.let { page ->
                     pageRenderer.renderPageState(page, perekId)
                 }
@@ -310,7 +374,7 @@ class PerekReaderSurface(
         }
         displayedPerekId = perekId
         recitation.reset()
-        controller.navigateTo(perekId, userInitiated = false)
+        controller.navigateTo(perekId, userInitiated = userInitiated)
         // Reset the commentary generation before the snap can render a memoized
         // payload. Otherwise a preloaded adjacent perek would momentarily consume
         // its landing against the previous perek's settled chapter snapshot.
@@ -324,27 +388,43 @@ class PerekReaderSurface(
         super.onSizeChanged(w, h, oldw, oldh)
         val wasLaidOut = oldw > 0 && oldh > 0
         val hasViewport = w > 0 && h > 0
-        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { pendingPasukLanding == null }
-        if (wasLaidOut && hasViewport && anchor != null) {
-            val topInsetPx = if (topChrome.isVisible) topChrome.height else 0
-            (carousel.currentPage() as? PerekPageContentView)?.scrollToPasukAfterLayout(anchor, topInsetPx)
+        if (wasLaidOut && hasViewport) {
+            reanchorReadingPosition()
         }
     }
 
+    /** Restores the durable canonical reading edge after a reflow that is not user movement. */
+    private fun reanchorReadingPosition() {
+        val anchor = resizeAnchor.forPerek(displayedPerekId).takeIf { !hasPendingLanding } ?: return
+        (carousel.currentPage() as? PerekPageContentView)?.scrollToPasukAfterLayout(
+            pasukNum = anchor.pasukNum,
+            topInsetPx = topReadingInsetPx,
+            anchorFractionMilli = anchor.intraPasukFractionMilli,
+            anchorCopyIndex = anchor.copyIndex,
+        )
+    }
+
+    /** The reading edge below whichever top selection/chrome surface currently occludes the viewport. */
+    private val topReadingInsetPx: Int
+        get() = when {
+            topChrome.isVisible -> topChrome.height
+            selectionBarFrame.isVisible -> selectionBarFrame.height
+            else -> 0
+        }
+
     /** True when a foreground reader surface consumes the Back press first. */
     fun backConsumed(): Boolean {
-        // Foreground-first: exit fullscreen and menu keep their prior ownership;
-        // the focused pasuk then closes before the sheet preserved beneath it.
         return when {
-            fullscreen -> {
-                navigation.setFullscreen(false)
-                true
-            }
+            searchOverlay?.handleBack() == true -> true
             menuOverlayFrame.isVisible -> {
                 menu.hideMenu()
                 true
             }
             perushimChrome.focusedPasuk.close() -> true
+            fullscreen -> {
+                navigation.setFullscreen(false)
+                true
+            }
             perushimChrome.selector.close() -> true
             articleMode.open -> {
                 articleMode.show(false)
@@ -368,46 +448,53 @@ class PerekReaderSurface(
             return
         }
         released = true
+        chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()
+        typography.release()
+        searchOverlay?.close()
         perushimChrome.close()
         controller.close()
     }
 
     // --- Controller listener ---------------------------------------------------
 
-    override fun onLoadState(perekId: Int, state: PerekReaderController.LoadState) {
-        (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
-            pageRenderer.renderPageState(page, perekId, state)
+    /** Inbound controller events, kept together away from the view's outward behavior. */
+    private inner class ControllerListener : PerekReaderController.Listener {
+        private var hadSelection = false
+
+        override fun onLoadState(perekId: Int, state: PerekReaderController.LoadState) {
+            (carousel.pageAt(perekId) as? PerekPageContentView)?.let { page ->
+                pageRenderer.renderPageState(page, perekId, state)
+            }
+            if (perekId == displayedPerekId) {
+                recitation.refresh()
+            }
         }
-        if (perekId == displayedPerekId) {
+
+        override fun onDisplayInputsChanged() {
+            if (controller.modes.tikkunKorimEnabled) {
+                recitation.reset()
+            }
             recitation.refresh()
+            perushimChrome.focusedPasuk.displayInputsChanged()
+            refreshPerushimPages()
+            reanchorReadingPosition()
+        }
+
+        override fun onSelectionChanged() {
+            // Clearing the last selected pasuk ends the session it anchored.
+            val cleared = hadSelection && !controller.selectionActive
+            hadSelection = controller.selectionActive
+            if (controller.selectionActive) {
+                recitation.leaveChapterSelection()
+            } else if (cleared) {
+                recitation.reset()
+            }
+            recitation.refresh()
+            (carousel.currentPage() as? PerekPageContentView)?.applySelection(controller.selectedPasukNums)
         }
     }
-
-    override fun onDisplayInputsChanged() {
-        if (controller.modes.tikkunKorimEnabled) {
-            recitation.reset()
-        }
-        recitation.refresh()
-        perushimChrome.focusedPasuk.displayInputsChanged()
-        refreshPerushimPages()
-    }
-
-    override fun onSelectionChanged() {
-        // Clearing the last selected pasuk ends the session it anchored.
-        val cleared = hadSelection && !controller.selectionActive
-        hadSelection = controller.selectionActive
-        if (controller.selectionActive) {
-            recitation.leaveChapterSelection()
-        } else if (cleared) {
-            recitation.reset()
-        }
-        recitation.refresh()
-        (carousel.currentPage() as? PerekPageContentView)?.applySelection(controller.selectedPasukNums)
-    }
-
-    private var hadSelection = false
 
     /** Re-renders realized carousel pages whose inline commentary derives from the shared feature snapshot. */
     internal fun refreshPerushimPages() {
@@ -427,18 +514,18 @@ class PerekReaderSurface(
                 controller.toggleSelection(pasuk.pasukNum)
                 return
             }
-            if (!chromeVisible) {
-                navigation.showChrome(true)
-            }
+            chromeIdle.revealForInteraction()
             recitation.requests.playPasuk(pasuk)
         }
 
         override fun onPasukDoubleTap(pasuk: Pasuk) {
+            chromeIdle.revealForInteraction()
             perushimChrome.focusedPasuk.open(pasuk)
         }
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
+                chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
             }
         }
@@ -451,6 +538,8 @@ class PerekReaderSurface(
             controller.loads.startLoad(displayedPerekId)
         }
 
+        override fun topChromeObstructionPx(): Int = topReadingInsetPx
+
         override fun bottomChromeObstructionPx(): Int {
             val bottomChromeVisible = !fullscreen && bottomBar.isVisible
             return if (bottomChromeVisible) {
@@ -462,7 +551,7 @@ class PerekReaderSurface(
 
         override fun onScrollAnchor(
             perekId: Int,
-            anchorPasukNum: Int,
+            anchor: PasukViewportAnchor,
             contentEndVisible: Boolean,
             change: ReaderAnchorChange,
         ) {
@@ -470,25 +559,19 @@ class PerekReaderSurface(
                 return
             }
             val durableAnchor = resizeAnchor.forPerek(perekId)
-            pasukLandingRequest.positionToSave(anchorPasukNum, change, durableAnchor)?.let { position ->
-                onPasukPositionChanged?.invoke(perekId, position)
-            }
-            lastAnchorPasuk = anchorPasukNum
-            val intentional = change == ReaderAnchorChange.MOVEMENT || change == ReaderAnchorChange.LANDING
-            resizeAnchor.update(perekId, anchorPasukNum, intentional)
+            val position = pasukLandingRequest.positionToSave(anchor, change, durableAnchor)
+            position?.let { onPasukPositionChanged?.invoke(perekId, it) }
+            lastAnchorPasuk = anchor.pasukNum
+            val intentional = change == ReaderAnchorChange.MOVEMENT ||
+                (change == ReaderAnchorChange.LANDING && position != null)
+            resizeAnchor.update(perekId, anchor, intentional)
             contentEndReached = contentEndVisible
-            perushimChrome.progressHairline.scrollAnchor(anchorPasukNum, contentEndVisible)
-            refreshProgress()
-            if (change != ReaderAnchorChange.MOVEMENT || controller.selectionActive || recitation.ownsBar) {
-                return
-            }
-            // Progress measurement never owns chrome. User scroll normally hides
-            // it; in תיקון קוראים the same gesture reveals it because taps are
-            // reserved for the marks and the menu is the mode's exit path.
-            if (controller.modes.tikkunKorimEnabled) {
-                navigation.showChrome(true)
-            } else if (chromeVisible) {
-                navigation.showChrome(false)
+            perushimChrome.progressHairline.scrollAnchor(anchor.pasukNum, contentEndVisible)
+            navigation.refreshProgress()
+            when (change) {
+                ReaderAnchorChange.MOVEMENT -> chromeIdle.onReadingMovement()
+                ReaderAnchorChange.LANDING -> chromeIdle.onReadingLanding()
+                else -> Unit
             }
         }
 
@@ -497,37 +580,6 @@ class PerekReaderSurface(
                 pageRenderer.consumePendingPasukLandingIfReady()
             }
         }
-    }
-
-    // --- Progress hairline --------------------------------------------------------
-
-    /** Word-weighted fraction — pure engine over measured anchors. */
-    internal fun refreshProgress() {
-        val state = controller.loads.loadState(displayedPerekId)
-        if (state !is PerekReaderController.LoadState.Loaded) {
-            return
-        }
-        val units = state.payload.progressUnits
-        if (units.isEmpty()) {
-            // Missing metrics hide the hairline — they never block reading.
-            progressFill.visibility = View.GONE
-            return
-        }
-        progressFill.visibility = View.VISIBLE
-        val anchorIndex = ReadingProgressEngine.indexOfPasuk(units, lastAnchorPasuk)
-        // The viewport anchor knows only the first visible pasuk — words within
-        // it count as unread until the next pasuk arrives, exactly the
-        // conservative share the reference engine pins for index-only call sites.
-        val fraction = ReadingProgressEngine.fraction(
-            units = units,
-            totalWords = state.payload.totalWords,
-            anchorUnitIndex = anchorIndex.coerceAtLeast(0),
-            insideUnitFraction = 0.0,
-            contentEndVisible = contentEndReached,
-        )
-        // The control itself stays full-width like MAUI's ProgressBar; only its
-        // painted fraction changes, preserving the accessible automation node at zero progress.
-        progressFill.setProgressFraction(fraction.toFloat())
     }
 
     /** Chrome construction grouped away from the surface's runtime behavior. */
@@ -558,7 +610,7 @@ class PerekReaderSurface(
             }
             titleButton.setOnClickListener {
                 // Tap reveals hidden chrome first; the picker opens on visible chrome.
-                if (chromeVisible) callbacks?.onOpenPicker() else navigation.showChrome(true)
+                if (chromeVisible) chromeIdle.openPicker() else chromeIdle.revealForInteraction()
             }
             menuButton.id = R.id.ReaderMenuButton
             ProductionAutomation.apply(menuButton, "ReaderMenuButton")
@@ -606,7 +658,7 @@ class PerekReaderSurface(
 
             val dock = dockRow()
             val picker = barButton("ניווט בתנ\"ך", View.NO_ID, description = "ניווט בתנ\"ך ובחירת ספר ופרק") {
-                callbacks?.onOpenPicker()
+                chromeIdle.openPicker()
             }
             dock.addView(picker)
             fitDockLabel(picker)
@@ -636,7 +688,7 @@ class PerekReaderSurface(
                 perushimButton,
                 LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, EDGE_BAR_BUTTON_WEIGHT),
             )
-            updateDockMode(articleMode.open)
+            dockMode.update(articleMode.open)
         }
 
         private fun fitDockLabel(button: TextView) {
@@ -758,12 +810,14 @@ class PerekReaderSurface(
                 perushimChrome.loadPerek(target)
                 carousel.snapTo(target)
                 recitation.refresh()
+                chromeIdle.reset()
                 refreshChrome()
             }
         }
 
         /** Fullscreen hides the interactive chrome; the reading hairlines stay on the reading surface. */
         fun setFullscreen(enabled: Boolean) {
+            chromeIdle.cancel()
             fullscreen = enabled
             themeController.applyPalette()
             if (enabled) {
@@ -781,15 +835,44 @@ class PerekReaderSurface(
         }
 
         /** Shows or hides the floating chrome — selection mode keeps the toolbar hidden. */
-        fun showChrome(visible: Boolean) {
+        fun showChrome(visible: Boolean, dockVisible: Boolean = visible) {
             chromeVisible = visible
             if (!fullscreen) {
                 val covered = controller.selectionActive || recitation.ownsBar
                 topChrome.visibility = if (visible && !covered) View.VISIBLE else View.GONE
-                bottomBar.visibility = if (visible) View.VISIBLE else View.GONE
+                bottomBar.visibility = if (dockVisible) View.VISIBLE else View.GONE
             }
             ReaderProgressPlacement.update(this@PerekReaderSurface)
             republishCurrentScrollAnchor()
+        }
+
+        /** Word-weighted fraction — pure engine over measured anchors. */
+        internal fun refreshProgress() {
+            val state = controller.loads.loadState(displayedPerekId)
+            if (state !is PerekReaderController.LoadState.Loaded) {
+                return
+            }
+            val units = state.payload.progressUnits
+            if (units.isEmpty()) {
+                // Missing metrics hide the hairline — they never block reading.
+                progressFill.visibility = View.GONE
+                return
+            }
+            progressFill.visibility = View.VISIBLE
+            val anchorIndex = ReadingProgressEngine.indexOfPasuk(units, lastAnchorPasuk)
+            // The viewport anchor knows only the first visible pasuk — words within
+            // it count as unread until the next pasuk arrives, exactly the
+            // conservative share the reference engine pins for index-only call sites.
+            val fraction = ReadingProgressEngine.fraction(
+                units = units,
+                totalWords = state.payload.totalWords,
+                anchorUnitIndex = anchorIndex.coerceAtLeast(0),
+                insideUnitFraction = 0.0,
+                contentEndVisible = contentEndReached,
+            )
+            // The control itself stays full-width like MAUI's ProgressBar; only its
+            // painted fraction changes, preserving the accessible automation node at zero progress.
+            progressFill.setProgressFraction(fraction.toFloat())
         }
 
         /** Refreshes title and progress after navigation. */
@@ -813,19 +896,33 @@ class PerekReaderSurface(
          * would let commentary above the target push the landing away.
          */
         internal fun consumePendingPasukLandingIfReady() {
-            if (pendingPasukLanding == null) return
+            val pendingTarget = pasukLandingRequest.target ?: return
             val page = carousel.currentPage() as? PerekPageContentView ?: return
-            val taamimTablePending = controller.modes.taamimMode() != TaamimMode.MESHULAV &&
+            pasukLandingRequest.takeIfReady(landingReady(page, pendingTarget))?.let { target ->
+                val resizePosition = when (target) {
+                    is ReaderLandingTarget.Pasuk -> target.anchor
+                    is ReaderLandingTarget.Perush -> PasukViewportAnchor(target.pasukNumber)
+                }
+                resizeAnchor.update(displayedPerekId, resizePosition, intentional = true)
+                page.pasukLanding.scrollAfterLayout(target)
+            }
+        }
+
+        private fun landingReady(page: PerekPageContentView, target: ReaderLandingTarget): Boolean =
+            page.perekId == displayedPerekId && targetContentReady(page, target) && !taamimTablePending() &&
+                perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
+
+        private fun targetContentReady(page: PerekPageContentView, target: ReaderLandingTarget): Boolean =
+            when (target) {
+                is ReaderLandingTarget.Pasuk -> page.hasReadingContent
+                is ReaderLandingTarget.Perush -> page.hasPasukRows
+            }
+
+        private fun taamimTablePending(): Boolean =
+            controller.modes.taamimMode() != TaamimMode.MESHULAV &&
                 TaamimPassages.isPassagePerek(displayedPerekId) &&
                 controller.modes.requireTaamimTable() == null &&
                 !controller.modes.taamimTableLoadFailed
-            val ready = page.perekId == displayedPerekId && page.hasPasukRows && !taamimTablePending &&
-                perushimFeature.currentSnapshot.chapterLoadSettled && page.inlineContentSettled
-            pasukLandingRequest.takeIfReady(ready)?.let { landing ->
-                resizeAnchor.update(displayedPerekId, landing, intentional = true)
-                page.scrollToPasukAfterLayout(landing)
-            }
-        }
 
         /** Renders one page's state — loading, error, or the loaded payload. */
         fun renderPageState(
@@ -858,6 +955,11 @@ class PerekReaderSurface(
         }
 
         internal fun clearLanding() {
+            // Replacing or abandoning a target retires the previous verifier generation;
+            // otherwise its completion can masquerade as the replacement's landing.
+            carousel.forEachPage { _, page ->
+                (page as? PerekPageContentView)?.pasukLanding?.cancel()
+            }
             pasukLandingRequest.target = null
             val previous = segmentLanding ?: return
             segmentLanding = null
@@ -874,7 +976,7 @@ class PerekReaderSurface(
                 TaamimPassages.isPassagePerek(payload.perekId) &&
                 controller.modes.requireTaamimTable() == null &&
                 !controller.modes.taamimTableLoadFailed
-            page.renderHeader(
+            page.headerRenderer.render(
                 source = controller.perekSource(payload.perekId),
                 hebrewDate = payload.hebrewDateText,
                 estimatedSeconds = payload.estimatedSeconds,

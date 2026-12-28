@@ -4,7 +4,7 @@ import { type ComponentProps, useEffect, useState } from "react";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import catalog from "@/data/db/client-catalog.generated.json";
 import type { SefarimItem } from "@/data/db/tanah-view-types";
-import { BookRequestError, loadSefer } from "@/data/load-sefer";
+import { BookRequestError, getCachedSefer, loadSefer } from "@/data/load-sefer";
 import {
 	pathnameWithBookQuery,
 	setStoredPerekViewMode,
@@ -24,7 +24,10 @@ export default function LoadedSefer(
 	const [result, setResult] = useState<{
 		file: string;
 		sefer: SefarimItem;
-	} | null>(null);
+	} | null>(() => {
+		const cached = file ? getCachedSefer(file) : undefined;
+		return cached && file ? { file, sefer: cached } : null;
+	});
 	const [failure, setFailure] = useState<{
 		file: string;
 		refreshPage: boolean;
@@ -43,6 +46,18 @@ export default function LoadedSefer(
 
 	useEffect(() => {
 		if (!file) return;
+		if (attempt === 0) {
+			const cached = getCachedSefer(file);
+			if (cached) {
+				setResult((prev) =>
+					prev?.file === file && prev.sefer === cached
+						? prev
+						: { file, sefer: cached },
+				);
+				setFailure(null);
+				return;
+			}
+		}
 		let current = true;
 		if (attempt > 0) setResult(null);
 		setFailure(null);

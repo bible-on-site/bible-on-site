@@ -4,7 +4,10 @@ import android.app.Activity
 import android.os.Handler
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.navigation.openLinkedTarget
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.search.ui.SearchResultNavigator
 import java.util.concurrent.ExecutorService
 
 /**
@@ -22,9 +25,18 @@ internal class ShellNavigator(
     /** Binder for the featured card — wired by the controller after construction. */
     var featuredBinder: FeaturedCardBinder? = null
 
+    /** Reader-surface construction, grouped away from navigation decisions. */
+    internal val readerSurfaces = ReaderSurfaces()
+
     /** User-initiated push — absorbed while a transition is in flight. */
-    fun pushUser(route: ShellRoute) {
-        state.gate.runUserNavigation { performPush(route) }
+    fun pushUser(
+        route: ShellRoute,
+        searchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null,
+    ) {
+        state.gate.runUserNavigation {
+            state.pendingSearchReaderPerushLanding = searchReaderPerushLanding
+            performPush(route)
+        }
     }
 
     /** Dependent/programmatic push — queued behind any in-flight transition. */
@@ -89,65 +101,84 @@ internal class ShellNavigator(
     val readerSurfaceAvailable: Boolean
         get() = state.catalog != null && state.preferences != null && state.perushimEnvironment != null
 
-    /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
-    fun createReaderSurface(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
-        val installer = ReaderSurfaceInstaller(activity, state, handler, background)
-        installer.onOpenPicker = { openIndexPicker() }
-        installer.onOpenPerushimDownloadPreferences = {
-            state.perushimDownloadRequested = true
-            pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
-        }
-        installer.onOpenPerekLink = { target ->
-            val liveReader = state.readerSurface
-            if (target.articleId != null) {
-                openContentTarget(target)
-            } else if (liveReader != null) {
-                state.navigationModel.updateCurrentReaderTarget(
-                    perekId = target.perekId,
-                    pasukNumber = target.pasukNumber,
-                    articleId = target.articleId,
-                )
-                liveReader.openScriptureLink(target)
-            } else {
-                pushUser(
-                    ShellRoute.PerekReader(
-                        ShellRoute.PerekReader.Kind.CALENDAR,
-                        perekId = target.perekId,
-                        pasukNumber = target.pasukNumber,
-                        articleId = target.articleId,
-                    ),
-                )
+    /** Reader-surface construction and shell action wiring. */
+    internal inner class ReaderSurfaces {
+        /** Builds the master reader surface for Compose's AndroidView host and wires its shell actions. */
+        fun create(activity: Activity, route: ShellRoute.PerekReader): PerekReaderSurface? {
+            val installer = ReaderSurfaceInstaller(activity, state, handler, background)
+            installer.onOpenPicker = { openIndexPicker() }
+            installer.onOpenPerushimDownloadPreferences = {
+                state.perushimDownloadRequested = true
+                pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
             }
+            installer.onOpenPerekLink = { target ->
+                val liveReader = state.readerSurface
+                if (target.articleId != null) {
+                    openContentTarget(target)
+                } else if (liveReader != null) {
+                    state.navigationModel.updateCurrentReaderTarget(
+                        perekId = target.perekId,
+                        pasukAnchor = target.pasukNumber?.let(::PasukViewportAnchor),
+                        articleId = target.articleId,
+                    )
+                    liveReader.openScriptureLink(target)
+                } else {
+                    pushUser(
+                        ShellRoute.PerekReader(
+                            ShellRoute.PerekReader.Kind.CALENDAR,
+                            perekId = target.perekId,
+                            pasukNumber = target.pasukNumber,
+                            articleId = target.articleId,
+                        ),
+                    )
+                }
+            }
+            installer.onOpenSearchResult = { result ->
+                when (val resolution = SearchResultNavigator.resolve(result)) {
+                    is SearchResultNavigator.Resolution.Push -> pushUser(
+                        route = resolution.route,
+                        searchReaderPerushLanding = resolution.perushLanding,
+                    )
+                    SearchResultNavigator.Resolution.OpenPerekPicker -> openIndexPicker()
+                }
+            }
+            state.readerSurface?.release()
+            val surface = installer.createSurface(route)
+            surface?.onOpenPreferences = {
+                pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+            }
+            surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
+            state.readerSurface = surface
+            if (surface != null) state.articleFeature?.installReaderArticles(surface)
+            return surface
         }
-        state.readerSurface?.release()
-        val surface = installer.createSurface(route)
-        surface?.onOpenPreferences = {
-            pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
-        }
-        surface?.perushimChrome?.onOpenPediaLink = { pushUser(ShellRoute.TanahpediaEntry(it)) }
-        state.readerSurface = surface
-        if (surface != null) state.articleFeature?.installReaderArticles(surface)
-        return surface
     }
 
     /**
-     * Captures the current route's render snapshot. Resolution evidence is
-     * computed here, not during recomposition, so the pending-link channel is
-     * consumed exactly once for each rendered reader surface.
+     * Captures the current route's render snapshot. Reader-launch side effects
+     * stay in the surface installer, so recomposition evidence remains pure.
      */
     fun renderCurrentRoute() {
         if (!state.startupComplete) {
             return
         }
-        val route = state.navigationModel.currentRoute()
+        val stack = state.navigationModel.stackSnapshot()
+        state.retainListScrollFor(stack)
+        val route = stack.last()
         if (route !is ShellRoute.PerekReader) {
             state.readerSurface?.release()
             state.readerSurface = null
+            state.pendingSearchReaderPerushLanding = null
+        } else if (!readerSurfaceAvailable) {
+            // A one-shot landing belongs transactionally to its accepted push:
+            // when this render cannot construct a reader, it must not leak into
+            // an unrelated reader opened later.
+            state.pendingSearchReaderPerushLanding = null
         }
         state.scaffoldResolutionSummary = if (route is ShellRoute.Home) {
             emptyList()
         } else {
-            resolutionSummary(route, state, consumePending = !readerSurfaceAvailable)
+            resolutionSummary(route, state)
         }
         state.navigationVersion++
         if (route is ShellRoute.Home) {
@@ -169,16 +200,10 @@ internal class ShellNavigator(
     }
 }
 
-/**
- * The scaffold surface's resolution evidence — a pure projection of the route
- * plus the one channel side effect the reader's initial load owns: a pending
- * deep-link target is consumed exactly once, during the first render, and the
- * scaffold surfaces the consumption as channel evidence.
- */
+/** The scaffold surface's resolution evidence — a pure projection of the route and catalog. */
 private fun resolutionSummary(
     route: ShellRoute,
     state: ShellState,
-    consumePending: Boolean,
 ): List<Pair<String, String>> {
     if (route !is ShellRoute.PerekReader) {
         return listOf("route" to route.routeName)
@@ -187,11 +212,6 @@ private fun resolutionSummary(
     route.perekId?.let { summary.add("perekId" to it.toString()) }
     route.pasukNumber?.let { summary.add("pasuk" to it.toString()) }
     route.articleId?.let { summary.add("articleId" to it.toString()) }
-    if (consumePending) {
-        state.linkChannel.consume()?.let { pending ->
-            summary.add("consumedPendingPerek" to pending.perekId.toString())
-        }
-    }
     val catalog = state.catalog
     if (catalog != null) {
         route.perekId?.let { perekId ->

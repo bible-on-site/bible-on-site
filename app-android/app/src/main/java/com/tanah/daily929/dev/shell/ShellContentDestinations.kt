@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.shell
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -13,18 +15,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.BuildConfig
 import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailData
 import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
+import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
+import com.tanah.daily929.dev.articles.ui.AuthorsRefresh
 import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.masora.MasoraCommentary
 import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarScreen
 import com.tanah.daily929.dev.shell.info.InfoScreen
+import com.tanah.daily929.dev.shell.parasha.ParashaNavigation
 import com.tanah.daily929.dev.shell.parasha.ParashaScreen
-import com.tanah.daily929.dev.shell.search.GlobalSearchScreen
+import com.tanah.daily929.dev.search.ui.SearchScreenHost
 
 @Composable
 internal fun InfoDestinationContent(
@@ -45,26 +52,36 @@ internal fun InfoDestinationContent(
 
 @Composable
 internal fun GlobalSearchDestination(state: ShellState, navigator: ShellNavigator, capsuleVisible: Boolean) {
-    GlobalSearchScreen(
-        state.catalog, state.starterSnapshot?.content, state.perushimEnvironment, capsuleVisible,
-    ) { hit ->
-        when (val destination = hit.route) {
-            null -> navigator.openIndexPicker()
-            ShellRoute.Home -> navigator.navigateHome()
-            else -> navigator.pushUser(destination)
-        }
+    val environment = state.searchEnvironment ?: return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(top = if (capsuleVisible) SEARCH_CAPSULE_CLEARANCE_DP.dp else SEARCH_TOP_CLEARANCE_DP.dp),
+    ) {
+        SearchScreenHost(
+            environment = environment,
+            catalog = state.catalog,
+            navigator = navigator,
+            onOpenPerushimDownload = {
+                state.perushimDownloadRequested = true
+                navigator.pushUser(ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES))
+            },
+        )
     }
 }
+
+private const val SEARCH_CAPSULE_CLEARANCE_DP = 64
+private const val SEARCH_TOP_CLEARANCE_DP = 20
 
 @Composable
 internal fun AuthorsDestination(state: ShellState, capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
     val feature = state.articleFeature ?: return
     AuthorsScreen(
         authors = state.starterSnapshot?.content?.authors,
-        loading = state.articleStarterLoading,
+        refresh = AuthorsRefresh(state.articleStarterLoading, feature::refresh),
         capsuleVisible = capsuleVisible,
         contentMaxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics),
-        onRetry = feature::refresh,
         onOpenAuthor = feature::openAuthor,
     )
 }
@@ -87,13 +104,15 @@ internal fun ArticleDestination(
         .padding(bottom = if (capsuleVisible) 56.dp else 0.dp)
     when (route) {
         is ShellRoute.ArticleList -> ArticleListScreen(
-            route, state.starterSnapshot?.content, state.articleStarterLoading, emptyList(),
+            route,
+            ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, emptyList()),
             feature.listActions(navigator::pop), modifier,
         )
         is ShellRoute.ArticleDetail -> {
             val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
             ArticleDetailScreen(
-                route, state.starterSnapshot?.content, feature.articles, scale,
+                route,
+                ArticleDetailData(state.starterSnapshot?.content, feature.articles), scale,
                 ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
             )
         }
@@ -139,7 +158,11 @@ internal fun MasoraDestinationContent(
             "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
         )
     }
-    MasoraReaderScreen(database, state.preferences, capsuleVisible)
+    val environment = state.perushimEnvironment
+    val commentary = remember(environment) { MasoraCommentary(environment) }
+    MasoraReaderScreen(database, state.preferences, capsuleVisible, commentary) {
+        state.articleFeature?.openLink(context, it)
+    }
 }
 
 @Composable
@@ -155,17 +178,18 @@ internal fun ParashaDestinationContent(
         state = state,
         capsuleVisible = capsuleVisible,
         windowMetrics = windowMetrics,
-        onSelectParasha = { unitId ->
-            if (parashaRoute != null) {
-                navigator.pop()
-            }
-            navigator.pushUser(ShellRoute.ParashaReader(unitId))
-        },
-        onBackToList = { navigator.pop() },
-        onOpenPerek = { perekId ->
-            navigator.pushUser(
-                ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
-            )
-        },
+        navigation = ParashaNavigation(
+            onSelectParasha = { unitId ->
+                if (parashaRoute != null) {
+                    navigator.pop()
+                }
+                navigator.pushUser(ShellRoute.ParashaReader(unitId))
+            },
+            onOpenPerek = { perekId ->
+                navigator.pushUser(
+                    ShellRoute.PerekReader(ShellRoute.PerekReader.Kind.CALENDAR, perekId = perekId),
+                )
+            },
+        ),
     )
 }

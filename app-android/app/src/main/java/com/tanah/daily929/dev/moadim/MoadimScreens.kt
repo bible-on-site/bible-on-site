@@ -1,5 +1,10 @@
 package com.tanah.daily929.dev.moadim
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -31,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.LayoutDirection
@@ -39,7 +48,14 @@ import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.catalog.PerekCatalog
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
+import com.tanah.daily929.dev.shell.DivisionReaderActions
+import com.tanah.daily929.dev.shell.DivisionReaderControl
+import com.tanah.daily929.dev.shell.DivisionReaderControls
+import com.tanah.daily929.dev.shell.DivisionReaderLabels
+import com.tanah.daily929.dev.shell.DivisionStep
+import com.tanah.daily929.dev.shell.DivisionVerseActions
 import com.tanah.daily929.dev.shell.automationResourceId
+import com.tanah.daily929.dev.shell.divisionReaderSwipe
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,60 +68,117 @@ internal fun MoadimListScreen(
     openMoed: (String) -> Unit,
 ) {
     var revision by remember { mutableIntStateOf(0) }
-    val state by produceState(MoadimState<MoadimCatalogue>(loading = true), repository, revision) {
+    val online = catalogueOnline()
+    val state by produceState(MoadimState<MoadimCatalogue>(loading = true), repository, online, revision) {
         val cached = withContext(Dispatchers.IO) { repository.cachedCatalogue() }
-        value = MoadimState(cached, loading = true)
-        value = withContext(Dispatchers.IO) { repository.refreshCatalogue() }
+        value = MoadimState(cached, loading = online)
+        if (online) value = withContext(Dispatchers.IO) { repository.refreshCatalogue() }
+    }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) {
+        if (focused && online && state.failed) revision++
     }
     val groups = remember(state.content) { state.content?.months().orEmpty() }
     val listState = if (state.loading && state.content == null) rememberLazyListState() else catalogueScrollState
     MoadimPage(capsuleVisible, listState = listState) {
         item {
             Heading("מועדים על הפרק")
-            RefreshControls(state, "לא הצלחנו לעדכן את רשימת המועדים") { revision++ }
+            RefreshControls(state, "לא הצלחנו לעדכן את רשימת המועדים", online) { revision++ }
             if (groups.isEmpty() && !state.loading) {
                 Text("אין מועדים להצגה", Modifier.automationResourceId("MoadimEmptyLabel"))
             }
         }
         groups.forEach { (month, occasions) ->
             item { Heading(month) }
-            items(occasions) { moed -> MoedCard(moed) { openMoed(moed.slug) } }
+            items(occasions) { moed ->
+                OutlinedCard(
+                    onClick = { openMoed(moed.slug) },
+                    modifier = Modifier.fillMaxWidth().automationResourceId("MoedName"),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(moed.name, style = MaterialTheme.typography.titleMedium)
+                        moed.dateLabel?.let { Text(it) }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun MoedCard(moed: Moed, open: () -> Unit) {
-    OutlinedCard(onClick = open, modifier = Modifier.fillMaxWidth().automationResourceId("MoedName")) {
-        Column(Modifier.padding(16.dp)) {
-            Text(moed.name, style = MaterialTheme.typography.titleMedium)
-            moed.dateLabel?.let { Text(it) }
-        }
+private fun catalogueOnline(): Boolean {
+    val manager = LocalContext.current.getSystemService(ConnectivityManager::class.java)
+    val initial = remember(manager) {
+        manager?.getNetworkCapabilities(manager.activeNetwork).isCatalogueOnline
     }
+    val connected by produceState(initial, manager) {
+        if (manager == null) return@produceState
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    value = manager.getNetworkCapabilities(network).isCatalogueOnline
+                }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                value = capabilities.isCatalogueOnline
+            }
+
+            override fun onLost(network: Network) {
+                value = false
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        value = manager.getNetworkCapabilities(manager.activeNetwork).isCatalogueOnline
+        awaitDispose { manager.unregisterNetworkCallback(callback) }
+    }
+    return connected
 }
+
+private val NetworkCapabilities?.isCatalogueOnline: Boolean
+    get() = this?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+internal data class MoedReadingDisplay(val catalog: PerekCatalog?, val masking: DivineNameMaskingOptions)
 
 @Composable
 internal fun MoedDetailScreen(
     repository: MoadimRepository,
     slug: String,
-    catalog: PerekCatalog?,
     capsuleVisible: Boolean,
-    masking: DivineNameMaskingOptions,
+    display: MoedReadingDisplay,
+    openMoed: (String) -> Unit,
 ) {
     var revision by remember(slug) { mutableIntStateOf(0) }
-    val state = detailState(repository, slug, catalog, revision)
-    MoadimPage(capsuleVisible, Modifier.automationResourceId("MoedRowsCollection")) {
+    val state = detailState(repository, slug, display.catalog, revision)
+    val cached by produceState<MoadimCatalogue?>(null, repository, slug, state.loading) {
+        value = withContext(Dispatchers.IO) { repository.cachedCatalogue() }
+    }
+    val actions = DivisionReaderActions(
+        previous = cached?.neighbor(slug, DivisionStep.PREVIOUS)?.let { previous -> { openMoed(previous.slug) } },
+        next = cached?.neighbor(slug, DivisionStep.NEXT)?.let { next -> { openMoed(next.slug) } },
+    )
+    var focusedRow by remember(state.content?.rows) { mutableIntStateOf(-1) }
+    MoadimPage(capsuleVisible, Modifier.automationResourceId("MoedRowsCollection").divisionReaderSwipe(actions)) {
         item {
             val moed = state.content?.moed
             Heading(moed?.name ?: "מועד על הפרק", Modifier.automationResourceId("MoedHeading"))
             moed?.dateLabel?.let { Text(it, Modifier.automationResourceId("MoedContext")) }
             moed?.summary?.let { Text(it, Modifier.automationResourceId("MoedSummary")) }
+            DivisionReaderControls(moedControls, actions)
             RefreshControls(state, "לא הצלחנו לטעון את פרטי המועד") { revision++ }
             MoedReadingStatus(state)
         }
-        items(state.content?.rows.orEmpty()) { row -> MoedRow(row, masking) }
+        itemsIndexed(state.content?.rows.orEmpty()) { index, row ->
+            val focused = focusedRow == index
+            MoedRow(row, display.masking, focused) { focusedRow = if (focused) -1 else index }
+        }
     }
 }
+
+private val moedControls = DivisionReaderLabels(
+    DivisionReaderControl("המועד הקודם", "MoedPrevUnitButton"),
+    DivisionReaderControl("המועד הבא", "MoedNextUnitButton"),
+)
 
 @Composable
 private fun MoedReadingStatus(state: MoadimState<MoedReading>) {
@@ -120,7 +193,7 @@ private fun MoedReadingStatus(state: MoadimState<MoedReading>) {
 }
 
 @Composable
-private fun MoedRow(row: MoedReadingRow, masking: DivineNameMaskingOptions) {
+private fun MoedRow(row: MoedReadingRow, masking: DivineNameMaskingOptions, focused: Boolean, onTap: () -> Unit) {
     when (row) {
         is MoedReadingRow.Section -> Column {
             Heading(row.label, Modifier.automationResourceId("MoedSectionHeader"))
@@ -130,11 +203,16 @@ private fun MoedRow(row: MoedReadingRow, masking: DivineNameMaskingOptions) {
         }
         is MoedReadingRow.Perek ->
             Heading(row.source, Modifier.automationResourceId("MoedPerekHeader"))
-        is MoedReadingRow.Verse -> Text(
-            row.displayText(masking),
-            Modifier.automationResourceId("PasukText"),
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        is MoedReadingRow.Verse -> Column {
+            val text = row.displayText(masking)
+            Text(
+                text,
+                Modifier.fillMaxWidth().clickable(onClick = onTap).automationResourceId("PasukText")
+                    .semantics { selected = focused },
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (focused) DivisionVerseActions(text)
+        }
     }
 }
 
@@ -168,10 +246,10 @@ private fun Heading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RefreshControls(state: MoadimState<*>, failure: String, refresh: () -> Unit) {
-    if (state.loading) CircularProgressIndicator()
-    if (state.failed) Text(failure)
-    TextButton(onClick = refresh, enabled = !state.loading) { Text("רענון") }
+private fun RefreshControls(state: MoadimState<*>, failure: String, online: Boolean = true, refresh: () -> Unit) {
+    if (state.loading && online) CircularProgressIndicator()
+    if (state.failed && online) Text(failure)
+    TextButton(onClick = refresh, enabled = online && !state.loading) { Text("רענון") }
 }
 
 private data class MoedReading(val moed: Moed, val rows: List<MoedReadingRow>, val unavailable: Boolean = false)

@@ -120,6 +120,10 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, ChapterSearch,
+            ParashaUnitPickerPopup, ReaderMenuOverlay, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -449,8 +453,22 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         _platformChrome.ScheduleHistoryRefresh();
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is ParashaDisplayItem { Pasuk: not null } row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated,
+                false);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     protected override void OnDisappearing()
     {
@@ -503,7 +521,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             var targetPos = ReaderCarousel.IndexOf(_viewModel.CarouselUnits, u => u.UnitId, _viewModel.UnitId);
             if (targetPos >= 0)
             {
-                ParashaCarousel.ScrollTo(targetPos, animate: false);
+                _carousel.ScrollToUnit(targetPos);
                 _viewModel.CarouselPosition = targetPos;
             }
         }
@@ -513,7 +531,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         }
 
         CarouselLoadingOverlay.Hide();
-        _carousel.ResnapAfterLoad();
+        _carousel.ResnapAfterLoad(allowNativeRealization: true);
 
         // A search-result link lands inside the selected reading instance.
         await ApplySearchReaderLocationAsync();

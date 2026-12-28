@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,19 +30,21 @@ import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.ReaderAuthor
-import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
-import com.tanah.daily929.dev.reader.perushim.SearchText
+import com.tanah.daily929.dev.reader.ui.readerWheelOverflow
+import com.tanah.daily929.dev.search.SearchText
 import com.tanah.daily929.dev.shell.automationResourceId
 
 @Composable
 internal fun ArticleListScreen(
     route: ShellRoute.ArticleList,
-    snapshot: GetStarterOperation.StarterSnapshot?,
-    loading: Boolean,
-    dates: List<ArticleListPolicy.LearningDate>,
+    data: ArticleListData,
     actions: ArticleListActions,
     modifier: Modifier = Modifier,
+    onWheelOverflow: ((Int) -> Boolean)? = null,
 ) {
+    val snapshot = data.snapshot
+    val loading = data.loading
+    val dates = data.dates
     val reader = actions.back == null
     var query by rememberSaveable(route.perekId, route.authorId) { mutableStateOf("") }
     val authors = snapshot?.authors.orEmpty().associateBy { it.id }
@@ -87,7 +90,7 @@ internal fun ArticleListScreen(
             snapshot == null && loading -> CircularProgressIndicator(Modifier.padding(16.dp))
             snapshot == null -> ArticleLoadFailure("לא ניתן לטעון את המאמרים", actions.retry)
             matching.isEmpty() -> Text("לא נמצאו מאמרים", Modifier.padding(16.dp))
-            else -> ArticleRows(matching, authors, actions)
+            else -> ArticleRows(matching, authors, actions, onWheelOverflow)
         }
     }
 }
@@ -97,8 +100,17 @@ private fun ArticleRows(
     groups: List<ArticleListPolicy.Group>,
     authors: Map<Int, ReaderAuthor>,
     actions: ArticleListActions,
+    onWheelOverflow: ((Int) -> Boolean)?,
 ) {
-    LazyColumn(Modifier.fillMaxSize().automationResourceId("ArticlesCollectionView")) {
+    val state = rememberLazyListState()
+    val modifier = Modifier.fillMaxSize().automationResourceId("ArticlesCollectionView")
+    LazyColumn(
+        modifier = if (onWheelOverflow == null) modifier else modifier.readerWheelOverflow(
+            canScroll = { if (it > 0) state.canScrollForward else state.canScrollBackward },
+            onOverflow = onWheelOverflow,
+        ),
+        state = state,
+    ) {
         groups.forEach { group ->
             val title = if (group.further) "לקריאה נוספת" else group.perekId?.let(actions.source)
             title?.let { source ->
@@ -126,7 +138,7 @@ private fun ArticleRow(
             articlePreview(article.abstract).takeIf { it.isNotBlank() }?.let {
                 Text(it, Modifier.automationResourceId("AuthorArticlePreview"), maxLines = 3)
             }
-            ReadingTimeFormatter.formatReadingTimeLabel(article.readingMetric?.estimatedSeconds)?.let {
+            articleReadingTimeLabel(article.readingMetric)?.let {
                 Text(it, Modifier.automationResourceId("ArticleReadingTimeBadge"))
             }
             if (article.coverageVerified && article.coveringSources.isNotEmpty()) {

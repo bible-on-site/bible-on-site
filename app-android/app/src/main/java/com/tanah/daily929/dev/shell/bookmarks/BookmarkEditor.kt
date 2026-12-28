@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import com.tanah.daily929.dev.shell.HingeClearAlertContent
 import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.automationResourceId
 
@@ -28,28 +29,33 @@ private fun RenameDialog(dialog: BookmarkDialog.Rename, manager: BookmarksManage
     HingeClearAlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = manager::dismiss,
-        title = { Text("שינוי שם") },
-        text = {
-            OutlinedTextField(
-                value = dialog.input,
-                onValueChange = manager::editName,
-                modifier = Modifier.automationResourceId("BookmarkNameEditor"),
-                label = { Text("שם מותאם לסימניה") },
-                singleLine = true,
-                isError = dialog.failed,
-                supportingText = if (dialog.failed) {
-                    { Text("לא ניתן לשמור את שם הסימניה. נסו שוב") }
-                } else {
-                    null
-                },
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = manager::confirmRename, modifier = Modifier.automationResourceId("BookmarkNameSave")) {
-                Text("שמירה")
-            }
-        },
-        dismissButton = { BookmarkCancel(manager::dismiss, "BookmarkNameCancel") },
+        content = HingeClearAlertContent(
+            title = { Text("שינוי שם") },
+            text = {
+                OutlinedTextField(
+                    value = dialog.input,
+                    onValueChange = manager::editName,
+                    modifier = Modifier.automationResourceId("BookmarkNameEditor"),
+                    label = { Text("שם מותאם לסימניה") },
+                    singleLine = true,
+                    isError = dialog.failed,
+                    supportingText = if (dialog.failed) {
+                        { Text("לא ניתן לשמור את שם הסימניה. נסו שוב") }
+                    } else {
+                        null
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = manager::confirmRename,
+                    modifier = Modifier.automationResourceId("BookmarkNameSave"),
+                ) {
+                    Text("שמירה")
+                }
+            },
+            dismissButton = { BookmarkCancel(manager::dismiss, "BookmarkNameCancel") },
+        ),
     )
 }
 
@@ -58,24 +64,26 @@ private fun DeleteDialog(dialog: BookmarkDialog.Delete, manager: BookmarksManage
     HingeClearAlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = manager::dismiss,
-        title = { Text("מחיקת סימניה") },
-        text = {
-            Column {
-                Text("הסימניה \"${dialog.row.label}\" תימחק.")
-                if (dialog.failed) {
-                    Text("לא ניתן למחוק את הסימניה. נסו שוב", color = MaterialTheme.colorScheme.error)
+        content = HingeClearAlertContent(
+            title = { Text("מחיקת סימניה") },
+            text = {
+                Column {
+                    Text("הסימניה \"${dialog.row.label}\" תימחק.")
+                    if (dialog.failed) {
+                        Text("לא ניתן למחוק את הסימניה. נסו שוב", color = MaterialTheme.colorScheme.error)
+                    }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = manager::confirmDelete,
-                modifier = Modifier.automationResourceId("BookmarkDeleteConfirm"),
-            ) {
-                Text(DELETE, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = { BookmarkCancel(manager::dismiss, "BookmarkDeleteCancel") },
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = manager::confirmDelete,
+                    modifier = Modifier.automationResourceId("BookmarkDeleteConfirm"),
+                ) {
+                    Text(DELETE, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { BookmarkCancel(manager::dismiss, "BookmarkDeleteCancel") },
+        ),
     )
 }
 

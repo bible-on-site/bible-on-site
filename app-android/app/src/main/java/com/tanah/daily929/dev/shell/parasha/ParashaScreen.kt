@@ -15,13 +15,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
@@ -38,12 +43,11 @@ internal fun ParashaScreen(
     state: ShellState,
     capsuleVisible: Boolean,
     windowMetrics: ShellWindowMetrics,
-    onSelectParasha: (Int) -> Unit,
-    onBackToList: () -> Unit,
-    onOpenPerek: (Int) -> Unit,
+    navigation: ParashaNavigation,
 ) {
     val context = LocalContext.current
     val perekCatalog = state.catalog
+    val scroll = remember(state) { state.parashaScroll }
     val uiState = remember(context, perekCatalog, state.preferenceStore) {
         ParashaUiState(context, perekCatalog, state.preferenceStore)
     }
@@ -53,42 +57,94 @@ internal fun ParashaScreen(
         if (selectedUnitId != null) uiState.openParasha(selectedUnitId) else uiState.closeParasha()
     }
     DisposableEffect(uiState) { onDispose { uiState.dispose() } }
+    ParashaSelectionEffects(state, scroll.selection, selectedUnitId, uiState.haftaraCustom)
 
     val loadedCatalog = uiState.catalog
     val activeUnit = selectedUnitId?.let { loadedCatalog?.getParasha(it) }
+    var pickerVisible by rememberSaveable(selectedUnitId) { mutableStateOf(false) }
+    val layout = ParashaLayout(capsuleVisible, windowMetrics)
     Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         when {
             uiState.catalogLoading -> ParashaLoadingState()
             loadedCatalog == null || !loadedCatalog.isAvailable -> ParashaUnavailableState()
-            activeUnit != null -> ParashaReaderContent(
-                unit = activeUnit,
-                adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId),
-                rows = uiState.rows,
-                rowsLoading = uiState.rowsLoading,
-                aliyahCustom = uiState.aliyahCustom,
-                haftaraCustom = uiState.haftaraCustom,
-                perekCatalog = perekCatalog,
-                preferences = state.preferences,
-                taamimTable = uiState.taamimTable,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
-                callbacks = ParashaReaderCallbacks(
-                    onBackToList = onBackToList,
-                    onSelectParasha = onSelectParasha,
-                    onSelectAliyahCustom = uiState::selectAliyahCustom,
-                    onSelectHaftaraCustom = uiState::selectHaftaraCustom,
-                    onOpenPerek = onOpenPerek,
-                ),
-            )
+            activeUnit != null -> {
+                val adjacent = loadedCatalog.adjacentUnits(activeUnit.unitId)
+                ParashaReaderContent(
+                    unit = activeUnit,
+                    listState = remember(scroll, activeUnit.unitId) { scroll.readerFor(activeUnit.unitId) },
+                    data = ParashaReaderData(
+                        adjacent = adjacent,
+                        rows = uiState.rows,
+                        rowsLoading = uiState.selectedUnitId != activeUnit.unitId || uiState.rowsLoading,
+                        aliyahCustom = uiState.aliyahCustom,
+                        haftaraCustom = uiState.haftaraCustom,
+                    ),
+                    display = parashaReaderDisplay(state, uiState.taamimTable, layout, scroll),
+                    callbacks = ParashaReaderCallbacks(
+                        onShowPicker = { pickerVisible = true },
+                        onOpenPerek = { scroll.openPerek(it, navigation.onOpenPerek) },
+                        unitActions = parashaReaderActions(adjacent, navigation.onSelectParasha),
+                        onSelectAliyahCustom = uiState::selectAliyahCustom,
+                        onSelectHaftaraCustom = uiState::selectHaftaraCustom,
+                    ),
+                )
+            }
             else -> ParashaListContent(
                 catalog = loadedCatalog,
+                listState = scroll.catalog,
                 perekCatalog = perekCatalog,
-                capsuleVisible = capsuleVisible,
-                windowMetrics = windowMetrics,
-                onSelectParasha = onSelectParasha,
+                layout = layout,
+                onSelectParasha = navigation.onSelectParasha,
             )
         }
     }
+    if (pickerVisible && loadedCatalog != null && activeUnit != null) {
+        ParashaUnitPickerDialog(loadedCatalog, activeUnit, onDismiss = { pickerVisible = false }) { unitId ->
+            pickerVisible = false
+            if (unitId != activeUnit.unitId) navigation.onSelectParasha(unitId)
+        }
+    }
+}
+
+/**
+ * The selection survives a visit to a perek, but not the unit list, another unit
+ * or another Haftarah custom. Back clears it before leaving the reader.
+ */
+@Composable
+private fun ParashaSelectionEffects(
+    state: ShellState,
+    selection: ParashaSelection,
+    selectedUnitId: Int?,
+    haftaraCustom: String,
+) {
+    LaunchedEffect(selection, selectedUnitId, haftaraCustom) {
+        if (selectedUnitId != null) selection.bind(selectedUnitId, haftaraCustom) else selection.clear()
+    }
+    DisposableEffect(state, selection) {
+        val dismiss = {
+            val active = selection.isActive
+            selection.clear()
+            active
+        }
+        state.dismissParashaSelection = dismiss
+        onDispose {
+            if (state.dismissParashaSelection === dismiss) state.dismissParashaSelection = null
+        }
+    }
+}
+
+@Composable
+private fun parashaReaderDisplay(
+    state: ShellState,
+    taamimTable: TaamimVariantsTable?,
+    layout: ParashaLayout,
+    scroll: ParashaScrollState,
+): ParashaDisplay {
+    val preferences = state.preferences
+    val inputs = remember(preferences, taamimTable, state.preferenceVersion) {
+        parashaDisplayInputs(preferences, taamimTable)
+    }
+    return ParashaDisplay(state.catalog, preferences, inputs, layout, scroll.readingModes, scroll.selection)
 }
 
 @Composable

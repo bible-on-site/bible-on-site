@@ -34,7 +34,18 @@ public class ReaderFanMenu : Grid
     public Button ToggleButton { get; }
 
     /// <summary>Whether the fan is currently open.</summary>
-    public bool IsOpen => _isOpen;
+    public bool IsOpen
+    {
+        get => _isOpen;
+        private set
+        {
+            if (_isOpen != value)
+            {
+                _isOpen = value;
+                OnPropertyChanged();
+            }
+        }
+    }
 
     /// <summary>
     /// Raised synchronously at the start of the open animation — the page
@@ -141,6 +152,16 @@ public class ReaderFanMenu : Grid
         LayoutFan();
     }
 
+    /// <summary>
+    /// Narrows only the fan's layout container from its logical right edge.
+    /// The scrim stays full-window while the toggle follows the reader lane.
+    /// </summary>
+    public void SetContentRightInset(double rightInset)
+    {
+        _container.Margin = new Thickness(0, 0, rightInset, 0);
+        LayoutFan();
+    }
+
     /// <summary>Positions the toggle and the satellites on the fan.</summary>
     private void LayoutFan()
     {
@@ -194,7 +215,7 @@ public class ReaderFanMenu : Grid
     /// <summary>Toggles the fan with animation.</summary>
     public async Task ToggleAsync()
     {
-        _isOpen = !_isOpen;
+        IsOpen = !IsOpen;
         if (_isOpen)
         {
             await AnimateOpenAsync();
@@ -298,7 +319,7 @@ public class ReaderFanMenu : Grid
     {
         if (_isOpen)
         {
-            _isOpen = false;
+            IsOpen = false;
             await AnimateCloseAsync();
         }
     }
@@ -309,7 +330,7 @@ public class ReaderFanMenu : Grid
     /// </summary>
     public void ResetToClosed()
     {
-        _isOpen = false;
+        IsOpen = false;
         foreach (var satellite in _satellites)
         {
             satellite.Opacity = 0;

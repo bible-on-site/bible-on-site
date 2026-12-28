@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,7 +43,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.moadim.MoadimListScreen
 import com.tanah.daily929.dev.moadim.MoadimRepository
@@ -60,6 +61,7 @@ import com.tanah.daily929.dev.shell.info.INFO_DESTINATIONS
 import com.tanah.daily929.dev.shell.preferences.PreferencesHost
 import com.tanah.daily929.dev.shell.preferences.PreferencesScreen
 import com.tanah.daily929.dev.tanahpedia.TanahpediaDestination
+import com.tanah.daily929.dev.tanahpedia.TanahpediaShellContext
 import com.tanah.daily929.dev.tanahpedia.TanahpediaState
 import com.tanah.daily929.dev.tanahpedia.isTanahpedia
 import com.tanah.daily929.dev.tanahpedia.rememberTanahpediaState
@@ -86,7 +88,10 @@ internal fun ProductShellScreen(
             .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
-        CompositionLocalProvider(LocalShellWindowMetrics provides windowMetrics) {
+        CompositionLocalProvider(
+            LocalShellWindowMetrics provides windowMetrics,
+            LocalShellBackPipeline provides backPipeline,
+        ) {
             ProductShellContent(state, navigator, backPipeline, windowMetrics)
         }
     }
@@ -120,18 +125,11 @@ private fun ProductShellContent(
             if (!state.startupComplete) {
                 OrdinaryHingePane(windowMetrics) { LoadingScreen() }
             } else {
-                val capsuleVisible = remember(state.preferences, state.preferenceVersion) {
-                    state.preferences?.inAppBackButton == AppPreferences.IN_APP_BACK_SHOW
-                }
+                val capsuleVisible = isBackCapsuleVisible(state)
                 val navigationVersion = state.navigationVersion
-                val capsuleBackEnabled = BackNavigationPolicy.backEnabled(
-                    navigationHistoryPresent = state.navigationModel.canPop,
-                    transientSurfacePresent = state.indexPickerVisible,
-                )
                 ShellNavigationContent(state, navigator, capsuleVisible, navigationVersion, windowMetrics)
                 ShellCapsuleOverlay(
-                    visible = capsuleVisible,
-                    backEnabled = capsuleBackEnabled,
+                    state = state,
                     windowMetrics = windowMetrics,
                     keepInPane = keepInPane,
                     onBack = backPipeline::handleBackPress,
@@ -160,42 +158,6 @@ private fun ProductShellContent(
 }
 
 @Composable
-private fun ShellCapsuleOverlay(
-    visible: Boolean,
-    backEnabled: Boolean,
-    windowMetrics: ShellWindowMetrics,
-    keepInPane: Boolean,
-    onBack: () -> Unit,
-    onHome: () -> Unit,
-) {
-    val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
-    val hingePadding = if (keepInPane) {
-        Modifier.hingeClearPadding(insetAdjustedWindowMetrics(windowMetrics))
-    } else {
-        Modifier
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .then(hingePadding)
-            .padding(start = if (railVisible) ShellAdaptive.NAVIGATION_RAIL_WIDTH_DP.dp else 0.dp),
-    ) {
-        if (visible) {
-            // In the forced-RTL shell, start is the physical right edge.
-            CapsuleTopBar(
-                backEnabled = backEnabled,
-                onBack = onBack,
-                onHome = onHome,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun ShellNavigationContent(
     state: ShellState,
     navigator: ShellNavigator,
@@ -214,10 +176,14 @@ private fun ShellNavigationContent(
         }
     }
     val railVisible = ShellAdaptive.navigationRailVisible(windowMetrics)
-    val contentWindowMetrics = ShellAdaptive.windowInsideNavigationRail(windowMetrics, railVisible)
     Row(modifier = Modifier.fillMaxSize()) {
         ShellAdaptiveRail(frame.route, navigator, railVisible)
-        Box(modifier = Modifier.weight(1f)) {
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val contentWindowMetrics = if (railVisible) {
+                ShellAdaptive.windowInsideNavigationRail(windowMetrics, contentWidthDp = maxWidth.value)
+            } else {
+                windowMetrics
+            }
             ShellAnimatedNavigationContent(
                 frame = frame,
                 state = state,
@@ -265,7 +231,11 @@ private fun ShellAnimatedNavigationContent(
     val moadim = remember(context.applicationContext) { createMoadimRepository(context) }
     CompositionLocalProvider(LocalAuthorPortraitLoader provides state.articleFeature?.portraits) {
         ShellAnimatedDestinations(
-            frame, state, navigator, capsuleVisible, windowMetrics, discoveryState, pediaState, moadim,
+            frame = frame,
+            environment = ShellNavigationEnvironment(state, navigator, capsuleVisible, windowMetrics),
+            discoveryState = discoveryState,
+            pediaState = pediaState,
+            moadim = moadim,
         )
     }
 }
@@ -273,14 +243,15 @@ private fun ShellAnimatedNavigationContent(
 @Composable
 private fun ShellAnimatedDestinations(
     frame: ShellNavigationFrame,
-    state: ShellState,
-    navigator: ShellNavigator,
-    capsuleVisible: Boolean,
-    contentWindow: ShellWindowMetrics,
+    environment: ShellNavigationEnvironment,
     discoveryState: SaveableStateHolder,
     pediaState: TanahpediaState,
     moadim: MoadimRepository,
 ) {
+    val state = environment.state
+    val navigator = environment.navigator
+    val capsuleVisible = environment.capsuleVisible
+    val windowMetrics = environment.windowMetrics
     val context = LocalContext.current
     val catalogueScrollState = rememberLazyListState()
     val animationsEnabled = remember {
@@ -291,13 +262,13 @@ private fun ShellAnimatedDestinations(
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
             shellNavigationTransition(
-                animationsEnabled, contentWindow.hasObstructingHinge, initialState.depth, targetState.depth,
+                animationsEnabled, windowMetrics.hasObstructingHinge, initialState.depth, targetState.depth,
             )
         },
         label = "ShellNavigation",
         contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
-        OrdinaryHingePane(contentWindow, avoidHinge = target.route !is ShellRoute.PerekReader) { windowMetrics ->
+        OrdinaryHingePane(windowMetrics, avoidHinge = target.route !is ShellRoute.PerekReader) { windowMetrics ->
             when (val route = target.route) {
                 is ShellRoute.Home -> HomeScreen(
                     featuredState = state.featuredCard,
@@ -321,16 +292,13 @@ private fun ShellAnimatedDestinations(
                     }
                 ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.BOOKMARKS) ->
                     BookmarksDestination(state, navigator, capsuleVisible, windowMetrics)
-                is ShellRoute.MoedDetail -> {
-                    val preferences = state.preferences
-                    val masking = remember(preferences, state.preferenceVersion) {
-                        preferences?.divineNameMaskingOptions() ?: DivineNameMaskingOptions.DISABLED
-                    }
-                    MoedDetailScreen(moadim, route.slug, state.catalog, capsuleVisible, masking)
-                }
+                is ShellRoute.MoedDetail -> MoedDetailDestination(moadim, route.slug, state, capsuleVisible)
                 else -> if (route.isTanahpedia()) {
                     TanahpediaDestination(
-                        route, target.depth, pediaState, state, navigator, capsuleVisible, windowMetrics,
+                        route,
+                        target.depth,
+                        pediaState,
+                        TanahpediaShellContext(state, navigator, capsuleVisible, windowMetrics),
                     )
                 } else {
                     ScaffoldDestinationContent(route, state, capsuleVisible, windowMetrics, navigator)
@@ -430,6 +398,13 @@ private data class ShellNavigationFrame(
     val depth: Int,
 )
 
+private data class ShellNavigationEnvironment(
+    val state: ShellState,
+    val navigator: ShellNavigator,
+    val capsuleVisible: Boolean,
+    val windowMetrics: ShellWindowMetrics,
+)
+
 /** Creates the route-binding callbacks exactly like the imperative home binder did. */
 private fun homeCallbacks(navigator: ShellNavigator): HomeScreenCallbacks =
     object : HomeScreenCallbacks {
@@ -452,70 +427,6 @@ private fun homeCallbacks(navigator: ShellNavigator): HomeScreenCallbacks =
         override fun onIndexPicker() = navigator.openIndexPicker()
     }
 
-@Composable
-private fun ExitConfirmationPrompt(resolve: (Boolean) -> Unit) {
-    HingeClearAlertDialog(
-        onDismissRequest = { resolve(false) },
-        modifier = Modifier
-            .widthIn(max = EXIT_DIALOG_MAX_WIDTH.dp)
-            .semantics {
-                testTagsAsResourceId = true
-                testTag = ShellAutomation.resourceId("ExitConfirmationCard")
-                paneTitle = ExitConfirmationController.TITLE
-                contentDescription = ExitConfirmationController.TITLE
-            },
-        properties = DialogProperties(dismissOnClickOutside = true),
-        title = {
-            Text(
-                text = ExitConfirmationController.TITLE,
-                modifier = Modifier
-                    .automationResourceId("ExitConfirmationTitle", ExitConfirmationController.TITLE)
-                    .semantics { heading() },
-            )
-        },
-        text = {
-            Text(
-                text = ExitConfirmationController.MESSAGE,
-                modifier = Modifier.automationResourceId(
-                    "ExitConfirmationMessage",
-                    ExitConfirmationController.MESSAGE,
-                ),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { resolve(true) },
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET.dp)
-                    .automationResourceId(
-                        "ExitConfirmationExit",
-                        ExitConfirmationController.EXIT_LABEL,
-                    ),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-            ) {
-                Text(ExitConfirmationController.EXIT_LABEL)
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = { resolve(false) },
-                modifier = Modifier
-                    .heightIn(min = MIN_TOUCH_TARGET.dp)
-                    .automationResourceId(
-                        "ExitConfirmationStay",
-                        ExitConfirmationController.STAY_LABEL,
-                    ),
-            ) {
-                Text(ExitConfirmationController.STAY_LABEL)
-            }
-        },
-    )
-}
-
 private val LEARNING_CALENDAR_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.LEARNING_CALENDAR)
 private const val PREDICTIVE_BACK_TRANSLATION = 48
 private const val NAVIGATION_PARALLAX_DIVISOR = 4
-private const val EXIT_DIALOG_MAX_WIDTH = 400
-private const val MIN_TOUCH_TARGET = 48

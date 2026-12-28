@@ -128,6 +128,8 @@ public class AppButtonStylesTests
         var button = new Button { Style = AppButtonStyles.CompactIconSelected };
 
         button.FontFamily.Should().Be("FluentIcons");
+        button.FontAutoScalingEnabled.Should().BeFalse(
+            "Windows text scaling must enlarge captions, not font-based icon glyphs");
         button.WidthRequest.Should().Be(44);
         button.HeightRequest.Should().Be(44);
         button.BorderWidth.Should().Be(2);

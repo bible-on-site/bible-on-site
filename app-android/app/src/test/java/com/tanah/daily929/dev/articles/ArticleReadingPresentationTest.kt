@@ -1,0 +1,58 @@
+package com.tanah.daily929.dev.articles
+
+import com.tanah.daily929.dev.articles.ui.ArticleSearchMatch
+import com.tanah.daily929.dev.articles.ui.articleReadingProgress
+import com.tanah.daily929.dev.articles.ui.articleReadingTimeLabel
+import com.tanah.daily929.dev.articles.ui.articleSearchMatch
+import com.tanah.daily929.dev.network.GetStarterOperation
+import com.tanah.daily929.dev.network.ReaderReadingMetric
+import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Covers the display values shared by the starter-backed and rendered article surfaces. */
+class ArticleReadingPresentationTest {
+    /** A pointed display phrase retains its original glyphs at the excerpt's occurrence. */
+    @Test
+    fun `the excerpt targets a later occurrence and projects its highlighted raw range`() {
+        val rendered = "שלום עולם\nפסקה נבחרת שָׁלוֹם עוֹלָם!"
+        val phrase = "שָׁלוֹם עוֹלָם"
+        val match = requireNotNull(articleSearchMatch(rendered, "פסקה נבחרת שלום עולם", "שלום עולם"))
+        assertEquals(rendered.indexOf(phrase), match.start)
+        assertEquals(phrase, rendered.substring(match.start, match.endExclusive))
+    }
+
+    /** Semantic and stale excerpts exercise the anchor-only and fallback branches. */
+    @Test
+    fun `an excerpt without query words scrolls without highlighting and a stale excerpt falls back`() {
+        val rendered = "שלום עולם\nפסקה נבחרת"
+        assertEquals(ArticleSearchMatch(10, 10), articleSearchMatch(rendered, "פסקה נבחרת", "בראשית"))
+        assertEquals(ArticleSearchMatch(0, 9), articleSearchMatch(rendered, "קטע שהוסר", "שלום עולם"))
+        assertNull(articleSearchMatch(rendered, "קטע שהוסר", "בראשית"))
+        assertNull(articleSearchMatch("", null, null))
+    }
+
+    /** The badge reads persisted time rather than estimating an unseen body. */
+    @Test
+    fun `starter metrics display offline but verified empty and unknown metrics have no badge`() {
+        val metric = ReaderReadingMetric(300, 120, 150, 1, "starter")
+        val article = GetStarterOperation.StarterArticle(1, 1, 1, null, "מאמר", 0, readingMetric = metric)
+        assertEquals("זמן קריאה משוער: 2 דקות", articleReadingTimeLabel(article.readingMetric))
+        val empty = article.copy(readingMetric = metric.copy(wordCount = 0, estimatedSeconds = 0))
+        assertNull(articleReadingTimeLabel(empty.readingMetric))
+        assertNull(articleReadingTimeLabel(article.copy(readingMetric = null).readingMetric))
+    }
+
+    /** Progress uses word counts and the counted-prose viewport boundary. */
+    @Test
+    fun `word weighting stays below full until the bottom of counted prose comes into view`() {
+        val units = listOf(ReadingProgressUnit("0", 20, 20), ReadingProgressUnit("1", 80, 100))
+        val bottoms = listOf(100, 200)
+        assertEquals(0.2f, articleReadingProgress(units, 100, bottoms, 100, 150), 0f)
+        assertEquals(0.6f, articleReadingProgress(units, 100, bottoms, 150, 199), 0f)
+        assertEquals(1f, articleReadingProgress(units, 100, bottoms, 150, 200), 0f)
+        assertEquals(0f, articleReadingProgress(units, null, bottoms, 150, 200), 0f)
+        assertEquals(0f, articleReadingProgress(emptyList(), 100, emptyList(), 0, 200), 0f)
+    }
+}

@@ -21,7 +21,7 @@ class ShellAdaptiveInsetsTest {
             rightDp = 30f,
             bottomDp = 40f,
         )
-        val layout = ShellAdaptive.readerLayout(contentWindow)
+        val layout = ReaderAdaptivePlanner.readerLayout(contentWindow)
 
         assertEquals(760f, contentWindow.widthDp, 0.0001f)
         assertEquals(350f, contentWindow.hinge?.leftDp ?: 0f, 0.0001f)
@@ -46,7 +46,7 @@ class ShellAdaptiveInsetsTest {
             rightDp = 30f,
             bottomDp = 40f,
         )
-        val layout = ShellAdaptive.readerLayout(contentWindow)
+        val layout = ReaderAdaptivePlanner.readerLayout(contentWindow)
 
         assertEquals(640f, contentWindow.heightDp, 0.0001f)
         assertEquals(300f, contentWindow.hinge?.topDp ?: 0f, 0.0001f)

@@ -2,11 +2,14 @@ import type { SefarimItem } from "@/data/db/tanah-view-types";
 
 const originalFetch = global.fetch;
 let loadSefer: typeof import("@/data/load-sefer").loadSefer;
+let getCachedSefer: typeof import("@/data/load-sefer").getCachedSefer;
 let mockFetch: jest.Mock;
 
 beforeEach(() => {
 	jest.resetModules();
-	loadSefer = require("@/data/load-sefer").loadSefer;
+	const mod = require("@/data/load-sefer");
+	loadSefer = mod.loadSefer;
+	getCachedSefer = mod.getCachedSefer;
 	mockFetch = jest
 		.fn()
 		.mockImplementation(async (file: string) => ({
@@ -63,4 +66,12 @@ it("does not remove a newer request when an evicted request later fails", async 
 	fail(new Error("old request"));
 	await rejection;
 	expect(loadSefer("/1")).toBe(replacement as Promise<SefarimItem>);
+});
+
+it("exposes resolved books synchronously via getCachedSefer and drops them on eviction", async () => {
+	expect(getCachedSefer("/book.json")).toBeUndefined();
+	const loaded = await loadSefer("/book.json");
+	expect(getCachedSefer("/book.json")).toBe(loaded);
+	for (const file of ["/2", "/3", "/4", "/5"]) await loadSefer(file);
+	expect(getCachedSefer("/book.json")).toBeUndefined();
 });

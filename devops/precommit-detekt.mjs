@@ -81,6 +81,31 @@ export function selectDetektInputs(
 	];
 }
 
+/**
+ * Staged paths that differ from an in-progress merge's incoming head.
+ *
+ * The repository contract compares merge-commit changes against MERGE_HEAD so
+ * incoming — already published — content does not trigger module checks
+ * (docs/devops/pre-commit.md). The framework passes raw staged paths to this
+ * wrapper, so the merge-aware narrowing happens here exactly like
+ * devops/precommit-changes.mjs does for the module hooks. Outside a merge the
+ * input set passes through unchanged.
+ */
+export function mergeAwareDetektInputs(files, runner = spawnSync) {
+	const mergeHead = runner("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], {
+		encoding: "utf8",
+	});
+	if (mergeHead.status !== 0) return files;
+	const diff = runner(
+		"git",
+		["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", mergeHead.stdout.trim()],
+		{ encoding: "utf8" },
+	);
+	if (diff.status !== 0) return files;
+	const changed = new Set(diff.stdout.split("\0").filter(Boolean));
+	return files.filter((file) => changed.has(file));
+}
+
 /** Exact CLI invocation for the targeted Codacy parity configuration. */
 export function detektArgs(jarPath, files, root = process.cwd()) {
 	return [
@@ -173,7 +198,7 @@ function main() {
 		return;
 	}
 
-	const files = selectDetektInputs(args);
+	const files = mergeAwareDetektInputs(selectDetektInputs(args));
 	if (files.length === 0) process.exit(0);
 	const java = resolveJava();
 	if (!java) {

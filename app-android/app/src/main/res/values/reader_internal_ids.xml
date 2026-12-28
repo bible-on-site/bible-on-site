@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Internal view-tag keys. These are not automation IDs and must never be exposed to tests or users. -->
+<resources>
+    <item name="PasukCanonicalSegmentRanges" type="id" />
+</resources>

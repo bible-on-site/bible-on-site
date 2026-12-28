@@ -15,11 +15,24 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     private int _featuredPerekId;
     private bool _isLastLearnt;
     private bool _loading;
+    private readonly IView[] _narrowSections = [];
+    private readonly HomeTile[] _primaryTiles = [];
+    private readonly HomeTile[] _featureBanners = [];
+    private readonly HomeTile[] _secondaryTiles = [];
+    private Grid[]? _wideSections;
     public AnalyticsScreen? AnalyticsScreen => new("Home", nameof(HomePage));
 
     public HomePage()
     {
         InitializeComponent();
+        if (OperatingSystem.IsWindows())
+        {
+            _narrowSections = HomeBody.Children.SkipWhile(child => child != IndexTiles).ToArray();
+            _primaryTiles = CaptureTiles(IndexTile, CalendarTile, TanahpediaTile, MasoraTile);
+            _featureBanners = CaptureTiles(ParashaBanner, MoadimBanner);
+            _secondaryTiles = CaptureTiles(AuthorsTile, BulletinTile, ContactTile, DonationsTile, TermsTile);
+            SizeChanged += (_, _) => UpdateDesktopLayout();
+        }
         TodayLabel.Text = HebrewDateHelper.GetTodayLearningDate().ToString("dddd", CultureInfo.GetCultureInfo("he-IL"));
 #if ANDROID || IOS
         var statusBar = new CommunityToolkit.Maui.Behaviors.StatusBarBehavior
@@ -148,8 +161,140 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     {
         var showMasora = PreferencesService.Instance.MasoraMenuEnabled;
         MasoraTile.IsVisible = showMasora;
-        Grid.SetColumnSpan(TanahpediaTile, showMasora ? 1 : 2);
+        if (OperatingSystem.IsWindows())
+        {
+            UpdateDesktopLayout();
+        }
+        else
+        {
+            UpdateNarrowMasoraSpan(showMasora);
+        }
     }
+
+    private void UpdateNarrowMasoraSpan(bool showMasora) =>
+        Grid.SetColumnSpan(TanahpediaTile, showMasora ? 1 : 2);
+
+    private void UpdateDesktopLayout()
+    {
+        var plan = HomeDesktopLayout.ForWidth(isWindows: true, Width, MasoraTile.IsVisible);
+        SetContainerWidth(HomeHeader, plan);
+        SetContainerWidth(HomeBody, plan);
+
+        if (plan.IsWide)
+        {
+            if (_wideSections is null)
+            {
+                foreach (var section in _narrowSections)
+                {
+                    HomeBody.Children.Remove(section);
+                }
+
+                _wideSections =
+                [
+                    CreateWideSection(_primaryTiles, plan.PrimaryColumns, 1, plan.Primary),
+                    CreateWideSection(_featureBanners, plan.FeatureColumns, 1, plan.Feature),
+                    CreateWideSection(_secondaryTiles, plan.SecondaryColumns, 2, plan.Secondary),
+                ];
+                foreach (var section in _wideSections)
+                {
+                    HomeBody.Children.Add(section);
+                }
+            }
+            else if (_wideSections[0].ColumnDefinitions.Count != plan.PrimaryColumns)
+            {
+                SetColumns(_wideSections[0], plan.PrimaryColumns);
+                PositionTiles(_primaryTiles, plan.Primary);
+            }
+            return;
+        }
+
+        if (_wideSections is not null)
+        {
+            foreach (var tile in _primaryTiles.Concat(_featureBanners).Concat(_secondaryTiles))
+            {
+                DetachTile(tile.Element);
+                SetPosition(tile.Element, tile.NarrowPosition);
+                if (tile.NarrowParent != HomeBody)
+                {
+                    tile.NarrowParent.Children.Add(tile.Element);
+                }
+            }
+            foreach (var section in _wideSections)
+            {
+                HomeBody.Children.Remove(section);
+            }
+            foreach (var section in _narrowSections)
+            {
+                HomeBody.Children.Add(section);
+            }
+            _wideSections = null;
+        }
+        UpdateNarrowMasoraSpan(plan.ShowMasora);
+    }
+
+    private void SetContainerWidth(VerticalStackLayout container, HomeDesktopLayout.Plan plan)
+    {
+        container.MaximumWidthRequest = plan.MaximumWidth;
+        container.WidthRequest = plan.IsWide ? Math.Min(Width, plan.MaximumWidth) : -1;
+        container.HorizontalOptions = plan.IsWide ? LayoutOptions.Center : LayoutOptions.Fill;
+    }
+
+    private static HomeTile[] CaptureTiles(params View[] tiles) =>
+        tiles.Select(tile => new HomeTile(
+            tile, (Layout)tile.Parent!,
+            new(Grid.GetRow(tile), Grid.GetColumn(tile), Grid.GetColumnSpan(tile)))).ToArray();
+
+    private static Grid CreateWideSection(
+        HomeTile[] tiles, int columns, int rows, Func<int, HomeDesktopLayout.TilePosition> position)
+    {
+        var section = new Grid { ColumnSpacing = 12, RowSpacing = 20 };
+        SetColumns(section, columns);
+        for (var row = 0; row < rows; row++)
+        {
+            section.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        PositionTiles(tiles, position);
+        foreach (var tile in tiles.Select(tile => tile.Element))
+        {
+            DetachTile(tile);
+            section.Children.Add(tile);
+        }
+        return section;
+    }
+
+    private static void SetColumns(Grid section, int columns)
+    {
+        section.ColumnDefinitions.Clear();
+        for (var column = 0; column < columns; column++)
+        {
+            section.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Star });
+        }
+    }
+
+    private static void PositionTiles(HomeTile[] tiles, Func<int, HomeDesktopLayout.TilePosition> position)
+    {
+        for (var index = 0; index < tiles.Length; index++)
+        {
+            SetPosition(tiles[index].Element, position(index));
+        }
+    }
+
+    private static void SetPosition(View tile, HomeDesktopLayout.TilePosition position)
+    {
+        Grid.SetRow(tile, position.Row);
+        Grid.SetColumn(tile, position.Column);
+        Grid.SetColumnSpan(tile, position.ColumnSpan);
+    }
+
+    private static void DetachTile(View tile)
+    {
+        if (tile.Parent is Layout parent)
+        {
+            parent.Children.Remove(tile);
+        }
+    }
+
+    private sealed record HomeTile(View Element, Layout NarrowParent, HomeDesktopLayout.TilePosition NarrowPosition);
 
     private void UpdateFeaturedArticleCount()
     {

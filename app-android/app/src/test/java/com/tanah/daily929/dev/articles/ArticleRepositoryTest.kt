@@ -4,6 +4,7 @@ import com.tanah.daily929.dev.network.ArticleByIdOperation.ArticleDetail
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.GraphQLOperationException
 import com.tanah.daily929.dev.network.ReaderArticleCoveringSource
+import com.tanah.daily929.dev.shell.calendar.LearningCalendarState
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,7 +43,7 @@ class ArticleRepositoryTest {
     fun `opening offline hits exact revision while a search landing asks the server`() {
         cache.write(detail(), 4)
         var fetched = 0
-        val fresh = detail().copy(articleContent = "fresh body")
+        val fresh = detail(revision = 5).copy(articleContent = "fresh body")
         val repo = ArticleRepository(cache) {
             fetched++
             fresh
@@ -51,6 +52,7 @@ class ArticleRepositoryTest {
         assertEquals(0, fetched)
         assertEquals(fresh, repo.open(1, 4, searchLanding = true))
         assertEquals(1, fetched)
+        assertEquals(detail(), cache.read(1, 4))
     }
 
     /** Search results can open the full cached article offline, using the same revision checks as browsing. */
@@ -118,6 +120,19 @@ class ArticleListPolicyTest {
         val dates = listOf(ArticleListPolicy.LearningDate(13, 2, 4))
         assertEquals(listOf(3), ArticleListPolicy.rows(snapshot, 4, null, dates).map { it.id })
         assertEquals(listOf(1), ArticleListPolicy.rows(snapshot, 4, 1, dates).map { it.id })
+    }
+
+    /** A calendar date assigns its override to the opened perek, not to the current day's perek. */
+    @Test
+    fun `reader article policy uses the selected calendar date only for its perek`() {
+        val calendar = LearningCalendarState()
+        val today = ArticleListPolicy.LearningDate(13, 3, 7)
+        calendar.openDay(13, 2, 4) { perek ->
+            val dates = calendar.learningDates(today, perek)
+            assertEquals(listOf(3), ArticleListPolicy.rows(snapshot, perek, null, dates).map { it.id })
+        }
+        assertEquals(emptyList<Int>(), ArticleListPolicy.rows(snapshot, 8, null, calendar.learningDates(today, 8))
+            .map { it.id })
     }
 
     /** Keeps verified cross-perek recommendations separate without duplicating a date assignment. */
