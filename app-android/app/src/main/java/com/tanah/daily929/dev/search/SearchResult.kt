@@ -71,6 +71,8 @@ class ScreenSearchResult(
     override val title: String = destinationTitle
     override val subtitleHtml: String = SearchSnippet.escapeHtml(destinationSubtitle)
     override val score: Int = SCREEN_SCORE
+    override val generationOrder: Int = Int.MIN_VALUE
+    override val sourceOrder: Int = Int.MIN_VALUE
 }
 
 /** One author hit against the starter snapshot. */
