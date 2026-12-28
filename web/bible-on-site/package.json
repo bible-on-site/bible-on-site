@@ -56,19 +56,19 @@
 		"node": ">=26.10.0 <27"
 	},
 	"dependencies": {
-		"@aws-sdk/client-lambda": "3.1195.0",
+		"@aws-sdk/client-lambda": "3.1197.0",
 		"@pdf-lib/fontkit": "1.1.1",
 		"bidi-js": "1.1.0",
 		"gematry": "1.0.2",
 		"html-flip-book-react": "0.0.0-alpha.142",
-		"html-react-parser": "6.1.13",
-		"isomorphic-dompurify": "4.10.0",
+		"html-react-parser": "6.1.14",
+		"isomorphic-dompurify": "4.11.0",
 		"jose": "6.3.1",
 		"jsdom": "31.3.0",
 		"leaflet": "1.9.4",
 		"mapbox-gl": "3.37.1",
 		"moment-timezone": "0.6.6",
-		"monocart-coverage-reports": "3.3.2",
+		"monocart-coverage-reports": "3.3.3",
 		"mpg123-decoder": "1.0.3",
 		"mysql2": "3.27.0",
 		"next": "16.5.3",
@@ -83,8 +83,8 @@
 		"web-push": "4.0.0"
 	},
 	"devDependencies": {
-		"@aws-sdk/client-s3": "3.1195.0",
-		"@biomejs/biome": "2.6.11",
+		"@aws-sdk/client-s3": "3.1197.0",
+		"@biomejs/biome": "2.6.12",
 		"@playwright/test": "1.66.1",
 		"@swc/core": "1.16.32",
 		"@swc/jest": "0.2.39",
@@ -97,7 +97,7 @@
 		"@types/react": "19.3.4",
 		"@types/react-dom": "19.3.0",
 		"@types/web-push": "3.6.4",
-		"ajv": "8.20.0",
+		"ajv": "8.21.0",
 		"ajv-formats": "3.0.1",
 		"cross-env": "10.1.0",
 		"dotenv-cli": "11.1.0",
@@ -114,7 +114,7 @@
 		"sass": "2.3.0",
 		"schema-dts": "2.1.0",
 		"swc-plugin-coverage-instrument": "0.0.33",
-		"ts-jest": "29.4.15",
+		"ts-jest": "29.4.16",
 		"tsx": "4.23.16",
 		"typescript": "7.1.2",
 		"web-vitals": "6.2.3"
@@ -122,9 +122,9 @@
 	"optionalDependencies": {
 		"@emnapi/core": "1.11.3",
 		"@emnapi/runtime": "1.11.3",
-		"@emnapi/wasi-threads": "2.3.0",
-		"@napi-rs/wasm-runtime": "1.3.0",
-		"@tybys/wasm-util": "0.11.2"
+		"@emnapi/wasi-threads": "2.3.1",
+		"@napi-rs/wasm-runtime": "1.3.1",
+		"@tybys/wasm-util": "0.11.3"
 	},
 	"packageManager": "bun@1.5.0",
 	"overrides": {
