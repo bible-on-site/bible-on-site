@@ -2993,6 +2993,7 @@ describe("merge-group workflow contract", () => {
 		const linux = job("app_ios_swift_linux_ci");
 		for (const fragment of [
 			"runs-on: ubuntu-24.04",
+			"container: swift:",
 			"- name: Validate Swift formatting",
 			"swift-format lint --strict --recursive --parallel",
 			"--configuration .swift-format",
@@ -3001,6 +3002,18 @@ describe("merge-group workflow contract", () => {
 			"run: swift test",
 		]) {
 			assert.ok(linux.includes(fragment), fragment);
+		}
+		assert.match(
+			linux,
+			/^    container: swift:[0-9]+\.[0-9]+\.[0-9]+-noble@sha256:[a-f0-9]{64}$/m,
+			"the Linux lane must pin an exact digest-pinned Ubuntu 24.04 Swift toolchain image",
+		);
+		for (const forbidden of [
+			"uses: swift-actions/setup-swift@",
+			"skip-verify-signature: true",
+			"- name: Import Swift signing keys",
+		]) {
+			assert.ok(!linux.includes(forbidden), forbidden);
 		}
 		const scaffold = job("app_ios_swift_ci");
 		assert.ok(!scaffold.includes("- name: Validate Swift formatting"));

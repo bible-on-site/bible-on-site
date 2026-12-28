@@ -2918,6 +2918,9 @@ jobs:
     timeout-minutes: 15
     name: App iOS Swift package CI
     runs-on: ubuntu-24.04
+    # The official Ubuntu 24.04 image already contains the compiler,
+    # swift-format, git, and development dependencies.
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     needs: determine_changes
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
     permissions:
@@ -2927,11 +2930,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-
-      - name: Setup Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.2.1"
 
       - name: Validate Swift formatting
         working-directory: app-ios
