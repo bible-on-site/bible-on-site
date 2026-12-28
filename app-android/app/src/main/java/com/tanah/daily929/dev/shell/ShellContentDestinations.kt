@@ -23,6 +23,7 @@ import com.tanah.daily929.dev.articles.ui.AuthorsRefresh
 import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
+import com.tanah.daily929.dev.masora.MasoraCommentary
 import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
@@ -157,7 +158,11 @@ internal fun MasoraDestinationContent(
             "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
         )
     }
-    MasoraReaderScreen(database, state.preferences, capsuleVisible)
+    val environment = state.perushimEnvironment
+    val commentary = remember(environment) { MasoraCommentary(environment) }
+    MasoraReaderScreen(database, state.preferences, capsuleVisible, commentary) {
+        state.articleFeature?.openLink(context, it)
+    }
 }
 
 @Composable
