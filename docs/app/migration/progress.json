@@ -251,10 +251,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The reader article panel resolves the Hebrew-date override for the scheduled perek. It uses the selected calendar date when opening that day's perek and otherwise uses the current learning date. Host tests cover date-scoped article selection.",
-			"blocker": "Device verification of the assigned article in the reader panel is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"status": "verified",
+			"note": "On an API 35 emulator with a seeded Hebrew-date assignment, opening that date from the calendar and tapping Articles shows the assigned article instead of the default. Host tests cover date-scoped selection.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4430",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798430658-android-articles-ac5/app-android/app/src/androidTest/java/com/tanah/daily929/dev/CalendarArticleOverrideUiAutomatorTest.kt"
+			],
 			"criteria": ["articles#AC-5"]
 		},
 		{
