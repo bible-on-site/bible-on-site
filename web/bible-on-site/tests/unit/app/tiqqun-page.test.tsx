@@ -1,0 +1,249 @@
+/** @jest-environment jsdom */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+
+jest.mock("next/navigation", () => ({
+	notFound: () => {
+		throw new Error("NEXT_NOT_FOUND");
+	},
+	usePathname: () => "/תיקון-קוראים/נח",
+	useSearchParams: () => new URLSearchParams(),
+	useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
+jest.mock("@/app/929/[number]/hebrew-font", () => ({
+	hebrewSerif: { variable: "serif" },
+	taameyD: { variable: "taamey" },
+}));
+jest.mock("@/app/929/[number]/components/ReaderSettings", () => ({
+	__esModule: true,
+	default: () => <div data-testid="reader-settings" />,
+}));
+
+import TiqqunUnitPage, {
+	generateMetadata,
+	generateStaticParams,
+} from "@/app/tiqqun/[unit]/page";
+import TiqqunLanding, {
+	generateMetadata as generateLandingMetadata,
+} from "@/app/tiqqun/page";
+import { DEFAULT_DIVINE_NAME_MASKING } from "@/lib/divine-name-masking";
+import { saveDivineNameMaskingSettings } from "@/lib/divine-name-settings";
+import { DEFAULT_TIQQUN_SETTINGS, saveTiqqunSettings } from "@/lib/tiqqun";
+
+const params = (unit: string) => Promise.resolve({ unit });
+const renderUnit = async (unit: string) =>
+	render(await TiqqunUnitPage({ params: params(unit) }));
+
+/** The rows of one side of a scroll column. */
+function rows(column: number, side: "written" | "pointed") {
+	const section = document.querySelector(
+		`section[aria-labelledby="column-${column}"]`,
+	);
+	return Array.from(
+		section?.querySelectorAll<HTMLElement>(
+			`[data-side="${side}"] [data-row]`,
+		) ?? [],
+	);
+}
+
+const setMasking = (enabled: boolean) =>
+	saveDivineNameMaskingSettings({ ...DEFAULT_DIVINE_NAME_MASKING, enabled });
+
+beforeEach(() => {
+	saveTiqqunSettings(DEFAULT_TIQQUN_SETTINGS);
+	setMasking(false);
+});
+
+describe("תיקון קוראים hub", () => {
+	it("lists the 54 parashot by sefer", async () => {
+		render(<TiqqunLanding />);
+		expect(screen.getAllByRole("listitem")).toHaveLength(54);
+		expect(
+			screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+		).toEqual([
+			"ספר בראשית",
+			"ספר שמות",
+			"ספר ויקרא",
+			"ספר במדבר",
+			"ספר דברים",
+		]);
+		expect(screen.getByRole("link", { name: /פרשת נח/ })).toHaveAttribute(
+			"href",
+			"/תיקון-קוראים/נח",
+		);
+		const metadata = await generateLandingMetadata();
+		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים");
+	});
+});
+
+describe("תיקון קוראים parasha metadata", () => {
+	it("prerenders the canonical slugs and keeps them canonical", async () => {
+		expect(generateStaticParams()).toHaveLength(54);
+		const metadata = await generateMetadata({
+			params: params(encodeURIComponent("לך-לך")),
+		});
+		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים/לך-לך");
+		expect(metadata.title).toContain("תיקון קוראים - פרשת לך לך");
+	});
+
+	it.each(["3", "%", "פרשה-של-דמיון"])("has no page for %s", async (unit) => {
+		await expect(generateMetadata({ params: params(unit) })).rejects.toThrow(
+			"NEXT_NOT_FOUND",
+		);
+	});
+});
+
+describe("תיקון קוראים parasha page", () => {
+	it("faces the first scroll row with its vocalized reading", async () => {
+		await renderUnit("בראשית");
+		const [written] = rows(1, "written");
+		const [pointed] = rows(1, "pointed");
+		expect(rows(1, "written")).toHaveLength(42);
+		expect(written).toHaveTextContent("בראשית ברא אלהים את השמים ואת הארץ");
+		expect(written).toHaveAttribute("id", "written-parasha-start");
+		expect(pointed).toHaveAttribute("id", "pointed-parasha-start");
+		expect(pointed).toHaveTextContent("ראשון");
+		expect(pointed.textContent?.replace(/[^א-ת ]/g, "")).toContain(
+			"בראשית ברא אלהים את השמים ואת הארץ",
+		);
+		expect(written.querySelector('[data-letter="large"]')).toHaveTextContent(
+			/^ב$/,
+		);
+		expect(screen.queryByRole("link", { name: /^לפרשת וזאת/ })).toBeNull();
+		expect(screen.getByRole("link", { name: "לפרשת נח" })).toHaveAttribute(
+			"rel",
+			"next",
+		);
+	});
+
+	it("dims the words of the neighbouring parashot", async () => {
+		await renderUnit("נח");
+		const outside = document.querySelectorAll('[data-outside=""]');
+		expect(outside.length).toBeGreaterThan(0);
+		expect(
+			document
+				.getElementById("written-parasha-start")
+				?.querySelector("[data-outside]"),
+		).toBeNull();
+		expect(screen.getByRole("link", { name: "לפרשת בראשית" })).toHaveAttribute(
+			"rel",
+			"prev",
+		);
+	});
+
+	it("spaces the Song of the Sea and open sections", async () => {
+		await renderUnit("בשלח");
+		const song = rows(78, "written");
+		expect(
+			song.some(
+				(row) => row.dataset.spacing === "gap" && row.children.length === 3,
+			),
+		).toBe(true);
+		expect(
+			document.querySelector('[data-side="written"] [data-spacing="open"]'),
+		).not.toBeNull();
+	});
+
+	it("draws the inverted nuns, and masks names on both sides", async () => {
+		setMasking(true);
+		await renderUnit("בהעלותך");
+		const rowsWithNun = Array.from(
+			document.querySelectorAll('[data-side="written"] [data-row]'),
+		).filter((row) => row.textContent?.includes("׆"));
+		expect(rowsWithNun).toHaveLength(2);
+		const written = document.querySelector('[data-side="written"]');
+		expect(written?.textContent).not.toContain("יהוה");
+		expect(written?.textContent).toContain("ה'");
+	});
+
+	it("offers the Decalogue in every taamim division", async () => {
+		await renderUnit("יתרו");
+		for (const mode of ["meshulav", "tachton", "elyon"]) {
+			const words = Array.from(
+				document.querySelectorAll(
+					`[data-side="pointed"] [data-taamim-variant="${mode}"]`,
+				),
+				(word) => word.textContent?.replace(/[^א-ת]/g, ""),
+			).filter(Boolean);
+			expect(words.slice(0, 5)).toEqual([
+				"אנכי",
+				"יהוה",
+				"אלהיך",
+				"אשר",
+				"הוצאתיך",
+			]);
+		}
+	});
+
+	it("shows the chosen side and casing, and remembers them", async () => {
+		await renderUnit("וזאת-הברכה");
+		expect(screen.queryByRole("link", { name: /^לפרשת בראשית/ })).toBeNull();
+		const stage = screen.getByRole("region", {
+			name: "עמודי ספר התורה",
+		}).parentElement;
+		const toStart = screen.getByRole("link", { name: "לתחילת הפרשה" });
+		expect(stage).toHaveAttribute("data-view", "scroll");
+		expect(toStart).toHaveAttribute("href", "#written-parasha-start");
+		const view = within(screen.getByRole("group", { name: "תצוגה" }));
+		fireEvent.click(view.getByRole("radio", { name: "זה מול זה" }));
+		expect(stage).toHaveAttribute("data-view", "both");
+		expect(stage).toHaveAttribute("data-casing", "rollers");
+		fireEvent.click(screen.getByRole("radio", { name: "תיק" }));
+		expect(stage).toHaveAttribute("data-casing", "tik");
+		expect(toStart).toHaveAttribute("href", "#pointed-parasha-start");
+		expect(JSON.parse(localStorage.getItem("tiqqunSettings") ?? "")).toEqual({
+			view: "both",
+			casing: "tik",
+		});
+	});
+
+	it("rolls one column per press and stops at the ends", async () => {
+		await renderUnit("נח");
+		const parchment = screen.getByRole("region", { name: "עמודי ספר התורה" });
+		// Columns run right to left, 100px each; the second one is open.
+		Array.from(parchment.children).forEach((column, index) => {
+			column.getBoundingClientRect = () =>
+				new DOMRect(100 - index * 100, 0, 100, 100);
+		});
+		parchment.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+		const scrollBy = jest.fn();
+		parchment.scrollBy = scrollBy;
+		const next = screen.getByRole("button", { name: "גלילה לעמוד הבא" });
+		const previous = screen.getByRole("button", { name: "גלילה לעמוד הקודם" });
+		fireEvent.click(next);
+		expect(scrollBy).toHaveBeenLastCalledWith({ left: -100 });
+		fireEvent.click(previous);
+		expect(scrollBy).toHaveBeenLastCalledWith({ left: 100 });
+
+		parchment.getBoundingClientRect = () => new DOMRect(100, 0, 100, 100);
+		fireEvent.click(previous);
+		expect(scrollBy).toHaveBeenCalledTimes(2);
+	});
+
+	it("winds the parchment from one roller to the other", async () => {
+		const wound = () =>
+			screen
+				.getAllByRole("button", { name: /^גלילה לעמוד/ })
+				.map((roller) => Number(roller.style.getPropertyValue("--wound")));
+		const { unmount } = await renderUnit("בראשית");
+		expect(wound()).toEqual([0, expect.closeTo(0.988, 2)]);
+		unmount();
+		await renderUnit("וזאת-הברכה");
+		expect(wound()).toEqual([expect.closeTo(0.99, 1), 0]);
+
+		const parchment = screen.getByRole("region", { name: "עמודי ספר התורה" });
+		parchment.scrollLeft = -40;
+		fireEvent.scroll(parchment);
+		expect(parchment.parentElement?.style.getPropertyValue("--turned")).toBe(
+			"-40px",
+		);
+	});
+
+	it("sews the sheets together every fourth column", async () => {
+		await renderUnit("נח");
+		const seams = Array.from(
+			document.querySelectorAll("[data-seam]"),
+			(column) => column.getAttribute("aria-labelledby"),
+		);
+		expect(seams).toEqual(["column-8", "column-12"]);
+	});
+});

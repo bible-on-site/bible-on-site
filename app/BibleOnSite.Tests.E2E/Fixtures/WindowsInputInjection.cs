@@ -19,6 +19,9 @@ internal static class WindowsInputInjection
     private const int VirtualScreenWidth = 78;
     private const int VirtualScreenHeight = 79;
     private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(16);
+    private const InjectedInputPointerOptions ContactOptions = InjectedInputPointerOptions.InContact
+        | InjectedInputPointerOptions.InRange
+        | InjectedInputPointerOptions.Primary;
 
     private static readonly InputInjector? Injector = InputInjector.TryCreate();
 
@@ -77,11 +80,52 @@ internal static class WindowsInputInjection
         RequiredInjector().InjectMouseInput(events);
     }
 
-    /// <summary>Taps once with an injected finger at physical screen pixels.</summary>
-    public static Task TapTouchAsync(Point point) => TouchSwipeAsync(point, point);
+    /// <summary>
+    /// Taps once with an injected finger at physical screen pixels. A tap is
+    /// a down/up pair rather than a zero-length swipe: stationary swipe frames
+    /// model a held contact, not a tap.
+    /// </summary>
+    public static async Task TapTouchAsync(Point point)
+    {
+        var injector = RequiredInjector();
+        injector.InitializeTouchInjection(InjectedInputVisualizationMode.Default);
+        try
+        {
+            injector.InjectTouchInput([TouchAt(point,
+                ContactOptions | InjectedInputPointerOptions.PointerDown | InjectedInputPointerOptions.New)]);
+            injector.InjectTouchInput([TouchAt(point, InjectedInputPointerOptions.PointerUp)]);
+            // Injection is queued asynchronously; keep the virtual contact
+            // device alive until the release frame reaches the input queue.
+            await Task.Delay(FrameInterval);
+        }
+        finally
+        {
+            injector.UninitializeTouchInjection();
+        }
+    }
 
-    /// <summary>Taps once with an injected pen tip at physical screen pixels.</summary>
-    public static Task TapPenAsync(Point point) => PenSwipeAsync(point, point);
+    /// <summary>
+    /// Taps once with an injected pen tip at physical screen pixels, using the
+    /// same immediate down/up contact shape as a touch tap.
+    /// </summary>
+    public static async Task TapPenAsync(Point point)
+    {
+        var injector = RequiredInjector();
+        injector.InitializePenInjection(InjectedInputVisualizationMode.Default);
+        try
+        {
+            injector.InjectPenInput(PenAt(point,
+                ContactOptions | InjectedInputPointerOptions.PointerDown | InjectedInputPointerOptions.New));
+            injector.InjectPenInput(PenAt(point, InjectedInputPointerOptions.PointerUp));
+            // Injection is queued asynchronously; keep the virtual pen device
+            // alive until the release frame reaches the input queue.
+            await Task.Delay(FrameInterval);
+        }
+        finally
+        {
+            injector.UninitializePenInjection();
+        }
+    }
 
     /// <summary>Drags one injected finger across the screen in physical screen pixels.</summary>
     public static Task DragTouchAsync(Point start, Point end) => TouchSwipeAsync(start, end);
@@ -98,15 +142,7 @@ internal static class WindowsInputInjection
         {
             foreach (var (point, options) in SwipeFrames(from, to))
             {
-                injector.InjectTouchInput([
-                    new InjectedInputTouchInfo
-                    {
-                        PointerInfo = PointerAt(point, options),
-                        Contact = new InjectedInputRectangle { Left = -2, Top = -2, Right = 2, Bottom = 2 },
-                        Pressure = 1,
-                        TouchParameters = InjectedInputTouchParameters.Contact | InjectedInputTouchParameters.Pressure,
-                    },
-                ]);
+                injector.InjectTouchInput([TouchAt(point, options)]);
                 await Task.Delay(FrameInterval);
             }
         }
@@ -125,12 +161,7 @@ internal static class WindowsInputInjection
         {
             foreach (var (point, options) in SwipeFrames(from, to))
             {
-                injector.InjectPenInput(new InjectedInputPenInfo
-                {
-                    PointerInfo = PointerAt(point, options),
-                    Pressure = 0.5,
-                    PenParameters = InjectedInputPenParameters.Pressure,
-                });
+                injector.InjectPenInput(PenAt(point, options));
                 await Task.Delay(FrameInterval);
             }
         }
@@ -169,20 +200,32 @@ internal static class WindowsInputInjection
     private static IEnumerable<(Point Point, InjectedInputPointerOptions Options)> SwipeFrames(Point from, Point to)
     {
         const int Steps = 12;
-        const InjectedInputPointerOptions Held = InjectedInputPointerOptions.InContact
-            | InjectedInputPointerOptions.InRange
-            | InjectedInputPointerOptions.Primary;
 
-        yield return (from, Held | InjectedInputPointerOptions.PointerDown | InjectedInputPointerOptions.New);
+        yield return (from, ContactOptions | InjectedInputPointerOptions.PointerDown | InjectedInputPointerOptions.New);
         for (var step = 1; step <= Steps; step++)
         {
             var point = new Point(
                 from.X + ((to.X - from.X) * step / Steps),
                 from.Y + ((to.Y - from.Y) * step / Steps));
-            yield return (point, Held | InjectedInputPointerOptions.Update);
+            yield return (point, ContactOptions | InjectedInputPointerOptions.Update);
         }
         yield return (to, InjectedInputPointerOptions.PointerUp);
     }
+
+    private static InjectedInputTouchInfo TouchAt(Point point, InjectedInputPointerOptions options) => new()
+    {
+        PointerInfo = PointerAt(point, options),
+        Contact = new InjectedInputRectangle { Left = -2, Top = -2, Right = 2, Bottom = 2 },
+        Pressure = 1,
+        TouchParameters = InjectedInputTouchParameters.Contact | InjectedInputTouchParameters.Pressure,
+    };
+
+    private static InjectedInputPenInfo PenAt(Point point, InjectedInputPointerOptions options) => new()
+    {
+        PointerInfo = PointerAt(point, options),
+        Pressure = 0.5,
+        PenParameters = InjectedInputPenParameters.Pressure,
+    };
 
     private static InjectedInputPointerInfo PointerAt(Point point, InjectedInputPointerOptions options) => new()
     {

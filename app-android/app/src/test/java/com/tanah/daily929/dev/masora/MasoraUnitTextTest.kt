@@ -43,6 +43,18 @@ class MasoraUnitTextTest {
         assertEquals(listOf("ד", "א ב", "ג ד", "א", "ג ד"), rows.map { it.pasuk.text })
     }
 
+    /** Playback receives complete unclipped perakim while display rows keep the unit's segment bounds. */
+    @Test
+    fun buildPayloadRetainsFullCanonicalPerakimForPlayback() {
+        val unit = unit(MasoraUnitRange(4, 2, 1, 4, 2, 2))
+        val pasukim = listOf(pasuk(4, 1, "ראשון"), pasuk(4, 2, "א", "ב", "ג", "ד"), pasuk(4, 3, "אחרון"))
+
+        val payload = MasoraUnitText.buildPayload(unit) { pasukim }
+
+        assertEquals(listOf("ב ג"), payload.rows.map { it.pasuk.text })
+        assertEquals(pasukim, payload.pasukim[4])
+    }
+
     /** The shared join rules keep maqaf pairs and coalesce adjacent parasha breaks. */
     @Test
     fun joinsSegmentsWithCanonicalSpacing() {

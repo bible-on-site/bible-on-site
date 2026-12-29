@@ -12,6 +12,11 @@ replace canonical pesukim.
 | מסורה על הפרק | `/מסורה` | Masoretic parasha (ptuha/stuma)    | Implemented         |
 | פרשה על הפרק  | `/פרשה`  | Synagogue Torah parasha + Haftarah | Implemented (#2108) |
 
+Two Torah-only boundary layers sit on the same coordinates without being
+divisions: the aliyot ([aliyah-sources.md](aliyah-sources.md)) and the rows
+and columns of a Torah scroll, which back the `/תיקון-קוראים` view of each
+parasha ([torah-scroll-layout.md](torah-scroll-layout.md)).
+
 ## Contract types
 
 Canonical website source: `web/bible-on-site/src/lib/reading/contract.ts`

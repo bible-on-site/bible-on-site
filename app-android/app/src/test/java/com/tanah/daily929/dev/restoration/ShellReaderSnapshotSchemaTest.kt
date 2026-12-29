@@ -38,8 +38,24 @@ class ShellReaderSnapshotSchemaTest {
 
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, route))
 
-        assertEquals("v4;transient,0,0,0;searchReader,9,3,,640,,0,1", payload)
+        assertEquals("v5;transient,0,0,0;searchReader,9,3,,640,,0,1", payload)
         assertEquals(route, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
+    }
+
+    /** Schema v4 reader payloads keep their intra-pasuk progression when restored. */
+    @Test
+    fun `schema v4 reader payloads restore intra pasuk progression`() {
+        val restored = ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,")
+
+        assertEquals(
+            ShellRoute.PerekReader(
+                ShellRoute.PerekReader.Kind.CALENDAR,
+                perekId = 42,
+                pasukNumber = 7,
+                pasukAnchorFractionMilli = 517,
+            ),
+            restored?.routes?.singleOrNull(),
+        )
     }
 
     /** Reader routes cannot model anchor shapes that the snapshot codec would have to discard atomically. */

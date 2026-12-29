@@ -72,4 +72,17 @@ internal static class ReaderChromeFocus
 #endif
         return fallback.Focus();
     }
+
+    internal static bool RestoreFocusWithin(VisualElement surface)
+    {
+#if WINDOWS
+        if (surface.Handler?.PlatformView is Microsoft.UI.Xaml.UIElement root)
+        {
+            return root.Focus(Microsoft.UI.Xaml.FocusState.Keyboard)
+                || Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(root) is Microsoft.UI.Xaml.UIElement first
+                    && first.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
+        }
+#endif
+        return RestoreFocus(surface);
+    }
 }

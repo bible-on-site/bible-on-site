@@ -13,14 +13,14 @@
 	letter-spacing: normal;
 	text-align: center;
 }
-.page section:first-child {
-	padding-top: 80px;
-}
 .page section {
 	position: relative;
 	text-align: center;
 	width: 100%;
 	z-index: 2;
+}
+.page section:first-child {
+	padding-top: 80px;
 }
 .alHaperekHeadlines h2 {
 	display: grid;

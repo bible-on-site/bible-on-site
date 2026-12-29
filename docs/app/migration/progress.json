@@ -40,6 +40,33 @@
 	],
 	"progress": [
 		{
+			"platforms": ["ios"],
+			"status": "unassessed",
+			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim iOS native analytics implementation.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4422"],
+			"criteria": ["analytics#AC-2", "analytics#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage passed five analytics tests: suppression marking, collection-disabled Firebase wiring, one cold-start Home event, one deep-link/swipe/panel/Back sequence, and no duplicate after activity recreation. Host tests cover canonical paths and scoped lists, delayed metadata, clamping and path fallback, configuration-recreation versus new-process identity policy, privacy parameter keys, and emitter failure isolation.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsCaptureUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsFirebaseWiringTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsScreensTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AndroidAnalyticsSessionTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsRuntimeTest.kt"
+			],
+			"criteria": [
+				"analytics#AC-1",
+				"analytics#AC-2",
+				"analytics#AC-3",
+				"analytics#AC-4",
+				"analytics#AC-5",
+				"analytics#AC-6"
+			]
+		},
+		{
 			"platforms": ["android"],
 			"status": "verified",
 			"note": "Emulator, not a physical device.",
@@ -102,9 +129,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Landing taxonomy, category pagination, entries, search, synonym resolution, occurrences, offline retry, images, reading metadata, and Hebrew-date variables are implemented. The #4390 audit retains Material 3 filter chips because they expose the active scope. Entry and category intro HTML preserve headings, underlines, and RTL alignment in the parity changes; heading and underline spans were tested on API 35. Side-by-side RTL evidence is pending. The linked relative lists aid compact and screen-reader use, but do not replace the MAUI family tree's visual relationship structure.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4391"],
+			"status": "verified",
+			"note": "Fixture-backed API 35 UiAutomator coverage verifies the exact landing taxonomy order, Jerusalem/tzeit Hebrew-date variables, in-page synonym resolution, one detail round trip with its badge/entities/occurrence/media order and deduplication, live HTML scaling, and offline retry recovery on landing, entry, and category surfaces. Host coverage pins the one-request payload and cross-linked-image deduplication.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TanahpediaParityUiAutomatorTest.kt#L64",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/test/java/com/tanah/daily929/dev/tanahpedia/TanahpediaTest.kt#L24"
+			],
 			"criteria": [
 				"tanahpedia#AC-1",
 				"tanahpedia#AC-2",
@@ -179,12 +209,40 @@
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": [
 				"perek-reader#AC-1",
-				"perek-reader#AC-4",
-				"perek-reader#AC-6",
 				"perek-reader#AC-9",
-				"perek-reader#AC-10",
-				"text-display#AC-1"
+				"perek-reader#AC-10"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On API 35, tapping the continuous tikkun flow hides and restores marks in place and leaving the mode restores marked rows. Host transform tests pin the canonical-domain behavior against the real shared עשרת הדברות mapping.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTypographyAndThemeUiAutomatorTest.kt#L39",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/test/java/com/tanah/daily929/dev/reader/text/TextTransformsTest.kt#L28"
+			],
+			"criteria": ["perek-reader#AC-4"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "On API 35, the product selection flow fires its selection-entry haptic once without re-firing inside the active mode; pesukim 2-4 share/copy exactly as displayed and anchor #pasuk-2, while selecting the whole perek carries no pasuk anchor.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SharingUiAutomatorTest.kt#L48",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/main/java/com/tanah/daily929/dev/reader/ui/SelectionHaptics.kt#L10"
+			],
+			"criteria": ["perek-reader#AC-6"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 checks inspect the bundled row face in an English system locale, bundled emphasis on numerals, qri furniture and parsha markers, focused-pasuk typefaces, and the Tikkun canvas regular/bold paints; installed-font tests verify the three real Al Heperek TTFs rather than synthesized or monospace substitutes.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTypographyAndThemeUiAutomatorTest.kt#L39",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AlHeperekRenderingTest.kt#L28"
+			],
+			"criteria": ["text-display#AC-1"]
 		},
 		{
 			"platforms": ["android"],
@@ -215,9 +273,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "All three Al Heperek faces are bundled and wired through Compose, View, canvas, and rich-text rendering. The #4390 parity changes apply Al Heperek to the illustration-unavailable message as well as the caption and position label. Device evidence for the unavailable state and mixed Hebrew/Latin fallback remains pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4387"],
+			"status": "verified",
+			"note": "API 35 coverage verifies the bundled regular face in the illustration-unavailable state and mixed Hebrew/Latin gallery captions, real bold/italic emphasis in article and commentary rendering without monospace substitution, and bundled faces on scripture/focused/Tikkun surfaces.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekIllustrationGalleryUiAutomatorTest.kt#L30",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AlHeperekRenderingTest.kt#L28",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt#L63"
+			],
 			"criteria": ["text-display#AC-8"]
 		},
 		{
@@ -335,8 +397,8 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. The direct picker opens at the current unit and lets readers jump between sefarim and parashiyot without going back to the list. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation. Shnayim Mikra, Tikkun Korim, and the Taamim choice are preserved when swiping, stepping, or picking a different unit.",
-			"blocker": "Parasha still needs weekly jump, chained playback, and perek-target resume. Side-by-side device comparison is pending.",
+			"note": "Parasha uses shared RTL swipes and previous/next controls without wrapping. The direct picker opens at the current unit and lets readers jump between sefarim and parashiyot without going back to the list. Back preserves the list row and offset and keeps the reader position for the same unit. Material 3 sefer and minhag chips expose selection and shorten navigation. Shnayim Mikra, Tikkun Korim, and the Taamim choice are preserved when swiping, stepping, or picking a different unit. The weekly action resolves joined and festival-displaced readings, perek-target/resume routes select the containing unit, and whole-unit playback chains Torah plus visible Haftarah ranges in canonical order.",
+			"blocker": "Parasha pasuk, focused-pasuk, and selection playback remain open. Device verification of the weekly jump, resume routing, chained playback, and side-by-side comparison is pending.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4427",
 				"https://github.com/bible-on-site/bible-on-site/pull/4430",
@@ -347,8 +409,8 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure.",
-			"blocker": "Masora playback and Moadim article mode and section playback remain open. Device comparison and Moadim offline/reconnect verification are pending.",
+			"note": "Masora and Moadim support RTL swipes, adjacent-unit buttons, and verse copy. Masora keeps its hinge-safe picker and now shows commentary for the canonical pasuk, including clipped boundaries. Opt-in access, boundary commentary, and empty and unavailable states were verified on an API 35 emulator. Moadim keeps cached catalogue content accessible when refresh fails and retries on reconnect or return after failure. Masora unit playback chains segment-accurate ranges; Moadim offers server-linked article mode plus whole-unit and section playback.",
+			"blocker": "Masora and Moed pasuk, focused-pasuk, and selection playback remain open. Device comparison and end-to-end device verification of the playback and article surfaces are pending.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430", "https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/MasoraUiAutomatorTest.kt"],
 			"criteria": ["division-readers#AC-3"]
 		},
@@ -609,23 +671,27 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "API 35 verifies combined master and scripture-category sizing when turning to the next perek. Article/Tanahpedia relative sizing and system font-scale re-render also have coverage; live updates to the open perek and recycled rows are not demonstrated.",
+			"status": "verified",
+			"note": "API 35 coverage repaints live master and scripture-category sizing in the open perek, including a recycled row after a perek turn, scales focused pasuk/commentary text independently, and exercises article/Tanahpedia/system-font-scale rendering without restart.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4408",
-				"https://github.com/bible-on-site/bible-on-site/pull/4411",
-				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L72"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTypographyAndThemeUiAutomatorTest.kt#L39",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt#L63",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TanahpediaParityUiAutomatorTest.kt#L64",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderFontScaleUiAutomatorTest.kt#L20"
 			],
 			"criteria": ["text-display#AC-3"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "On API 35, the open perek reader repaints scripture ink, page background, and bottom chrome in both theme directions without activity recreation. The illustration gallery also has live repaint coverage; verification across all reading surfaces remains open.",
+			"status": "verified",
+			"note": "On API 35, live system night changes repaint the open perek in both directions without activity recreation; focused pasuk/commentary, the Tikkun canvas, article content, the pure-Compose Tanahpedia entry, and the illustration gallery repaint in place as well.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4418",
-				"https://github.com/bible-on-site/bible-on-site/pull/4433",
-				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L131"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderTypographyAndThemeUiAutomatorTest.kt#L39",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleParityUiAutomatorTest.kt#L63",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TanahpediaParityUiAutomatorTest.kt#L64",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekIllustrationGalleryUiAutomatorTest.kt#L30"
 			],
 			"criteria": ["text-display#AC-5"]
 		},
@@ -635,22 +701,35 @@
 			"note": "API 35 accessibility-tree checks cover Hebrew names and button roles on perek navigation, with only the displayed carousel page exposed before and after forward and backward turns. The earlier control checks cover other icon-only buttons and hidden decorative glyphs. No physical-device TalkBack walkthrough was performed.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4433",
-				"https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L159"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43"
 			],
 			"criteria": ["text-display#AC-6"]
 		},
 		{
 			"platforms": ["android"],
 			"status": "verified",
+			"note": "Rendered HTML link activation is integration-tested on API 35: native perek and Tanahpedia links dispatch in-app, external HTTPS links dispatch one browser intent even from a non-activity context, and forbidden file links do not navigate. Host classifier tests pin site-relative, malformed, protocol-relative, Unicode-host, and external boundaries.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayImplementationParityUiAutomatorTest.kt#L24",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/test/java/com/tanah/daily929/dev/reader/perushim/PerushimCompatibilityAndLinksTest.kt#L11"
+			],
+			"criteria": ["text-display#AC-7"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
 			"note": "The laid-out scripture row uses inter-word justification and its short final line is flush-right on an English-locale API 35 emulator.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L51"],
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43"],
 			"criteria": ["text-display#AC-2"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "On API 35, PasukTextRenderer applies letter spacing while keeping the reciting-word BackgroundColorSpan on the active word even when the preceding word has identical text; end-to-end playback-driven highlight verification under letter spacing remains open.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798442907-android-text-display-parity/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L103"],
+			"status": "verified",
+			"note": "On API 35, a deterministic silent recitation pack drives the product reader and decoder end to end; with nonzero letter spacing the rendered pasuk highlights exactly the spoken canonical qri word, including a repeated-word case in the direct renderer coverage.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationParityUiAutomatorTest.kt#L29",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt#L43"
+			],
 			"criteria": ["text-display#AC-4"]
 		},
 		{
@@ -799,10 +878,8 @@
 			"blocker": "Under review in #4290; not on master. Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
-				"adaptive-reading#AC-1",
 				"adaptive-reading#AC-2",
 				"adaptive-reading#AC-3",
-				"adaptive-reading#AC-4",
 				"adaptive-reading#AC-5",
 				"adaptive-reading#AC-6",
 				"adaptive-reading#AC-7",
@@ -812,6 +889,22 @@
 				"adaptive-reading#AC-11",
 				"adaptive-reading#AC-12"
 			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "The reader measures the detail pane after navigation chrome, scales its spread width budget with the system body text size, and uses one pane at accessibility text sizes. FlipBookTests checks the width boundaries.",
+			"blocker": "Physical-device multitasking validation remains open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929Tests/FlipBookTests.swift"],
+			"criteria": ["adaptive-reading#AC-1"]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "ReaderLinkAndResizeChecks covers iPad rotation between one pane and an RTL spread, checking the perek, scrolled pasuk, and access to the paired companion.",
+			"blocker": "The full live-resize matrix still needs editing selection, active companion state, navigation state, and active playback preservation evidence.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929UITests/ReaderLinkAndResizeChecks.swift"],
+			"criteria": ["adaptive-reading#AC-4"]
 		},
 		{
 			"platforms": ["ios"],

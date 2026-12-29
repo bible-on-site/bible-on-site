@@ -81,10 +81,13 @@ internal class ReaderArticleMode(
     fun install(
         initiallyOpen: Boolean,
         changed: (Boolean) -> Unit,
+        detailChanged: (Boolean) -> Unit,
         count: (Int) -> Int?,
         content: @Composable (Int) -> Unit,
     ) {
         onChange = changed
+        contentState.detailVisibilityChanged = detailChanged
+        detailChanged(contentState.detailRoute != null)
         countForPerek = count
         this.content = content
         view.setContent {
@@ -166,21 +169,33 @@ internal class ArticleContentState {
         private set
     private var detailOwnerPerek by mutableIntStateOf(0)
 
+    /** Synchronous visibility ownership notification for the reader's logical-screen reporter. */
+    var detailVisibilityChanged: (Boolean) -> Unit = {}
+
     /** Opens [route] under the companion unit that owns it. */
     fun openDetail(route: ShellRoute.ArticleDetail, ownerPerek: Int) {
         require(ownerPerek > 0) { "Reader article details belong to a realized perek" }
         capture()
-        detailRoute = route
-        detailOwnerPerek = ownerPerek
+        setDetailRoute(route, ownerPerek)
     }
 
     /** Closes reader-hosted detail; returns whether a detail was open. */
     fun closeDetail(): Boolean {
         capture()
         val hadDetail = detailRoute != null
-        detailRoute = null
-        detailOwnerPerek = 0
+        setDetailRoute(null, 0)
         return hadDetail
+    }
+
+    /** Updates detail identity and reports only ownership transitions; detail-to-detail remains self-reported. */
+    private fun setDetailRoute(route: ShellRoute.ArticleDetail?, ownerPerek: Int) {
+        val wasOpen = detailRoute != null
+        detailRoute = route
+        detailOwnerPerek = ownerPerek
+        val isOpen = route != null
+        if (wasOpen != isOpen) {
+            detailVisibilityChanged(isOpen)
+        }
     }
 
     /** A completed perek turn closes the source unit's detail instead of reusing it under the target. */
@@ -231,13 +246,15 @@ internal class ArticleContentState {
             closeDetail()
             return
         }
-        detailRoute = ShellRoute.ArticleDetail(
-            articleId = checkNotNull(articleId),
-            perekId = checkNotNull(articlePerek),
-            searchExcerpt = state[DETAIL_SEARCH_EXCERPT] as? String,
-            searchPhrase = state[DETAIL_SEARCH_PHRASE] as? String,
+        setDetailRoute(
+            ShellRoute.ArticleDetail(
+                articleId = checkNotNull(articleId),
+                perekId = checkNotNull(articlePerek),
+                searchExcerpt = state[DETAIL_SEARCH_EXCERPT] as? String,
+                searchPhrase = state[DETAIL_SEARCH_PHRASE] as? String,
+            ),
+            checkNotNull(ownerPerek),
         )
-        detailOwnerPerek = checkNotNull(ownerPerek)
     }
 
     private companion object {

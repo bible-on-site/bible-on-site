@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import TanahFeatureState
+import UIKit
 import XCTest
 
 final class FlipBookTests: XCTestCase {
@@ -39,14 +40,16 @@ final class FlipBookTests: XCTestCase {
             ReaderSpreadPolicy.usesSpread(
                 widthClass: .regular,
                 usesAccessibilityLayout: false,
-                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth - 1
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth - 1,
+                scaledMinimumWidth: ReaderSpreadPolicy.minimumSpreadWidth
             )
         )
         XCTAssertTrue(
             ReaderSpreadPolicy.usesSpread(
                 widthClass: .regular,
                 usesAccessibilityLayout: false,
-                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth,
+                scaledMinimumWidth: ReaderSpreadPolicy.minimumSpreadWidth
             )
         )
     }
@@ -56,15 +59,54 @@ final class FlipBookTests: XCTestCase {
             ReaderSpreadPolicy.usesSpread(
                 widthClass: .compact,
                 usesAccessibilityLayout: false,
-                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth,
+                scaledMinimumWidth: ReaderSpreadPolicy.minimumSpreadWidth
             )
         )
         XCTAssertFalse(
             ReaderSpreadPolicy.usesSpread(
                 widthClass: .regular,
                 usesAccessibilityLayout: true,
-                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth
+                availableWidth: ReaderSpreadPolicy.minimumSpreadWidth,
+                scaledMinimumWidth: ReaderSpreadPolicy.minimumSpreadWidth
             )
+        )
+    }
+
+    func testReaderSpreadChecksTheScaledBodyWidthBoundary() {
+        let sizes: [UIContentSizeCategory] = [.small, .large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge]
+        let reference = ReaderSpreadPolicy.minimumSpreadWidth
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        var previousMinimum = 0.0
+        for size in sizes {
+            let traits = UITraitCollection(preferredContentSizeCategory: size)
+            let minimum = metrics.scaledValue(for: reference, compatibleWith: traits)
+            XCTAssertGreaterThan(minimum, previousMinimum, size.rawValue)
+            if size == .large { XCTAssertEqual(minimum, reference) }
+            XCTAssertFalse(
+                ReaderSpreadPolicy.usesSpread(
+                    widthClass: .regular, usesAccessibilityLayout: false,
+                    availableWidth: minimum - 1, scaledMinimumWidth: minimum),
+                size.rawValue
+            )
+            XCTAssertTrue(
+                ReaderSpreadPolicy.usesSpread(
+                    widthClass: .regular, usesAccessibilityLayout: false,
+                    availableWidth: minimum, scaledMinimumWidth: minimum),
+                size.rawValue
+            )
+            previousMinimum = minimum
+        }
+    }
+
+    func testReaderSpreadStaysSinglePageAboveTheAccessibilitySizeWidth() {
+        let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let minimum = UIFontMetrics(forTextStyle: .body).scaledValue(
+            for: ReaderSpreadPolicy.minimumSpreadWidth, compatibleWith: traits)
+        XCTAssertFalse(
+            ReaderSpreadPolicy.usesSpread(
+                widthClass: .regular, usesAccessibilityLayout: true,
+                availableWidth: minimum + 1, scaledMinimumWidth: minimum)
         )
     }
 }
