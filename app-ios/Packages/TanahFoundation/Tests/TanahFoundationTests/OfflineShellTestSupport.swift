@@ -1,7 +1,12 @@
 import Foundation
 import TanahFeatureState
-import TanahPlatform
 import XCTest
+
+#if SWIFT_PACKAGE
+import TanahCore
+#else
+import TanahPlatform
+#endif
 
 struct OfflineShellTestError: Error, Equatable {
     let message: String

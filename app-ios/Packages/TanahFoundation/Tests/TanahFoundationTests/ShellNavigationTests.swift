@@ -146,6 +146,9 @@ final class ShellNavigationTests: XCTestCase {
         XCTAssertEqual(state.stack, [.calendarReader(ReaderTarget(appLinkTarget: secondTarget))])
     }
 
+}
+
+extension ShellNavigationTests {
     func testPerekLinkFromArticleOrAuthorPushesAboveItAndBackPreservesOriginalReader() async {
         let original = ShellRoute.calendarReader(.calendar(perekID: 1))
         let article = ShellRoute.articleDetail(articleID: 7, perekID: 1, searchPhrase: nil)

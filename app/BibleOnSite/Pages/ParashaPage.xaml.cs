@@ -381,6 +381,9 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
 
     protected override async void OnAppearing()
     {
+        var visit = _analyticsVisit.Begin();
+        _analyticsWaitingForRoute = _viewModel.UnitId > 0 && (_pendingPerekId.HasValue ||
+            _pendingUnitId is int requestedUnit && requestedUnit != _viewModel.UnitId);
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
@@ -447,6 +450,11 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
             }
             StartSearchIntroduction();
         }
+        if (_analyticsVisit.IsCurrent(visit))
+        {
+            _analyticsWaitingForRoute = false;
+            SetAnalyticsScreenForUnit();
+        }
         // Cold-start main-thread work is done — release the deferred e2e
         // search-index warmup so it cannot starve the accessibility snapshot.
         Services.SearchIndexService.NotifyStartupSettled();
@@ -472,6 +480,7 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
 
     protected override void OnDisappearing()
     {
+        _analyticsVisit.End();
         FinishSearchIntroduction();
         _platformChrome.Disappearing();
         if (!_preserveSearchOnDisappear)
@@ -751,6 +760,9 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
     /// </summary>
     public AnalyticsScreen? AnalyticsScreen => null;
 
+    private readonly AnalyticsVisit<(int UnitId, bool ShowingArticles)> _analyticsVisit = new();
+    private bool _analyticsWaitingForRoute;
+
     protected override void OnNavigatedTo(NavigatedToEventArgs args)
     {
         base.OnNavigatedTo(args);
@@ -779,10 +791,14 @@ public partial class ParashaPage : ContentPage, IQueryAttributable, IAnalyticsSc
         {
             return;
         }
-        AnalyticsScreens.Report(_chrome.IsShowingArticles
+        if (_analyticsWaitingForRoute)
+        {
+            return;
+        }
+        _analyticsVisit.Report((_viewModel.UnitId, _chrome.IsShowingArticles), () => _chrome.IsShowingArticles
             ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Parasha,
                 _viewModel.UnitId, _viewModel.Title)
-            : AnalyticsScreens.ForParasha(_viewModel.UnitId, _viewModel.Title));
+            : AnalyticsScreens.ForParasha(_viewModel.UnitId, _viewModel.Title, _viewModel.Unit?.Slug));
     }
 
     /// <summary>

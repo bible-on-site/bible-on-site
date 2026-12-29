@@ -13,7 +13,7 @@ namespace BibleOnSite.Pages;
 /// </summary>
 [QueryProperty(nameof(UniqueName), "uniqueName")]
 #pragma warning disable S2333 // MAUI XAML supplies the other partial declaration and controls.
-public partial class TanahpediaEntryPage : ContentPage
+public partial class TanahpediaEntryPage : ContentPage, IAnalyticsScreenName
 #pragma warning restore S2333
 {
     private readonly TanahpediaEntryViewModel _viewModel;
@@ -23,6 +23,10 @@ public partial class TanahpediaEntryPage : ContentPage
     private readonly NavigationGate _backToPediaGate = new();
 
     public string UniqueName { get; set; } = string.Empty;
+
+    public AnalyticsScreen? AnalyticsScreen => null;
+
+    private readonly AnalyticsVisit<string> _analyticsVisit = new();
 
     public TanahpediaEntryPage()
     {
@@ -56,6 +60,10 @@ public partial class TanahpediaEntryPage : ContentPage
             else if (e.PropertyName == nameof(TanahpediaEntryViewModel.HasEntryHistory))
             {
                 MainThread.BeginInvokeOnMainThread(() => TopBar.RefreshBackState());
+            }
+            else if (e.PropertyName == nameof(TanahpediaEntryViewModel.IsLoading) && !_viewModel.IsLoading)
+            {
+                ReportEntryScreen();
             }
         };
     }
@@ -167,6 +175,7 @@ public partial class TanahpediaEntryPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _analyticsVisit.Begin();
 
         if (!string.Equals(_appliedRouteName, UniqueName, StringComparison.Ordinal))
         {
@@ -178,7 +187,21 @@ public partial class TanahpediaEntryPage : ContentPage
         {
             await _viewModel.LoadAsync();
         }
+
+        if (!_viewModel.IsLoading)
+        {
+            ReportEntryScreen();
+        }
     }
+
+    protected override void OnDisappearing()
+    {
+        _analyticsVisit.End();
+        base.OnDisappearing();
+    }
+
+    private void ReportEntryScreen() =>
+        _analyticsVisit.Report(_viewModel.UniqueName, _viewModel.DescribeAnalyticsScreen);
 
     /// <summary>
     /// Links inside the entry body: <c>/pedia/{slug}</c> hops the entry in

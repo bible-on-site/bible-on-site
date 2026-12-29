@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 enum FeatureDiagnostics {
     static func logFailure(

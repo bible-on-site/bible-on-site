@@ -253,6 +253,9 @@ final class RouteRestorationTests: XCTestCase {
         await xctAssertEqualAsync(await store.removeCount, 1)
     }
 
+}
+
+extension RouteRestorationTests {
     func testPolicyValidatesDivisionUnitBoundsAndRejectsDivisionAnchors() {
         XCTAssertTrue(
             RouteRestorationPolicy.isValid(
