@@ -720,6 +720,7 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
+			"web/shared/tanahpedia/geojson.ts",
 			// Directory-level entries: every runtime file under these contracts counts.
 			"web/shared/mysql/loopback-auth.ts",
 			"web/shared/mysql/rds-ca.ts",
@@ -766,9 +767,10 @@ describe("detectChanges", () => {
 	});
 
 	test("shared test-only fixtures run checks without a release", () => {
-		// Revalidation examples are fixtures imported by both test suites;
-		// tests-util serves the Playwright harnesses. Neither ships.
+		// A test beside the GeoJSON parser must stay out of both releases,
+		// just like the revalidation examples and Playwright helpers.
 		for (const file of [
+			"web/shared/tanahpedia/geojson.test.ts",
 			"web/shared/revalidate/examples.ts",
 			"web/shared/tests-util/e2e-impact.ts",
 		]) {
