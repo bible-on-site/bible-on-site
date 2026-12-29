@@ -4,6 +4,12 @@ import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.data.PesukimLoader
 
+/** Display rows plus the complete canonical perakim needed for bounds-checked playback. */
+internal data class MasoraUnitPayload(
+    val rows: List<MasoraPasukRow>,
+    val pasukim: Map<Int, List<Pasuk>>,
+)
+
 internal object MasoraUnitText {
     fun perekSlicesForRange(range: MasoraUnitRange): List<MasoraPerekSlice> =
         (range.startPerekId..range.endPerekId).map { perekId ->
@@ -34,9 +40,12 @@ internal object MasoraUnitText {
         segments.forEach { PesukimLoader.appendSegmentText(this, it.type, it.value) }
     }.trimEnd()
 
-    fun buildRows(unit: MasoraUnit, loadPasukim: (Int) -> List<Pasuk>): List<MasoraPasukRow> {
+    fun buildRows(unit: MasoraUnit, loadPasukim: (Int) -> List<Pasuk>): List<MasoraPasukRow> =
+        buildPayload(unit, loadPasukim).rows
+
+    fun buildPayload(unit: MasoraUnit, loadPasukim: (Int) -> List<Pasuk>): MasoraUnitPayload {
         val cache = mutableMapOf<Int, List<Pasuk>>()
-        return perekSlicesForUnit(unit).flatMap { slice ->
+        val rows = perekSlicesForUnit(unit).flatMap { slice ->
             val pasukim = cache.getOrPut(slice.perekId) { loadPasukim(slice.perekId) }
             pasukim.filter { it.pasukNum in slice.startPasuk..slice.endPasuk }.map { pasuk ->
                 MasoraPasukRow(
@@ -48,5 +57,6 @@ internal object MasoraUnitText {
                 )
             }
         }
+        return MasoraUnitPayload(rows, cache.toMap())
     }
 }

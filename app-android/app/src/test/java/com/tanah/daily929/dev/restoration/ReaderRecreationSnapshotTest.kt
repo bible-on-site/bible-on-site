@@ -17,7 +17,7 @@ class ReaderRecreationSnapshotTest {
         )
 
         assertEquals(
-            "v4;transient,0,0,1;calendarReader,42,7,,,",
+            "v5;transient,0,0,1;calendarReader,42,7,,,",
             ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader), readerArticlesOpen = true),
         )
         assertEquals("readerv2;1;125;7;3,1;7,2,11;רש\"י; רמב\"ן", interaction.serialize())
@@ -73,7 +73,7 @@ class ReaderRecreationSnapshotTest {
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
         val restored = ShellStateSnapshot.deserialize(payload)
 
-        assertEquals("v4;transient,0,0,0;calendarReader,42,7,,517,", payload)
+        assertEquals("v5;transient,0,0,0;calendarReader,42,7,,517,", payload)
         assertEquals(reader, restored?.routes?.singleOrNull())
     }
 
@@ -101,7 +101,7 @@ class ReaderRecreationSnapshotTest {
 
         val payload = ShellStateSnapshot.serialize(listOf(ShellRoute.Home, reader))
 
-        assertEquals("v4;transient,0,0,0;calendarReader,42,7,,517,1", payload)
+        assertEquals("v5;transient,0,0,0;calendarReader,42,7,,517,1", payload)
         assertEquals(reader, ShellStateSnapshot.deserialize(payload)?.routes?.singleOrNull())
         assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,-1"))
         assertNull(ShellStateSnapshot.deserialize("v4;transient,0,0,0;calendarReader,42,7,,517,broken"))

@@ -22,6 +22,7 @@ struct ReadingUnitFlipBookPageView: View {
     @State private var sections: [ReadingUnitTextSection]?
     @State private var loadFailed = false
     @State private var canTrackVisibleAnchor: Bool
+    @State private var tiqqunPresented = false
 
     init(
         unit: ReadingUnit?,
@@ -105,6 +106,17 @@ struct ReadingUnitFlipBookPageView: View {
                         .font(AppTypography.font(.subheadline))
                         .foregroundStyle(HomeColors.primaryText.opacity(0.68))
                         .accessibilityIdentifier("ReadingUnitReference")
+                }
+                if pane == .primary {
+                    Button("תיקון קוראים") { tiqqunPresented = true }
+                        .font(AppTypography.font(.subheadline, weight: .semibold))
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                        .accessibilityHint("פתיחת הפרשה בשורות ובעמודים של ספר תורה")
+                        .accessibilityIdentifier("ReadingUnitTiqqun")
+                        .fullScreenCover(isPresented: $tiqqunPresented) {
+                            TiqqunReaderView(unit: unit, viewModel: viewModel)
+                        }
                 }
             } else {
                 Text("יחידת הקריאה אינה זמינה")

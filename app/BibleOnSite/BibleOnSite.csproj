@@ -523,7 +523,12 @@
 		<MakeDir Directories="$(_E2EAltDir)stage;$(_E2EAltDir)instr" />
 		<Copy SourceFiles="$(IntermediateOutputPath)$(TargetFileName)" DestinationFolder="$(_E2EAltDir)stage" />
 		<Copy SourceFiles="$(IntermediateOutputPath)$(TargetName).pdb" DestinationFolder="$(_E2EAltDir)stage" Condition="Exists('$(IntermediateOutputPath)$(TargetName).pdb')" />
-		<Exec Command="dotnet &quot;$(_E2EAltCoverTool)&quot; -i &quot;$(_E2EAltDir)stage&quot; -o &quot;$(_E2EAltDir)instr&quot; --localSource --visibleBranches -r &quot;$(_E2EAltDir)template.opencover.xml&quot; -a ExcludeFromCodeCoverage -a GeneratedCodeAttribute -a CompilerGeneratedAttribute -a DebuggerNonUserCode -a Obsolete" />
+		<!-- SourceGen marks the whole XAML partial type GeneratedCode. Excluding
+		     that attribute would erase handwritten code-behind and its partial
+		     companions, so generated implementation is excluded by source
+		     document instead: original .xaml line mappings, conventional
+		     compiler-generated .g.cs files, and the MAUI XAML generator path. -->
+		<Exec Command="dotnet &quot;$(_E2EAltCoverTool)&quot; -i &quot;$(_E2EAltDir)stage&quot; -o &quot;$(_E2EAltDir)instr&quot; --localSource --visibleBranches -r &quot;$(_E2EAltDir)template.opencover.xml&quot; -f \.xaml$ -f \.g\.cs$ -p Microsoft\.Maui\.Controls\.SourceGen -a ExcludeFromCodeCoverage -a CompilerGeneratedAttribute -a DebuggerNonUserCode -a Obsolete" />
 		<Copy SourceFiles="$(_E2EAltDir)instr\$(TargetFileName)" DestinationFiles="$(IntermediateOutputPath)$(TargetFileName)" />
 		<Copy SourceFiles="$(_E2EAltDir)instr\$(TargetName).pdb" DestinationFiles="$(IntermediateOutputPath)$(TargetName).pdb" Condition="Exists('$(_E2EAltDir)instr\$(TargetName).pdb')" />
 		<Touch Files="$(IntermediateOutputPath)e2e-coverage.stamp" AlwaysCreate="true" />

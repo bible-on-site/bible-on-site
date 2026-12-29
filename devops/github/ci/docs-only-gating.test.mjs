@@ -30,75 +30,8 @@ function checkoutInputs(job) {
 }
 
 test("lightweight CI checkouts materialize only their reporting, test, or policy inputs", () => {
-	const devopsBunInputs = [
-		"/devops/bun.lock",
-		"/devops/bunfig.toml",
-		"/devops/package.json",
-	];
-	const { scripts } = JSON.parse(
-		readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-	);
-	const timeoutTests = scripts["test:workflow-timeouts"]
-		.split(" ")
-		.filter((arg) => arg.endsWith(".test.mjs"))
-		.map((path) => `/devops/${path}`);
 	for (const [job, paths] of Object.entries({
-		workflow_timeouts: [
-			...devopsBunInputs,
-			...timeoutTests,
-			"/.github/actions/*/action.yml",
-			"/.github/workflows/*.yaml",
-			"/.github/workflows/*.yml",
-			"/devops/github/ci/assert-no-packaged-credential.mjs",
-			"/devops/github/ci/codacy-coverage.mjs",
-			"/devops/github/ci/pr-artifact.mjs",
-			"/devops/github/ci/release-coverage.mjs",
-			"/devops/github/ci/workflow-timeouts.mjs",
-			"/web/bible-on-site/.test.env",
-			"/web/bible-on-site/Dockerfile",
-		],
-		root_evidence_guard: [
-			"/.gitignore",
-			"/devops/package.json",
-			"/devops/github/ci/root-evidence-guard.mjs",
-			"/devops/github/ci/root-evidence-guard.test.mjs",
-		],
-		migration_dashboard: [
-			...devopsBunInputs,
-			"/.github/actions/setup-js/action.yml",
-			"/devops/migration-dashboard/build.mjs",
-			"/devops/migration-dashboard/build.test.mjs",
-			"/devops/migration-dashboard/check-pr-drift.mjs",
-			"/docs/app/migration/criteria.lock.json",
-			"/docs/app/migration/progress.json",
-			"/docs/app/spec/*.md",
-			"!/docs/app/spec/README.md",
-		],
 		setup_env: ["/web/admin/package.json", "/web/bible-on-site/package.json"],
-		determine_changes: [
-			"/.github/workflows/ci.yml",
-			"/.github/workflows/ci-app-android.yml",
-			"/app-ios/TanahDaily929.xcodeproj/project.pbxproj",
-			"/data/annotations/baseline.py",
-			"/data/annotations/baseline_articles.py",
-			"/data/annotations/encoders.py",
-			"/data/annotations/golden_eval.py",
-			"/data/annotations/llm_detect.py",
-			"/data/annotations/lmfe_transformers.py",
-			"/data/annotations/local_llm.py",
-			"/data/annotations/publish.py",
-			"/devops/package.json",
-			"/devops/github/ci/determine-changes.ts",
-			"/devops/github/ci/determine-changes.test.ts",
-			"/devops/github/ci/fixtures/publish-audited-body.py.fixture",
-			"/devops/github/ci/pending-api-release.mjs",
-			"/devops/github/ci/pending-api-release.test.mjs",
-			"/devops/github/ci/publish-docstring-proof.py",
-			"/devops/github/ci/publish-docstring.mts",
-			"/devops/github/release/gh-api.mjs",
-			"/devops/github/release/recovery-request.mjs",
-			"/devops/github/release/release-provenance.mjs",
-		],
 		website_publish_test_results_to_codecov: ["/codecov.yml"],
 		cross_module_ci: [
 			"/codecov.yml",
@@ -160,9 +93,10 @@ test("determine_changes publishes the renovate_config_only output", () => {
 	);
 });
 
-// Jobs allowed to evaluate to a run while docs_only is true: the router, the
-// detection tier that feeds recovery triggers and module outputs, the cheap
-// unconditional workflow/root guards, and the required status-resolution
+// Jobs allowed to evaluate to a run while docs_only is true: the control-plane
+// pair — the router (which also carries the unconditional workflow/root guard
+// steps) and the environment job (setup, baseline and image availability
+// detection) — plus the required status-resolution
 // aggregator (which restores the trusted master baselines and republishes real
 // coverage so codecov/* and Cross Module CI contexts arrive honestly).
 // Detection is not validation: a missing baseline must still trigger the
@@ -172,11 +106,6 @@ test("determine_changes publishes the renovate_config_only output", () => {
 const EXEMPT = new Set([
 	"determine_changes",
 	"setup_env",
-	"determine_baseline_availability",
-	"determine_docker_image_availability",
-	"workflow_timeouts",
-	"root_evidence_guard",
-	"migration_dashboard",
 	"cross_module_ci",
 ]);
 const DOCS_PROOF =
@@ -197,22 +126,25 @@ test("every non-exempt job is proof-gated off docs-only work", () => {
 	}
 });
 
-test("workflow and root guards always run independently of change detection", () => {
-	for (const name of [
-		"workflow_timeouts",
-		"root_evidence_guard",
-		"migration_dashboard",
+test("workflow and root guards always run inside the unconditional router job", () => {
+	// The guards execute as steps of determine_changes, which never skips
+	// and never depends on routing: their failure fails the job before any
+	// downstream lane can ride a skipped gate to green.
+	assert.ok(jobs.determine_changes, "missing job determine_changes");
+	assert.equal(
+		jobs.determine_changes.if,
+		undefined,
+		"determine_changes must never be skipped by diff classification",
+	);
+	const steps = jobs.determine_changes.steps.map((step) => String(step.name ?? ""));
+	for (const needle of [
+		"Check all workflow job limits",
+		"Reject tracked repository-root evidence",
+		"Validate dashboard data and build",
 	]) {
-		assert.ok(jobs[name], `missing job ${name}`);
-		assert.equal(
-			jobs[name].if,
-			undefined,
-			`${name} must never be skipped by diff classification`,
-		);
-		assert.equal(
-			String(jobs[name].needs ?? "").includes("determine_changes"),
-			false,
-			`${name} must not depend on the PR-controlled change detector`,
+		assert.ok(
+			steps.includes(needle),
+			`determine_changes lost its consolidated guard step: ${needle}`,
 		);
 	}
 });
@@ -226,11 +158,7 @@ test("perushim data skips through the shared gate", () => {
 });
 
 test("the detection tier never skips: baseline gaps must still recover", () => {
-	for (const name of [
-		"setup_env",
-		"determine_baseline_availability",
-		"determine_docker_image_availability",
-	]) {
+	for (const name of ["setup_env", "determine_changes"]) {
 		assert.ok(jobs[name], `missing job ${name}`);
 		assert.ok(
 			!job_if_includes(name, "docs_only"),
@@ -241,7 +169,7 @@ test("the detection tier never skips: baseline gaps must still recover", () => {
 	// The consolidated flag re-enables the aggregator gate and lets
 	// perushim_data heal its own baselines on docs-only runs.
 	assert.equal(
-		jobs.determine_baseline_availability.outputs.baseline_recovery_required,
+		jobs.setup_env.outputs.baseline_recovery_required,
 		"${{ steps.check_master_coverage_artifacts.outputs.baseline_recovery_required }}",
 	);
 	assert.ok(
@@ -286,13 +214,7 @@ test("detector and unconditional guard result checks run inside the gate script"
 	);
 	assert.ok(check, "cross_module_ci lost its prerequisite gate step");
 	const run = String(check.run);
-	for (const unconditional of [
-		"workflow_timeouts",
-		"root_evidence_guard",
-		"determine_changes",
-		"determine_baseline_availability",
-		"determine_docker_image_availability",
-	]) {
+	for (const unconditional of ["determine_changes", "setup_env"]) {
 		const needle = `needs.${unconditional}.result`;
 		assert.ok(
 			run.includes(`\nif [ "\${{ ${needle} }}" != "success"`),
@@ -326,7 +248,7 @@ test("the mobile workflow gates every platform job and preserves full baseline r
 	const mobile = load("app-mobile-e2e.yml");
 	const caller = jobs.app_mobile_e2e;
 	const crossModule = jobs.cross_module_ci;
-	const recovery = "needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false'";
+	const recovery = "needs.setup_env.outputs.is_app_master_coverage_available == 'false'";
 	const callerTriggers = new Set(
 		caller.if.split("&& (")[1].split(")")[0].trim().split(/\s*\|\|\s*/),
 	);
@@ -337,7 +259,7 @@ test("the mobile workflow gates every platform job and preserves full baseline r
 	]) {
 		const input = `run_${platform}`;
 		const flag = `needs.determine_changes.outputs.app_${platform}_e2e_ci_changed == 'true'`;
-		const platformRecovery = `needs.determine_baseline_availability.outputs.is_app_e2e_${platform}_coverage_available == 'false'`;
+		const platformRecovery = `needs.setup_env.outputs.is_app_e2e_${platform}_coverage_available == 'false'`;
 		const run = `RUN_APP_${platform.toUpperCase()}_E2E`;
 		assert.ok(callerTriggers.delete(flag));
 		assert.ok(callerTriggers.delete(platformRecovery));
@@ -372,7 +294,7 @@ test("docs-only baseline recovery can build a missing MongoDB image", () => {
 	const build = jobs.build_sefaria_mongo_docker;
 	assert.ok(build, "missing build_sefaria_mongo_docker job");
 	assert.ok(
-		String(build.needs).includes("determine_baseline_availability"),
+		String(build.needs).includes("setup_env"),
 		"image producer must see baseline recovery outputs",
 	);
 	const gate = String(build.if);

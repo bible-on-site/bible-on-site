@@ -178,127 +178,14 @@ env:
   SEFARIA_MONGO_DOCKER_DIRECTORY: data/sefaria/mongodb-docker
 
 jobs:
-  workflow_timeouts:
-    name: Workflow timeout policy
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # Always runs: this cheap policy guard must stay independent of the
-    # PR-controlled change detector.
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-tags: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.github/actions/*/action.yml
-            /.github/workflows/*.yaml
-            /.github/workflows/*.yml
-            /devops/bun.lock
-            /devops/bunfig.toml
-            /devops/package.json
-            /devops/github/ci/app-package-artifact-compression.test.mjs
-            /devops/github/ci/app-package-signing.test.mjs
-            /devops/github/ci/assert-no-packaged-credential.mjs
-            /devops/github/ci/buildkit-docker-mirror.test.mjs
-            /devops/github/ci/codacy-coverage.mjs
-            /devops/github/ci/codacy-coverage.test.mjs
-            /devops/github/ci/codeql-workflow.test.mjs
-            /devops/github/ci/docs-only-gating.test.mjs
-            /devops/github/ci/pr-artifact.mjs
-            /devops/github/ci/pr-artifact.test.mjs
-            /devops/github/ci/release-coverage.mjs
-            /devops/github/ci/store-listing-workflow.test.mjs
-            /devops/github/ci/upstream-fetch-retries.test.mjs
-            /devops/github/ci/website-performance-build.test.mjs
-            /devops/github/ci/windows-package-extraction.test.mjs
-            /devops/github/ci/workflow-timeouts.mjs
-            /devops/github/ci/workflow-timeouts.test.mjs
-            /web/bible-on-site/.test.env
-            /web/bible-on-site/Dockerfile
-      - uses: ./.github/actions/setup-js
-        with:
-          module: devops
-          directory: devops
-      - name: Check all workflow job limits
-        working-directory: devops
-        run: |
-          bun run test:workflow-timeouts
-          bun run verify:workflow-timeouts
-
-  root_evidence_guard:
-    timeout-minutes: 5
-    name: Root evidence guard
-    runs-on: ubuntu-latest
-    # Always runs: this cheap guard must stay independent of the
-    # PR-controlled change detector.
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-tags: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.gitignore
-            /devops/package.json
-            /devops/github/ci/root-evidence-guard.mjs
-            /devops/github/ci/root-evidence-guard.test.mjs
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: devops/package.json
-      # Unconditional index scan, independent of determine_changes (#3319):
-      # a PR that only adds root evidence must fail here.
-      - name: Reject tracked repository-root evidence
-        working-directory: devops
-        run: |
-          npm run test:root-evidence-guard
-          npm run verify:root-evidence-guard
-
-  migration_dashboard:
-    timeout-minutes: 5
-    name: Migration dashboard validation
-    runs-on: ubuntu-latest
-    # Always runs: its inputs are docs, so docs-only gating must not skip it.
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: blob:none
-          fetch-tags: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.github/actions/setup-js/action.yml
-            /devops/bun.lock
-            /devops/bunfig.toml
-            /devops/package.json
-            /devops/migration-dashboard/build.mjs
-            /devops/migration-dashboard/build.test.mjs
-            /devops/migration-dashboard/check-pr-drift.mjs
-            /docs/app/migration/criteria.lock.json
-            /docs/app/migration/progress.json
-            /docs/app/spec/*.md
-            !/docs/app/spec/README.md
-      - uses: ./.github/actions/setup-js
-        with:
-          module: devops
-          directory: devops
-      - name: Validate dashboard data and build
-        working-directory: devops
-        run: |
-          bun run test:migration-dashboard
-          bun run build:migration-dashboard
-      - name: Require migration accounting for native app changes
-        if: github.event_name == 'pull_request'
-        run: node devops/migration-dashboard/check-pr-drift.mjs
-
   setup_env:
     timeout-minutes: 60
     name: Setup Environment Variables
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     # Always runs: module recovery after a missing baseline still needs the
     # resolved directories and is_master_branch even on docs-only runs (#3621).
     outputs:
@@ -311,6 +198,21 @@ jobs:
       website_directory: ${{ env.WEBSITE_DIRECTORY }} # a workaround for places where only needs.<job_id>.<output> is allowed
       website_playwright_version: ${{ steps.get_website_playwright_version.outputs.PLAYWRIGHT_VERSION }}
       admin_playwright_version: ${{ steps.get_admin_playwright_version.outputs.PLAYWRIGHT_VERSION }}
+      baseline_recovery_required: ${{ steps.check_master_coverage_artifacts.outputs.baseline_recovery_required }}
+      is_api_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_api_master_coverage_available }}
+      is_app_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_master_coverage_available }}
+      is_bulletin_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_bulletin_master_coverage_available }}
+      is_admin_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_admin_master_coverage_available }}
+      is_website_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_website_master_coverage_available }}
+      is_data_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_data_master_coverage_available }}
+      is_perushim_data_sql_available: ${{ steps.check_master_coverage_artifacts.outputs.is_perushim_data_sql_available }}
+      is_perushim_notes_sqlite_available: ${{ steps.check_master_coverage_artifacts.outputs.is_perushim_notes_sqlite_available }}
+      is_app_e2e_android_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_e2e_android_coverage_available }}
+      is_app_e2e_ios_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_e2e_ios_coverage_available }}
+      is_sefaria_mongo_available: ${{ steps.check_sefaria_mongo.outputs.is_sefaria_mongo_available }}
+      sefaria_mongo_image: ${{ steps.check_sefaria_mongo.outputs.sefaria_mongo_image }}
+      # Queue validation and read-only fork PRs use a workflow artifact instead of publishing.
+      can_publish_sefaria_mongo: ${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - run: echo "Setting up environment variables"
       - name: Checkout
@@ -331,30 +233,6 @@ jobs:
         id: get_admin_playwright_version
         working-directory: ${{ env.ADMIN_DIRECTORY }}
         run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_OUTPUT
-
-  determine_baseline_availability:
-    timeout-minutes: 60
-    name: Coverage / Baseline availability detection
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-latest
-    # Always runs (#3621): a missing baseline must still trigger the module
-    # recovery run — including on docs-only changes, where nothing else can
-    # republish it — and tells the aggregator whether any job actually ran.
-    outputs:
-      baseline_recovery_required: ${{ steps.check_master_coverage_artifacts.outputs.baseline_recovery_required }}
-      is_api_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_api_master_coverage_available }}
-      is_app_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_master_coverage_available }}
-      is_bulletin_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_bulletin_master_coverage_available }}
-      is_admin_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_admin_master_coverage_available }}
-      is_website_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_website_master_coverage_available }}
-      is_data_master_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_data_master_coverage_available }}
-      is_perushim_data_sql_available: ${{ steps.check_master_coverage_artifacts.outputs.is_perushim_data_sql_available }}
-      is_perushim_notes_sqlite_available: ${{ steps.check_master_coverage_artifacts.outputs.is_perushim_notes_sqlite_available }}
-      is_app_e2e_android_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_e2e_android_coverage_available }}
-      is_app_e2e_ios_coverage_available: ${{ steps.check_master_coverage_artifacts.outputs.is_app_e2e_ios_coverage_available }}
-    steps:
       - name: Check master baseline artifacts
         id: check_master_coverage_artifacts
         env:
@@ -417,22 +295,6 @@ jobs:
           else
             echo "baseline_recovery_required=false" >> $GITHUB_OUTPUT
           fi
-
-  determine_docker_image_availability:
-    timeout-minutes: 60
-    name: Docker / Image availability detection
-    permissions:
-      contents: read
-      packages: read
-    runs-on: ubuntu-latest
-    # Always runs (#3621): a data/perushim recovery run triggered by a missing
-    # baseline needs the image lookup even on docs-only changes.
-    outputs:
-      is_sefaria_mongo_available: ${{ steps.check_sefaria_mongo.outputs.is_sefaria_mongo_available }}
-      sefaria_mongo_image: ${{ steps.check_sefaria_mongo.outputs.sefaria_mongo_image }}
-      # Queue validation and read-only fork PRs use a workflow artifact instead of publishing.
-      can_publish_sefaria_mongo: ${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    steps:
       - name: Check Sefaria MongoDB image availability
         id: check_sefaria_mongo
         env:
@@ -455,7 +317,13 @@ jobs:
           fi
 
   determine_changes:
-    timeout-minutes: 60
+    # Measured hot-cache end-to-end runtime is under one minute (run
+    # 52534952065 finished the whole consolidated job in 38 seconds); cold
+    # installs and full-history checkouts are still an order of magnitude
+    # inside this budget. The consolidated guards this job absorbed used to
+    # run under their own 5-minute deadlines, so this budget must stay tight
+    # rather than inherit a worst-case lane value.
+    timeout-minutes: 10
     name: Modules / Changes detection
     runs-on: ubuntu-latest
     permissions:
@@ -506,34 +374,21 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-          fetch-tags: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.github/workflows/ci.yml
-            /.github/workflows/ci-app-android.yml
-            /app-ios/TanahDaily929.xcodeproj/project.pbxproj
-            /data/annotations/baseline.py
-            /data/annotations/baseline_articles.py
-            /data/annotations/encoders.py
-            /data/annotations/golden_eval.py
-            /data/annotations/llm_detect.py
-            /data/annotations/lmfe_transformers.py
-            /data/annotations/local_llm.py
-            /data/annotations/publish.py
-            /devops/package.json
-            /devops/github/ci/determine-changes.ts
-            /devops/github/ci/determine-changes.test.ts
-            /devops/github/ci/fixtures/publish-audited-body.py.fixture
-            /devops/github/ci/pending-api-release.mjs
-            /devops/github/ci/pending-api-release.test.mjs
-            /devops/github/ci/publish-docstring-proof.py
-            /devops/github/ci/publish-docstring.mts
-            /devops/github/release/gh-api.mjs
-            /devops/github/release/recovery-request.mjs
-            /devops/github/release/release-provenance.mjs
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          filter: blob:none
       - uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.DEVOPS_NODE_VERSION_FILE }}
+      # Unconditional index scan, independent of the routing logic (#3319):
+      # a PR that only adds root evidence must fail here. The scanner is
+      # pure Node stdlib and needs no installed packages, so it executes
+      # before any dependency lifecycle script (setup-js) or in-repo routing
+      # code can mutate the worktree or the git index it inspects.
+      - name: Reject tracked repository-root evidence
+        working-directory: devops
+        run: |
+          npm run test:root-evidence-guard
+          npm run verify:root-evidence-guard
       - name: Validate explicit release recovery
         id: recovery
         env:
@@ -554,11 +409,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node devops/github/ci/pending-api-release.mjs
+      - uses: ./.github/actions/setup-js
+        with:
+          module: devops
+          directory: devops
+      # Consolidated always-run guards (#3319, #3621): these validations share
+      # this control-plane runner instead of acquiring one each for seconds of
+      # work. They run after the zero-dependency routing steps so the classifier
+      # never depends on installed packages, and guard outcomes never depend on
+      # the classification. Their inputs are the checked-out files themselves,
+      # which the pull request inherently controls; the input-integrity boundary
+      # that installation could actually corrupt is the git index, and the root
+      # evidence scan above already ran before setup-js for exactly that reason.
+      - name: Check all workflow job limits
+        working-directory: devops
+        run: |
+          bun run test:workflow-timeouts
+          bun run verify:workflow-timeouts
+      - name: Validate dashboard data and build
+        working-directory: devops
+        run: |
+          bun run test:migration-dashboard
+          bun run build:migration-dashboard
+      - name: Require migration accounting for native app changes
+        if: github.event_name == 'pull_request'
+        run: node devops/migration-dashboard/check-pr-drift.mjs
 
   # Fixed ~30-second verification of the pre-generated calendar-PDF artifact
   # cache (#2608). Full (re)generation and S3 publication live in
   # calendar-pdf-publish.yml — a cold or broadly invalidated render must never
   # inflate this pipeline.
+
   calendar_pdf_artifacts:
     timeout-minutes: 60
     name: Calendar PDF Artifacts
@@ -667,7 +548,7 @@ jobs:
   # the recovery/provenance tools for rollback.
   package_website:
     name: Package Website
-    needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
+    needs: [setup_env, determine_changes, perushim_data]
     if: >-
       always() && !cancelled() && !failure() && github.ref == 'refs/heads/master' &&
       ((github.event_name == 'push' && needs.determine_changes.outputs.website_module_changed == 'true') ||
@@ -689,11 +570,11 @@ jobs:
       # Prefer the perushim SQL generated in this run; fall back to the master
       # baseline. Empty means no artifact is available and the SSG build keeps
       # querying prod RDS directly.
-      perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
+      perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
 
   package_website_preview:
     name: Package Website Preview
-    needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
+    needs: [setup_env, determine_changes, perushim_data]
     if: >-
       always() && !cancelled() && !failure() &&
       ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
@@ -709,7 +590,7 @@ jobs:
     with:
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       image_arch: arm64
-      perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
+      perushim_data_artifact: ${{ needs.perushim_data.result == 'success' && 'perushim-data-sql' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true' && 'perushim-data-sql.master' || '' }}
 
   # Master pushes package the release; other events (PR, merge queue) build the
   # same release Docker configuration as a pre-merge check without uploading it,
@@ -969,24 +850,22 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_baseline_availability,
-        determine_docker_image_availability,
       ]
     # The image consumers are data_ci and perushim_data: mirror their triggers
     # exactly, including baseline-recovery runs on docs-only changes, so a
     # triggered consumer never pulls an image nobody built (#3621).
     if: >-
-      ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available != 'true' && (
+      ${{ needs.setup_env.outputs.is_sefaria_mongo_available != 'true' && (
         needs.determine_changes.outputs.data_module_changed == 'true' ||
         needs.determine_changes.outputs.data_ci_changed == 'true' ||
-        needs.determine_baseline_availability.outputs.is_data_master_coverage_available == 'false' ||
+        needs.setup_env.outputs.is_data_master_coverage_available == 'false' ||
         (
-          ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.determine_baseline_availability.outputs.baseline_recovery_required == 'true') &&
+          ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.setup_env.outputs.baseline_recovery_required == 'true') &&
           (
             needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true' ||
             (github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true') ||
-            needs.determine_baseline_availability.outputs.is_perushim_data_sql_available != 'true' ||
-            needs.determine_baseline_availability.outputs.is_perushim_notes_sqlite_available != 'true'
+            needs.setup_env.outputs.is_perushim_data_sql_available != 'true' ||
+            needs.setup_env.outputs.is_perushim_notes_sqlite_available != 'true'
           )
         )
       ) }}
@@ -1029,7 +908,7 @@ jobs:
               mirrors = ["mirror.gcr.io"]
 
       - name: Log In To GitHub Container Registry
-        if: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo == 'true' }}
+        if: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo == 'true' }}
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -1041,14 +920,14 @@ jobs:
         with:
           context: ${{ env.SEFARIA_MONGO_DOCKER_DIRECTORY }}/
           file: ${{ env.SEFARIA_MONGO_DOCKER_DIRECTORY }}/Dockerfile
-          tags: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
+          tags: ${{ needs.setup_env.outputs.sefaria_mongo_image }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          outputs: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo == 'true' && 'type=registry,compression=zstd,force-compression=true,oci-mediatypes=true' || 'type=docker,dest=/tmp/sefaria-mongo-image.tar' }}
+          outputs: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo == 'true' && 'type=registry,compression=zstd,force-compression=true,oci-mediatypes=true' || 'type=docker,dest=/tmp/sefaria-mongo-image.tar' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Store Docker Image
-        if: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo != 'true' }}
+        if: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.SEFARIA_MONGO_IMAGE_ARTIFACT_NAME }}
@@ -1061,13 +940,12 @@ jobs:
     timeout-minutes: 60
     name: Website Performance
     runs-on: ubuntu-latest
-    needs: [setup_env, determine_changes, determine_baseline_availability, perushim_data]
+    needs: [setup_env, determine_changes, perushim_data]
     if: >-
       ${{ always() && !cancelled() &&
         needs.setup_env.result == 'success' &&
         needs.determine_changes.result == 'success' &&
-        needs.determine_baseline_availability.result == 'success' &&
-        (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_website_master_coverage_available == 'false')
+        (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true' || needs.setup_env.outputs.is_website_master_coverage_available == 'false')
       }}
     defaults:
       run:
@@ -1172,7 +1050,7 @@ jobs:
       # Prefers the current workflow's artifact (from perushim_data job) over
       # the master baseline so pipeline code changes take effect immediately.
       - name: Install and start MySQL
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
+        if: ${{ needs.perushim_data.result == 'success' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true' }}
         id: mysql
         uses: shogo82148/actions-setup-mysql@v1
         with:
@@ -1189,7 +1067,7 @@ jobs:
           path: ${{ env.DATA_DIRECTORY }}/mysql/perushim-sql-master
 
       - name: Download perushim SQL master baseline
-        if: ${{ needs.perushim_data.result != 'success' && needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
+        if: ${{ needs.perushim_data.result != 'success' && needs.setup_env.outputs.is_perushim_data_sql_available == 'true' }}
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1230,7 +1108,7 @@ jobs:
         wait: crates
 
       - name: Populate MySQL for build
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
+        if: ${{ needs.perushim_data.result == 'success' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true' }}
         working-directory: ${{ env.DATA_DIRECTORY }}
         env:
           DB_URL: mysql://root:test_123@127.0.0.1:3306/tanah_test
@@ -1254,7 +1132,7 @@ jobs:
       - name: Build
         id: bun-build
         env:
-          DB_URL: ${{ (needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true') && 'mysql://root:test_123@127.0.0.1:3306/tanah_test' || '' }}
+          DB_URL: ${{ (needs.perushim_data.result == 'success' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true') && 'mysql://root:test_123@127.0.0.1:3306/tanah_test' || '' }}
           S3_ENDPOINT: http://localhost:4566
           S3_BUCKET: bible-on-site-assets-test
         run: |
@@ -1389,17 +1267,13 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_baseline_availability,
-        determine_docker_image_availability,
         perushim_data,
       ]
     if: >-
       ${{ always() && !cancelled() &&
         needs.setup_env.result == 'success' &&
         needs.determine_changes.result == 'success' &&
-        needs.determine_baseline_availability.result == 'success' &&
-        (needs.determine_docker_image_availability.result == 'success' || needs.determine_docker_image_availability.result == 'skipped') &&
-        (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_website_master_coverage_available == 'false')
+        (needs.determine_changes.outputs.website_module_changed == 'true' || needs.determine_changes.outputs.website_ci_changed == 'true' || needs.setup_env.outputs.is_website_master_coverage_available == 'false')
       }}
     defaults:
       run:
@@ -1573,7 +1447,7 @@ jobs:
           path: ${{ env.DATA_DIRECTORY }}/mysql/perushim-sql-master
 
       - name: Download perushim SQL master baseline
-        if: ${{ needs.perushim_data.result != 'success' && needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
+        if: ${{ needs.perushim_data.result != 'success' && needs.setup_env.outputs.is_perushim_data_sql_available == 'true' }}
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1587,7 +1461,7 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.DATA_DIRECTORY }}/mysql/perushim-sql-master"
 
       - name: Prepare perushim SQL for E2E database population
-        if: ${{ needs.perushim_data.result == 'success' || needs.determine_baseline_availability.outputs.is_perushim_data_sql_available == 'true' }}
+        if: ${{ needs.perushim_data.result == 'success' || needs.setup_env.outputs.is_perushim_data_sql_available == 'true' }}
         working-directory: ${{ env.DATA_DIRECTORY }}
         run: cp mysql/perushim-sql-master/perushim_data.sql mysql/perushim_data.sql
 
@@ -1877,8 +1751,8 @@ jobs:
     timeout-minutes: 60
     name: Admin CI
     runs-on: ubuntu-latest
-    needs: [setup_env, determine_changes, determine_baseline_availability]
-    if: ${{ needs.determine_changes.outputs.admin_module_changed == 'true' || needs.determine_changes.outputs.admin_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_admin_master_coverage_available == 'false' }}
+    needs: [setup_env, determine_changes]
+    if: ${{ needs.determine_changes.outputs.admin_module_changed == 'true' || needs.determine_changes.outputs.admin_ci_changed == 'true' || needs.setup_env.outputs.is_admin_master_coverage_available == 'false' }}
     defaults:
       run:
         working-directory: ${{ env.ADMIN_DIRECTORY }}
@@ -2258,10 +2132,8 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_baseline_availability,
-        determine_docker_image_availability,
       ]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.api_module_changed == 'true' || needs.determine_changes.outputs.api_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_api_master_coverage_available == 'false') }}
+    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.api_module_changed == 'true' || needs.determine_changes.outputs.api_ci_changed == 'true' || needs.setup_env.outputs.is_api_master_coverage_available == 'false') }}
     permissions:
       contents: read
       # Reads the master coverage-tree baseline artifacts through the REST API.
@@ -2579,11 +2451,9 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_baseline_availability,
-        determine_docker_image_availability,
         perushim_data,
       ]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
+    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false') }}
     defaults:
       run:
         working-directory: ${{ env.APP_DIRECTORY }}
@@ -2594,7 +2464,7 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
       RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
-      RUN_ANDROID_RELEASE_VALIDATION: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
+      RUN_ANDROID_RELEASE_VALIDATION: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false' }}
     steps:
       - name: Checkout
         id: checkout
@@ -2900,18 +2770,18 @@ jobs:
     # Wait for perushim_data so the app under test packages the same catalog/notes
     # pair package_app ships — the run artifact when the pipeline regenerated it,
     # the master baseline otherwise — never a stale committed fixture.
-    # determine_baseline_availability: a missing app-coverage.master forces a
+    # baseline detection (inside setup_env): a missing app-coverage.master forces a
     # full recovery run, and the rebuilt baseline must include the E2E layer
     # (#1232), not just unit+integration. A missing platform report also
     # recovers that leg even when the combined report still exists.
-    needs: [setup_env, determine_changes, perushim_data, determine_baseline_availability]
+    needs: [setup_env, determine_changes, perushim_data]
     if: >-
       ${{ always() && !cancelled() && !failure() && (
         needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' ||
         needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' ||
-        needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
-        needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
-        needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+        needs.setup_env.outputs.is_app_master_coverage_available == 'false' ||
+        needs.setup_env.outputs.is_app_e2e_android_coverage_available == 'false' ||
+        needs.setup_env.outputs.is_app_e2e_ios_coverage_available == 'false'
       ) }}
     permissions:
       contents: read
@@ -2919,13 +2789,13 @@ jobs:
       actions: read
     uses: ./.github/workflows/app-mobile-e2e.yml
     with:
-      run_android: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
-      run_ios: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
+      run_android: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false' || needs.setup_env.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      run_ios: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false' || needs.setup_env.outputs.is_app_e2e_ios_coverage_available == 'false' }}
       force_full_suite: >-
         ${{ github.event_name == 'merge_group' ||
-          needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
-          needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
-          needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+          needs.setup_env.outputs.is_app_master_coverage_available == 'false' ||
+          needs.setup_env.outputs.is_app_e2e_android_coverage_available == 'false' ||
+          needs.setup_env.outputs.is_app_e2e_ios_coverage_available == 'false'
         }}
       perushim_notes_sqlite_artifact: ${{ needs.perushim_data.result != 'skipped' && format('perushim-sqlite-v2-indexed.{0}', github.run_id) || 'perushim-sqlite-v2-indexed.master' }}
 
@@ -3153,8 +3023,8 @@ jobs:
     timeout-minutes: 60
     name: Bulletin CI
     runs-on: ubuntu-latest
-    needs: [setup_env, determine_changes, determine_baseline_availability]
-    if: ${{ needs.determine_changes.outputs.bulletin_module_changed == 'true' || needs.determine_changes.outputs.bulletin_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_bulletin_master_coverage_available == 'false' }}
+    needs: [setup_env, determine_changes]
+    if: ${{ needs.determine_changes.outputs.bulletin_module_changed == 'true' || needs.determine_changes.outputs.bulletin_ci_changed == 'true' || needs.setup_env.outputs.is_bulletin_master_coverage_available == 'false' }}
     defaults:
       run:
         working-directory: ${{ env.BULLETIN_DIRECTORY }}
@@ -3346,11 +3216,9 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_docker_image_availability,
         build_sefaria_mongo_docker,
-        determine_baseline_availability,
       ]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.data_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_data_master_coverage_available == 'false') }}
+    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.data_module_changed == 'true' || needs.determine_changes.outputs.data_ci_changed == 'true' || needs.setup_env.outputs.is_data_master_coverage_available == 'false') }}
     defaults:
       run:
         working-directory: ${{ env.DATA_DIRECTORY }}
@@ -3412,9 +3280,9 @@ jobs:
         background: true
         env:
           GH_TOKEN: ${{ github.token }}
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
-          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
+          SEFARIA_MONGO_IMAGE: ${{ needs.setup_env.outputs.sefaria_mongo_image }}
+          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.setup_env.outputs.is_sefaria_mongo_available }}
+          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo }}
         run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"
 
       - name: Lint
@@ -3479,7 +3347,7 @@ jobs:
       - name: Setup MongoDB Container for Integration Tests
         id: setup-mongodb
         env:
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
+          SEFARIA_MONGO_IMAGE: ${{ needs.setup_env.outputs.sefaria_mongo_image }}
         run: |
           mongo_started_at=$SECONDS
           docker run -d --name sefaria-mongo -p 27017:27017 \
@@ -3584,19 +3452,17 @@ jobs:
       [
         setup_env,
         determine_changes,
-        determine_baseline_availability,
-        determine_docker_image_availability,
         build_sefaria_mongo_docker,
       ]
     if: >-
       ${{ always() && !cancelled() && !failure() && (
         (needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') ||
-        needs.determine_baseline_availability.outputs.baseline_recovery_required == 'true'
+        needs.setup_env.outputs.baseline_recovery_required == 'true'
       ) && (
         needs.determine_changes.outputs.perushim_pipeline_module_changed == 'true' ||
         (github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true') ||
-        needs.determine_baseline_availability.outputs.is_perushim_data_sql_available != 'true' ||
-        needs.determine_baseline_availability.outputs.is_perushim_notes_sqlite_available != 'true'
+        needs.setup_env.outputs.is_perushim_data_sql_available != 'true' ||
+        needs.setup_env.outputs.is_perushim_notes_sqlite_available != 'true'
       ) }}
     defaults:
       run:
@@ -3638,9 +3504,9 @@ jobs:
         background: true
         env:
           GH_TOKEN: ${{ github.token }}
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
-          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}
-          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}
+          SEFARIA_MONGO_IMAGE: ${{ needs.setup_env.outputs.sefaria_mongo_image }}
+          IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.setup_env.outputs.is_sefaria_mongo_available }}
+          CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo }}
         run: node "$GITHUB_WORKSPACE/devops/github/ci/pull-sefaria-mongo-image.mjs"
 
       - name: Setup Rust
@@ -3675,7 +3541,7 @@ jobs:
       - name: Start MongoDB Container
         id: setup-mongodb
         env:
-          SEFARIA_MONGO_IMAGE: ${{ needs.determine_docker_image_availability.outputs.sefaria_mongo_image }}
+          SEFARIA_MONGO_IMAGE: ${{ needs.setup_env.outputs.sefaria_mongo_image }}
         run: |
           mongo_started_at=$SECONDS
           docker run -d --name sefaria-mongo -p 27017:27017 \
@@ -3847,9 +3713,6 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       [
-        workflow_timeouts,
-        root_evidence_guard,
-        migration_dashboard,
         setup_env,
         determine_changes,
         website_performance,
@@ -3877,8 +3740,6 @@ jobs:
         transcription_ci,
         native_android_ci,
         perushim_data,
-        determine_baseline_availability,
-        determine_docker_image_availability,
         calendar_pdf_artifacts,
         validate_website_architectures,
         validate_api_architectures,
@@ -3887,8 +3748,8 @@ jobs:
     # Evaluate failures, but release the PR concurrency slot when replaced.
     if: ${{ always() && !cancelled() }}
     env:
-      RUN_APP_ANDROID_E2E: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
-      RUN_APP_IOS_E2E: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
+      RUN_APP_ANDROID_E2E: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false' || needs.setup_env.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      RUN_APP_IOS_E2E: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.setup_env.outputs.is_app_master_coverage_available == 'false' || needs.setup_env.outputs.is_app_e2e_ios_coverage_available == 'false' }}
     permissions:
       contents: read
       # Reads the master baseline coverage artifacts through the REST API.
@@ -3908,22 +3769,9 @@ jobs:
         # skipped gate to green. Suites that intentionally skip on docs-only
         # runs are gated inside the script by their exact triggers (#3621).
         run: |
-          # These cheap guards always run and are always required. Their results
-          # must never depend on the PR-controlled change detector.
-          if [ "${{ needs.workflow_timeouts.result }}" != "success" ]; then
-            echo "Workflow timeout policy did not pass."
-            exit 1
-          fi
-
-          if [ "${{ needs.root_evidence_guard.result }}" != "success" ]; then
-            echo "Root evidence guard did not pass."
-            exit 1
-          fi
-
-          if [ "${{ needs.migration_dashboard.result }}" != "success" ]; then
-            echo "Migration dashboard validation did not pass."
-            exit 1
-          fi
+          # The workflow-timeout, root-evidence and migration-dashboard guards
+          # run as steps inside determine_changes, so its verified result below
+          # covers them: a failed guard fails that job before any routing.
 
           if [ "${{ needs.determine_changes.outputs.database_backups_ci_changed }}" = "true" ] && [ "${{ needs.database_backups.result }}" != "success" ]; then
             echo "Database backup and restore validation did not pass."
@@ -3959,14 +3807,8 @@ jobs:
           fi
 
           # Module jobs skip silently when these prerequisite lookups fail.
-          if [ "${{ needs.determine_baseline_availability.result }}" != "success" ]; then
-            echo "Could not determine master coverage baselines."
-            echo "Overall status: failure"
-            exit 1
-          fi
-
-          if [ "${{ needs.determine_docker_image_availability.result }}" != "success" ]; then
-            echo "Could not determine Docker image availability."
+          if [ "${{ needs.setup_env.result }}" != "success" ]; then
+            echo "Could not determine master coverage baselines and Docker image availability."
             echo "Overall status: failure"
             exit 1
           fi
@@ -4016,7 +3858,7 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.website_module_changed }}" = "true" ]; then WEBSITE_MODULE_CHANGED=true; else WEBSITE_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.website_ci_changed }}" = "true" ]; then WEBSITE_CI_CHANGED=true; else WEBSITE_CI_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_website_master_coverage_available }}" = "true" ]; then WEBSITE_MASTER_COVERAGE_AVAILABLE=true; else WEBSITE_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_website_master_coverage_available }}" = "true" ]; then WEBSITE_MASTER_COVERAGE_AVAILABLE=true; else WEBSITE_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$WEBSITE_MODULE_CHANGED" = "true" ] || [ "$WEBSITE_CI_CHANGED" = "true" ] || [ "$WEBSITE_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.website_e2e.result }}" = "success" ]; then E2E_STATUS=success; else E2E_STATUS=failure; fi
             # The performance job owns production-build validation, including
@@ -4067,7 +3909,7 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.api_module_changed }}" = "true" ]; then API_MODULE_CHANGED=true; else API_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.api_ci_changed }}" = "true" ]; then API_CI_CHANGED=true; else API_CI_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_api_master_coverage_available }}" = "true" ]; then API_MASTER_COVERAGE_AVAILABLE=true; else API_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_api_master_coverage_available }}" = "true" ]; then API_MASTER_COVERAGE_AVAILABLE=true; else API_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$API_MODULE_CHANGED" = "true" ] || [ "$API_CI_CHANGED" = "true" ] || [ "$API_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.api_e2e.result }}" = "success" ]; then API_STATUS=success; else API_STATUS=failure; fi
             if [ "$API_STATUS" = "failure" ]; then
@@ -4100,7 +3942,7 @@ jobs:
             echo "Windows packaging validation failed or did not run"
             exit 1
           fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_app_master_coverage_available }}" = "true" ]; then APP_MASTER_COVERAGE_AVAILABLE=true; else APP_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_app_master_coverage_available }}" = "true" ]; then APP_MASTER_COVERAGE_AVAILABLE=true; else APP_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.app_ci.result }}" = "success" ]; then APP_STATUS=success; else APP_STATUS=failure; fi
             if [ "$APP_STATUS" = "failure" ]; then
@@ -4140,7 +3982,7 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.bulletin_module_changed }}" = "true" ]; then BULLETIN_MODULE_CHANGED=true; else BULLETIN_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.bulletin_ci_changed }}" = "true" ]; then BULLETIN_CI_CHANGED=true; else BULLETIN_CI_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_bulletin_master_coverage_available }}" = "true" ]; then BULLETIN_MASTER_COVERAGE_AVAILABLE=true; else BULLETIN_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_bulletin_master_coverage_available }}" = "true" ]; then BULLETIN_MASTER_COVERAGE_AVAILABLE=true; else BULLETIN_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$BULLETIN_MODULE_CHANGED" = "true" ] || [ "$BULLETIN_CI_CHANGED" = "true" ] || [ "$BULLETIN_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             # A triggered suite that did not complete (failure, skip, cancel) blocks the merge.
             if [ "${{ needs.bulletin_ci.result }}" = "success" ]; then BULLETIN_STATUS=success; else BULLETIN_STATUS=failure; fi
@@ -4158,7 +4000,7 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.admin_module_changed }}" = "true" ]; then ADMIN_MODULE_CHANGED=true; else ADMIN_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.admin_ci_changed }}" = "true" ]; then ADMIN_CI_CHANGED=true; else ADMIN_CI_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_admin_master_coverage_available }}" = "true" ]; then ADMIN_MASTER_COVERAGE_AVAILABLE=true; else ADMIN_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_admin_master_coverage_available }}" = "true" ]; then ADMIN_MASTER_COVERAGE_AVAILABLE=true; else ADMIN_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$ADMIN_MODULE_CHANGED" = "true" ] || [ "$ADMIN_CI_CHANGED" = "true" ] || [ "$ADMIN_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.admin_ci.result }}" = "success" ]; then ADMIN_STATUS=success; else ADMIN_STATUS=failure; fi
             if [ "$ADMIN_STATUS" = "failure" ]; then
@@ -4182,7 +4024,7 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.data_module_changed }}" = "true" ]; then DATA_MODULE_CHANGED=true; else DATA_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.data_ci_changed }}" = "true" ]; then DATA_CI_CHANGED=true; else DATA_CI_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_data_master_coverage_available }}" = "true" ]; then DATA_MASTER_COVERAGE_AVAILABLE=true; else DATA_MASTER_COVERAGE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_data_master_coverage_available }}" = "true" ]; then DATA_MASTER_COVERAGE_AVAILABLE=true; else DATA_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$DATA_MODULE_CHANGED" = "true" ] || [ "$DATA_CI_CHANGED" = "true" ] || [ "$DATA_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.data_ci.result }}" = "success" ]; then DATA_STATUS=success; else DATA_STATUS=failure; fi
             if [ "$DATA_STATUS" = "failure" ]; then
@@ -4193,8 +4035,8 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.perushim_pipeline_ci_changed }}" = "true" ]; then PERUSHIM_PIPELINE_CI_CHANGED=true; else PERUSHIM_PIPELINE_CI_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.perushim_pipeline_module_changed }}" = "true" ]; then PERUSHIM_PIPELINE_MODULE_CHANGED=true; else PERUSHIM_PIPELINE_MODULE_CHANGED=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_perushim_data_sql_available }}" = "true" ]; then PERUSHIM_DATA_SQL_AVAILABLE=true; else PERUSHIM_DATA_SQL_AVAILABLE=false; fi
-          if [ "${{ needs.determine_baseline_availability.outputs.is_perushim_notes_sqlite_available }}" = "true" ]; then PERUSHIM_NOTES_SQLITE_AVAILABLE=true; else PERUSHIM_NOTES_SQLITE_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_perushim_data_sql_available }}" = "true" ]; then PERUSHIM_DATA_SQL_AVAILABLE=true; else PERUSHIM_DATA_SQL_AVAILABLE=false; fi
+          if [ "${{ needs.setup_env.outputs.is_perushim_notes_sqlite_available }}" = "true" ]; then PERUSHIM_NOTES_SQLITE_AVAILABLE=true; else PERUSHIM_NOTES_SQLITE_AVAILABLE=false; fi
           if [ "$PERUSHIM_PIPELINE_MODULE_CHANGED" = "true" ] || { [ "${{ github.event_name }}" = "merge_group" ] && [ "$PERUSHIM_PIPELINE_CI_CHANGED" = "true" ]; } || [ "$PERUSHIM_DATA_SQL_AVAILABLE" = "false" ] || [ "$PERUSHIM_NOTES_SQLITE_AVAILABLE" = "false" ]; then
             if [ "${{ needs.perushim_data.result }}" = "success" ]; then PERUSHIM_STATUS=success; else PERUSHIM_STATUS=failure; fi
             if [ "$PERUSHIM_STATUS" = "failure" ]; then
@@ -4505,7 +4347,7 @@ jobs:
       - name: Restore App E2E coverage (master baseline, Android)
         # On docs-only/Renovate-only runs the layers only matter when an app
         # baseline gap actually ran the suite's recovery (#3621, #3795).
-        if: env.RUN_APP_ANDROID_E2E != 'true' && needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
+        if: env.RUN_APP_ANDROID_E2E != 'true' && needs.setup_env.outputs.is_app_e2e_android_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4518,7 +4360,7 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.APP_E2E_COVERAGE_DIRECTORY }}/android"
 
       - name: Restore App E2E coverage (master baseline, iOS)
-        if: env.RUN_APP_IOS_E2E != 'true' && needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
+        if: env.RUN_APP_IOS_E2E != 'true' && needs.setup_env.outputs.is_app_e2e_ios_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4548,10 +4390,10 @@ jobs:
           REPORT="${{ github.workspace }}/${{ env.APP_COVERAGE_REPORT }}"
           MERGE_ARGS=(--out "$REPORT" --relocate app/BibleOnSite/ --require "$REPORT")
           EXPECTED=0
-          if [ "$RUN_APP_ANDROID_E2E" = "true" ] || [ "${{ needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available }}" = "true" ]; then
+          if [ "$RUN_APP_ANDROID_E2E" = "true" ] || [ "${{ needs.setup_env.outputs.is_app_e2e_android_coverage_available }}" = "true" ]; then
             EXPECTED=$((EXPECTED+1))
           fi
-          if [ "$RUN_APP_IOS_E2E" = "true" ] || [ "${{ needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available }}" = "true" ]; then
+          if [ "$RUN_APP_IOS_E2E" = "true" ] || [ "${{ needs.setup_env.outputs.is_app_e2e_ios_coverage_available }}" = "true" ]; then
             EXPECTED=$((EXPECTED+1))
           fi
           FOUND=0
@@ -4715,7 +4557,7 @@ jobs:
       module_name: website
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       # Keep in sync with website extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
       module_version: ${{ needs.package_website.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.
@@ -4757,7 +4599,7 @@ jobs:
       module_name: app
       module_directory: app
       # Keep in sync with app extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
       module_version: ${{ needs.package_app.outputs.module_version }}
       artifacts_json: |
         [

@@ -80,13 +80,14 @@ private object TransientVisibilityCodec {
  */
 object ShellStateSnapshot {
     /** Current snapshot schema version — bump when the shape changes; unsupported versions discard. */
-    const val SCHEMA_VERSION = 4
+    const val SCHEMA_VERSION = 5
 
     /** Deepest restorable stack — the reference never grows unbounded either. */
     const val MAX_DEPTH = 16
 
     private const val LEGACY_SCHEMA_VERSION = 2
     private const val ARTICLE_STATE_SCHEMA_VERSION = 3
+    private const val INTRA_PASUK_SCHEMA_VERSION = 4
     private const val ENTRY_SEPARATOR = ";"
     private const val VERSION_PREFIX = "v$SCHEMA_VERSION$ENTRY_SEPARATOR"
 
@@ -111,7 +112,8 @@ object ShellStateSnapshot {
                 is ShellRoute.TanahpediaEntry -> listOf(
                     route.routeName, URLEncoder.encode(route.uniqueName, TEXT_ENCODING),
                 ).joinToString(FIELD_SEPARATOR)
-                is ShellRoute.ParashaReader -> "${route.routeName}$FIELD_SEPARATOR${route.unitId}"
+                is ShellRoute.ParashaReader -> listOf(route.routeName, route.unitId, route.perekId)
+                    .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
                 is ShellRoute.ArticleList -> listOf(route.routeName, route.perekId, route.authorId)
                     .joinToString(FIELD_SEPARATOR) { it?.toString().orEmpty() }
                 is ShellRoute.ArticleDetail -> listOf(
@@ -151,8 +153,9 @@ object ShellStateSnapshot {
      * transient surfaces atomically — for an unsupported version, malformed flags,
      * mutually impossible visibility, article state without its owning reader,
      * over-deep stacks, unknown routes, or out-of-range/inconsistent reader
-     * parameters. Schemas v2 and v3 remain accepted: v2 restores with reader
-     * articles closed, and both restore without intra-pasuk progression.
+     * parameters. Schemas v2 through v4 remain accepted: v2 restores with reader
+     * articles closed, v2/v3 restore without intra-pasuk progression, and v4
+     * uses the explicit-unit-only parasha route shape.
      */
     fun deserialize(payload: String?): ShellNavigationSnapshot? {
         val separator = payload?.indexOf(ENTRY_SEPARATOR)?.takeIf { it >= 0 } ?: return null
@@ -160,6 +163,7 @@ object ShellStateSnapshot {
         val schemaVersion = when (versionToken) {
             "v$LEGACY_SCHEMA_VERSION" -> LEGACY_SCHEMA_VERSION
             "v$ARTICLE_STATE_SCHEMA_VERSION" -> ARTICLE_STATE_SCHEMA_VERSION
+            "v$INTRA_PASUK_SCHEMA_VERSION" -> INTRA_PASUK_SCHEMA_VERSION
             "v$SCHEMA_VERSION" -> SCHEMA_VERSION
             else -> null
         }
@@ -199,12 +203,16 @@ object ShellStateSnapshot {
         return when {
             entry == ShellRoute.HomeSearch.routeName -> ShellRoute.HomeSearch
             scaffold != null -> ShellRoute.Scaffold(scaffold)
-            entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") -> parseParashaEntry(entry)
+            entry.startsWith("${ShellRoute.ParashaReader.ROUTE_NAME}$FIELD_SEPARATOR") ->
+                parseParashaEntry(entry, schemaVersion)
             entry.substringBefore(FIELD_SEPARATOR) == ShellRoute.MoedDetail.ROUTE_NAME ->
                 entry.substringAfter(FIELD_SEPARATOR, "").takeIf { ShellRoute.MoedDetail.isValidSlug(it) }
                     ?.let { ShellRoute.MoedDetail(it) }
             else -> parsePediaEntry(entry) ?: parseArticleEntry(entry)
-                ?: ReaderEntrySnapshotCodec.parse(entry, currentSchema = schemaVersion == SCHEMA_VERSION)
+                ?: ReaderEntrySnapshotCodec.parse(
+                    entry,
+                    progressionSchema = schemaVersion >= INTRA_PASUK_SCHEMA_VERSION,
+                )
         }
     }
 
@@ -253,31 +261,31 @@ object ShellStateSnapshot {
 /** Version-aware reader-route entry codec. Legacy field layouts remain readable; only the current schema is written. */
 private object ReaderEntrySnapshotCodec {
     /** Parses a reader entry in either the current or legacy schema shape. */
-    fun parse(entry: String, currentSchema: Boolean): ShellRoute? {
+    fun parse(entry: String, progressionSchema: Boolean): ShellRoute? {
         val fields = entry.split(FIELD_SEPARATOR)
-        val kind = if (validShape(fields.size, currentSchema)) {
+        val kind = if (validShape(fields.size, progressionSchema)) {
             ShellRoute.PerekReader.Kind.entries.firstOrNull { it.routeName == fields[0] }
         } else {
             null
         }
-        return kind?.let { buildRoute(it, parseFields(fields, currentSchema)) }
+        return kind?.let { buildRoute(it, parseFields(fields, progressionSchema)) }
     }
 
-    private fun validShape(fieldCount: Int, currentSchema: Boolean): Boolean = if (currentSchema) {
+    private fun validShape(fieldCount: Int, progressionSchema: Boolean): Boolean = if (progressionSchema) {
         fieldCount == READER_FIELD_COUNT || fieldCount == SEGMENT_READER_FIELD_COUNT
     } else {
         fieldCount == LEGACY_READER_FIELD_COUNT || fieldCount == LEGACY_SEGMENT_READER_FIELD_COUNT
     }
 
-    private fun parseFields(fields: List<String>, currentSchema: Boolean): ParsedReaderEntry {
-        val segmentStartField = if (currentSchema) SEGMENT_START_FIELD else LEGACY_SEGMENT_START_FIELD
-        val segmentEndField = if (currentSchema) SEGMENT_END_FIELD else LEGACY_SEGMENT_END_FIELD
+    private fun parseFields(fields: List<String>, progressionSchema: Boolean): ParsedReaderEntry {
+        val segmentStartField = if (progressionSchema) SEGMENT_START_FIELD else LEGACY_SEGMENT_START_FIELD
+        val segmentEndField = if (progressionSchema) SEGMENT_END_FIELD else LEGACY_SEGMENT_END_FIELD
         return ParsedReaderEntry(
             perekId = optionalInt(fields[PEREK_FIELD]),
             pasuk = optionalInt(fields[PASUK_FIELD]),
             article = optionalInt(fields[ARTICLE_FIELD]),
-            fraction = if (currentSchema) optionalInt(fields[FRACTION_FIELD]) else null,
-            copyIndex = if (currentSchema) optionalInt(fields[COPY_FIELD]) else null,
+            fraction = if (progressionSchema) optionalInt(fields[FRACTION_FIELD]) else null,
+            copyIndex = if (progressionSchema) optionalInt(fields[COPY_FIELD]) else null,
             segmentStart = fields.getOrNull(segmentStartField)?.toIntOrNull(),
             segmentEnd = fields.getOrNull(segmentEndField)?.toIntOrNull(),
         )
@@ -375,14 +383,40 @@ private fun parseArticleEntry(entry: String): ShellRoute? {
     }
 }
 
-private fun parseParashaEntry(entry: String): ShellRoute? {
+private fun parseParashaEntry(entry: String, schemaVersion: Int): ShellRoute? {
     val fields = entry.split(FIELD_SEPARATOR)
-    val unitId = fields.takeIf { it.size == 2 }?.get(1)?.toIntOrNull()
-    return unitId?.takeIf { it >= 1 }?.let { ShellRoute.ParashaReader(it) }
+    val targeted = schemaVersion >= PARASHA_TARGET_SCHEMA_VERSION
+    if (fields.size != if (targeted) PARASHA_TARGET_FIELDS else PARASHA_LEGACY_FIELDS) return null
+    val unitId = optionalParashaId(fields[1])
+    val perekId = if (targeted) optionalParashaId(fields[2]) else null
+    return if (validParashaUnit(unitId, targeted) && validParashaPerek(perekId) && validParashaShape(unitId, perekId)) {
+        ShellRoute.ParashaReader(unitId?.takeIf { it != INVALID_OPTIONAL_FIELD }, perekId)
+    } else {
+        null
+    }
 }
+
+private fun optionalParashaId(field: String): Int? =
+    if (field.isEmpty()) null else field.toIntOrNull() ?: INVALID_OPTIONAL_FIELD
+
+private fun validParashaUnit(unitId: Int?, targeted: Boolean): Boolean = when {
+    unitId == INVALID_OPTIONAL_FIELD -> false
+    unitId == null -> targeted
+    else -> unitId in 1..LAST_PARASHA_UNIT_ID
+}
+
+private fun validParashaPerek(perekId: Int?): Boolean =
+    perekId == null || perekId in 1..AppLink.LAST_PEREK_ID
+
+private fun validParashaShape(unitId: Int?, perekId: Int?): Boolean =
+    unitId == null || unitId == INVALID_OPTIONAL_FIELD || perekId == null
 
 private const val FIELD_SEPARATOR = ","
 private const val INVALID_OPTIONAL_FIELD = -1
+private const val PARASHA_TARGET_SCHEMA_VERSION = 5
+private const val LAST_PARASHA_UNIT_ID = 54
+private const val PARASHA_LEGACY_FIELDS = 2
+private const val PARASHA_TARGET_FIELDS = 3
 private const val PEDIA_CATEGORY_FIELD_COUNT = 3
 private const val ARTICLE_LIST_FIELDS = 3
 private const val ARTICLE_DETAIL_FIELDS = 5

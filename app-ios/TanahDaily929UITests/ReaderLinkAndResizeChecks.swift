@@ -87,10 +87,22 @@ extension TanahDaily929UITests {
         let device = XCUIDevice.shared
         device.orientation = .portrait
         defer { device.orientation = .portrait }
-        let app = launchIsolatedApp(homePerekID: 1)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let app = launchReaderResizeApp(isPad: isPad)
         let dailyPerek = app.buttons["HomeDailyPerek"]
         XCTAssertTrue(dailyPerek.waitForExistence(timeout: 15))
         dailyPerek.tap()
+
+        let source = app.staticTexts["ReaderPerekSource"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        let perek = source.label
+        let companionOpen = app.buttons["ReaderCompanionOpen"]
+        let companionSource = app.descendants(matching: .any).matching(identifier: "ReaderCompanionPerekSource")
+            .firstMatch
+        if isPad {
+            XCTAssertTrue(companionOpen.waitForExistence(timeout: 8), "Expected a single pane in portrait")
+            XCTAssertFalse(companionSource.exists)
+        }
 
         let reader = app.descendants(matching: .any).matching(identifier: "ReaderPrimaryPane").firstMatch
         let firstPasuk = reader.staticTexts["ReaderFirstPasuk"]
@@ -111,8 +123,39 @@ extension TanahDaily929UITests {
                 XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: resized, object: nil)], timeout: 5),
                 .completed)
             assertPasukAtReadingEdge(anchoredPasuk, reader: reader)
+            XCTAssertEqual(source.label, perek)
+            if isPad && orientation == .landscapeLeft {
+                XCTAssertTrue(companionSource.waitForExistence(timeout: 8), "Expected a spread in landscape")
+                XCTAssertEqual(companionSource.label, perek)
+                XCTAssertFalse(companionOpen.exists)
+            }
             captureScreenshot(name: "resize-after-\(orientation.rawValue)")
         }
+
+        if isPad {
+            assertCompactCompanionAccess(open: companionOpen, source: companionSource, perek: perek)
+        }
+    }
+
+    @MainActor
+    private func launchReaderResizeApp(isPad: Bool) -> XCUIApplication {
+        let app = launchIsolatedApp(homePerekID: 1)
+        if isPad {
+            let portraitWidth = app.windows.firstMatch.frame.width
+            let category: UIContentSizeCategory = portraitWidth > 900 ? .extraExtraExtraLarge : .extraLarge
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", category.rawValue]
+            app.launch()
+        }
+        return app
+    }
+
+    @MainActor
+    private func assertCompactCompanionAccess(open: XCUIElement, source: XCUIElement, perek: String) {
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        XCTAssertFalse(source.exists)
+        open.tap()
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        XCTAssertEqual(source.label, perek)
     }
 
     @MainActor
