@@ -70,12 +70,49 @@ const DOTNET_TEMP_CONTAINER =
 const JAVA_CREATE_TEMP_DIRECTORY =
 	/Files\.createTempDirectory\s*\(\s*"([^"\r\n]+)"\s*[,)]/g;
 
+function charsMatch(value: string, predicate: (char: string) => boolean): boolean {
+	for (const char of value) {
+		if (!predicate(char)) return false;
+	}
+	return true;
+}
+
+function isAsciiLetter(char: string): boolean {
+	return (char >= "A" && char <= "Z") || (char >= "a" && char <= "z");
+}
+
+function isAsciiAlphanumeric(char: string): boolean {
+	return (char >= "0" && char <= "9") || isAsciiLetter(char);
+}
+
+function isLowerAsciiAlphanumeric(char: string): boolean {
+	return (char >= "0" && char <= "9") || (char >= "a" && char <= "z");
+}
+
+function isHexDigit(char: string): boolean {
+	return (char >= "0" && char <= "9") || (char >= "a" && char <= "f") || (char >= "A" && char <= "F");
+}
+
+function isDotnetGuid(value: string): boolean {
+	const compact = value.length === 32 && charsMatch(value, isHexDigit);
+	const hyphenated = value.length === 36 &&
+		[8, 13, 18, 23].every((index) => value[index] === "-") &&
+		charsMatch(value.split("-").join(""), isHexDigit);
+	return compact || hyphenated;
+}
+
+function isDotnetRandomName(value: string): boolean {
+	return value.length === 12 && value[8] === "." &&
+		charsMatch(value.slice(0, 8), isLowerAsciiAlphanumeric) &&
+		charsMatch(value.slice(9), isLowerAsciiAlphanumeric);
+}
+
 const TEMP_SUFFIXES = {
-	nodeRandom: /^[A-Za-z0-9]{6}$/,
-	dotnetGuid:
-		/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i,
-	dotnetRandom: /^[a-z0-9]{8}\.[a-z0-9]{3}$/,
-	javaNumeric: /^[0-9]{18,20}$/,
+	nodeRandom: (value: string) => value.length === 6 && charsMatch(value, isAsciiAlphanumeric),
+	dotnetGuid: isDotnetGuid,
+	dotnetRandom: isDotnetRandomName,
+	javaNumeric: (value: string) => value.length >= 18 && value.length <= 20 &&
+		charsMatch(value, (char) => char >= "0" && char <= "9"),
 } as const;
 
 export type TempSuffixKind = keyof typeof TEMP_SUFFIXES;
@@ -549,7 +586,7 @@ export function isOwnedTempName(name: string, rules: TempPrefixRule[]): boolean 
 	return rules.some(
 		(rule) =>
 			name.startsWith(rule.prefix) &&
-			TEMP_SUFFIXES[rule.suffix].test(name.slice(rule.prefix.length)),
+			TEMP_SUFFIXES[rule.suffix](name.slice(rule.prefix.length)),
 	);
 }
 
@@ -574,7 +611,7 @@ export function guidContainerCandidatePaths(tempDir: string, containers: string[
 		for (const entry of firstLevel) {
 			if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
 			const entryPath = join(root, entry.name);
-			if (TEMP_SUFFIXES.dotnetGuid.test(entry.name)) {
+			if (TEMP_SUFFIXES.dotnetGuid(entry.name)) {
 				paths.push(entryPath);
 				continue;
 			}
@@ -587,7 +624,7 @@ export function guidContainerCandidatePaths(tempDir: string, containers: string[
 			}
 			for (const child of secondLevel) {
 				if (
-					TEMP_SUFFIXES.dotnetGuid.test(child.name) &&
+					TEMP_SUFFIXES.dotnetGuid(child.name) &&
 					(child.isDirectory() || child.isSymbolicLink())
 				) {
 					paths.push(join(entryPath, child.name));
@@ -611,9 +648,11 @@ export function tempCandidatePaths(tempDir: string, repoRoot: string): string[] 
 }
 
 function isNativeAbsolute(path: string, platform: NodeJS.Platform): boolean {
-	return platform === "win32"
-		? /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\")
-		: path.startsWith("/");
+	if (platform !== "win32") return path.startsWith("/");
+	const driveAbsolute = path.length >= 3 &&
+		isAsciiLetter(path[0]) && path[1] === ":" &&
+		(path[2] === "\\" || path[2] === "/");
+	return driveAbsolute || path.startsWith("\\\\");
 }
 
 /** CARGO_TARGET_DIR can leak through Git Bash as /c/... on Windows. */
