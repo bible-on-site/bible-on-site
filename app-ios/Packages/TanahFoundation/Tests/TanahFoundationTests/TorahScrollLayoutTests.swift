@@ -56,8 +56,10 @@ final class TorahScrollLayoutTests: XCTestCase {
         XCTAssertEqual(columns.map(\.number), Array(1...TorahScrollLayout.columnCount))
         XCTAssertTrue(columns.allSatisfy { $0.rows.count == TorahScrollLayout.rowsPerColumn })
         XCTAssertEqual(layout.requiredPerekIDs(for: torah), Array(1...187))
-        // Song of the Sea: rows in three groups. Four blank rows part two sefarim.
+        // The Song of the Sea is written in rows of three groups.
         XCTAssertTrue(columns[77].rows.contains { $0.blocks.count == 3 })
+        // Four blank rows part each two sefarim, and one lies on either side of each song.
+        XCTAssertEqual(columns.flatMap(\.rows).filter(\.blocks.isEmpty).count, 4 * 4 + 2 * 2)
         XCTAssertEqual(columns.flatMap(\.rows).filter(\.isOpen).count, 290)
     }
 
