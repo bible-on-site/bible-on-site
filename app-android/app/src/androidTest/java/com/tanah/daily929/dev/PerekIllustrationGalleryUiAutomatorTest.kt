@@ -3,6 +3,8 @@ package com.tanah.daily929.dev
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.View
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -12,6 +14,7 @@ import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.illustrations.DARK_FRAME
 import com.tanah.daily929.dev.reader.illustrations.LIGHT_FRAME
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationImageLoader
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,6 +84,30 @@ class PerekIllustrationGalleryUiAutomatorTest {
         assertTrue(!resource(device, NEXT_BUTTON).isEnabled)
         resource(device, PREVIOUS_BUTTON).click()
         awaitPosition(device, "1/2")
+    }
+
+    /** The user-visible missing-image fallback is typeset in the bundled regular face. */
+    @Test
+    fun unavailableIllustrationStateUsesBundledRegularFace() {
+        openPerekWithGallery(
+            device, context, count = 2,
+            keyPrefix = "android-test/unavailable-face",
+            cachedCount = 1,
+        )
+        resource(device, NEXT_BUTTON).click()
+        awaitPosition(device, "2/2")
+        assertTrue(
+            "missing-image fallback did not render",
+            device.wait(Until.hasObject(By.text(UNAVAILABLE_COPY)), TIMEOUT_MS),
+        )
+        val activity = checkNotNull(instrumentation.resumedActivity())
+        instrumentation.runOnMainSync {
+            val gallery = checkNotNull(activity.findViewById<View>(R.id.PerekIllustrationsCarousel))
+            val fallback = checkNotNull(
+                gallery.findInTree<TextView> { it.text.toString() == UNAVAILABLE_COPY },
+            )
+            assertEquals(AlHeperekFace.Regular.load(context), fallback.typeface)
+        }
     }
 
     /** Live uiMode changes repaint the gallery while the same activity instance survives. */
@@ -180,27 +207,33 @@ private fun setNetwork(device: UiDevice, enabled: Boolean) {
     device.executeShellCommand("svc data $verb")
 }
 
-private fun openPerekWithGallery(device: UiDevice, context: Context, count: Int) {
+private fun openPerekWithGallery(
+    device: UiDevice,
+    context: Context,
+    count: Int,
+    keyPrefix: String = "android-test",
+    cachedCount: Int = count,
+) {
     context.startActivity(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://xn--febl3a.co.il/929/11"))
             .setPackage(context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
     )
     assertPerek(device, OPENED_PEREK)
-    publishFixture(context, count)
+    publishFixture(context, count, keyPrefix, cachedCount)
     resource(device, GALLERY)
     if (count > 1) awaitPosition(device, "1/$count")
 }
 
-/** Seeds the image cache so the gallery renders without any asset server. */
-private fun publishFixture(context: Context, count: Int) {
+/** Seeds image-cache entries so cached fixture images render without any asset server. */
+private fun publishFixture(context: Context, count: Int, keyPrefix: String, cachedCount: Int) {
     val directory = File(context.cacheDir, PerekIllustrationImageLoader.CACHE_DIRECTORY)
     directory.mkdirs()
-    for (illustration in perekIllustrationFixture(count)) {
+    for (illustration in perekIllustrationFixture(count, keyPrefix).take(cachedCount)) {
         val key = illustration.variants.single().s3Key
         writePerekIllustrationWebpFixture(PerekIllustrationImageLoader.cacheFile(directory, key), illustration.id)
     }
-    publishPerekIllustrationFixture(count)
+    publishPerekIllustrationFixture(count, keyPrefix)
 }
 
 private fun resource(device: UiDevice, name: String): UiObject2 {
@@ -243,5 +276,6 @@ private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
 private const val OPENED_PEREK = "בראשית יא"
 private const val PREVIOUS_PEREK = "בראשית י"
 private const val TIMEOUT_MS = 20_000L
+private const val UNAVAILABLE_COPY = "האיור אינו זמין כרגע"
 private const val NIGHT_MODE_NO = "no"
 private const val NIGHT_MODE_YES = "yes"

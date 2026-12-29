@@ -33,6 +33,7 @@ import com.tanah.daily929.dev.preferences.AndroidPreferenceKeyValueStore
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.path.createTempDirectory
 import org.junit.After
@@ -100,6 +101,59 @@ class SharingUiAutomatorTest {
         assertEquals(expected, copied.lines())
     }
 
+    /** Selection entry vibrates once; long-pressing more pesukim inside the active mode does not re-vibrate. */
+    @Test
+    fun enteringSelectionTriggersOneHapticOnly() {
+        launchPerek(1)
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(STARTUP_TIMEOUT_MS))
+        val vibrations = AtomicInteger()
+        var restoreHaptics: (() -> Unit)? = null
+        instrumentation.runOnMainSync {
+            val productionHaptics = surface.triggerSelectionHaptics
+            surface.triggerSelectionHaptics = { vibrations.incrementAndGet() }
+            restoreHaptics = { surface.triggerSelectionHaptics = productionHaptics }
+        }
+        try {
+            device.pasuk("ב").longClick()
+            assertTrue(
+                device.wait(
+                    Until.hasObject(
+                        By.res(AUTOMATION_PACKAGE, ID_SELECTION_COUNT_LABEL).text(ADAPTIVE_SELECTION_ONE_PASUK),
+                    ),
+                    TIMEOUT_MS,
+                ),
+            )
+            assertEquals(1, vibrations.get())
+
+            device.pasuk("ג").longClick()
+            assertTrue(
+                device.wait(
+                    Until.hasObject(By.res(AUTOMATION_PACKAGE, ID_SELECTION_COUNT_LABEL).text("2 פסוקים נבחרו")),
+                    TIMEOUT_MS,
+                ) == true,
+            )
+            assertEquals(1, vibrations.get())
+
+            device.resource("SelectionBackButton").click()
+            assertTrue(device.wait(Until.gone(By.res(AUTOMATION_PACKAGE, "SelectionBar")), TIMEOUT_MS) == true)
+            device.pasuk("ד").longClick()
+            assertTrue(
+                device.wait(
+                    Until.hasObject(
+                        By.res(AUTOMATION_PACKAGE, ID_SELECTION_COUNT_LABEL).text(ADAPTIVE_SELECTION_ONE_PASUK),
+                    ),
+                    TIMEOUT_MS,
+                ),
+            )
+            assertEquals(2, vibrations.get())
+        } finally {
+            instrumentation.runOnMainSync {
+                restoreHaptics?.invoke()
+                surface.controller.clearSelection()
+            }
+        }
+    }
+
     /** Selecting every pasuk of a perek is the whole-perek share. */
     @Test
     fun selectingEveryPasukDropsTheAnchor() {
@@ -135,7 +189,7 @@ class SharingUiAutomatorTest {
                 .setPackage(context.packageName)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        device.resource("PasukText", STARTUP_TIMEOUT_MS)
+        device.resource(ID_PASUK_TEXT, STARTUP_TIMEOUT_MS)
     }
 
     /** Selects the pesukim with these numerals and returns each one as `numeral. displayed text`. */
@@ -146,7 +200,7 @@ class SharingUiAutomatorTest {
         if (index == 0) row.longClick() else row.click()
         assertTrue(
             device.wait(
-                Until.hasObject(By.res(AUTOMATION_PACKAGE, "SelectionCountLabel").text("${index + 1} פסוקים נבחרו")),
+                Until.hasObject(By.res(AUTOMATION_PACKAGE, ID_SELECTION_COUNT_LABEL).text("${index + 1} פסוקים נבחרו")),
                 TIMEOUT_MS,
             ) == true,
         )
@@ -214,7 +268,7 @@ private fun UiDevice.label(text: String): UiObject2 =
     checkNotNull(wait(Until.findObject(By.text(text)), TIMEOUT_MS)) { "Missing text $text" }
 
 private fun UiDevice.pasuk(numeral: String): UiObject2 = checkNotNull(
-    wait(Until.findObject(By.res(AUTOMATION_PACKAGE, "PasukText").textStartsWith("$numeral ")), TIMEOUT_MS),
+    wait(Until.findObject(By.res(AUTOMATION_PACKAGE, ID_PASUK_TEXT).textStartsWith("$numeral ")), TIMEOUT_MS),
 ) { "Missing pasuk $numeral" }
 
 private fun Instrumentation.clipboardText(): String {
@@ -227,6 +281,7 @@ private fun Instrumentation.clipboardText(): String {
 }
 
 private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
+private const val ID_SELECTION_COUNT_LABEL = "SelectionCountLabel"
 private const val TWO_PASUK_PEREK_ID = 684
 private const val STARTUP_TIMEOUT_MS = 30_000L
 private const val TIMEOUT_MS = 5_000L

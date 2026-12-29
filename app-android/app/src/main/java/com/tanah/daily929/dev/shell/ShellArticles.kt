@@ -1,11 +1,7 @@
 package com.tanah.daily929.dev.shell
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
-import android.util.Log
 import androidx.compose.runtime.CompositionLocalProvider
 import com.tanah.daily929.dev.articles.ArticleContentCache
 import com.tanah.daily929.dev.articles.ArticleListPolicy
@@ -24,6 +20,7 @@ import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
 import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.shell.info.openExternal
 import com.tanah.daily929.dev.startup.ReconnectRefreshGate
 import com.tanah.daily929.dev.startup.StarterSnapshotRepository
 import com.tanah.daily929.dev.tanahpedia.pediaSlug
@@ -118,11 +115,7 @@ internal class ShellArticles(
             is ContentLinkTarget.PediaEntry -> pediaSlug(link.href)
                 ?.let { navigator.pushUser(ShellRoute.TanahpediaEntry(it)) }
             null -> Unit
-            else -> try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.href)))
-            } catch (_: ActivityNotFoundException) {
-                Log.w("ArticleDetail", "No browser activity")
-            }
+            else -> openExternal(context, link.href)
         }
     }
 }
