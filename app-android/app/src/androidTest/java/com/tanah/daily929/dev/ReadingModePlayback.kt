@@ -3,6 +3,7 @@ package com.tanah.daily929.dev
 import android.app.Instrumentation
 import android.os.Handler
 import android.os.Looper
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
@@ -166,8 +167,12 @@ private fun installReadingModeRecording(directory: File, source: File, track: Re
         content = RecitationPackage(version = 1, tracks = listOf(track)),
         books = listOf(RecitationBookPack(1, track.audioSha256, source.length(), listOf(track.perekId))),
     )
-    return RecitationLibrary({ Json.encodeToString(RecitationCatalog.serializer(), catalog) }, directory) { null }
-        .also { library ->
+    return RecitationLibrary(
+        catalogText = { Json.encodeToString(RecitationCatalog.serializer(), catalog) },
+        dataDirectory = directory,
+        packs = { null },
+        atomicRename = AndroidAtomicFileRename,
+    ).also { library ->
             source.copyTo(library.audioFile(track))
             library.refresh()
             check(library.isInstalled(track.perekId))

@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.recitation
 
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +30,12 @@ open class RecitationEngineHarness {
     /** Set up. */
     @Before
     fun setUp() {
-        library = RecitationLibrary({ RecitationFixtures.catalogText() }, folder.root, RecitationFixtures.packs())
+        library = RecitationLibrary(
+            { RecitationFixtures.catalogText() },
+            folder.root,
+            RecitationFixtures.packs(),
+            JavaAtomicFileRename,
+        )
         library.refresh()
         val clipper = RecitationClipper { _, source, ranges, pauseMs ->
             clips += ranges to pauseMs

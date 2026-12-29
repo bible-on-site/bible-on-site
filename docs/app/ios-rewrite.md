@@ -75,8 +75,9 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
   file-I/O failures degrade through caller-owned fallbacks, and unreadable
   packaged assets or unavailable bundled content opens emit one sanitized
   warning;
-- a pull-request and merge-queue CI lane on `xcode-27` that selects a stable
-  Xcode, enforces the toolchain `swift-format` and pinned SwiftLint contracts,
+- a pull-request and merge-queue CI lane on `macos-26` (the standard pool:
+  the lane is pure Swift with no .NET workload coupling) using the image default
+  stable Xcode, enforces the toolchain `swift-format` and pinned SwiftLint contracts,
   builds unsigned, runs the XCTest bundle in an available iPhone simulator,
   and uploads no artifacts.
 

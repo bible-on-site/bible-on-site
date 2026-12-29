@@ -14,15 +14,12 @@ jobs:
     name: Exercise xcrun mcpbridge on iOS simulator
     runs-on: xcode-27
     timeout-minutes: 20
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes, so any lane that overlaps a shard-length execution dies
-    # runnerless with zero steps. Every heavy macOS lane serializes through one
-    # repository-wide gate — pending lanes wait in the scheduler (which does not
-    # consume the acquisition budget) instead of competing for the fleet.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    # No xcode27-fleet gate: the width-1 serialization was #4257 incident
+    # response when concurrent acquisitions died runnerless at ~15 minutes.
+    # The 2026-12-29 canary (run 52485862231) ran three concurrent xcode-27
+    # acquisitions to success inside ten minutes, and job 161582349212 survived
+    # 4h25m in acquisition the day before — the abandonment signature is gone,
+    # so the gate only suppressed pool utilization (depth 24 for one holder).
     steps:
       # XcodeOpenWorkspace needs the repo on disk: the extension's .xcodeproj
       # is the only Xcode project in the tree.

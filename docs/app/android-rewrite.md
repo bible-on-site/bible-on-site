@@ -16,7 +16,7 @@ project:
 | Area | Current native scaffold state |
 | --- | --- |
 | Application identity | Three explicit build-type lane identities: debug `com.tanah.daily929.dev` (the original validation identity), internal `com.tanah.daily929.dev.internal`, and production-shaped `com.tanah.daily929.dev.production`. Every lane is deliberately distinct from production `com.tanah.daily929` so no scaffold artifact can be delivered as an update or conflict with the installed production app |
-| Release posture | Debug is debuggable; internal is a release-like validation lane signed only with the local debug key; the production-shaped lane is unsigned validation scaffolding. There is no production signing configuration, Play deployment lane, store metadata, asset packs, Firebase configuration, or release secrets. The owner-gated production application id, signing chain, R8/shrinking posture, and store lane remain unimplemented |
+| Release posture | Debug is debuggable; internal is a release-like validation lane signed only with the local debug key; the production-shaped lane is unsigned validation scaffolding. There is no production signing configuration, Play deployment lane, store metadata, asset packs, owner-private Firebase configuration, or release secrets. The public `google-services.json` continuity values are bundled for programmatic Firebase wiring. The owner-gated production application id, signing chain, R8/shrinking posture, and store lane remain unimplemented |
 | Platform floor | `minSdk` 24, matching the MAUI Android minimum |
 | Platform compile target | compile/target SDK 37 through the current stable Android Gradle plugin line |
 | Launchable shell | One minimal RTL `MainActivity`; it is not a reader and does not implement feature behavior |

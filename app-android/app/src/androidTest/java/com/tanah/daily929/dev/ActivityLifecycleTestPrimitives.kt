@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -12,9 +13,10 @@ import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
 /** Returns the single currently resumed activity, or null while recreation is between instances. */
 internal fun Instrumentation.resumedActivity(): Activity? {
     var resumed: Activity? = null
-    runOnMainSync {
+    val readResumed = Runnable {
         resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).singleOrNull()
     }
+    if (Looper.myLooper() == Looper.getMainLooper()) readResumed.run() else runOnMainSync(readResumed)
     return resumed
 }
 
@@ -45,12 +47,20 @@ internal fun Instrumentation.awaitReaderSurface(timeoutMs: Long): PerekReaderSur
     return null
 }
 
-internal fun findReaderSurface(view: View): PerekReaderSurface? = when {
-    view is PerekReaderSurface -> view
-    view is ViewGroup -> (0 until view.childCount).asSequence()
-        .mapNotNull { index -> findReaderSurface(view.getChildAt(index)) }
-        .firstOrNull()
-    else -> null
+internal fun findReaderSurface(view: View): PerekReaderSurface? = view.findInTree { true }
+
+/** Depth-first view-tree order, including [this] root. */
+internal fun View.selfAndDescendants(): Sequence<View> = sequence {
+    yield(this@selfAndDescendants)
+    if (this@selfAndDescendants is ViewGroup) {
+        for (index in 0 until childCount) {
+            yieldAll(getChildAt(index).selfAndDescendants())
+        }
+    }
 }
+
+/** First view of type [T] in depth-first order that satisfies [predicate]. */
+internal inline fun <reified T : View> View.findInTree(predicate: (T) -> Boolean): T? =
+    selfAndDescendants().filterIsInstance<T>().firstOrNull(predicate)
 
 private const val RESUMED_ACTIVITY_POLL_MS = 50L

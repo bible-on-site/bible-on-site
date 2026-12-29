@@ -7,6 +7,8 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.waitForStableInActiveWindow
 import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
@@ -84,6 +86,55 @@ class ReaderPagerGestureParityUiAutomatorTest {
         assertEquals(listOf(before.perek + 1), instrumentation.onMain { commits.toList() })
         assertTrue("A completed turn retained the old selection", after.selection.isEmpty())
         assertEquals(RecitationState.IDLE, after.playback)
+    }
+
+    /** AC-7: once long-press selection owns a drag, horizontal motion cannot become a perek turn. */
+    @Test
+    fun dragBeginningWithPasukSelectionNeverCommitsTurn() {
+        val surface = openReader()
+        val commits = instrumentation.onMain { surface.recordPagerCommits() }
+        val row = checkNotNull(
+            device.wait(
+                Until.findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_PASUK_TEXT)),
+                ADAPTIVE_CONTENT_TIMEOUT_MS,
+            ),
+        ) { "No scripture row rendered" }
+        val bounds = row.visibleBounds
+        val startX = bounds.centerX().toFloat()
+        val finishX = (bounds.left + bounds.width() / DRAG_EDGE_DIVISOR).toFloat()
+        val y = bounds.centerY().toFloat()
+        val downTime = SystemClock.uptimeMillis()
+
+        instrumentation.injectPagerTouch(downTime, MotionEvent.ACTION_DOWN, startX, y)
+        try {
+            assertTrue(
+                "long press did not enter pasuk selection while the finger stayed down",
+                device.wait(
+                    Until.hasObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_SELECTION_BAR)),
+                    LONG_PRESS_TIMEOUT_MS,
+                ) == true,
+            )
+            for (step in 1..DRAG_STEPS) {
+                val x = startX + (finishX - startX) * step / DRAG_STEPS
+                instrumentation.injectPagerTouch(downTime, MotionEvent.ACTION_MOVE, x, y)
+            }
+        } finally {
+            instrumentation.injectPagerTouch(downTime, MotionEvent.ACTION_UP, finishX, y)
+        }
+
+        awaitSettled(surface, ADAPTIVE_TEST_PEREK_ID)
+        assertEquals(emptyList<Int>(), instrumentation.onMain { commits.toList() })
+        assertTrue(
+            "selection was lost during the horizontal drag",
+            instrumentation.onMain { surface.controller.selectionActive },
+        )
+        assertTrue(
+            "selection did not remain visible after the drag",
+            device.hasObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_SELECTION_BAR)),
+        )
+        if (device.hasObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, SELECTION_BACK_BUTTON))) {
+            harness.clickResource(SELECTION_BACK_BUTTON)
+        }
     }
 
     /** AC-8: both RTL turns slide under the finger and settle without a release animation. */
@@ -216,3 +267,6 @@ private val ANIMATION_SCALES = listOf("window_animation_scale", "transition_anim
 private const val SELECTED_PASUK = 8
 private const val FIXTURE_WORD_MS = 500.0
 private const val DRAG_STEPS = 6
+private const val DRAG_EDGE_DIVISOR = 8
+private const val LONG_PRESS_TIMEOUT_MS = 2_000L
+private const val SELECTION_BACK_BUTTON = "SelectionBackButton"

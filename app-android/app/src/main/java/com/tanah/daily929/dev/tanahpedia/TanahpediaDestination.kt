@@ -1,9 +1,6 @@
 package com.tanah.daily929.dev.tanahpedia
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +30,7 @@ import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellNavigator
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
+import com.tanah.daily929.dev.shell.info.openExternal
 
 internal val TANAH_PEDIA_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TANAHPEDIA)
 internal fun ShellRoute.isTanahpedia() =
@@ -145,10 +143,6 @@ private fun openPediaLink(context: Context, navigator: ShellNavigator, openEntry
         is ContentLinkTarget.PediaEntry -> pediaSlug(target.href)?.let(openEntry)
         is ContentLinkTarget.Perek -> navigator.openContentTarget(target.target)
         null -> Unit
-        else -> try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.href)))
-        } catch (_: ActivityNotFoundException) {
-            android.util.Log.w("Tanahpedia", "No browser activity")
-        }
+        else -> openExternal(context, target.href)
     }
 }

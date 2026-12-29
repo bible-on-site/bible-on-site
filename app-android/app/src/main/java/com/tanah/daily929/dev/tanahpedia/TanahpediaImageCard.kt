@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -24,10 +25,16 @@ import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal typealias PediaImageLoader = (String) -> ImageBitmap?
+
+/** Image loading is a composition dependency so entry signatures stay stable and tests can substitute pixels. */
+internal val LocalPediaImageLoader = staticCompositionLocalOf<PediaImageLoader> { ::fetchPediaImage }
+
 @Composable
 internal fun PediaImageCard(image: PediaImage, openLink: (String) -> Unit) {
-    val bitmap by produceState<ImageBitmap?>(null, image.url) {
-        value = withContext(Dispatchers.IO) { fetchPediaImage(image.url) }
+    val imageLoader = LocalPediaImageLoader.current
+    val bitmap by produceState<ImageBitmap?>(null, image.url, imageLoader) {
+        value = withContext(Dispatchers.IO) { imageLoader(image.url) }
     }
     Column {
         bitmap?.let {
@@ -73,7 +80,7 @@ private fun attributionLink(title: String, name: String?, url: String?): Pair<St
     return (displayName?.let { "$title: $it" } ?: title) to link
 }
 
-private fun fetchPediaImage(url: String): ImageBitmap? {
+internal fun fetchPediaImage(url: String): ImageBitmap? {
     val uri = runCatching { URI(url) }.getOrNull()
         ?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() } ?: return null
     return try {

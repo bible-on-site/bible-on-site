@@ -113,7 +113,12 @@ internal fun ArticleDestination(
             ArticleDetailScreen(
                 route,
                 ArticleDetailData(state.starterSnapshot?.content, feature.articles), scale,
-                ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
+                ArticleDetailActions(
+                    back = navigator::pop,
+                    openAuthor = feature::openAuthor,
+                    openLink = { feature.openLink(context, it) },
+                ),
+                modifier,
             )
         }
         else -> Unit

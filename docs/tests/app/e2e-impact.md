@@ -206,10 +206,11 @@ shard artifact, then:
    assignment. Detailed file-to-test reasons stay in the full selection
    manifest; shard assignments carry only case ids and shard provenance so the
    size-constrained matrix control plane stays compact. The iOS planner passes
-   `--fleet-width 1` while the retired namespace profile leaves the serialized
-   `xcode27-fleet` at effective width one, together with the measured incident
+   `--fleet-width 1` pending the fleet-width experiment, with the measured incident
    acquisition latency/failure and runtime-inflation inputs; Android keeps the
-   uncosted capacity rule.
+   uncosted capacity rule. The xcode27-fleet execution-serialization gate was
+   retired after the 2026-12-29 canary showed three concurrent acquisitions
+   succeeding inside ten minutes.
 2. **baseline-download** — fetches the newest
    `app-mobile-e2e-coverage.master.<platform>` artifact through the REST API
    (`actions: read`). Absent baselines are reported, not fatal — the iOS

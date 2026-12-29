@@ -311,6 +311,32 @@ test("uploadAssetPacks uploads every archive once and returns the count", async 
 		assert.equal(uploaded[1][3], path.join(dir, "b.aar"));
 	}));
 
+// Reports carry `::warning::`/`::notice::` workflow commands: a console
+// default turns the stdout of any library consumer (this suite included) into
+// false CI annotations. Only the CLI entrypoint may opt into console output.
+test("the library default report never writes to the console", async () =>
+	withArchives(["a.aar"], async (dir) => {
+		const logged = [];
+		const originals = [console.log, console.warn, console.error];
+		console.log = console.warn = console.error = (...args) =>
+			logged.push(args.join(" "));
+		try {
+			await uploadAssetPacks(
+				{
+					directory: dir,
+					bundle: "com.tanah.daily929",
+					credentials,
+					exec: () => ({ status: 0, stdout: "" }),
+					github: null,
+				},
+				read(["a"]),
+			);
+		} finally {
+			[console.log, console.warn, console.error] = originals;
+		}
+		assert.deepEqual(logged, []);
+	}));
+
 test("uploadAssetPacks fails fast when no archives exist", async () =>
 	withArchives(["not-an-archive.zip"], async (dir) => {
 		await assert.rejects(

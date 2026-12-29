@@ -25,7 +25,7 @@ test-results/
 **/target/
 
 # Native Android/Gradle build artifacts
-app-android/.gradle/
+app-android/**/.gradle/
 app-android/.kotlin/
 app-android/build/
 app-android/**/build/

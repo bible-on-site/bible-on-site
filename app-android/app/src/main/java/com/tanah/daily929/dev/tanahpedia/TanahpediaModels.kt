@@ -101,7 +101,8 @@ internal data class PediaDetail(
     val images: List<PediaImageLink>,
     val entityImages: List<PediaImageLink>,
 ) {
-    val orderedImages get() = images + entityImages
+    /** Entry-scope links first, then entity links, with an explicitly cross-linked asset shown once. */
+    val orderedImages get() = (images + entityImages).distinctBy { it.image.imageId }
 }
 
 @Serializable

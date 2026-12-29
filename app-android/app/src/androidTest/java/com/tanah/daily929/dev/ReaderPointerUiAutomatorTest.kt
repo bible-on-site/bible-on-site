@@ -7,10 +7,10 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.ScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.ReaderScrollView
@@ -109,6 +109,49 @@ class ReaderPointerUiAutomatorTest {
         }
     }
 
+    /** Reader-hosted detail owns in-range wheel input and yields only edge overflow to the pager. */
+    @Test
+    fun wheelAtDockedArticleDetailEdgeTurnsWithoutScrollingScripture() {
+        device.withoutStarterRefresh {
+            harness.context.withSeededStarterArticles(
+                count = DOCKED_ARTICLE_COUNT,
+                withDetail = true,
+            ) { firstTitle, _ ->
+                harness.launchReader()
+                assumeTrue("requires a docked companion", harness.waitForResource(ID_COMPANION_PANE))
+                harness.clickResource(ID_ARTICLES_BUTTON)
+                val row = device.wait(Until.findObject(By.text(firstTitle)), ADAPTIVE_CONTENT_TIMEOUT_MS)
+                checkNotNull(row) { "seeded article row did not render" }.click()
+                val bounds = harness.requireBounds(ID_ARTICLE_DETAIL, ADAPTIVE_CONTENT_TIMEOUT_MS)
+                assertTrue(
+                    "seeded article body did not load",
+                    device.wait(
+                        Until.hasObject(By.textContains(DETAIL_BODY_MARKER)),
+                        ADAPTIVE_CONTENT_TIMEOUT_MS,
+                    ) == true,
+                )
+                val scripture = currentScroll()
+                val scriptureBefore = scrollOffset(scripture)
+
+                mouse(bounds, vertical = -1f)
+                assertTrue(
+                    "wheel did not scroll reader-hosted detail",
+                    device.wait({ detailScrollY() > 0 }, ADAPTIVE_CONTENT_TIMEOUT_MS),
+                )
+                assertPerek(ADAPTIVE_TEST_PEREK_ID)
+                assertEquals("wheel scrolled the scripture behind detail", scriptureBefore, scrollOffset(scripture))
+
+                val detail = detailScroll()
+                instrumentation.runOnMainSync {
+                    detail.scrollTo(0, detail.getChildAt(0).height)
+                    assertFalse("test must start the detent at the detail bottom", detail.canScrollVertically(1))
+                }
+                mouse(bounds, vertical = -1f)
+                assertPerek(ADAPTIVE_TEST_PEREK_ID + 1)
+            }
+        }
+    }
+
     private fun swipeArticlesToEnd(bounds: Rect, lastTitle: String) {
         val margin = bounds.height() / 10
         val x = bounds.centerX()
@@ -126,9 +169,6 @@ class ReaderPointerUiAutomatorTest {
         swipeDown()
         assertEquals("list had not settled at the bottom edge", lastTop, articleTop(lastTitle))
     }
-
-    private fun articleTop(title: String): Int? =
-        freshAccessibilityRoot()?.visibleTextTop(title)
 
     private fun assertPerek(expected: Int) {
         val surface = checkNotNull(instrumentation.awaitReaderSurface(ADAPTIVE_CONTENT_TIMEOUT_MS))
@@ -181,6 +221,28 @@ class ReaderPointerUiAutomatorTest {
 
 private const val SCRIPTURE_SCROLL = "PasukimCollection"
 private const val DOCKED_ARTICLE_COUNT = 20
+private const val DETAIL_BODY_MARKER = "גוף מאמר הבדיקה קטע 1"
+
+private fun ReaderPointerUiAutomatorTest.detailScroll(): ScrollView {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    var detail: ScrollView? = null
+    instrumentation.runOnMainSync {
+        val root = instrumentation.resumedActivity()?.window?.decorView?.rootView
+        detail = root?.findViewById<ScrollView>(R.id.ArticleDetailContent)
+    }
+    return checkNotNull(detail) { "Article detail ScrollView missing" }
+}
+
+private fun ReaderPointerUiAutomatorTest.detailScrollY(): Int {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val detail = detailScroll()
+    var scrollY = 0
+    instrumentation.runOnMainSync { scrollY = detail.scrollY }
+    return scrollY
+}
+
+private fun ReaderPointerUiAutomatorTest.articleTop(title: String): Int? =
+    freshAccessibilityRoot()?.visibleTextTop(title)
 
 private fun ReaderPointerUiAutomatorTest.freshAccessibilityRoot(): AccessibilityNodeInfo? =
     InstrumentationRegistry.getInstrumentation().uiAutomation.run {
@@ -191,15 +253,4 @@ private fun ReaderPointerUiAutomatorTest.freshAccessibilityRoot(): Accessibility
 private fun AccessibilityNodeInfo.visibleTextTop(title: String): Int? {
     if (isVisibleToUser && text?.toString() == title) return Rect().also(::getBoundsInScreen).top
     return (0 until childCount).firstNotNullOfOrNull { getChild(it)?.visibleTextTop(title) }
-}
-
-private inline fun UiDevice.withoutStarterRefresh(block: () -> Unit) {
-    val radios = mapOf("wifi" to "wifi_on", "data" to "mobile_data")
-    val enabled = radios.filterValues { executeShellCommand("settings get global $it").trim() == "1" }.keys
-    try {
-        radios.keys.forEach { executeShellCommand("svc $it disable") }
-        block()
-    } finally {
-        enabled.forEach { executeShellCommand("svc $it enable") }
-    }
 }
