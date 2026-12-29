@@ -228,6 +228,29 @@ test.describe("Sefer view", () => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto("/929/125?book", { waitUntil: "load" });
 		await waitForVisibleTurnContent(page);
+		// Visible content does not mean the spread rests: leaves keep
+		// page--flipping/page--folded through the opening motion, and only the
+		// rested spread flattens in sefer.css. Sampling before the classes clear
+		// reads the library's preserve-3d default instead, so wait for the rest
+		// state explicitly — under a contended runner the opening motion is
+		// still in flight when the content first becomes visible.
+		await page.waitForFunction(
+			() => {
+				const leaves = document.querySelectorAll(
+					'.he-book .page--paper.current-page',
+				);
+				return (
+					leaves.length > 0 &&
+					!Array.from(leaves).some(
+						(leaf) =>
+							leaf.classList.contains('page--flipping') ||
+							leaf.classList.contains('page--folded'),
+					)
+				);
+			},
+			null,
+			{ timeout: 5_000, polling: 'raf' },
+		);
 		// A composited leaf rasterizes once and is then offset as a bitmap, so
 		// the left leaf's fractional translateX lands between device pixels and
 		// softens its text. The resting spread must stay flat with no composited

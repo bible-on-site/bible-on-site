@@ -1,9 +1,5 @@
 import { getCurrentDate } from "../../../src/util/date";
-
-const clearMockDateCookie = () => {
-	document.cookie =
-		"mock-date=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
-};
+import { withMockDateCookie } from "../../util/jest/mock-date-cookie";
 
 describe("getCurrentDate", () => {
 	const originalEnv = process.env;
@@ -11,11 +7,6 @@ describe("getCurrentDate", () => {
 	beforeEach(() => {
 		jest.resetModules();
 		process.env = { ...originalEnv };
-		clearMockDateCookie();
-	});
-
-	afterEach(() => {
-		clearMockDateCookie();
 	});
 
 	afterAll(() => {
@@ -58,18 +49,20 @@ describe("getCurrentDate", () => {
 		delete process.env.MOCK_DATE;
 		const mockDateString = "2024-06-27T12:00:00.000Z";
 		// The dev API sets the cookie percent-encoded.
-		document.cookie = `mock-date=${encodeURIComponent(mockDateString)}`;
-
-		const result = getCurrentDate();
+		const result = withMockDateCookie(
+			encodeURIComponent(mockDateString),
+			getCurrentDate,
+		);
 
 		expect(result.toISOString()).toBe(mockDateString);
 	});
 
 	it("prefers MOCK_DATE over the cookie", () => {
 		process.env.MOCK_DATE = "2024-06-27T12:00:00.000Z";
-		document.cookie = "mock-date=2020-01-01T00:00:00.000Z";
-
-		const result = getCurrentDate();
+		const result = withMockDateCookie(
+			"2020-01-01T00:00:00.000Z",
+			getCurrentDate,
+		);
 
 		expect(result.toISOString()).toBe("2024-06-27T12:00:00.000Z");
 	});
@@ -81,10 +74,11 @@ describe("getCurrentDate", () => {
 		const originalNodeEnv = env.NODE_ENV;
 		env.NODE_ENV = "production";
 		try {
-			document.cookie = "mock-date=2024-06-27T12:00:00.000Z";
-
 			const before = new Date();
-			const result = getCurrentDate();
+			const result = withMockDateCookie(
+				"2024-06-27T12:00:00.000Z",
+				getCurrentDate,
+			);
 			const after = new Date();
 
 			expect(result.getTime()).toBeGreaterThanOrEqual(before.getTime());
@@ -96,14 +90,12 @@ describe("getCurrentDate", () => {
 
 	it("ignores an empty mock-date cookie value", () => {
 		delete process.env.MOCK_DATE;
-		document.cookie = "mock-date=";
 
 		const before = new Date();
-		const result = getCurrentDate();
+		const result = withMockDateCookie("", getCurrentDate);
 		const after = new Date();
 
 		expect(result.getTime()).toBeGreaterThanOrEqual(before.getTime());
 		expect(result.getTime()).toBeLessThanOrEqual(after.getTime());
 	});
-
 });
