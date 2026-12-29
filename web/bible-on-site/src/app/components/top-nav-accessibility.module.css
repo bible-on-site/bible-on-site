@@ -80,14 +80,6 @@
 	}
 }
 
-.reset:focus-visible,
-.controls input:focus-visible,
-.controls select:focus-visible,
-.statement:focus-visible {
-	outline: 2px solid var(--link-accent, #1552ac);
-	outline-offset: 2px;
-}
-
 /* aria-live feedback for the reset; empty by default so it announces
    only changes. */
 .status {
@@ -117,6 +109,14 @@
 	.statement:hover {
 		text-decoration: underline;
 	}
+}
+
+.reset:focus-visible,
+.controls input:focus-visible,
+.controls select:focus-visible,
+.statement:focus-visible {
+	outline: 2px solid var(--link-accent, #1552ac);
+	outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

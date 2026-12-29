@@ -58,6 +58,9 @@
 		AABBCC000000000000000012 /* FlipBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCC000000000000000013 /* FlipBookTests.swift */; };
 		AA4327000000000000000001 /* ParashaListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000002 /* ParashaListView.swift */; };
 		AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */; };
+		AA4524000000000000000005 /* TiqqunRollerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000006 /* TiqqunRollerView.swift */; };
+		AA4524000000000000000003 /* TiqqunReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000004 /* TiqqunReaderView.swift */; };
+		AA4524000000000000000001 /* TiqqunColumnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4524000000000000000002 /* TiqqunColumnView.swift */; };
 		AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */; };
 		AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000A /* ReaderTurnControls.swift */; };
 		AA432700000000000000000B /* ReadingUnitCatalogServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */; };
@@ -139,6 +142,9 @@
 		AABBCC000000000000000013 /* FlipBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipBookTests.swift; sourceTree = "<group>"; };
 		AA4327000000000000000002 /* ParashaListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParashaListView.swift; sourceTree = "<group>"; };
 		AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitFlipBookPageView.swift; sourceTree = "<group>"; };
+		AA4524000000000000000006 /* TiqqunRollerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunRollerView.swift; sourceTree = "<group>"; };
+		AA4524000000000000000004 /* TiqqunReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunReaderView.swift; sourceTree = "<group>"; };
+		AA4524000000000000000002 /* TiqqunColumnView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiqqunColumnView.swift; sourceTree = "<group>"; };
 		AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderCompanionArticleCard.swift; sourceTree = "<group>"; };
 		AA432700000000000000000A /* ReaderTurnControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTurnControls.swift; sourceTree = "<group>"; };
 		AA432700000000000000000C /* ReadingUnitCatalogServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingUnitCatalogServiceTests.swift; sourceTree = "<group>"; };
@@ -260,6 +266,9 @@
 				AABBCC000000000000000015 /* ReaderFlipBookPageView.swift */,
 				AA4327000000000000000002 /* ParashaListView.swift */,
 				AA4327000000000000000004 /* ReadingUnitFlipBookPageView.swift */,
+				AA4524000000000000000006 /* TiqqunRollerView.swift */,
+				AA4524000000000000000004 /* TiqqunReaderView.swift */,
+				AA4524000000000000000002 /* TiqqunColumnView.swift */,
 				AA4327000000000000000006 /* ReaderCompanionArticleCard.swift */,
 				AA432700000000000000000A /* ReaderTurnControls.swift */,
 				AA4327000000000000000010 /* MasoraListView.swift */,
@@ -514,6 +523,9 @@
 				AABBCC000000000000000014 /* ReaderFlipBookPageView.swift in Sources */,
 				AA4327000000000000000001 /* ParashaListView.swift in Sources */,
 				AA4327000000000000000003 /* ReadingUnitFlipBookPageView.swift in Sources */,
+				AA4524000000000000000005 /* TiqqunRollerView.swift in Sources */,
+				AA4524000000000000000003 /* TiqqunReaderView.swift in Sources */,
+				AA4524000000000000000001 /* TiqqunColumnView.swift in Sources */,
 				AA4327000000000000000005 /* ReaderCompanionArticleCard.swift in Sources */,
 				AA4327000000000000000009 /* ReaderTurnControls.swift in Sources */,
 				AA432700000000000000000F /* MasoraListView.swift in Sources */,
