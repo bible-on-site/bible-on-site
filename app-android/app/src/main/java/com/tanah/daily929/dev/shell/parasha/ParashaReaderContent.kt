@@ -60,6 +60,7 @@ internal class ParashaReaderData(
     val rowsLoading: Boolean,
     val aliyahCustom: String,
     val haftaraCustom: String,
+    val tiqqun: TiqqunState,
 )
 
 internal class ParashaLayout(val capsuleVisible: Boolean, windowMetrics: ShellWindowMetrics) {
@@ -125,18 +126,14 @@ internal fun ParashaReaderContent(
             ParashaTitleAndJumpRow(
                 heading = unit.heading,
                 torahRangeLabel = torahRangeLabel,
-                hasHaftara = firstHaftaraIndex >= 0,
+                hasHaftara = firstHaftaraIndex >= 0 && !display.modes.scrollEnabled,
                 onJumpTorah = { coroutineScope.launch { listState.animateScrollToItem(0) } },
                 onJumpHaftara = { coroutineScope.launch { listState.animateScrollToItem(firstHaftaraIndex) } },
             )
         }
-        CustomSelectorPanel(
-            aliyahCustom = data.aliyahCustom,
-            haftaraCustom = data.haftaraCustom,
-            maxWidthDp = maxWidthDp,
-            onSelectAliyahCustom = callbacks.onSelectAliyahCustom,
-            onSelectHaftaraCustom = callbacks.onSelectHaftaraCustom,
-        )
+        if (!display.modes.scrollEnabled) {
+            CustomSelectorPanel(data, maxWidthDp, callbacks)
+        }
         ParashaReadingModesRow(
             display,
             Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().padding(horizontal = CONTENT_PADDING_DP.dp),
@@ -145,15 +142,19 @@ internal fun ParashaReaderContent(
             display.modes.toggleShnayimMikra()
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ParashaReaderBody(
-            rows = rows,
-            rowsLoading = data.rowsLoading,
-            listState = listState,
-            rowText = rowText,
-            callbacks = callbacks,
-            modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
-        )
-        ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
+        if (display.modes.scrollEnabled) {
+            TiqqunReader(unit.unitId, data.tiqqun, display.inputs, Modifier.weight(1f))
+        } else {
+            ParashaReaderBody(
+                rows = rows,
+                rowsLoading = data.rowsLoading,
+                listState = listState,
+                rowText = rowText,
+                callbacks = callbacks,
+                modifier = Modifier.weight(1f).widthIn(max = maxWidthDp.dp),
+            )
+            ParashaSelectionSlot(unit, data, display, Modifier.widthIn(max = maxWidthDp.dp))
+        }
     }
 }
 
@@ -204,6 +205,12 @@ private fun ParashaReadingModesRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilterChip(
+            selected = modes.scrollEnabled,
+            onClick = modes::toggleScroll,
+            label = { Text("ספר תורה") },
+            modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET_DP.dp).automationResourceId("ParashaScrollChip"),
+        )
         FilterChip(
             selected = modes.shnayimMikraEnabled,
             onClick = onToggleShnayimMikra,
@@ -321,11 +328,9 @@ private fun ParashaTitleAndJumpRow(
 
 @Composable
 private fun CustomSelectorPanel(
-    aliyahCustom: String,
-    haftaraCustom: String,
+    data: ParashaReaderData,
     maxWidthDp: Float,
-    onSelectAliyahCustom: (String) -> Unit,
-    onSelectHaftaraCustom: (String) -> Unit,
+    callbacks: ParashaReaderCallbacks,
 ) {
     Column(
         modifier = Modifier
@@ -338,15 +343,15 @@ private fun CustomSelectorPanel(
             rowLabel = COPY_ALIYAH_ROW_LABEL,
             rowTag = "ParashaAliyahCustomRow",
             options = MinhagPreferences.aliyahOptions,
-            selectedId = aliyahCustom,
-            onSelect = onSelectAliyahCustom,
+            selectedId = data.aliyahCustom,
+            onSelect = callbacks.onSelectAliyahCustom,
         )
         MinhagChipRow(
             rowLabel = COPY_HAFTARA_ROW_LABEL,
             rowTag = "ParashaHaftaraCustomRow",
             options = MinhagPreferences.haftaraOptions,
-            selectedId = haftaraCustom,
-            onSelect = onSelectHaftaraCustom,
+            selectedId = data.haftaraCustom,
+            onSelect = callbacks.onSelectHaftaraCustom,
         )
     }
 }

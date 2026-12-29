@@ -100,6 +100,21 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
     }
     into(generatedAssetsDirectory)
 }
+// The Sefer Torah layout the website renders; both read the same file.
+val torahScrollLayoutSource = rootProject.layout.projectDirectory.file(
+    "../web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
+)
+val copyTorahScrollLayoutAsset = tasks.register<Copy>("copyTorahScrollLayoutAsset") {
+    doFirst {
+        check(torahScrollLayoutSource.asFile.isFile) {
+            "Missing shared Torah scroll layout: $torahScrollLayoutSource"
+        }
+    }
+    from(torahScrollLayoutSource.asFile.parent) {
+        include(torahScrollLayoutSource.asFile.name)
+    }
+    into(generatedAssetsDirectory)
+}
 val sharedFonts = rootProject.layout.projectDirectory.dir("../web/shared/branding/fonts")
 val alHeperekFonts = mapOf(
     "AlHeperekUI-Regular.ttf" to "al_heperek_regular.ttf",
@@ -330,6 +345,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyTorahScrollLayoutAsset) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyAlHeperekFontAssets) { task ->

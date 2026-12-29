@@ -19,6 +19,7 @@ import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaDisplayRow
 import com.tanah.daily929.dev.parasha.ParashaUnit
+import com.tanah.daily929.dev.parasha.TorahScrollLayout
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -120,6 +121,9 @@ internal class ParashaUiState(
     var haftaraCustom by mutableStateOf(customPreferences.haftaraCustom)
         private set
 
+    /** Scroll columns and scroll choices of the open parasha. */
+    val tiqqun = TiqqunState(preferenceStore)
+
     /** Bundled עשרת הדברות cantillation variants table for Tachton/Elyon modes. */
     var taamimTable by mutableStateOf<TaamimVariantsTable?>(null)
         private set
@@ -184,6 +188,21 @@ internal class ParashaUiState(
     fun dispose() {
         disposed = true
         executor.shutdown()
+    }
+
+    /** Loads the scroll columns of [unit] for [tiqqun], unless they are already there. */
+    fun loadTiqqun(unit: ParashaUnit) {
+        if (tiqqun.unitId == unit.unitId) return
+        executor.execute {
+            val columns = openTanahDatabase { database ->
+                val layout = appContext.assets.open(TorahScrollLayout.ASSET_NAME).use(TorahScrollLayout::load)
+                val cache = mutableMapOf<Int, List<Pasuk>>()
+                layout.columnsFor(unit.torahRange) { perekId ->
+                    cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) }
+                }
+            }.orEmpty()
+            postIfAlive { if (selectedUnitId == unit.unitId) tiqqun.show(unit.unitId, columns) }
+        }
     }
 
     private fun reloadSelectedUnitRows() {

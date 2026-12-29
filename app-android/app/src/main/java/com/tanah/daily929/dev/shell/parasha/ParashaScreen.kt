@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.parasha.ParashaUnit
 import com.tanah.daily929.dev.reader.text.TaamimVariantsTable
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
@@ -57,6 +58,7 @@ internal fun ParashaScreen(
         if (selectedUnitId != null) uiState.openParasha(selectedUnitId) else uiState.closeParasha()
     }
     DisposableEffect(uiState) { onDispose { uiState.dispose() } }
+    TiqqunLoadEffect(uiState, scroll.readingModes.scrollEnabled)
     ParashaSelectionEffects(state, scroll.selection, selectedUnitId, uiState.haftaraCustom)
 
     val loadedCatalog = uiState.catalog
@@ -72,13 +74,7 @@ internal fun ParashaScreen(
                 ParashaReaderContent(
                     unit = activeUnit,
                     listState = remember(scroll, activeUnit.unitId) { scroll.readerFor(activeUnit.unitId) },
-                    data = ParashaReaderData(
-                        adjacent = adjacent,
-                        rows = uiState.rows,
-                        rowsLoading = uiState.selectedUnitId != activeUnit.unitId || uiState.rowsLoading,
-                        aliyahCustom = uiState.aliyahCustom,
-                        haftaraCustom = uiState.haftaraCustom,
-                    ),
+                    data = parashaReaderData(uiState, activeUnit, adjacent),
                     display = parashaReaderDisplay(state, uiState.taamimTable, layout, scroll),
                     callbacks = ParashaReaderCallbacks(
                         onShowPicker = { pickerVisible = true },
@@ -103,6 +99,28 @@ internal fun ParashaScreen(
             pickerVisible = false
             if (unitId != activeUnit.unitId) navigation.onSelectParasha(unitId)
         }
+    }
+}
+
+private fun parashaReaderData(
+    uiState: ParashaUiState,
+    unit: ParashaUnit,
+    adjacent: Pair<ParashaUnit?, ParashaUnit?>,
+) = ParashaReaderData(
+    adjacent = adjacent,
+    rows = uiState.rows,
+    rowsLoading = uiState.selectedUnitId != unit.unitId || uiState.rowsLoading,
+    aliyahCustom = uiState.aliyahCustom,
+    haftaraCustom = uiState.haftaraCustom,
+    tiqqun = uiState.tiqqun,
+)
+
+/** The scroll columns load only once the reader opens the scroll. */
+@Composable
+private fun TiqqunLoadEffect(uiState: ParashaUiState, scrollEnabled: Boolean) {
+    LaunchedEffect(uiState, uiState.selectedUnitId, uiState.catalog, scrollEnabled) {
+        val unit = uiState.selectedUnitId?.let { uiState.catalog?.getParasha(it) }
+        if (scrollEnabled && unit != null) uiState.loadTiqqun(unit)
     }
 }
 
