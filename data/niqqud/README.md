@@ -1,0 +1,101 @@
+# Niqqud
+
+This internal Rust library and CLI produce review candidates. They leave the
+Bible, recitation hashes and database unchanged. The first target is a known
+verse. Analysis of other Hebrew requires existing vowel points.
+
+From `data/`, run the following commands. Only `fetch` needs the network and
+`curl`. Give it a new directory under an existing parent.
+
+```sh
+cargo run -p niqqud -- analyze "לָאוֹר֙ תֹ֙הוּ֙ בְּרֵאשִׁית"
+cargo run -p niqqud -- fetch target/mam
+cargo run -p niqqud -- verse target/mam Gen.1.1 "בראשית ברא אלהים את השמים ואת הארץ"
+cargo run -p niqqud -- verse target/mam Ps.9.14
+cargo run --release -p niqqud -- audit target/mam ../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json
+cargo test -p niqqud
+```
+
+For one comparison add `--verse Gen.8.17` to the audit. For all comparisons
+add `--jsonl` and redirect stdout to a local file. The final line gives the
+counts and attribution. Keep it with the readings. Each verse contains the
+reference, the proposed reading, both display projections and a list of words.
+Positions count from one. The perek number is absolute, the pasuk number is
+within that perek and the segment number counts every raw segment, including
+skipped ketiv and breaks. Letter positions count Hebrew base letters within
+a word. Maqaf separates words for indexing.
+
+## How to read the results
+
+- `analyze` labels sheva, dagesh, shuruq, mappiq and pashta. Each finding
+  includes a rule or a ruling URL. Uncertain readings have an unresolved
+  label and receive no emphasis. A decision is a rule prediction unless
+  supported by an explicit mark or a cited ruling.
+- `verse` selects qere and combined cantillation by OSIS id. Bare words take
+  the reference points and accents. Already marked words keep their other
+  signs and use the reference vowels, consonant points and unambiguous
+  pashta or qadma corrections. Equal sets of points keep the input order.
+  Input spaces, maqaf and punctuation stay in place.
+- `audit` aligns the site's qri by verse and exact consonants in every word.
+  A spelling or segmentation mismatch blocks reference transfer for the
+  entire verse. Missing and mismatched verses still get rule analysis on
+  the site's reading. The two placeholders in יהושע כא לו-לז count as
+  missing. Alignment and change counts measure agreement between editions.
+  Accuracy against Simanim or a reviewed כסא רחמים corpus remains unmeasured.
+
+## Decisions and sources
+
+[פרקי אליהו, פרק שירה](https://he.wikisource.org/wiki/פרקי_אליהו_(בחור)/פרק_שירה)
+and the כסא רחמים discussions of [long vowels](https://ykr.org.il/question/7033/),
+[primary stress](https://ykr.org.il/question/15934/),
+[געיא](https://ykr.org.il/question/13919/),
+[שתי](https://ykr.org.il/question/6114/) and
+[דחיק and אתי מרחיק](https://ykr.org.il/question/שאלה-בדיקדוק/)
+inform the rules. Stress, vowel length and cross-word gemination can require
+interpretation. The engine withholds the Hebrew long-vowel rule in Aramaic
+passages and treats ordinary qamats without a distinguishing edition cautiously.
+
+When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
+Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.
+[Answer 11713](https://ykr.org.il/question/11713/) specifies short qamats
+and silent sheva in שיר השירים ז ג, ירמיהו ה ו, ירמיהו מט כח and תהלים ט יד.
+[Answer 1595](https://ykr.org.il/question/1595/) supplies mobile sheva cases
+in במדבר א יח and שמות יח כ-כא. [Answer 5648](https://ykr.org.il/question/5648/)
+covers the final tav of אַתְּ. These references support the specific decisions,
+not an endorsement of the complete output.
+
+## Al Heperek display
+
+Keep ordinary text for storage, search and copying. Use the following
+display projections only with a verified font and shaping engine.
+
+| Finding | Unicode 18 | Legacy Al Heperek with feature support |
+| --- | --- | --- |
+| שווא נע | U+05C8 | U+05B0 with ss04 |
+| דגש חזק | U+05C9 | U+05BC with ss05 |
+| שווא נח, דגש קל, שורוק, מפיק | Original | Original |
+| פשטא מלרע | Final U+0599 | Final U+0599 |
+| פשטא מלעיל | Medial U+05A8 and final U+0599 | Same |
+
+`Reading::display` projects the string. For the legacy path apply each
+`Finding::feature()` across its base and marks only. The two switches can
+coexist. Use ordinary text if the renderer cannot position the
+[Unicode 18 marks](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-9/)
+or apply these per-letter features. A standalone qadma stays a qadma.
+The second pashta of a pair is an echo, not a second stress.
+
+## Reference data
+
+[Miqra according to the Masorah](https://bdenckla.github.io/MAM-basics/MAM-simple/reading-mam-simple.html)
+is a modern edition informed by the Aleppo Codex. The reference loader pins
+a revision and verifies the combined SHA-256 of the 24 MAM-simple files,
+using Sefaria numbering. It selects qere, keeps combined cantillation,
+and leaves commentary and repeated good endings out of the running text.
+
+Credit for the text goes to [Hebrew Wikisource](https://en.wikisource.org/wiki/User:Dovi/Miqra_according_to_the_Masorah#beginning)
+and in Hebrew to [ויקיטקסט](https://he.wikisource.org/wiki/מקרא_על_פי_המסורה#ראש).
+Seth (Avi) Kadish prepared the edition with Erel Segal-Halevi and Benjamin
+Denckla. Distribute adaptations of that text with attribution, a description
+of the changes and the [CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/).
+See the [source license](https://github.com/bdenckla/MAM-basics/blob/c3fbed30ec44877fb4707890c0c8a9b06aeaa8c7/MAM-simple/LICENSE.md).
+The Rust code follows the workspace license.
