@@ -93,6 +93,11 @@ test.describe("Accessibility statement page", () => {
 		const focusables = menu.locator("input, select, button, a[href]");
 		await expect(focusables.last()).toHaveAttribute("href", "/accessibility");
 		await expect(focusables.last()).toHaveText("הצהרת נגישות");
+		await menu
+			.getByRole("button", { name: "איפוס התאמות נגישות" })
+			.press("Tab");
+		await expect(focusables.last()).toBeFocused();
+		await expect(focusables.last()).toHaveCSS("outline-style", "solid");
 
 		// Adjust then reset — persistence and feedback. End jumps the range
 		// to its max (200%).
