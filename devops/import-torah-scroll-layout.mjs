@@ -60,6 +60,25 @@ const COMMON_READINGS = {
 };
 
 /**
+ * Row ends where the source differs from the printed 245-column tiqqun:
+ * [column, row, words]. 1 takes the first word of the next row, -1 gives the
+ * last word to it. Applied in order.
+ */
+const PRINTED_ROW_ENDS = [
+	[16, 37, -1],
+	[82, 22, 1],
+	[82, 23, 1],
+	[83, 12, 1],
+	[83, 13, 1],
+	[83, 14, 1],
+	[83, 28, -1],
+	[83, 29, -1],
+	[83, 30, -1],
+	[83, 31, -1],
+	[88, 15, 1],
+];
+
+/**
  * Letters written unusually — `perekId:pasuk`, word, letter index, form.
  * Only the forms the Jewish Encyclopedia's Masoretic table lists without
  * reservation; disputed large letters are deliberately left out.
@@ -182,6 +201,13 @@ function normalizeColumn(rows, column) {
 	});
 	if (result.length !== ROWS)
 		fail(`column ${column} has ${result.length} rows`);
+	for (const [target, row, words] of PRINTED_ROW_ENDS) {
+		if (target !== column) continue;
+		const end = result[row - 1].blocks.at(-1);
+		const start = result[row].blocks[0];
+		if (words > 0) end.push(start.shift());
+		else start.unshift(end.pop());
+	}
 	return result;
 }
 

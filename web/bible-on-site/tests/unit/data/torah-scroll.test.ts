@@ -184,4 +184,21 @@ describe("Torah scroll layout", () => {
 		expect(word.written).toBe("האתת");
 		expect(word.pointed.replace(/[^א-ת]/g, "")).toBe("האתות");
 	});
+
+	it.each([
+		[16, 38, "יוליד", "יצחק"],
+		[82, 23, "הם", "הזה"],
+		[83, 13, "או", "במשך"],
+		[83, 15, "העם", "ויאמר"],
+		[83, 29, "יהוה", "לעלת"],
+		[83, 32, "אתה", "לעלת"],
+		[88, 15, "תהיה", "מעט"],
+	])(
+		"breaks column %i row %i where the printed tiqqun does",
+		(column, row, first, last) => {
+			const words = scroll[column - 1].rows[row - 1].blocks.flat();
+			expect(words[0].written).toBe(first);
+			expect(words.at(-1)?.written).toBe(last);
+		},
+	);
 });

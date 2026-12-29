@@ -66,8 +66,18 @@ scrolls write דכא in the last one; that reading is not offered.
 - Columns open with the letter ו, except columns 1 (בראשית), 59 (יהודה), 78
   (הבאים), 102 (שמר), 132 (שני) and 184 (מה טבו).
 
-These checks do not make the view a substitute for checking a scroll: row
-breaks inside a column come from the one source above.
+The written rows, 10,270 in all, were also compared with scans of a printed
+245-column tiqqun, taken from two collections that do not derive from
+tikkun.io: the ORT scroll images collected by
+[ScrollScraper](https://github.com/jae-63/scrollscraper) and the column scans
+in [young-golomb](https://github.com/doronlevy6/young-golomb). A script
+compared the word count of each row and the position of each verse, and rows
+it could not decide were compared by eye.
+
+Eleven row ends in four columns differed by one word: column 16 row 37,
+column 82 rows 22-23, column 83 rows 12-14 and 28-31, and column 88 row 15.
+The importer follows the printed tiqqun there (`PRINTED_ROW_ENDS`). All other
+rows matched. This does not make the view a substitute for checking a scroll.
 
 ## Judgment calls
 
