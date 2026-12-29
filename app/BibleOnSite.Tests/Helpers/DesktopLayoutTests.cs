@@ -83,6 +83,8 @@ public class DesktopLayoutTests
     [InlineData(1476, 1.5, true)]
     [InlineData(1605, 1.5, true)]
     [InlineData(1606, 1.5, true)]
+    [InlineData(1655, 2.0, false)]
+    [InlineData(1656, 2.0, true)]
     [InlineData(1920, 1.0, true)]
     [InlineData(1920, 1.25, true)]
     [InlineData(1920, 1.5, true)]

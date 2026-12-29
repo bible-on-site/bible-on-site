@@ -193,6 +193,43 @@ public class AppFixture : IAsyncLifetime
         throw new InvalidOperationException("API server did not respond within 600 seconds");
     }
 
+    /// <summary>
+    /// The Windows apphost does not search PATH for its runtime, while the
+    /// build host may use a user-local .NET installation. Prefer the runtime
+    /// already hosting this harness — it is certainly present and compatible —
+    /// then fall back to the environment or PATH dotnet host.
+    /// </summary>
+    private static string? ResolveDotNetRoot()
+    {
+        var runtimeDirectory = RuntimeEnvironment.GetRuntimeDirectory();
+        var harnessRoot = Path.GetFullPath(Path.Join(runtimeDirectory, "..", "..", ".."));
+        if (File.Exists(Path.Join(harnessRoot, "dotnet.exe")))
+        {
+            return harnessRoot;
+        }
+
+        foreach (var variable in new[] { "DOTNET_ROOT_X64", "DOTNET_ROOT" })
+        {
+            var configured = Environment.GetEnvironmentVariable(variable);
+            if (!string.IsNullOrWhiteSpace(configured) && File.Exists(Path.Join(configured, "dotnet.exe")))
+            {
+                return Path.GetFullPath(configured);
+            }
+        }
+
+        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var directory = entry.Trim('"');
+            if (File.Exists(Path.Join(directory, "dotnet.exe")))
+            {
+                return Path.GetFullPath(directory);
+            }
+        }
+
+        return null;
+    }
+
     public async ValueTask InitializeAsync()
     {
         var projectDirectory = Path.Join(AppDirectory, "BibleOnSite");
@@ -233,6 +270,8 @@ public class AppFixture : IAsyncLifetime
         await Task.Delay(1000); // Give time for processes to fully terminate
 
         // Both build outputs use dotnet run for Windows App SDK activation.
+        // DOTNET_ROOT lets the spawned apphost resolve the same user-local
+        // runtime when this host does not use a machine-wide installation.
         var startInfo = new ProcessStartInfo
         {
             FileName = "dotnet",
@@ -253,6 +292,11 @@ public class AppFixture : IAsyncLifetime
             startInfo.ArgumentList.Add(WindowsRuntime);
             startInfo.ArgumentList.Add("--artifacts-path");
             startInfo.ArgumentList.Add(legacyArtifacts);
+        }
+        if (ResolveDotNetRoot() is { } dotNetRoot)
+        {
+            startInfo.EnvironmentVariables["DOTNET_ROOT"] = dotNetRoot;
+            startInfo.EnvironmentVariables["DOTNET_ROOT_X64"] = dotNetRoot;
         }
 
         // Offline fixtures use a closed endpoint even when a development API is running.
@@ -585,21 +629,26 @@ public class AppFixture : IAsyncLifetime
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow(); //NOSONAR — no managed API reports the foreground HWND; UIA focus is not the same check.
     [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window); //NOSONAR — foreground activation is Win32-only.
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachInput); //NOSONAR — borrowing foreground input rights is Win32-only.
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId(); //NOSONAR — thread input attachment needs the native thread id.
+    [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point point); //NOSONAR — HWND hit-testing is Win32-only; UIA FromPoint can return a child element instead of the covering window.
     [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags); //NOSONAR — z-order raising is Win32-only; unlike activation it needs no foreground rights.
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags); //NOSONAR — z-order raising is Win32-only.
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index); //NOSONAR — verifying WS_EX_TOPMOST is Win32-only; SetWindowPos can report success without applying it.
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr window, uint flags); //NOSONAR — top-level window resolution is Win32-only.
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index); //NOSONAR — virtual-screen extents are Win32-only.
 
     /// <summary>
-    /// Parks the window at the virtual screen's right edge before a physical
-    /// hit-test or native-input scenario. On a live desktop the centered
-    /// default overlaps the user's working windows almost exactly, so every
-    /// raise covers their targets and invites stray clicks into the scrim;
-    /// the right edge is statistically the quietest region. Position never
-    /// matters to the assertions — every click target is element-relative.
+    /// Parks the window inside its monitor work area near the right edge before
+    /// a physical hit-test or native-input scenario. Position never matters to
+    /// the assertions — every click target is element-relative.
     /// </summary>
     public void MoveWindowAsideForNativeInput()
     {
@@ -610,22 +659,77 @@ public class AppFixture : IAsyncLifetime
             return;
         }
 
-        var virtualLeft = GetSystemMetrics(76); //NOSONAR — SM_XVIRTUALSCREEN.
-        var virtualTop = GetSystemMetrics(77); //NOSONAR — SM_YVIRTUALSCREEN.
-        var virtualWidth = GetSystemMetrics(78); //NOSONAR — SM_CXVIRTUALSCREEN.
         var bounds = MainWindow.BoundingRectangle;
-        var targetX = virtualLeft + Math.Max(0, virtualWidth - (int)bounds.Width - 24);
-        var targetY = virtualTop + 120;
+        var work = WorkAreaFor(root);
+        // The legacy sidebar collection runs in parallel with the offline
+        // reader collection. Opposite lanes keep either topmost window from
+        // covering the other's physical-input targets on one desktop.
+        var targetX = UseLegacyNavigation
+            ? work.Left + 24
+            : Math.Max(work.Left + 24, work.Right - (int)bounds.Width - 24);
+        var maxY = work.Bottom - (int)bounds.Height - 24;
+        var targetY = Math.Max(work.Top + 24, Math.Min(work.Top + 120, maxY));
         SetWindowPos(root, IntPtr.Zero, targetX, targetY, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate); //NOSONAR — window placement is Win32-only.
+    }
+
+    /// <summary>
+    /// Returns the work area beside the target window. Physical-pixel height
+    /// changes with display scaling, so parking at a fixed Y can push a tall
+    /// evidence window's bottom dock under the taskbar on a 125% desktop.
+    /// </summary>
+    private static NativeRect WorkAreaFor(IntPtr window)
+    {
+        var monitor = MonitorFromWindow(window, MonitorDefaultToNearest);
+        var info = new NativeMonitorInfo { Size = Marshal.SizeOf<NativeMonitorInfo>() };
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+        {
+            return info.Work;
+        }
+
+        var left = GetSystemMetrics(76); //NOSONAR — SM_XVIRTUALSCREEN.
+        var top = GetSystemMetrics(77); //NOSONAR — SM_YVIRTUALSCREEN.
+        return new NativeRect
+        {
+            Left = left,
+            Top = top,
+            Right = left + GetSystemMetrics(78), //NOSONAR — SM_CXVIRTUALSCREEN.
+            Bottom = top + GetSystemMetrics(79), //NOSONAR — SM_CYVIRTUALSCREEN.
+        };
     }
 
     private const uint SwpNoZOrder = 0x4;
 
-    private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private const int GwlExstyle = -20;
+    private const long WsExTopmost = 0x8;
     private const uint GaRoot = 2;
     private const uint SwpNoMove = 0x2;
     private const uint SwpNoSize = 0x1;
     private const uint SwpNoActivate = 0x10;
+    private const uint MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct NativeMonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags); //NOSONAR — monitor work areas are Win32-only.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info); //NOSONAR — monitor work areas are Win32-only.
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId); //NOSONAR — HWND→PID mapping has no managed API.
     [DllImport("user32.dll")]
@@ -680,8 +784,34 @@ public class AppFixture : IAsyncLifetime
     public void ActivateWindow()
     {
         MainWindow.SetForeground();
+        if (OwnsWindow(GetForegroundWindow()))
+        {
+            return;
+        }
+
+        // UIA activation loses the foreground-lock race when an idle utility
+        // window (Task Manager, a terminal, another agent's probe) was the
+        // last active app. A single click in the title-bar drag area is the
+        // same activation a user performs and has no control side effect. The
+        // ownership checks below still withhold input while a foreign window
+        // actually covers that point or keeps the foreground afterwards.
+        RaiseWindowInZOrder();
+        var bounds = MainWindow.BoundingRectangle;
+        var titleBarPoint = new Point(bounds.Left + (bounds.Width / 2), bounds.Top + 8);
+        if (OwnsWindow(WindowFromPoint(titleBarPoint)))
+        {
+            WindowsInputInjection.Click(titleBarPoint);
+            MainWindow.SetForeground();
+        }
         AssertForeground();
     }
+
+    private bool OwnsWindow(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out var processId); //NOSONAR — HWND→PID mapping has no managed API.
+        return processId == App.ProcessId;
+    }
+
     private void AssertOwnedWindow(IntPtr window)
     {
         GetWindowThreadProcessId(window, out var processId); //NOSONAR — HWND→PID mapping has no managed API.
@@ -1057,9 +1187,13 @@ public class AppFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Raises the app in z-order without stealing foreground activation.
-    /// Unlike BringWindowToTop, SetWindowPos reliably restacks a window owned
-    /// by another thread; unlike activation it needs no foreground rights.
+    /// Raises the short-lived test window above other windows. Windows can
+    /// treat HWND_TOPMOST as a successful no-op while a background caller lacks
+    /// foreground rights, so this borrows the current foreground input queue
+    /// for the activation and verifies WS_EX_TOPMOST rather than trusting the
+    /// SetWindowPos return value. The topmost band scopes the unavoidable test
+    /// occlusion to the test window's own rectangle; hit-test helpers still
+    /// verify ownership before treating a point as actionable.
     /// </summary>
     public bool RaiseWindowInZOrder()
     {
@@ -1069,7 +1203,49 @@ public class AppFixture : IAsyncLifetime
         // The top-level band is owned by the root ancestor.
         var root = handle != IntPtr.Zero ? GetAncestor(handle, GaRoot) : IntPtr.Zero;
         return root != IntPtr.Zero
-            && SetWindowPos(root, HwndTop, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate); //NOSONAR — window stacking is Win32-only; UIA has no z-order API.
+            && ForceForegroundForNativeInput(root)
+            && SetWindowPos(root, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate) //NOSONAR — window stacking is Win32-only; UIA has no z-order API.
+            && (GetWindowLongPtr(root, GwlExstyle).ToInt64() & WsExTopmost) == WsExTopmost;
+    }
+
+    /// <summary>
+    /// Activates the target window despite the Win32 foreground lock. Windows
+    /// UI test harnesses use the same input-queue attachment because
+    /// SetForegroundWindow otherwise flashes the taskbar and leaves foreign
+    /// windows covering every physical-input target.
+    /// </summary>
+    private bool ForceForegroundForNativeInput(IntPtr root)
+    {
+        if (OwnsWindow(GetForegroundWindow()))
+        {
+            return true;
+        }
+
+        var foreground = GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero ? 0u : GetWindowThreadProcessId(foreground, out _);
+        var targetThread = GetWindowThreadProcessId(root, out _);
+        var currentThread = GetCurrentThreadId();
+        var attachedForeground = false;
+        var attachedTarget = false;
+        try
+        {
+            attachedForeground = foregroundThread != 0 && foregroundThread != currentThread
+                && AttachThreadInput(currentThread, foregroundThread, true);
+            attachedTarget = targetThread != 0 && targetThread != currentThread
+                && AttachThreadInput(targetThread, currentThread, true);
+            return SetForegroundWindow(root) && OwnsWindow(GetForegroundWindow());
+        }
+        finally
+        {
+            if (attachedTarget)
+            {
+                AttachThreadInput(targetThread, currentThread, false);
+            }
+            if (attachedForeground)
+            {
+                AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
     }
 
     /// <summary>
@@ -1215,7 +1391,11 @@ public class AppFixture : IAsyncLifetime
 
     public async Task OpenHomeAsync()
     {
-        MainWindow.SetForeground();
+        // Use the shared wait for the first attach too: WinUI briefly rejects
+        // UIA while rebuilding its visual tree for a contrast-theme transition.
+        var mainWindow = await WaitForElementAsync(window => window)
+            ?? throw new InvalidOperationException("Main window did not answer UI Automation.");
+        mainWindow.SetForeground();
         MoveWindowAsideForNativeInput();
         RaiseWindowInZOrder();
         // Shell can leave a hidden page's UIA peers enumerated with plausible

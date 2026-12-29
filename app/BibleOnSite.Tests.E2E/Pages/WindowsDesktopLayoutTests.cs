@@ -658,10 +658,17 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
         (await fixture.WaitForRealizedPasukAsync()).Should().NotBeNull();
         var scale = fixture.WindowScale();
         var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
-        var width = Math.Min(1600, desktopWidth - 60);
+        var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var minSpreadWidth = MinimumSpreadWidth(textScale);
+        var width = Math.Min(desktopWidth - 60, minSpreadWidth + 240);
         await fixture.ResizeLogicalAsync(width, 840);
-        fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
-        if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any()) { await ToggleSidebarAsync(); }
+        fixture.MoveWindowAsideForNativeInput();
+        if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } initialNavRow &&
+            IsNavPaneExpanded(initialNavRow))
+        {
+            await ToggleSidebarAsync();
+            await WaitForNavPaneCollapsedAsync();
+        }
 
         await ClickAsync("PerushimChevronButton");
         const string closeId = "PerushimCloseButton";
@@ -697,14 +704,19 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
         var scale = fixture.WindowScale();
         var desktopWidth = fixture.Automation.GetDesktop().BoundingRectangle.Width / scale;
         var textScale = new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor;
-        var minSpreadWidth = Math.Min(920, 700 * textScale) + 360 * textScale + 16;
-        var width = Math.Min(Math.Min(1600, desktopWidth - 60), minSpreadWidth + 240);
-        width.Should().BeGreaterThan(minSpreadWidth, "the window must fit the spread only while the 300-DIP sidebar is closed");
+        var minSpreadWidth = MinimumSpreadWidth(textScale);
+        var width = Math.Min(desktopWidth - 60, minSpreadWidth + 240);
+        width.Should().BeGreaterThan(minSpreadWidth, "the window must fit the spread beside the collapsed sidebar rail");
         await fixture.ResizeLogicalAsync(width, 840);
-        fixture.MainWindow.Patterns.Transform.Pattern.Move(20, 20);
+        fixture.MoveWindowAsideForNativeInput();
 
-        var paneWasOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any();
-        if (paneWasOpen) { await ToggleSidebarAsync(); }
+        var paneWasOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } initialNavRow &&
+            IsNavPaneExpanded(initialNavRow);
+        if (paneWasOpen)
+        {
+            await ToggleSidebarAsync();
+            await WaitForNavPaneCollapsedAsync();
+        }
 
         try
         {
@@ -715,7 +727,7 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
             wideArticles.Right.Should().BeLessThanOrEqualTo(wideReading.Left + 4);
 
             await ToggleSidebarAsync();
-            var sidebar = await WaitForRenderedAsync("FlyoutAlHaperek");
+            var sidebar = await WaitForNavPaneExpandedAsync();
             var collapsed = await fixture.WaitForElementAsync(window =>
                 Rendered(window, "ReaderArticlesView").FirstOrDefault(articles =>
                     articles.BoundingRectangle.Width > wideArticles.Width + 100 * scale
@@ -749,10 +761,45 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
         }
         finally
         {
-            if (Rendered(fixture.MainWindow, "FlyoutAlHaperek").Any() != paneWasOpen)
+            var navIsOpen = Rendered(fixture.MainWindow, "FlyoutAlHaperek").FirstOrDefault() is { } navRow &&
+                IsNavPaneExpanded(navRow);
+            if (navIsOpen != paneWasOpen)
             {
                 await ToggleSidebarAsync();
             }
+        }
+    }
+
+    private static double MinimumSpreadWidth(double textScale) =>
+        Math.Min(920, 700 * textScale) + 360 * textScale + 16;
+
+    // WinUI keeps a 48-DIP collapsed rail, so row presence alone is not pane openness.
+    private bool IsNavPaneExpanded(AutomationElement row) =>
+        row.BoundingRectangle.Width / fixture.WindowScale() > 150;
+
+    private async Task<AutomationElement> WaitForNavPaneExpandedAsync()
+    {
+        var expanded = await fixture.WaitForElementAsync(window =>
+            Rendered(window, "FlyoutAlHaperek").FirstOrDefault(IsNavPaneExpanded));
+        if (expanded is null)
+        {
+            throw new InvalidOperationException(
+                $"the navigation pane should expand. Candidates: {DescribeCandidates("FlyoutAlHaperek")}");
+        }
+        return expanded;
+    }
+
+    private async Task WaitForNavPaneCollapsedAsync()
+    {
+        var collapsed = await fixture.WaitForElementAsync(window =>
+        {
+            var rows = Rendered(window, "FlyoutAlHaperek").ToArray();
+            return rows.Length > 0 && rows.All(row => !IsNavPaneExpanded(row)) ? window : null;
+        });
+        if (collapsed is null)
+        {
+            throw new InvalidOperationException(
+                $"the navigation pane should collapse. Candidates: {DescribeCandidates("FlyoutAlHaperek")}");
         }
     }
 
@@ -760,9 +807,35 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
         window.FindAllDescendants(fixture.CF.ByAutomationId(automationId))
             .Where(element => fixture.HasCenterInsideWindow(element) && fixture.IsRenderedAtCenter(element));
 
-    private async Task<AutomationElement> WaitForRenderedAsync(string automationId) =>
-        await fixture.WaitForElementAsync(window => Rendered(window, automationId).FirstOrDefault())
-            ?? throw new InvalidOperationException($"{automationId} must render inside the window.");
+    private async Task<AutomationElement> WaitForRenderedAsync(string automationId)
+    {
+        var rendered = await fixture.WaitForElementAsync(window => Rendered(window, automationId).FirstOrDefault());
+        if (rendered is not null)
+        {
+            return rendered;
+        }
+
+        throw new InvalidOperationException(
+            $"{automationId} must render inside the window. Candidates: {DescribeCandidates(automationId)}");
+    }
+
+    private string DescribeCandidates(string automationId)
+    {
+        var candidates = fixture.MainWindow.FindAllDescendants(fixture.CF.ByAutomationId(automationId)).ToArray();
+        if (candidates.Length == 0)
+        {
+            return "none";
+        }
+
+        return string.Join("; ", candidates.Select(candidate =>
+        {
+            var bounds = candidate.BoundingRectangle;
+            var centerInside = fixture.HasCenterInsideWindow(candidate);
+            var rendered = centerInside && fixture.IsRenderedAtCenter(candidate);
+            return $"offscreen={candidate.IsOffscreen} rect={bounds.Left},{bounds.Top},{bounds.Right},{bounds.Bottom} " +
+                $"logicalWidth={bounds.Width / fixture.WindowScale():0.#} centerInside={centerInside} rendered={rendered}";
+        }));
+    }
 
     private Task ToggleSidebarAsync() => ClickAsync("TitleBarNavigationButton");
 
@@ -774,10 +847,16 @@ public sealed class WindowsDesktopSidebarSpreadTests(LegacyNavigationFixture fix
         button.Properties.HasKeyboardFocus.Value.Should().BeTrue();
     }
 
-    private async Task WaitForHiddenAsync(string automationId) =>
-        (await fixture.WaitForElementAsync(window =>
-            !Rendered(window, automationId).Any() ? window : null))
-        .Should().NotBeNull("{0} should no longer render", automationId);
+    private async Task WaitForHiddenAsync(string automationId)
+    {
+        var hidden = await fixture.WaitForElementAsync(window =>
+            !Rendered(window, automationId).Any() ? window : null);
+        if (hidden is null)
+        {
+            throw new InvalidOperationException(
+                $"{automationId} should no longer render. Candidates: {DescribeCandidates(automationId)}");
+        }
+    }
 
     private async Task AssertVisibleFocusAsync(string hiddenAutomationId)
     {
