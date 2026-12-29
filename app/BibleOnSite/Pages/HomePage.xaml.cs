@@ -20,7 +20,7 @@ public partial class HomePage : ContentPage, IAnalyticsScreenName, IWindowsDeskt
     private readonly HomeTile[] _featureBanners = [];
     private readonly HomeTile[] _secondaryTiles = [];
     private Grid[]? _wideSections;
-    public AnalyticsScreen? AnalyticsScreen => new("Home", nameof(HomePage));
+    public AnalyticsScreen? AnalyticsScreen => AnalyticsScreens.ForPage(nameof(HomePage));
 
     public HomePage()
     {
