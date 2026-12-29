@@ -29,7 +29,7 @@
 		"flip-book:check": "node scripts/toggle-flip-book-dep.mjs check",
 		"postbuild": "node scripts/copy-standalone-assets.mjs && node scripts/dedupe-prerender-rsc.mjs && node scripts/build-isr-warm-targets.mjs",
 		"start": "cross-env PORT=3001 HOSTNAME=127.0.0.1 node .next/standalone/bible-on-site/server.js",
-		"lint": "biome lint",
+		"lint": "biome lint --error-on-warnings",
 		"test:all": "bun run test:unit && bun run test:e2e && bun run test:perf",
 		"pretest:unit": "node scripts/stage-brand-assets.mjs && node scripts/generate-client-catalog.mjs && node --test tests/stage-author-portraits.test.mjs tests/dedupe-prerender-rsc.test.mjs && bun run test:server-launcher",
 		"test:server-launcher": "node --test --test-concurrency=1 scripts/start-server-drain.test.mjs scripts/start-server-dns.test.mjs scripts/start-server-remote.test.mjs scripts/start-server-signals.test.mjs scripts/start-server-lifecycle.test.mjs scripts/start-server-probe.test.mjs scripts/start-server-fixture.test.mjs scripts/ensure-qa-service.test.mjs scripts/predev-contract.test.mjs",
@@ -136,5 +136,9 @@
 			"js-yaml": "^5.4.3"
 		}
 	},
-	"trustedDependencies": ["@parcel/watcher", "@swc/core", "unrs-resolver"]
+	"trustedDependencies": [
+		"@parcel/watcher",
+		"@swc/core",
+		"unrs-resolver"
+	]
 }

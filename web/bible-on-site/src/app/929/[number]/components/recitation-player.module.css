@@ -90,6 +90,9 @@ button.heading {
 	font: inherit;
 	cursor: pointer;
 }
+.toggle {
+	position: relative;
+}
 .toggle[aria-pressed="true"] {
 	color: #264c88;
 	background: #eaf0f8;
@@ -157,10 +160,6 @@ button.heading {
 .pasuk:focus-visible {
 	outline: 2px solid #547bb2;
 	outline-offset: 3px;
-}
-
-.toggle {
-	position: relative;
 }
 .progress {
 	position: absolute;
