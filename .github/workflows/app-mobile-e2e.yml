@@ -368,26 +368,32 @@ jobs:
           if [ -f "$RUNNER_TEMP/ios-baseline/coverage-tree.json" ]; then
             HISTORY_ARGS=(--history "$RUNNER_TEMP/ios-baseline/coverage-tree.json")
           fi
-          # #4271: width is an explicit control-plane input: the shard-count
-          # tradeoff (per-shard setup cost against parallel wall time) is
-          # owned by the fleet-width experiment, independent of the retired
-          # execution-serialization gate.
-          # The acquisition constants are the lower bound of the measured
-          # incident window: ~10min per successful empty-fleet acquisition,
-          # ~15min per runnerless attempt, ~50% attempt failure, and ~9min of
-          # repeated out-of-pilot shard bring-up/teardown. Runtime inflation
-          # uses the repeated 1.08x-1.2x test-step/estimate samples; all
-          # values are fingerprinted into the emitted shard plan.
+          # #4271 post-ungate calibration (2026-12-29): the width-1 inputs
+          # priced the #4257 incident window, when the repo-global execution
+          # gate serialized acquisitions and concurrent attempts died
+          # runnerless. With the gate retired the xcode-27 pool serves
+          # concurrent acquisitions directly: the 2026-12-29 canary (run
+          # 52485862231) ran three concurrent xcode-27 acquisitions to success
+          # inside ten minutes with zero runnerless deaths, and job
+          # 161582349212 had already survived 4h25m in acquisition the day
+          # before — the abandonment signature the incident pricing encoded
+          # is gone. Width 3 is the canary-proven concurrency; the 8-minute
+          # acquisition latency is the 6.5min empty-pool probe and 5-10min
+          # canary legs padded for congestion; the failure rate keeps a
+          # conservative 10% pad over the small clean sample rather than the
+          # incident-era 50%. Setup, per-attempt failure cost and runtime
+          # inflation are fleet-independent measurements and stay unchanged;
+          # all values are fingerprinted into the emitted shard plan.
           node devops/github/ci/e2e-impact/e2e-impact.ts plan \
             --suite app/mobile-e2e \
             --platform ios \
             --manifest "$RUNNER_TEMP/ios-plan/selection-manifest.json" \
             --tested-sha "${{ github.sha }}" \
             --mode "${{ inputs.e2e_selection_mode }}" \
-            --fleet-width 1 \
+            --fleet-width 3 \
             --setup-minutes 9 \
-            --acquisition-minutes 10 \
-            --acquisition-failure-rate 0.5 \
+            --acquisition-minutes 8 \
+            --acquisition-failure-rate 0.1 \
             --acquisition-failure-minutes 15 \
             --runtime-inflation 1.2 \
             --out "$RUNNER_TEMP/ios-plan/ios-shard-plan.json" \
