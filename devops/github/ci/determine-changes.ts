@@ -94,6 +94,8 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 ];
 // The article-relationship DTOs bind the admin UI and the Rust API.
 const ADMIN_API_SHARED_CONTRACTS = ["web/shared/article-relationships"];
+// Imported by the website, embedded by MAUI and staged as an Android asset.
+const TAAMIM_MAPPING = "web/shared/taamim/aseret-hadibrot.json";
 
 const UBUNTU_MIRROR_CI_PATHS = [
 	"devops/github/ci/ubuntu-apt-mirrors.mjs",
@@ -115,6 +117,7 @@ export const MODULES = {
 			"app/BibleOnSite/Resources/Raw/recitation-audio.html",
 			...WEBSITE_ADMIN_SHARED_CONTRACTS,
 			"web/shared/branding",
+			TAAMIM_MAPPING,
 		],
 		ciPaths: [
 			...UBUNTU_MIRROR_CI_PATHS,
@@ -179,6 +182,7 @@ export const MODULES = {
 			"data/recitation/recitation.sqlite",
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
+			TAAMIM_MAPPING,
 		],
 		// The e2e-impact selector/collector and the exec coverage-tree
 		// extractor drive the Appium suite (#2085). The runner workflow defines
@@ -548,6 +552,7 @@ const APP_ANDROID_CI_PATHS = [
 	"devops/github/ci/determine-changes.ts",
 	".github/workflows/ci-app-android.yml",
 	"app-android",
+	TAAMIM_MAPPING,
 	// Host contract tests consume the shared canonical schemas and bundled
 	// snapshots directly; changing those inputs must revalidate native access
 	// without making the isolated rewrite part of the MAUI release module.
