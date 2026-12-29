@@ -178,7 +178,7 @@ internal fun MoedDetailScreen(
     articleMode: MoedArticleMode,
 ) {
     var revision by remember(context.slug) { mutableIntStateOf(0) }
-    val state = detailState(context.repository, context.slug, display.catalog, revision)
+    val state = analyticsDetailState(context.repository, context.slug, display.catalog, revision, articleMode.open)
     val cached by produceState<MoadimCatalogue?>(null, context.repository, context.slug, state.loading) {
         value = withContext(Dispatchers.IO) { context.repository.cachedCatalogue() }
     }
@@ -415,11 +415,12 @@ private data class MoedReading(
 )
 
 @Composable
-private fun detailState(
+private fun analyticsDetailState(
     repository: MoadimRepository,
     slug: String,
     catalog: PerekCatalog?,
     revision: Int,
+    articlesOpen: Boolean,
 ): MoadimState<MoedReading> {
     val context = LocalContext.current.applicationContext
     val state by produceState(MoadimState<MoedReading>(loading = true), repository, slug, catalog, revision) {
@@ -433,6 +434,7 @@ private fun detailState(
             MoadimState(reading, failed = fresh.failed)
         }
     }
+    MoedDetailAnalytics(slug, state.content?.moed, state.loading, state.failed, articlesOpen)
     return state
 }
 

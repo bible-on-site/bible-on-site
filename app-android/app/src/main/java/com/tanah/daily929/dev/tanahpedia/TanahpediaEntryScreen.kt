@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,11 +42,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.shell.automationResourceId
+
+/** Resolves the entry analytics state; unresolved and non-canonical states keep the stable family. */
+internal fun pediaEntryAnalyticsScreen(value: PediaEntryResult?) = when (value) {
+    is PediaEntryResult.Found -> AnalyticsScreens.forPediaEntry(value.detail.uniqueName, value.detail.title)
+    is PediaEntryResult.Ambiguous -> AnalyticsScreens.forPediaEntry(null, null)
+    PediaEntryResult.NotFound -> AnalyticsScreens.forPediaEntry(null, null)
+    null -> null
+}
 
 @Composable
 internal fun TanahpediaEntryScreen(
@@ -57,12 +68,20 @@ internal fun TanahpediaEntryScreen(
 ) {
     var state by remember(slug) { mutableStateOf<PediaLoad<PediaEntryResult>>(PediaLoad.Loading) }
     var attempt by remember(slug) { mutableIntStateOf(0) }
+    val value = (state as? PediaLoad.Ready)?.value
+    val analyticsVisit = remember(slug) { AnalyticsVisit<String>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    LaunchedEffect(analyticsVisit, value) {
+        analyticsVisit.report(slug) { pediaEntryAnalyticsScreen(value) }
+    }
     LaunchedEffect(repository, slug, attempt) {
         state = PediaLoad.Loading
         state = loadPedia { repository.entry(slug) }
     }
     Column(modifier.padding(horizontal = 16.dp)) {
-        val value = (state as? PediaLoad.Ready)?.value
         val title = (value as? PediaEntryResult.Found)?.detail?.title ?: "תנכפדיה"
         PediaTopBar(title, "TanahpediaEntryMenuButton", null, actions.back)
         PediaLoadStatus(state) { attempt++ }

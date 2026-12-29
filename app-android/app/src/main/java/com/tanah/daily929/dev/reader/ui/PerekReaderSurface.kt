@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.analytics.PerekReaderAnalytics
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -129,6 +130,13 @@ class PerekReaderSurface(
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
+
+    /** The reader visit's logical-screen reporter, begun before launch navigation and ended with the surface. */
+    internal val analytics = PerekReaderAnalytics(
+        post = { action -> handler.post(action) },
+        perekSource = { perekId -> controller.perekSource(perekId).takeIf(String::isNotBlank) },
+    )
+
     private val dockMode = DockModeController()
     internal val articleMode = ReaderArticleMode(context, { displayedPerekId }) { open ->
         carousel.visibility = if (open) View.INVISIBLE else View.VISIBLE
@@ -144,7 +152,13 @@ class PerekReaderSurface(
 
     /** The perek currently navigated — mirrors the controller for chrome refresh. */
     var displayedPerekId: Int = 0
-        internal set
+        internal set(value) {
+            if (field == value) {
+                return
+            }
+            field = value
+            analytics.onPerekDisplayed(value)
+        }
 
     internal val menu = ReaderMenuController(this)
     internal val selectionChrome = SelectionChromeController(this)
@@ -452,6 +466,7 @@ class PerekReaderSurface(
             return
         }
         released = true
+        analytics.end()
         chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()

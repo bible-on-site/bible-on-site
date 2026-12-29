@@ -8,4 +8,5 @@ import com.tanah.daily929.dev.network.GetStarterOperation
 internal data class ArticleDetailData(
     val snapshot: GetStarterOperation.StarterSnapshot?,
     val repository: ArticleRepository,
+    val perekSource: (Int) -> String? = { null },
 )

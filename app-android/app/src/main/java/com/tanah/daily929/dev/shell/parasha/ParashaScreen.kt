@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.parasha.ParashaCatalog
 import com.tanah.daily929.dev.parasha.ParashaUnit
@@ -56,6 +58,7 @@ internal fun ParashaScreen(
     val uiState = rememberParashaUiState(state)
     val loadedCatalog = uiState.catalog
     val activeUnit = rememberParashaActiveUnit(readerRoute, loadedCatalog, state)
+    ParashaAnalytics(readerRoute != null, activeUnit, uiState.catalogLoading)
     val activeUnitId = activeUnit?.unitId
     LaunchedEffect(uiState, activeUnitId) {
         if (activeUnitId != null) uiState.openParasha(activeUnitId) else uiState.closeParasha()
@@ -102,6 +105,39 @@ internal fun ParashaScreen(
             onNavigate = navigation.onSelectParasha,
             onDismiss = { holidayWeeklyTarget = null },
         )
+    }
+}
+
+/** Reports the resolved parasha reader once its canonical unit identity is available. */
+@Composable
+private fun ParashaAnalytics(
+    readerActive: Boolean,
+    activeUnit: ParashaUnit?,
+    catalogLoading: Boolean,
+) {
+    val analyticsVisit = remember { AnalyticsVisit<Int>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    LaunchedEffect(analyticsVisit, readerActive, activeUnit, catalogLoading) {
+        if (!readerActive) return@LaunchedEffect
+        val key = when {
+            activeUnit != null -> activeUnit.unitId
+            !catalogLoading -> 0
+            else -> return@LaunchedEffect
+        }
+        analyticsVisit.report(key) {
+            if (activeUnit != null) {
+                AnalyticsScreens.forParasha(
+                    activeUnit.unitId,
+                    "$PARASHA_TITLE_PREFIX${activeUnit.heading}",
+                    activeUnit.slug,
+                )
+            } else {
+                AnalyticsScreens.forParasha(0, null, null)
+            }
+        }
     }
 }
 
@@ -213,3 +249,4 @@ private fun ParashaUnavailableState() {
 private const val COPY_UNAVAILABLE_TITLE = "פרשה על הפרק אינה זמינה"
 private const val COPY_UNAVAILABLE_BODY =
     "מאגר התוכן המותקן אינו כולל יחידות קריאה לפרשת השבוע."
+private const val PARASHA_TITLE_PREFIX = "פרשת "

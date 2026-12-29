@@ -40,11 +40,31 @@
 	],
 	"progress": [
 		{
-			"platforms": ["android", "ios"],
+			"platforms": ["ios"],
 			"status": "unassessed",
-			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim Android/iOS native analytics implementation.",
+			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim iOS native analytics implementation.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4422"],
 			"criteria": ["analytics#AC-2", "analytics#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage passed five analytics tests: suppression marking, collection-disabled Firebase wiring, one cold-start Home event, one deep-link/swipe/panel/Back sequence, and no duplicate after activity recreation. Host tests cover canonical paths and scoped lists, delayed metadata, clamping and path fallback, configuration-recreation versus new-process identity policy, privacy parameter keys, and emitter failure isolation.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsCaptureUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsFirebaseWiringTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsScreensTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AndroidAnalyticsSessionTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsRuntimeTest.kt"
+			],
+			"criteria": [
+				"analytics#AC-1",
+				"analytics#AC-2",
+				"analytics#AC-3",
+				"analytics#AC-4",
+				"analytics#AC-5",
+				"analytics#AC-6"
+			]
 		},
 		{
 			"platforms": ["android"],
