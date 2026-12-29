@@ -183,9 +183,9 @@ private fun mockApi(reply: (String) -> String) = TanahpediaGraphQL(
     })),
 )
 
-private fun image(id: String, order: Int) = """
+private fun image(id: String, order: Int, imageId: String = id) = """
     {"id":"$id","ownerKind":"ENTRY","ownerId":"1","sortOrder":$order,"isPrimary":false,
-     "image":{"imageId":"$id","url":"https://example.org/$id","isPublicDomain":true}}
+     "image":{"imageId":"$imageId","url":"https://example.org/$imageId","isPublicDomain":true}}
 """.trimIndent()
 
 private const val PERSON = "PERSON"
@@ -199,5 +199,6 @@ private val DETAIL_RESPONSE = """
     "occurrences":[{"perekId":9,"pasukNumber":3,"segmentStart":2,"segmentEnd":6}],
     "readingMetric":{"wordCount":100,"estimatedSeconds":60,"wordsPerMinute":100,"calcVersion":1},
     "progressUnits":[{"key":"1","wordCount":80,"cumulativeWords":80}],
-    "images":[${image("entry", 5)}],"entityImages":[${image("second", 2)},${image("first", 1)}]}}}
+    "images":[${image("entry", 5)}],
+    "entityImages":[${image("second", 2)},${image("first", 1)},${image("first-copy", 1, "first")}]}}}
 """.trimIndent()

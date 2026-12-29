@@ -90,6 +90,9 @@ class PerekReaderSurface(
     /** Reports the visible reading position after user-driven or intentional reading movement. */
     internal var onPasukPositionChanged: ((perekId: Int, anchor: PasukViewportAnchor) -> Unit)? = null
 
+    /** Selection-mode entry vibration; tests substitute observation while production vibrates best-effort. */
+    internal var triggerSelectionHaptics: () -> Unit = { SelectionHaptics.trigger(context) }
+
     private val pasukLandingRequest = PasukLandingRequest()
 
     /** Whether an intentional scripture/commentary landing still waits for content settlement. */
@@ -526,8 +529,12 @@ class PerekReaderSurface(
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
+                val enteringSelection = !controller.selectionActive
                 chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
+                if (enteringSelection && controller.selectionActive) {
+                    triggerSelectionHaptics()
+                }
             }
         }
 
