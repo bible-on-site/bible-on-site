@@ -71,4 +71,62 @@ public class DesktopLayoutTests
         plan.ReaderWidth.Should().BeGreaterThan(DesktopLayout.ReaderViewportMinWidth);
         (plan.ReaderWidth + plan.CompanionWidth + plan.Gap).Should().BeApproximately(1920, 0.001);
     }
+
+    [Theory]
+    [InlineData(720, 1.0, false)]
+    [InlineData(960, 1.25, false)]
+    [InlineData(1200, 1.0, true)]
+    [InlineData(1200, 1.25, false)]
+    [InlineData(1340, 1.25, false)]
+    [InlineData(1341, 1.25, true)]
+    [InlineData(1475, 1.5, false)]
+    [InlineData(1476, 1.5, true)]
+    [InlineData(1605, 1.5, true)]
+    [InlineData(1606, 1.5, true)]
+    [InlineData(1655, 2.0, false)]
+    [InlineData(1656, 2.0, true)]
+    [InlineData(1920, 1.0, true)]
+    [InlineData(1920, 1.25, true)]
+    [InlineData(1920, 1.5, true)]
+    public void SpreadPlan_ReservesComfortableWidthsAtEachTextScale(double width, double scale, bool active)
+    {
+        var plan = DesktopSpreadPlan.ForWidth(width, scale);
+
+        if (!active)
+        {
+            plan.Should().Be(DesktopSpreadPlan.None);
+            return;
+        }
+
+        plan.IsActive.Should().BeTrue();
+        plan.Gap.Should().Be(DesktopLayout.ReaderSpreadGap);
+        plan.ReaderWidth.Should().BeGreaterThanOrEqualTo(
+            Math.Min(DesktopLayout.ReaderColumnMaxWidth, DesktopLayout.ReaderViewportMinWidth * scale));
+        plan.CompanionWidth.Should().BeInRange(
+            DesktopLayout.ReaderCompanionMinWidth * scale, DesktopLayout.ReaderCompanionMaxWidth * scale);
+        (plan.ReaderWidth + plan.CompanionWidth + plan.Gap).Should().BeApproximately(width, 0.001);
+    }
+
+    [Fact]
+    public void SpreadPlan_At150PercentBreakpoint_CapsReaderMinimumButScalesCompanion()
+    {
+        var plan = DesktopSpreadPlan.ForWidth(1476, 1.5);
+
+        plan.IsActive.Should().BeTrue();
+        plan.ReaderWidth.Should().Be(920).And.Be(DesktopLayout.ReaderColumnMaxWidth);
+        plan.CompanionWidth.Should().Be(540).And.Be(DesktopLayout.ReaderCompanionMinWidth * 1.5);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(0.75)]
+    [InlineData(1.0)]
+    public void SpreadPlan_InvalidOrSmallTextScale_UsesDefaultWidths(double scale)
+    {
+        DesktopSpreadPlan.ForWidth(1200, scale).Should().Be(DesktopSpreadPlan.ForWidth(1200));
+    }
 }
