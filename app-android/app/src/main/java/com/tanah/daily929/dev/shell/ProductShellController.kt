@@ -63,6 +63,7 @@ internal class ProductShellController(
             cloud = syncLane.cloud,
             onPreferencesApplied = { handler.post { if (!destroyed) state.preferences?.notifyRemoteChanged() } },
             authenticatedUid = syncLane.authenticatedUid,
+            ensureAuthenticated = syncLane.ensureAuthenticated,
         ),
         onFailure = { Log.w("ProductShell", "Preference sync failed; keeping local changes pending", it) },
     )

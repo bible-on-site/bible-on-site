@@ -15,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -109,7 +110,13 @@ class MiscScreensUiAutomatorTest {
         }
         val adSdk = runCatching { Class.forName("com.google.android.gms.ads.MobileAds") }
         assertNull(adSdk.getOrNull())
-        assertSame(PreferencesSyncLane.Unauthenticated, androidPreferencesSyncLane(context) { "device" })
+        val syncLane = androidPreferencesSyncLane(context) { "device" }
+        val expectsFirebaseLane = harness.targetPackage.endsWith(".production") || BuildConfig.FIREBASE_EMULATOR_ENABLED
+        if (expectsFirebaseLane) {
+            assertNotSame(PreferencesSyncLane.Unauthenticated, syncLane)
+        } else {
+            assertSame(PreferencesSyncLane.Unauthenticated, syncLane)
+        }
     }
 
     private fun openFromHome(tile: String) {

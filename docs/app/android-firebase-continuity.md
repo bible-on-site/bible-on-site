@@ -421,8 +421,8 @@ claimed:
 - the negative rows implemented are `upgrade-never-signed-in` (clean absence
   across the upgrade) and `upgrade-encrypted-store` (encrypted-era
   classification on device). The offline-donor and pending-writes rows
-  remain open because they require sync-facing behavior that does not exist
-  in the native target yet.
+  remain open because the tiered donor-upgrade harness has not yet exercised
+  the wired sync lane across an in-place upgrade.
 
 Measured evidence from the headline row (values are per-run and will differ
 on every execution): donor uid `HIc9Yhyitbfo1bwRSLW9dd3Y5uG2` written by the
