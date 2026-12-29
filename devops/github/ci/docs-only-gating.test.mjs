@@ -72,9 +72,9 @@ test("every non-exempt job is proof-gated off docs-only work", () => {
 });
 
 test("workflow and root guards always run inside the unconditional router job", () => {
-	// The guards execute as prelude steps of determine_changes, which never
-	// skips and never depends on routing: their failure fails the job before
-	// any downstream lane can ride a skipped gate to green.
+	// The guards execute as steps of determine_changes, which never skips
+	// and never depends on routing: their failure fails the job before any
+	// downstream lane can ride a skipped gate to green.
 	assert.ok(jobs.determine_changes, "missing job determine_changes");
 	assert.equal(
 		jobs.determine_changes.if,

@@ -312,7 +312,13 @@ jobs:
           fi
 
   determine_changes:
-    timeout-minutes: 60
+    # Measured hot-cache end-to-end runtime is under one minute (run
+    # 52534952065 finished the whole consolidated job in 38 seconds); cold
+    # installs and full-history checkouts are still an order of magnitude
+    # inside this budget. The consolidated guards this job absorbed used to
+    # run under their own 5-minute deadlines, so this budget must stay tight
+    # rather than inherit a worst-case lane value.
+    timeout-minutes: 10
     name: Modules / Changes detection
     runs-on: ubuntu-latest
     permissions:
@@ -368,6 +374,16 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: ${{ env.DEVOPS_NODE_VERSION_FILE }}
+      # Unconditional index scan, independent of the routing logic (#3319):
+      # a PR that only adds root evidence must fail here. The scanner is
+      # pure Node stdlib and needs no installed packages, so it executes
+      # before any dependency lifecycle script (setup-js) or in-repo routing
+      # code can mutate the worktree or the git index it inspects.
+      - name: Reject tracked repository-root evidence
+        working-directory: devops
+        run: |
+          npm run test:root-evidence-guard
+          npm run verify:root-evidence-guard
       - name: Validate explicit release recovery
         id: recovery
         env:
@@ -396,19 +412,15 @@ jobs:
       # this control-plane runner instead of acquiring one each for seconds of
       # work. They run after the zero-dependency routing steps so the classifier
       # never depends on installed packages, and guard outcomes never depend on
-      # the classification.
+      # the classification. Their inputs are the checked-out files themselves,
+      # which the pull request inherently controls; the input-integrity boundary
+      # that installation could actually corrupt is the git index, and the root
+      # evidence scan above already ran before setup-js for exactly that reason.
       - name: Check all workflow job limits
         working-directory: devops
         run: |
           bun run test:workflow-timeouts
           bun run verify:workflow-timeouts
-      # Unconditional index scan, independent of the routing logic (#3319):
-      # a PR that only adds root evidence must fail here.
-      - name: Reject tracked repository-root evidence
-        working-directory: devops
-        run: |
-          npm run test:root-evidence-guard
-          npm run verify:root-evidence-guard
       - name: Validate dashboard data and build
         working-directory: devops
         run: |
@@ -3780,13 +3792,7 @@ jobs:
 
           # Module jobs skip silently when these prerequisite lookups fail.
           if [ "${{ needs.setup_env.result }}" != "success" ]; then
-            echo "Could not determine master coverage baselines."
-            echo "Overall status: failure"
-            exit 1
-          fi
-
-          if [ "${{ needs.setup_env.result }}" != "success" ]; then
-            echo "Could not determine Docker image availability."
+            echo "Could not determine master coverage baselines and Docker image availability."
             echo "Overall status: failure"
             exit 1
           fi

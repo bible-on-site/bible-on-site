@@ -167,10 +167,15 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     PRs, master pushes and queue entries cost only detection, the cheap
     unconditional guards, and the status-resolution tail.
     The workflow-policy, repository-root-evidence and migration-dashboard
-    guards never depend on the PR-controlled change classifier: they run as
-    prelude steps inside the unconditional `determine_changes` job and are
-    enforced on every event because a classification bug or malicious diff
-    must not be able to bypass them. The
+    guards never depend on the classification outcome: they run as steps of
+    the unconditional `determine_changes` job, which no `if` can skip, and
+    they execute on every event because a classification bug or malicious
+    diff must not be able to bypass them. Their execution order is part of
+    the contract — the root-evidence scan is pure Node stdlib and runs
+    immediately after checkout and Node setup, before any dependency
+    lifecycle script (`setup-js`) or in-repo routing code can mutate the
+    git index it inspects; the remaining guards validate the checked-out
+    files themselves, which the pull request inherently controls. The
     detection tier (`setup_env`, carrying both availability detectors) still runs,
     and the prerequisite gate always evaluates their results so a failed
     detector cannot ride a skipped check to green. A missing coverage
