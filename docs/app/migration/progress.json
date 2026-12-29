@@ -40,6 +40,13 @@
 	],
 	"progress": [
 		{
+			"platforms": ["android", "ios"],
+			"status": "unassessed",
+			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim Android/iOS native analytics implementation.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4422"],
+			"criteria": ["analytics#AC-2", "analytics#AC-3"]
+		},
+		{
 			"platforms": ["android"],
 			"status": "verified",
 			"note": "Emulator, not a physical device.",
