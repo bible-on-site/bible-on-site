@@ -136,6 +136,37 @@ fn pashta_is_not_a_standalone_qadma() {
 }
 
 #[test]
+fn same_vowels_different_accents_and_split_features() {
+    // Exod.34.10, Gen.3.14, Gen.32.18
+    let r = analyze("אַתָּ֨ה אַתָּה֙ אַ֙תָּה֙");
+    check(&r, 1, 2, Qadma);
+    check(&r, 2, 3, PashtaMilra);
+    check(&r, 3, 1, PashtaMilel);
+    check(&r, 3, 3, PashtaEcho);
+    assert_eq!(r.display(Display::Legacy), "אַתָּ֨ה אַתָּה֙ אַ֨תָּה֙");
+    let mut split = vec![];
+    for word in &r.words {
+        for finding in &word.findings {
+            if finding.legacy_split_feature == Some("ss06") {
+                assert_eq!(finding.feature(), None);
+                split.push((word.index, finding.letter));
+            }
+        }
+    }
+    assert_eq!(split, [(3, 1), (3, 3)]);
+    let r = analyze("הַמַּ֙יִם֙");
+    assert_eq!(
+        r.words[0]
+            .findings
+            .iter()
+            .filter(|f| f.letter == 2)
+            .filter_map(|f| f.legacy_split_feature)
+            .collect::<Vec<_>>(),
+        ["ss05", "ss06"]
+    );
+}
+
+#[test]
 fn mazuz_readings_are_local_and_traceable() {
     for (id, word, l) in [
         ("Song.7.3", "שָׁרְרֵךְ֙", 2),

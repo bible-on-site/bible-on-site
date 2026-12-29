@@ -74,15 +74,21 @@ display projections only with a verified font and shaping engine.
 | שווא נע | U+05C8 | U+05B0 with ss04 |
 | דגש חזק | U+05C9 | U+05BC with ss05 |
 | שווא נח, דגש קל, שורוק, מפיק | Original | Original |
+| קדמא | U+05A8 | Same |
 | פשטא מלרע | Final U+0599 | Final U+0599 |
 | פשטא מלעיל | Medial U+05A8 and final U+0599 | Same |
 
 `Reading::display` projects the string. For the legacy path apply each
 `Finding::feature()` across its base and marks only. The two switches can
-coexist. Use ordinary text if the renderer cannot position the
+coexist. Al Heperek recognizes the paired marks in a single shaping run.
+If a renderer must split the word, use the `legacy_split_feature` values
+on their projected base letters instead. These add ss06 on both parts of
+a confirmed pair for Al Heperek 1.0.5. Never enable ss06 on a standalone
+qadma or a single pashta. Use ordinary text if the renderer cannot position the
 [Unicode 18 marks](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-9/)
 or apply these per-letter features. A standalone qadma stays a qadma.
-The second pashta of a pair is an echo, not a second stress.
+The second pashta of a pair marks the end of the word. Compare
+אַתָּ֨ה (שמות לד י), אַתָּה֙ (בראשית ג יד) and אַ֙תָּה֙ (בראשית לב יח).
 
 ## Reference data
 

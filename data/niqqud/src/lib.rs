@@ -29,7 +29,8 @@ pub struct Reading {
 
 /// Older shaping engines need ss04/ss05 per annotated base and its marks.
 /// Unicode18 replaces the two points directly. Both projections move the
-/// medial pashta to the stress position with the qadma glyph.
+/// medial stress mark to U+05A8. Al Heperek uses the final U+0599 to
+/// distinguish this from standalone qadma within a shaping run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Display {
     Legacy,
@@ -37,12 +38,10 @@ pub enum Display {
 }
 
 impl Finding {
+    /// Per-letter OpenType switch for a continuous legacy shaping run.
+    /// Al Heperek handles a pashta pair contextually when it can see both.
     pub fn feature(&self) -> Option<&'static str> {
-        match self.kind {
-            Kind::ShevaNa => Some("ss04"),
-            Kind::DageshHazak => Some("ss05"),
-            _ => None,
-        }
+        self.legacy_split_feature.filter(|tag| *tag != "ss06")
     }
 }
 

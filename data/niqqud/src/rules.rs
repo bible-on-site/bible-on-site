@@ -12,6 +12,7 @@ pub enum Kind {
     DotUnresolved,
     Shuruq,
     Mappiq,
+    Qadma,
     PashtaMilra,
     PashtaMilel,
     PashtaEcho,
@@ -27,6 +28,27 @@ pub struct Finding {
     pub letter: usize,
     pub kind: Kind,
     pub rule: &'static str,
+    /// Apply to the whole base and its marks in a separately shaped
+    /// cluster of the legacy display string, never to stored Hebrew.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_split_feature: Option<&'static str>,
+}
+
+impl Finding {
+    fn new(letter: usize, kind: Kind, rule: &'static str) -> Self {
+        let legacy_split_feature = match kind {
+            ShevaNa => Some("ss04"),
+            DageshHazak => Some("ss05"),
+            PashtaMilel | PashtaEcho => Some("ss06"),
+            _ => None,
+        };
+        Self {
+            letter,
+            kind,
+            rule,
+            legacy_split_feature,
+        }
+    }
 }
 
 type Verdict = (Kind, &'static str);
@@ -295,11 +317,14 @@ impl Atom<'_> {
                 .collect::<Vec<_>>()
         };
         let p = positions(PASHTA);
+        let q = positions(QADMA);
+        let mut add = |letter, kind, rule| out.push(Finding::new(letter, kind, rule));
         if p.is_empty() {
+            for i in q {
+                add(i, Qadma, "qadma");
+            }
             return;
         }
-        let q = positions(QADMA);
-        let mut add = |letter, kind, rule| out.push(Finding { letter, kind, rule });
         // In the combined Decalogue the two signs on ויום are two
         // alternative melodies, not two syllables in one melody.
         if matches!(self.ctx.id, "Exod.20.10" | "Deut.5.14")
@@ -332,13 +357,7 @@ pub fn analyze(ctx: &Context<'_>, word: &str) -> Vec<Finding> {
     };
     let mut out = vec![];
     for (i, l) in atom.letters.iter().enumerate() {
-        let mut add = |(kind, rule)| {
-            out.push(Finding {
-                letter: i + 1,
-                kind,
-                rule,
-            })
-        };
+        let mut add = |(kind, rule)| out.push(Finding::new(i + 1, kind, rule));
         if l.sheva() {
             add(atom.sheva(i));
         }
