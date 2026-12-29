@@ -717,6 +717,7 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
+			"web/shared/tanahpedia/geojson.ts",
 			// Directory-level entries: every runtime file under these contracts counts.
 			"web/shared/mysql/loopback-auth.ts",
 			"web/shared/mysql/rds-ca.ts",

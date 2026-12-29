@@ -89,6 +89,7 @@ const WEBSITE_ADMIN_SHARED_CONTRACTS = [
 	"web/shared/bulletin-join/index.ts",
 	"web/shared/revalidate/index.ts",
 	"web/shared/tanahpedia/index.ts",
+	"web/shared/tanahpedia/geojson.ts",
 	"web/shared/mysql",
 	"web/shared/reading-metrics",
 ];
