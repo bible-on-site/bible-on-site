@@ -26,8 +26,8 @@
  * the index scan is the real gate.
  *
  * Run: `node devops/github/ci/root-evidence-guard.mjs` — audit mode,
- * wired as the unconditional `root_evidence_guard` CI job (pull_request,
- * push to master, merge_group). Exit code 1 on any finding.
+ * wired as a prelude step of the unconditional `determine_changes` control-plane
+ * job (pull_request, push to master, merge_group). Exit code 1 on any finding.
  * ROOT_EVIDENCE_GUARD_ROOT overrides the repo root — unit tests point it
  * at fixture repositories in a temp dir.
  */

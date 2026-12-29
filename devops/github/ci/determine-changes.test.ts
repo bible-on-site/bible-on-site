@@ -2917,7 +2917,7 @@ describe("merge-group workflow contract", () => {
 
 	test("a missing queue Mongo image is exported and loaded by both consumers without registry publication", () => {
 		assert.ok(
-			job("determine_docker_image_availability").includes(
+			job("setup_env").includes(
 				`can_publish_sefaria_mongo: \${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}`,
 			),
 		);
@@ -2941,13 +2941,13 @@ describe("merge-group workflow contract", () => {
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
 			assert.ok(
 				consumer.includes(
-					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}",
+					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.setup_env.outputs.is_sefaria_mongo_available }}",
 				),
 				name,
 			);
 			assert.ok(
 				consumer.includes(
-					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}",
+					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo }}",
 				),
 				name,
 			);

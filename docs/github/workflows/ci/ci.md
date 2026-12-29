@@ -110,23 +110,23 @@ change. Cross Module CI requires the called workflow to succeed when selected.
 
 ### 1. Setup & Detection
 
-- **Setup Environment Variables** (`setup_env`): resolves tool versions
-  (e.g. Playwright) and module paths used by every other job.
-- **Determine Baseline Availability** (`determine_baseline_availability`):
-  checks which trusted `master` artifacts exist (name-filtered REST lookups)
-  and emits one availability flag per baseline; each consumer then fetches
-  the baseline directly by name through the REST API — same-run artifacts
-  still resolve through ordinary `actions/download-artifact`. Covered
-  baselines:
-  per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
-  perushim data (`perushim-data-sql.master`,
-  `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
-  (`app-e2e-coverage.master.{android,ios}`).
-- **Determine Docker Image Availability**
-  (`determine_docker_image_availability`): checks the GHCR Sefaria MongoDB
-  image (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
-  computes `can_publish_sefaria_mongo` (fork PRs get a read-only token and
-  cannot push to GHCR).
+- **Setup Environment Variables** (`setup_env`): one consolidated
+  control-plane job resolving tool versions (e.g. Playwright) and module
+  paths used by every other job, plus two detection layers that share the
+  same runner instead of acquiring one each for seconds of API work:
+  - Baseline availability: checks which trusted `master` artifacts exist
+    (name-filtered REST lookups) and emits one availability flag per
+    baseline; each consumer then fetches the baseline directly by name
+    through the REST API — same-run artifacts still resolve through ordinary
+    `actions/download-artifact`. Covered baselines:
+    per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
+    perushim data (`perushim-data-sql.master`,
+    `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
+    (`app-e2e-coverage.master.{android,ios}`).
+  - Docker image availability: checks the GHCR Sefaria MongoDB image
+    (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
+    computes `can_publish_sefaria_mongo` (fork PRs get a read-only token
+    and cannot push to GHCR).
 - **Determine Changes** (`determine_changes`): one job running
   [`determine-changes.ts`](../../../../devops/github/ci/determine-changes.ts),
   which diffs the event's base revision (merge parent for PRs,
@@ -166,11 +166,12 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     `transcription_ci`, `perushim_data`) and every module job — so docs-only
     PRs, master pushes and queue entries cost only detection, the cheap
     unconditional guards, and the status-resolution tail.
-    `workflow_timeouts` and `root_evidence_guard` never depend on the
-    PR-controlled change classifier: they run and are enforced on every
-    event because a classification bug or malicious diff must not be able to
-    bypass workflow-policy or repository-root evidence validation. The
-    detection tier (`setup_env`, both availability detectors) still runs,
+    The workflow-policy, repository-root-evidence and migration-dashboard
+    guards never depend on the PR-controlled change classifier: they run as
+    prelude steps inside the unconditional `determine_changes` job and are
+    enforced on every event because a classification bug or malicious diff
+    must not be able to bypass them. The
+    detection tier (`setup_env`, carrying both availability detectors) still runs,
     and the prerequisite gate always evaluates their results so a failed
     detector cannot ride a skipped check to green. A missing coverage
     baseline keeps its normal recovery path: `baseline_recovery_required`
@@ -236,13 +237,12 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
 ### 3. Cross Module CI (`cross_module_ci`)
 
 - **Check Prerequisites** — the required merge gate, failing closed:
-  - The detection jobs (`determine_changes`, `determine_baseline_availability`,
-    `determine_docker_image_availability`) must succeed — module jobs skip
-    silently when they fail, so an unchecked failure would pass untested.
-  - The unconditional `workflow_timeouts` and `root_evidence_guard` jobs
-    must succeed on every event. Their results are checked before the
-    docs-only suite gate so diff classification can never switch off these
-    cheap policy guards.
+  - The control-plane jobs (`determine_changes`, `setup_env`) must
+    succeed — module jobs skip silently when they fail, so an unchecked
+    failure would pass untested. Because the policy guards run as steps
+    inside `determine_changes` and the availability detectors inside
+    `setup_env`, these two results also enforce every cheap guard and
+    detector on every event: diff classification can never switch them off.
   - Every suite whose own trigger fired (`<module>_module_changed`,
     `<module>_ci_changed`, or a missing coverage/Docker-image baseline) must
     report `success` — a failed, skipped, or cancelled triggered suite still
