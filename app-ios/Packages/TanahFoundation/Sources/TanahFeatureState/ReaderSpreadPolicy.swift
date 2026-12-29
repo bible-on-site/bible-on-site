@@ -8,8 +8,9 @@ public enum ReaderSpreadPolicy {
     public static func usesSpread(
         widthClass: ShellWidthClass,
         usesAccessibilityLayout: Bool,
-        availableWidth: Double
+        availableWidth: Double,
+        scaledMinimumWidth: Double
     ) -> Bool {
-        widthClass == .regular && !usesAccessibilityLayout && availableWidth >= minimumSpreadWidth
+        widthClass == .regular && !usesAccessibilityLayout && availableWidth >= scaledMinimumWidth
     }
 }

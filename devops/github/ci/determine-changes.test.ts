@@ -39,6 +39,8 @@ import {
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
 
+const taamimMapping = "web/shared/taamim/aseret-hadibrot.json";
+
 describe("detectFlowChanges", () => {
 	const iosPackage = "app_ios_package_ci_changed";
 	const windowsPackage = "app_windows_package_ci_changed";
@@ -88,6 +90,7 @@ describe("detectFlowChanges", () => {
 		[["app/mobile-e2e/run.mjs"], [iosE2E, androidE2E]],
 		[["data/recitation/recitation.sqlite"], sharedApp],
 		[["web/shared/branding/icon.svg"], sharedApp],
+		[[taamimMapping], sharedApp],
 		[["global.json"], sharedApp],
 		[[".github/workflows/app-package.yml"], sharedApp],
 		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
@@ -893,6 +896,7 @@ describe("detectChanges", () => {
 			"data/recitation/recitation.sqlite",
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
+			taamimMapping,
 		]);
 	});
 
@@ -915,6 +919,19 @@ describe("detectChanges", () => {
 		assert.deepEqual(changed(["web/bible-on-site/src/app/page.tsx"], "app"), [
 			{ module_changed: false, ci_changed: false },
 		]);
+	});
+
+	test("the shared taamim mapping releases only the website and app and validates Android", () => {
+		const releases = (file: string) =>
+			Object.entries(detectChanges([file]))
+				.filter(([, flags]) => flags.module_changed)
+				.map(([key]) => key);
+		assert.deepEqual(releases(taamimMapping), ["website", "app"]);
+		assert.equal(isAppAndroidCiChange([taamimMapping]), true);
+		for (const path of [`${taamimMapping}.bak`, "web/shared/taamim/fixture.json"]) {
+			assert.deepEqual(releases(path), [], path);
+			assert.equal(isAppAndroidCiChange([path]), false, path);
+		}
 	});
 
 	test("shared brand files release every consumer (#3708)", () => {
@@ -2854,6 +2871,45 @@ describe("merge-group workflow contract", () => {
 		assert.doesNotMatch(routingSteps, /^ {4}if:|^ {8}if:/m);
 	});
 
+	test("the root evidence scan runs before installation and routing code", () => {
+		const steps = job("determine_changes");
+		const scan = steps.indexOf("name: Reject tracked repository-root evidence");
+		const install = steps.indexOf("uses: ./.github/actions/setup-js");
+		const routing = steps.indexOf(
+			"run: node --test devops/github/ci/determine-changes.test.ts",
+		);
+		const setup = steps.indexOf("uses: actions/setup-node@");
+		assert.ok(scan > setup, "the scan needs Node but nothing installed");
+		assert.ok(scan >= 0 && install > scan, "setup-js must never precede the index scan");
+		assert.ok(routing > scan, "in-repo routing code must never precede the index scan");
+		// The scan is only input-pure because it needs no packages: pin the
+		// stdlib-only implementation so adding a dependency forces a redesign
+		// rather than silently reordering it behind setup-js again.
+		const guardSource = readFileSync(
+			new URL("./root-evidence-guard.mjs", import.meta.url),
+			"utf8",
+		);
+		const imports = [...guardSource.matchAll(/^import .* from "([^"]+)";$/gm)].map(
+			(match) => match[1],
+		);
+		assert.ok(
+			imports.every((specifier) => specifier.startsWith("node:")),
+			`root-evidence-guard.mjs must stay dependency-free to scan before install: ${imports}`,
+		);
+	});
+
+	test("the consolidated control plane keeps the pull-request history union", () => {
+		const steps = job("determine_changes");
+		assert.ok(
+			steps.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}"),
+			"check-pr-drift.mjs needs full history on pull requests",
+		);
+		assert.ok(
+			steps.includes("filter: blob:none"),
+			"the full-history checkout must stay blob-filtered",
+		);
+	});
+
 	test("native Android validation is reusable, selected, and gated independently", () => {
 		assert.ok(
 			job("determine_changes").includes(
@@ -2917,7 +2973,7 @@ describe("merge-group workflow contract", () => {
 
 	test("a missing queue Mongo image is exported and loaded by both consumers without registry publication", () => {
 		assert.ok(
-			job("determine_docker_image_availability").includes(
+			job("setup_env").includes(
 				`can_publish_sefaria_mongo: \${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}`,
 			),
 		);
@@ -2941,13 +2997,13 @@ describe("merge-group workflow contract", () => {
 			assert.ok(consumer.includes("build_sefaria_mongo_docker"), name);
 			assert.ok(
 				consumer.includes(
-					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.determine_docker_image_availability.outputs.is_sefaria_mongo_available }}",
+					"IS_SEFARIA_MONGO_AVAILABLE: ${{ needs.setup_env.outputs.is_sefaria_mongo_available }}",
 				),
 				name,
 			);
 			assert.ok(
 				consumer.includes(
-					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.determine_docker_image_availability.outputs.can_publish_sefaria_mongo }}",
+					"CAN_PUBLISH_SEFARIA_MONGO: ${{ needs.setup_env.outputs.can_publish_sefaria_mongo }}",
 				),
 				name,
 			);

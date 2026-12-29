@@ -158,6 +158,7 @@ import type {
 import type { Perek } from "@/data/db/tanah-view-types";
 import type { ScriptureRange } from "@/lib/reading/contract";
 import { constructTsetAwareHDate } from "@/util/hebdates-util";
+import { withMockDateCookie } from "../../util/jest/mock-date-cookie";
 
 const range = (
 	startPerek: number,
@@ -231,14 +232,14 @@ const baseProps = () => ({
 describe("MasoraSefer", () => {
 	it("dates the blank commentary pages from the mock-date cookie when it is set", () => {
 		// 21 Sivan 5784 — a different Hebrew date than the real clock's.
-		document.cookie = "mock-date=2024-06-27T12:00:00+03:00";
-		render(<MasoraSefer {...baseProps()} />);
-		document.cookie =
-			"mock-date=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+		const date = "2024-06-27T12:00:00+03:00";
+		withMockDateCookie(date, () => render(<MasoraSefer {...baseProps()} />));
 		const expected = constructTsetAwareHDate(
-			new Date("2024-06-27T12:00:00+03:00"),
+			new Date(date),
 		).toTraditionalHebrewString();
 		expect(mockBlankPages.get("1:torah")?.hebrewDateStr).toBe(expected);
+		// Cleanup must also work under the nested /מסורה/1 route.
+		expect(document.cookie).not.toContain("mock-date=");
 	});
 	it("does not rerender scripture when background summaries arrive", async () => {
 		let finish!: (value: unknown) => void;
