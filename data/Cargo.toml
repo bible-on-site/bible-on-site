@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "authors",
     "mysql/db-populator",
+    "niqqud",
     "s3/s3-populator",
     "sefaria/mongo-config",
     "sefaria/setup-and-population",

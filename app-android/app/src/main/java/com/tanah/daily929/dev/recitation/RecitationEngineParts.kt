@@ -136,6 +136,117 @@ internal class RecitationDeck(
     }
 }
 
+/** Pending perek requests of one continuous division-unit playback. */
+internal class RecitationUnitQueue {
+    private val requests = ArrayDeque<RecitationRequest>()
+
+    /** Whether the active unit playback uses continuous-playback cursor semantics. */
+    var continuous = false
+        private set
+
+    /** Replaces the pending queue and returns its first segment, or null when empty. */
+    fun replace(continuous: Boolean, segments: List<RecitationRequest>): RecitationRequest? {
+        clear()
+        val first = segments.firstOrNull() ?: return null
+        requests.addAll(segments.drop(1))
+        this.continuous = continuous
+        return first
+    }
+
+    /** The next pending segment without consuming it. */
+    fun peek(): RecitationRequest? = requests.firstOrNull()
+
+    /** Removes the next pending segment, or null at the natural end of the unit. */
+    fun next(): RecitationRequest? = requests.removeFirstOrNull()
+
+    /** Drops every pending segment and the continuous-playback marker. */
+    fun clear() {
+        requests.clear()
+        continuous = false
+    }
+}
+
+/** Warms the next queued clip while the current one plays, then hands it to the real playback path. */
+internal class RecitationQueuePrefetcher(
+    private val library: RecitationLibrary,
+    private val settings: RecitationSettings,
+    private val platform: RecitationPlatform,
+) {
+    private class Prepared(
+        val request: RecitationRequest,
+        val file: File,
+        val versePauseMs: Int,
+        val speed: Double,
+    )
+
+    private var generation = 0
+    private var running = false
+    private var runningRequest: RecitationRequest? = null
+    private var pending: RecitationRequest? = null
+    private var prepared: Prepared? = null
+
+    /**
+     * Starts the background preparation of [next]; failures simply retry on the real path.
+     * A reset cannot cancel clipping already in flight, so the newest warm request waits
+     * for that stale work to drain instead of being dropped behind it.
+     */
+    fun warm(next: RecitationRequest?) {
+        pending = next
+        startPending()
+    }
+
+    private fun startPending() {
+        if (running) return
+        val next = pending ?: return
+        pending = null
+        val track = library.track(next.perekId)
+        if (track != null) startWarm(next, track)
+    }
+
+    private fun startWarm(next: RecitationRequest, track: RecitationTrack) {
+        val plan = RecitationPlan.of(next, track, settings)
+        val versePauseMs = settings.recitationVersePauseMs
+        val speed = settings.recitationSpeed
+        val warmGeneration = generation
+        running = true
+        runningRequest = next
+        platform.background.execute {
+            val file = runCatching { plan.prepare(library, platform.clipper) }.getOrNull()
+            platform.main.execute {
+                running = false
+                runningRequest = null
+                if (warmGeneration == generation && file != null) {
+                    prepared = Prepared(next, file, versePauseMs, speed)
+                }
+                startPending()
+            }
+        }
+    }
+
+    /** Takes the warmed file when it belongs to [request] and matches the live pause shaping. */
+    fun take(request: RecitationRequest): File? {
+        val warmed = prepared
+        prepared = null
+        if (pending === request) pending = null
+        if (warmed?.request === request || runningRequest === request) {
+            // The request is opening now; any still-running preparation of it is stale.
+            generation++
+        }
+        return warmed?.takeIf {
+            it.request === request &&
+                it.versePauseMs == settings.recitationVersePauseMs &&
+                it.speed == settings.recitationSpeed
+        }?.file
+    }
+
+    /** Drops warmed or queued work whose playback queue was cancelled. */
+    fun clear() {
+        generation++
+        pending = null
+        prepared = null
+    }
+}
+
 /** Audio focus held while audible and across gaps, released after a short linger. */
 internal class RecitationFocusHold(
     private val focus: RecitationFocus,
