@@ -571,15 +571,22 @@ test("trusted event entrypoint saves proof and rejects candidate execution conte
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("workflow only checks out trusted default-branch code and has no scheduler or force cancellation", async () => {
+test("workflow only checks out trusted default-branch code and its scheduler is read-only detection", async () => {
   const workflow = await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml", import.meta.url), "utf8");
   assert.match(workflow, /push:\s+branches: \[master\]/);
   assert.doesNotMatch(workflow, /pull_request_target/);
   assert.match(workflow, /ref: \$\{\{ github.sha \}\}/);
   assert.match(workflow, /GH_TOKEN: \$\{\{ github.token \}\}/);
-  assert.doesNotMatch(workflow, /schedule:|force-cancel|BOT_PAT|pull_request\.head\.sha/);
+  // The indefinite runner-acquisition state emits no workflow lifecycle event,
+  // so a bounded schedule exists only for the read-only xcode watchdog. It must
+  // not introduce broad force cancellation, candidate checkout or a PAT.
+  assert.match(workflow, /schedule:\s*\n\s*- cron: "\*\/30 \* \* \* \*"/);
+  assert.doesNotMatch(workflow, /force-cancel|BOT_PAT|pull_request\.head\.sha/);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(workflow, /types: \[in_progress, completed\]/);
+  const watch = workflow.split("  watch:")[1].split("  merged:")[0];
+  assert.match(watch, /actions: read/);
+  assert.doesNotMatch(watch, /actions: write|cancel-merged-pr-runs\.mjs/);
   const legacy = workflow.split("  inspect:")[1].split("  merged:")[0];
   assert.match(legacy, /workflow_run\.event == 'merge_group' &&\s+github.event.workflow_run.workflow_id == 105623149/);
 });

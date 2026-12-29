@@ -40,6 +40,8 @@ const WARMUP_ROUTES = [
 	"search?type=perek",
 	`${encodeURIComponent("מסורה")}/1`,
 	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
+	encodeURIComponent("תיקון-קוראים"),
+	`${encodeURIComponent("תיקון-קוראים")}/${encodeURIComponent("נח")}`,
 	// The moadim detail's first dev-server hit resolves generateStaticParams
 	// and reads the catalogue before rendering. Resolve both before parallel
 	// workers instead of letting that first hit queue behind their work.

@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -11,14 +12,19 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.compositionContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -41,11 +47,13 @@ import com.tanah.daily929.dev.network.ReaderReadingProgressUnit
 import com.tanah.daily929.dev.search.ArticleHitAttribution
 import com.tanah.daily929.dev.search.ArticleSearchResult
 import com.tanah.daily929.dev.search.ui.SearchResultNavigator
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 import com.tanah.daily929.dev.startup.StarterSnapshotCache
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -136,10 +144,11 @@ class ArticleParityUiAutomatorTest {
                 ArticleDetailData(starterSnapshot(), ArticleRepository(cache) { freshArticle() }),
                 1f,
                 detailActions(),
+                modifier = Modifier.width(PROGRESS_TEST_WIDTH_DP.dp),
             )
         }
         assertTrue(harness.waitForResource(PROGRESS_BAR))
-        assertEquals(0f, progress(), 0f)
+        assertEquals(0f, progress(activity), 0f)
         instrumentation.runOnMainSync {
             val (scroll, body) = articleViews(activity)
             val edge = lineBottom(body, FIRST_PROSE_END)
@@ -147,13 +156,80 @@ class ArticleParityUiAutomatorTest {
             assertEquals("native scroll position (viewport=${scroll.height}, body=${body.height})", edge,
                 scroll.scrollY)
         }
-        assertEquals(0.1f, progress(), 0.005f)
+        assertEquals(0.1f, progress(activity), 0.005f)
         instrumentation.runOnMainSync {
             val (scroll, body) = articleViews(activity)
             scroll.scrollTo(0, lineBottom(body, PROSE_END) - scroll.height)
             assertTrue("endnotes should still be below the viewport", scroll.canScrollVertically(1))
         }
-        assertEquals(1f, progress(), 0f)
+        assertEquals(1f, progress(activity), 0f)
+    }
+
+    /** The open body uses the bundled face and repaints immediately when the article scale input changes. */
+    @Test
+    fun openArticleUsesBundledFaceAndRepaintsLiveArticleScale() = withCache { cache ->
+        val scale = mutableStateOf(1f)
+        val activity = show {
+            ArticleDetailScreen(
+                ShellRoute.ArticleDetail(ARTICLE_ID, PEREK_ID),
+                ArticleDetailData(starterSnapshot(), ArticleRepository(cache) { freshArticle() }),
+                scale.value,
+                detailActions(),
+            )
+        }
+        assertTrue(harness.waitForResource(PROGRESS_BAR))
+        var body: TextView? = null
+        var initialSize = 0f
+        instrumentation.runOnMainSync {
+            body = articleViews(activity).second
+            initialSize = checkNotNull(body).textSize
+            assertEquals(AlHeperekFace.Regular.load(activity), checkNotNull(body).typeface)
+        }
+        instrumentation.runOnMainSync { scale.value = 1.5f }
+        instrumentation.await("live article-scale repaint") {
+            checkNotNull(body).textSize > initialSize
+        }
+        instrumentation.runOnMainSync {
+            assertEquals(initialSize * 1.5f, checkNotNull(body).textSize, 0.5f)
+        }
+    }
+
+    /** A system dark/light transition recolors the open article in the same activity. */
+    @Test
+    fun systemNightModeRepaintsOpenArticleWithoutRecreating() = withCache { cache ->
+        val initialMode = device.executeShellCommand("cmd uimode night").substringAfter(':').trim()
+        try {
+            device.executeShellCommand("cmd uimode night no")
+            val activity = show {
+                ArticleDetailScreen(
+                    ShellRoute.ArticleDetail(ARTICLE_ID, PEREK_ID),
+                    ArticleDetailData(starterSnapshot(), ArticleRepository(cache) { freshArticle() }),
+                    1f,
+                    detailActions(),
+                )
+            }
+            assertTrue(harness.waitForResource(PROGRESS_BAR))
+            var lightColor = 0
+            instrumentation.runOnMainSync { lightColor = articleViews(activity).second.currentTextColor }
+
+            device.executeShellCommand("cmd uimode night yes")
+            instrumentation.await("dark article repaint") {
+                articleViews(activity).second.currentTextColor != lightColor
+            }
+            assertTrue("article activity was recreated entering night mode",
+                instrumentation.resumedActivity() === activity)
+            var darkColor = 0
+            instrumentation.runOnMainSync { darkColor = articleViews(activity).second.currentTextColor }
+
+            device.executeShellCommand("cmd uimode night no")
+            instrumentation.await("light article repaint") {
+                articleViews(activity).second.currentTextColor != darkColor
+            }
+            assertTrue("article activity was recreated leaving night mode",
+                instrumentation.resumedActivity() === activity)
+        } finally {
+            device.executeShellCommand("cmd uimode night $initialMode")
+        }
     }
 
     private fun show(content: @Composable () -> Unit): ComponentActivity {
@@ -180,7 +256,14 @@ class ArticleParityUiAutomatorTest {
         }
     }
 
-    private fun progress(): Float {
+    private fun progress(activity: ComponentActivity): Float {
+        lateinit var recomposer: Recomposer
+        instrumentation.runOnMainSync {
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            recomposer = checkNotNull(content.getChildAt(0).compositionContext as? Recomposer)
+            Snapshot.sendApplyNotifications()
+        }
+        runBlocking { recomposer.awaitIdle() }
         device.waitForIdle()
         instrumentation.waitForIdleSync()
         val root = checkNotNull(instrumentation.uiAutomation.rootInActiveWindow)
@@ -211,7 +294,7 @@ private fun lineBottom(body: TextView, lastWords: String): Int {
     )
 }
 
-private fun detailActions() = ArticleDetailActions({}, {}, {})
+private fun detailActions() = ArticleDetailActions(back = {}, openAuthor = {}, openLink = {})
 
 private fun starterSnapshot(): GetStarterOperation.StarterSnapshot {
     val article = GetStarterOperation.StarterArticle(
@@ -248,6 +331,8 @@ private const val ARTICLE_TITLE = "מאמר לבדיקת קריאה"
 private const val PHRASE = "שלום עולם"
 private const val FIRST_PROSE_END = "סוף הפסקה הראשונה"
 private const val PROSE_END = "סוף חלק הקריאה"
+// The progress fixture needs one prose block outside the viewport even on wide tablets.
+private const val PROGRESS_TEST_WIDTH_DP = 480
 private const val READING_BADGE = "זמן קריאה משוער: 2 דקות"
 private const val LIST_BADGE = "ArticleReadingTimeBadge"
 private const val PROGRESS_BAR = "ArticleReadingProgressBar"

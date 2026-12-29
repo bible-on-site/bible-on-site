@@ -38,6 +38,7 @@ import {
 	splitStatus,
 	sweepableContainer,
 	trackedFiles,
+	withRetry,
 } from "./worktree-cleanup.mts";
 
 const PORCELAIN = `worktree C:/repo/main
@@ -1759,5 +1760,37 @@ describe("isIgnoredDir", () => {
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("withRetry", () => {
+	it("returns the first non-null result without retrying", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return "ok";
+		}, 3, 0);
+		assert.equal(out, "ok");
+		assert.equal(calls, 1);
+	});
+
+	it("retries past transient nulls up to the attempt budget", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return calls < 3 ? null : "recovered";
+		}, 3, 0);
+		assert.equal(out, "recovered");
+		assert.equal(calls, 3);
+	});
+
+	it("returns null when every attempt fails", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return null;
+		}, 3, 0);
+		assert.equal(out, null);
+		assert.equal(calls, 3);
 	});
 });

@@ -12,6 +12,7 @@ import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
+import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationGalleryView
 import com.tanah.daily929.dev.reader.ui.perushim.CommentaryHtmlRenderer
 import com.tanah.daily929.dev.shell.theme.AlHeperekEmphasisSpan
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
@@ -25,7 +26,8 @@ import org.junit.runner.RunWith
 /** On-device typeface and span checks against the installed package. */
 @RunWith(AndroidJUnit4::class)
 class AlHeperekRenderingTest {
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
 
     /** All three distinct TTFs can be loaded into a platform TextView. */
     @Test
@@ -57,6 +59,29 @@ class AlHeperekRenderingTest {
         val paint = TextPaint().apply { typeface = textView.typeface }
         marker.updateMeasureState(paint)
         assertEquals(AlHeperekFace.Bold.load(context), paint.typeface)
+    }
+
+    /** Gallery metadata uses bundled Regular, while markdown emphasis resolves to bundled Bold. */
+    @Test
+    fun galleryCaptionEmphasisUsesBundledBoldFace() {
+        try {
+            publishPerekIllustrationFixture(count = 1)
+            val gallery = PerekIllustrationGalleryView(context)
+            gallery.bind(11)
+            val caption = checkNotNull(gallery.findViewById<android.widget.TextView>(R.id.PerekIllustrationCaption))
+            val position = checkNotNull(gallery.findViewById<android.widget.TextView>(R.id.PerekIllustrationPosition))
+            instrumentation.await("gallery fixture caption") { caption.text.isNotBlank() }
+            assertEquals(AlHeperekFace.Regular.load(context), caption.typeface)
+            assertEquals(AlHeperekFace.Regular.load(context), position.typeface)
+
+            val text = caption.text as Spanned
+            val emphasis = text.getSpans(0, text.length, AlHeperekEmphasisSpan::class.java).single()
+            val paint = TextPaint().apply { typeface = caption.typeface }
+            emphasis.updateMeasureState(paint)
+            assertEquals(AlHeperekFace.Bold.load(context), paint.typeface)
+        } finally {
+            resetPerekIllustrationStore()
+        }
     }
 
     /** HTML emphasis is retained without a font-family override. */

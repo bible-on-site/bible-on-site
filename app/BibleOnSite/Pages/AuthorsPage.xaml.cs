@@ -15,7 +15,21 @@ public partial class AuthorsPage : ContentPage, IWindowsDesktopSurface, IWindows
     {
         InitializeComponent();
         BindingContext = _viewModel;
+#if WINDOWS
+        AuthorsCollectionView.Loaded += (_, _) => UpdateAuthorsGridSpan();
+        AuthorsCollectionView.SizeChanged += (_, _) => UpdateAuthorsGridSpan();
+#endif
     }
+
+#if WINDOWS
+    private void UpdateAuthorsGridSpan()
+    {
+        if (AuthorsCollectionView.Width > 0)
+        {
+            AuthorsGridLayout.Span = DesktopGridLayout.CardGridSpan(AuthorsCollectionView.Width);
+        }
+    }
+#endif
 
     protected override async void OnAppearing()
     {

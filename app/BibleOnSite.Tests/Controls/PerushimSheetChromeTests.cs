@@ -21,6 +21,21 @@ public class PerushimSheetChromeTests
     }
 
     [Fact]
+    public void DockedModeDetachesTheBottomSheetPanRecognizer()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !Directory.Exists(Path.Join(directory.FullName, "BibleOnSite", "Controls")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        var code = File.ReadAllText(Path.Join(directory.FullName, "BibleOnSite", "Controls", "PerushimSheet.xaml.cs"));
+        Assert.Contains("!IsOpen || IsDocked", code);
+        Assert.Contains("PanRecognizerAttachment.SetActive(PerushimDragHandle, _panelPanRecognizer, !IsDocked)", code);
+    }
+
+    [Fact]
     public void SheetStartsWithBottomSheetChromeAndAnAccessibleDockedHeader()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

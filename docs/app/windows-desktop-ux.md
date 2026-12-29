@@ -14,6 +14,7 @@ increments.
 | `Esc` | Peels the topmost transient surface only — never navigates, never exits. |
 | `Ctrl+F` | Opens/re-focuses the in-page search on Perek and Parasha readers, and on Tanahpedia (landing + entity-type), Articles and Authors pages (`IWindowsSearchSurface`). |
 | `PgUp` / `PgDn` | Previous/next reading unit on all four readers (Perek, Parasha, Masora, Moed — `IWindowsUnitNavSurface`). Only fires while no transient surface owns input and the corpus has a previous/next unit. |
+| Reader unit chevrons | Windows shows explicit previous/next toolbar buttons on the same four readers. In Hebrew reading order the physical-right chevron is previous and the physical-left chevron is next; their tooltips advertise `PageUp`/`PageDown`, and keyboard activation returns focus to the persistent button after the asynchronous carousel navigation completes. |
 | `Left` / `Right` | RTL-aware unit navigation on the same readers and gates: `Left` advances to the next unit and `Right` returns to the previous unit, matching Hebrew reading flow and the reader fan/calendar directional icons. These remain WinUI keyboard accelerators rather than preview-key hooks, so a focused text input keeps caret movement and a focused scrollable/item control keeps its native key handling; only unclaimed arrows step the unit. |
 | Mouse wheel | The vertically scrollable reading pane under the pointer owns ordinary scrolling. At its top/bottom edge, one full physical wheel detent overflows into previous/next reading unit on all four readers through the same transient-surface and corpus-edge gates; a unit whose content fits entirely already sits at both edges. Wheel input over fixed reader chrome outside every pane (a unit heading, the column gutters) neither scrolls nor navigates. Horizontal wheel input and modified wheel chords are not repurposed. |
 | Touch or pen swipe | On the reading surface, a deliberate physical swipe to the right advances and a swipe to the left returns to the previous unit, matching the RTL touch carousel. Perek, Parasha, Masora and Moed use the same transient-surface and corpus-edge gates as keyboard navigation. Vertical gestures scroll; mouse drags do not page. |
@@ -112,7 +113,7 @@ platforms keep `Fill`):
 | `ReaderColumnMaxWidth` (920) | Scripture columns in Perek/Parasha/Masora carousel pages; expanded search results panel. |
 | `ReaderBarMaxWidth` (560) | Floating reader bottom bar (its actions were scattered to window edges). |
 | `ReaderSheetMaxWidth` (760) | Perushim bottom sheet below the reader-spread breakpoint. |
-| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
+| `ContentColumnMaxWidth` (960) | Article detail, Tanahpedia entry, Preferences card and settings forms; Articles, Authors, Moadim, parasha-catalogue, learning-calendar and Tanahpedia landing/entity-type content columns. |
 | `NavPaneBreakpoint` (1008) | Window width at which the flyout locks into the persistent nav pane. |
 | `ReaderCompanionMinWidth`/`MaxWidth` (360–560), `ReaderSpreadGap` (16) | Wide reader companion geometry for articles and docked perushim, planned by `DesktopSpreadPlan`. |
 
@@ -134,8 +135,12 @@ close button with a Hebrew tooltip and accessible name. Narrator can identify
 the selector title as a level-two heading. The header wraps and sizes to its
 contents rather than imposing a fixed height. In Windows contrast themes the
 pane uses system window and window-text colors for its surface and border;
-the close button retains WinUI theme and keyboard-focus visuals. The narrow
-bottom sheet keeps its rounded top edge and drag-to-dismiss affordance.
+the close button retains WinUI theme and keyboard-focus visuals. Because a
+contrast theme is not itself a light or dark theme, the window also tracks
+the active contrast polarity and selects the matching authored light/dark
+palette so explicit MAUI ink does not invert against WinUI text backplates.
+The narrow bottom sheet keeps its rounded top edge and drag-to-dismiss
+affordance.
 
 On Windows, check the header and keyboard traversal with Narrator and text
 scaling up to 200%, and check the divider, border, and focus cues with a
@@ -365,6 +370,15 @@ width. The Tanahpedia filter sheet has a labelled dismiss button like the
 corpus filter sheet. In corpus results, arrow keys move focus without
 navigating; Enter opens the focused result. Contact, Donations, and Terms
 content cap at 960 DIP on Windows without changing the shared toolbar width.
+
+## Settings accessibility and layout
+
+Settings forms use level-2 section headings and name preference controls
+with their Hebrew labels. The Perek startup choices keep native button
+activation and expose the current choice through Windows UIA `ItemStatus`
+(`נבחר`). Display, Perek, Recitation, Sound, Support and Extension Packs
+use the same centered 960-DIP Windows cap as the Settings overview;
+the cap does not apply on mobile.
 
 ## Deferred
 

@@ -1,0 +1,486 @@
+.page {
+	padding: 88px 0 48px;
+}
+
+.breadcrumb,
+.heading,
+.toolbar,
+.unitNav {
+	margin-inline: auto;
+	padding-inline: 16px;
+	max-width: 1280px;
+}
+
+.breadcrumb {
+	display: flex;
+	gap: 8px;
+	font-size: 0.9rem;
+	color: var(--link-accent);
+}
+
+.heading {
+	margin-block: 8px 12px;
+	font-size: 1.8rem;
+	font-weight: 700;
+	color: var(--pasuk-num-color);
+}
+
+.refSpan {
+	margin-inline-start: 12px;
+	font-size: 0.95rem;
+	font-weight: 400;
+	color: var(--muted-text);
+}
+
+.toStart {
+	margin-inline-start: auto;
+	align-self: center;
+	color: var(--link-accent);
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin-block-end: 16px;
+}
+
+.choice {
+	display: flex;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	overflow: hidden;
+}
+
+.choice label {
+	cursor: pointer;
+}
+
+.choice input {
+	position: absolute;
+	opacity: 0;
+}
+
+.choice span {
+	display: block;
+	padding: 10px 14px;
+	min-height: 44px;
+	background: var(--surface-elevated);
+	color: var(--foreground);
+}
+
+.choice input:checked + span {
+	background: var(--accent-600);
+	color: #ffffff;
+}
+
+.choice input:focus-visible + span {
+	outline: 3px solid var(--link-accent);
+	outline-offset: -5px;
+}
+
+.choice input:checked:focus-visible + span {
+	outline-color: #ffffff;
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+/* The Sefer Torah on the reading table, open between its rollers. The
+   parchment stays light with black ink in every color scheme: it depicts a
+   physical scroll. */
+.stage {
+	--parchment: #f1e4c6;
+	--ink: #17130d;
+	--margin-ink: #6b4a1f;
+	--scored: rgb(107 74 31 / 26%);
+	--roll-min: 24px;
+	--roll-growth: 44px;
+	/* Room beside a column for the rolls, the padding and the margin notes. */
+	--beside: 208px;
+	/* Letter size of the scroll side; rows and columns are sized from it. */
+	--letter-size: calc(
+		min(25px, (100vw - var(--beside)) / 19.5) *
+		var(--perek-font-scale, 1)
+	);
+	/* Vocalized size per face, so its longest row still fits the column. */
+	--pointed-fit: 0.9;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	padding: 58px 12px;
+	color: var(--ink);
+	background: radial-gradient(ellipse at center, #243f73, #14264a);
+}
+
+@media (max-width: 700px) {
+	.stage {
+		--roll-min: 12px;
+		--roll-growth: 14px;
+		--beside: 152px;
+		padding: 40px 4px;
+	}
+
+	.stage[data-view="scroll"] {
+		--beside: 108px;
+	}
+}
+
+.scroll {
+	display: flex;
+	gap: calc(var(--letter-size) * 2.4);
+	overflow-x: auto;
+	scrollbar-width: none;
+	/* The lower margin of a scroll is wider than the upper one. */
+	padding: calc(var(--letter-size) * 2.2) calc(var(--letter-size) * 0.8)
+		calc(var(--letter-size) * 3);
+	background:
+		linear-gradient(
+			to right,
+			rgb(70 44 12 / 38%),
+			transparent 26px calc(100% - 26px),
+			rgb(70 44 12 / 38%)
+		),
+		var(--parchment);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.scroll {
+		scroll-behavior: smooth;
+	}
+}
+
+.scroll:focus-visible {
+	outline: 3px solid var(--link-accent);
+	outline-offset: -3px;
+}
+
+/* A roller: the wound parchment on its wooden stave, with a disc and a
+   handle at either end. Pressing it rolls the scroll one column. */
+.roller {
+	position: relative;
+	box-sizing: content-box;
+	width: calc(var(--roll-min) + var(--roll-growth) * var(--wound));
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.roll {
+	display: block;
+	height: 100%;
+	background:
+		linear-gradient(
+			to right,
+			rgb(48 28 6 / 62%),
+			transparent 38%,
+			rgb(255 250 232 / 45%) 50%,
+			transparent 64%,
+			rgb(48 28 6 / 62%)
+		),
+		repeating-linear-gradient(
+			to right,
+			rgb(107 74 31 / 30%) 0 1px,
+			transparent 1px 9px
+		)
+		var(--turned, 0) 0,
+		var(--parchment);
+}
+
+.roller::before,
+.roller::after {
+	--wood: linear-gradient(
+		to right,
+		#3d210c,
+		#8a5426 30%,
+		#c48a4e 48%,
+		#8a5426 66%,
+		#3d210c
+	);
+	content: "";
+	position: absolute;
+	inset-inline: -6px;
+	height: 52px;
+	background:
+		var(--wood) center bottom / 100% 12px no-repeat,
+		var(--wood) center top / 16px 100% no-repeat;
+}
+
+.roller::before {
+	bottom: 100%;
+	border-radius: 8px 8px 3px 3px;
+}
+
+.roller::after {
+	top: 100%;
+	transform: scaleY(-1);
+	border-radius: 8px 8px 3px 3px;
+}
+
+@media (max-width: 700px) {
+	.roller::before,
+	.roller::after {
+		inset-inline: -3px;
+		height: 36px;
+		background-size:
+			100% 9px,
+			10px 100%;
+	}
+}
+
+.roller:focus-visible {
+	outline: 3px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* The case (תיק): a rigid cylinder standing upright and opened like a book,
+   a lined silver half around each roll, with domed caps and finials. */
+.stage[data-casing="tik"] {
+	--shell: 18px;
+	--finial: 22px;
+	--silver: linear-gradient(
+		to right,
+		#6f7580,
+		#dfe3e8 22%,
+		#9aa1ab 45%,
+		#f4f6f8 62%,
+		#8b929c 82%,
+		#5c626c
+	);
+	padding: 96px 12px 30px;
+}
+
+.stage[data-casing="tik"] .roller {
+	padding-inline: var(--shell);
+	background:
+		linear-gradient(#6b1423, #6b1423) center / calc(100% - 10px) 100% no-repeat,
+		var(--silver);
+}
+
+.stage[data-casing="tik"] .roller::before {
+	inset-inline: 0;
+	height: 92px;
+	border-radius: 0;
+	/* Finial, its neck, and the dome with an engraved band. */
+	background:
+		radial-gradient(
+			circle closest-side,
+			#ffffff,
+			#aab0b9 50%,
+			#666c76 94%,
+			transparent
+		)
+		center top / var(--finial) var(--finial) no-repeat,
+		var(--silver) center 12px / 5px 32px no-repeat,
+		linear-gradient(#4d535d, #4d535d) center bottom 7px / 100% 2px no-repeat,
+		var(--silver) center bottom / 100% 14px no-repeat,
+		radial-gradient(
+			ellipse 50% 100% at 50% 100%,
+			#eef1f4,
+			#a3aab4 60%,
+			#636974 98%,
+			transparent 100%
+		)
+		center bottom 14px / 100% 40px no-repeat;
+}
+
+.stage[data-casing="tik"] .roller::after {
+	inset-inline: -3px;
+	height: 20px;
+	border-radius: 0 0 4px 4px;
+	transform: none;
+	background:
+		linear-gradient(#4d535d, #4d535d) center 8px / 100% 2px no-repeat,
+		var(--silver);
+}
+
+@media (max-width: 700px) {
+	.stage[data-casing="tik"] {
+		--shell: 5px;
+		--finial: 13px;
+		--roll-growth: 10px;
+		padding: 96px 4px 26px;
+	}
+
+	.stage[data-casing="tik"] .roller {
+		background-size:
+			calc(100% - 4px) 100%,
+			auto;
+	}
+}
+
+:global(html[data-a11y-contrast="high"]) .stage {
+	--parchment: #ffffff;
+	--ink: #000000;
+	--margin-ink: #000000;
+	--scored: transparent;
+}
+
+.column {
+	position: relative;
+	flex: none;
+}
+
+/* The sinew stitches that join one parchment sheet to the next. */
+.column[data-seam]::after {
+	content: "";
+	position: absolute;
+	inset-block: calc(var(--letter-size) * -2.2) calc(var(--letter-size) * -3);
+	inset-inline-end: calc(var(--letter-size) * -1.2 - 3px);
+	width: 6px;
+	background:
+		repeating-linear-gradient(#fffaf0 0 9px, transparent 9px 17px) center / 2px
+		100% no-repeat,
+		linear-gradient(to right, transparent, rgb(70 44 12 / 45%) 50%, transparent);
+}
+
+.columnTitle {
+	margin: 0 0 12px;
+	font-size: 0.9rem;
+	font-weight: 600;
+	padding-inline-start: 44px;
+	color: var(--margin-ink);
+}
+
+/* A scroll carries no column numbers; assistive technology keeps them. */
+.stage[data-view="scroll"] .columnTitle {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.sides {
+	display: flex;
+	gap: calc(var(--letter-size) * 1.6);
+}
+
+.pointed,
+.written {
+	width: calc(var(--column-ems) * var(--letter-size));
+}
+
+.pointed {
+	box-sizing: content-box;
+	padding-inline-start: 44px;
+	font-family:
+		var(--font-al-heperek), var(--font-tanakh-taamey), var(--font-tanakh), serif;
+}
+
+.written {
+	font-family: var(--font-al-heperek), serif;
+}
+
+.stage[data-view="scroll"] .pointed,
+.stage[data-view="pointed"] .written {
+	display: none;
+}
+
+:global(:root[data-tanakh-font="noto"]) .pointed {
+	--pointed-fit: 0.92;
+	font-family: var(--font-tanakh), serif;
+}
+
+:global(:root[data-tanakh-font="taamey"]) .pointed {
+	--pointed-fit: 1.04;
+	font-family: var(--font-tanakh-taamey), var(--font-tanakh), serif;
+}
+
+.row {
+	position: relative;
+	scroll-margin: 96px calc(var(--letter-size) * 3);
+	height: calc(var(--letter-size) * 1.55);
+	line-height: calc(var(--letter-size) * 1.55);
+	white-space: nowrap;
+	text-align: justify;
+	text-align-last: justify;
+}
+
+.pointed .row {
+	font-size: calc(var(--letter-size) * var(--pointed-fit));
+}
+
+.written .row {
+	width: calc(100% / var(--stretch));
+	font-size: var(--letter-size);
+	transform: scaleX(var(--stretch));
+	transform-origin: right;
+	/* The scored line the letters hang from. */
+	background:
+		linear-gradient(var(--scored), var(--scored)) 0
+		calc(var(--letter-size) * 0.36) / 100% 1px no-repeat;
+}
+
+/* An open section leaves the rest of its row blank. */
+.row[data-spacing="open"] {
+	text-align-last: start;
+}
+
+/* Closed sections and the songs: the words keep their natural width and
+   the space between the groups takes what remains of the row. */
+.row[data-spacing="gap"] {
+	display: flex;
+	justify-content: space-between;
+}
+
+.margin {
+	position: absolute;
+	inset-inline-end: calc(100% + 6px);
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	height: 100%;
+	font-family: var(--font-al-heperek), sans-serif;
+	font-size: 11px;
+	line-height: 1.15;
+	text-align-last: end;
+	color: var(--margin-ink);
+}
+
+.row [data-outside] {
+	opacity: 0.5;
+}
+
+:global(html[data-a11y-contrast="high"]) .row [data-outside] {
+	opacity: 0.7;
+}
+
+.row [data-letter="large"] {
+	font-size: 1.4em;
+	line-height: 0;
+}
+
+.row [data-letter="small"] {
+	font-size: 0.65em;
+	line-height: 0;
+}
+
+/* The severed vav of שלום (במדבר כה יב). */
+.row [data-letter="broken"] {
+	background: linear-gradient(
+		var(--ink) 52%,
+		transparent 52% 58%,
+		var(--ink) 58%
+	);
+	background-clip: text;
+	color: transparent;
+}
+
+.unitNav {
+	display: flex;
+	justify-content: space-between;
+	margin-block-start: 24px;
+	color: var(--link-accent);
+}
+
+.unitNavNext {
+	margin-inline-start: auto;
+}

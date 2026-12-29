@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.recitation.ALIGNMENT_READY
@@ -123,6 +124,16 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
             library.refresh()
             library.download(SYNTHETIC_PEREK_ID)
 
+            fun assertRestoresPausedWithoutAutoplay(snapshot: RecitationSessionSnapshot, failureMessage: String) {
+                val restored = createDeviceEngine(fixture.library, sandbox, worker).also(engines::add)
+                instrumentation.runOnMainSync {
+                    assertTrue(snapshot.applyAudio(fixture.library, restored, fixture.pasukim))
+                }
+                instrumentation.awaitEngineState(restored, RecitationState.PAUSED)
+                SystemClock.sleep(NO_AUTOPLAY_OBSERVE_MS)
+                assertEquals(failureMessage, RecitationState.PAUSED, instrumentation.readEngineState(restored))
+            }
+
             val first = createDeviceEngine(library, sandbox, worker).also(engines::add)
             instrumentation.runOnMainSync {
                 first.play(RecitationRequest(CHAPTER_KEY, SYNTHETIC_PEREK_ID, fixture.pasukim))
@@ -146,10 +157,6 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
 
             assertRestoresPausedWithoutAutoplay(
                 snapshot = decodeRoundTrip(playingSnapshot.forRecreation(sameActivity = false)),
-                fixture = fixture,
-                sandbox = sandbox,
-                worker = worker,
-                engines = engines,
                 failureMessage = "relaunch restore auto-started audio",
             )
 
@@ -158,10 +165,6 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
             val pausedSnapshot = instrumentation.captureSnapshot(resumedPlaying, fixture.audioSha)
             assertRestoresPausedWithoutAutoplay(
                 snapshot = decodeRoundTrip(pausedSnapshot.forRecreation(sameActivity = true)),
-                fixture = fixture,
-                sandbox = sandbox,
-                worker = worker,
-                engines = engines,
                 failureMessage = "paused recreation auto-started audio",
             )
         } finally {
@@ -169,23 +172,6 @@ class AdaptivePlaybackAndFontScaleUiAutomatorTest {
             worker.shutdownNow()
             sandbox.deleteRecursively()
         }
-    }
-
-    private fun assertRestoresPausedWithoutAutoplay(
-        snapshot: RecitationSessionSnapshot,
-        fixture: SyntheticWavFixture,
-        sandbox: File,
-        worker: java.util.concurrent.Executor,
-        engines: MutableList<RecitationEngine>,
-        failureMessage: String,
-    ) {
-        val restored = createDeviceEngine(fixture.library, sandbox, worker).also(engines::add)
-        instrumentation.runOnMainSync {
-            assertTrue(snapshot.applyAudio(fixture.library, restored, fixture.pasukim))
-        }
-        instrumentation.awaitEngineState(restored, RecitationState.PAUSED)
-        SystemClock.sleep(NO_AUTOPLAY_OBSERVE_MS)
-        assertEquals(failureMessage, RecitationState.PAUSED, instrumentation.readEngineState(restored))
     }
 
     private fun awaitReaderAtScale(
@@ -343,6 +329,7 @@ private fun buildSyntheticWavRecitationFixture(sandbox: File): SyntheticWavFixtu
         catalogText = { catalog },
         dataDirectory = sandbox,
         packs = RecitationPackSource { ByteArrayInputStream(packBytes) },
+        atomicRename = AndroidAtomicFileRename,
     )
     return SyntheticWavFixture(library, pasukim, audioSha)
 }

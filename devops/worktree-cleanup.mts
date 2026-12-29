@@ -259,6 +259,32 @@ function tryGit(repo: string, args: string[], input?: string): string | null {
 	}
 }
 
+function sleepMs(ms: number): void {
+	if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Retry a fail-fast operation a few times. Scoped to fetch: its characteristic
+ * failure on this machine is the concurrent-writer race over ref locks
+ * ("cannot lock ref 'refs/remotes/origin/master': is at X but expected Y"),
+ * where dozens of parallel sessions fetch the same repos — and the competing
+ * fetch already wrote the correct refs, so a near-immediate retry trivially
+ * succeeds. Everything else keeps fail-fast semantics: a retry that masks a
+ * deterministic failure would only multiply its cost.
+ */
+export function withRetry<T>(
+	fn: () => T | null,
+	attempts = 3,
+	delayMs = 750,
+): T | null {
+	for (let i = 0; i < attempts; i++) {
+		const out = fn();
+		if (out !== null) return out;
+		if (i + 1 < attempts) sleepMs(delayMs);
+	}
+	return null;
+}
+
 interface BranchPr {
 	open: boolean;
 	/** Head oid + number of each closed/merged PR for this exact branch
@@ -1789,7 +1815,8 @@ export function processRepo(
 		pruned: [],
 		errors: [],
 	};
-	const fetched = tryGit(repo, ["fetch", "--prune"]) !== null;
+	const fetched =
+		withRetry(() => tryGit(repo, ["fetch", "--prune"])) !== null;
 	if (!fetched) log(`[${repo}] fetch failed — keeping all worktrees`);
 
 	const porcelain = git(repo, ["worktree", "list", "--porcelain"]);

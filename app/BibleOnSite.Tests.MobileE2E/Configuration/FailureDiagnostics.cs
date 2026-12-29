@@ -84,7 +84,12 @@ internal static class FailureDiagnostics
                 Log(log, $"Failure diagnostics acknowledgement was not received within {budget.TotalSeconds:0.###} seconds; request {id} retained.");
             }
         }, log, "Failure diagnostics handshake", exception =>
-            File.WriteAllText(Path.Join(directory, $"{id}.error.txt"), exception.ToString()));
+        {
+            if (Directory.Exists(directory))
+            {
+                File.WriteAllText(Path.Join(directory, $"{id}.error.txt"), exception.ToString());
+            }
+        });
     }
 
     private static async Task<bool> NotifyCaptureAsync(int port, string id, string acknowledgement, TimeSpan budget)

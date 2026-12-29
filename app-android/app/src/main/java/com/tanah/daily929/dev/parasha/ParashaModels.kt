@@ -171,6 +171,22 @@ class ParashaCatalog(
     fun parashaContainingPasuk(perekId: Int, pasuk: Int): ParashaUnit? =
         unitsByPerekId[perekId]?.firstOrNull { unit -> unit.torahRange.containsPasuk(perekId, pasuk) }
 
+    /** Resolves the reader's resume unit from the first pasuk of the last learnt perek. */
+    fun initialUnit(lastLearntPerek: Int?): ParashaUnit? {
+        val perekId = lastLearntPerek ?: return units.firstOrNull()
+        return parashaContainingPasuk(perekId, pasuk = 1) ?: units.firstOrNull()
+    }
+
+    /**
+     * Resolves a reader target in the reference order: explicit unit id, then
+     * the parasha containing [targetPerekId]'s first pasuk, then the
+     * last-learnt resume unit.
+     */
+    fun resolveUnit(unitId: Int? = null, targetPerekId: Int? = null, lastLearntPerek: Int? = null): ParashaUnit? =
+        unitId?.let(::getParasha)
+            ?: targetPerekId?.let { parashaContainingPasuk(it, pasuk = 1) }
+            ?: initialUnit(lastLearntPerek)
+
     /** Groups all units by their owning Torah sefer while preserving canonical order. */
     fun seferGroups(): List<ParashaSeferGroup> =
         units.groupBy { it.seferId }.map { (seferId, group) ->

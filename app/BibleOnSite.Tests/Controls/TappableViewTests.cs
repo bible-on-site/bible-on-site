@@ -13,6 +13,23 @@ namespace BibleOnSite.Tests.Controls;
 public class TappableViewTests
 {
     [Fact]
+    public void IsSelected_DefaultsToFalse()
+    {
+        new TappableView().IsSelected.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsSelected_RoundTripsThroughBindableProperty()
+    {
+        var view = new TappableView { IsSelected = true };
+
+        view.GetValue(TappableView.IsSelectedProperty).Should().Be(true);
+
+        view.SetValue(TappableView.IsSelectedProperty, false);
+        view.IsSelected.Should().BeFalse();
+    }
+
+    [Fact]
     public void SendActivated_RaisesActivatedWithSenderAndParameter()
     {
         var view = new TappableView { CommandParameter = "פרמטר" };

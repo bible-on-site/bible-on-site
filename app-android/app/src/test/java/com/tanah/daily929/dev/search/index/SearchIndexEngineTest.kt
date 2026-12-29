@@ -148,6 +148,7 @@ internal class SearchIndexEngineTest {
         assertEquals(2, hits.size)
         assertEquals(7, hits[0].perushId)
         assertEquals(8, hits[1].perushId)
+        assertEquals(listOf(8, 7), engine.searchNotes("באר").map { it.perushId })
         engine.close()
     }
 

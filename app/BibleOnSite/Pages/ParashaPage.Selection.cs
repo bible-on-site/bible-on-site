@@ -151,6 +151,9 @@ public partial class ParashaPage
             return;
         }
 
+#if WINDOWS
+        UnitNavigationButtons.RefreshAvailability();
+#endif
         var count = _viewModel.SelectedPasukCount;
         var focused = _focusedPasuk != null;
         // The focused pasuk keeps the shared reader toolbar (full pasuk source,

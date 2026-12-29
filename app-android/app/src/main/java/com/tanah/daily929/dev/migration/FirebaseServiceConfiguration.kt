@@ -8,11 +8,11 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Read-only parser for the `google-services.json` document shape.
  *
- * The continuity verification wires Firebase programmatically, so the values the
- * Gradle google-services plugin would normally bake into resources must be read
- * out of the checked-in document itself. Only the fields the continuity wiring
- * consumes are exposed; unrelated client entries and OAuth client rows are
- * deliberately not represented.
+ * The continuity verification and product preference-sync lane wire Firebase
+ * programmatically, so the values the Gradle google-services plugin would
+ * normally bake into resources must be read out of the checked-in document
+ * itself. Only the fields those wirings consume are exposed; unrelated client
+ * entries and OAuth client rows are deliberately not represented.
  */
 object FirebaseServiceConfiguration {
     private const val PROJECT_INFO_KEY = "project_info"

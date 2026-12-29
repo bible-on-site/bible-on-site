@@ -254,7 +254,10 @@ object SearchPipelineCore {
                     .thenByDescending { it.score },
             )
         } else {
-            results.sortedByDescending { it.score }
+            results.sortedWith(
+                compareByDescending<SearchResult> { it.score }
+                    .thenBy { if (it is PerushSearchResult) it.generationOrder else Int.MIN_VALUE },
+            )
         }).take(limit.coerceIn(1, MAX_RESULTS_LIMIT))
 
     /** Upper results cap of the reference clamp. */

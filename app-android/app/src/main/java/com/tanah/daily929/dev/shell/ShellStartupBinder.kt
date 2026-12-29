@@ -9,6 +9,7 @@ import com.tanah.daily929.dev.catalog.PerekScheduleLoader
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
+import com.tanah.daily929.dev.diagnostics.AndroidPlatformDiagnostics
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.preferences.BookmarkNameStore
 import com.tanah.daily929.dev.preferences.PreferenceKeyValueStore
@@ -80,6 +81,7 @@ internal object ShellStartupBinder {
         return listOf(
             StartupPipeline.LocalRead("preferences") {
                 AppPreferences(store, File(filesDir, BookmarkNameStore.FILE_NAME))
+                    .apply { diagnosticLogger = AndroidPlatformDiagnostics.createLogger() }
             },
             StartupPipeline.LocalRead("starter-cache") { readStarterSnapshot(filesDir) },
             StartupPipeline.LocalRead("moadim-cache") { readMoadimPresence(filesDir) },

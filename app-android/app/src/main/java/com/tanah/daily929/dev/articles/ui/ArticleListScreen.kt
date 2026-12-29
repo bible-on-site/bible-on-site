@@ -124,7 +124,7 @@ private fun ArticleRows(
 }
 
 @Composable
-private fun ArticleRow(
+internal fun ArticleRow(
     article: GetStarterOperation.StarterArticle,
     author: ReaderAuthor?,
     actions: ArticleListActions,

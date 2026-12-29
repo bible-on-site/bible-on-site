@@ -85,6 +85,12 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 		title: "כלי לימוד",
 		items: [
 			{
+				href: "/תיקון-קוראים",
+				label: "תיקון קוראים",
+				icon: "/icons/scroll.svg",
+				subtitle: "הכנה לקריאה לפי שורות ספר התורה",
+			},
+			{
 				href: "/pedia",
 				label: "תנכפדיה",
 				icon: "/icons/library.svg",
@@ -122,6 +128,7 @@ const INTERNAL_TO_MENU: [RegExp, string][] = [
 	[/^\/masora/, "/מסורה"],
 	[/^\/moadim/, "/מועדים"],
 	[/^\/parasha/, "/פרשה"],
+	[/^\/tiqqun/, "/תיקון-קוראים"],
 	[/^\/929\/rabbis/, "/929/authors"],
 ];
 

@@ -4,6 +4,7 @@ import android.content.Context
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
 import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.network.GraphQLOperationException
+import com.tanah.daily929.dev.network.ReaderGraphQLService
 import java.io.IOException
 
 internal data class MoadimState<T>(
@@ -53,11 +54,17 @@ internal class MoadimRepository(
     } catch (_: IllegalArgumentException) {
         MoadimState(content = cached(), failed = true)
     }
+
+    companion object {
+        @Volatile
+        var serviceOverride: ReaderGraphQLService? = null
+    }
 }
 
 internal fun createMoadimRepository(context: Context): MoadimRepository {
     val app = context.applicationContext
-    val api by lazy { MoadimGraphQL(AndroidReaderGraphQLFactory.create(app)) }
+    val serviceOverride = MoadimRepository.serviceOverride
+    val api by lazy { MoadimGraphQL(serviceOverride ?: AndroidReaderGraphQLFactory.create(app)) }
     return MoadimRepository(
         MoadimCache(app.filesDir, AndroidAtomicFileRename),
         { api.getMoadim() },

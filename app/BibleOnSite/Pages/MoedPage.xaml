@@ -42,7 +42,10 @@
                    Clicked="OnMoedSourceClicked"/>
                 </controls:SharedTopBar.CenterContent>
                 <controls:SharedTopBar.TrailingContent>
-                    <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
+                    <HorizontalStackLayout Spacing="0" VerticalOptions="Center">
+                        <controls:ReaderUnitNavigationButtons x:Name="UnitNavigationButtons" IsVisible="{OnPlatform Default=false, WinUI=true}"/>
+                        <controls:TaamimModePicker IsVisible="{Binding IsTaamimApplicable}"/>
+                    </HorizontalStackLayout>
                 </controls:SharedTopBar.TrailingContent>
             </controls:SharedTopBar>
             <controls:ReaderSelectionBar x:Name="SelectionBar"

@@ -220,9 +220,10 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         {
             try
             {
-                var list = Page.RenderedElements("PerekPickerPerekList").FirstOrDefault();
-                var item = Page.RenderedElements("PickerPerekItem").FirstOrDefault(element => element.Text == text);
-                if (item.Element != null && list.Element != null && FullyInside(list.Frame, item.Frame))
+                var list = Page.RenderedElements("PerekPickerPerekList", deadline).FirstOrDefault();
+                var item = Page.RenderedElements("PickerPerekItem", deadline).FirstOrDefault(element => element.Text == text);
+                if (item.Element != null && list.Element != null && FullyInside(list.Frame, item.Frame)
+                    && DateTime.UtcNow <= deadline)
                 {
                     return;
                 }
@@ -232,6 +233,10 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
             catch (StaleElementReferenceException)
             {
                 // The column re-realizes while the open scroll lands — retry.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within the existing landing deadline.
             }
             Thread.Sleep(200);
         }
@@ -253,13 +258,14 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
         {
             try
             {
-                var list = Page.RenderedElements("PerekPickerPerekList").FirstOrDefault();
-                var item = Page.RenderedElements("PickerPerekItem").FirstOrDefault(element => element.Text == text);
+                var list = Page.RenderedElements("PerekPickerPerekList", deadline).FirstOrDefault();
+                var item = Page.RenderedElements("PickerPerekItem", deadline).FirstOrDefault(element => element.Text == text);
                 if (item.Element != null && list.Element != null)
                 {
                     var centerDelta = item.Frame.Location.Y + item.Frame.Size.Height / 2.0
                         - (list.Frame.Location.Y + list.Frame.Size.Height / 2.0);
-                    if (FullyInside(list.Frame, item.Frame) && Math.Abs(centerDelta) <= item.Frame.Size.Height)
+                    if (FullyInside(list.Frame, item.Frame) && Math.Abs(centerDelta) <= item.Frame.Size.Height
+                        && DateTime.UtcNow <= deadline)
                     {
                         return;
                     }
@@ -274,6 +280,10 @@ public sealed class PerekPickerTests(ITestOutputHelper output, MobileDeviceSessi
             catch (StaleElementReferenceException)
             {
                 // The column re-realizes while the open scroll lands — retry.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within the existing centering deadline.
             }
             Thread.Sleep(200);
         }

@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.serialization.json.Json
 
 /** A one-perek catalog with its pack, text and audio bytes. */
 internal object RecitationFixtures {
@@ -50,6 +51,45 @@ internal object RecitationFixtures {
             "textSha256":"$textHash","durationMs":4000,"alignmentStatus":"$status","words":[$words]}]},
             "books":[{"seferId":1,"sha256":"$packHash","sizeBytes":${packBytes.size},"perekIds":[1]}]}"""
     }
+
+    /** Serializes a catalog after validating every invariant the production parser enforces. */
+    fun catalogText(tracks: List<RecitationTrack>, books: List<RecitationBookPack>): String {
+        val catalog = RecitationCatalog(
+            version = 1,
+            content = RecitationPackage(version = 1, tracks = tracks),
+            books = books,
+        ).also { it.validate() }
+        return Json.encodeToString(RecitationCatalog.serializer(), catalog)
+    }
+
+    /** One unapproved track whose audio identity is enough for file-lifecycle tests. */
+    fun pendingTrack(perekId: Int, audioBytes: ByteArray): RecitationTrack = RecitationTrack(
+        perekId = perekId,
+        audioUrl = "https://example.org/recordings/${perekId}_record.mp3",
+        audioSha256 = sha256Hex(audioBytes),
+        textSha256 = sha256Hex("text-$perekId".toByteArray()),
+        durationMs = 1000.0,
+        alignmentStatus = "pending",
+        words = emptyList(),
+    )
+
+    /** The zip bytes of ordered name/content entries. */
+    fun zip(entries: List<Pair<String, ByteArray>>): ByteArray = ByteArrayOutputStream().also { bytes ->
+        ZipOutputStream(bytes).use { archive ->
+            for ((name, content) in entries) {
+                archive.putNextEntry(ZipEntry(name))
+                archive.write(content)
+            }
+        }
+    }.toByteArray()
+
+    /** A validated book descriptor of [packBytes]. */
+    fun book(seferId: Int, perekIds: List<Int>, packBytes: ByteArray) = RecitationBookPack(
+        seferId = seferId,
+        sha256 = sha256Hex(packBytes),
+        sizeBytes = packBytes.size.toLong(),
+        perekIds = perekIds,
+    )
 
     fun packs() = RecitationPackSource { ByteArrayInputStream(packBytes) }
 }

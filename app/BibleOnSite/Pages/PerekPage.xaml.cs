@@ -99,6 +99,10 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, ChapterSearch,
+            PerekPickerPopup, ReaderMenuOverlay, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -315,6 +319,7 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
 
     protected override void OnDisappearing()
     {
+        _analyticsVisit.End();
 #if MACCATALYST
         ClearMacSearchVerseAnchor();
 #endif
@@ -578,6 +583,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     protected override async void OnAppearing()
     {
         DebugLog.Write("[Startup] PerekPage appearing");
+        var visit = _analyticsVisit.Begin();
+        _analyticsWaitingForRoute = _viewModel.PerekId > 0 &&
+            _pendingPerekId is int requestedPerek && requestedPerek != _viewModel.PerekId;
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
@@ -636,6 +644,11 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             // since this page last appeared. Re-check and reload so they show without an app restart.
             await _displaySync.RefreshNotesIfAvailabilityChangedAsync();
             StartSearchIntroduction();
+        }
+        if (_analyticsVisit.IsCurrent(visit))
+        {
+            _analyticsWaitingForRoute = false;
+            SetAnalyticsScreenForPerek();
         }
         // Cold-start main-thread work is done — release the deferred e2e
         // search-index warmup so it cannot starve the accessibility snapshot.
@@ -1090,6 +1103,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
     /// </summary>
     public AnalyticsScreen? AnalyticsScreen => null;
 
+    private readonly AnalyticsVisit<(int UnitId, bool ShowingArticles)> _analyticsVisit = new();
+    private bool _analyticsWaitingForRoute;
+
     /// <summary>
     /// Emits the visible surface's screen_view once the perek resolves
     /// (#3378): the reader itself (AlHaperek/{id} + canonical source) or,
@@ -1103,7 +1119,11 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
         {
             return;
         }
-        AnalyticsScreens.Report(_chrome.IsShowingArticles
+        if (_analyticsWaitingForRoute)
+        {
+            return;
+        }
+        _analyticsVisit.Report((_viewModel.PerekId, _chrome.IsShowingArticles), () => _chrome.IsShowingArticles
             ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Perek,
                 _viewModel.PerekId, _viewModel.Source)
             : AnalyticsScreens.ForPerek(_viewModel.PerekId, _viewModel.Source));
@@ -1264,6 +1284,9 @@ public partial class PerekPage : ContentPage, IQueryAttributable, IAnalyticsScre
             return;
         }
 
+#if WINDOWS
+        UnitNavigationButtons.RefreshAvailability();
+#endif
         var count = _viewModel.SelectedPasukNums.Count;
         var focused = _focusedPasuk != null;
         // The focused pasuk keeps the shared reader toolbar (full pasuk source,

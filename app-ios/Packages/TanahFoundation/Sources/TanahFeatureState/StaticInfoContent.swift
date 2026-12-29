@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public enum StaticInfoContent {
     public struct ExternalAction: Identifiable, Sendable {

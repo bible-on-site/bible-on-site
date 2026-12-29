@@ -594,12 +594,12 @@ public class AppFixture : IAsyncLifetime
     private static extern int GetSystemMetrics(int index); //NOSONAR — virtual-screen extents are Win32-only.
 
     /// <summary>
-    /// Parks the window at the virtual screen's right edge before a native
-    /// input scenario. On a live desktop the centered default overlaps the
-    /// user's working windows almost exactly, so every raise covers their
-    /// targets and invites stray clicks into the scrim; the right edge is
-    /// statistically the quietest region. Position never matters to the
-    /// assertions — every click target is element-relative.
+    /// Parks the window at the virtual screen's right edge before a physical
+    /// hit-test or native-input scenario. On a live desktop the centered
+    /// default overlaps the user's working windows almost exactly, so every
+    /// raise covers their targets and invites stray clicks into the scrim;
+    /// the right edge is statistically the quietest region. Position never
+    /// matters to the assertions — every click target is element-relative.
     /// </summary>
     public void MoveWindowAsideForNativeInput()
     {
@@ -771,11 +771,7 @@ public class AppFixture : IAsyncLifetime
                 (requiredName is null || name == requiredName) &&
                 HasCenterInsideWindow(element);
         }
-        catch (FlaUI.Core.Exceptions.PropertyNotSupportedException)
-        {
-            return false;
-        }
-        catch (COMException)
+        catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
         {
             // A virtualized carousel peer can disappear while UIA reads it.
             return false;
@@ -1040,14 +1036,7 @@ public class AppFixture : IAsyncLifetime
         AssertForeground();
         var point = ClickablePoint(element);
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
-        if (doubleClick)
-        {
-            Mouse.DoubleClick(point);
-        }
-        else
-        {
-            Mouse.Click(point, button);
-        }
+        WindowsInputInjection.Click(point, button, doubleClick);
     }
 
     public async Task HoldLeftClickAsync(AutomationElement element, TimeSpan duration)
@@ -1109,7 +1098,16 @@ public class AppFixture : IAsyncLifetime
 
     private Point ClickablePoint(AutomationElement element)
     {
-        try { return element.GetClickablePoint(); }
+        try
+        {
+            var point = element.GetClickablePoint();
+            // WinUI providers occasionally return a text origin rather than a
+            // point that hit-tests back to the control. Prefer the proven
+            // physical center over such a formally clickable but dead point.
+            return IsRenderedAtPoint(element, point) || !CanClickBoundsCenter(element)
+                ? point
+                : BoundsCenter(element);
+        }
         catch (FlaUI.Core.Exceptions.NoClickablePointException) when (CanClickBoundsCenter(element))
         {
             return BoundsCenter(element);
@@ -1129,7 +1127,7 @@ public class AppFixture : IAsyncLifetime
     {
         AssertForeground();
         AssertOwnedWindow(WindowFromPoint(point)); //NOSONAR — HWND hit-testing has no managed equivalent; the ownership guard must see the covering window, not a UIA child.
-        Mouse.Click(point);
+        WindowsInputInjection.Click(point);
     }
 
     /// <summary>Sends one physical wheel input at a point after proving it belongs to the test window.</summary>
@@ -1167,17 +1165,12 @@ public class AppFixture : IAsyncLifetime
                     return element;
                 }
             }
-            catch (COMException)
+            catch (Exception exception) when (HitTestDiagnostics.IsAutomationPropertyFailure(exception))
             {
                 // WinUI can briefly time out or tear down a queried peer while
                 // its visual tree is being rebuilt; the next poll re-enumerates it.
                 // A persistent provider failure still fails honestly when the
                 // wait's own deadline expires.
-            }
-            catch (TimeoutException ex) when (ex.InnerException is COMException)
-            {
-                // FlaUI wraps UIA provider failures in System.TimeoutException —
-                // retry them too or a single transient attach race fails the wait.
             }
             await Task.Delay(100);
         }
@@ -1223,13 +1216,17 @@ public class AppFixture : IAsyncLifetime
     public async Task OpenHomeAsync()
     {
         MainWindow.SetForeground();
+        MoveWindowAsideForNativeInput();
+        RaiseWindowInZOrder();
         // Shell can leave a hidden page's UIA peers enumerated with plausible
         // geometry. Hit-testing keeps a stale dashboard below the reader from
         // masquerading as the visible state the next navigation starts from.
         var home = await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("HomePreferences").Or(CF.ByAutomationId("TopBarHomeButton")))
             .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled && IsRenderedAtCenter(element)));
-        home.Should().NotBeNull("the dashboard or Home action must become available");
+        home.Should().NotBeNull(
+            "the dashboard or Home action must become available. Last probe: {0}",
+            DescribeHomeNavigationCandidates());
         if (home!.AutomationId == "HomePreferences")
         {
             return;
@@ -1240,6 +1237,28 @@ public class AppFixture : IAsyncLifetime
             .FindAllDescendants(CF.ByAutomationId("HomePreferences"))
             .FirstOrDefault(element => !element.IsOffscreen && element.IsEnabled && IsRenderedAtCenter(element))))
             .Should().NotBeNull("Home returns to the dashboard");
+    }
+
+    private string DescribeHomeNavigationCandidates()
+    {
+        var candidates = MainWindow.FindAllDescendants(CF.ByAutomationId("HomePreferences").Or(CF.ByAutomationId("TopBarHomeButton")))
+            .Take(4).ToArray();
+        if (candidates.Length == 0)
+        {
+            return "no HomePreferences/TopBarHomeButton UIA candidates";
+        }
+
+        return string.Join("; ", candidates.Select((candidate, index) =>
+        {
+            var geometry = CaptureCenterGeometry(candidate);
+            var state = $"#{index} id='{candidate.AutomationId}' offscreen={candidate.IsOffscreen} enabled={candidate.IsEnabled} " +
+                $"rect={HitTestDiagnostics.FormatRectangle(geometry.ElementBounds, geometry.Error)} " +
+                $"window={HitTestDiagnostics.FormatRectangle(geometry.WindowBounds)} centerInside={geometry.CenterInsideWindow} " +
+                $"rendered={(geometry.Center is { } center && IsRenderedAtPoint(candidate, center))}";
+            return geometry.Center is { } point
+                ? $"{state}; {HitTestDiagnostics.FormatHitTest(CaptureHitTest(point))}"
+                : state;
+        }));
     }
 
     public async Task<AutomationElement> ScrollHomeTileIntoViewAsync(string id)
