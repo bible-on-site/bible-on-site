@@ -2,6 +2,6 @@ package com.tanah.daily929.dev.sync
 
 import android.content.Context
 
-@Suppress("UnusedParameter")
+/** The unsigned production-shaped scaffold wires the release Firebase lane it validates. */
 internal fun androidPreferencesSyncLane(context: Context, deviceId: () -> String) =
-    PreferencesSyncLane.Unauthenticated
+    firebasePreferencesSyncLane(context, deviceId)

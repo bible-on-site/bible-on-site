@@ -19,10 +19,16 @@ val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildTyp
 val verificationTaskGroup = "verification"
 val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
+// Opt-in local validation only: `-PfirebaseEmulator` points debug/internal at
+// the Firebase Emulator Suite on the Android emulator's host loopback. The
+// production-shaped lane always keeps the production endpoint.
+val firebaseEmulatorEnabled = project.hasProperty("firebaseEmulator")
+val firebaseEmulatorBuildConfigField = "FIREBASE_EMULATOR_ENABLED"
+val buildConfigBooleanType = "boolean"
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
 // The production Firebase configuration is already public repository content;
-// the debug lane bundles it as an asset for programmatic continuity wiring.
+// every lane bundles it as an asset for programmatic continuity/sync wiring.
 val googleServicesJsonSource =
     rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
 // The upgrade harness shares one application id and signing identity between
@@ -227,6 +233,11 @@ android {
         getByName(debugBuildType) {
             // The existing debug identity remains exactly com.tanah.daily929.dev.
             isDebuggable = true
+            buildConfigField(
+                buildConfigBooleanType,
+                firebaseEmulatorBuildConfigField,
+                firebaseEmulatorEnabled.toString(),
+            )
         }
         create(internalBuildType) {
             initWith(getByName(implicitReleaseBuildType))
@@ -237,6 +248,11 @@ android {
             // Internal validation stays installable next to the debug lane without
             // granting it production signing or store capability.
             signingConfig = signingConfigs.getByName(debugBuildType)
+            buildConfigField(
+                buildConfigBooleanType,
+                firebaseEmulatorBuildConfigField,
+                firebaseEmulatorEnabled.toString(),
+            )
         }
         create(productionBuildType) {
             initWith(getByName(implicitReleaseBuildType))
@@ -251,6 +267,7 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = null
+            buildConfigField(buildConfigBooleanType, firebaseEmulatorBuildConfigField, "false")
         }
     }
 
@@ -503,11 +520,11 @@ dependencies {
         // protobuf-lite) resolve to pre-CVE-patch versions at the pins gRPC and
         // Firebase declare — the same vulnerable resolution the production MAUI
         // closure carries today. The floors raise exactly those support libraries
-        // inside the debug lane where Firebase exists; the continuity-relevant
+        // in every delivery lane where Firebase exists; the continuity-relevant
         // firebase-* pins are untouched, and the wire/persistence formats these
         // libraries carry are stable across the raised patch lines.
         for (dependencyConstraint in listOf(libs.guava.android, libs.protobuf.javalite, libs.okio)) {
-            add("debugImplementation", dependencyConstraint) {
+            add("implementation", dependencyConstraint) {
                 because(
                     "Raise the Firebase closure's vulnerable transport-support transitives " +
                         "to the reviewed secure floor without altering the firebase-* continuity pins.",
@@ -524,13 +541,13 @@ dependencies {
     implementation(libs.flip.book)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.sqlite.bundled)
-    // The continuity-verification wiring is debug-lane-only on purpose: the
-    // pins reproduce the production Firebase closure exactly so the debug
-    // upgrade harness observes the real plaintext persistence contract, while
-    // the internal and production lanes carry no Firebase dependency yet.
-    debugImplementation(libs.firebase.auth)
-    debugImplementation(libs.firebase.firestore)
-    debugImplementation(libs.firebase.installations)
+    // The pins reproduce the production Firebase closure exactly in every
+    // delivery lane: the debug upgrade harness observes the real plaintext
+    // persistence contract, and the product shell uses the same auth/firestore
+    // lane as the MAUI reference.
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.installations)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)
