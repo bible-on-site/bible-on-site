@@ -107,15 +107,29 @@ function isDotnetRandomName(value: string): boolean {
 		charsMatch(value.slice(9), isLowerAsciiAlphanumeric);
 }
 
-const TEMP_SUFFIXES = {
-	nodeRandom: (value: string) => value.length === 6 && charsMatch(value, isAsciiAlphanumeric),
-	dotnetGuid: isDotnetGuid,
-	dotnetRandom: isDotnetRandomName,
-	javaNumeric: (value: string) => value.length >= 18 && value.length <= 20 &&
-		charsMatch(value, (char) => char >= "0" && char <= "9"),
-} as const;
+function isNodeRandomSuffix(value: string): boolean {
+	return value.length === 6 && charsMatch(value, isAsciiAlphanumeric);
+}
 
-export type TempSuffixKind = keyof typeof TEMP_SUFFIXES;
+function isJavaNumericSuffix(value: string): boolean {
+	return value.length >= 18 && value.length <= 20 &&
+		charsMatch(value, (char) => char >= "0" && char <= "9");
+}
+
+export type TempSuffixKind = "nodeRandom" | "dotnetGuid" | "dotnetRandom" | "javaNumeric";
+
+function matchesTempSuffix(suffix: TempSuffixKind, value: string): boolean {
+	switch (suffix) {
+		case "nodeRandom":
+			return isNodeRandomSuffix(value);
+		case "dotnetGuid":
+			return isDotnetGuid(value);
+		case "dotnetRandom":
+			return isDotnetRandomName(value);
+		case "javaNumeric":
+			return isJavaNumericSuffix(value);
+	}
+}
 
 export interface TempPrefixRule {
 	prefix: string;
@@ -586,7 +600,7 @@ export function isOwnedTempName(name: string, rules: TempPrefixRule[]): boolean 
 	return rules.some(
 		(rule) =>
 			name.startsWith(rule.prefix) &&
-			TEMP_SUFFIXES[rule.suffix](name.slice(rule.prefix.length)),
+			matchesTempSuffix(rule.suffix, name.slice(rule.prefix.length)),
 	);
 }
 
@@ -611,7 +625,7 @@ export function guidContainerCandidatePaths(tempDir: string, containers: string[
 		for (const entry of firstLevel) {
 			if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
 			const entryPath = join(root, entry.name);
-			if (TEMP_SUFFIXES.dotnetGuid(entry.name)) {
+			if (isDotnetGuid(entry.name)) {
 				paths.push(entryPath);
 				continue;
 			}
@@ -624,7 +638,7 @@ export function guidContainerCandidatePaths(tempDir: string, containers: string[
 			}
 			for (const child of secondLevel) {
 				if (
-					TEMP_SUFFIXES.dotnetGuid(child.name) &&
+					isDotnetGuid(child.name) &&
 					(child.isDirectory() || child.isSymbolicLink())
 				) {
 					paths.push(join(entryPath, child.name));
