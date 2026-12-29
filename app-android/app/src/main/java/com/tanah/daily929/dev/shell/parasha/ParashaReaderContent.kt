@@ -140,7 +140,7 @@ internal fun ParashaReaderContent(
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (display.modes.scrollEnabled) {
-            TiqqunReader(unit.unitId, data.tiqqun, display.inputs, Modifier.weight(1f))
+            TiqqunReader(unit.unitId, data.tiqqun, rememberTiqqunInk(unit, data, display), Modifier.weight(1f))
         } else {
             ParashaReaderBody(
                 rows = rows.takeUnless { data.rowsLoading },
@@ -154,6 +154,15 @@ internal fun ParashaReaderContent(
     }
 }
 
+
+@Composable
+private fun rememberTiqqunInk(unit: ParashaUnit, data: ParashaReaderData, display: ParashaDisplay): TiqqunInk =
+    remember(unit, data.aliyahCustom, display.inputs, display.perekCatalog) {
+        val notes = TiqqunMarginNotes(unit.aliyahLayers, data.aliyahCustom) { perekId ->
+            display.perekCatalog?.getPerek(perekId)?.perekNumber
+        }
+        TiqqunInk(display.inputs, notes)
+    }
 
 @Composable
 private fun rememberParashaTitleActions(

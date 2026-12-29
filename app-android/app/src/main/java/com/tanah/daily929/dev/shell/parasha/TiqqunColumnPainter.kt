@@ -3,9 +3,7 @@ package com.tanah.daily929.dev.shell.parasha
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.parasha.ScrollColumn
-import com.tanah.daily929.dev.parasha.ScrollRow
 import com.tanah.daily929.dev.parasha.ScrollWord
 import com.tanah.daily929.dev.parasha.SpecialLetterForm
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
@@ -42,17 +40,20 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
         }
     }
 
-    /** Perek and pasuk letters beside the rows, as printed tiqqunim place them. */
-    fun drawMargin(canvas: Canvas, column: ScrollColumn, frame: TiqqunColumnFrame, textSize: Float) {
-        ink.textSize = textSize
-        ink.textScaleX = 1f
+    /** Aliyah names and perek and pasuk letters beside the rows, as printed tiqqunim place them. */
+    fun drawMargin(canvas: Canvas, column: ScrollColumn, frame: TiqqunColumnFrame, margin: TiqqunMargin) {
         ink.color = TIQQUN_MARGIN_INK
+        ink.textSize = margin.textSize
+        val lineHeight = margin.textSize * MARGIN_LINE_EMS
+        val left = frame.right + margin.textSize / 2
         column.rows.forEachIndexed { index, row ->
-            val label = marginLabel(row)
-            if (label.isNotEmpty()) {
-                val baseline = frame.top + frame.rowHeight * (index + BASELINE_SHARE)
-                val left = frame.right + textSize / 2
-                canvas.drawTextRun(label, 0, label.length, 0, label.length, left, baseline, true, ink)
+            val lines = margin.notes.linesFor(row)
+            val baseline = frame.top + frame.rowHeight * (index + BASELINE_SHARE) - lineHeight * (lines.size - 1) / 2
+            lines.forEachIndexed { lineIndex, text ->
+                ink.textScaleX = 1f
+                ink.textScaleX = ((margin.width - margin.textSize) / ink.measureText(text)).coerceAtMost(1f)
+                val y = baseline + lineHeight * lineIndex
+                canvas.drawTextRun(text, 0, text.length, 0, text.length, left, y, true, ink)
             }
         }
     }
@@ -137,10 +138,6 @@ internal class TiqqunColumnPainter(private val inputs: PasukDisplayInputs, face:
     }
 }
 
-/** Perek and pasuk labels of the pesukim that begin in [row]. */
-internal fun marginLabel(row: ScrollRow): String =
-    row.pasukStarts.joinToString(" ") { Gematria.toLetters(it.pasuk) }
-
 private fun sideScale(side: TiqqunSide) = if (side == TiqqunSide.POINTED) POINTED_FIT else 1f
 
 internal const val TIQQUN_ROW_HEIGHT_EMS = 1.55f
@@ -154,6 +151,7 @@ private const val MAQAF = '\u05BE'
 private const val WORD_SPACE_EMS = 0.3f
 private const val MAX_LETTER_STRETCH = 1.12f
 private const val POINTED_FIT = 0.9f
+private const val MARGIN_LINE_EMS = 1.1f
 private const val BASELINE_SHARE = 0.68f
 private const val SCORED_LINE_RISE = 0.62f
 private const val LARGE_LETTER = 1.4f

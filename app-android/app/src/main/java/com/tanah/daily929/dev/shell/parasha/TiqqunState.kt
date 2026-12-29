@@ -42,6 +42,9 @@ internal class TiqqunState(private val store: PreferenceKeyValueStore) {
     )
         private set
 
+    /** Whether the columns of [unitId] are ready; a failed load is tried again on the next visit. */
+    fun isLoaded(unitId: Int): Boolean = this.unitId == unitId && columns.isNotEmpty()
+
     fun show(unitId: Int, columns: List<ScrollColumn>) {
         this.columns = columns
         this.unitId = unitId

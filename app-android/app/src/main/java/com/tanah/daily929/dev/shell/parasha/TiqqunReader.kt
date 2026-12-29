@@ -52,20 +52,25 @@ import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import kotlinx.coroutines.launch
 
+/** How the words and the margin notes are displayed. */
+internal class TiqqunInk(val inputs: PasukDisplayInputs, val notes: TiqqunMarginNotes)
+
+private class TiqqunPageStyle(val view: TiqqunView, val page: TiqqunPageSize, val notes: TiqqunMarginNotes)
+
 /** The open parasha as a Sefer Torah: its columns on parchment between the two rolls. */
 @Composable
-internal fun TiqqunReader(unitId: Int, state: TiqqunState, inputs: PasukDisplayInputs, modifier: Modifier) {
+internal fun TiqqunReader(unitId: Int, state: TiqqunState, ink: TiqqunInk, modifier: Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         when {
             state.unitId != unitId -> CircularProgressIndicator()
             state.columns.isEmpty() -> Text(COPY_UNAVAILABLE)
-            else -> key(unitId) { TiqqunScroll(state, inputs) }
+            else -> key(unitId) { TiqqunScroll(state, ink) }
         }
     }
 }
 
 @Composable
-private fun TiqqunScroll(state: TiqqunState, inputs: PasukDisplayInputs) {
+private fun TiqqunScroll(state: TiqqunState, ink: TiqqunInk) {
     val columns = state.columns
     val pager = rememberPagerState { columns.size }
     val scroll = rememberScrollState()
@@ -89,7 +94,7 @@ private fun TiqqunScroll(state: TiqqunState, inputs: PasukDisplayInputs) {
                     TiqqunRoller((open - 1f) / TORAH_COLUMNS, state.casing, COPY_PREVIOUS, roller) {
                         scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }
                     }
-                    TiqqunParchment(state, view, page, inputs, pager, Modifier.weight(1f))
+                    TiqqunParchment(state, view, page, ink, pager, Modifier.weight(1f))
                     TiqqunRoller((TORAH_COLUMNS - open) / TORAH_COLUMNS, state.casing, COPY_NEXT, roller) {
                         scope.launch {
                             pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(columns.lastIndex))
@@ -129,11 +134,12 @@ private fun TiqqunParchment(
     state: TiqqunState,
     view: TiqqunView,
     page: TiqqunPageSize,
-    inputs: PasukDisplayInputs,
+    ink: TiqqunInk,
     pager: PagerState,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val inputs = ink.inputs
     val typeface = remember(context) { AlHeperekFace.Regular.load(context) }
     val painter = remember(inputs, typeface) { TiqqunColumnPainter(inputs, typeface) }
     HorizontalPager(
@@ -149,7 +155,7 @@ private fun TiqqunParchment(
                 .clickable(onClickLabel = COPY_TOGGLE, onClick = state::toggleText)
                 .semantics { contentDescription = spoken },
         ) {
-            drawColumn(painter, column, view, page)
+            drawColumn(painter, column, TiqqunPageStyle(view, page, ink.notes))
         }
     }
 }
@@ -157,17 +163,17 @@ private fun TiqqunParchment(
 private fun DrawScope.drawColumn(
     painter: TiqqunColumnPainter,
     column: ScrollColumn,
-    view: TiqqunView,
-    page: TiqqunPageSize,
+    style: TiqqunPageStyle,
 ) {
-    val letter = page.letterSize.toPx()
+    val view = style.view
+    val letter = style.page.letterSize.toPx()
     val note = NOTE_MARGIN_DP.dp.toPx()
     val first = TiqqunColumnFrame(size.width - note, letter * TOP_MARGIN_EMS, letter * TIQQUN_COLUMN_EMS, letter)
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
         if (view != TiqqunView.SCROLL) {
             painter.draw(native, column, TiqqunSide.POINTED, first)
-            painter.drawMargin(native, column, first, NOTE_SIZE_DP.dp.toPx())
+            painter.drawMargin(native, column, first, TiqqunMargin(style.notes, NOTE_SIZE_DP.dp.toPx(), note))
         }
         if (view != TiqqunView.POINTED) {
             val shift = if (view == TiqqunView.BOTH) first.width + letter * SIDE_GAP_EMS else 0f
@@ -215,7 +221,7 @@ private const val COLUMNS_PER_SHEET = 4
 private const val ROLLER_WIDTH_DP = 28
 private const val BOTH_SIDES_MIN_WIDTH_DP = 600
 private const val TOUCH_TARGET_DP = 48
-private const val NOTE_MARGIN_DP = 26
+private const val NOTE_MARGIN_DP = 34
 private const val END_MARGIN_DP = 12
 private const val NOTE_SIZE_DP = 10
 private const val MIN_LETTER_DP = 8

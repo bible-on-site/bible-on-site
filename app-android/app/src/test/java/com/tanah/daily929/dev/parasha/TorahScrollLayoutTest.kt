@@ -1,6 +1,7 @@
 package com.tanah.daily929.dev.parasha
 
 import com.tanah.daily929.dev.content.JdbcSqliteDatabase
+import com.tanah.daily929.dev.content.SqliteDatabase
 import com.tanah.daily929.dev.content.repositoryFile
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PesukimLoader
@@ -9,6 +10,7 @@ import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.reader.text.NameReplacement
 import com.tanah.daily929.dev.reader.text.PasukDisplayInputs
 import com.tanah.daily929.dev.reader.text.TaamimMode
+import com.tanah.daily929.dev.shell.parasha.TiqqunMarginNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,11 +64,42 @@ class TorahScrollLayoutTest {
         assertEquals(ScrollCoordinate(1, 1, 0), row.pasukStarts.first())
     }
 
-    private fun withPesukim(block: ((Int) -> List<Pasuk>) -> Unit) {
+    /** Every Shabbat aliyah of every parasha is printed beside the row it begins in. */
+    @Test
+    fun printsEveryAliyahInTheMargin() = withDatabase { database, loadPasukim ->
+        val units = ParashaCatalogLoader.load(database).units
+        assertEquals(54, units.size)
+        for (unit in units) {
+            val notes = TiqqunMarginNotes(unit.aliyahLayers, MinhagPreferences.ALL_CUSTOMS) { 1 }
+            val lines = layout.columnsFor(unit.torahRange, loadPasukim).flatMap { it.rows }.flatMap(notes::linesFor)
+            val expected = unit.aliyahLayers.first {
+                it.schemeId == "shabbat" && it.readingKind == "standalone" && it.customId == null
+            }.boundaries.map { it.label }
+            assertEquals(unit.heading, expected.sorted(), lines.filter { it in expected }.sorted())
+        }
+        val first = layout.columnsFor(units.first().torahRange, loadPasukim).first().rows.first()
+        val notes = TiqqunMarginNotes(units.first().aliyahLayers, MinhagPreferences.ALL_CUSTOMS) { 1 }
+        assertEquals(listOf("ראשון", "א א"), notes.linesFor(first))
+    }
+
+    /** The app ships the notice that the layout's MIT license requires. */
+    @Test
+    fun shipsTheLayoutLicense() {
+        val name = "torah-scroll-layout-license.txt"
+        val source = "app-ios/Packages/TanahFoundation/Sources/TanahFeatureState/Resources/$name"
+
+        assertTrue("Akiva Gordon" in repositoryFile(source).readText())
+        assertTrue(source in repositoryFile("app-android/app/build.gradle.kts").readText())
+    }
+
+    private fun withPesukim(block: ((Int) -> List<Pasuk>) -> Unit) =
+        withDatabase { _, loadPasukim -> block(loadPasukim) }
+
+    private fun withDatabase(block: (SqliteDatabase, (Int) -> List<Pasuk>) -> Unit) {
         val file = repositoryFile("app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite")
         JdbcSqliteDatabase.Factory.openReadOnly(file).use { database ->
             val cache = mutableMapOf<Int, List<Pasuk>>()
-            block { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } }
+            block(database) { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } }
         }
     }
 

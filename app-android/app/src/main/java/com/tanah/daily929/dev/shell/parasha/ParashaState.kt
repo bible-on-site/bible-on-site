@@ -213,7 +213,7 @@ internal class ParashaUiState(
 
     /** Loads the scroll columns of [unit] for [tiqqun], unless they are already there. */
     fun loadTiqqun(unit: ParashaUnit) {
-        if (tiqqun.unitId == unit.unitId) return
+        if (tiqqun.isLoaded(unit.unitId)) return
         executor.execute {
             val columns = openTanahDatabase { database ->
                 val layout = appContext.assets.open(TorahScrollLayout.ASSET_NAME).use(TorahScrollLayout::load)

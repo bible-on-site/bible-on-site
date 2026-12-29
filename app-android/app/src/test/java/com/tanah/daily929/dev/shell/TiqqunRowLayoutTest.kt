@@ -1,5 +1,6 @@
 package com.tanah.daily929.dev.shell
 
+import com.tanah.daily929.dev.parasha.ScrollColumn
 import com.tanah.daily929.dev.preferences.InMemoryPreferenceStore
 import com.tanah.daily929.dev.shell.parasha.TiqqunCasing
 import com.tanah.daily929.dev.shell.parasha.TiqqunRowPlacement
@@ -8,6 +9,7 @@ import com.tanah.daily929.dev.shell.parasha.TiqqunView
 import com.tanah.daily929.dev.shell.parasha.TiqqunWordSize
 import com.tanah.daily929.dev.shell.parasha.placeTiqqunRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,6 +56,18 @@ class TiqqunRowLayoutTest {
     /** A blank row places nothing. */
     @Test
     fun blankRowPlacesNothing() = assertTrue(place(emptyList(), isOpen = false).offsets.isEmpty())
+
+    /** A load that returned nothing does not count, so the next visit tries again. */
+    @Test
+    fun retriesAnEmptyLoad() {
+        val state = TiqqunState(InMemoryPreferenceStore())
+        state.show(1, emptyList())
+        assertFalse(state.isLoaded(1))
+
+        state.show(1, listOf(ScrollColumn(1, emptyList())))
+        assertTrue(state.isLoaded(1))
+        assertFalse(state.isLoaded(2))
+    }
 
     /** The outside is remembered, and a tap moves between the two texts. */
     @Test

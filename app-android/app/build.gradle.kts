@@ -104,14 +104,21 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
 val torahScrollLayoutSource = rootProject.layout.projectDirectory.file(
     "../web/bible-on-site/src/data/parasha/torah-scroll-layout.json",
 )
+// The layout is third-party MIT data, so its license ships beside it as in the iOS app.
+val torahScrollLicenseSource = rootProject.layout.projectDirectory.file(
+    "../app-ios/Packages/TanahFoundation/Sources/TanahFeatureState/Resources/torah-scroll-layout-license.txt",
+)
 val copyTorahScrollLayoutAsset = tasks.register<Copy>("copyTorahScrollLayoutAsset") {
     doFirst {
-        check(torahScrollLayoutSource.asFile.isFile) {
-            "Missing shared Torah scroll layout: $torahScrollLayoutSource"
+        for (source in listOf(torahScrollLayoutSource, torahScrollLicenseSource)) {
+            check(source.asFile.isFile) { "Missing shared Torah scroll layout file: $source" }
         }
     }
     from(torahScrollLayoutSource.asFile.parent) {
         include(torahScrollLayoutSource.asFile.name)
+    }
+    from(torahScrollLicenseSource.asFile.parent) {
+        include(torahScrollLicenseSource.asFile.name)
     }
     into(generatedAssetsDirectory)
 }
