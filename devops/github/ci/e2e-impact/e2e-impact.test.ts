@@ -416,6 +416,25 @@ describe("selectTests fallbacks", () => {
 });
 
 describe("selectTests mapping", () => {
+	test("the packaged taamim mapping triggers the full mobile suite", () => {
+		const { runAllOnChange } = loadRules(fileURLToPath(
+			new URL("../../../../app/mobile-e2e/e2e-impact.json", import.meta.url),
+		));
+		const path = "web/shared/taamim/aseret-hadibrot.json";
+		const rules = { ...RULES, runAllOnChange };
+		const manifest = select({
+			rules,
+			changedFiles: [{ path, status: "modified" }],
+		});
+		assert.deepEqual(manifest.fallbacks, [`global-trigger:${path}`]);
+		assert.equal(manifest.selectAll, true);
+		const sibling = select({
+			rules,
+			changedFiles: [{ path: `${path}.bak`, status: "modified" }],
+		});
+		assert.deepEqual(selectedIds(sibling), RULES.alwaysRun);
+	});
+
 	test("a covered file selects only the tests that recorded it", () => {
 		const manifest = select({
 			changedFiles: [{ path: "app/BibleOnSite/Controls/FloatingSearchBar.xaml", status: "modified" }],
