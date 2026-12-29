@@ -10,6 +10,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.articles.ArticleContentCache
+import com.tanah.daily929.dev.articles.SqliteArticleContentStore
+import com.tanah.daily929.dev.network.ArticleByIdOperation
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.GraphQLJson
 import com.tanah.daily929.dev.network.ReaderAuthor
@@ -29,6 +32,7 @@ internal const val ADAPTIVE_TEST_PEREK_SOURCE = "בראשית יא"
 internal const val ADAPTIVE_SELECTION_ONE_PASUK = "1 פסוקים נבחרו"
 
 internal const val ID_ADAPTIVE_RAIL = "AdaptiveNavigationRail"
+internal const val ID_ARTICLE_DETAIL = "ArticleDetailContent"
 internal const val ID_ARTICLE_PREVIEW = "AuthorArticlePreview"
 internal const val ID_ARTICLES_BUTTON = "ArticlesButton"
 internal const val ID_ARTICLES_COLLECTION = "ArticlesCollectionView"
@@ -59,6 +63,9 @@ private const val SWIPE_MARGIN_DIVISOR = 6
 private const val MAX_SCROLL_ATTEMPTS = 8
 private const val SETTLE_SLEEP_MS = 250L
 private const val ARTICLE_PREFIX = "מאמר בדיקה "
+private const val FIRST_ARTICLE_ID = 90_001
+private const val DETAIL_REVISION = 7_700
+private const val DETAIL_PARAGRAPH_COUNT = 24
 
 /** Foldable device-state identifiers reported by `cmd device_state print-states`. */
 internal data class DeviceStateIds(
@@ -254,10 +261,12 @@ internal fun UiDevice.parseDeviceStateIds(): DeviceStateIds {
 internal fun Context.withSeededStarterArticles(
     perekId: Int = ADAPTIVE_TEST_PEREK_ID,
     count: Int = DEFAULT_ARTICLE_COUNT,
+    withDetail: Boolean = false,
     block: (firstArticleTitle: String, articlePrefix: String) -> Unit,
 ) {
     val cacheFile = File(filesDir, StarterSnapshotCache.CACHE_FILE_NAME)
     val backup = cacheFile.takeIf(File::isFile)?.readText()
+    val detailBackup = if (withDetail) seedFirstArticleDetail(perekId) else null
     val counters = List(PEREK_COUNT) { index -> if (index + 1 == perekId) count else 0 }
     val articles = List(count) { index ->
         val number = index + 1
@@ -268,6 +277,7 @@ internal fun Context.withSeededStarterArticles(
             abstract = "<p>תקציר למאמר $number לבדיקת גלילה רציפה.</p>",
             name = "$ARTICLE_PREFIX$number",
             priority = number,
+            revision = if (withDetail && number == 1) DETAIL_REVISION else null,
         )
     }
     val payload = GetStarterOperation.ResponseData(
@@ -280,16 +290,45 @@ internal fun Context.withSeededStarterArticles(
             perekIllustrations = emptyList(),
         ),
     )
-    cacheFile.writeText(GraphQLJson.format.encodeToString(GetStarterOperation.ResponseData.serializer(), payload))
     try {
+        cacheFile.writeText(GraphQLJson.format.encodeToString(GetStarterOperation.ResponseData.serializer(), payload))
         block("${ARTICLE_PREFIX}1", ARTICLE_PREFIX)
     } finally {
+        if (withDetail) {
+            val store = SqliteArticleContentStore(filesDir)
+            if (detailBackup == null) store.delete(FIRST_ARTICLE_ID) else store.put(FIRST_ARTICLE_ID, detailBackup)
+        }
         if (backup != null) {
             cacheFile.writeText(backup)
         } else {
             cacheFile.delete()
         }
     }
+}
+
+/** Seeds the first fixture article's full body and returns the prior cache row for restoration. */
+private fun Context.seedFirstArticleDetail(perekId: Int): ArticleContentCache.Row? {
+    val store = SqliteArticleContentStore(filesDir)
+    val backup = store.get(FIRST_ARTICLE_ID)
+    val paragraphs = (1..DETAIL_PARAGRAPH_COUNT).joinToString(separator = "") { number ->
+        "<p>גוף מאמר הבדיקה קטע $number מרחיב את המסמך כדי לאפשר גלילה ומדידת שחזור מיקום.</p>"
+    }
+    ArticleContentCache(store).write(
+        ArticleByIdOperation.ArticleDetail(
+            id = FIRST_ARTICLE_ID,
+            perekId = perekId,
+            authorId = 1,
+            abstract = "<p>תקציר למאמר 1 לבדיקת גלילה רציפה.</p>",
+            articleContent = paragraphs,
+            name = "${ARTICLE_PREFIX}1",
+            priority = 1,
+            revision = DETAIL_REVISION,
+            readingMetric = null,
+            progressUnits = emptyList(),
+        ),
+        expected = DETAIL_REVISION,
+    )
+    return backup
 }
 
 /** Runs [block] after applying `wm size` and always restores the native display size. */
@@ -309,5 +348,17 @@ internal fun UiDevice.withDeviceState(stateId: Int, block: () -> Unit) {
         block()
     } finally {
         executeShellCommand("cmd device_state state reset")
+    }
+}
+
+/** Runs [block] with radios disabled so seeded offline caches cannot be replaced mid-test. */
+internal inline fun UiDevice.withoutStarterRefresh(block: () -> Unit) {
+    val radios = mapOf("wifi" to "wifi_on", "data" to "mobile_data")
+    val enabled = radios.filterValues { executeShellCommand("settings get global $it").trim() == "1" }.keys
+    try {
+        radios.keys.forEach { executeShellCommand("svc $it disable") }
+        block()
+    } finally {
+        enabled.forEach { executeShellCommand("svc $it enable") }
     }
 }

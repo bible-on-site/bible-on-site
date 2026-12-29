@@ -7,11 +7,15 @@ import android.net.Uri
 import android.os.Handler
 import android.util.Log
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import com.tanah.daily929.dev.articles.ArticleContentCache
 import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.articles.ArticleRepository
 import com.tanah.daily929.dev.articles.SqliteArticleContentStore
 import com.tanah.daily929.dev.articles.createAuthorPortraitLoader
+import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailData
+import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
 import com.tanah.daily929.dev.articles.ui.ArticleListActions
 import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
@@ -102,12 +106,41 @@ internal class ShellArticles(
             count = { state.starterSnapshot?.articleCount(it) },
         ) { perek ->
             CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
-                ArticleListScreen(
-                    ShellRoute.ArticleList(perekId = perek),
-                    ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates(perek)),
-                    listActions(back = null),
-                    onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
-                )
+                val detail = surface.articleMode.detailRoute
+                if (detail == null) {
+                    val actions = listActions(back = null).copy(openDetail = { route ->
+                        if (surface.articleMode.docked) {
+                            surface.articleMode.openDetail(route)
+                        } else {
+                            navigator.pushUser(route)
+                        }
+                    })
+                    ArticleListScreen(
+                        ShellRoute.ArticleList(perekId = perek),
+                        ArticleListData(
+                            state.starterSnapshot?.content,
+                            state.articleStarterLoading,
+                            learningDates(perek),
+                        ),
+                        actions,
+                        onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
+                    )
+                } else {
+                    val scale = remember(state.preferenceVersion) {
+                        state.preferences?.articleFontFactor?.toFloat() ?: 1f
+                    }
+                    ArticleDetailScreen(
+                        detail,
+                        ArticleDetailData(state.starterSnapshot?.content, articles),
+                        scale,
+                        ArticleDetailActions(
+                            back = { surface.articleMode.closeDetail() },
+                            openAuthor = ::openAuthor,
+                            openLink = { openLink(activity, it) },
+                            wheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
+                        ),
+                    )
+                }
             }
         }
     }

@@ -125,7 +125,7 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             bool? present = null;
             try
             {
-                var rows = RenderedElements("PickerPerekItem");
+                var rows = RenderedElements("PickerPerekItem", deadline);
                 if (rows.Count > 0 && rows.All(row => row.Text.Length > 0))
                 {
                     present = rows.Any(row => row.Text == chapter);
@@ -134,6 +134,10 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
             catch (StaleElementReferenceException)
             {
                 // Discard this entire partial read. Never retry a failed gesture.
+            }
+            catch (WebDriverTimeoutException exception) when (!DeviceSessionDeath.Matches(exception))
+            {
+                // Retry transient observation timeouts within this deadline without re-flicking.
             }
             if (present == false)
             {
@@ -838,6 +842,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
         RenderedElements(string automationId) =>
         RenderedElements(automationId, element => element.Text);
 
+    /// <inheritdoc cref="RenderedElements(string)"/>
+    public IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
+        RenderedElements(string automationId, DateTime deadline) =>
+        RenderedElements(platform.AutomationId(automationId), element => element.Text, deadline);
+
     public (AppiumElement Element, (Point Location, Size Size) Frame)? FirstVisibleElement(
         string automationId, Func<AppiumElement, bool> condition)
     {
@@ -861,7 +870,11 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
 
     /// <inheritdoc cref="RenderedElements(string, Func{AppiumElement, string})"/>
     public IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
-        RenderedElements(By locator, Func<AppiumElement, string> text)
+        RenderedElements(By locator, Func<AppiumElement, string> text) =>
+        RenderedElements(locator, text, null);
+
+    private IReadOnlyList<(AppiumElement Element, string Text, (System.Drawing.Point Location, System.Drawing.Size Size) Frame)>
+        RenderedElements(By locator, Func<AppiumElement, string> text, DateTime? deadline)
     {
         if (driver is IosSnapshotDriver snapshots)
         {
@@ -874,11 +887,28 @@ public sealed class PerekPage(AppiumDriver driver, MobilePlatformAdapter platfor
                         Convert.ToInt32(match.Snapshot.Height)))))
                 .ToArray();
         }
-        return driver!.FindElements(locator)
-            .Where(element => element.Displayed)
-            .Select(element => (element, text(element).Trim(),
-                MobilePlatformAdapter.ReadFrame(element)))
-            .ToArray();
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt < maxAttempts; attempt++)
+        {
+            try
+            {
+                return ReadRenderedElements();
+            }
+            catch (StaleElementReferenceException) when (deadline is null || UtcNow < deadline.Value)
+            {
+                // Android RecyclerView rows can recycle between FindElements and
+                // per-element attribute reads; discard the torn snapshot and re-read
+                // while the caller's deadline still has budget.
+            }
+        }
+        return ReadRenderedElements();
+
+        (AppiumElement Element, string Text, (Point Location, Size Size) Frame)[] ReadRenderedElements() =>
+            driver!.FindElements(locator)
+                .Where(element => element.Displayed)
+                .Select(element => (element, text(element).Trim(),
+                    MobilePlatformAdapter.ReadFrame(element)))
+                .ToArray();
     }
 
     /// <summary>

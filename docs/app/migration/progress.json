@@ -230,10 +230,13 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"blocker": "Host tests exercise offline donor convergence, the Firestore document codec and shell sync triggers. Restored Firebase Auth and live Firestore are wired only in debug; neither a live server round trip nor an in-place upgrade from the released MAUI Play Store build is verified.",
+			"note": "Host tests exercise offline donor convergence, the Firestore document codec and shell sync triggers. The production-shaped lane now establishes/restores anonymous Firebase Auth before sync; emulator-backed internal validation signed in silently, wrote a preference through the acknowledged Firestore merge path, server-read it back, and reused the same anonymous account on a repeated instrumentation run.",
+			"blocker": "Production-backend validation and an in-place upgrade from the released MAUI Play Store build remain unverified. The production API key's package/SHA-1 restriction versus the scaffold application ids is also unchecked, so emulator validation is not production-device evidence.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4394",
-				"https://github.com/bible-on-site/bible-on-site/pull/4399"
+				"https://github.com/bible-on-site/bible-on-site/pull/4399",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-packs/app-android/app/src/androidTest/java/com/tanah/daily929/dev/FirebaseEmulatorPreferencesSyncTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-packs/app-android/app/src/test/java/com/tanah/daily929/dev/sync/ReconnectSyncCoordinatorTest.kt"
 			],
 			"criteria": ["durable-state#AC-4"]
 		},
@@ -245,6 +248,21 @@
 				"extension-packs#AC-2",
 				"perek-reader#AC-7",
 				"perek-reader#AC-14"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Hermetic file-system tests cancel inside a sefer and keep completed perakim playable; reject wrong whole-archive digests, missing/unexpected entries and tampered track bytes before those bytes become usable; observe unchanged audio across a timing-only catalog update without reopening its pack; retain a superseded archival MP3 only until its verified playback replacement installs; and repeat install/remove cycles without payload or .download orphans. Commentary payload generation mismatch/cancellation rejection is covered in the existing notes service tests. Real PAD fetch transitions remain outside automation as the spec allows.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-packs/app-android/app/src/test/java/com/tanah/daily929/dev/recitation/RecitationPackLifecycleTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/reader/perushim/PerushimNotesServiceTest.kt"
+			],
+			"criteria": [
+				"extension-packs#AC-3",
+				"extension-packs#AC-4",
+				"extension-packs#AC-5",
+				"extension-packs#AC-6"
 			]
 		},
 		{
@@ -383,7 +401,8 @@
 				"https://github.com/bible-on-site/bible-on-site/pull/4419",
 				"https://github.com/bible-on-site/bible-on-site/pull/4423",
 				"https://github.com/bible-on-site/bible-on-site/pull/4424",
-				"https://github.com/bible-on-site/bible-on-site/pull/4425"
+				"https://github.com/bible-on-site/bible-on-site/pull/4425",
+				"https://github.com/bible-on-site/bible-on-site/pull/4508"
 			],
 			"criteria": ["adaptive-reading#AC-4"]
 		},
@@ -419,12 +438,13 @@
 		{
 			"platforms": ["android"],
 			"status": "implemented",
-			"note": "Diagonal drag arbitration, illustration gallery swipe, and pointer wheel ownership are implemented and tested on API 35/36 emulators; text-selection conflict coverage remains an open validation gap.",
+			"note": "Diagonal drag arbitration, illustration gallery swipe, pointer wheel ownership, docked article-detail wheel overflow, and post-long-press pasuk-selection drag ownership are implemented and tested on API 35/36 emulators; full pointer text-selection/mouse-mode parity remains an open validation gap.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/pull/4400",
 				"https://github.com/bible-on-site/bible-on-site/pull/4412",
 				"https://github.com/bible-on-site/bible-on-site/pull/4418",
-				"https://github.com/bible-on-site/bible-on-site/pull/4425"
+				"https://github.com/bible-on-site/bible-on-site/pull/4425",
+				"https://github.com/bible-on-site/bible-on-site/pull/4508"
 			],
 			"criteria": ["adaptive-reading#AC-7"]
 		},
@@ -653,8 +673,8 @@
 		{
 			"platforms": ["android"],
 			"status": "in-progress",
-			"note": "AndroidManifest.xml removes AD_ID (tools:node=\"remove\"), pins Firebase analytics/ADID/auto-screen-reporting privacy opt-outs, and configures default FCM icon/channel with unit contract coverage.",
-			"blocker": "Production Firebase dependency wiring and Play Console Data Safety confirmation remain open.",
+			"note": "AndroidManifest.xml removes AD_ID (tools:node=\"remove\"), pins Firebase analytics/ADID/auto-screen-reporting privacy opt-outs, and configures default FCM icon/channel with unit contract coverage. Production-shaped Firebase preference-sync dependencies are wired into the release lane.",
+			"blocker": "Play Console Data Safety confirmation remains open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4433"],
 			"criteria": ["platform-and-release#AC-6"]
 		},

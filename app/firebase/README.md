@@ -92,7 +92,8 @@ provider to resume sync. This rollback does not change the database region.
 ## Test/e2e gating
 
 Debug and e2e builds (`DISABLE_ANALYTICS`, `BIBLE_E2E` marker) never sign in
-or emit to Firebase — same posture as analytics collection.
+or emit to production Firebase — same posture as analytics collection. Their
+explicit emulator-validation lanes may sign in only to the local Emulator Suite.
 
 ## Emulator Java runtime
 
@@ -149,6 +150,11 @@ Suite — never production:
   preference across the first merge, relaunch keeping the same installation
   identity, unknown-entry carry-through, per-user rules isolation, offline
   saves staying local (dead endpoint) and converging after recovery.
+- The native Android scaffold uses the same suite only through a compile-time
+  opt-in: install the internal lane and its tests with `-PfirebaseEmulator`,
+  then run `com.tanah.daily929.dev.FirebaseEmulatorPreferencesSyncTest` on an
+  Android emulator. Without that property the debug/internal validation lanes
+  stay local-only; the production-shaped lane never redirects to the emulator.
 
 ### Owner-side iOS smoke (physical device / simulator)
 

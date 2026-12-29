@@ -31,6 +31,32 @@ class ReconnectSyncCoordinatorTest {
         assertNull(cloud.document)
     }
 
+    /** Identity establishment precedes the first uid read, matching the MAUI sync startup order. */
+    @Test
+    fun establishesIdentityBeforeReadingIt() = runBlocking {
+        val cloud = MemoryCloud()
+        val store = SyncStampingPreferenceStore(InMemoryPreferenceStore())
+        val events = mutableListOf<String>()
+        var uid: String? = null
+        val sync = ReconnectSyncCoordinator(
+            preferences = store,
+            cloud = cloud,
+            ensureAuthenticated = {
+                events += "ensure"
+                uid = AUTHENTICATED_UID
+            },
+            authenticatedUid = {
+                events += "uid"
+                uid
+            },
+        )
+
+        sync.syncNow()
+
+        assertEquals(listOf("ensure", "uid"), events.take(2))
+        assertEquals(1, cloud.reads)
+    }
+
     /** A successful unchanged fetch confirms ties without writing, including tombstones. */
     @Test
     fun appliesRemoteTiesAndTombstonesWithoutWriting() = runBlocking {

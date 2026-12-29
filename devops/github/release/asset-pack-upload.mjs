@@ -850,7 +850,11 @@ export async function uploadAssetPacks(
 		verify = verifyAssetPacks,
 		attempts = 60,
 		sleep = defaultSleep,
-		report = console.log,
+		// Library default stays silent: reports carry `::warning::`/`::notice::`
+		// workflow commands, so a console default turns any consumer's stdout
+		// into annotations (the test suite's error-path coverage did exactly
+		// that). The CLI entrypoint passes console.log explicitly.
+		report = () => {},
 		// Bounded retry policy for the read-only Apple lookups (#2842); tests
 		// inject sleeps/clocks here for deterministic retry coverage.
 		readPolicy = {},
@@ -1044,6 +1048,7 @@ if (
 		credentials,
 		releaseTag: flag("--release"),
 		repository: flag("--repository") ?? process.env.GITHUB_REPOSITORY,
+		report: console.log,
 	});
 	console.log(
 		`Asset packs delivered: ${result.uploaded} uploaded, ${result.reused} reused, ${result.reconciled ?? 0} reconciled`,
