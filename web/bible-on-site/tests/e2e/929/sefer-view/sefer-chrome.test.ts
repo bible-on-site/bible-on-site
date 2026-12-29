@@ -179,6 +179,11 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 
 		const article = blank.locator("[data-article-view]");
 		await expect(article).toBeVisible({ timeout: 30_000 });
+		// The grid stays mounted to preserve its position, but the open
+		// article must override its normal scrolling and hide it from view.
+		const gridScroller = blank.locator('[class*="articlesScroll"]');
+		await expect(gridScroller).toHaveCSS("overflow-y", "hidden");
+		await expect(gridScroller).toHaveCSS("visibility", "hidden");
 		// The standalone-reader card treatment never reaches the book: no
 		// rounded/bordered/shadowed wrapper, no outer inset gap.
 		await expect(blank.locator('[class*="expandedArticle"]')).toHaveCount(0);
