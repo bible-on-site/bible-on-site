@@ -375,6 +375,15 @@
 		var(--font-al-heperek), var(--font-tanakh-taamey), var(--font-tanakh), serif;
 }
 
+.written {
+	font-family: var(--font-al-heperek), serif;
+}
+
+.stage[data-view="scroll"] .pointed,
+.stage[data-view="pointed"] .written {
+	display: none;
+}
+
 :global(:root[data-tanakh-font="noto"]) .pointed {
 	--pointed-fit: 0.92;
 	font-family: var(--font-tanakh), serif;
@@ -383,15 +392,6 @@
 :global(:root[data-tanakh-font="taamey"]) .pointed {
 	--pointed-fit: 1.04;
 	font-family: var(--font-tanakh-taamey), var(--font-tanakh), serif;
-}
-
-.written {
-	font-family: var(--font-al-heperek), serif;
-}
-
-.stage[data-view="scroll"] .pointed,
-.stage[data-view="pointed"] .written {
-	display: none;
 }
 
 .row {

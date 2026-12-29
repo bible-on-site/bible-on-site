@@ -51,12 +51,28 @@ internal fun parashaReaderActions(
     )
 }
 
+/** Aliyah and Haftarah custom-selection actions. */
+internal class ParashaCustomSelectionActions(
+    val onSelectAliyahCustom: (String) -> Unit,
+    val onSelectHaftaraCustom: (String) -> Unit,
+)
+
 internal class ParashaReaderCallbacks(
     val onShowPicker: () -> Unit,
     val onOpenPerek: (Int) -> Unit,
     val unitActions: DivisionReaderActions,
-    val onSelectAliyahCustom: (String) -> Unit,
-    val onSelectHaftaraCustom: (String) -> Unit,
+    val customActions: ParashaCustomSelectionActions,
+    val onWeeklyParasha: () -> Unit,
+    val onPlayUnit: () -> Unit,
+)
+
+/** Render facts of the whole-parasha recitation button. */
+internal class ParashaPlaybackData(
+    val visible: Boolean,
+    val enabled: Boolean,
+    val active: Boolean,
+    val playing: Boolean,
+    val loading: Boolean,
 )
 
 internal class ParashaScrollState {
@@ -113,6 +129,10 @@ internal class ParashaUiState(
     var rows by mutableStateOf<List<ParashaDisplayRow>>(emptyList())
         private set
 
+    /** Complete canonical text of the perakim in the open unit, keyed by perek id. */
+    var playbackPasukim by mutableStateOf<Map<Int, List<Pasuk>>>(emptyMap())
+        private set
+
     /** Persisted aliyah custom selection. */
     var aliyahCustom by mutableStateOf(customPreferences.aliyahCustom)
         private set
@@ -155,6 +175,7 @@ internal class ParashaUiState(
         loadGeneration += 1
         selectedUnitId = null
         rows = emptyList()
+        playbackPasukim = emptyMap()
         rowsLoading = false
     }
 
@@ -215,7 +236,8 @@ internal class ParashaUiState(
             val built = buildUnitRows(unit, activeAliyah, activeHaftara)
             postIfAlive {
                 if (generation == loadGeneration) {
-                    rows = built
+                    rows = built.rows
+                    playbackPasukim = built.pasukim
                     rowsLoading = false
                 }
             }
@@ -226,16 +248,22 @@ internal class ParashaUiState(
         unit: ParashaUnit,
         activeAliyah: String,
         activeHaftara: String,
-    ): List<ParashaDisplayRow> = openTanahDatabase { database ->
+    ): ParashaUnitPayload = openTanahDatabase { database ->
         val cache = mutableMapOf<Int, List<Pasuk>>()
-        ParashaDisplayBuilder.buildRows(
+        val rows = ParashaDisplayBuilder.buildRows(
             unit = unit,
             catalog = perekCatalog,
             aliyahCustom = activeAliyah,
             haftaraCustom = activeHaftara,
             loadPasukim = { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } },
         )
-    }.orEmpty()
+        ParashaUnitPayload(rows, cache.toMap())
+    } ?: ParashaUnitPayload(emptyList(), emptyMap())
+
+    private data class ParashaUnitPayload(
+        val rows: List<ParashaDisplayRow>,
+        val pasukim: Map<Int, List<Pasuk>>,
+    )
 
     private fun <T> openTanahDatabase(block: (com.tanah.daily929.dev.content.SqliteDatabase) -> T): T? {
         val sourceVersion = "${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"

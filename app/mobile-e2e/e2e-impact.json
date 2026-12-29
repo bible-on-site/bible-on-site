@@ -45,6 +45,7 @@
 		"web/bible-on-site/package.json",
 		"web/bible-on-site/bun.lock",
 		"web/bible-on-site/src/lib/recitation-audio.ts",
+		"web/shared/taamim/aseret-hadibrot.json",
 		"data/recitation/**"
 	],
 	"noImpact": [

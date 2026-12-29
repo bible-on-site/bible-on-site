@@ -49,6 +49,25 @@ extension TanahDaily929UITests {
     }
 
     @MainActor
+    func testTiqqunOpensFromTheParashaInBothCasings() {
+        let app = launchIsolatedApp()
+        openParasha("בראשית", in: app)
+        app.buttons["ReadingUnitTiqqun"].firstMatch.tap()
+
+        let next = app.buttons["TiqqunNextColumn"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        captureScreenshot(name: "tiqqun-rollers")
+        app.buttons["תיק"].firstMatch.tap()
+        captureScreenshot(name: "tiqqun-tik")
+        app.buttons["ניקוד וטעמים"].firstMatch.tap()
+        next.tap()
+        captureScreenshot(name: "tiqqun-pointed-second-column")
+
+        app.buttons["TiqqunClose"].tap()
+        XCTAssertTrue(app.staticTexts["ReadingUnitFirstPasuk"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testDailyNotificationPreferencesTogglePersistsAndHandlesDeniedPermission() {
         let grantedApp = launchReminderPreferences(permission: "granted")
         let toggle = dailyReminderSwitch(in: grantedApp)
