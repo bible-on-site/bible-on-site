@@ -27,13 +27,6 @@
 	margin: 0 auto;
 }
 
-/* Hide the not-yet-initialized book shell (same trick as the Sefer
-   reader): the engine adds .flipbook in the same synchronous pass that
-   measures pages, so the first painted frame already has geometry. */
-.cal-book-area > .cal-book:not(.flipbook) {
-	display: none;
-}
-
 .cal-book {
 	/* Stretch to .cal-book-area's used box. A percentage height cannot
 	   resolve through the area's flex-resolved (indefinite) height and
@@ -53,6 +46,13 @@
 			var(--surface-muted) 78%
 		);
 	border-radius: 12px;
+}
+
+/* Hide the not-yet-initialized book shell (same trick as the Sefer
+   reader): the engine adds .flipbook in the same synchronous pass that
+   measures pages, so the first painted frame already has geometry. */
+.cal-book-area > .cal-book:not(.flipbook) {
+	display: none;
 }
 
 /* The engine positions .page absolutely; give the faces a paper tone

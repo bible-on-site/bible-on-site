@@ -6,6 +6,15 @@ import org.junit.Test
 
 internal class LandingCompletionAnchorTest {
     @Test
+    fun `search landing saves the chosen pasuk when the viewport reports its neighbor`() {
+        val target = ReaderLandingTarget.Pasuk(21)
+        val completed = landingCompletionAnchor(target, PasukViewportAnchor(20, 990)) { true }
+
+        assertEquals(target.anchor, completed)
+        assertEquals(completed, PasukLandingRequest().positionToSave(completed, ReaderAnchorChange.LANDING))
+    }
+
+    @Test
     fun `landing completion keeps the target copy when measurement clamps to another shnayim copy`() {
         val target = ReaderLandingTarget.Pasuk(11, 625, 1)
 

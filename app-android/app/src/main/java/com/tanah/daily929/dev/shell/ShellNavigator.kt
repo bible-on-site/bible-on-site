@@ -28,11 +28,15 @@ internal class ShellNavigator(
     /** Reader-surface construction, grouped away from navigation decisions. */
     internal val readerSurfaces = ReaderSurfaces()
 
-    /** User-initiated push — absorbed while a transition is in flight. */
+    /**
+     * User-initiated push — absorbed while a transition is in flight. A repeat of the current
+     * route is dropped: a second tap can land after the gate settles but before the page changes.
+     */
     fun pushUser(
         route: ShellRoute,
         searchReaderPerushLanding: com.tanah.daily929.dev.reader.ui.ReaderLandingTarget.Perush? = null,
     ) {
+        if (searchReaderPerushLanding == null && state.navigationModel.currentRoute() == route) return
         state.gate.runUserNavigation {
             state.pendingSearchReaderPerushLanding = searchReaderPerushLanding
             performPush(route)

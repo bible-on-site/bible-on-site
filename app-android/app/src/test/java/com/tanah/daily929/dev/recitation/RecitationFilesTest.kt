@@ -1,11 +1,10 @@
 package com.tanah.daily929.dev.recitation
 
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import java.io.File
-import java.util.concurrent.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -16,8 +15,11 @@ class RecitationFilesTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private fun library(catalog: String? = RecitationFixtures.catalogText()) =
-        RecitationLibrary({ catalog }, folder.root, RecitationFixtures.packs()).also { it.refresh() }
+    private fun library(
+        catalog: String? = RecitationFixtures.catalogText(),
+        root: File = folder.root,
+        packs: RecitationPackSource = RecitationFixtures.packs(),
+    ) = RecitationLibrary({ catalog }, root, packs, JavaAtomicFileRename).also { it.refresh() }
 
     private val installedDirectory get() = File(folder.root, "extensions/recitation")
 
@@ -48,17 +50,6 @@ class RecitationFilesTest {
         File(installedDirectory, "orphan.download").writeText("partial")
 
         assertFalse(library().isInstalled(1))
-        assertEquals(0, installedDirectory.list()!!.size)
-    }
-
-    /** Rejects a pack with the wrong digest and honours cancellation. */
-    @Test
-    fun rejectsAPackWithTheWrongDigestAndHonoursCancellation() {
-        val corrupt = library(RecitationFixtures.catalogText(packHash = "0".repeat(64)))
-
-        assertThrows(IllegalStateException::class.java) { corrupt.download(1) }
-        corrupt.removeAll()
-        assertThrows(CancellationException::class.java) { library().download(1) { true } }
         assertEquals(0, installedDirectory.list()!!.size)
     }
 

@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
 import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.readerKeyCommand
@@ -40,6 +41,8 @@ import java.util.UUID
  * contract.
  */
 open class ProductShellActivity : ComponentActivity() {
+    internal open val articleService: ReaderGraphQLService? get() = null
+
     private lateinit var controller: ProductShellController
     private var fontScale = 1f
 

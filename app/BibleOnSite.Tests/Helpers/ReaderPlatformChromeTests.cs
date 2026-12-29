@@ -40,6 +40,7 @@ public class ReaderPlatformChromeTests : IDisposable
     {
         private EventHandler<bool>? _isOpenChanged;
         public bool IsOpen { get; private set; }
+        public bool ContainsKeyboardFocus { get; set; }
 
         event EventHandler<bool>? IReaderPerushimSheetSurface.IsOpenChanged
         {

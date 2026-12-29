@@ -50,12 +50,22 @@ public partial class ParashaPage
 
     private void OnChapterSearchOpenChanged(object? sender, EventArgs e)
     {
+        // Capture containment before the visibility update: collapsing the
+        // search host can make WinUI move focus before the fallback is visible.
+        var restoreSearchFocus = !ChapterSearch.IsSearchOpen
+            && (ChapterSearch.RestoreFocusOnClose
+                || ReaderChromeFocus.HasKeyboardFocus(ChapterSearch)
+                || (_searchHeader is not null && ReaderChromeFocus.HasKeyboardFocus(_searchHeader)));
         if (!ChapterSearch.IsSearchOpen)
         {
             this.AbortAnimation(SearchExpansionAnimation);
             ResetSearchHeader();
         }
         UpdateSelectionBar();
+        if (restoreSearchFocus)
+        {
+            ReaderChromeFocus.RestoreFocus(NormalNavigationTitle);
+        }
     }
 
     private Task AnimateSearchExpansionAsync(Rect sourceBounds)

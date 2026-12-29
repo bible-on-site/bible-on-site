@@ -23,6 +23,9 @@ public interface IReaderBottomBarSurface
     /// <summary>Whether the articles view is selected.</summary>
     bool IsArticlesActive { get; set; }
 
+    /// <summary>Returns keyboard focus to the perushim entry point after the sheet closes.</summary>
+    void FocusPerushimToggle();
+
     bool IsVisible { get; set; }
 }
 
@@ -33,6 +36,9 @@ public interface IReaderBottomBarSurface
 public interface IReaderPerushimSheetSurface
 {
     bool IsOpen { get; }
+
+    /// <summary>Whether keyboard focus is still inside the sheet's disappearing surface.</summary>
+    bool ContainsKeyboardFocus { get; }
 
     /// <summary>Raised whenever the sheet's open state changes (toggle, pan-dismiss).</summary>
     event EventHandler<bool>? IsOpenChanged;
@@ -258,6 +264,14 @@ public sealed class ReaderChrome
         {
             _ui.BottomBar.IsPerushimOpen = isOpen;
             ApplyCompanionSpreadLayout(IsShowingArticles);
+            if (!isOpen && _ui.PerushimSheet.ContainsKeyboardFocus)
+            {
+                // A close control inside the sheet disappears with its surface,
+                // so keyboard focus must land back on the visible entry point.
+                // Focus already on another chrome action such as Articles, whose
+                // transition closes the sheet, stays on that action.
+                _ui.BottomBar.FocusPerushimToggle();
+            }
         };
         _ui.Host.SizeChanged += OnPerushimLayoutChanged;
         _ui.ContentArea.SizeChanged += OnPerushimLayoutChanged;

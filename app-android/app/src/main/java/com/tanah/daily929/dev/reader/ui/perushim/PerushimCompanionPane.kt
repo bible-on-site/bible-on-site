@@ -109,7 +109,7 @@ private fun CompanionReading(
     rows: List<CompanionPerushRow>,
 ) {
     val context = LocalContext.current
-    val fontFactor = surface.preferences.perushFontFactor
+    val fontFactor = remember(surface, surface.typography.version) { surface.preferences.perushFontFactor }
     val inputs = remember(controller, fontFactor) {
         val links = PerushimLinkRouter(
             context,

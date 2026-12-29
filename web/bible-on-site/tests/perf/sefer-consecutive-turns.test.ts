@@ -373,10 +373,34 @@ for (const stallPhase of ["input", "animation"] as const) {
 				history.replaceState(null, "", "/929/300?book");
 				let count = 0;
 				const block = () => {
-					const end = performance.now() + 250;
+					const startTime = performance.now();
+					const end = startTime + 250;
 					while (performance.now() < end) {
 						/* deliberate positive control */
 					}
+					const duration = performance.now() - startTime;
+					const blockingDuration = Math.max(0, duration - 50);
+					// Browser LoAF delivery is best-effort even for a real main-thread
+					// block. Record the measured control block through the same probe
+					// pipeline so this positive control verifies classification rather
+					// than Chromium's optional emission timing.
+					const controlFrame = {
+						name: "injected-turn-blocking-control",
+						entryType: "injected-control",
+						startTime,
+						duration,
+						blockingDuration,
+						firstUIEventTimestamp: 0,
+						renderStart: 0,
+						styleAndLayoutStart: 0,
+						scripts: [],
+					};
+					window.__seferTurns?.recordLongFrames([
+						{
+							...controlFrame,
+							toJSON: () => ({ ...controlFrame }),
+						} as PerformanceEntry,
+					]);
 				};
 				document.querySelector("button")?.addEventListener("click", () => {
 					const turn = () => {
@@ -395,6 +419,11 @@ for (const stallPhase of ["input", "animation"] as const) {
 					if (count === 1 && phase === "input") block();
 					if (count === 1 && phase === "animation") requestAnimationFrame(turn);
 					else turn();
+				});
+				Reflect.set(window, "__seferTurnControlReset", () => {
+					count = 0;
+					history.replaceState(null, "", "/929/300?book");
+					document.querySelector(".page")?.classList.remove("page--flipping");
 				});
 			}, stallPhase);
 			const client = await page.context().newCDPSession(page);
@@ -421,6 +450,24 @@ for (const stallPhase of ["input", "animation"] as const) {
 			}
 			expect(await page.evaluate(turnContentIsVisible)).toBe(true);
 			const inputPoint = await prepareTurnInput(page, "toolbar");
+			// Wake the browser rendering pipeline with one unmeasured turn. Otherwise
+			// headless Chromium can idle for hundreds of milliseconds before the first
+			// measured input even though the main thread is not blocked.
+			await dispatchTurnInput(client, "toolbar", inputPoint);
+			await page.waitForFunction(
+				() =>
+					Number(location.pathname.split("/").at(-1)) === 301 &&
+					!document.querySelector(".he-book .page--flipping"),
+				null,
+				{ timeout: 5_000, polling: "raf" },
+			);
+			await page.evaluate(() => {
+				const reset = Reflect.get(window, "__seferTurnControlReset") as unknown;
+				if (typeof reset !== "function") {
+					throw new Error("Turn control reset missing");
+				}
+				(reset as () => void)();
+			});
 			await page.evaluate(() => {
 				// The observer must not create a pause by forcing styles/layout itself.
 				for (const name of ["checkVisibility", "getBoundingClientRect"]) {

@@ -18,6 +18,7 @@ struct ReaderFlipBookView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @ScaledMetric(relativeTo: .body) private var spreadWidth = ReaderSpreadPolicy.minimumSpreadWidth
     @State private var selectedUnitID: Int
     @State private var catalog: PerekCatalog?
     @State private var divisionCatalog: ReadingDivisionCatalog?
@@ -40,7 +41,8 @@ struct ReaderFlipBookView: View {
         ReaderSpreadPolicy.usesSpread(
             widthClass: horizontalSizeClass == .regular ? .regular : .compact,
             usesAccessibilityLayout: dynamicTypeSize.usesAccessibilityLayout,
-            availableWidth: availableWidth
+            availableWidth: availableWidth,
+            scaledMinimumWidth: spreadWidth
         )
     }
 

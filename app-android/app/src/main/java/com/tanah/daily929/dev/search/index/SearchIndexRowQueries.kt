@@ -10,8 +10,8 @@ import com.tanah.daily929.dev.search.SearchSort
  */
 internal object SearchIndexRowQueries {
     /**
-     * The index query SQL — shared by every tier. [generationCase] renders the
-     * commentator-era CASE expression when generation ordering is active.
+     * The index query SQL — shared by every tier. Commentator era also breaks
+     * relevance ties before the candidate limit.
      * Slim notes rows select the note identity instead of a text body.
      */
     internal fun queryRows(
@@ -35,10 +35,17 @@ internal object SearchIndexRowQueries {
                 arguments.add(pasukNumber)
             }
         }
-        var orderSql = "bm25($table), $table.rowid"
-        if (selection.ordering.sort == SearchSort.GENERATION) {
-            val generationSql = generationCaseSql(table, selection.ordering, arguments)
-            orderSql = "$generationSql, c.PerekId, c.PasukNum, $table.rowid"
+        val ordering = selection.ordering
+        val orderSql = when {
+            ordering.sort == SearchSort.GENERATION -> {
+                val generationSql = generationCaseSql(table, ordering, arguments)
+                "$generationSql, c.PerekId, c.PasukNum, $table.rowid"
+            }
+            table == SearchIndexSchema.TABLE_NOTES && ordering.commentaryYears.isNotEmpty() -> {
+                val generationSql = generationCaseSql(table, ordering, arguments)
+                "bm25($table), $generationSql, $table.rowid"
+            }
+            else -> "bm25($table), $table.rowid"
         }
         arguments.add(selection.limit)
         val bodySql = if (table == SearchIndexSchema.TABLE_NOTES && slimNotes) {

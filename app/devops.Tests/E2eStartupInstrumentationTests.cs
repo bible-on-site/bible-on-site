@@ -35,7 +35,7 @@ public sealed class E2eStartupInstrumentationTests
             result.RootElement.GetProperty("startup").GetProperty("launchId").GetString());
         var hits = Assert.Single(result.RootElement.GetProperty("snapshot").GetProperty("modules").EnumerateObject());
         Assert.Contains(hits.Value.EnumerateObject(), hit => hit.Value.GetInt64() > 0);
-        E2eCoverageBuildValidation.Verify(fixture.InstrumentedAssembly, fixture.Template);
+        E2eCoverageBuildValidation.VerifyInstrumentation(fixture.InstrumentedAssembly, fixture.Template);
     }
 
     private static bool ReferencesRecorder(string path)

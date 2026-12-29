@@ -2,6 +2,9 @@ package com.tanah.daily929.dev
 
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -135,6 +138,42 @@ class RecitationParityUiAutomatorTest {
         }
     }
 
+    /** AC-4: playback-driven highlighting still selects the sounding canonical word under letter spacing. */
+    @Test
+    fun playbackHighlightKeepsTheSpokenCanonicalWordUnderLetterSpacing() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = 1_000.0))
+        val preferences = surface.preferences
+        val previousSpacing = preferences.readingLetterSpacing
+        try {
+            instrumentation.runOnMainSync { preferences.readingLetterSpacing = 2.0 }
+            instrumentation.await("letter-spaced scripture rows") {
+                (surface.pasukRow(1)?.letterSpacing ?: 0f) > 0.05f
+            }
+
+            harness.clickResource(ID_HEADER_PLAY)
+            instrumentation.await("playback word highlight") {
+                val word = surface.recitation.recitingWord ?: return@await false
+                val row = surface.pasukRow(word.pasuk) ?: return@await false
+                val text = row.text as? Spanned ?: return@await false
+                val highlight = text.getSpans(0, text.length, BackgroundColorSpan::class.java).singleOrNull()
+                    ?: return@await false
+                text.substring(text.getSpanStart(highlight), text.getSpanEnd(highlight)) == word.text
+            }
+            instrumentation.runOnMainSync {
+                val word = checkNotNull(surface.recitation.recitingWord)
+                val row = checkNotNull(surface.pasukRow(word.pasuk))
+                val text = row.text as Spanned
+                val highlight = text.getSpans(0, text.length, BackgroundColorSpan::class.java).single()
+                assertTrue("letter spacing was not applied", row.letterSpacing > 0.05f)
+                assertEquals(word.text, text.substring(text.getSpanStart(highlight), text.getSpanEnd(highlight)))
+            }
+        } finally {
+            instrumentation.runOnMainSync { preferences.readingLetterSpacing = previousSpacing }
+        }
+    }
+
     /** AC-5: the selection bar recites the selected pesukim and nothing else. */
     @Test
     fun selectionPlaysExactlyTheSelectedPesukim() {
@@ -172,3 +211,8 @@ class RecitationParityUiAutomatorTest {
         return device.findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, id))
     }
 }
+
+private fun PerekReaderSurface.pasukRow(pasukNum: Int): TextView? =
+    carousel.currentPage()?.findInTree<TextView> {
+        it.id == R.id.PasukText && it.tag as? Int == pasukNum
+    }

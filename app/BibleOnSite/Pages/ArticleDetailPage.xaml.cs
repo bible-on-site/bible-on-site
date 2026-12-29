@@ -34,6 +34,8 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     /// </summary>
     public AnalyticsScreen? AnalyticsScreen => null;
 
+    private readonly AnalyticsVisit<int> _analyticsVisit = new();
+
     /// <summary>
     /// Search-result excerpt anchoring the jump target — the query string keeps
     /// the destination self-contained instead of carrying a navigation object
@@ -85,24 +87,27 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        var visit = _analyticsVisit.Begin();
         StarterService.Instance.StarterDataChanged += OnStarterDataChanged;
 
         if (ArticleId > 0)
         {
             await LoadArticleAsync();
-            SetAnalyticsScreenForArticle();
         }
         else
         {
             _viewModel.IsLoading = false;
-            // A malformed nav still marks the visit with the bare page family.
-            AnalyticsScreens.Report(new AnalyticsScreen(
-                nameof(ArticleDetailPage), nameof(ArticleDetailPage)));
+        }
+
+        if (_analyticsVisit.IsCurrent(visit))
+        {
+            SetAnalyticsScreenForArticle();
         }
     }
 
     protected override void OnDisappearing()
     {
+        _analyticsVisit.End();
         base.OnDisappearing();
         StarterService.Instance.StarterDataChanged -= OnStarterDataChanged;
         _articleLoad?.Cancel();
@@ -184,13 +189,13 @@ public partial class ArticleDetailPage : ContentPage, IAnalyticsScreenName
     /// </summary>
     private void SetAnalyticsScreenForArticle()
     {
-        var article = _viewModel.Article;
-        var perekId = article?.PerekId is > 0 ? article.PerekId : PerekId;
-        AnalyticsScreens.Report(AnalyticsScreens.ForArticle(
+        var article = _viewModel.Article is { } loaded && loaded.Id == ArticleId ? loaded : null;
+        var perekId = article?.PerekId;
+        _analyticsVisit.Report(ArticleId, () => AnalyticsScreens.ForArticle(
             article?.Id ?? ArticleId,
             article is { } resolved ? ArticleTitle(resolved) : null,
-            perekId > 0 ? perekId : null,
-            perekId > 0 ? PerekDataService.Instance.GetPerekSource(perekId) : null));
+            perekId,
+            perekId is > 0 ? PerekDataService.Instance.GetPerekSource(perekId.Value) : null));
     }
 
     /// <summary>The public title — the article's name, else its header text.</summary>

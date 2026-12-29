@@ -1,5 +1,8 @@
 import Foundation
+import TanahCore
+#if canImport(OSLog)
 import OSLog
+#endif
 
 public enum TaamimMode: Int, Sendable {
     case meshulav = 0
@@ -37,8 +40,12 @@ public enum TaamimVariants {
             }
             return segments
         } catch {
+            #if canImport(OSLog)
             Logger(subsystem: "TanahDaily929", category: "TaamimVariants")
                 .error("Unable to load Taamim variants: \(error.localizedDescription, privacy: .public)")
+            #else
+            writeStandardErrorDiagnostic("Unable to load Taamim variants: \(error.localizedDescription)\n")
+            #endif
             return [:]
         }
     }()

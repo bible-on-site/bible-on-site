@@ -244,10 +244,8 @@ private fun ParashaListRow(
 private const val COPY_PARASHA_TITLE = "פרשה על הפרק"
 private const val COPY_PARASHA_SUBTITLE = "54 פרשות השבוע עם חלוקת עליות והפטרות לפי מנהג"
 private const val COPY_SEFER_PREFIX = "ספר "
-private const val COPY_PARASHA_PREFIX = "פרשת "
 private const val COPY_HAFTARA_CUSTOMS_LABEL = "מנהגי הפטרה"
 private const val CAPSULE_CLEARANCE_DP = 68
 private const val STANDARD_PADDING_DP = 20
 private const val LIST_BOTTOM_PADDING_DP = 24
-private const val MIN_TOUCH_TARGET_DP = 48
 private const val MIN_ROW_HEIGHT_DP = 56

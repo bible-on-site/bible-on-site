@@ -388,11 +388,19 @@ public sealed class ReaderCarousel
 
         var position = _ui.Carousel.Position;
         object? itemAtPosition = position >= 0 && position < list.Items.Count ? list.Items[position] : null;
+        // CurrentItem is deliberately not consulted here: MAUI never propagates
+        // Position into it for programmatic scrolls on Windows — its
+        // InitialPositionSet stays false when the first native measure precedes
+        // the item source, and the codebase already treats CurrentItem as
+        // unreliable after a programmatic ScrollTo. Position is the logical
+        // truth this reader publishes itself, so the item at Position is the
+        // correct anchoring target. Gating on the stale CurrentItem instead
+        // disabled every correction beyond the initial unit: the panel's
+        // virtualized slot estimates keep shifting through the realization
+        // storm while the scroll offset stays behind on the neighbour (#2766).
         if (!list.IsLoaded || list.ActualWidth <= 0 || list.ActualHeight <= 0 ||
             list.ItemsPanelRoot is null || position < 0 || position >= list.Items.Count ||
-            _ui.Carousel.CurrentItem is not { } current ||
-            itemAtPosition is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry ||
-            !Equals(entry.Item, current))
+            itemAtPosition is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry)
         {
             return;
         }
@@ -433,7 +441,6 @@ public sealed class ReaderCarousel
                     !ReferenceEquals(_resnapList, list) ||
                     !Equals(_resnapRealizationEntry, realizationItem) ||
                     _ui.Carousel.Position != realizationPosition ||
-                    !Equals(_ui.Carousel.CurrentItem, realizationItem) ||
                     realizationPosition >= list.Items.Count ||
                     list.Items[realizationPosition] is not Microsoft.Maui.Controls.Platform.ItemTemplateContext currentEntry ||
                     !Equals(currentEntry.Item, realizationItem))
@@ -461,7 +468,10 @@ public sealed class ReaderCarousel
         // Alignment gate: once the current item already sits centered, touching
         // the scroll viewer at all can only harm — WinUI's own anchoring often
         // keeps the position correct across a resize and no re-snap is needed.
-        if (FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list) is not { } scrollViewer)
+        // The watcher cache doubles as the scroll-viewer lookup: the continuous
+        // invariant enforcement evaluates on every layout pass, so re-walking
+        // the visual tree each time is wasted work.
+        if ((_watchedScrollViewer ?? FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list)) is not { } scrollViewer)
         {
             return;
         }
@@ -473,8 +483,14 @@ public sealed class ReaderCarousel
         var target = slot.X - ((scrollViewer.ViewportWidth - container.ActualWidth) / 2);
         if (Math.Abs(scrollViewer.HorizontalOffset - target) <= 1)
         {
-            _postLoadResnapPending = false;
-            DetachResnapLayout();
+            // Aligned — but deliberately stay subscribed. The panel keeps
+            // re-estimating unrealized slot positions while virtualization
+            // realizes containers at their measured width, and a jump that is
+            // aligned at this instant can drift out of alignment hundreds of
+            // milliseconds later without firing any ViewChanged: the pure
+            // extent shift produces none. Users cannot pan this carousel on
+            // Windows, so continuous enforcement never fights input — it is
+            // exactly the logical/physical invariant the reader depends on.
             return;
         }
 

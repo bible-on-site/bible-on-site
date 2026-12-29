@@ -90,6 +90,9 @@ class PerekReaderSurface(
     /** Reports the visible reading position after user-driven or intentional reading movement. */
     internal var onPasukPositionChanged: ((perekId: Int, anchor: PasukViewportAnchor) -> Unit)? = null
 
+    /** Selection-mode entry vibration; tests substitute observation while production vibrates best-effort. */
+    internal var triggerSelectionHaptics: () -> Unit = { SelectionHaptics.trigger(context) }
+
     private val pasukLandingRequest = PasukLandingRequest()
 
     /** Whether an intentional scripture/commentary landing still waits for content settlement. */
@@ -181,6 +184,12 @@ class PerekReaderSurface(
 
     /** The floating chapter-search overlay — created when the composition supplies search services. */
     internal val searchOverlay: ReaderSearchOverlay? = environments.search?.let { ReaderSearchOverlay(this, it) }
+
+    internal val typography = ReaderTypographyObserver(preferences) {
+        refreshPerushimPages()
+        perushimChrome.focusedPasuk.displayInputsChanged()
+        reanchorReadingPosition()
+    }
 
     /** Controller events are one cohesive inbound adapter instead of surface-level behavior. */
     private val controllerListener = ControllerListener()
@@ -420,6 +429,7 @@ class PerekReaderSurface(
                 true
             }
             perushimChrome.selector.close() -> true
+            articleMode.open && articleMode.closeDetail() -> true
             articleMode.open -> {
                 articleMode.show(false)
                 true
@@ -445,6 +455,7 @@ class PerekReaderSurface(
         chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()
+        typography.release()
         searchOverlay?.close()
         perushimChrome.close()
         controller.close()
@@ -518,8 +529,12 @@ class PerekReaderSurface(
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
+                val enteringSelection = !controller.selectionActive
                 chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
+                if (enteringSelection && controller.selectionActive) {
+                    triggerSelectionHaptics()
+                }
             }
         }
 

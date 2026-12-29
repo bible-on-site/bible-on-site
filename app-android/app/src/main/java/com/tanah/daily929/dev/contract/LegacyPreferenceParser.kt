@@ -23,7 +23,10 @@ object LegacyPreferenceParser {
      * `null`, malformed, wrong-typed, or corrupt values as an empty set; the
      * underlying preference write is never partially salvaged.
      */
-    fun parseBookmarkedPerakim(raw: String?): Set<Int> {
+    fun parseBookmarkedPerakim(raw: String?): Set<Int> = decodeBookmarkedPerakim(raw).orEmpty()
+
+    /** Like [parseBookmarkedPerakim], but null marks a corrupt value so callers can report the reset. */
+    fun decodeBookmarkedPerakim(raw: String?): Set<Int>? {
         if (raw.isNullOrEmpty()) {
             return emptySet()
         }
@@ -35,7 +38,7 @@ object LegacyPreferenceParser {
                 decodeBookmarkArray(element)
             }
         } catch (_: IllegalArgumentException) {
-            emptySet()
+            null
         }
     }
 
@@ -44,7 +47,11 @@ object LegacyPreferenceParser {
      * entries, and discard entries whose perek is not bookmarked. Corrupt or
      * wrong-typed JSON loses only the labels, never the bookmark ids.
      */
-    fun parseBookmarkedPerekNames(raw: String?, bookmarkedPerakim: Set<Int>): Map<Int, String> {
+    fun parseBookmarkedPerekNames(raw: String?, bookmarkedPerakim: Set<Int>): Map<Int, String> =
+        decodeBookmarkedPerekNames(raw, bookmarkedPerakim).orEmpty()
+
+    /** Like [parseBookmarkedPerekNames], but null marks a corrupt value so callers can report the reset. */
+    fun decodeBookmarkedPerekNames(raw: String?, bookmarkedPerakim: Set<Int>): Map<Int, String>? {
         if (raw.isNullOrEmpty()) {
             return emptyMap()
         }
@@ -56,9 +63,10 @@ object LegacyPreferenceParser {
                 decodeBookmarkNames(element, bookmarkedPerakim)
             }
         } catch (_: IllegalArgumentException) {
-            emptyMap()
+            null
         }
     }
+
 
     private fun decodeBookmarkArray(element: JsonElement): Set<Int> {
         require(element is JsonArray) { "bookmarkedPerakim must be an array" }

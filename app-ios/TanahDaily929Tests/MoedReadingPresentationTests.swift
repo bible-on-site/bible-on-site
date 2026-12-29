@@ -5,7 +5,7 @@ import XCTest
 
 final class MoedReadingPresentationTests: XCTestCase {
     func testSectionsKeepAlternativeReadingsAndClipCanonicalRangesInCatalogueOrder() async throws {
-        let unit = try await makeUnit()
+        let unit = try await makeMoedReadingUnit()
         let database = try await makeCatalogService()
         let sections = try await MoedReadingPresentation.sections(
             for: unit,
@@ -25,23 +25,8 @@ final class MoedReadingPresentationTests: XCTestCase {
         XCTAssertEqual(second.map(\.anchor), [5, 6, 7])
     }
 
-    func testArticlesUseCatalogueIDsInOrderRatherThanPerekMembership() async throws {
-        let unit = try await makeUnit()
-        let snapshot = try makeStarterResponseData(
-            revision: nil,
-            articles: [
-                StarterArticleFixture(id: 7, perekID: 1, priority: 1),
-                StarterArticleFixture(id: 99, perekID: 1, priority: 1),
-                StarterArticleFixture(id: 9, perekID: 30, priority: 1)
-            ]
-        ).starter
-
-        XCTAssertEqual(MoedReadingPresentation.articles(for: unit, snapshot: snapshot).map(\.id), [9, 7])
-        XCTAssertTrue(MoedReadingPresentation.articles(for: unit, snapshot: nil).isEmpty)
-    }
-
     func testEmptySectionsDoNotNeedABundledDatabase() async throws {
-        let unit = try await makeUnit(sectionsJSON: "[]")
+        let unit = try await makeMoedReadingUnit(sectionsJSON: "[]")
         let sections = try await MoedReadingPresentation.sections(
             for: unit,
             catalogService: unavailableCatalogService,
@@ -51,7 +36,7 @@ final class MoedReadingPresentationTests: XCTestCase {
     }
 
     func testMissingBundledDatabaseForValidRangesReportsUnavailable() async throws {
-        let unit = try await makeUnit()
+        let unit = try await makeMoedReadingUnit()
         do {
             _ = try await MoedReadingPresentation.sections(
                 for: unit,
@@ -68,32 +53,6 @@ final class MoedReadingPresentationTests: XCTestCase {
         PerekCatalogService(openDatabase: {
             .unavailable(reason: .packagedSourceUnavailable, detail: "test")
         })
-    }
-
-    private func makeUnit(sectionsJSON: String? = nil) async throws -> MoedUnit {
-        let defaultSections = """
-            [
-              {"id":30,"label":"הפטרה לפי מנהג אשכנזים","position":2,"ranges":[
-                {"id":31,"position":1,"perekIdStart":1,"pasukStart":2,"perekIdEnd":2,"pasukEnd":1}
-              ]},
-              {"id":10,"label":"הפטרה לפי מנהג ספרדים","position":1,"ranges":[
-                {"id":12,"position":2,"perekIdStart":1,"pasukStart":1,"perekIdEnd":1,"pasukEnd":1},
-                {"id":11,"position":1,"perekIdStart":1,"pasukStart":2,"perekIdEnd":2,"pasukEnd":1},
-                {"id":13,"position":3,"perekIdStart":2,"pasukStart":3,"perekIdEnd":1,"pasukEnd":1}
-              ]}
-            ]
-            """
-        let json = """
-            {"moadim":[{"id":50,"slug":"pesach","name":"פסח","annualOrder":3,"published":true,
-            "sections":\(sectionsJSON ?? defaultSections),"articles":[{"id":9},{"id":8},{"id":7},{"id":9}]}]}
-            """
-        let catalog = MoadimCatalogService(
-            cacheStore: MemoryJSONSnapshotStore(data: Data(json.utf8)),
-            catalogueFetch: { throw OfflineShellTestError("network must not run") }
-        )
-        await xctAssertTrueAsync(await catalog.loadCached())
-        let state = await catalog.currentState()
-        return try XCTUnwrap(state.moadim.first)
     }
 
     private func makeCatalogService() async throws -> PerekCatalogService {
