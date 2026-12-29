@@ -1,0 +1,274 @@
+.page {
+	padding: 88px 0 48px;
+}
+
+.breadcrumb,
+.heading,
+.toolbar,
+.unitNav {
+	margin-inline: auto;
+	padding-inline: 16px;
+	max-width: 1280px;
+}
+
+.breadcrumb {
+	display: flex;
+	gap: 8px;
+	font-size: 0.9rem;
+	color: var(--link-accent);
+}
+
+.heading {
+	margin-block: 8px 12px;
+	font-size: 1.8rem;
+	font-weight: 700;
+	color: var(--pasuk-num-color);
+}
+
+.refSpan {
+	margin-inline-start: 12px;
+	font-size: 0.95rem;
+	font-weight: 400;
+	color: var(--muted-text);
+}
+
+.toStart {
+	margin-inline-start: auto;
+	align-self: center;
+	color: var(--link-accent);
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin-block-end: 16px;
+}
+
+.choice {
+	display: flex;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	overflow: hidden;
+}
+
+.choice label {
+	cursor: pointer;
+}
+
+.choice input {
+	position: absolute;
+	opacity: 0;
+}
+
+.choice span {
+	display: block;
+	padding: 10px 14px;
+	min-height: 44px;
+	background: var(--surface-elevated);
+	color: var(--foreground);
+}
+
+.choice input:checked + span {
+	background: var(--accent-600);
+	color: #ffffff;
+}
+
+.choice input:focus-visible + span {
+	outline: 3px solid var(--link-accent);
+	outline-offset: -5px;
+}
+
+.choice input:checked:focus-visible + span {
+	outline-color: #ffffff;
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+/* The parchment stays light with black ink in every color scheme: it
+   depicts a physical scroll. */
+.scroll {
+	--parchment: #f4e9d0;
+	--parchment-edge: #e2d0a8;
+	--ink: #17130d;
+	--margin-ink: #6b4a1f;
+	/* Letter size of the scroll side; rows and columns are sized from it. */
+	--letter-size: calc(
+		min(25px, (100vw - 92px) / 19.5) *
+		var(--perek-font-scale, 1)
+	);
+	/* Vocalized size per face, so its longest row still fits the column. */
+	--pointed-fit: 0.9;
+	display: flex;
+	gap: calc(var(--letter-size) * 2.4);
+	overflow-x: auto;
+	padding: 24px calc(var(--letter-size) * 1.6) 32px;
+	color: var(--ink);
+	background:
+		linear-gradient(
+			var(--parchment-edge),
+			transparent 28px calc(100% - 28px),
+			var(--parchment-edge)
+		),
+		var(--parchment);
+	border-block: 1px solid #c9b27f;
+}
+
+.scroll:focus-visible {
+	outline: 3px solid var(--link-accent);
+	outline-offset: -3px;
+}
+
+:global(html[data-a11y-contrast="high"]) .scroll {
+	--parchment: #ffffff;
+	--parchment-edge: #ffffff;
+	--ink: #000000;
+	--margin-ink: #000000;
+}
+
+.column {
+	flex: none;
+}
+
+.columnTitle {
+	margin: 0 0 12px;
+	font-size: 0.9rem;
+	font-weight: 600;
+	padding-inline-start: 44px;
+	color: var(--margin-ink);
+}
+
+.scroll[data-view="scroll"] .columnTitle {
+	padding-inline-start: 0;
+}
+
+.sides {
+	display: flex;
+	gap: calc(var(--letter-size) * 1.6);
+}
+
+.pointed,
+.written {
+	width: calc(var(--column-ems) * var(--letter-size));
+}
+
+.pointed {
+	box-sizing: content-box;
+	padding-inline-start: 44px;
+	font-family:
+		var(--font-al-heperek), var(--font-tanakh-taamey), var(--font-tanakh), serif;
+}
+
+:global(:root[data-tanakh-font="noto"]) .pointed {
+	--pointed-fit: 0.92;
+	font-family: var(--font-tanakh), serif;
+}
+
+:global(:root[data-tanakh-font="taamey"]) .pointed {
+	--pointed-fit: 1.04;
+	font-family: var(--font-tanakh-taamey), var(--font-tanakh), serif;
+}
+
+.written {
+	font-family: var(--font-al-heperek), serif;
+}
+
+.scroll[data-view="scroll"] .pointed,
+.scroll[data-view="pointed"] .written {
+	display: none;
+}
+
+.row {
+	position: relative;
+	scroll-margin: 96px calc(var(--letter-size) * 3);
+	height: calc(var(--letter-size) * 1.55);
+	line-height: calc(var(--letter-size) * 1.55);
+	white-space: nowrap;
+	text-align: justify;
+	text-align-last: justify;
+}
+
+.pointed .row {
+	font-size: calc(var(--letter-size) * var(--pointed-fit));
+}
+
+.written .row {
+	width: calc(100% / var(--stretch));
+	font-size: var(--letter-size);
+	transform: scaleX(var(--stretch));
+	transform-origin: right;
+}
+
+/* An open section leaves the rest of its row blank. */
+.row[data-spacing="open"] {
+	text-align-last: start;
+}
+
+/* Closed sections and the songs: the words keep their natural width and
+   the space between the groups takes what remains of the row. */
+.row[data-spacing="gap"] {
+	display: flex;
+	justify-content: space-between;
+}
+
+.margin {
+	position: absolute;
+	inset-inline-end: calc(100% + 6px);
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	height: 100%;
+	font-family: var(--font-al-heperek), sans-serif;
+	font-size: 11px;
+	line-height: 1.15;
+	text-align-last: end;
+	color: var(--margin-ink);
+}
+
+.row [data-outside] {
+	opacity: 0.38;
+}
+
+:global(html[data-a11y-contrast="high"]) .row [data-outside] {
+	opacity: 0.7;
+}
+
+.row [data-letter="large"] {
+	font-size: 1.4em;
+	line-height: 0;
+}
+
+.row [data-letter="small"] {
+	font-size: 0.65em;
+	line-height: 0;
+}
+
+/* The severed vav of שלום (במדבר כה יב). */
+.row [data-letter="broken"] {
+	background: linear-gradient(
+		var(--ink) 52%,
+		transparent 52% 58%,
+		var(--ink) 58%
+	);
+	background-clip: text;
+	color: transparent;
+}
+
+.unitNav {
+	display: flex;
+	justify-content: space-between;
+	margin-block-start: 24px;
+	color: var(--link-accent);
+}
+
+.unitNavNext {
+	margin-inline-start: auto;
+}

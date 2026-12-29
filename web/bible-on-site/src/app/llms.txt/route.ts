@@ -63,6 +63,9 @@ crawling.
 - /929/authors and /929/authors/{author} - author attribution pages.
 - [פרשה על הפרק](/פרשה) - /פרשה/{parasha}: synagogue Torah readings
   including auxiliary Haftarah readings per custom.
+- [תיקון קוראים](/תיקון-קוראים) - /תיקון-קוראים/{parasha}: the same Torah
+  readings laid out in the 245 columns and 42 rows of a Torah scroll,
+  the written spelling facing the vocalized text.
 - [מסורה על הפרק](/מסורה) - /מסורה/{unitId}: Masoretic stuma/ptuha
   parasha units, including mid-verse boundaries.
 - [מועדים](/מועדים) - /מועדים/{slug}: published festival readings.

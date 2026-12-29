@@ -1,0 +1,64 @@
+# Plan: תיקון קוראים in scroll layout
+
+**Status:** the website view is implemented; the native steps below are not.
+
+The scroll layout ([torah-scroll-layout.md](../data/torah-scroll-layout.md))
+is one shared source. Every client renders the same 245 columns of 42 rows and
+never wraps rows on its own.
+
+## Website
+
+`/תיקון-קוראים` lists the 54 parashot, and `/תיקון-קוראים/{parasha}` shows the
+columns each one is written on: the scroll spelling facing the vocalized text,
+row against row, both in Al Heperek. The reader can show one side alone.
+
+Possible later additions: joined parashot, weekday and variant aliyot, festival
+readings, and recitation that follows the rows.
+
+## Native apps
+
+### 1. Offline content pack
+
+Export the layout into the bundled scripture SQLite, next to the aliyah tables:
+
+- `tanah_scroll_row`: column, row, whether an open section ends it.
+- `tanah_scroll_block`: column, row, block, separator, and the first and last
+  word coordinates.
+- `tanah_scroll_word`: coordinate, written letters where they differ from the
+  corpus, special letter index and form.
+- `tanah_scroll_source`: provenance and license.
+
+The schema goes in `data/sqlite/tanah_structure.sql` and the writer in
+`data/sefaria/pipelines/tanah-view/src/reading_units.rs`, called from
+`commands/sqlite.rs`. Add the layout JSON to the `perushim_pipeline` inputs in
+`devops/github/ci/determine-changes.ts`, then regenerate the pack and extend
+the bundled database contracts of both apps. Rust tests repeat the word
+coverage and letter-count checks.
+
+### 2. Android
+
+`TikkunFlowView` wraps words greedily to the screen width, so its rows are not
+the rows of a scroll. In the Parasha reader, feed it the exported rows instead:
+one line per scroll row, scaled so the longest row fits, and the section and
+song spaces from the blocks. The greedy flow stays for books outside the Torah
+and for the chapter reader.
+
+A phone in portrait shows one side at a time, and the existing tap that toggles
+the marks switches between the scroll spelling and the vocalized text without
+moving a row. Tablets and landscape show both sides.
+
+### 3. iOS
+
+iOS has no tikkun mode. Add one to the Parasha unit pages
+(`ReadingUnitFlipBookPageView`), one scroll column per page, with the same
+toggle and scaling as Android.
+
+### 4. Existing MAUI app
+
+It receives the regenerated pack only. Its tikkun mode stays as it is.
+
+### Order
+
+Ship the content pack first, since both apps need it. Then Android, which
+already has a tikkun surface and settings, and iOS last. Each is its own pull
+request.
