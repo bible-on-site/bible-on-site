@@ -93,33 +93,67 @@
 	clip-path: inset(50%);
 }
 
-/* The parchment stays light with black ink in every color scheme: it
-   depicts a physical scroll. */
-.scroll {
-	--parchment: #f4e9d0;
-	--parchment-edge: #e2d0a8;
+/* The Sefer Torah on the reading table, open between its rollers. The
+   parchment stays light with black ink in every color scheme: it depicts a
+   physical scroll. */
+.stage {
+	--parchment: #f1e4c6;
 	--ink: #17130d;
 	--margin-ink: #6b4a1f;
+	--scored: rgb(107 74 31 / 26%);
+	--roll-min: 24px;
+	--roll-growth: 44px;
+	/* Room beside a column for the rolls, the padding and the margin notes. */
+	--beside: 208px;
 	/* Letter size of the scroll side; rows and columns are sized from it. */
 	--letter-size: calc(
-		min(25px, (100vw - 92px) / 19.5) *
+		min(25px, (100vw - var(--beside)) / 19.5) *
 		var(--perek-font-scale, 1)
 	);
 	/* Vocalized size per face, so its longest row still fits the column. */
 	--pointed-fit: 0.9;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	padding: 58px 12px;
+	color: var(--ink);
+	background: radial-gradient(ellipse at center, #243f73, #14264a);
+}
+
+@media (max-width: 700px) {
+	.stage {
+		--roll-min: 12px;
+		--roll-growth: 14px;
+		--beside: 152px;
+		padding: 40px 4px;
+	}
+
+	.stage[data-view="scroll"] {
+		--beside: 108px;
+	}
+}
+
+.scroll {
 	display: flex;
 	gap: calc(var(--letter-size) * 2.4);
 	overflow-x: auto;
-	padding: 24px calc(var(--letter-size) * 1.6) 32px;
-	color: var(--ink);
+	scrollbar-width: none;
+	/* The lower margin of a scroll is wider than the upper one. */
+	padding: calc(var(--letter-size) * 2.2) calc(var(--letter-size) * 0.8)
+		calc(var(--letter-size) * 3);
 	background:
 		linear-gradient(
-			var(--parchment-edge),
-			transparent 28px calc(100% - 28px),
-			var(--parchment-edge)
+			to right,
+			rgb(70 44 12 / 38%),
+			transparent 26px calc(100% - 26px),
+			rgb(70 44 12 / 38%)
 		),
 		var(--parchment);
-	border-block: 1px solid #c9b27f;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.scroll {
+		scroll-behavior: smooth;
+	}
 }
 
 .scroll:focus-visible {
@@ -127,15 +161,184 @@
 	outline-offset: -3px;
 }
 
-:global(html[data-a11y-contrast="high"]) .scroll {
+/* A roller: the wound parchment on its wooden stave, with a disc and a
+   handle at either end. Pressing it rolls the scroll one column. */
+.roller {
+	position: relative;
+	box-sizing: content-box;
+	width: calc(var(--roll-min) + var(--roll-growth) * var(--wound));
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.roll {
+	display: block;
+	height: 100%;
+	background:
+		linear-gradient(
+			to right,
+			rgb(48 28 6 / 62%),
+			transparent 38%,
+			rgb(255 250 232 / 45%) 50%,
+			transparent 64%,
+			rgb(48 28 6 / 62%)
+		),
+		repeating-linear-gradient(
+			to right,
+			rgb(107 74 31 / 30%) 0 1px,
+			transparent 1px 9px
+		)
+		var(--turned, 0) 0,
+		var(--parchment);
+}
+
+.roller::before,
+.roller::after {
+	--wood: linear-gradient(
+		to right,
+		#3d210c,
+		#8a5426 30%,
+		#c48a4e 48%,
+		#8a5426 66%,
+		#3d210c
+	);
+	content: "";
+	position: absolute;
+	inset-inline: -6px;
+	height: 52px;
+	background:
+		var(--wood) center bottom / 100% 12px no-repeat,
+		var(--wood) center top / 16px 100% no-repeat;
+}
+
+.roller::before {
+	bottom: 100%;
+	border-radius: 8px 8px 3px 3px;
+}
+
+.roller::after {
+	top: 100%;
+	transform: scaleY(-1);
+	border-radius: 8px 8px 3px 3px;
+}
+
+@media (max-width: 700px) {
+	.roller::before,
+	.roller::after {
+		inset-inline: -3px;
+		height: 36px;
+		background-size:
+			100% 9px,
+			10px 100%;
+	}
+}
+
+.roller:focus-visible {
+	outline: 3px solid #ffffff;
+	outline-offset: 2px;
+}
+
+/* The case (תיק): a rigid cylinder standing upright and opened like a book,
+   a lined silver half around each roll, with domed caps and finials. */
+.stage[data-casing="tik"] {
+	--shell: 18px;
+	--finial: 22px;
+	--silver: linear-gradient(
+		to right,
+		#6f7580,
+		#dfe3e8 22%,
+		#9aa1ab 45%,
+		#f4f6f8 62%,
+		#8b929c 82%,
+		#5c626c
+	);
+	padding: 96px 12px 30px;
+}
+
+.stage[data-casing="tik"] .roller {
+	padding-inline: var(--shell);
+	background:
+		linear-gradient(#6b1423, #6b1423) center / calc(100% - 10px) 100% no-repeat,
+		var(--silver);
+}
+
+.stage[data-casing="tik"] .roller::before {
+	inset-inline: 0;
+	height: 92px;
+	border-radius: 0;
+	/* Finial, its neck, and the dome with an engraved band. */
+	background:
+		radial-gradient(
+			circle closest-side,
+			#ffffff,
+			#aab0b9 50%,
+			#666c76 94%,
+			transparent
+		)
+		center top / var(--finial) var(--finial) no-repeat,
+		var(--silver) center 12px / 5px 32px no-repeat,
+		linear-gradient(#4d535d, #4d535d) center bottom 7px / 100% 2px no-repeat,
+		var(--silver) center bottom / 100% 14px no-repeat,
+		radial-gradient(
+			ellipse 50% 100% at 50% 100%,
+			#eef1f4,
+			#a3aab4 60%,
+			#636974 98%,
+			transparent 100%
+		)
+		center bottom 14px / 100% 40px no-repeat;
+}
+
+.stage[data-casing="tik"] .roller::after {
+	inset-inline: -3px;
+	height: 20px;
+	border-radius: 0 0 4px 4px;
+	transform: none;
+	background:
+		linear-gradient(#4d535d, #4d535d) center 8px / 100% 2px no-repeat,
+		var(--silver);
+}
+
+@media (max-width: 700px) {
+	.stage[data-casing="tik"] {
+		--shell: 5px;
+		--finial: 13px;
+		--roll-growth: 10px;
+		padding: 96px 4px 26px;
+	}
+
+	.stage[data-casing="tik"] .roller {
+		background-size:
+			calc(100% - 4px) 100%,
+			auto;
+	}
+}
+
+:global(html[data-a11y-contrast="high"]) .stage {
 	--parchment: #ffffff;
-	--parchment-edge: #ffffff;
 	--ink: #000000;
 	--margin-ink: #000000;
+	--scored: transparent;
 }
 
 .column {
+	position: relative;
 	flex: none;
+}
+
+/* The sinew stitches that join one parchment sheet to the next. */
+.column[data-seam]::after {
+	content: "";
+	position: absolute;
+	inset-block: calc(var(--letter-size) * -2.2) calc(var(--letter-size) * -3);
+	inset-inline-end: calc(var(--letter-size) * -1.2 - 3px);
+	width: 6px;
+	background:
+		repeating-linear-gradient(#fffaf0 0 9px, transparent 9px 17px) center / 2px
+		100% no-repeat,
+		linear-gradient(to right, transparent, rgb(70 44 12 / 45%) 50%, transparent);
 }
 
 .columnTitle {
@@ -146,8 +349,13 @@
 	color: var(--margin-ink);
 }
 
-.scroll[data-view="scroll"] .columnTitle {
-	padding-inline-start: 0;
+/* A scroll carries no column numbers; assistive technology keeps them. */
+.stage[data-view="scroll"] .columnTitle {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
 }
 
 .sides {
@@ -181,8 +389,8 @@
 	font-family: var(--font-al-heperek), serif;
 }
 
-.scroll[data-view="scroll"] .pointed,
-.scroll[data-view="pointed"] .written {
+.stage[data-view="scroll"] .pointed,
+.stage[data-view="pointed"] .written {
 	display: none;
 }
 
@@ -205,6 +413,10 @@
 	font-size: var(--letter-size);
 	transform: scaleX(var(--stretch));
 	transform-origin: right;
+	/* The scored line the letters hang from. */
+	background:
+		linear-gradient(var(--scored), var(--scored)) 0
+		calc(var(--letter-size) * 0.36) / 100% 1px no-repeat;
 }
 
 /* An open section leaves the rest of its row blank. */
@@ -234,7 +446,7 @@
 }
 
 .row [data-outside] {
-	opacity: 0.38;
+	opacity: 0.5;
 }
 
 :global(html[data-a11y-contrast="high"]) .row [data-outside] {

@@ -23,6 +23,12 @@ test.describe("תיקון קוראים", () => {
 		page,
 	}) => {
 		await page.goto(unitPath("נח"));
+		await expect(async () => {
+			await page.getByText("זה מול זה", { exact: true }).click();
+			await expect(page.locator("#pointed-parasha-start")).toBeVisible({
+				timeout: 1000,
+			});
+		}).toPass();
 		await page.evaluate(() => document.fonts.ready.then(() => undefined));
 		const problems = await page.evaluate(() => {
 			const found: string[] = [];
@@ -46,19 +52,33 @@ test.describe("תיקון קוראים", () => {
 		expect(problems).toEqual([]);
 	});
 
-	test("remembers the chosen view", async ({ page }) => {
+	test("opens as a Sefer Torah and remembers another view", async ({
+		page,
+	}) => {
 		await page.goto(unitPath("נח"));
-		const scroll = page.getByRole("region", { name: "עמודי ספר התורה" });
-		// Inputs are visually hidden; readers press their labels.
+		const pointed = page.locator("#pointed-parasha-start");
+		await expect(page.locator("#written-parasha-start")).toBeVisible();
+		await expect(pointed).toBeHidden();
+		// A press before hydration is lost, so press until it takes.
 		await expect(async () => {
-			await page.getByText("ללא ניקוד", { exact: true }).click();
-			await expect(scroll).toHaveAttribute("data-view", "scroll", {
-				timeout: 1000,
-			});
+			await page.getByText("ניקוד וטעמים", { exact: true }).click();
+			await expect(pointed).toBeVisible({ timeout: 1000 });
 		}).toPass();
 		await page.reload();
-		await expect(scroll).toHaveAttribute("data-view", "scroll");
-		await expect(page.locator("#pointed-parasha-start")).toBeHidden();
+		await expect(pointed).toBeVisible();
+		await expect(page.locator("#written-parasha-start")).toBeHidden();
+	});
+
+	test("rolls to the next column with the roller", async ({ page }) => {
+		await page.goto(unitPath("נח"));
+		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
+		const position = () => parchment.evaluate((element) => element.scrollLeft);
+		await expect(async () => {
+			await page.getByRole("button", { name: "גלילה לעמוד הבא" }).click();
+			await expect.poll(position, { timeout: 1000 }).toBeLessThan(-400);
+		}).toPass();
+		await page.getByRole("button", { name: "גלילה לעמוד הקודם" }).click();
+		await expect.poll(position).toBeGreaterThan(-100);
 	});
 
 	test("redirects a numeric parasha to its Hebrew name", async ({ page }) => {

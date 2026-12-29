@@ -13,24 +13,37 @@ export const writtenLetters = (pointed: string) =>
 	pointed.replace(/[^א-ת'-]/g, "");
 
 export const TIQQUN_VIEWS = [
+	{ id: "scroll", label: "ספר תורה" },
 	{ id: "both", label: "זה מול זה" },
-	{ id: "scroll", label: "ללא ניקוד" },
 	{ id: "pointed", label: "ניקוד וטעמים" },
 ] as const;
 export type TiqqunView = (typeof TIQQUN_VIEWS)[number]["id"];
 
+/**
+ * What holds the scroll. Named by the object rather than by community:
+ * the upright case is a Mizrahi and Yemenite custom, while other Sephardi
+ * communities read from bare rollers as Ashkenazim do.
+ */
+export const TIQQUN_CASINGS = [
+	{ id: "rollers", label: "עצי חיים" },
+	{ id: "tik", label: "תיק" },
+] as const;
+export type TiqqunCasing = (typeof TIQQUN_CASINGS)[number]["id"];
+
 export interface TiqqunSettings {
 	view: TiqqunView;
+	casing: TiqqunCasing;
 }
 
 export const DEFAULT_TIQQUN_SETTINGS: TiqqunSettings = {
-	view: "both",
+	view: "scroll",
+	casing: "rollers",
 };
 
 export const TIQQUN_SETTINGS_KEY = "tiqqunSettings";
 const CHANGE_EVENT = "tiqqun-settings-changed";
 
-/** Parses stored settings, falling back to the default on anything unknown. */
+/** Parses stored settings, falling back per field on anything unknown. */
 export function parseTiqqunSettings(stored: string | null): TiqqunSettings {
 	let raw: Partial<TiqqunSettings> | null = null;
 	try {
@@ -42,6 +55,9 @@ export function parseTiqqunSettings(stored: string | null): TiqqunSettings {
 		view:
 			TIQQUN_VIEWS.find(({ id }) => id === raw?.view)?.id ??
 			DEFAULT_TIQQUN_SETTINGS.view,
+		casing:
+			TIQQUN_CASINGS.find(({ id }) => id === raw?.casing)?.id ??
+			DEFAULT_TIQQUN_SETTINGS.casing,
 	};
 }
 

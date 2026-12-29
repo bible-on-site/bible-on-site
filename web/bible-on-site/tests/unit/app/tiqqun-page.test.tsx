@@ -174,19 +174,76 @@ describe("תיקון קוראים parasha page", () => {
 		}
 	});
 
-	it("shows the chosen side, and remembers it", async () => {
+	it("shows the chosen side and casing, and remembers them", async () => {
 		await renderUnit("וזאת-הברכה");
 		expect(screen.queryByRole("link", { name: /^לפרשת בראשית/ })).toBeNull();
-		const scroll = screen.getByRole("region", { name: "עמודי ספר התורה" });
+		const stage = screen.getByRole("region", {
+			name: "עמודי ספר התורה",
+		}).parentElement;
 		const toStart = screen.getByRole("link", { name: "לתחילת הפרשה" });
-		expect(scroll).toHaveAttribute("data-view", "both");
-		expect(toStart).toHaveAttribute("href", "#pointed-parasha-start");
-		const view = within(screen.getByRole("group", { name: "תצוגה" }));
-		fireEvent.click(view.getByRole("radio", { name: "ללא ניקוד" }));
-		expect(scroll).toHaveAttribute("data-view", "scroll");
+		expect(stage).toHaveAttribute("data-view", "scroll");
 		expect(toStart).toHaveAttribute("href", "#written-parasha-start");
+		const view = within(screen.getByRole("group", { name: "תצוגה" }));
+		fireEvent.click(view.getByRole("radio", { name: "זה מול זה" }));
+		expect(stage).toHaveAttribute("data-view", "both");
+		expect(stage).toHaveAttribute("data-casing", "rollers");
+		fireEvent.click(screen.getByRole("radio", { name: "תיק" }));
+		expect(stage).toHaveAttribute("data-casing", "tik");
+		expect(toStart).toHaveAttribute("href", "#pointed-parasha-start");
 		expect(JSON.parse(localStorage.getItem("tiqqunSettings") ?? "")).toEqual({
-			view: "scroll",
+			view: "both",
+			casing: "tik",
 		});
+	});
+
+	it("rolls one column per press and stops at the ends", async () => {
+		await renderUnit("נח");
+		const parchment = screen.getByRole("region", { name: "עמודי ספר התורה" });
+		// Columns run right to left, 100px each; the second one is open.
+		Array.from(parchment.children).forEach((column, index) => {
+			column.getBoundingClientRect = () =>
+				new DOMRect(100 - index * 100, 0, 100, 100);
+		});
+		parchment.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+		const scrollBy = jest.fn();
+		parchment.scrollBy = scrollBy;
+		const next = screen.getByRole("button", { name: "גלילה לעמוד הבא" });
+		const previous = screen.getByRole("button", { name: "גלילה לעמוד הקודם" });
+		fireEvent.click(next);
+		expect(scrollBy).toHaveBeenLastCalledWith({ left: -100 });
+		fireEvent.click(previous);
+		expect(scrollBy).toHaveBeenLastCalledWith({ left: 100 });
+
+		parchment.getBoundingClientRect = () => new DOMRect(100, 0, 100, 100);
+		fireEvent.click(previous);
+		expect(scrollBy).toHaveBeenCalledTimes(2);
+	});
+
+	it("winds the parchment from one roller to the other", async () => {
+		const wound = () =>
+			screen
+				.getAllByRole("button", { name: /^גלילה לעמוד/ })
+				.map((roller) => Number(roller.style.getPropertyValue("--wound")));
+		const { unmount } = await renderUnit("בראשית");
+		expect(wound()).toEqual([0, expect.closeTo(0.988, 2)]);
+		unmount();
+		await renderUnit("וזאת-הברכה");
+		expect(wound()).toEqual([expect.closeTo(0.99, 1), 0]);
+
+		const parchment = screen.getByRole("region", { name: "עמודי ספר התורה" });
+		parchment.scrollLeft = -40;
+		fireEvent.scroll(parchment);
+		expect(parchment.parentElement?.style.getPropertyValue("--turned")).toBe(
+			"-40px",
+		);
+	});
+
+	it("sews the sheets together every fourth column", async () => {
+		await renderUnit("נח");
+		const seams = Array.from(
+			document.querySelectorAll("[data-seam]"),
+			(column) => column.getAttribute("aria-labelledby"),
+		);
+		expect(seams).toEqual(["column-8", "column-12"]);
 	});
 });

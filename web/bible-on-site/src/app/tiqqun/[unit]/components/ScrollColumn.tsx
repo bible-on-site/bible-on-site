@@ -21,6 +21,9 @@ const MAX_LETTER_STRETCH = 1.12;
 /** Room for the hyphen הסתר שם השם may add to a name, in ems. */
 const HYPHEN_WIDTH = 0.35;
 
+/** Parchment sheets are sewn together every few columns; four is common. */
+const COLUMNS_PER_SHEET = 4;
+
 type Side = "pointed" | "written";
 
 function writtenWord({ written, pointed, special }: ScrollWord): ReactNode {
@@ -173,6 +176,7 @@ export function ScrollColumn({ column }: { column: Column }) {
 	return (
 		<section
 			className={styles.column}
+			data-seam={column.number % COLUMNS_PER_SHEET === 0 ? "" : undefined}
 			style={{ "--column-ems": column.width.toFixed(2) } as CSSProperties}
 			aria-labelledby={`column-${column.number}`}
 		>

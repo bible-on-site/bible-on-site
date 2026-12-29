@@ -26,7 +26,7 @@ it.each([
 });
 
 describe("settings", () => {
-	it.each([null, "not json", "5", '{"view":"sideways"}'])(
+	it.each([null, "not json", "5", '{"view":"sideways","casing":7}'])(
 		"reads %s as the defaults",
 		(stored) => {
 			expect(parseTiqqunSettings(stored)).toEqual(DEFAULT_TIQQUN_SETTINGS);
@@ -36,10 +36,11 @@ describe("settings", () => {
 	it("round-trips and notifies until unsubscribed", () => {
 		const onChange = jest.fn();
 		const unsubscribe = subscribeTiqqunSettings(onChange);
-		saveTiqqunSettings({ view: "pointed" });
+		saveTiqqunSettings({ view: "pointed", casing: "tik" });
 		expect(onChange).toHaveBeenCalledTimes(1);
 		expect(parseTiqqunSettings(readTiqqunSettings())).toEqual({
 			view: "pointed",
+			casing: "tik",
 		});
 		window.dispatchEvent(new Event("storage"));
 		expect(onChange).toHaveBeenCalledTimes(2);

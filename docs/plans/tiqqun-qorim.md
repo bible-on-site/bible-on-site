@@ -10,7 +10,11 @@ never wraps rows on its own.
 
 `/תיקון-קוראים` lists the 54 parashot, and `/תיקון-קוראים/{parasha}` shows the
 columns each one is written on: the scroll spelling facing the vocalized text,
-row against row, both in Al Heperek. The reader can show one side alone.
+row against row, both in Al Heperek. It opens on the scroll side alone, drawn
+as a Sefer Torah: rollers whose thickness follows the place in the Torah,
+scored lines, and a stitched seam every four columns, a common sheet length
+rather than sourced data. The reader can show both sides or the vocalized one,
+and choose bare rollers (עצי חיים) or an upright case (תיק).
 
 Possible later additions: joined parashot, weekday and variant aliyot, festival
 readings, and recitation that follows the rows.
@@ -40,7 +44,7 @@ coverage and letter-count checks.
 `TikkunFlowView` wraps words greedily to the screen width, so its rows are not
 the rows of a scroll. In the Parasha reader, feed it the exported rows instead:
 one line per scroll row, scaled so the longest row fits, and the section and
-song spaces from the blocks. The greedy flow stays for books outside the Torah
+song spaces from the blocks. Draw the same two scroll exteriors. The greedy flow stays for books outside the Torah
 and for the chapter reader.
 
 A phone in portrait shows one side at a time, and the existing tap that toggles

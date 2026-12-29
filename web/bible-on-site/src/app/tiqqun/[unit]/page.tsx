@@ -12,7 +12,10 @@ import {
 	PARASHA_DIVISION,
 	parashaRefSpan,
 } from "@/data/parasha/parasha-units";
-import { getScrollColumnsForUnit } from "@/data/parasha/torah-scroll";
+import {
+	getScrollColumnsForUnit,
+	SCROLL_COLUMN_COUNT,
+} from "@/data/parasha/torah-scroll";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
@@ -80,7 +83,12 @@ export default async function TiqqunUnitPage({
 					{toLetters(columns[columns.length - 1].number)}
 				</span>
 			</h1>
-			<TiqqunReader>
+			<TiqqunReader
+				rolledBefore={(columns[0].number - 1) / SCROLL_COLUMN_COUNT}
+				rolledAfter={
+					1 - columns[columns.length - 1].number / SCROLL_COLUMN_COUNT
+				}
+			>
 				{columns.map((column) => (
 					<ScrollColumn key={column.number} column={column} />
 				))}
