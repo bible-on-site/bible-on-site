@@ -98,8 +98,8 @@ fn shuruq_and_mappiq_never_receive_a_heavy_dot() {
 
 #[test]
 fn shetei_does_not_override_an_internal_silent_sheva() {
-    let r = analyze("שְׁתֵּי שְׁתַּיִם וַיִּשְׁתַּ֖חוּ בִּשְׁתֵּ֣י אַתְּ וְאָתְּ");
-    for i in [1, 2] {
+    let r = analyze("שְׁתֵּי שְׁתַּיִם וַיִּשְׁתַּ֖חוּ בִּשְׁתֵּ֣י אַתְּ וְאָתְּ שְׁתָּֽיִם׃");
+    for i in [1, 2, 7] {
         check(&r, i, 1, ShevaNa);
         check(&r, i, 2, DotUnresolved);
     }
@@ -111,6 +111,21 @@ fn shetei_does_not_override_an_internal_silent_sheva() {
         check(&r, i, l, ShevaNah);
         check(&r, i, l, DageshKal);
     }
+}
+
+#[test]
+fn discard_only_an_extra_pashta_after_a_matching_etnahta() {
+    for (id, source) in [("Jer.15.18", "אֲנוּשָׁ֑ה"), ("Jer.27.13", "וּבַדָּ֑בֶר")]
+    {
+        let input = format!("{source}֙");
+        let r = point(id, &input, source).unwrap();
+        assert_eq!(r.pointed, source);
+        assert_eq!(r.words[0].original, input);
+        assert!(!r.words[0].findings.iter().any(|f| f.kind == PashtaMilra));
+        assert_eq!(analyze(&input).pointed, input);
+    }
+    let other = point("Num.8.18", "וָאֶקַּח֙", "וָאֶקַּ֖ח").unwrap();
+    assert_eq!(other.pointed, "וָאֶקַּח֙");
 }
 
 #[test]

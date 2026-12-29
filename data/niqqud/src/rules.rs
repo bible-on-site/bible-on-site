@@ -165,10 +165,13 @@ impl Atom<'_> {
         }
         let prev = self.letters[i - 1];
         if prev.sheva() {
-            if self.shetei(i - 1) || prev.has(NA) {
-                return (DotUnresolved, "after_mobile_sheva");
-            }
-            return (DageshKal, "after_silent_sheva");
+            // Use the same verdict as the displayed sheva, including
+            // pausal שְׁתָּיִם and initial שְׁתֵּי.
+            return match self.sheva(i - 1).0 {
+                ShevaNah => (DageshKal, "after_silent_sheva"),
+                ShevaNa => (DotUnresolved, "after_mobile_sheva"),
+                _ => (DotUnresolved, "after_uncertain_sheva"),
+            };
         }
         if next.is_none() && l.sheva() && matches!(self.spelling.as_str(), "את" | "ואת") {
             return (DageshKal, "https://ykr.org.il/question/5648/");
@@ -177,14 +180,6 @@ impl Atom<'_> {
             return (DageshHazak, "after_vowel");
         }
         (DotUnresolved, "unpointed_predecessor")
-    }
-
-    fn shetei(&self, i: usize) -> bool {
-        i == 0
-            && self.spelling.starts_with("שת")
-            && self.letters.get(i + 1).is_some_and(|t| {
-                t.base == 'ת' && t.dot() && (t.has('\u{05b5}') || t.has('\u{05b7}'))
-            })
     }
 
     fn stressed(&self, i: usize) -> bool {

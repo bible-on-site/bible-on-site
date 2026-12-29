@@ -193,8 +193,12 @@ fn project(id: &str, word: &str, source: Option<&str>) -> String {
     // retain non-vowel marks (including meteg, masoretic dots and joiners).
     let bare_input = spelling == word;
     let reference = source.unwrap_or(word);
-    if word == reference && short.is_none() {
-        return word.to_owned();
+    // Jer.15.18 and Jer.27.13 have a stray postpositive after etnahta.
+    // Remove it only when the rest of the word matches the reading exactly.
+    let extra_pashta = word.strip_suffix(PASHTA) == Some(reference)
+        && reference.chars().filter(|&c| accent(c)).eq(['\u{0591}']);
+    if (word == reference || extra_pashta) && short.is_none() {
+        return reference.to_owned();
     }
     // Restore a missing stress copy, or correct a non-final pashta
     // to qadma (Ezra.3.11). Never splice two different melodies.
