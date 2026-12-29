@@ -59,7 +59,7 @@ class HomeScreenParityUiAutomatorTest {
         label("הפרק היומי")
         label("פותחים היום")
 
-        robot.resource("HomePreferences").click()
+        robot.resource(HOME_PREFERENCES).click()
         robot.resource("SettingsPerekRow").click()
         robot.resource("PerekLastLearntOption").click()
         robot.resource("TopBarHomeButton").click()
@@ -68,6 +68,25 @@ class HomeScreenParityUiAutomatorTest {
         label("המשך לימוד ←")
         assertFalse(device.hasObject(By.text("פותחים היום")))
         assertFalse(device.hasObject(By.text("הפרק היומי")))
+    }
+
+    /** AC-8: Packs returns to the overview, and a fresh preferences entry starts there. */
+    @Test
+    fun packsCategoryBackRestoresOverviewForPreferencesReentry() {
+        robot.resource(HOME_PREFERENCES).click()
+        robot.resource(SETTINGS_OVERVIEW)
+        robot.resource("SettingsPacksRow").click()
+        robot.resource(SETTINGS_CATEGORY)
+
+        device.pressBack()
+
+        robot.resource(SETTINGS_OVERVIEW)
+        assertFalse(device.hasObject(robot.res(SETTINGS_CATEGORY)))
+        robot.resource("TopBarHomeButton").click()
+        robot.resource("HomeScrollView")
+        robot.resource(HOME_PREFERENCES).click()
+        robot.resource(SETTINGS_OVERVIEW)
+        assertFalse(device.hasObject(robot.res(SETTINGS_CATEGORY)))
     }
 
     /** The masora tile exists only while enabled; otherwise Tanahpedia spans its row. */
@@ -165,6 +184,9 @@ class HomeScreenParityUiAutomatorTest {
     }
 
     private companion object {
+        const val HOME_PREFERENCES = "HomePreferences"
+        const val SETTINGS_OVERVIEW = "SettingsOverview"
+        const val SETTINGS_CATEGORY = "SettingsCategory"
         const val LAST_LEARNT_PEREK = 5
         const val TIMEOUT_MS = 5_000L
     }

@@ -357,11 +357,36 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Preferences opens Packs as a separate view from the category overview. Download links can open Packs directly, and Back from Packs restores the overview.",
-			"blocker": "Device verification of the Packs-to-overview flow is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, Back from Packs restores the settings overview and a fresh preferences entry also opens the overview instead of remaining in the category.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4430",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeScreenParityUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host convergence coverage adopts the cloud document in a fresh install without rewriting it and preserves unknown future fields through the Firestore codec. On an API 35 emulator, not physical devices, two isolated installs sharing the Firebase-emulator account converge last-learnt edits through server-acknowledged writes, propagate clearing as a tombstone deletion, and keep Android-only inAppBackButton out of the shared document and the other install.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/sync/ReconnectSyncCoordinatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/sync/FirestorePreferencesCodecTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/FirebaseEmulatorPreferencesSyncTest.kt"
+			],
+			"criteria": [
+				"preferences-and-sync#AC-3",
+				"preferences-and-sync#AC-4",
+				"preferences-and-sync#AC-5",
+				"preferences-and-sync#AC-6"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host coverage returns from startup while cloud I/O remains pending, then keeps the local last-learnt setting intact when a later fetch fails.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellPreferenceSyncTest.kt"],
+			"criteria": ["preferences-and-sync#AC-7"]
 		},
 		{
 			"platforms": ["android"],

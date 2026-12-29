@@ -66,7 +66,7 @@ class ReconnectSyncCoordinatorTest {
         val cloud = MemoryCloud(
             mapOf(
                 LAST_LEARNT to CloudPreferenceEntry(updatedAtMs = 20, deviceId = "remote", tombstone = true),
-                "inAppBackButton" to cloudEntry(2, 21),
+                AppPreferences.KEY_IN_APP_BACK_BUTTON to cloudEntry(2, 21),
             ),
         )
         ReconnectSyncCoordinator(store, cloud) { AUTHENTICATED_UID }.syncNow()
@@ -75,6 +75,62 @@ class ReconnectSyncCoordinatorTest {
         assertEquals(mapOf(LAST_LEARNT to PreferenceStamp(20, true)), store.stampsSnapshot())
         assertEquals(0, cloud.writes)
         assertTrue(store.pending.snapshot().isEmpty())
+    }
+
+    /** Two installations sharing one account converge per key, preserve unknown fields, and propagate deletes. */
+    @Test
+    fun twoDevicesSharingOneAccountConvergeAndPropagateDeletion() = runBlocking {
+        val unknown = cloudEntry(88, 5)
+        val cloud = MemoryCloud(mapOf(FUTURE_SCHEMA_FIELD to unknown))
+        var clockA = 10L
+        val storeA = SyncStampingPreferenceStore(InMemoryPreferenceStore(), { clockA })
+        val preferencesA = AppPreferences(storeA)
+        val syncA = ReconnectSyncCoordinator(storeA, cloud) { AUTHENTICATED_UID }
+
+        preferencesA.inAppBackButton = AppPreferences.IN_APP_BACK_SHOW
+        preferencesA.lastLearntPerek = 15
+        syncA.syncNow()
+
+        var document = requireNotNull(cloud.document)
+        assertEquals(JsonPrimitive(15), document[LAST_LEARNT]?.value)
+        assertFalse(document.containsKey(AppPreferences.KEY_IN_APP_BACK_BUTTON))
+        assertEquals(unknown, document[FUTURE_SCHEMA_FIELD])
+        assertTrue(storeA.pending.snapshot().isEmpty())
+
+        val clockB = 20L
+        val storeB = SyncStampingPreferenceStore(InMemoryPreferenceStore(), { clockB })
+        val preferencesB = AppPreferences(storeB)
+        val syncB = ReconnectSyncCoordinator(storeB, cloud) { AUTHENTICATED_UID }
+        val writesBeforeFreshInstallSync = cloud.writes
+        syncB.syncNow()
+
+        assertEquals(15, preferencesB.lastLearntPerek)
+        assertEquals(AppPreferences.IN_APP_BACK_DEFAULT, preferencesB.inAppBackButton)
+        assertEquals(writesBeforeFreshInstallSync, cloud.writes)
+        assertEquals(unknown, cloud.document?.get(FUTURE_SCHEMA_FIELD))
+
+        preferencesB.inAppBackButton = AppPreferences.IN_APP_BACK_HIDE
+        preferencesB.lastLearntPerek = 30
+        syncB.syncNow()
+        document = requireNotNull(cloud.document)
+        assertEquals(JsonPrimitive(30), document[LAST_LEARNT]?.value)
+        assertFalse(document.containsKey(AppPreferences.KEY_IN_APP_BACK_BUTTON))
+        assertEquals(unknown, document[FUTURE_SCHEMA_FIELD])
+
+        syncA.syncNow()
+        assertEquals(30, preferencesA.lastLearntPerek)
+
+        clockA = 30
+        preferencesA.lastLearntPerek = null
+        syncA.syncNow()
+        document = requireNotNull(cloud.document)
+        assertEquals(true, document[LAST_LEARNT]?.tombstone)
+        assertEquals(unknown, document[FUTURE_SCHEMA_FIELD])
+
+        syncB.syncNow()
+        assertNull(preferencesB.lastLearntPerek)
+        assertEquals(AppPreferences.IN_APP_BACK_HIDE, preferencesB.inAppBackButton)
+        assertFalse(cloud.document?.containsKey(AppPreferences.KEY_IN_APP_BACK_BUTTON) == true)
     }
 
     /** A malformed winner heals at its own timestamp, not the device clock. */
@@ -134,6 +190,7 @@ class ReconnectSyncCoordinatorTest {
 
     private companion object {
         const val LAST_LEARNT = "lastLearntPerek"
+        const val FUTURE_SCHEMA_FIELD = "futureSchemaField"
     }
 }
 
@@ -146,11 +203,13 @@ internal class MemoryCloud(var document: PreferencesCloudDocument? = null) : Pre
     var writes = 0
     var failFetch = false
     var failWrite = false
+    var beforeFetch: suspend () -> Unit = {}
     var beforeWrite: () -> Unit = {}
 
     override suspend fun fetch(uid: String): PreferencesCloudDocument? {
         assertEquals(AUTHENTICATED_UID, uid)
         reads++
+        beforeFetch()
         if (failFetch) throw IOException("Offline fetch")
         return document
     }
