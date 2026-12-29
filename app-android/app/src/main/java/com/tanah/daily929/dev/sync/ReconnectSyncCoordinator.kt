@@ -11,6 +11,7 @@ class ReconnectSyncCoordinator(
     private val preferences: SyncStampingPreferenceStore,
     private val cloud: PreferencesCloudStore,
     private val onPreferencesApplied: () -> Unit = {},
+    private val ensureAuthenticated: suspend () -> Unit = {},
     private val authenticatedUid: () -> String?,
 ) {
     private val sync = Mutex()
@@ -19,8 +20,12 @@ class ReconnectSyncCoordinator(
     /** Converges preferences after connectivity is restored. Failures leave the queue available for retry. */
     suspend fun syncOnReconnect() = syncNow()
 
-    /** Converges immediately if a session exists; propagates I/O failure or cancellation to the caller. */
+    /**
+     * Establishes the anonymous/real session first, then converges immediately if a
+     * session exists; propagates I/O failure or cancellation to the caller.
+     */
     suspend fun syncNow() = sync.withLock {
+        ensureAuthenticated()
         val uid = authenticatedUid()?.takeUnless(String::isBlank) ?: return@withLock
         syncFor(uid)
     }

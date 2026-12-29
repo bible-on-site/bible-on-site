@@ -79,9 +79,9 @@ The current `app-ios/` tree is a foundation scaffold, not a user feature:
 - two pull-request and merge-queue CI lanes: the Ubuntu 26.04 package lane runs
   inside a digest-pinned official Swift `resolute` container, enforces the
   toolchain `swift-format` contract, and tests the pure-Foundation SwiftPM
-  package; the `xcode-27` lane selects a stable Xcode, enforces pinned
-  SwiftLint, builds unsigned, runs the XCTest bundle in an available iPhone
-  simulator, and uploads no artifacts.
+  package; the `macos-26` scaffold lane uses the standard macOS pool's stable
+  Xcode, enforces pinned SwiftLint, builds unsigned, runs the XCTest unit and UI
+  automation bundles in an available iPhone simulator, and uploads no artifacts.
 
 The scaffold intentionally does not include credential packaging,
 feature networking services, feature state persistence, store signing,

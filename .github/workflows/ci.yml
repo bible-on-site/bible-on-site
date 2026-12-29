@@ -2947,16 +2947,11 @@ jobs:
     # 12 of 19 serial UI tests before the previous 20-minute deadline.
     timeout-minutes: 40
     name: App iOS Swift scaffold CI
-    runs-on: xcode-27
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes, so any lane that overlaps a shard-length execution dies
-    # runnerless with zero steps. Every heavy macOS lane serializes through one
-    # repository-wide gate — pending lanes wait in the scheduler (which does not
-    # consume the acquisition budget) instead of competing for the fleet.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    # Pure SwiftPM/Xcode lane with no .NET workload coupling: it runs on the
+    # large standard macOS pool instead of the scarce xcode-27 fleet, and it
+    # stays out of the xcode27-fleet serialization gate so the MAUI lanes that
+    # are hard-coupled to Xcode 27.2 (#1871) acquire the fleet sooner.
+    runs-on: macos-26
     needs: determine_changes
     # PR and combined queue heads validate the non-release native scaffold.
     # Master has no publication path for it, so the scarce macOS lane does not repeat there.
@@ -2972,24 +2967,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Select Xcode 27.2
-        run: |
-          # Pin stable Xcode 27.2 on the runner family. A newest-glob can select
-          # the image's 27.3 beta even when its directory omits "beta".
-          XCODE_PATH=""
-          for app in /Applications/Xcode_27*.app; do
-            ver="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | awk 'NR==1 {print $2}')"
-            case "$ver" in
-              27.2|27.2.*) XCODE_PATH="$app"; break ;;
-            esac
-          done
-          if [ -z "$XCODE_PATH" ]; then
-            echo "::error::No stable Xcode 27.2 installation under /Applications"
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          xcodebuild -version
-
+      # Unlike the MAUI lanes, nothing here couples to a specific Xcode: the
+      # scaffold is pure Swift with an iOS 15 deployment target and no
+      # iOS-26/27-only API surface. The image default is always the newest
+      # stable Xcode on GitHub-hosted images, so no selection step is needed;
+      # the toolchain version is stamped into every build log by xcodebuild.
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
 

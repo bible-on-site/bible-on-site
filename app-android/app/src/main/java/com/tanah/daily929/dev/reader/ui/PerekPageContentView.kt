@@ -656,6 +656,9 @@ class PerekPageContentView(
                     }
 
                     override fun onLongPress(e: MotionEvent) {
+                        // Selection owns the rest of this touch sequence: a post-press horizontal
+                        // drag must never be reinterpreted by the outer pager as a unit turn.
+                        row.parent?.requestDisallowInterceptTouchEvent(true)
                         callbacks?.onPasukLongPress(pasuk)
                     }
                 },
