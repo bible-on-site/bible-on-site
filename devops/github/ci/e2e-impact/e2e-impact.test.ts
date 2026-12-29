@@ -36,7 +36,7 @@ import {
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
 import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
-import { parseNameStatusZ } from "./e2e-impact.ts";
+import { parseNameStatusZ, resolveDiff } from "./e2e-impact.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
@@ -2176,5 +2176,85 @@ describe("selectTests shared coverage", () => {
 			"Suite.Pilot.Search",
 			"Suite.Pilot.Startup",
 		]);
+	});
+});
+
+describe("resolveDiff compare-base", () => {
+	const HEAD = "a".repeat(40);
+	const SNAPSHOT = "b".repeat(40);
+	const PR_BASE = "c".repeat(40);
+
+	async function captureCompare(flags: Map<string, string>) {
+		const calls: { base: string; head: string }[] = [];
+		const result = await resolveDiff(
+			flags,
+			SNAPSHOT,
+			HEAD,
+			async (_repo, base, head) => {
+				calls.push({ base, head });
+				return {
+					status: "ahead",
+					mergeBaseSha: base,
+					files: [],
+					truncated: false,
+				};
+			},
+		);
+		return { calls, result };
+	}
+
+	function compareFlags(extra: Record<string, string> = {}) {
+		return new Map<string, string>([
+			["compare", "true"],
+			["repo", "bible-on-site/bible-on-site"],
+			...Object.entries(extra),
+		]);
+	}
+
+	async function withToken<T>(run: () => Promise<T>): Promise<T> {
+		const token = process.env.GH_TOKEN;
+		process.env.GH_TOKEN = "test-token";
+		try {
+			return await run();
+		} finally {
+			if (token === undefined) delete process.env.GH_TOKEN;
+			else process.env.GH_TOKEN = token;
+		}
+	}
+
+	test("compare starts at the snapshot sha when no compare-base is given", async () => {
+		await withToken(async () => {
+			const { calls } = await captureCompare(compareFlags());
+			assert.deepEqual(calls, [{ base: SNAPSHOT, head: HEAD }]);
+		});
+	});
+
+	test("--compare-base overrides the compare start so a pull request diffs only its own change", async () => {
+		await withToken(async () => {
+			const { calls, result } = await captureCompare(
+				compareFlags({ "compare-base": PR_BASE }),
+			);
+			assert.deepEqual(calls, [{ base: PR_BASE, head: HEAD }]);
+			assert.equal(result.problem, null);
+		});
+	});
+
+	test("a diverged compare reports the overriding base rather than the snapshot", async () => {
+		await withToken(async () => {
+			const result = await resolveDiff(
+				compareFlags({ "compare-base": PR_BASE }),
+				SNAPSHOT,
+				HEAD,
+				async () => ({
+					status: "diverged",
+					mergeBaseSha: PR_BASE,
+					files: [],
+					truncated: false,
+				}),
+			);
+			assert.equal(result.problem?.kind, "not-ancestor");
+			assert.ok(result.problem?.reason.includes(PR_BASE));
+			assert(!result.problem?.reason.includes(SNAPSHOT));
+		});
 	});
 });

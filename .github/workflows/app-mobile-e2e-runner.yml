@@ -315,12 +315,17 @@ jobs:
           if [ "${{ inputs.force_full_suite }}" == "true" ]; then
             FORCE_ARGS=(--force-full)
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform "${{ inputs.platform_id }}" \
             --tested-sha "${{ github.sha }}" \
             --out "$MOBILE_E2E_ARTIFACTS/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # The smoke leg builds the app too: devops/node_modules carries the tsx
       # the csproj's perushim decompress target runs. Its own scripts are
