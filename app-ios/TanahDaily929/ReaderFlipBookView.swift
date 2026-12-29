@@ -163,7 +163,6 @@ struct ReaderFlipBookView: View {
                 // Reapply the reading anchor after reflow without replacing the page-turn coordinator.
                 readerPage(unitID: unitID, pane: pane)
                     .id(availableWidth.rounded())
-                    .id(pasukLinkReplayRevision)
             }
         )
     }
@@ -263,7 +262,9 @@ extension ReaderFlipBookView {
             initialPasukNumber: initialAnchor(for: unitID),
             highlightedPasukNumber: unitID == target.unitID ? target.pasukNumber : nil,
             studyDateNumber: target.studyDateNumber,
+            pasukLinkCommand: pasukLinkCommand(for: unitID),
             recitationSelection: recitationSelection,
+            onPasukLinkCommandDelivered: { viewModel.pasukLinkCommandDidDeliver(sequence: $0.sequence) },
             onVisiblePasukChange: { pasukNumber in
                 viewModel.updateReaderVisiblePasuk(pasukNumber, forPerek: unitID)
             },
@@ -277,15 +278,16 @@ extension ReaderFlipBookView {
         pages.firstIndex { $0.id == selectedUnitID } ?? 0
     }
 
-    private var pasukLinkReplayRevision: Int? {
-        guard readerKind == .calendar, let replay = viewModel.pasukLinkReplay, replay.target == target else {
-            return nil
-        }
-        return replay.revision
+    private func pasukLinkCommand(for unitID: Int) -> PasukLinkCommand? {
+        guard readerKind == .calendar, unitID == target.unitID, let command = viewModel.pasukLinkCommand,
+            command.perekID == unitID, command.pasukNumber == target.pasukNumber
+        else { return nil }
+        return command
     }
 
     private func initialAnchor(for unitID: Int) -> Int? {
-        viewModel.readerVisibleAnchor(forUnit: unitID, readerKind: readerKind)
+        pasukLinkCommand(for: unitID)?.pasukNumber
+            ?? viewModel.readerVisibleAnchor(forUnit: unitID, readerKind: readerKind)
             ?? (unitID == target.unitID ? target.pasukNumber : nil)
     }
 

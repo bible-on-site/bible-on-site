@@ -20,6 +20,8 @@ struct ReaderFlipBookPageView: View {
     let initialPasukNumber: Int?
     let highlightedPasukNumber: Int?
     let studyDateNumber: Int?
+    let pasukLinkCommand: PasukLinkCommand?
+    let onPasukLinkCommandDelivered: (PasukLinkCommand) -> Void
     let onVisiblePasukChange: (Int) -> Void
     @ObservedObject var viewModel: ShellViewModel
     @ObservedObject private var recitation: ReaderRecitationController
@@ -28,6 +30,7 @@ struct ReaderFlipBookPageView: View {
     @State private var pesukim: [PerekPasuk]?
     @State private var loadFailed = false
     @State private var canTrackVisiblePasuk: Bool
+    @State private var deliveredPasukLinkCommandSequence: Int?
     @ScaledMetric(relativeTo: .body) private var scriptureFontSize = 17.0
 
     init(
@@ -38,7 +41,9 @@ struct ReaderFlipBookPageView: View {
         initialPasukNumber: Int?,
         highlightedPasukNumber: Int?,
         studyDateNumber: Int?,
+        pasukLinkCommand: PasukLinkCommand?,
         recitationSelection: ReaderRecitationSelection,
+        onPasukLinkCommandDelivered: @escaping (PasukLinkCommand) -> Void,
         onVisiblePasukChange: @escaping (Int) -> Void,
         viewModel: ShellViewModel
     ) {
@@ -49,6 +54,8 @@ struct ReaderFlipBookPageView: View {
         self.initialPasukNumber = initialPasukNumber
         self.highlightedPasukNumber = highlightedPasukNumber
         self.studyDateNumber = studyDateNumber
+        self.pasukLinkCommand = pasukLinkCommand
+        self.onPasukLinkCommandDelivered = onPasukLinkCommandDelivered
         self.onVisiblePasukChange = onVisiblePasukChange
         self.viewModel = viewModel
         recitation = viewModel.recitation
@@ -94,14 +101,20 @@ struct ReaderFlipBookPageView: View {
                 }
                 onVisiblePasukChange(currentPasuk)
             }
-            .onChange(of: isVisible && pesukim != nil) { ready in
-                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
+            .onAppear {
+                _ = deliverPasukLinkCommandIfPossible(proxy: proxy)
             }
-            .onChange(of: highlightedPasukNumber) { target in
-                guard isVisible, let target, pesukim?.contains(where: { $0.number == target }) == true else {
+            .onChange(of: isVisible && pesukim != nil) { ready in
+                guard ready else {
                     return
                 }
-                DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+                if deliverPasukLinkCommandIfPossible(proxy: proxy) {
+                    return
+                }
+                restoreInitialPasukIfNeeded(loaded: ready, proxy: proxy)
+            }
+            .onChange(of: pasukLinkCommand) { _ in
+                _ = deliverPasukLinkCommandIfPossible(proxy: proxy)
             }
             .onChange(of: recitationScrollTarget) { target in
                 guard canTrackVisiblePasuk, let target else { return }
@@ -131,6 +144,34 @@ struct ReaderFlipBookPageView: View {
     private var recitationScrollTarget: Int? {
         guard isVisible, pesukim != nil, recitation.activePerekID == perekID else { return nil }
         return recitation.playingAutoScrollTarget
+    }
+
+    private func deliverPasukLinkCommandIfPossible(proxy: ScrollViewProxy) -> Bool {
+        guard pane == .primary,
+            isVisible,
+            pesukim != nil,
+            let command = pasukLinkCommand,
+            command.perekID == perekID
+        else {
+            return false
+        }
+        guard deliveredPasukLinkCommandSequence != command.sequence else {
+            return true
+        }
+        deliveredPasukLinkCommandSequence = command.sequence
+        guard pesukim?.contains(where: { $0.number == command.pasukNumber }) == true else {
+            canTrackVisiblePasuk = true
+            onPasukLinkCommandDelivered(command)
+            return true
+        }
+        canTrackVisiblePasuk = false
+        DispatchQueue.main.async {
+            proxy.scrollTo(command.pasukNumber, anchor: .top)
+            canTrackVisiblePasuk = true
+            onVisiblePasukChange(command.pasukNumber)
+            onPasukLinkCommandDelivered(command)
+        }
+        return true
     }
 
     private func restoreInitialPasukIfNeeded(loaded: Bool, proxy: ScrollViewProxy) {
