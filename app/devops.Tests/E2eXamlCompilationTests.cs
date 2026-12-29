@@ -11,21 +11,25 @@ public sealed class E2eXamlCompilationTests
     private const string FixtureControl = "E2eXamlFixtures.SharedTopBar";
 
     [Fact]
-    public void CoverageBuildReplacesDebugInflationAndHotReloadWithoutChangingOtherProperties()
+    public void CoverageBuildReplacesDebugInflationHotReloadAndDiagnosticsWithoutChangingOtherProperties()
     {
         var properties = new Dictionary<string, object>
         {
             ["E2ECoverage"] = "true",
             ["MauiXamlInflator"] = "Runtime",
             ["MauiEnableXamlHotReload"] = "true",
+            ["EnableMauiIncrementalHotReload"] = "true",
+            ["EnableMauiXamlDiagnostics"] = "true",
             ["FirebaseEmulator"] = "true"
         };
 
         E2eXamlCompilation.Configure(properties);
 
-        Assert.Equal("XamlC", properties["MauiXamlInflator"]);
-        Assert.Equal("true", properties["_MauiForceXamlCForDebug"]);
+        Assert.Equal("SourceGen", properties["MauiXamlInflator"]);
+        Assert.False(properties.ContainsKey("_MauiForceXamlCForDebug"));
         Assert.Equal("false", properties["MauiEnableXamlHotReload"]);
+        Assert.Equal("false", properties["EnableMauiIncrementalHotReload"]);
+        Assert.Equal("false", properties["EnableMauiXamlDiagnostics"]);
         Assert.Equal("true", properties["E2ECoverage"]);
         Assert.Equal("true", properties["FirebaseEmulator"]);
         Assert.False(properties.ContainsKey("NoWarn"));
@@ -33,10 +37,25 @@ public sealed class E2eXamlCompilationTests
 
     [Theory]
     [InlineData("CompiledPage", FixtureControl)]
-    [InlineData("CompiledPageWithHotReloadFallback", FixtureControl)]
+    [InlineData("CompiledPageWithConditionalBranch", FixtureControl)]
     [InlineData("ExternalConstructorPage", "System.Text.StringBuilder")]
-    public void ActualCompiledIlConstructsTheControlEvenWithARuntimeFallback(string page, string control) =>
+    public void ActualCompiledIlConstructsTheControlAcrossNonXamlBranches(string page, string control) =>
         E2eXamlCompilation.VerifyCompiledPage(FixtureAssembly, $"E2eXamlFixtures.{page}", control);
+
+    [Theory]
+    [InlineData("IncrementalHotReloadTrackingPage", "XamlIncrementalHotReloadHandler.Track")]
+    [InlineData("IncrementalHotReloadRegistrationPage", "XamlComponentRegistry.Register")]
+    [InlineData("DiagnosticsRuntimeFallbackPage", "InitializeComponentRuntime")]
+    [InlineData("DirectRuntimeInflationPage", "Xaml.Extensions.LoadFromXaml")]
+    [InlineData("XamlDiagnosticsPage", "VisualDiagnostics.RegisterSourceInfo")]
+    public void HotReloadRegistrationAndDiagnosticsPathsCannotBePublishedAsStoreXaml(string page, string forbidden)
+    {
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            E2eXamlCompilation.VerifyCompiledPage(FixtureAssembly, $"E2eXamlFixtures.{page}", FixtureControl));
+
+        Assert.Contains("production SourceGen", failure.Message);
+        Assert.Contains(forbidden, failure.Message);
+    }
 
     [Theory]
     [InlineData("RuntimeOnlyPage")]
@@ -202,7 +221,7 @@ namespace E2eXamlFixtures
         public void InitializeComponent() => Content = new SharedTopBar();
     }
 
-    internal sealed class CompiledPageWithHotReloadFallback
+    internal sealed class CompiledPageWithConditionalBranch
     {
         public static bool HotReloadEnabled { get; set; }
         public object? Content { get; private set; }
@@ -213,6 +232,61 @@ namespace E2eXamlFixtures
                 RuntimeLoader.LoadFromXaml(this);
                 return;
             }
+            Content = new SharedTopBar();
+        }
+    }
+
+    internal sealed class IncrementalHotReloadTrackingPage
+    {
+        public object? Content { get; private set; }
+        public void InitializeComponent()
+        {
+            Microsoft.Maui.Controls.Xaml.XamlIncrementalHotReloadHandler.Track(this);
+            Content = new SharedTopBar();
+        }
+    }
+
+    internal sealed class IncrementalHotReloadRegistrationPage
+    {
+        public object? Content { get; private set; }
+        public void InitializeComponent()
+        {
+            Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.Register(this, "shared", new SharedTopBar());
+            Content = new SharedTopBar();
+        }
+    }
+
+    internal sealed class DiagnosticsRuntimeFallbackPage
+    {
+        public object? Content { get; private set; }
+        public void InitializeComponent()
+        {
+            InitializeComponentRuntime();
+            Content = new SharedTopBar();
+        }
+
+        private void InitializeComponentRuntime()
+        {
+            // This fixture tests the call in the initializer, not the fallback body.
+        }
+    }
+
+    internal sealed class DirectRuntimeInflationPage
+    {
+        public object? Content { get; private set; }
+        public void InitializeComponent()
+        {
+            Microsoft.Maui.Controls.Xaml.Extensions.LoadFromXaml(this, GetType());
+            Content = new SharedTopBar();
+        }
+    }
+
+    internal sealed class XamlDiagnosticsPage
+    {
+        public object? Content { get; private set; }
+        public void InitializeComponent()
+        {
+            Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(this);
             Content = new SharedTopBar();
         }
     }
@@ -246,5 +320,31 @@ namespace E2eXamlFixtures
     internal static class RuntimeLoader
     {
         internal static void LoadFromXaml<T>(T target) => GC.KeepAlive(target);
+    }
+}
+
+namespace Microsoft.Maui.Controls.Xaml
+{
+    internal static class Extensions
+    {
+        internal static void LoadFromXaml(object target, Type type) => GC.KeepAlive((target, type));
+    }
+
+    internal static class XamlIncrementalHotReloadHandler
+    {
+        internal static void Track(object target) => GC.KeepAlive(target);
+    }
+
+    internal static class XamlComponentRegistry
+    {
+        internal static void Register(object owner, string key, object value) => GC.KeepAlive((owner, key, value));
+    }
+}
+
+namespace Microsoft.Maui
+{
+    internal static class VisualDiagnostics
+    {
+        internal static void RegisterSourceInfo(object target) => GC.KeepAlive(target);
     }
 }
