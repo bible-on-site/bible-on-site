@@ -6,9 +6,11 @@ successful peak was 1.9 minutes. Reusable-workflow callers cannot declare this
 field; their runner jobs declare it in the called workflow. Step timeouts do not
 replace job timeouts.
 
-The independent **Workflow timeout policy** CI job checks every `.yml` and `.yaml`
-workflow on each PR, push to master and merge-group run. Cross Module CI requires
-this job to succeed. Run the same checks locally from `devops`:
+The **Check all workflow job limits** step of the unconditional
+`determine_changes` control-plane job checks every `.yml` and `.yaml`
+workflow on each PR, push to master and merge-group run. Cross Module CI
+fails closed through `determine_changes` when this step does not pass.
+Run the same checks locally from `devops`:
 
 ```sh
 bun run test:workflow-timeouts
