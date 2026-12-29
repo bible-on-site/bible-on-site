@@ -7,6 +7,7 @@ import android.os.Build
 import android.text.SpannableString
 import android.text.method.LinkMovementMethod
 import android.text.style.BackgroundColorSpan
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -28,6 +29,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -46,12 +49,12 @@ import com.tanah.daily929.dev.network.ReaderReadingMetric
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.perushim.CommentaryHtmlRenderer
+import com.tanah.daily929.dev.reader.ui.readerWheelStep
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
 
 @Composable
 internal fun ArticleDetailScreen(
@@ -72,6 +75,9 @@ internal fun ArticleDetailScreen(
     val author = snapshot?.authors?.firstOrNull { it.id == (detail?.authorId ?: header?.authorId) }
     val title = detail?.name ?: header?.name.orEmpty()
     val metric = if (detail == null) header?.readingMetric else detail?.readingMetric
+    val scrollPositions = rememberSaveable(saver = ArticleDetailScrollPositions.saver) {
+        ArticleDetailScrollPositions()
+    }
     LaunchedEffect(route, attempt, header?.revision) {
         failed = false
         val loaded = withContext(Dispatchers.IO) { loadArticle(repository, route, header?.revision) }
@@ -89,11 +95,11 @@ internal fun ArticleDetailScreen(
         if (failed) ArticleLoadFailure("לא ניתן לטעון את המאמר", { attempt++ })
         if (!failed && detail == null) CircularProgressIndicator(Modifier.padding(16.dp))
         ArticleBody(
-            content = ArticleBodyContent(lead = detail?.abstract ?: header?.abstract, detail = detail),
+            content = ArticleBodyContent(route.articleId, detail?.abstract ?: header?.abstract, detail),
             landing = ArticleSearchLanding(route.searchExcerpt, route.searchPhrase),
             fontFactor = fontFactor,
-            onLink = actions.openLink,
-            onProgress = { progress = it },
+            scrollPositions = scrollPositions,
+            callbacks = ArticleBodyCallbacks(actions.openLink, { progress = it }, actions.wheelOverflow),
         )
     }
 }
@@ -148,10 +154,18 @@ private data class ArticleSearchLanding(
     val phrase: String?,
 )
 
-/** The article content inputs of the body surface — the lead abstract plus the loaded detail. */
+/** The article content inputs of the body surface — identity, lead abstract and loaded detail. */
 private data class ArticleBodyContent(
+    val articleId: Int,
     val lead: String?,
     val detail: ArticleDetail?,
+)
+
+/** The body surface's outward events. */
+private data class ArticleBodyCallbacks(
+    val link: (String) -> Unit,
+    val progress: (Float) -> Unit,
+    val wheelOverflow: ((Int) -> Boolean)?,
 )
 
 /** The display style of one body render — text scale, ink and search-highlight colors. */
@@ -161,25 +175,52 @@ private data class ArticleBodyStyle(
     val highlight: Int,
 )
 
+/** Saveable body positions by article; plain storage avoids recomposing on every scroll pixel. */
+internal class ArticleDetailScrollPositions(initialPositions: Map<Int, Int> = emptyMap()) {
+    private val positions = HashMap(initialPositions)
+
+    fun scrollY(articleId: Int): Int = positions[articleId] ?: 0
+
+    fun update(articleId: Int, scrollY: Int) {
+        positions[articleId] = scrollY.coerceAtLeast(0)
+    }
+
+    companion object {
+        val saver = Saver<ArticleDetailScrollPositions, HashMap<Int, Int>>(
+            save = { HashMap(it.positions) },
+            restore = { ArticleDetailScrollPositions(it) },
+        )
+    }
+}
+
 @Composable
 private fun ArticleBody(
     content: ArticleBodyContent,
     landing: ArticleSearchLanding,
     fontFactor: Float,
-    onLink: (String) -> Unit,
-    onProgress: (Float) -> Unit,
+    scrollPositions: ArticleDetailScrollPositions,
+    callbacks: ArticleBodyCallbacks,
 ) {
     val palette = MaterialTheme.colorScheme
-    val link by rememberUpdatedState(onLink)
-    val progress by rememberUpdatedState(onProgress)
+    val link by rememberUpdatedState(callbacks.link)
+    val progress by rememberUpdatedState(callbacks.progress)
+    val wheelOverflow by rememberUpdatedState(callbacks.wheelOverflow)
     key(content, landing) {
         AndroidView(
             modifier = Modifier.fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(bottom = 8.dp)
                 .automationResourceId("ArticleDetailContent"),
-            factory = { ArticleReadingView(it, { href -> link(href) }, { fraction -> progress(fraction) }) },
+            factory = {
+                ArticleReadingView(
+                    context = it,
+                    onLink = { href -> link(href) },
+                    onProgress = { fraction -> progress(fraction) },
+                    onScrollY = { scrollY -> scrollPositions.update(content.articleId, scrollY) },
+                ).apply { restoreScrollY(scrollPositions.scrollY(content.articleId)) }
+            },
             update = { view ->
+                view.onWheelOverflow = wheelOverflow
                 view.display(
                     content = content,
                     landing = landing,
@@ -198,7 +239,11 @@ private class ArticleReadingView(
     context: Context,
     private val onLink: (String) -> Unit,
     private val onProgress: (Float) -> Unit,
+    private val onScrollY: (Int) -> Unit,
 ) : ScrollView(context) {
+    var onWheelOverflow: ((Int) -> Boolean)? = null
+    private var pendingRestoreScrollY: Int? = null
+    private var detailContentLoaded = false
     private val abstractView = textView()
     private val bodyView = textView()
     private var units = emptyList<ReadingProgressUnit>()
@@ -221,11 +266,23 @@ private class ArticleReadingView(
         })
     }
 
+    /** Queues a saveable scroll position until the body has real measured content. */
+    fun restoreScrollY(scrollY: Int) {
+        pendingRestoreScrollY = scrollY.coerceAtLeast(0)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val step = event.readerWheelStep()
+        val atEdge = step != 0 && !canScrollVertically(step)
+        return super.dispatchGenericMotionEvent(event) || (atEdge && onWheelOverflow?.invoke(step) == true)
+    }
+
     fun display(
         content: ArticleBodyContent,
         landing: ArticleSearchLanding,
         style: ArticleBodyStyle,
     ) {
+        detailContentLoaded = content.detail != null
         abstractView.textSize = LEAD_SIZE_SP * style.scale
         bodyView.textSize = BODY_SIZE_SP * style.scale
         abstractView.setTextColor(style.ink)
@@ -275,13 +332,20 @@ private class ArticleReadingView(
         val layout = bodyView.layout
         if (offset != null && layout != null) {
             pendingMatchOffset = null
+            pendingRestoreScrollY = null
             scrollTo(0, bodyTop() + layout.getLineTop(layout.getLineForOffset(offset)))
+        } else {
+            pendingRestoreScrollY?.let { restoreY ->
+                scrollTo(0, restoreY)
+                if (scrollY == restoreY || detailContentLoaded) pendingRestoreScrollY = null
+            }
         }
         publishProgress()
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
+        if (pendingRestoreScrollY == null || detailContentLoaded) onScrollY(t)
         publishProgress()
     }
 

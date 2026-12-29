@@ -13,7 +13,7 @@ namespace BibleOnSite.Pages;
 [QueryProperty(nameof(EntityType), "entityType")]
 [QueryProperty(nameof(Sub), "sub")]
 #pragma warning disable S2333 // MAUI XAML supplies the other partial declaration and controls.
-public partial class TanahpediaEntityTypePage : ContentPage, IWindowsDesktopSurface, IWindowsSearchSurface
+public partial class TanahpediaEntityTypePage : ContentPage, IWindowsDesktopSurface, IWindowsSearchSurface, IAnalyticsScreenName
 #pragma warning restore S2333
 {
     private readonly TanahpediaEntityTypeViewModel _viewModel;
@@ -21,6 +21,9 @@ public partial class TanahpediaEntityTypePage : ContentPage, IWindowsDesktopSurf
     public string CategoryKey { get; set; } = string.Empty;
     public string EntityType { get; set; } = string.Empty;
     public string? Sub { get; set; }
+
+    public AnalyticsScreen? AnalyticsScreen =>
+        AnalyticsScreens.ForPediaCategory(string.IsNullOrEmpty(CategoryKey) ? Sub ?? EntityType : CategoryKey);
 
     public TanahpediaEntityTypePage()
     {

@@ -1,13 +1,9 @@
 package com.tanah.daily929.dev.sync
 
-import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal class FirestorePreferencesCloudStore(
     private val deviceId: () -> String,
@@ -26,14 +22,4 @@ internal class FirestorePreferencesCloudStore(
     }
 
     private fun document(uid: String) = FirebaseFirestore.getInstance().collection("users").document(uid)
-}
-
-private suspend fun <T> Task<T>.awaitConfirmation(): T = suspendCancellableCoroutine { continuation ->
-    addOnCompleteListener { task ->
-        when {
-            task.isCanceled -> continuation.cancel()
-            task.isSuccessful -> continuation.resume(task.result)
-            else -> continuation.resumeWithException(checkNotNull(task.exception))
-        }
-    }
 }

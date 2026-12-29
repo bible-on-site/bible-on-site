@@ -63,8 +63,9 @@ contract, recommendation and option.
   evidence that adaptive layout itself is undecided.
 - #4264 consumes this contract in the Kotlin rewrite lane. The merged Android
   shell already proves several layout and pager primitives, and #4335 adds real
-  compact perushim interaction/restoration evidence. Spread companion
-  integration, reader parity, keyboard/reduced-motion details and deeper
+  compact perushim interaction/restoration evidence. The Kotlin lane now
+  includes spread companion integration and substantial reader parity evidence;
+  physical keyboard ownership, pointer text-selection parity and deeper
   scripture/selection/playback restoration remain lane work.
 - #4265 consumes this contract in the Swift rewrite lane. #4290 is the
   prototype evidence for the preferred `UIPageViewController` wrapper, not
@@ -685,7 +686,13 @@ Existing evidence suites:
   (AR-L4, AR-S2, AR-S6: live `fontScale` recreation with spread re-evaluation
   and selection preservation, plus on-device `MediaPlayer` recitation
   continuity across same-activity recreation with no autoplay on paused or
-  relaunch restore).
+  relaunch restore). `AdaptiveDockedArticleDetailUiAutomatorTest.kt` pins
+  reader-hosted article-detail restoration, list Back return and unit-scoped
+  closing (AR-S6, AR-S15). `ReaderPointerUiAutomatorTest.kt` pins wheel
+  ownership and edge overflow in scripture, docked article lists and docked
+  article detail (AR-T11). `ReaderPagerGestureParityUiAutomatorTest.kt` pins
+  platform-cancelled turns, completed-turn resets, long-press selection
+  ownership and reduced-motion flat slides (AR-T15, AR-T12, AC-5, AC-7, AC-8).
 - iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`
   in the upstream checkout for library behavior. The app's
   `HomeLayoutPolicyTests` and reader tests cover usable width and accessibility
@@ -733,11 +740,13 @@ Required implementation mapping:
   articles across Activity recreation, live compact/wide resize without reload,
   book/tabletop separating hinge clearance across reader, ordinary surfaces,
   and transient dialogs, live `fontScale` recreation, and on-device recitation
-  restoration without autoplay. Remaining Android validation gaps are physical
-  keyboard unit input, platform-cancelled gesture classification,
-  pager-specific reduced-motion behavior, text-selection conflict coverage, and
-  device-level validation of intra-pasuk anchor precision across process death.
-  Article detail continues to open full screen rather than in the companion lane.
+  restoration without autoplay. Reader-hosted article detail remains inside the
+  docked companion, preserves its scroll across lifecycle capture, returns to
+  the article list through system Back and yields only edge wheel overflow to
+  the pager. Remaining Android validation gaps are physical keyboard unit input
+  and ownership inside focused controls, full pointer text-selection/mouse-mode
+  parity, and device-level validation of intra-pasuk anchor precision across
+  process death.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget

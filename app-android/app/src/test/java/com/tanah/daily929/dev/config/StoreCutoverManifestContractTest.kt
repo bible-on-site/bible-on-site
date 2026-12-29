@@ -12,12 +12,19 @@ class StoreCutoverManifestContractTest {
     private val proguardText: String
         get() = locateAppFile("proguard-rules.pro").readText()
 
-    /** Verifies the Play Store Data Safety AD_ID opt-out and Firebase privacy defaults stay pinned. */
+    /** Verifies the dependency-aware AD_ID opt-out and Firebase privacy defaults stay pinned. */
     @Test
-    fun `manifest opts out of ad id and disables automatic analytics collection`() {
+    fun `build emits ad id opt out only when needed and disables automatic analytics collection`() {
         val manifest = manifestText
-        assertTrue(manifest.contains("com.google.android.gms.permission.AD_ID"))
-        assertTrue(manifest.contains("""tools:node="remove""""))
+        val buildScript = locateAppFile("build.gradle.kts").readText()
+        val privacyTask = locateAppFile(
+            "../buildSrc/src/main/java/com/tanah/buildsrc/GenerateAdIdPrivacyManifest.java",
+        ).readText()
+        assertTrue(!manifest.contains("com.google.android.gms.permission.AD_ID"))
+        assertTrue(privacyTask.contains("com.google.android.gms.permission.AD_ID"))
+        assertTrue(privacyTask.contains("""tools:node="remove""""))
+        assertTrue(buildScript.contains("GenerateAdIdPrivacyManifest"))
+        assertTrue(buildScript.contains("addGeneratedManifestFile"))
         assertTrue(
             manifest.contains(
                 """android:name="firebase_analytics_collection_enabled" android:value="false"""",
