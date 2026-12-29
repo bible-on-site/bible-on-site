@@ -858,10 +858,8 @@
 			"blocker": "Under review in #4290; not on master. Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
-				"adaptive-reading#AC-1",
 				"adaptive-reading#AC-2",
 				"adaptive-reading#AC-3",
-				"adaptive-reading#AC-4",
 				"adaptive-reading#AC-5",
 				"adaptive-reading#AC-6",
 				"adaptive-reading#AC-7",
@@ -871,6 +869,22 @@
 				"adaptive-reading#AC-11",
 				"adaptive-reading#AC-12"
 			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "The reader measures the detail pane after navigation chrome, scales its spread width budget with the system body text size, and uses one pane at accessibility text sizes. FlipBookTests checks the width boundaries.",
+			"blocker": "Physical-device multitasking validation remains open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929Tests/FlipBookTests.swift"],
+			"criteria": ["adaptive-reading#AC-1"]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "ReaderLinkAndResizeChecks covers iPad rotation between one pane and an RTL spread, checking the perek, scrolled pasuk, and access to the paired companion.",
+			"blocker": "The full live-resize matrix still needs editing selection, active companion state, navigation state, and active playback preservation evidence.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929UITests/ReaderLinkAndResizeChecks.swift"],
+			"criteria": ["adaptive-reading#AC-4"]
 		},
 		{
 			"platforms": ["ios"],
