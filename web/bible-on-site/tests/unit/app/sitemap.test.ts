@@ -10,6 +10,7 @@ import {
 	generateRootEntry,
 	generateSectionEntries,
 	generateSitemapEntries,
+	generateTiqqunEntries,
 	SITEMAP_SECTIONS,
 	type SitemapConfig,
 	TOTAL_PERAKIM,
@@ -24,6 +25,8 @@ jest.mock("@/lib/seo/perek-images-data", () => ({
 /** `/pedia` landing entry plus one entry per Hebrew category slug. */
 const PEDIA_STATIC_COUNT = 1 + Object.keys(CATEGORY_SLUGS).length;
 const PARASHA_STATIC_COUNT = 55;
+/** The Parasha and Tiqqun hubs, each with its 54 readings. */
+const READING_STATIC_COUNT = 2 * PARASHA_STATIC_COUNT;
 // The /מועדים landing entry always ships (#3101); published moed detail
 // pages add one URL each on top of it.
 const MOADIM_STATIC_COUNT = 1;
@@ -153,6 +156,19 @@ describe("sitemap", () => {
 					),
 				),
 			).toBe(true);
+		});
+	});
+
+	describe("generateTiqqunEntries", () => {
+		it("lists the hub and one canonical page per parasha", () => {
+			expect(
+				generateTiqqunEntries(mockConfig).map((entry) => entry.url),
+			).toEqual([
+				"https://example.com/תיקון-קוראים",
+				...getAllParashaUnits().map(
+					(unit) => `https://example.com/תיקון-קוראים/${unit.slug}`,
+				),
+			]);
 		});
 	});
 
@@ -339,7 +355,7 @@ describe("sitemap", () => {
 				TOTAL_PERAKIM +
 				1 +
 				PEDIA_STATIC_COUNT +
-				PARASHA_STATIC_COUNT +
+				READING_STATIC_COUNT +
 				MOADIM_STATIC_COUNT;
 			expect(result).toHaveLength(expectedLength);
 		});
@@ -435,7 +451,7 @@ describe("sitemap", () => {
 				1 +
 				3 +
 				PEDIA_STATIC_COUNT +
-				PARASHA_STATIC_COUNT +
+				READING_STATIC_COUNT +
 				MOADIM_STATIC_COUNT;
 			expect(result).toHaveLength(expectedLength);
 
@@ -444,7 +460,7 @@ describe("sitemap", () => {
 			const authorEnd =
 				result.length -
 				PEDIA_STATIC_COUNT -
-				PARASHA_STATIC_COUNT -
+				READING_STATIC_COUNT -
 				MOADIM_STATIC_COUNT;
 			expect(result[authorEnd - 1].url).toBe(
 				`https://example.com/929/authors/${encodeURIComponent("הרב ג")}`,
@@ -475,7 +491,7 @@ describe("sitemap", () => {
 				1 +
 				2 +
 				PEDIA_STATIC_COUNT +
-				PARASHA_STATIC_COUNT +
+				READING_STATIC_COUNT +
 				MOADIM_STATIC_COUNT;
 			expect(result).toHaveLength(expectedLength);
 
@@ -507,7 +523,7 @@ describe("sitemap", () => {
 			// Pedia URLs sit just before the מועדים landing and the
 			// Parasha hub and readings that close the sitemap.
 			const pediaEnd =
-				result.length - PARASHA_STATIC_COUNT - MOADIM_STATIC_COUNT;
+				result.length - READING_STATIC_COUNT - MOADIM_STATIC_COUNT;
 			expect(result[pediaEnd - 2].url).toBe(
 				`https://example.com/pedia/${encodeURIComponent("יעקב")}`,
 			);
@@ -523,7 +539,7 @@ describe("sitemap", () => {
 				"חנוכה",
 			]);
 
-			const tail = result.length - PARASHA_STATIC_COUNT;
+			const tail = result.length - READING_STATIC_COUNT;
 			expect(result[tail - 3].url).toBe("https://example.com/מועדים");
 			expect(result[tail - 2].url).toBe("https://example.com/מועדים/פסח");
 			expect(result[tail - 1].url).toBe("https://example.com/מועדים/חנוכה");

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <controls:PreferencesPageBase xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:controls="clr-namespace:BibleOnSite.Controls"
+             xmlns:helpers="clr-namespace:BibleOnSite.Helpers"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:viewmodels="clr-namespace:BibleOnSite.ViewModels"
              x:Class="BibleOnSite.Pages.DisplayPreferencesPage"
@@ -12,11 +13,17 @@
              BackgroundColor="{AppThemeBinding Light={StaticResource Gray50}, Dark={StaticResource SurfaceDark}}">
 
     <ScrollView Padding="16,12">
-        <VerticalStackLayout Spacing="24">
+        <VerticalStackLayout Spacing="24" AutomationId="DisplayPreferencesContentColumn">
+            <VerticalStackLayout.MaximumWidthRequest>
+                <OnPlatform x:TypeArguments="x:Double" Default="{x:Static x:Double.PositiveInfinity}">
+                    <On Platform="WinUI" Value="{x:Static helpers:DesktopLayout.ContentColumnMaxWidth}"/>
+                </OnPlatform>
+            </VerticalStackLayout.MaximumWidthRequest>
 
             <!-- ═══ גודל גופן ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="גודל גופן"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -38,7 +45,8 @@
                                                    Maximum="{Binding FontPercentMaximum}"
                                                    Increment="5"
                                                    Value="{Binding MasterFontPercent}"
-                                                   AutomationId="MasterFontPercentPicker"/>
+                                                   AutomationId="MasterFontPercentPicker"
+                                                   ValueDescription="גודל גופן"/>
                         </Grid>
                         <!-- Live preview: wraps and grows freely so the text stays
                              readable at the largest supported factor. -->
@@ -52,6 +60,7 @@
                                AutomationId="FontPreviewText"/>
                         <Slider Minimum="0.5"
                                 AutomationId="FontFactorSlider"
+                                SemanticProperties.Description="גודל גופן"
                                 Maximum="2.0"
                                 Value="{Binding FontFactor}"
                                 MaximumTrackColor="{AppThemeBinding Light={StaticResource Gray250}, Dark={StaticResource Gray600}}"/>
@@ -62,6 +71,7 @@
             <!-- ═══ ריווח בין אותיות ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="ריווח בין אותיות"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -79,7 +89,8 @@
                                                    FractionalDigits="2"
                                                    HorizontalOptions="Start"
                                                    Value="{Binding ReadingLetterSpacing}"
-                                                   AutomationId="ReadingLetterSpacingPicker"/>
+                                                   AutomationId="ReadingLetterSpacingPicker"
+                                                   ValueDescription="ריווח בין אותיות"/>
                             <Button Grid.Column="1"
                                     Style="{x:Static controls:AppButtonStyles.Secondary}"
                                     Text="איפוס"
@@ -102,6 +113,7 @@
             <!-- ═══ טעמי עשרת הדברות ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="טעמי עשרת הדברות"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -115,6 +127,7 @@
                         <Picker ItemsSource="{Binding TaamimModeLabels}"
                                 SelectedIndex="{Binding TaamimModeIndex}"
                                 AutomationId="TaamimModePicker"
+                                SemanticProperties.Description="טעמי עשרת הדברות"
                                 TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
                         <Label Text="חל על עשרת הדברות בלבד; ברירת המחדל משולב"
                                FontSize="12"
@@ -126,6 +139,7 @@
             <!-- ═══ גודל יחסי לקטגוריות טקסט (#2461) ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="גודל יחסי (אחוז מהגודל הכללי)"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -148,7 +162,8 @@
                                                    Maximum="{Binding FontPercentMaximum}"
                                                    Increment="1"
                                                    Value="{Binding PasukFontPercent}"
-                                                   AutomationId="PasukFontPercentEntry"/>
+                                                   AutomationId="PasukFontPercentEntry"
+                                                   ValueDescription="פסוקים"/>
                             <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Grid.Column="2"
                                     Text="איפוס"
                                     Command="{Binding ResetPasukFontPercentCommand}"
@@ -162,6 +177,7 @@
                                 Maximum="{Binding FontPercentMaximum}"
                                 Value="{Binding PasukFontPercent}"
                                 AutomationId="PasukFontPercentSlider"
+                                SemanticProperties.Description="פסוקים"
                                 MaximumTrackColor="{AppThemeBinding Light={StaticResource Gray250}, Dark={StaticResource Gray600}}"/>
                     </VerticalStackLayout>
                 </Border>
@@ -183,7 +199,8 @@
                                                    Maximum="{Binding FontPercentMaximum}"
                                                    Increment="1"
                                                    Value="{Binding PerushFontPercent}"
-                                                   AutomationId="PerushFontPercentEntry"/>
+                                                   AutomationId="PerushFontPercentEntry"
+                                                   ValueDescription="פירושים"/>
                             <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Grid.Column="2"
                                     Text="איפוס"
                                     Command="{Binding ResetPerushFontPercentCommand}"
@@ -197,6 +214,7 @@
                                 Maximum="{Binding FontPercentMaximum}"
                                 Value="{Binding PerushFontPercent}"
                                 AutomationId="PerushFontPercentSlider"
+                                SemanticProperties.Description="פירושים"
                                 MaximumTrackColor="{AppThemeBinding Light={StaticResource Gray250}, Dark={StaticResource Gray600}}"/>
                     </VerticalStackLayout>
                 </Border>
@@ -218,7 +236,8 @@
                                                    Maximum="{Binding FontPercentMaximum}"
                                                    Increment="1"
                                                    Value="{Binding ArticleFontPercent}"
-                                                   AutomationId="ArticleFontPercentEntry"/>
+                                                   AutomationId="ArticleFontPercentEntry"
+                                                   ValueDescription="מאמרים ותנ&quot;ךפדיה"/>
                             <Button Style="{x:Static controls:AppButtonStyles.Secondary}" Grid.Column="2"
                                     Text="איפוס"
                                     Command="{Binding ResetArticleFontPercentCommand}"
@@ -232,6 +251,7 @@
                                 Maximum="{Binding FontPercentMaximum}"
                                 Value="{Binding ArticleFontPercent}"
                                 AutomationId="ArticleFontPercentSlider"
+                                SemanticProperties.Description="מאמרים ותנ&quot;ךפדיה"
                                 MaximumTrackColor="{AppThemeBinding Light={StaticResource Gray250}, Dark={StaticResource Gray600}}"/>
                     </VerticalStackLayout>
                 </Border>
@@ -239,6 +259,7 @@
             <!-- ═══ הסתרת שם השם ═══ -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="הסתרת שם השם"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -257,7 +278,8 @@
                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
                             <Switch Grid.Column="1"
                                     IsToggled="{Binding DivineNameMaskingEnabled}"
-                                    AutomationId="DivineNameMaskingSwitch"/>
+                                    AutomationId="DivineNameMaskingSwitch"
+                                    SemanticProperties.Description="הסתר שם השם"/>
                         </Grid>
 
                         <VerticalStackLayout Spacing="10"
@@ -293,7 +315,13 @@
                                        IsEnabled="{Binding IsMaskElohimCustom}"
                                        AutomationId="MaskElohimCustomEntry"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: אלהים"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
 
                             <!-- יהוה -->
@@ -321,7 +349,13 @@
                                        IsEnabled="{Binding IsMaskYhwhCustom}"
                                        AutomationId="MaskYhwhCustomEntry"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: יהוה"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
 
                             <!-- אל -->
@@ -365,7 +399,13 @@
                                        IsEnabled="{Binding IsMaskShaddaiCustom}"
                                        AutomationId="MaskShaddaiCustomEntry"
                                        WidthRequest="160"
-                                       FontSize="14"/>
+                                       FontSize="14">
+                                    <SemanticProperties.Description>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="WinUI" Value="כתיב מותאם אישית: שדי"/>
+                                        </OnPlatform>
+                                    </SemanticProperties.Description>
+                                </Entry>
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
@@ -380,6 +420,7 @@
                     </OnPlatform>
                 </VerticalStackLayout.IsVisible>
                 <Label Text="תצוגת חלון"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"
@@ -398,7 +439,8 @@
                                    TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}"/>
                             <Switch Grid.Column="1"
                                     IsToggled="{Binding AlwaysOnTop}"
-                                    AutomationId="AlwaysOnTopSwitch"/>
+                                    AutomationId="AlwaysOnTopSwitch"
+                                    SemanticProperties.Description="תמיד מעל חלונות אחרים"/>
                         </Grid>
                         <Label Text="במצב רגיל יישומים אחרים יכולים להופיע מעל החלון. בהפעלת האפשרות החלון נשאר מעליהם עד לכיבויה"
                                FontSize="13"
@@ -411,6 +453,7 @@
             <VerticalStackLayout Spacing="8"
                                  IsVisible="{OnPlatform Android=true, Default=false}">
                 <Label Text="כפתור חזרה ביישומון"
+                       SemanticProperties.HeadingLevel="Level2"
                        FontSize="14"
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource AccentOnDark}}"

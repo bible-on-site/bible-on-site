@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,9 +18,11 @@ import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.ui.PerekPageContentView
 import com.tanah.daily929.dev.reader.ui.PerekReaderController
 import com.tanah.daily929.dev.reader.ui.ReaderLandingTarget
+import com.tanah.daily929.dev.reader.ui.perushim.FocusedPasukOverlayView
 import io.github.doradsoft.flipbook.FlipBook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -190,6 +193,13 @@ class ReaderPerushimUiAutomatorTest {
             "the underlying scripture carousel remained accessibility-visible behind the focused overlay",
             ui.waitUntilGone(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
         )
+        val surface = checkNotNull(instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS))
+        assertFocusedPasukPageScrolling(
+            instrumentation, device, surface.perushimChrome.focusedPasuk.overlay, INTERACTION_TIMEOUT_MS,
+        )
+        instrumentation.runOnMainSync {
+            assertEquals("page keys turned the perek behind the focused pasuk", START_PEREK, surface.displayedPerekId)
+        }
         device.pressBack()
         assertTrue(
             "focused pasuk overlay did not close through Back",
@@ -277,9 +287,9 @@ class ReaderPerushimUiAutomatorTest {
         }
     }
 
-    /** A turn transfers vertical keyboard scrolling to the newly visible scripture. */
+    /** Arrow Down scrolls the committed scripture; Page Down/Up navigate from scripture focus. */
     @Test
-    fun fPageDownMovesVerticalScrollingToTheVisiblePerek() {
+    fun fKeyboardScrollAndPageTurnsUseTheVisiblePerek() {
         val pages = ScripturePages()
         val previous = pages.awaitVisibleScroll(START_PEREK)
         var focused = false
@@ -298,16 +308,25 @@ class ReaderPerushimUiAutomatorTest {
         assertTrue("the previous perek was detached during vertical scrolling", after.previousAttached)
         assertEquals("Down scrolled the hidden perek", before.previous, after.previous)
         assertTrue("Down did not scroll the visible perek", after.visible > before.visible)
-        assertTrue("could not inject Page Down", device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-        assertTrue("Page Down did not scroll the visible perek", pages.awaitMovement(previous, visible, after).visible >
-            after.visible)
+
+        for ((key, source, target) in listOf(
+            Triple(KeyEvent.KEYCODE_PAGE_DOWN, NEXT_PEREK, NEXT_PEREK + 1),
+            Triple(KeyEvent.KEYCODE_PAGE_UP, NEXT_PEREK + 1, NEXT_PEREK),
+        )) {
+            val scroll = pages.awaitVisibleScroll(source)
+            instrumentation.runOnMainSync {
+                assertTrue("scripture in perek $source did not take focus", scroll.requestFocusFromTouch())
+            }
+            assertTrue("could not inject page key $key in scripture", device.pressKeyCode(key))
+            pages.awaitVisibleScroll(target)
+        }
     }
 
     /** Exact commentary landings expose inline rows even when the chapter is in the continuous tikkun flow. */
     @Test
     fun gExactPerushLandingLeavesTikkunFlow() {
         val surface = instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS)
-            ?: error("the native reader surface did not attach")
+            ?: error(SURFACE_MISSING)
         instrumentation.runOnMainSync {
             if (!surface.controller.modes.tikkunKorimEnabled) {
                 surface.controller.modes.toggleTikkunKorim()
@@ -335,6 +354,62 @@ class ReaderPerushimUiAutomatorTest {
             "pesukim rows did not return for the exact perush landing",
             ui.waitForResource(ID_PASUK_TEXT, INTERACTION_TIMEOUT_MS),
         )
+    }
+
+    /** Clearing or replacing a same-perek landing retires the frame generation a new target must never observe. */
+    @Test
+    fun hSamePerekLandingReplacementRetiresStaleVerification() {
+        val surface = instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS)
+            ?: error(SURFACE_MISSING)
+        var navigationRetired = false
+        var replacementRetired = false
+        instrumentation.runOnMainSync {
+            val page = surface.carousel.currentPage() as? PerekPageContentView
+                ?: error("the current perek page did not attach")
+            page.pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(1))
+            val navigationProbeStarted = page.landingVerificationActive
+            surface.openLandingAt(START_PEREK, null)
+            navigationRetired = navigationProbeStarted && !page.landingVerificationActive
+
+            page.pasukLanding.scrollAfterLayout(ReaderLandingTarget.Pasuk(1))
+            val replacementProbeStarted = page.landingVerificationActive
+            surface.openLandingOnCurrentPage(ReaderLandingTarget.Pasuk(2))
+            replacementRetired = replacementProbeStarted && !page.landingVerificationActive
+        }
+
+        assertTrue(
+            "same-perek navigation did not retire the active landing-verification generation",
+            navigationRetired,
+        )
+        assertTrue(
+            "a same-perek replacement did not retire the active landing-verification generation",
+            replacementRetired,
+        )
+
+        var published: PasukViewportAnchor? = null
+        var landing = false
+        // A restored שניים מקרא copy the reader no longer renders must not be saved again.
+        instrumentation.runOnMainSync {
+            surface.onPasukPositionChanged = { _, anchor -> published = anchor }
+            surface.openLandingOnCurrentPage(ReaderLandingTarget.Pasuk(2, 0, 1))
+        }
+        val deadline = SystemClock.uptimeMillis() + CONTENT_TIMEOUT_MS
+        var completed = false
+        while (!completed && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(VISIBLE_POLL_MS)
+            instrumentation.runOnMainSync {
+                val page = surface.carousel.currentPage() as? PerekPageContentView
+                val active = page?.landingVerificationActive == true
+                completed = landing && !active
+                landing = landing || active
+            }
+        }
+
+        assertTrue("the landing did not complete", completed)
+        instrumentation.runOnMainSync {
+            assertEquals(2, published?.pasukNum)
+            assertEquals(0, published?.copyIndex)
+        }
     }
 
     /** Escape dismisses focused reading before exiting the fullscreen beneath it. */
@@ -378,9 +453,23 @@ class ReaderPerushimUiAutomatorTest {
 
         fun expandCompactSheet() {
             if (!ui.hasResource(ID_COMPANION_PANE)) {
-                val handle = ui.objectForResource("PerushimDragHandle").visibleBounds
+                val handle = ui.objectForResource(ID_DRAG_HANDLE).visibleBounds
                 val x = handle.centerX()
                 assertTrue(device.swipe(x, handle.centerY(), x, handle.centerY() / 2, SHEET_SWIPE_STEPS))
+                awaitSettledSheet()
+            }
+        }
+
+        /** A tap aimed while the sheet is still settling can land on a neighboring button. */
+        private fun awaitSettledSheet() {
+            val deadline = SystemClock.uptimeMillis() + INTERACTION_TIMEOUT_MS
+            var previous: Rect? = null
+            var current = ui.objectForResource(ID_DRAG_HANDLE).visibleBounds
+            while (current != previous) {
+                assertTrue("perushim sheet did not settle", SystemClock.uptimeMillis() < deadline)
+                SystemClock.sleep(VISIBLE_POLL_MS)
+                previous = current
+                current = ui.objectForResource(ID_DRAG_HANDLE).visibleBounds
             }
         }
 
@@ -504,6 +593,7 @@ class ReaderPerushimUiAutomatorTest {
     private companion object {
         private const val AUTOMATION_PACKAGE = "com.tanah.daily929"
         private const val ID_READER_SURFACE = "PerekReaderSurface"
+        private const val SURFACE_MISSING = "the native reader surface did not attach"
         private const val ID_PEREK_SOURCE = "PerekSource"
         private const val ID_PASUK_TEXT = "PasukText"
         private const val ID_INLINE_PERUSH_NAME = "InlinePerushName"
@@ -515,6 +605,7 @@ class ReaderPerushimUiAutomatorTest {
         private const val ID_SELECTION_BAR = "SelectionBar"
         private const val ID_SELECTION_BACK = "SelectionBackButton"
         private const val ID_SHEET_VIEWPORT = "PerushimContentViewport"
+        private const val ID_DRAG_HANDLE = "PerushimDragHandle"
         private const val ID_GO_TO_SETTINGS = "GoToPerushimSettingsButton"
         private const val ID_CANCEL_DOWNLOAD = "CancelPerushimDownloadButton"
         private const val ID_REMOVE_PACK = "RemovePerushimButton"
@@ -530,6 +621,39 @@ class ReaderPerushimUiAutomatorTest {
         private const val VISIBLE_TEXT_DIAGNOSTIC_CHARS = 32
         private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
         private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
+    }
+}
+
+private fun assertFocusedPasukPageScrolling(
+    instrumentation: Instrumentation,
+    device: UiDevice,
+    overlay: FocusedPasukOverlayView,
+    timeoutMs: Long,
+) {
+    for ((key, atTop) in listOf(KeyEvent.KEYCODE_PAGE_DOWN to false, KeyEvent.KEYCODE_PAGE_UP to true)) {
+        instrumentation.runOnMainSync {
+            assertTrue(
+                "the focused pasuk is not scrollable in the requested direction",
+                overlay.canScrollVertically(if (atTop) -1 else 1),
+            )
+            val descendantFocusability = overlay.descendantFocusability
+            overlay.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            try {
+                overlay.requestFocusFromTouch()
+            } finally {
+                overlay.descendantFocusability = descendantFocusability
+            }
+            assertTrue("keyboard focus did not land on the scroll pane itself", overlay.isFocused)
+        }
+        assertTrue("could not inject page key $key in focused pasuk", device.pressKeyCode(key))
+        assertTrue(
+            "key $key did not scroll the focused pasuk",
+            device.wait({
+                var reachedTop = false
+                instrumentation.runOnMainSync { reachedTop = overlay.scrollY == 0 }
+                reachedTop == atTop
+            }, timeoutMs),
+        )
     }
 }
 

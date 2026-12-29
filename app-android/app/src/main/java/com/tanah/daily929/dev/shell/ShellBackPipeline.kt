@@ -56,6 +56,9 @@ internal class ShellBackPipeline(
             true
         }
         state.readerSurface?.backConsumed() == true -> true
+        state.dismissParashaSelection?.invoke() == true -> true
+        state.navigationModel.currentRoute() is ShellRoute.MoedDetail &&
+            state.dismissMoedArticles?.invoke() == true -> true
         state.navigationModel.currentRoute() == ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.PREFERENCES) ->
             dismissPreferencesCategory?.invoke() == true
         else -> state.dismissTanahpediaSearch?.invoke() == true

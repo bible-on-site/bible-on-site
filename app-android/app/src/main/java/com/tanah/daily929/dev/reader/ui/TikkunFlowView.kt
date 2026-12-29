@@ -82,6 +82,7 @@ class TikkunFlowView(
         )
         baseTextSizePx = BASE_TIKKUN_SIZE_SP * fontFactor.toFloat() * spUnit
         lineHeightPx = baseTextSizePx * LINE_HEIGHT_SCALE
+        renderedMarksHidden = marksHidden
 
         // Resolve display text once — the marks toggle is a paint-time input.
         rawWords = words.map { word ->
@@ -103,6 +104,11 @@ class TikkunFlowView(
 
     private var rawWords: List<PositionedWord> = emptyList()
     private var linesDirty = true
+
+    /** The marks projection currently laid out by this flow. */
+    internal var renderedMarksHidden = false
+        private set
+
     internal val anchorGeometry = AnchorGeometry()
 
     /**
@@ -127,9 +133,14 @@ class TikkunFlowView(
 
     /** Canonical anchor measurement over the private shaped-flow model. */
     internal inner class AnchorGeometry {
-        /** Whether the current logical flow owns [pasukNum], even before its first measure completes. */
-        fun containsPasuk(pasukNum: Int): Boolean = rawWords.any { positioned ->
-            positioned.word.kind == TikkunWordKind.TEXT && positioned.word.pasukNum == pasukNum
+        /**
+         * Whether the current logical flow owns [pasukNum], or its rendered copy [copyIndex],
+         * even before its first measure completes.
+         */
+        fun containsPasuk(pasukNum: Int, copyIndex: Int? = null): Boolean = rawWords.any { positioned ->
+            val word = positioned.word
+            word.kind == TikkunWordKind.TEXT && word.pasukNum == pasukNum &&
+                (copyIndex == null || (word.copyIndex ?: 0) == copyIndex)
         }
 
         /** Measures the first drawable scripture line at [viewportTopPx]. */

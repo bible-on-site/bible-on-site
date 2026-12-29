@@ -32,14 +32,15 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
     public AnalyticsScreen? AnalyticsScreen =>
         AuthorId > 0
             ? AnalyticsScreens.ForArticlesList(nameof(ArticlesPage),
-                ArticlesListScope.Author, AuthorId, AuthorName)
+                ArticlesListScope.Author, AuthorId,
+                StarterService.Instance.Authors.FirstOrDefault(author => author.Id == AuthorId)?.Name)
             : AnalyticsScreens.ForArticlesList(nameof(ArticlesPage),
                 PerekId > 0 ? ArticlesListScope.Perek : ArticlesListScope.All,
                 PerekId,
                 PerekId > 0
                     // The canonical source re-derived from the stable id wins
                     // over the query's label — a hand-crafted URL can lie.
-                    ? PerekDataService.Instance.GetPerekSource(PerekId) ?? PerekTitle
+                    ? PerekDataService.Instance.GetPerekSource(PerekId)
                     : null);
 
     public ArticlesPage()
@@ -47,7 +48,21 @@ public partial class ArticlesPage : ContentPage, IAnalyticsScreenName, IWindowsD
         InitializeComponent();
         _viewModel = new ArticlesViewModel();
         BindingContext = _viewModel;
+#if WINDOWS
+        ArticlesCollectionView.Loaded += (_, _) => UpdateArticlesGridSpan();
+        ArticlesCollectionView.SizeChanged += (_, _) => UpdateArticlesGridSpan();
+#endif
     }
+
+#if WINDOWS
+    private void UpdateArticlesGridSpan()
+    {
+        if (ArticlesCollectionView.Width > 0)
+        {
+            ArticlesGridLayout.Span = DesktopGridLayout.CardGridSpan(ArticlesCollectionView.Width);
+        }
+    }
+#endif
 
     protected override async void OnAppearing()
     {

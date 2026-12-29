@@ -9,7 +9,13 @@ export class BookRequestError extends Error {
 
 // Keep a few recent books, rather than reconstructing the complete corpus in memory.
 const cache = new Map<string, Promise<SefarimItem>>();
+const resolvedCache = new Map<string, SefarimItem>();
 const MAX_CACHED_BOOKS = 4;
+
+/** Return a sefer already resolved in memory, or undefined if not yet loaded. */
+export function getCachedSefer(file: string): SefarimItem | undefined {
+	return resolvedCache.get(file);
+}
 
 /** Map every perekId in a loaded sefer JSON to its Perek. */
 export function seferPerekMap(sefer: SefarimItem): Map<number, Perek> {
@@ -43,16 +49,24 @@ export function loadSefer(file: string): Promise<SefarimItem> {
 			const response = await fetch(file);
 			if (!response.ok)
 				throw new BookRequestError(response.status);
-			return (await response.json()) as SefarimItem;
+			const sefer = (await response.json()) as SefarimItem;
+			if (cache.get(file) === request) {
+				resolvedCache.set(file, sefer);
+			}
+			return sefer;
 		})
 		.catch((error) => {
-			if (cache.get(file) === request) cache.delete(file);
+			if (cache.get(file) === request) {
+				cache.delete(file);
+				resolvedCache.delete(file);
+			}
 			throw error;
 		});
 	cache.set(file, request);
 	while (cache.size > MAX_CACHED_BOOKS) {
 		for (const oldest of cache.keys()) {
 			cache.delete(oldest);
+			resolvedCache.delete(oldest);
 			break;
 		}
 	}

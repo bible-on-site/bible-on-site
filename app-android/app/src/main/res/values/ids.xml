@@ -231,6 +231,10 @@
     <item name="ParashaJumpHaftaraButton" type="id" />
     <item name="ParashaAliyahCustomRow" type="id" />
     <item name="ParashaHaftaraCustomRow" type="id" />
+    <item name="ParashaReadingModesRow" type="id" />
+    <item name="ParashaShnayimMikraChip" type="id" />
+    <item name="ParashaTikkunKorimChip" type="id" />
+    <item name="ParashaTaamimModeChip" type="id" />
     <!-- Recitation playback and preferences -->
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
@@ -257,6 +261,13 @@
     <item name="MasoraNextUnitButton" type="id" />
     <item name="MasoraUnitPickerButton" type="id" />
     <item name="MasoraUnitPickerDialog" type="id" />
+    <!-- Parasha pasuk selection -->
+    <item name="ParashaPasukRow" type="id" />
+    <item name="ParashaSelectionBar" type="id" />
+    <item name="ParashaSelectionCount" type="id" />
+    <item name="ParashaSelectionClearButton" type="id" />
+    <item name="ParashaSelectionCopyButton" type="id" />
+    <item name="ParashaSelectionShareButton" type="id" />
     <!-- Terms and daily-bulletin external actions -->
     <item name="PrivacyPolicyLink" type="id" />
     <item name="AccessibilityStatementLink" type="id" />

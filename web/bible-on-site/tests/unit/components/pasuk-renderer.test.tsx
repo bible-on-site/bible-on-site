@@ -328,3 +328,36 @@ it("uses the neutral perek default when clipping entity-ref runs outside cantill
 
 	expect(container.textContent).toBe("א");
 });
+
+it("returns empty content when a non-linked clipped range is empty and preserves trailing space on partial ranges", () => {
+	const empty = renderPasukSegmentsWithEntityRefs(
+		[qri("א"), qri("ב")],
+		0,
+		2,
+		1,
+		buildEntityRefLookup([]),
+		() => null,
+		() => null,
+		"qri",
+		(entry, children, key) => (
+			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+		),
+	);
+	expect(empty).toEqual([]);
+
+	const partial = renderPasukSegmentsWithEntityRefs(
+		[qri("א"), qri("ב")],
+		0,
+		0,
+		0,
+		buildEntityRefLookup([]),
+		() => null,
+		() => null,
+		"qri",
+		(entry, children, key) => (
+			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+		),
+	);
+	const { container } = render(<p>{partial}</p>);
+	expect(container.textContent).toBe("א ");
+});

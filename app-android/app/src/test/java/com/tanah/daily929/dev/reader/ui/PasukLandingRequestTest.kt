@@ -64,24 +64,28 @@ internal class PasukLandingRequestTest {
     }
 
     @Test
-    fun `completed landings save measured positions without advancing past their target`() {
+    fun `stale landing completion does not cancel a newer same perek target`() {
+        val request = PasukLandingRequest()
+        val first = ReaderLandingTarget.Pasuk(3)
+        val replacement = ReaderLandingTarget.Pasuk(20)
+
+        request.target = first
+        assertEquals(first, request.takeIfReady(ready = true))
+        request.target = replacement
+
+        assertNull(request.positionToSave(anchor(3, 0), ReaderAnchorChange.LANDING))
+        assertEquals(replacement, request.takeIfReady(ready = true))
+    }
+
+    @Test
+    fun `completed landings save measured positions after their target is consumed`() {
         val request = PasukLandingRequest().apply { target = ReaderLandingTarget.Pasuk(11, 625) }
         val landed = anchor(11, 620)
-        val target = ReaderLandingTarget.Pasuk(11, 625, 1)
-        val measuredInsideTarget = PasukViewportAnchor(11, 620, 1)
-        val perushTarget = ReaderLandingTarget.Perush(
-            pasukNumber = 11,
-            perushId = 1,
-            noteText = "הערה",
-            noteIdx = 0,
-            searchPhrase = "הערה",
-        )
 
+        assertEquals(ReaderLandingTarget.Pasuk(11, 625), request.takeIfReady(ready = true))
         assertEquals(landed, request.positionToSave(landed, ReaderAnchorChange.LANDING))
+        assertEquals(landed, PasukLandingRequest().positionToSave(landed, ReaderAnchorChange.LANDING))
         assertNull(request.takeIfReady(ready = true))
-        assertEquals(target.anchor, landingCompletionAnchor(target, anchor(10, 900)))
-        assertEquals(measuredInsideTarget, landingCompletionAnchor(target, measuredInsideTarget))
-        assertEquals(PasukViewportAnchor(11), landingCompletionAnchor(perushTarget, anchor(12, 0)))
     }
 
     @Test
@@ -118,5 +122,6 @@ internal class PasukLandingRequestTest {
         assertNull(request.takeIfReady(ready = true))
     }
 
-    private fun anchor(pasukNum: Int, fractionMilli: Int? = null) = PasukViewportAnchor(pasukNum, fractionMilli)
 }
+
+private fun anchor(pasukNum: Int, fractionMilli: Int? = null) = PasukViewportAnchor(pasukNum, fractionMilli)

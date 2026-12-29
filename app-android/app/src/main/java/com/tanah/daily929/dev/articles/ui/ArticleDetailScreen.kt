@@ -7,10 +7,10 @@ import android.os.Build
 import android.text.SpannableString
 import android.text.method.LinkMovementMethod
 import android.text.style.BackgroundColorSpan
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.core.view.doOnPreDraw
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -44,19 +46,15 @@ import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.GraphQLOperationException
 import com.tanah.daily929.dev.network.ReaderAuthor
 import com.tanah.daily929.dev.network.ReaderReadingMetric
-import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
-import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.perushim.CommentaryHtmlRenderer
-import com.tanah.daily929.dev.search.SearchMatch
-import com.tanah.daily929.dev.search.SearchText
+import com.tanah.daily929.dev.reader.ui.readerWheelStep
 import com.tanah.daily929.dev.shell.automationResourceId
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
 
 @Composable
 internal fun ArticleDetailScreen(
@@ -77,6 +75,9 @@ internal fun ArticleDetailScreen(
     val author = snapshot?.authors?.firstOrNull { it.id == (detail?.authorId ?: header?.authorId) }
     val title = detail?.name ?: header?.name.orEmpty()
     val metric = if (detail == null) header?.readingMetric else detail?.readingMetric
+    val scrollPositions = rememberSaveable(saver = ArticleDetailScrollPositions.saver) {
+        ArticleDetailScrollPositions()
+    }
     LaunchedEffect(route, attempt, header?.revision) {
         failed = false
         val loaded = withContext(Dispatchers.IO) { loadArticle(repository, route, header?.revision) }
@@ -94,11 +95,11 @@ internal fun ArticleDetailScreen(
         if (failed) ArticleLoadFailure("לא ניתן לטעון את המאמר", { attempt++ })
         if (!failed && detail == null) CircularProgressIndicator(Modifier.padding(16.dp))
         ArticleBody(
-            content = ArticleBodyContent(lead = detail?.abstract ?: header?.abstract, detail = detail),
+            content = ArticleBodyContent(route.articleId, detail?.abstract ?: header?.abstract, detail),
             landing = ArticleSearchLanding(route.searchExcerpt, route.searchPhrase),
             fontFactor = fontFactor,
-            onLink = actions.openLink,
-            onProgress = { progress = it },
+            scrollPositions = scrollPositions,
+            callbacks = ArticleBodyCallbacks(actions.openLink, { progress = it }, actions.wheelOverflow),
         )
     }
 }
@@ -118,7 +119,7 @@ private fun ArticleMetadata(
         )
     }
     if (author != null) AuthorPortraitButton(author, openAuthor)
-    ReadingTimeFormatter.formatReadingTimeLabel(metric?.estimatedSeconds)?.let {
+    articleReadingTimeLabel(metric)?.let {
         Text(it, Modifier.padding(horizontal = 16.dp).automationResourceId("ArticleDetailReadingTimeBadge"))
     }
 }
@@ -153,10 +154,18 @@ private data class ArticleSearchLanding(
     val phrase: String?,
 )
 
-/** The article content inputs of the body surface — the lead abstract plus the loaded detail. */
+/** The article content inputs of the body surface — identity, lead abstract and loaded detail. */
 private data class ArticleBodyContent(
+    val articleId: Int,
     val lead: String?,
     val detail: ArticleDetail?,
+)
+
+/** The body surface's outward events. */
+private data class ArticleBodyCallbacks(
+    val link: (String) -> Unit,
+    val progress: (Float) -> Unit,
+    val wheelOverflow: ((Int) -> Boolean)?,
 )
 
 /** The display style of one body render — text scale, ink and search-highlight colors. */
@@ -166,25 +175,52 @@ private data class ArticleBodyStyle(
     val highlight: Int,
 )
 
+/** Saveable body positions by article; plain storage avoids recomposing on every scroll pixel. */
+internal class ArticleDetailScrollPositions(initialPositions: Map<Int, Int> = emptyMap()) {
+    private val positions = HashMap(initialPositions)
+
+    fun scrollY(articleId: Int): Int = positions[articleId] ?: 0
+
+    fun update(articleId: Int, scrollY: Int) {
+        positions[articleId] = scrollY.coerceAtLeast(0)
+    }
+
+    companion object {
+        val saver = Saver<ArticleDetailScrollPositions, HashMap<Int, Int>>(
+            save = { HashMap(it.positions) },
+            restore = { ArticleDetailScrollPositions(it) },
+        )
+    }
+}
+
 @Composable
 private fun ArticleBody(
     content: ArticleBodyContent,
     landing: ArticleSearchLanding,
     fontFactor: Float,
-    onLink: (String) -> Unit,
-    onProgress: (Float) -> Unit,
+    scrollPositions: ArticleDetailScrollPositions,
+    callbacks: ArticleBodyCallbacks,
 ) {
     val palette = MaterialTheme.colorScheme
-    val link by rememberUpdatedState(onLink)
-    val progress by rememberUpdatedState(onProgress)
+    val link by rememberUpdatedState(callbacks.link)
+    val progress by rememberUpdatedState(callbacks.progress)
+    val wheelOverflow by rememberUpdatedState(callbacks.wheelOverflow)
     key(content, landing) {
         AndroidView(
             modifier = Modifier.fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(bottom = 8.dp)
                 .automationResourceId("ArticleDetailContent"),
-            factory = { ArticleReadingView(it, { href -> link(href) }, { fraction -> progress(fraction) }) },
+            factory = {
+                ArticleReadingView(
+                    context = it,
+                    onLink = { href -> link(href) },
+                    onProgress = { fraction -> progress(fraction) },
+                    onScrollY = { scrollY -> scrollPositions.update(content.articleId, scrollY) },
+                ).apply { restoreScrollY(scrollPositions.scrollY(content.articleId)) }
+            },
             update = { view ->
+                view.onWheelOverflow = wheelOverflow
                 view.display(
                     content = content,
                     landing = landing,
@@ -203,7 +239,11 @@ private class ArticleReadingView(
     context: Context,
     private val onLink: (String) -> Unit,
     private val onProgress: (Float) -> Unit,
+    private val onScrollY: (Int) -> Unit,
 ) : ScrollView(context) {
+    var onWheelOverflow: ((Int) -> Boolean)? = null
+    private var pendingRestoreScrollY: Int? = null
+    private var detailContentLoaded = false
     private val abstractView = textView()
     private val bodyView = textView()
     private var units = emptyList<ReadingProgressUnit>()
@@ -211,8 +251,7 @@ private class ArticleReadingView(
     private var blockEnds = emptyList<Int>()
     private var lastLead: String? = null
     private var lastDetail: ArticleDetail? = null
-    private var matchOffset = -1
-    private var matchLength = 0
+    private var pendingMatchOffset: Int? = null
 
     init {
         id = R.id.ArticleDetailContent
@@ -225,8 +264,17 @@ private class ArticleReadingView(
             addView(abstractView)
             addView(bodyView)
         })
-        setOnScrollChangeListener { _, _, _, _, _ -> publishProgress() }
-        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishProgress() }
+    }
+
+    /** Queues a saveable scroll position until the body has real measured content. */
+    fun restoreScrollY(scrollY: Int) {
+        pendingRestoreScrollY = scrollY.coerceAtLeast(0)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val step = event.readerWheelStep()
+        val atEdge = step != 0 && !canScrollVertically(step)
+        return super.dispatchGenericMotionEvent(event) || (atEdge && onWheelOverflow?.invoke(step) == true)
     }
 
     fun display(
@@ -234,6 +282,7 @@ private class ArticleReadingView(
         landing: ArticleSearchLanding,
         style: ArticleBodyStyle,
     ) {
+        detailContentLoaded = content.detail != null
         abstractView.textSize = LEAD_SIZE_SP * style.scale
         bodyView.textSize = BODY_SIZE_SP * style.scale
         abstractView.setTextColor(style.ink)
@@ -268,44 +317,48 @@ private class ArticleReadingView(
         phrase: String?,
         highlight: Int,
     ) {
-        matchOffset = -1
-        matchLength = 0
-        if (excerpt.isNullOrBlank() && phrase.isNullOrBlank()) {
-            return
+        pendingMatchOffset = null
+        if (excerpt.isNullOrBlank() && phrase.isNullOrBlank()) return
+        val match = articleSearchMatch(rendered.toString(), excerpt, phrase) ?: return
+        if (match.endExclusive > match.start) {
+            rendered.setSpan(BackgroundColorSpan(highlight), match.start, match.endExclusive, 0)
         }
-        val plain = rendered.toString()
-        val span = SearchMatch.locateByExcerptNormalized(SearchText.normalize(plain), excerpt, phrase)
-            ?: return
-        val (start, end) = SearchMatch.toRawRange(plain, span)
-        matchOffset = start
-        matchLength = end - start
-        if (matchLength > 0) {
-            rendered.setSpan(BackgroundColorSpan(highlight), matchOffset, matchOffset + matchLength, 0)
-        }
-        bodyView.doOnPreDraw { scrollToMatch() }
+        pendingMatchOffset = match.start
     }
 
-    private fun scrollToMatch() {
-        val layout = bodyView.layout ?: return
-        val line = layout.getLineForOffset(matchOffset)
-        scrollTo(0, bodyTop() + layout.getLineTop(line))
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val offset = pendingMatchOffset
+        val layout = bodyView.layout
+        if (offset != null && layout != null) {
+            pendingMatchOffset = null
+            pendingRestoreScrollY = null
+            scrollTo(0, bodyTop() + layout.getLineTop(layout.getLineForOffset(offset)))
+        } else {
+            pendingRestoreScrollY?.let { restoreY ->
+                scrollTo(0, restoreY)
+                if (scrollY == restoreY || detailContentLoaded) pendingRestoreScrollY = null
+            }
+        }
+        publishProgress()
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (pendingRestoreScrollY == null || detailContentLoaded) onScrollY(t)
+        publishProgress()
     }
 
     private fun publishProgress() {
         val layout = bodyView.layout ?: return
         if (units.isEmpty() || blockEnds.isEmpty()) return
-        val end = units.size - 1
         val ends = units.indices.map { index ->
             val block = units[index].key.toIntOrNull() ?: index
             val offset = blockEnds.getOrElse(block) { blockEnds.last() }.coerceIn(0, bodyView.length())
             layout.getLineBottom(layout.getLineForOffset((offset - 1).coerceAtLeast(0)))
         }
-        val anchor = (scrollY - bodyTop()).coerceAtLeast(0)
-        val index = ends.indexOfFirst { it > anchor }.takeIf { it >= 0 } ?: end
-        val start = ends.getOrElse(index - 1) { 0 }
-        val within = (anchor - start).toDouble() / (ends[index] - start).coerceAtLeast(1)
-        val complete = scrollY + height - bodyTop() >= ends.last()
-        onProgress(ReadingProgressEngine.fraction(units, totalWords, index, within, complete).toFloat())
+        val viewportTop = scrollY - bodyTop()
+        onProgress(articleReadingProgress(units, totalWords, ends, viewportTop, viewportTop + height))
     }
 
     private fun bodyTop(): Int = bodyView.top + bodyView.totalPaddingTop

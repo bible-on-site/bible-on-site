@@ -17,11 +17,14 @@ class SearchInput(
     val enabledSefarim: Set<Int>,
     /** Result ordering preference. */
     val sort: SearchSort,
-    /** Hit budget — clamped 1-50 inside the pipeline. */
-    val limit: Int,
+    /** Page and window hit budgets — clamped 1-50 inside the pipeline. */
+    val limits: SearchResultLimits,
     /** Reader content scope — null is the global corpus. */
     val contentScope: SearchContentScope? = null,
 )
+
+/** The initial page and full window result limits for one search version. */
+class SearchResultLimits(val firstPage: Int, val window: Int = firstPage)
 
 /** Content corpus narrowing owned by a reader surface. */
 data class SearchContentScope(

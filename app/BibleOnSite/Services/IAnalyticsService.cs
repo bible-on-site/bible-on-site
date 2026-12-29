@@ -2,14 +2,14 @@ namespace BibleOnSite.Services;
 
 /// <summary>
 /// Analytics service for screen tracking (Firebase Analytics on Android/iOS, no-op elsewhere).
-/// Screen names are logical routes e.g. "AlHaperek/42 בראשית א"; content
-/// identity rides along as GA4 event parameters (#3378).
+/// Screen names are readable public labels; shared screens use the website
+/// path as their class and include their screen family and content identity.
 /// </summary>
 public interface IAnalyticsService
 {
     /// <summary>
     /// Logs the current screen (GA4 screen_view) with only the logical name
-    /// and the stable page-family class.
+    /// and class.
     /// </summary>
     void SetScreen(string screenName, string? screenClassOverride);
 

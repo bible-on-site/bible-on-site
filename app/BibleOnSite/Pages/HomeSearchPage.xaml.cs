@@ -10,7 +10,7 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
 #pragma warning restore S2333
 {
     private bool _active;
-    public AnalyticsScreen? AnalyticsScreen => new("HomeSearch", nameof(HomeSearchPage));
+    public AnalyticsScreen? AnalyticsScreen => AnalyticsScreens.ForPage(nameof(HomeSearchPage));
 
     public HomeSearchPage()
     {
@@ -19,7 +19,12 @@ public partial class HomeSearchPage : ContentPage, IAnalyticsScreenName, IWindow
         {
             if (_active && !UnifiedSearch.IsSearchOpen)
             {
+                var restoreFocusToInvoker = UnifiedSearch.RestoreFocusOnClose;
                 await ShellAppNavigator.Instance.GoToAsync("..");
+                if (restoreFocusToInvoker && Shell.Current.CurrentPage is PerekPage perek)
+                {
+                    perek.FocusChapterSource();
+                }
             }
         };
     }

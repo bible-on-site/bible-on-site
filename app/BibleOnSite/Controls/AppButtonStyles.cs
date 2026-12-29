@@ -161,6 +161,7 @@ public static class AppButtonStyles
     {
         var style = new Style(typeof(Button)) { BasedOn = Secondary };
         style.Setters.Add(new Setter { Property = Button.FontFamilyProperty, Value = "FluentIcons" });
+        style.Setters.Add(new Setter { Property = Button.FontAutoScalingEnabledProperty, Value = false });
         style.Setters.Add(new Setter { Property = Button.CharacterSpacingProperty, Value = 0d });
         style.Setters.Add(new Setter { Property = Button.FontSizeProperty, Value = 24d });
         style.Setters.Add(new Setter { Property = Button.PaddingProperty, Value = new Thickness(0) });

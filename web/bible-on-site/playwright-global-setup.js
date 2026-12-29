@@ -22,6 +22,8 @@ const WARMUP_ROUTES = [
 	// Search results are loaded by a separate route handler after the page's
 	// first interaction. Compile that handler before the search tests submit.
 	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
+	// The reader's commentary panel reads from its own route handler.
+	"api/tanah/perush-reads",
 	"929",
 	"929/1",
 	"929/188",
@@ -38,6 +40,8 @@ const WARMUP_ROUTES = [
 	"search?type=perek",
 	`${encodeURIComponent("מסורה")}/1`,
 	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
+	encodeURIComponent("תיקון-קוראים"),
+	`${encodeURIComponent("תיקון-קוראים")}/${encodeURIComponent("נח")}`,
 	// The moadim detail's first dev-server hit resolves generateStaticParams
 	// and reads the catalogue before rendering. Resolve both before parallel
 	// workers instead of letting that first hit queue behind their work.

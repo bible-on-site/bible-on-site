@@ -500,6 +500,13 @@ test("dependency submission reuses the mobile runner's exact workload cache shap
 		),
 		"mobile-e2e cache key shape changed; re-check compatibility",
 	);
+	const mobileSave = workflowStep(mobileRunnerWorkflow, "Save MAUI workload packs");
+	for (const step of [mobileRestore, mobileSave]) {
+		assert.ok(
+			step.includes("inputs.platform == 'Android'"),
+			"iOS legs install workload packs without the Actions cache",
+		);
+	}
 	assert.ok(!restore.includes("restore-keys"), "workload restores stay exact-key only");
 	assert.ok(
 		save.includes("key: ${{ steps.workload-cache.outputs.cache-primary-key }}"),

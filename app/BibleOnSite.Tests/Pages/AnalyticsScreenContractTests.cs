@@ -16,6 +16,15 @@ public class AnalyticsScreenContractTests
     private static string CodeBehind(string file) =>
         File.ReadAllText(Path.Join(AppRoot, "Pages", file));
 
+    [Fact]
+    public void Startup_content_swap_and_shell_navigation_share_the_screen_reporter()
+    {
+        var shell = File.ReadAllText(Path.Join(AppRoot, "AppShell.xaml.cs"));
+        shell.Should().MatchRegex(@"ReaderContent.Content = destination;\s*ReportNavigationScreen\(destination\);");
+        shell.Should().MatchRegex(@"private void OnNavigated\([^}]+ReportNavigationScreen\(CurrentPage\);");
+        shell.Should().Contain("if (_screenVisit.ScreenFor(page) is { } screen)");
+    }
+
     [Theory]
     [InlineData("PerekPage.xaml.cs", "perek")]
     [InlineData("ParashaPage.xaml.cs", "parasha")]
@@ -29,7 +38,7 @@ public class AnalyticsScreenContractTests
             $"{division}: the reader declares analytics ownership so the Shell event is suppressed");
         code.Should().Contain("AnalyticsScreen => null",
             $"{division}: the reader self-reports — a Shell event would double-count swipes and panel swaps");
-        EmitMethodBody(code, division).Should().Contain("AnalyticsScreens.Report(",
+        EmitMethodBody(code, division).Should().Contain("_analyticsVisit.Report(",
             $"{division}: the emit method must actually send the resolved descriptor, not just exist");
     }
 
@@ -61,8 +70,22 @@ public class AnalyticsScreenContractTests
 
         body.Should().MatchRegex(new Regex(@"(PerekId|UnitId)\s*<=\s*0[^;]*return"),
             $"{division}: the emit method's own guard returns on an unresolved id — resolved identity owns the visit");
-        body.Should().MatchRegex(new Regex(@"(PerekId|UnitId)\s*<=\s*0[\s\S]*AnalyticsScreens\.Report\("),
+        body.Should().MatchRegex(new Regex(@"(PerekId|UnitId)\s*<=\s*0[\s\S]*_analyticsVisit\.Report\("),
             $"{division}: the id guard must precede the Report call inside the emit method");
+    }
+
+    [Theory]
+    [InlineData("PerekPage.xaml.cs", "perek", "_pendingPerekId", "SetAnalyticsScreenForPerek")]
+    [InlineData("ParashaPage.xaml.cs", "parasha", "_pendingUnitId", "SetAnalyticsScreenForUnit")]
+    public void Reader_with_a_pending_route_waits_before_reporting(
+        string codeFile, string division, string pendingId, string reportMethod)
+    {
+        var code = CodeBehind(codeFile);
+
+        code.Should().MatchRegex($"_analyticsWaitingForRoute = [^;]+{pendingId}");
+        code.Should().MatchRegex($@"_analyticsWaitingForRoute = false;\s*{reportMethod}\(\);");
+        EmitMethodBody(code, division).Should().MatchRegex(
+            @"if \(_analyticsWaitingForRoute\)\s*\{\s*return;\s*\}[\s\S]*_analyticsVisit.Report");
     }
 
     [Fact]
@@ -85,9 +108,20 @@ public class AnalyticsScreenContractTests
 
         code.Should().Contain("AnalyticsScreen => null",
             "the detail page self-reports — a Shell event would ship an id-only name");
-        code.Should().MatchRegex(new Regex(@"await LoadArticleAsync\(\);\s*SetAnalyticsScreenForArticle\(\);"),
+        code.Should().MatchRegex(new Regex(@"await LoadArticleAsync\(\);[\s\S]*if \(_analyticsVisit.IsCurrent\(visit\)\)\s*\{\s*SetAnalyticsScreenForArticle\(\);"),
             "the single screen_view fires after the article resolves — delayed metadata never produces a generic event");
         code.Should().Contain("ForArticle");
+        EmitMethodBody(code, "article").Should().Contain("var perekId = article?.PerekId;",
+            "only resolved article metadata establishes the canonical perek for a deep link");
+    }
+
+    [Fact]
+    public void Tanahpedia_entry_rechecks_analytics_when_each_load_finishes()
+    {
+        var code = CodeBehind("TanahpediaEntryPage.xaml.cs");
+        code.Should().MatchRegex(
+            @"nameof\(TanahpediaEntryViewModel.IsLoading\) && !_viewModel.IsLoading\)\s*\{\s*ReportEntryScreen\(\);");
+        code.Should().Contain("_analyticsVisit.Report(_viewModel.UniqueName, _viewModel.DescribeAnalyticsScreen)");
     }
 
     /// <summary>

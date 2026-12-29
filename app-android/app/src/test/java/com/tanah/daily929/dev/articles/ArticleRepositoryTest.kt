@@ -43,7 +43,7 @@ class ArticleRepositoryTest {
     fun `opening offline hits exact revision while a search landing asks the server`() {
         cache.write(detail(), 4)
         var fetched = 0
-        val fresh = detail().copy(articleContent = "fresh body")
+        val fresh = detail(revision = 5).copy(articleContent = "fresh body")
         val repo = ArticleRepository(cache) {
             fetched++
             fresh
@@ -52,6 +52,7 @@ class ArticleRepositoryTest {
         assertEquals(0, fetched)
         assertEquals(fresh, repo.open(1, 4, searchLanding = true))
         assertEquals(1, fetched)
+        assertEquals(detail(), cache.read(1, 4))
     }
 
     /** Search results can open the full cached article offline, using the same revision checks as browsing. */

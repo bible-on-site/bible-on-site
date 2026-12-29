@@ -26,6 +26,7 @@ import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimBlockView
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimMeasurement
 import com.tanah.daily929.dev.reader.ui.perushim.InlinePerushimRenderContext
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
+import io.github.doradsoft.flipbook.FlipBook
 
 /**
  * The grouped render inputs of the pasuk rows — display transforms, resolved
@@ -247,6 +248,15 @@ class PerekPageContentView(
             if (rowsColumn.isVisible) {
                 scrollProbe.publishScrollAnchor()
             }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val pager = parent as? FlipBook ?: return
+        // A recycled neighbor can attach during a turn before the pager's next layout.
+        if (pager.position != perekId) {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
     }
 
@@ -646,6 +656,9 @@ class PerekPageContentView(
                     }
 
                     override fun onLongPress(e: MotionEvent) {
+                        // Selection owns the rest of this touch sequence: a post-press horizontal
+                        // drag must never be reinterpreted by the outer pager as a unit turn.
+                        row.parent?.requestDisallowInterceptTouchEvent(true)
                         callbacks?.onPasukLongPress(pasuk)
                     }
                 },
@@ -1073,7 +1086,10 @@ class PerekPageContentView(
 
         /** Publishes the reached intentional anchor without advancing past its target. */
         private fun completeLanding(row: View?, target: ReaderLandingTarget) {
-            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor())
+            val anchor = landingCompletionAnchor(target, scrollProbe.measureScrollAnchor()) { copyIndex ->
+                visibleTikkunFlow?.anchorGeometry?.containsPasuk(target.pasukNumber, copyIndex)
+                    ?: (copyIndex < rowAnchorGeometry.occurrences(target.pasukNumber).size)
+            }
             callbacks?.onScrollAnchor(perekId, anchor, scrollProbe.readingEndVisible(), ReaderAnchorChange.LANDING)
             verifiedLandingActive = false
             row?.let { flashLandedRow(it, target.pasukNumber, LANDING_HIGHLIGHT_COLOR, LANDING_HIGHLIGHT_MS) }

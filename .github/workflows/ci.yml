@@ -208,17 +208,24 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-js
         with:
-          module: devops
-          directory: devops
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitignore
+            /devops/package.json
+            /devops/github/ci/root-evidence-guard.mjs
+            /devops/github/ci/root-evidence-guard.test.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
       # Unconditional index scan, independent of determine_changes (#3319):
       # a PR that only adds root evidence must fail here.
       - name: Reject tracked repository-root evidence
         working-directory: devops
         run: |
-          bun run test:root-evidence-guard
-          bun run verify:root-evidence-guard
+          npm run test:root-evidence-guard
+          npm run verify:root-evidence-guard
 
   migration_dashboard:
     timeout-minutes: 5
@@ -413,6 +420,13 @@ jobs:
       api_ci_changed: ${{ steps.determine.outputs.api_ci_changed == 'true' || steps.pending-api.outputs.api_release_pending == 'true' }}
       app_module_changed: ${{ steps.determine.outputs.app_module_changed }}
       app_ci_changed: ${{ steps.determine.outputs.app_ci_changed }}
+      app_ios_package_ci_changed: ${{ steps.determine.outputs.app_ios_package_ci_changed }}
+      app_windows_package_ci_changed: ${{ steps.determine.outputs.app_windows_package_ci_changed }}
+      app_ios_e2e_ci_changed: ${{ steps.determine.outputs.app_ios_e2e_ci_changed }}
+      app_android_e2e_ci_changed: ${{ steps.determine.outputs.app_android_e2e_ci_changed }}
+      app_ios_audio_ci_changed: ${{ steps.determine.outputs.app_ios_audio_ci_changed }}
+      database_backups_ci_changed: ${{ steps.determine.outputs.database_backups_ci_changed }}
+      transcription_ci_changed: ${{ steps.determine.outputs.transcription_ci_changed }}
       app_ios_swift_module_changed: ${{ steps.determine.outputs.app_ios_swift_module_changed }}
       app_ios_swift_ci_changed: ${{ steps.determine.outputs.app_ios_swift_ci_changed }}
       admin_module_changed: ${{ steps.determine.outputs.admin_module_changed }}
@@ -661,7 +675,7 @@ jobs:
   package_ios_pr:
     name: Validate iOS Distribution
     needs: [setup_env, determine_changes, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && github.event_name == 'pull_request' && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true') }}
+    if: ${{ always() && !cancelled() && !failure() && github.event_name == 'pull_request' && needs.determine_changes.outputs.app_ios_package_ci_changed == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -681,7 +695,7 @@ jobs:
   package_windows_pr:
     name: Validate Windows Package
     needs: [setup_env, determine_changes, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && github.event_name != 'push' && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true') }}
+    if: ${{ always() && !cancelled() && !failure() && github.event_name != 'push' && needs.determine_changes.outputs.app_windows_package_ci_changed == 'true' }}
     # The caller's permissions ceiling is validated at workflow-compile time
     # (before `if:` evaluation): app-package.yml declares `actions: read` for its
     # master-baseline artifact fetches, so the ceiling must cover them.
@@ -2502,6 +2516,7 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
       RECITATION_ASSETS_CACHE: ${{ github.workspace }}/.cache/recitation-assets
+      RUN_ANDROID_RELEASE_VALIDATION: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' }}
     steps:
       - name: Checkout
         id: checkout
@@ -2536,6 +2551,7 @@ jobs:
         run: dotnet tool restore
 
       - name: Setup Java for Android release validation
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         uses: actions/setup-java@v6
         with:
           # The pinned Android SDK rejects Microsoft's five-part JDK versions.
@@ -2552,10 +2568,12 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check --no-input -r devops/requirements-signing.txt
 
       - name: Resolve immutable recitation audio cache key
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         id: recitation_audio_identity
         run: python3 devops/prepare_recitation_assets.py --platform Android --cache-key
 
       - name: Restore original recitation audio cache
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         id: recitation_audio
         uses: actions/cache/restore@v6
         with:
@@ -2564,12 +2582,13 @@ jobs:
           restore-keys: recitation-audio-v2-opus-
 
       - name: Prepare release recitation book packs
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: python3 devops/prepare_recitation_assets.py --platform Android --cache "${{ github.workspace }}/.cache/recitation-assets"
         env:
           RECITATION_ASSETS_ORIGIN: ${{ vars.ASSETS_BASE_URL }}
 
       - name: Save verified recitation audio cache
-        if: ${{ github.ref == 'refs/heads/master' && steps.recitation_audio.outputs.cache-hit != 'true' }}
+        if: ${{ env.RUN_ANDROID_RELEASE_VALIDATION == 'true' && github.ref == 'refs/heads/master' && steps.recitation_audio.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/recitation-assets/*.ogg
@@ -2597,6 +2616,7 @@ jobs:
         run: python3 devops/prepare_perushim_assets.py --source "$RUNNER_TEMP/app-ci-perushim" --app-directory BibleOnSite --platform Android
 
       - name: Verify Android release package
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: |
           # Workload set 11.0.100.1 pins Android SDK 37.2.x — honors
           # AndroidR8ObfuscationMode and emits r8.json (#2708). Foreign-band
@@ -2618,9 +2638,11 @@ jobs:
           python3 devops/verify_android_dex_metadata.py --package "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)"
 
       - name: Audit real Android bundle sizes and asset-pack layout
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: node ../devops/github/ci/audit-android-aab-size.mjs --package "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)" --json-out .artifacts/aab-size-report.json
 
       - name: Upload Android bundle size report
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: app-aab-size-report.${{ github.run_id }}
@@ -2631,6 +2653,7 @@ jobs:
       # App CI uses the bundle and local sidecars. Release packaging fetches
       # additional public and supplier symbols.
       - name: Verify native symbols archive
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: |
           dotnet run --project devops -- PackageAndroidSymbols --configuration Release \
             --aab-path "$(realpath "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)")" \
@@ -2641,6 +2664,7 @@ jobs:
         run: python3 ../data/recitation/audit_native.py
 
       - name: Verify packaged Android recitation modules
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: python3 devops/verify_recitation_assets.py --platform Android --catalog BibleOnSite/Resources/Raw/recitation-catalog.json --package "$(find BibleOnSite/bin/Release -name '*.aab' -print -quit)"
 
       # This job has finished validating the real AAB. The following .NET test
@@ -2648,6 +2672,7 @@ jobs:
       # Retaining those large intermediates exhausted the hosted runner before
       # MySQL could start (#2921); keep raw audio cached, not redundant build ZIPs.
       - name: Release validated Android build intermediates
+        if: env.RUN_ANDROID_RELEASE_VALIDATION == 'true'
         run: |
           set -euo pipefail
           workspace=$(realpath -e "${GITHUB_WORKSPACE:?}")
@@ -2799,16 +2824,31 @@ jobs:
     # the master baseline otherwise — never a stale committed fixture.
     # determine_baseline_availability: a missing app-coverage.master forces a
     # full recovery run, and the rebuilt baseline must include the E2E layer
-    # (#1232), not just unit+integration.
+    # (#1232), not just unit+integration. A missing platform report also
+    # recovers that leg even when the combined report still exists.
     needs: [setup_env, determine_changes, perushim_data, determine_baseline_availability]
-    if: ${{ always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false') }}
+    if: >-
+      ${{ always() && !cancelled() && !failure() && (
+        needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' ||
+        needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' ||
+        needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
+        needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
+        needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+      ) }}
     permissions:
       contents: read
       # Reads the master coverage-tree baseline artifacts through the REST API (#2085).
       actions: read
     uses: ./.github/workflows/app-mobile-e2e.yml
     with:
-      force_full_suite: ${{ github.event_name == 'merge_group' }}
+      run_android: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      run_ios: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
+      force_full_suite: >-
+        ${{ github.event_name == 'merge_group' ||
+          needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' ||
+          needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' ||
+          needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false'
+        }}
       perushim_notes_sqlite_artifact: ${{ needs.perushim_data.result != 'skipped' && format('perushim-sqlite-v2-indexed.{0}', github.run_id) || 'perushim-sqlite-v2-indexed.master' }}
 
   app_ios_ci:
@@ -2817,7 +2857,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [setup_env, determine_changes]
     # PR and combined queue heads need native audio precision as well as the signed build.
-    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true') }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && needs.determine_changes.outputs.app_ios_audio_ci_changed == 'true' }}
     permissions:
       contents: read
     steps:
@@ -2874,19 +2914,46 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-shell-webkit-${{ needs.setup_env.outputs.website_playwright_version }}
 
+  app_ios_swift_linux_ci:
+    timeout-minutes: 15
+    name: App iOS Swift package CI
+    runs-on: ubuntu-24.04
+    needs: determine_changes
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && always() && !cancelled() && !failure() && (needs.determine_changes.outputs.app_ios_swift_module_changed == 'true' || needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Validate Swift formatting
+        working-directory: app-ios
+        run: |
+          swift-format lint --strict --recursive --parallel \
+            --configuration .swift-format \
+            TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages
+
+      - name: Test Swift package
+        working-directory: app-ios/Packages/TanahFoundation
+        run: swift test
+
   app_ios_swift_ci:
-    timeout-minutes: 20
+    # Run 52027533745 spent 11m31s through unit tests and finished only
+    # 12 of 19 serial UI tests before the previous 20-minute deadline.
+    timeout-minutes: 40
     name: App iOS Swift scaffold CI
-    runs-on: xcode-27
-    # #4257: the hosted xcode-27 fleet abandons runner acquisition after roughly
-    # fifteen minutes, so any lane that overlaps a shard-length execution dies
-    # runnerless with zero steps. Every heavy macOS lane serializes through one
-    # repository-wide gate — pending lanes wait in the scheduler (which does not
-    # consume the acquisition budget) instead of competing for the fleet.
-    concurrency:
-      group: xcode27-fleet
-      cancel-in-progress: false
-      queue: max
+    # Pure SwiftPM/Xcode lane with no .NET workload coupling: it runs on the
+    # large standard macOS pool instead of the scarce xcode-27 fleet, and it
+    # stays out of the xcode27-fleet serialization gate so the MAUI lanes that
+    # are hard-coupled to Xcode 27.2 (#1871) acquire the fleet sooner.
+    runs-on: macos-26
     needs: determine_changes
     # PR and combined queue heads validate the non-release native scaffold.
     # Master has no publication path for it, so the scarce macOS lane does not repeat there.
@@ -2902,30 +2969,28 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Select Xcode 27.2
-        run: |
-          # Pin stable Xcode 27.2 on the runner family. A newest-glob can select
-          # the image's 27.3 beta even when its directory omits "beta".
-          XCODE_PATH=""
-          for app in /Applications/Xcode_27*.app; do
-            ver="$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | awk 'NR==1 {print $2}')"
-            case "$ver" in
-              27.2|27.2.*) XCODE_PATH="$app"; break ;;
-            esac
-          done
-          if [ -z "$XCODE_PATH" ]; then
-            echo "::error::No stable Xcode 27.2 installation under /Applications"
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
-          xcodebuild -version
+      # Unlike the MAUI lanes, nothing here couples to a specific Xcode: the
+      # scaffold is pure Swift with an iOS 15 deployment target and no
+      # iOS-26/27-only API surface. The image default is always the newest
+      # stable Xcode on GitHub-hosted images, so no selection step is needed;
+      # the toolchain version is stamped into every build log by xcodebuild.
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
 
-      - name: Validate Swift formatting
-        run: |
-          swift_format="$(xcrun --find swift-format)"
-          "$swift_format" lint --strict --recursive --parallel \
-            --configuration .swift-format \
-            TanahDaily929 TanahDaily929Tests Packages
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: devops/package.json
+
+      # The dependency-free boot starter owns the same PosterBoard and runtime
+      # selection contract as the mobile iOS lanes. Starting boot before lint
+      # and compilation overlaps first-boot provisioning, while the explicit
+      # readiness step keeps a CoreSimulator stall attributable instead of
+      # hiding it inside xcodebuild's test launcher.
+      - name: Start iPhone simulator boot
+        id: simulator
+        working-directory: .
+        run: bun run --cwd "$GITHUB_WORKSPACE/app/mobile-e2e" ios:boot:start
 
       - name: Install pinned SwiftLint
         run: |
@@ -2947,31 +3012,59 @@ jobs:
             --strict --no-cache \
             --config "$GITHUB_WORKSPACE/.swiftlint.yml"
 
-      - name: Select an available iPhone simulator
-        id: simulator
-        run: |
-          udid="$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next((d["udid"] for runtime in json.load(sys.stdin)["devices"].values() for d in runtime if d["name"].startswith("iPhone")), ""))')"
-          if [ -z "$udid" ]; then
-            echo "::error::No available iPhone simulator device"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
-      # The test action includes the build. Keep the lane artifact-free: Xcode
-      # writes only ignored DerivedData and the workflow uploads nothing.
+      # Keep the lane artifact-free: Xcode writes only ignored DerivedData and
+      # the workflow uploads nothing. Build, unit execution, and UI execution
+      # run as separate phases so a deadline death still leaves the completed
+      # phase's log behind and attributes the cost instead of losing everything
+      # to one cancelled combined step.
       # Parallel XCTest runners clone the simulator through CoreSimulatorService;
       # on the hosted Xcode 27 fleet that boot handoff can stall after "Testing
       # started" until the lane deadline. This contract suite is small enough
       # that avoiding clone boot is the reliable shape.
-      - name: Build and test the Swift scaffold
+      - name: Build the Swift scaffold for testing
         run: |
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project TanahDaily929.xcodeproj \
             -scheme TanahDaily929 \
             -configuration Debug \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Finish iPhone simulator setup
+        working-directory: .
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}"
+          xcrun simctl listapps "${{ steps.simulator.outputs.udid }}" >/dev/null
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" launchctl managerpid >/dev/null
+
+      - name: Test Swift unit contracts
+        run: |
+          xcodebuild test-without-building \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929Tests \
+            -parallel-testing-enabled NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test Swift UI automation
+        run: |
+          xcodebuild test-without-building \
+            -project TanahDaily929.xcodeproj \
+            -scheme TanahDaily929 \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath build/DerivedData \
+            -only-testing:TanahDaily929UITests \
             -parallel-testing-enabled NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
@@ -3645,9 +3738,7 @@ jobs:
   database_backups:
     name: Database backup recovery
     needs: determine_changes
-    # Backup/restore validation is CI work docs-only and Renovate-config-only
-    # changes skip (#3621, #3795).
-    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    if: ${{ needs.determine_changes.outputs.database_backups_ci_changed == 'true' }}
     uses: ./.github/workflows/ci-db-backup.yml
 
   data_deploy_ci:
@@ -3659,9 +3750,7 @@ jobs:
   transcription_ci:
     name: Local transcription
     needs: determine_changes
-    # Transcription contract tests are CI work docs-only and
-    # Renovate-config-only changes skip (#3621, #3795).
-    if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+    if: ${{ needs.determine_changes.outputs.transcription_ci_changed == 'true' }}
     uses: ./.github/workflows/ci-transcription.yml
 
   native_android_ci:
@@ -3687,6 +3776,7 @@ jobs:
         app_ci,
         admin_ci,
         app_ios_ci,
+        app_ios_swift_linux_ci,
         app_ios_swift_ci,
         package_ios_pr,
         package_windows_pr,
@@ -3714,6 +3804,9 @@ jobs:
       ]
     # Evaluate failures, but release the PR concurrency slot when replaced.
     if: ${{ always() && !cancelled() }}
+    env:
+      RUN_APP_ANDROID_E2E: ${{ needs.determine_changes.outputs.app_android_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'false' }}
+      RUN_APP_IOS_E2E: ${{ needs.determine_changes.outputs.app_ios_e2e_ci_changed == 'true' || needs.determine_baseline_availability.outputs.is_app_master_coverage_available == 'false' || needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'false' }}
     permissions:
       contents: read
       # Reads the master baseline coverage artifacts through the REST API.
@@ -3748,19 +3841,14 @@ jobs:
             exit 1
           fi
 
-          # These suites stay skipped on docs-only and Renovate-config-only
-          # runs; baseline recovery re-enables this gate without re-enabling
-          # them (#3795).
-          if [ "${{ needs.determine_changes.outputs.docs_only }}" != "true" ] && [ "${{ needs.determine_changes.outputs.renovate_config_only }}" != "true" ]; then
-            if [ "${{ needs.database_backups.result }}" != "success" ]; then
-              echo "Database backup and restore validation did not pass."
-              exit 1
-            fi
+          if [ "${{ needs.determine_changes.outputs.database_backups_ci_changed }}" = "true" ] && [ "${{ needs.database_backups.result }}" != "success" ]; then
+            echo "Database backup and restore validation did not pass."
+            exit 1
+          fi
 
-            if [ "${{ needs.transcription_ci.result }}" != "success" ]; then
-              echo "Local transcription validation did not pass."
-              exit 1
-            fi
+          if [ "${{ needs.determine_changes.outputs.transcription_ci_changed }}" = "true" ] && [ "${{ needs.transcription_ci.result }}" != "success" ]; then
+            echo "Local transcription validation did not pass."
+            exit 1
           fi
 
           if [ "${{ needs.determine_changes.result }}" != "success" ]; then
@@ -3917,15 +4005,13 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.app_module_changed }}" = "true" ]; then APP_MODULE_CHANGED=true; else APP_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.app_ci_changed }}" = "true" ]; then APP_CI_CHANGED=true; else APP_CI_CHANGED=false; fi
-          if [ "${{ github.event_name }}" != "push" ] && { [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ]; }; then
-            if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.package_ios_pr.result }}" != "success" ]; then
-              echo "Signed iOS distribution validation failed or did not run"
-              exit 1
-            fi
-            if [ "${{ needs.package_windows_pr.result }}" != "success" ]; then
-              echo "Windows packaging validation failed or did not run"
-              exit 1
-            fi
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.determine_changes.outputs.app_ios_package_ci_changed }}" = "true" ] && [ "${{ needs.package_ios_pr.result }}" != "success" ]; then
+            echo "Signed iOS distribution validation failed or did not run"
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" != "push" ] && [ "${{ needs.determine_changes.outputs.app_windows_package_ci_changed }}" = "true" ] && [ "${{ needs.package_windows_pr.result }}" != "success" ]; then
+            echo "Windows packaging validation failed or did not run"
+            exit 1
           fi
           if [ "${{ needs.determine_baseline_availability.outputs.is_app_master_coverage_available }}" = "true" ]; then APP_MASTER_COVERAGE_AVAILABLE=true; else APP_MASTER_COVERAGE_AVAILABLE=false; fi
           if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
@@ -3936,25 +4022,28 @@ jobs:
             fi
           fi
 
-          if [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ] || [ "$APP_MASTER_COVERAGE_AVAILABLE" = "false" ]; then
+          if [ "$RUN_APP_ANDROID_E2E" = "true" ] || [ "$RUN_APP_IOS_E2E" = "true" ]; then
             if [ "${{ needs.app_mobile_e2e.result }}" != "success" ]; then
               echo "Appium mobile E2E matrix failed or did not run"
               exit 1
             fi
-            APP_IOS_RESULT="${{ needs.app_ios_ci.result }}"
-            # Match app_ios_ci: a triggered PR or queue precision suite must succeed.
-            if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_MODULE_CHANGED" = "true" ] || [ "$APP_CI_CHANGED" = "true" ]; } && [ "$APP_IOS_RESULT" != "success" ]; then
-              echo "App iOS CI failed"
-              echo "Overall status: failure"
-              exit 1
-            fi
+          fi
+          if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && [ "${{ needs.determine_changes.outputs.app_ios_audio_ci_changed }}" = "true" ] && [ "${{ needs.app_ios_ci.result }}" != "success" ]; then
+            echo "App iOS CI failed"
+            echo "Overall status: failure"
+            exit 1
           fi
 
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_module_changed }}" = "true" ]; then APP_IOS_SWIFT_MODULE_CHANGED=true; else APP_IOS_SWIFT_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.app_ios_swift_ci_changed }}" = "true" ]; then APP_IOS_SWIFT_CI_CHANGED=true; else APP_IOS_SWIFT_CI_CHANGED=false; fi
-          # Match app_ios_swift_ci exactly: the scaffold has no master
-          # publication path, but a triggered PR or queue lane must succeed.
+          # Match both Swift jobs: the scaffold has no master publication path,
+          # but both jobs must succeed when triggered on a PR or queue head.
           if { [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; } && { [ "$APP_IOS_SWIFT_MODULE_CHANGED" = "true" ] || [ "$APP_IOS_SWIFT_CI_CHANGED" = "true" ]; }; then
+            if [ "${{ needs.app_ios_swift_linux_ci.result }}" != "success" ]; then
+              echo "App iOS Swift package CI failed or did not run"
+              echo "Overall status: failure"
+              exit 1
+            fi
             if [ "${{ needs.app_ios_swift_ci.result }}" != "success" ]; then
               echo "App iOS Swift scaffold CI failed or did not run"
               echo "Overall status: failure"
@@ -4229,18 +4318,14 @@ jobs:
           key: ${{ steps.devops-bun-cache.outputs.cache-primary-key }}
 
       - name: Restore database backup coverage
-        # Skipped on docs-only/Renovate-only runs: the producer job did not
-        # upload the artifact (#3795).
-        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+        if: ${{ needs.determine_changes.outputs.database_backups_ci_changed == 'true' }}
         uses: actions/download-artifact@v8
         with:
           name: database-backup-coverage-${{ github.run_id }}
           path: .coverage/db-backup
 
       - name: Restore transcription coverage
-        # Skipped on docs-only/Renovate-only runs: the producer job did not
-        # upload the artifact (#3795).
-        if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
+        if: ${{ needs.determine_changes.outputs.transcription_ci_changed == 'true' }}
         uses: actions/download-artifact@v8
         with:
           name: transcription-coverage-${{ github.run_id }}
@@ -4288,18 +4373,17 @@ jobs:
           bun run verify:cargo-make-zip
 
       # Real app-process coverage from the instrumented mobile E2E legs
-      # (#1232). A successful mobile run must contribute both platform reports;
-      # when the suite was not applicable this falls back to the trusted
-      # per-platform baselines fetched by name through the REST API.
+      # (#1232). Selected platforms must contribute fresh reports. Unselected
+      # platforms fall back to the trusted per-platform master baselines.
       - name: Restore App E2E coverage (this run, Android)
-        if: needs.app_mobile_e2e.result == 'success'
+        if: needs.app_mobile_e2e.result == 'success' && env.RUN_APP_ANDROID_E2E == 'true'
         uses: actions/download-artifact@v8
         with:
           name: ${{ env.APP_E2E_COVERAGE_ARTIFACT_NAME_WF }}.android
           path: ${{ env.APP_E2E_COVERAGE_DIRECTORY }}/android
 
       - name: Restore App E2E coverage (this run, iOS)
-        if: needs.app_mobile_e2e.result == 'success'
+        if: needs.app_mobile_e2e.result == 'success' && env.RUN_APP_IOS_E2E == 'true'
         uses: actions/download-artifact@v8
         with:
           name: ${{ env.APP_E2E_COVERAGE_ARTIFACT_NAME_WF }}.ios
@@ -4308,7 +4392,7 @@ jobs:
       - name: Restore App E2E coverage (master baseline, Android)
         # On docs-only/Renovate-only runs the layers only matter when an app
         # baseline gap actually ran the suite's recovery (#3621, #3795).
-        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
+        if: env.RUN_APP_ANDROID_E2E != 'true' && needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4321,7 +4405,7 @@ jobs:
           unzip -o "$RUNNER_TEMP/$ARTIFACT_NAME.zip" -d "${{ env.APP_E2E_COVERAGE_DIRECTORY }}/android"
 
       - name: Restore App E2E coverage (master baseline, iOS)
-        if: needs.app_mobile_e2e.result != 'success' && needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
+        if: env.RUN_APP_IOS_E2E != 'true' && needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available == 'true' && ((needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true') || needs.app_ci.result == 'success')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4350,6 +4434,13 @@ jobs:
         run: |
           REPORT="${{ github.workspace }}/${{ env.APP_COVERAGE_REPORT }}"
           MERGE_ARGS=(--out "$REPORT" --relocate app/BibleOnSite/ --require "$REPORT")
+          EXPECTED=0
+          if [ "$RUN_APP_ANDROID_E2E" = "true" ] || [ "${{ needs.determine_baseline_availability.outputs.is_app_e2e_android_coverage_available }}" = "true" ]; then
+            EXPECTED=$((EXPECTED+1))
+          fi
+          if [ "$RUN_APP_IOS_E2E" = "true" ] || [ "${{ needs.determine_baseline_availability.outputs.is_app_e2e_ios_coverage_available }}" = "true" ]; then
+            EXPECTED=$((EXPECTED+1))
+          fi
           FOUND=0
           for platform in android ios; do
             LCOV="${{ github.workspace }}/${{ env.APP_E2E_COVERAGE_DIRECTORY }}/$platform/lcov.info"
@@ -4358,8 +4449,8 @@ jobs:
               FOUND=$((FOUND+1))
             fi
           done
-          if [ "${{ needs.app_mobile_e2e.result }}" = "success" ] && [ "$FOUND" -lt 2 ]; then
-            echo "::error::Mobile E2E succeeded but its coverage reports are missing (found $FOUND/2)."
+          if [ "$FOUND" -lt "$EXPECTED" ]; then
+            echo "::error::Expected mobile E2E coverage reports are missing (found $FOUND/$EXPECTED)."
             exit 1
           fi
           if [ "$FOUND" -eq 0 ]; then
@@ -4380,7 +4471,7 @@ jobs:
           overwrite: true
 
       - name: Store App Coverage Report (master)
-        if: needs.app_ci.result == 'success' && env.IS_MASTER_BRANCH == 'true'
+        if: needs.app_ci.result == 'success' && env.IS_MASTER_BRANCH == 'true' && hashFiles(format('{0}/android/lcov.info', env.APP_E2E_COVERAGE_DIRECTORY)) != '' && hashFiles(format('{0}/ios/lcov.info', env.APP_E2E_COVERAGE_DIRECTORY)) != ''
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.APP_COVERAGE_ARTIFACT_NAME_MASTER }}
@@ -4400,7 +4491,15 @@ jobs:
 
       - name: Merge Test Coverage (Website + API)
         if: ${{ needs.determine_changes.outputs.docs_only != 'true' && needs.determine_changes.outputs.renovate_config_only != 'true' }}
-        run: bun run coverage:merge
+        run: |
+          EXTRA_REPORTS=()
+          if [ "${{ needs.determine_changes.outputs.database_backups_ci_changed }}" = "true" ]; then
+            EXTRA_REPORTS+=(--require ../.coverage/db-backup/lcov.info)
+          fi
+          if [ "${{ needs.determine_changes.outputs.transcription_ci_changed }}" = "true" ]; then
+            EXTRA_REPORTS+=(--require ../.coverage/transcription/lcov.info)
+          fi
+          bun run coverage:merge "${EXTRA_REPORTS[@]}"
         working-directory: ${{ env.DEVOPS_DIRECTORY }}
 
       - name: Publish Cross Module Coverage To Codacy
@@ -4503,7 +4602,7 @@ jobs:
       module_name: website
       module_directory: ${{ needs.setup_env.outputs.website_directory }}
       # Keep in sync with website extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "app/BibleOnSite/Resources/Raw/recitation-audio.html", "web/shared/bulletin-join/index.ts", "web/shared/revalidate/index.ts", "web/shared/tanahpedia/index.ts", "web/shared/mysql", "web/shared/reading-metrics", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
       module_version: ${{ needs.package_website.outputs.module_version }}
       # ARM64-only delivery (#3794): a single native archive bound to
       # released_arm64_artifact_name; no canonical amd64 asset is published.
@@ -4545,7 +4644,7 @@ jobs:
       module_name: app
       module_directory: app
       # Keep in sync with app extraModulePaths in devops/github/ci/determine-changes.ts
-      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding"]'
+      extra_module_paths: '["data/recitation/recitation.sqlite", "web/bible-on-site/src/data/recitation/opus-playback.json", "web/shared/branding", "web/shared/taamim/aseret-hadibrot.json"]'
       module_version: ${{ needs.package_app.outputs.module_version }}
       artifacts_json: |
         [
@@ -4712,4 +4811,3 @@ jobs:
           # queue and skips publication rather than invalidating in-flight validation.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun run bump:module-versions -- --mode all --publish
-

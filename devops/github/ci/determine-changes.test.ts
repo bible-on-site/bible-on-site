@@ -19,11 +19,15 @@ import {
 	baseRevision,
 	codeqlLanguages,
 	detectChanges,
+	detectFlowChanges,
 	isAppAndroidCiChange,
 	isDataDeployChange,
+	internallyChangedModuleEntries,
+	internallyChangedWorkflowJobs,
 	isDataDeployCiChange,
 	isSchemaOnlyDataChange,
 	listChangedFiles,
+	workflowJobModuleOwner,
 	main,
 } from "./determine-changes.ts";
 import {
@@ -34,6 +38,102 @@ import {
 
 const changed = (files: string[], ...keys: ModuleKey[]) =>
 	keys.map((key) => detectChanges(files)[key]);
+
+const taamimMapping = "web/shared/taamim/aseret-hadibrot.json";
+
+describe("detectFlowChanges", () => {
+	const iosPackage = "app_ios_package_ci_changed";
+	const windowsPackage = "app_windows_package_ci_changed";
+	const iosE2E = "app_ios_e2e_ci_changed";
+	const androidE2E = "app_android_e2e_ci_changed";
+	const audio = "app_ios_audio_ci_changed";
+	const backups = "database_backups_ci_changed";
+	const transcription = "transcription_ci_changed";
+	const sharedApp = [iosPackage, windowsPackage, iosE2E, androidE2E];
+	const scenarios: [string[], string[]][] = [
+		[[], []],
+		[["app/BibleOnSite/Platforms/Windows/App.xaml.cs"], [windowsPackage]],
+		[["app/BibleOnSite.Tests.E2E/MainWindowTests.cs"], [windowsPackage]],
+		[["app/BibleOnSite/Platforms/Android/MainActivity.cs"], [androidE2E]],
+		[
+			[
+				"app/BibleOnSite/Platforms/Android/MainActivity.cs",
+				"data/sefaria/pipelines/perushim-view/src/main.rs",
+			],
+			sharedApp,
+		],
+		[["data/sefaria/pipelines/perushim-view/src/main.rs"], []],
+		[["data/reading-metrics/src/lib.rs"], []],
+		[["app/BibleOnSite.DeviceTests/Tests/DeviceTests.cs"], [androidE2E]],
+		[["app/mobile-e2e/android-install.test.mjs"], [androidE2E]],
+		[["app/mobile-e2e/configure-avd-display.mjs"], [androidE2E]],
+		[["devops/github/ci/android-sdk-install.mjs"], [androidE2E]],
+		[["devops/github/ci/audit-android-aab-size.test.mjs"], [androidE2E]],
+		[
+			["app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/.gitkeep"],
+			[windowsPackage, iosE2E, androidE2E],
+		],
+		[["app/BibleOnSite/Platforms/iOS/AppDelegate.cs"], [iosPackage, iosE2E]],
+		[["app/mobile-e2e/boot-ios.mjs"], [iosE2E]],
+		[["app/mobile-e2e/prepare-wda.mjs"], [iosE2E, androidE2E]],
+		[["app/mobile-e2e/android-install.mjs"], [iosE2E, androidE2E]],
+		[
+			["app/extensions/AssetPackDownloader/AssetPackDownloader/DownloaderExtension.swift"],
+			[iosPackage, iosE2E],
+		],
+		[["app/BibleOnSite.Tests/Services/RecitationServiceTests.cs"], []],
+		[
+			["app/BibleOnSite.Tests.MobileE2E/Configuration/ConfigurationTests.cs"],
+			[iosE2E, androidE2E],
+		],
+		[["app/BibleOnSite/Pages/PerekPage.xaml"], sharedApp],
+		[["app/mobile-e2e/run.mjs"], [iosE2E, androidE2E]],
+		[["data/recitation/recitation.sqlite"], sharedApp],
+		[["web/shared/branding/icon.svg"], sharedApp],
+		[[taamimMapping], sharedApp],
+		[["global.json"], sharedApp],
+		[[".github/workflows/app-package.yml"], sharedApp],
+		[[".github/workflows/app-mobile-e2e.yml"], sharedApp],
+		[[".github/workflows/app-mobile-e2e-runner.yml"], sharedApp],
+		[["devops/github/ci/dotnet-toolchain.mjs"], sharedApp],
+		[["app/BibleOnSite/Resources/Raw/recitation-audio.html"], [...sharedApp, audio]],
+		[["app/devops/recitation-decoder/bun.lock"], [...sharedApp, audio]],
+		[["app/BibleOnSite.Tests/Fixtures/esther-10.mp3"], [audio]],
+		[["data/recitation/fixtures/seek.ogg"], [audio]],
+		[["web/bible-on-site/playwright.recitation.config.ts"], [audio]],
+		[["web/bible-on-site/package.json"], [audio]],
+		[["app-android/app/build.gradle.kts"], []],
+		[[".github/workflows/ci-app-android.yml"], []],
+		[["app-ios/BibleOnSite/App.swift"], []],
+		[["web/bible-on-site/src/app/page.tsx"], []],
+		[["web/api/src/main.rs"], []],
+		[["web/admin/src/routes/index.tsx"], []],
+		[["web/bulletin/src/main.rs"], []],
+		[["data/mysql/tanah_structure.sql"], []],
+		[["docs/practices/testing.md", "app/docs/evidence/review.md"], []],
+		[["devops/backups/restore.py"], [backups]],
+		[["docs/aws/cloudformation/db-backups.yaml"], [backups]],
+		[[".github/workflows/ci-db-backup.yml"], [backups]],
+		[[".github/workflows/db-backup.yml"], [backups]],
+		[["devops/transcription/compare.py"], [transcription]],
+		[[".github/workflows/ci-transcription.yml"], [transcription]],
+		[["devops/backups-old/restore.py", "devops/transcription-notes.md"], []],
+		[[".github/workflows/ci.yml"], [...sharedApp, audio, backups, transcription]],
+		[["devops/github/ci/determine-changes.ts"], [...sharedApp, audio, backups, transcription]],
+		[
+			["app/BibleOnSite/Platforms/iOS/AppDelegate.cs", "app/BibleOnSite/Platforms/Android/MainActivity.cs", "devops/backups/restore.py"],
+			[iosPackage, iosE2E, androidE2E, backups],
+		],
+	];
+	for (const [files, expected] of scenarios) {
+		test(`selects only the affected flows for ${files.join(", ") || "an empty diff"}`, () => {
+			const selected = Object.entries(detectFlowChanges(files))
+				.filter(([, value]) => value)
+				.map(([name]) => name);
+			assert.deepEqual(selected, expected);
+		});
+	}
+});
 
 describe("explicit service release recovery selection", () => {
 	test("harness and recovery tooling fixes validate normal master without a store release or version bump", () => {
@@ -108,6 +208,136 @@ describe("explicit service release recovery selection", () => {
 });
 
 describe("detectChanges", () => {
+	test("exact app-ios shared CI edits do not select unrelated modules", () => {
+		const files = [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+			"app-ios/TanahDaily929/ContentView.swift",
+		];
+		const scopes = new Map([
+			[".github/workflows/ci.yml", ["app_ios_swift"]],
+			["devops/github/ci/determine-changes.ts", ["app_ios_swift"]],
+		] as const);
+		const changes = detectChanges(files, scopes);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		for (const key of ["website", "api", "app", "admin", "bulletin", "data"] as const)
+			assert.deepEqual(
+				changes[key],
+				{ module_changed: false, ci_changed: false },
+				key,
+			);
+	});
+
+	test("merge-queue orchestration scopes select only queue-only Perushim validation", () => {
+		const files = [
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+			"app-ios/TanahDaily929/ContentView.swift",
+		];
+		const scopes = new Map([
+			[".github/workflows/ci.yml", ["perushim_pipeline"]],
+			["devops/github/ci/determine-changes.ts", ["perushim_pipeline"]],
+		] as const);
+		const changes = detectChanges(files, scopes);
+		assert.deepEqual(changes.app_ios_swift, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		assert.deepEqual(changes.perushim_pipeline, {
+			module_changed: false,
+			ci_changed: true,
+		});
+		for (const key of ["website", "api", "app", "admin", "bulletin", "data"] as const)
+			assert.deepEqual(
+				changes[key],
+				{ module_changed: false, ci_changed: false },
+				key,
+			);
+	});
+
+	test("workflow job module ownership follows determine-changes output gates", () => {
+		const source = [
+			"jobs:",
+			"  app_ios_swift_ci:",
+			"    if: ${{ needs.determine_changes.outputs.app_ios_swift_ci_changed == 'true' }}",
+			"    steps: []",
+			"  app_mobile_e2e:",
+			"    if: ${{ needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.app_ci_changed == 'true' }}",
+			"    steps: []",
+			"  cross_module_ci:",
+			"    if: ${{ needs.determine_changes.outputs.app_module_changed == 'true' || needs.determine_changes.outputs.website_module_changed == 'true' }}",
+			"    steps: []",
+			"",
+		].join("\n");
+		assert.equal(
+			workflowJobModuleOwner(source, "app_ios_swift_ci"),
+			"app_ios_swift",
+		);
+		assert.equal(workflowJobModuleOwner(source, "app_mobile_e2e"), "app");
+		assert.equal(workflowJobModuleOwner(source, "cross_module_ci"), undefined);
+	});
+
+	test("unscoped shared CI edits keep their conservative module-wide routing", () => {
+		const changes = detectChanges([
+			".github/workflows/ci.yml",
+			"devops/github/ci/determine-changes.ts",
+		]);
+		for (const [key, flags] of Object.entries(changes))
+			assert.equal(flags.ci_changed, true, key);
+	});
+
+	test("workflow job attribution recognizes only edits inside one job block", () => {
+		const base = [
+			"jobs:",
+			"  app_ios_swift_ci:",
+			"    steps:",
+			"      - run: old",
+			"  cross_module_ci:",
+			"    steps:",
+			"      - run: unchanged",
+			"",
+		].join("\n");
+		const internal = base.replace("- run: old", "- run: new");
+		assert.deepEqual(
+			[...(internallyChangedWorkflowJobs(base, internal) ?? [])],
+			["app_ios_swift_ci"],
+		);
+		const shared = internal.replace("jobs:", "jobs: # shared");
+		assert.equal(internallyChangedWorkflowJobs(base, shared), null);
+		const reordered = `${internal}  added_job:\n    steps: []\n`;
+		assert.equal(internallyChangedWorkflowJobs(base, reordered), null);
+	});
+
+	test("module entry attribution recognizes only edits inside one module block", () => {
+		const base = [
+			"export const MODULES = {",
+			"\tapp: {",
+			"\t\tdirectory: \"app\",",
+			"\t},",
+			"\tapp_ios_swift: {",
+			"\t\tdirectory: \"app-ios\",",
+			"\t},",
+			"} satisfies Record<string, ModuleRule>;",
+			"",
+		].join("\n");
+		const internal = base.replace(
+			'\t\tdirectory: \"app-ios\",',
+			'\t\tdirectory: \"app-ios\",\n\t\tciPaths: [],',
+		);
+		assert.deepEqual(
+			[...(internallyChangedModuleEntries(base, internal) ?? [])],
+			["app_ios_swift"],
+		);
+		const shared = internal.replace(
+			"export const MODULES",
+			"// shared helper change\nexport const MODULES",
+		);
+		assert.equal(internallyChangedModuleEntries(base, shared), null);
+	});
+
 	test("local transcription tooling cannot select a service or data deployment", () => {
 		const files = [
 			"devops/transcription/pipeline.py",
@@ -587,7 +817,7 @@ describe("detectChanges", () => {
 				continue;
 			assert.deepEqual(
 				[...(released.get(module) ?? [])].sort(),
-				[...(rule.extraModulePaths ?? [])].sort(),
+				[...("extraModulePaths" in rule ? rule.extraModulePaths : [])].sort(),
 				`release notes extras for ${module}`,
 			);
 		}
@@ -666,6 +896,7 @@ describe("detectChanges", () => {
 			"data/recitation/recitation.sqlite",
 			"web/bible-on-site/src/data/recitation/opus-playback.json",
 			"web/shared/branding",
+			taamimMapping,
 		]);
 	});
 
@@ -688,6 +919,19 @@ describe("detectChanges", () => {
 		assert.deepEqual(changed(["web/bible-on-site/src/app/page.tsx"], "app"), [
 			{ module_changed: false, ci_changed: false },
 		]);
+	});
+
+	test("the shared taamim mapping releases only the website and app and validates Android", () => {
+		const releases = (file: string) =>
+			Object.entries(detectChanges([file]))
+				.filter(([, flags]) => flags.module_changed)
+				.map(([key]) => key);
+		assert.deepEqual(releases(taamimMapping), ["website", "app"]);
+		assert.equal(isAppAndroidCiChange([taamimMapping]), true);
+		for (const path of [`${taamimMapping}.bak`, "web/shared/taamim/fixture.json"]) {
+			assert.deepEqual(releases(path), [], path);
+			assert.equal(isAppAndroidCiChange([path]), false, path);
+		}
 	});
 
 	test("shared brand files release every consumer (#3708)", () => {
@@ -822,10 +1066,32 @@ describe("detectChanges", () => {
 		}
 	});
 
+	test("iOS simulator bootstrap inputs validate the native Swift scaffold", () => {
+		const files = [
+			"app/mobile-e2e/package.json",
+			"app/mobile-e2e/boot-ios.mjs",
+			"app/mobile-e2e/simulator.mjs",
+			"app/mobile-e2e/ios-boot-observation.mjs",
+			"app/mobile-e2e/native-logs.mjs",
+			"app/mobile-e2e/ios_simulator_wallpaper.py",
+		];
+		for (const file of files) {
+			assert.deepEqual(detectChanges([file]).app_ios_swift, {
+				module_changed: false,
+				ci_changed: true,
+			}, file);
+		}
+		assert.deepEqual(detectChanges(["app/mobile-e2e/android-install.mjs"]).app_ios_swift, {
+			module_changed: false,
+			ci_changed: false,
+		});
+	});
+
 	test("shared bundled SQLite snapshots validate the native iOS scaffold without releasing it", () => {
 		const files = [
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.tanah_view.sqlite",
 			"app/BibleOnSite/Resources/Raw/sefaria-dump-5784-sivan-4.perushim_catalog.sqlite",
+			"data/recitation/recitation.sqlite",
 		];
 		for (const file of files) {
 			assert.deepEqual(detectChanges([file]).app_ios_swift, {
@@ -849,7 +1115,7 @@ describe("detectChanges", () => {
 		});
 	});
 
-	test("native iOS scaffold project keeps the development identity unsigned", () => {
+	test("native iOS scaffold keeps the development identity without production signing", () => {
 		const project = readFileSync(
 			new URL(
 				"../../../app-ios/TanahDaily929.xcodeproj/project.pbxproj",
@@ -868,8 +1134,16 @@ describe("detectChanges", () => {
 		);
 		assert.doesNotMatch(
 			project,
-			/CODE_SIGN_ENTITLEMENTS|PROVISIONING_PROFILE/,
-			"the unsigned scaffold must not carry signing assets",
+			/PROVISIONING_PROFILE|DEVELOPMENT_TEAM\s*=\s*(?!"")\S/,
+			"the scaffold must not select a signing team or provisioning profile",
+		);
+		const entitlementSettings = project.match(/^.*CODE_SIGN_ENTITLEMENTS.*$/gm) ?? [];
+		assert.deepEqual(
+			entitlementSettings.map((setting) => setting.trim()),
+			Array(2).fill(
+				'"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = TanahDaily929/TanahDaily929.entitlements;',
+			),
+			"only device builds may use the associated-domains entitlement",
 		);
 	});
 
@@ -1882,7 +2156,7 @@ describe("main", () => {
 			const output = readFileSync(outputPath, "utf8");
 			assert.equal(
 				output.trim().split("\n").length,
-				Object.keys(MODULES).length * 2 + 9,
+				Object.keys(MODULES).length * 2 + 9 + Object.keys(detectFlowChanges([])).length,
 			);
 			return { changes, output };
 		} finally {
@@ -1918,6 +2192,19 @@ describe("main", () => {
 				`app-android must not select ${key}`,
 			);
 		assert.match(output, /^app_android_ci_changed=true$/m);
+		assert.match(output, /^app_android_e2e_ci_changed=false$/m);
+		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
+	});
+
+	test("a Windows-only push emits packaging without mobile validation", () => {
+		const { output } = run(
+			"push",
+			({ base }) => ({ before: base }),
+			"app/BibleOnSite/Platforms/Windows/App.xaml.cs",
+		);
+		assert.match(output, /^app_windows_package_ci_changed=true$/m);
+		assert.match(output, /^app_ios_e2e_ci_changed=false$/m);
+		assert.match(output, /^app_android_e2e_ci_changed=false$/m);
 	});
 
 	test("native scaffold routing reads Git-quoted non-ASCII paths", () => {
@@ -2625,10 +2912,9 @@ describe("merge-group workflow contract", () => {
 				`FORCE_FULL_SUITE: \${{ github.event_name == 'merge_group' && 'true' || inputs.force_full_suite || vars.E2E_FORCE_FULL_SUITE || '' }}`,
 			),
 		);
-		assert.ok(
-			job("app_mobile_e2e").includes(
-				`force_full_suite: \${{ github.event_name == 'merge_group' }}`,
-			),
+		assert.match(
+			job("app_mobile_e2e"),
+			/force_full_suite: >-\s+\$\{\{ github\.event_name == 'merge_group' \|\|/,
 		);
 	});
 
@@ -2709,6 +2995,7 @@ describe("merge-group workflow contract", () => {
 			"the CI-only scaffold must not have a shared-release caller",
 		);
 		const scaffold = condition("app_ios_swift_ci");
+		assert.equal(condition("app_ios_swift_linux_ci"), scaffold);
 		assert.ok(
 			scaffold.includes("outputs.app_ios_swift_module_changed == 'true'"),
 		);
@@ -2719,18 +3006,36 @@ describe("merge-group workflow contract", () => {
 		assert.ok(!scaffold.includes("outputs.app_ci_changed"));
 	});
 
-	test("iOS scaffold CI gates formatting and pinned strict lint before build", () => {
-		const scaffold = job("app_ios_swift_ci");
+	test("iOS package CI gates Linux formatting and tests; scaffold CI gates pinned strict lint before build", () => {
+		const linux = job("app_ios_swift_linux_ci");
 		for (const fragment of [
+			"runs-on: ubuntu-24.04",
 			"- name: Validate Swift formatting",
-			"lint --strict --recursive --parallel",
+			"swift-format lint --strict --recursive --parallel",
 			"--configuration .swift-format",
+			"TanahDaily929 TanahDaily929Tests TanahDaily929UITests Packages",
+			"working-directory: app-ios/Packages/TanahFoundation",
+			"run: swift test",
+		]) {
+			assert.ok(linux.includes(fragment), fragment);
+		}
+		const scaffold = job("app_ios_swift_ci");
+		assert.ok(!scaffold.includes("- name: Validate Swift formatting"));
+		for (const fragment of [
+			"- name: Start iPhone simulator boot",
+			"bun run --cwd \"$GITHUB_WORKSPACE/app/mobile-e2e\" ios:boot:start",
 			"- name: Install pinned SwiftLint",
 			"SwiftLint/releases/download/",
 			"shasum -a 256 -c -",
 			"- name: Lint Swift source",
 			"--strict --no-cache",
 			"--config \"$GITHUB_WORKSPACE/.swiftlint.yml\"",
+			"- name: Finish iPhone simulator setup",
+			"xcrun simctl bootstatus",
+			"- name: Test Swift unit contracts",
+			"-only-testing:TanahDaily929Tests",
+			"- name: Test Swift UI automation",
+			"-only-testing:TanahDaily929UITests",
 			"-parallel-testing-enabled NO",
 		]) {
 			assert.ok(scaffold.includes(fragment), fragment);
@@ -2745,21 +3050,29 @@ describe("merge-group workflow contract", () => {
 			/expected_hash="[a-f0-9]{64}"/,
 			"the archive must carry a pinned SHA-256 without pinning the test to that digest",
 		);
-		const formatting = scaffold.indexOf("- name: Validate Swift formatting");
+		const bootStart = scaffold.indexOf("- name: Start iPhone simulator boot");
 		const install = scaffold.indexOf("- name: Install pinned SwiftLint");
 		const checksum = scaffold.indexOf("shasum -a 256 -c -");
 		const extract = scaffold.indexOf("unzip -q -o");
 		const lint = scaffold.indexOf("- name: Lint Swift source");
-		const build = scaffold.indexOf("- name: Build and test the Swift scaffold");
+		const build = scaffold.indexOf("- name: Build the Swift scaffold for testing");
+		const bootFinish = scaffold.indexOf("- name: Finish iPhone simulator setup");
+		const unitRun = scaffold.indexOf("- name: Test Swift unit contracts");
+		const uiRun = scaffold.indexOf("- name: Test Swift UI automation");
 		assert.ok(
-			formatting >= 0 &&
-				install >= 0 &&
+			bootStart >= 0 &&
+				install > bootStart &&
 				checksum > install &&
 				extract > checksum &&
-				lint > formatting &&
 				lint > extract &&
-				build > lint,
+				build > lint &&
+				bootFinish > build &&
+				unitRun > bootFinish &&
+				uiRun > unitRun,
 		);
+		for (const fragment of ["xcodebuild build-for-testing", "xcodebuild test-without-building"]) {
+			assert.ok(scaffold.includes(fragment), fragment);
+		}
 	});
 
 	test("queue perushim and native audio producers have matching required gates", () => {
@@ -2768,7 +3081,7 @@ describe("merge-group workflow contract", () => {
 				"(github.event_name == 'merge_group' && needs.determine_changes.outputs.perushim_pipeline_ci_changed == 'true')",
 			),
 		);
-		for (const name of ["app_ios_ci", "app_ios_swift_ci"]) {
+		for (const name of ["app_ios_ci", "app_ios_swift_ci", "app_ios_swift_linux_ci"]) {
 			assert.ok(
 				condition(name).includes(
 					"(github.event_name == 'pull_request' || github.event_name == 'merge_group')",
@@ -2801,6 +3114,7 @@ describe("merge-group workflow contract", () => {
 			succeeds = false,
 			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
+			expiredMobileBaseline?: "android" | "ios",
 		) => {
 			const script = prerequisiteSource.replace(
 				/\$\{\{ ([^}]+) \}\}/g,
@@ -2845,6 +3159,8 @@ describe("merge-group workflow contract", () => {
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
 					"PREVIEW_WEBSITE_PACKAGE_VERSION=0.2.600",
+					`RUN_APP_ANDROID_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "android"}`,
+					`RUN_APP_IOS_E2E=${ciChanged || !baselineAvailable || expiredMobileBaseline === "ios"}`,
 					script,
 				].join("\n"),
 			});
@@ -2875,6 +3191,7 @@ describe("merge-group workflow contract", () => {
 			"app_mobile_e2e",
 			"app_ios_ci",
 			"app_ios_swift_ci",
+			"app_ios_swift_linux_ci",
 			"perushim_data",
 			"package_windows_pr",
 			"package_api",
@@ -2885,6 +3202,7 @@ describe("merge-group workflow contract", () => {
 			"validate_api_architectures",
 			"validate_admin_architectures",
 			"recitation_ci",
+			"database_backups",
 			"transcription_ci",
 			"native_android_ci",
 			"deploy_verifier",
@@ -2895,11 +3213,26 @@ describe("merge-group workflow contract", () => {
 		// The signed iOS distribution gates the pull request, not the queue.
 		evaluate("merge_group", "package_ios_pr", true, true, true);
 		evaluate("pull_request", "package_ios_pr");
+		for (const name of [
+			"package_ios_pr",
+			"package_windows_pr",
+			"app_mobile_e2e",
+			"database_backups",
+			"transcription_ci",
+		]) {
+			evaluate("pull_request", name, false, true, true);
+		}
+		evaluate("pull_request", "app_mobile_e2e", false, false);
+		for (const platform of ["android", "ios"] as const) {
+			evaluate("pull_request", "app_mobile_e2e", false, true, false, undefined, undefined, platform);
+		}
 		// Baseline recovery alone never selects the PR native-audio producer.
 		evaluate("pull_request", "app_ios_ci", false, false, true);
 		evaluate("pull_request", "app_ios_swift_ci");
+		evaluate("pull_request", "app_ios_swift_linux_ci");
+		evaluate("pull_request", "app_ios_swift_linux_ci", false, true, true);
 		for (const event of ["push", "workflow_dispatch"]) {
-			for (const name of ["app_ios_ci", "app_ios_swift_ci", "perushim_data"]) {
+			for (const name of ["app_ios_ci", "app_ios_swift_ci", "app_ios_swift_linux_ci", "perushim_data"]) {
 				evaluate(event, name, true, true, true);
 			}
 		}

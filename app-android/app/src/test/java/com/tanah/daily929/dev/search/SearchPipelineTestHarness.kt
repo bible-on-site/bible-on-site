@@ -16,7 +16,7 @@ internal fun pipelineInput(
     enabledKinds = kinds,
     enabledSefarim = setOf(1),
     sort = sort,
-    limit = 10,
+    limits = SearchResultLimits(10),
 )
 
 /** Runs one pipeline version synchronously, collecting every publication. */
@@ -37,8 +37,9 @@ internal fun runPipelineCollecting(
 }
 
 /** Controllable service fake — inline-completing remote merges and canned local data. */
-internal class PipelineFakeServices : SearchServices {
-    override val indexEngine: com.tanah.daily929.dev.search.index.SearchIndexEngine? = null
+internal class PipelineFakeServices(
+    override val indexEngine: com.tanah.daily929.dev.search.index.SearchIndexEngine? = null,
+) : SearchServices {
     override var catalog: com.tanah.daily929.dev.catalog.PerekCatalog? = null
     var online = true
     var packAvailable = true
@@ -54,6 +55,7 @@ internal class PipelineFakeServices : SearchServices {
     var articleCancellationProbe: (() -> Boolean)? = null
     var tanahpediaCancellationProbe: (() -> Boolean)? = null
     var beforeRemoteComplete: () -> Unit = {}
+    var completeArticle: (() -> Unit) -> Unit = { complete -> complete() }
 
     override fun networkProbe(): Boolean = online
 
@@ -77,7 +79,7 @@ internal class PipelineFakeServices : SearchServices {
         articleCancellationProbe = isCancelled
         beforeRemoteComplete()
         val merge = InlinePipelineMerge(articleOutcome ?: RemoteSearchOutcome.Hits(emptyList()))
-        completions.put(merge)
+        completeArticle { completions.put(merge) }
         return merge
     }
 

@@ -256,7 +256,8 @@ const ClientWrapper = (props: {
 		[presentation, props.imagesByPerek],
 	);
 
-	const narrowFallback = useSeferNarrowFallback(isWideEnough, everToggled);
+	const bookMounted = everToggled || (pendingDeepLink && bookVisible);
+	const narrowFallback = useSeferNarrowFallback(isWideEnough, bookMounted);
 
 	// A narrow phone or split window gets the flat one-pane chapter. Once the
 	// book has been presented on a wide layout, keep it mounted invisibly so a
@@ -289,7 +290,7 @@ const ClientWrapper = (props: {
 					bookOpen ? styles.visible : styles.hidden
 				}${measureDeepLinkWithCss ? ` ${styles.pendingDeepLink}` : ""}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
 			>
-				{everToggled || (pendingDeepLink && bookVisible) ? (
+				{bookMounted || narrowFallback ? (
 					<Suspense fallback={<SeferLoadingIndicator />}>
 						<ViewportSefer
 							isWideEnough={narrowFallback ? true : isWideEnough}

@@ -5,12 +5,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.TextUtils
-import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -27,6 +25,8 @@ import com.tanah.daily929.dev.config.AndroidAppConfigurationFactory
 import com.tanah.daily929.dev.reader.ui.ProductionAutomation
 import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.ReaderTheme
+import com.tanah.daily929.dev.shell.theme.AlHeperekEmphasisSpan
+import com.tanah.daily929.dev.shell.theme.AlHeperekFace
 import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -143,7 +143,7 @@ internal class PerekIllustrationGalleryView(context: Context) : LinearLayout(con
     private fun render() {
         val item = items.getOrNull(index) ?: return
         frame.show(item)
-        caption.text = styledCaption(item)
+        caption.text = styledCaption(context, item)
         controls.show(index, items.size)
     }
 }
@@ -252,11 +252,12 @@ private fun captionLabel(context: Context) = alHeperekTextView(context).apply {
     textDirection = View.TEXT_DIRECTION_RTL
 }
 
-private fun styledCaption(item: GalleryIllustration): CharSequence {
+private fun styledCaption(context: Context, item: GalleryIllustration): CharSequence {
     val parsed = galleryCaption(item.caption, item.captionMarkdown, item.credit)
+    val bold = AlHeperekFace.Bold.load(context)
     return SpannableString(parsed.text).apply {
         for (range in parsed.bold) {
-            setSpan(StyleSpan(Typeface.BOLD), range.first, range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(AlHeperekEmphasisSpan(bold), range.first, range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 }

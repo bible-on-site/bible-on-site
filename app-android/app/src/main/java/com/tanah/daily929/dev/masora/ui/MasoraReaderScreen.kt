@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +21,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,9 +51,12 @@ import com.tanah.daily929.dev.content.ContentDatabaseOpenResult
 import com.tanah.daily929.dev.content.SqliteAccessException
 import com.tanah.daily929.dev.content.SqliteDatabase
 import com.tanah.daily929.dev.masora.MasoraCatalog
+import com.tanah.daily929.dev.masora.MasoraCommentary
 import com.tanah.daily929.dev.masora.MasoraPasukRow
+import com.tanah.daily929.dev.masora.MasoraRecitation
 import com.tanah.daily929.dev.masora.MasoraUnit
 import com.tanah.daily929.dev.masora.MasoraUnitLoader
+import com.tanah.daily929.dev.masora.MasoraUnitPayload
 import com.tanah.daily929.dev.masora.MasoraUnitText
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.PesukimLoader
@@ -64,6 +70,9 @@ import com.tanah.daily929.dev.reader.text.divineNameMaskingOptions
 import com.tanah.daily929.dev.reader.ui.PasukRenderStyle
 import com.tanah.daily929.dev.reader.ui.PasukTextRenderer
 import com.tanah.daily929.dev.reader.ui.scriptureTaamimMode
+import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
+import com.tanah.daily929.dev.recitation.DivisionRecitationPlanner
+import com.tanah.daily929.dev.shell.DivisionRecitationFailureDialog
 import com.tanah.daily929.dev.shell.DivisionReaderActions
 import com.tanah.daily929.dev.shell.DivisionReaderControl
 import com.tanah.daily929.dev.shell.DivisionReaderControls
@@ -83,13 +92,23 @@ private val masoraControls = DivisionReaderLabels(
     DivisionReaderControl("הבאה", "MasoraNextUnitButton"),
 )
 private val masoraPicker = DivisionReaderControl("בחירת פרשה", "MasoraUnitPickerButton")
+
+/** Live preferences, playback environment and commentary actions shared by the Masora reader. */
+internal class MasoraReaderDependencies(
+    val preferences: AppPreferences?,
+    val recitationEnvironment: AndroidRecitationEnvironment?,
+    val preferenceVersion: Int,
+    val commentary: MasoraCommentary,
+    val onLink: (String) -> Unit,
+)
+
 private const val UNAVAILABLE_COPY = "מסורה על הפרק אינה זמינה"
 private const val UNREADABLE_COPY = "לא ניתן להציג את נוסח הפרשה"
 
 @Composable
 internal fun MasoraReaderScreen(
     database: BundledContentDatabase?,
-    preferences: AppPreferences?,
+    dependencies: MasoraReaderDependencies,
     capsuleVisible: Boolean,
 ) {
     val catalog by produceState<MasoraCatalog?>(null, database) {
@@ -107,7 +126,7 @@ internal fun MasoraReaderScreen(
             when {
                 loaded == null -> MasoraStatus()
                 loaded.units.isEmpty() -> MasoraStatus(UNAVAILABLE_COPY)
-                else -> MasoraReaderContent(loaded, database, preferences)
+                else -> MasoraReaderContent(loaded, database, dependencies)
             }
         }
     }
@@ -117,9 +136,9 @@ internal fun MasoraReaderScreen(
 private fun MasoraReaderContent(
     catalog: MasoraCatalog,
     database: BundledContentDatabase?,
-    preferences: AppPreferences?,
+    dependencies: MasoraReaderDependencies,
 ) {
-    val lastLearntPerek = preferences?.lastLearntPerek
+    val lastLearntPerek = dependencies.preferences?.lastLearntPerek
     val initialUnit = remember(catalog, lastLearntPerek) { checkNotNull(catalog.initialUnit(lastLearntPerek)) }
     var unitId by rememberSaveable { mutableIntStateOf(initialUnit.unitId) }
     var pickerVisible by rememberSaveable { mutableStateOf(false) }
@@ -135,9 +154,15 @@ private fun MasoraReaderContent(
     ) {
         MasoraUnitHeader(unit, showPicker)
         DivisionReaderControls(masoraControls, actions, masoraPicker, showPicker)
-        val presentation = rememberMasoraPresentation(preferences)
+        val presentation = rememberMasoraPresentation(dependencies.preferences, dependencies.preferenceVersion)
         key(unit.unitId) {
-            MasoraUnitReading(database, unit, presentation, Modifier.divisionReaderSwipe(actions))
+            MasoraUnitReading(
+                unit,
+                presentation,
+                database,
+                dependencies,
+                Modifier.divisionReaderSwipe(actions),
+            )
         }
     }
     if (pickerVisible) {
@@ -171,30 +196,92 @@ private fun MasoraUnitHeader(unit: MasoraUnit, onShowPicker: () -> Unit) {
 
 @Composable
 private fun MasoraUnitReading(
-    database: BundledContentDatabase?,
     unit: MasoraUnit,
     presentation: MasoraPresentation,
+    database: BundledContentDatabase?,
+    dependencies: MasoraReaderDependencies,
     modifier: Modifier,
 ) {
-    val rows by produceState<List<MasoraPasukRow>?>(null, database, unit) {
-        value = database.read { db -> MasoraUnitText.buildRows(unit) { PesukimLoader.load(db, it) } }.orEmpty()
+    val preferences = dependencies.preferences
+    val recitationEnvironment = dependencies.recitationEnvironment
+    val preferenceVersion = dependencies.preferenceVersion
+    val reading by produceState<MasoraUnitPayload?>(null, database, unit) {
+        value = database.read { db ->
+            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it) }
+        } ?: MasoraUnitPayload(emptyList(), emptyMap())
     }
-    val loaded = rows
-    var focusedRow by remember { mutableIntStateOf(-1) }
-    when {
-        loaded == null -> MasoraStatus()
-        loaded.isEmpty() -> MasoraStatus(UNREADABLE_COPY)
-        else -> LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            itemsIndexed(loaded) { index, row ->
-                val focused = focusedRow == index
-                Column {
-                    MasoraPasukText(row, presentation, focused) { focusedRow = if (focused) -1 else index }
-                    if (focused) {
-                        val text = PasukDisplaySpans.build(row.pasuk, presentation.inputs).joinToString("") { it.text }
+    val playbackKey = MasoraRecitation.playbackKey(unit)
+    val playbackController = rememberMasoraPlaybackController(unit.unitId, recitationEnvironment, preferences)
+    LaunchedEffect(playbackController, preferenceVersion) {
+        playbackController?.preferenceChanged()
+    }
+    val playbackRevision = playbackController?.verificationRevision ?: 0
+    val playbackSegments = remember(reading, playbackRevision, preferenceVersion, recitationEnvironment, preferences) {
+        if (recitationEnvironment == null || preferences?.qriynotEnabled != true) {
+            emptyList()
+        } else {
+            DivisionRecitationPlanner.plan(
+                slices = MasoraRecitation.playbackSlices(unit),
+                pasukimFor = { reading?.pasukim[it].orEmpty() },
+                trackFor = recitationEnvironment.library::track,
+                isInstalled = recitationEnvironment.library::isInstalled,
+                versePause = preferences.recitationVersePauseMs >= 0,
+            )
+        }
+    }
+    val loaded = reading?.rows
+    var commentaryRow by remember { mutableStateOf<MasoraPasukRow?>(null) }
+    Column(modifier = modifier.fillMaxSize()) {
+        MasoraPlaybackControl(
+            controller = playbackController,
+            key = playbackKey,
+            segments = playbackSegments,
+            preferences = preferences,
+            environment = recitationEnvironment,
+        )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                loaded == null -> MasoraStatus()
+                loaded.isEmpty() -> MasoraStatus(UNREADABLE_COPY)
+                else -> MasoraRows(loaded, presentation) { commentaryRow = it }
+            }
+        }
+    }
+    playbackController?.failure?.let { failure ->
+        DivisionRecitationFailureDialog(failure, playbackController::clearFailure)
+    }
+    commentaryRow?.let { row ->
+        MasoraCommentaryDialog(row, dependencies.commentary, presentation.perushFontFactor, dependencies.onLink) {
+            commentaryRow = null
+        }
+    }
+}
+
+@Composable
+private fun MasoraRows(
+    rows: List<MasoraPasukRow>,
+    presentation: MasoraPresentation,
+    onCommentary: (MasoraPasukRow) -> Unit,
+) {
+    var focusedRow by remember(rows) { mutableIntStateOf(-1) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(rows) { index, row ->
+            val focused = focusedRow == index
+            Column {
+                MasoraPasukText(row, presentation, focused) {
+                    focusedRow = if (focused) -1 else index
+                }
+                if (focused) {
+                    val text = PasukDisplaySpans.build(row.pasuk, presentation.inputs)
+                        .joinToString("") { it.text }
+                    Row {
                         DivisionVerseActions(text)
+                        TextButton(onClick = { onCommentary(row) }) {
+                            Text("פירושים")
+                        }
                     }
                 }
             }
@@ -237,12 +324,13 @@ private class MasoraPresentation(
     val inputs: PasukDisplayInputs,
     val style: PasukRenderStyle,
     val letterSpacing: Double,
+    val perushFontFactor: Double,
 )
 
 @Composable
-private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPresentation {
+private fun rememberMasoraPresentation(preferences: AppPreferences?, preferenceVersion: Int): MasoraPresentation {
     val context = LocalContext.current
-    val mode = preferences.scriptureTaamimMode()
+    val mode = remember(preferences, preferenceVersion) { preferences.scriptureTaamimMode() }
     val table by produceState<TaamimVariantsTable?>(null, context, mode) {
         value = if (mode == TaamimMode.MESHULAV) null else withContext(Dispatchers.IO) {
             try {
@@ -269,6 +357,7 @@ private fun rememberMasoraPresentation(preferences: AppPreferences?): MasoraPres
             ),
         ),
         letterSpacing = preferences?.readingLetterSpacing ?: AppPreferences.READING_LETTER_SPACING_DEFAULT,
+        perushFontFactor = preferences?.perushFontFactor ?: 1.0,
     )
 }
 

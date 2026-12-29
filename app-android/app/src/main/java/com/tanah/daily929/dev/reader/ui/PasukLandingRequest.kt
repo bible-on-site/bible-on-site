@@ -39,13 +39,30 @@ sealed class ReaderLandingTarget {
     ) : ReaderLandingTarget()
 }
 
-/** Publishes the visible position after a completed landing without advancing past its intentional target. */
+/**
+ * Publishes the visible position after a completed landing without advancing past its intentional target.
+ * A target copy the current display shape does not render is clamped away.
+ */
 internal fun landingCompletionAnchor(
     target: ReaderLandingTarget,
     measured: PasukViewportAnchor?,
-): PasukViewportAnchor = measured?.takeIf { it.pasukNum == target.pasukNumber } ?: when (target) {
-    is ReaderLandingTarget.Pasuk -> target.anchor
-    is ReaderLandingTarget.Perush -> PasukViewportAnchor(target.pasukNumber)
+    isCopyRendered: (Int) -> Boolean,
+): PasukViewportAnchor {
+    val reachable = when {
+        target is ReaderLandingTarget.Pasuk && target.pasukAnchorCopyIndex?.let(isCopyRendered) == false ->
+            target.copy(pasukAnchorCopyIndex = null)
+        else -> target
+    }
+    return measured?.takeIf { measuredAnchorInsideTarget(reachable, it) } ?: when (reachable) {
+        is ReaderLandingTarget.Pasuk -> reachable.anchor
+        is ReaderLandingTarget.Perush -> PasukViewportAnchor(reachable.pasukNumber)
+    }
+}
+
+private fun measuredAnchorInsideTarget(target: ReaderLandingTarget, measured: PasukViewportAnchor): Boolean {
+    val targetCopyIndex = (target as? ReaderLandingTarget.Pasuk)?.pasukAnchorCopyIndex
+    return measured.pasukNum == target.pasukNumber &&
+        (targetCopyIndex == null || measured.copyIndex == targetCopyIndex)
 }
 
 /**
@@ -61,10 +78,14 @@ internal class PasukLandingRequest {
         change: ReaderAnchorChange,
         durableAnchor: PasukViewportAnchor? = null,
     ): PasukViewportAnchor? = when (change) {
-        ReaderAnchorChange.MOVEMENT, ReaderAnchorChange.LANDING -> {
+        ReaderAnchorChange.MOVEMENT -> {
             target = null
             anchor
         }
+        // A landing is current only after its target has been consumed. While a
+        // replacement still waits for content, a stale verifier completion must
+        // neither publish nor retire that replacement.
+        ReaderAnchorChange.LANDING -> anchor.takeIf { target == null }
         ReaderAnchorChange.LAYOUT -> (durableAnchor ?: anchor).takeIf { target == null }
         ReaderAnchorChange.MEASUREMENT -> null
     }
