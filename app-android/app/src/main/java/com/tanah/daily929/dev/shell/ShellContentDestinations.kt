@@ -113,7 +113,12 @@ internal fun ArticleDestination(
             val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
             ArticleDetailScreen(
                 route,
-                ArticleDetailData(state.starterSnapshot?.content, feature.articles), scale,
+                ArticleDetailData(
+                    state.starterSnapshot?.content,
+                    feature.articles,
+                    perekSource = { state.catalog?.perekSource(it) },
+                ),
+                scale,
                 ArticleDetailActions(
                     back = navigator::pop,
                     openAuthor = feature::openAuthor,

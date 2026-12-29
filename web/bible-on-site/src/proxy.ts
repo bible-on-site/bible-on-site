@@ -2,6 +2,7 @@ import { isIPv4 } from "node:net";
 import { type NextRequest, NextResponse } from "next/server";
 import bookPageSlugs from "@/data/book-page-slugs.json";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
+import { TIQQUN_ROOT } from "@/lib/tiqqun";
 import { indexNowKey } from "@/lib/seo/indexnow";
 import {
 	pediaPathFromLegacy,
@@ -116,25 +117,38 @@ export function canonicalPediaTarget(url: URL): string | null {
  * (`/פרשה/{sefer}/{cover-slug}`) are untouched here.
  */
 export function canonicalParashaTarget(segments: string[]): string | null {
-	const [root, second, ...rest] = segments;
-	if (root !== "פרשה" && root !== "parasha") return null;
+	return canonicalUnitTarget(segments, "/פרשה", "parasha");
+}
 
-	if (root === "parasha") {
+/** The same contract for the /תיקון-קוראים parasha pages. */
+export function canonicalTiqqunTarget(segments: string[]): string | null {
+	return canonicalUnitTarget(segments, TIQQUN_ROOT, "tiqqun");
+}
+
+function canonicalUnitTarget(
+	segments: string[],
+	publicRoot: string,
+	routeDir: string,
+): string | null {
+	const [root, second, ...rest] = segments;
+	if (`/${root}` !== publicRoot && root !== routeDir) return null;
+
+	if (root === routeDir) {
 		// The ASCII route dir is internal: consolidate every depth to the
 		// public Hebrew root, canonicalizing a unit segment when it resolves.
-		if (segments.length === 1) return "/פרשה";
+		if (segments.length === 1) return publicRoot;
 		const resolved =
 			segments.length === 2 ? resolveParashaSegment(second) : null;
 		return resolved
-			? `/פרשה/${resolved.slug}`
-			: `/פרשה/${[second, ...rest].join("/")}`;
+			? `${publicRoot}/${resolved.slug}`
+			: `${publicRoot}/${[second, ...rest].join("/")}`;
 	}
 
 	// Hebrew root: only unit paths (exactly two segments) can redirect.
 	if (segments.length !== 2) return null;
 	const resolved = resolveParashaSegment(second);
 	if (!resolved || resolved.kind === "canonical") return null;
-	return `/פרשה/${resolved.slug}`;
+	return `${publicRoot}/${resolved.slug}`;
 }
 
 /**
@@ -195,7 +209,8 @@ export async function proxy(
 	} catch {
 		return undefined;
 	}
-	const parashaTarget = canonicalParashaTarget(segments);
+	const parashaTarget =
+		canonicalParashaTarget(segments) ?? canonicalTiqqunTarget(segments);
 	if (parashaTarget) {
 		const destination = new URL(parashaTarget, request.nextUrl);
 		// Reader-mode and content-selection params survive the redirect.

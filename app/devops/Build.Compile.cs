@@ -229,8 +229,9 @@ partial class Build
 
                 if (MobileE2ECoverage)
                 {
-                    // Inspect the delivered IL, after XamlC and coverage weaving:
-                    // Debug's validation-only task otherwise leaves runtime inflation.
+                    // Inspect the delivered IL after SourceGen emission and coverage
+                    // weaving: a runtime-only InitializeComponent stub or debug-only
+                    // Hot Reload/XAML-diagnostics path can never ship to device tests.
                     var assemblyPath = SourceDirectory / "bin" / "Debug"
                         / (string)properties["TargetFrameworks"]
                         / (string)properties["RuntimeIdentifier"] / "BibleOnSite.dll";

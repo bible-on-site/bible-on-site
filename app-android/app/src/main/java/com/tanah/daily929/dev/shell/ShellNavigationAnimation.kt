@@ -126,6 +126,7 @@ private fun ShellAnimatedDestinations(
         label = "ShellNavigation",
         contentKey = { it.route.discoveryStateKey(it.depth) ?: it.version },
     ) { target ->
+        ShellRouteAnalyticsEffect(target.route)
         OrdinaryHingePane(windowMetrics, avoidHinge = target.route !is ShellRoute.PerekReader) { paneMetrics ->
             ShellDestination(
                 route = target.route,

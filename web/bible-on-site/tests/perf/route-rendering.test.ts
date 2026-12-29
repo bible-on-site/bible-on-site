@@ -158,6 +158,19 @@ test.describe("Route Rendering Modes", () => {
 			).toHaveLength(54);
 		});
 
+		test("the Tiqqun hub and all 54 scroll readings are prerendered", () => {
+			for (const route of [
+				"/tiqqun",
+				...Array.from(
+					{ length: 54 },
+					(_, index) => `/tiqqun/${parashaCanonicalSlug(index + 1)}`,
+				),
+			]) {
+				expect(manifest.routes[route], `${route} must stay SSG`).toBeDefined();
+				expect(manifest.routes[route].initialRevalidateSeconds).toBe(false);
+			}
+		});
+
 		test("all expected static routes exist in prerender manifest", () => {
 			const expectedSSG = getExpectedSSGRoutes();
 			const missingRoutes: string[] = [];

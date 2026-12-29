@@ -12,31 +12,26 @@ title Continuous Integration Workflow (ci.yml)\nTriggers: push(master) / pull_re
 |#E8F4FD|Setup & Detection|
 start
 
-fork
-  :Setup Environment Variables;
-fork again
-  :Determine Baseline Availability;
-  note right
-    Check trusted master artifacts
-    exist (REST name lookup):
-    module coverage, perushim data,
-    app E2E coverage (android/ios)
-  end note
-fork again
-  :Determine Docker Image Availability;
-  note right
-    GHCR Sefaria MongoDB
-    (tree-hash tag),
-    can_publish flag for forks
-  end note
-end fork
+:Setup Environment Variables;
+note right
+  One control-plane job: env resolution,
+  trusted master baseline artifact lookup
+  (module coverage, perushim data,
+  app E2E coverage android/ios) and
+  GHCR Sefaria MongoDB image availability
+  (tree-hash tag, can_publish flag for forks)
+end note
 
 :Determine Changes;
 note right
   determine-changes.ts —
   module_changed (release) vs
   ci_changed (test/tooling only)
-  per module, per event base
+  per module, per event base.
+  Also carries the unconditional guards:
+  workflow job limits, repository-root
+  evidence scan (first, before install),
+  migration dashboard validation
 end note
 
 fork

@@ -300,6 +300,16 @@ repos:
         files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-aliyot\.json)$
         pass_filenames: false
         priority: 10
+      # The Torah scroll layout is checked against the canonical corpus:
+      # every word in one row, the section counts, and 304,805 letters.
+      - id: torah-scroll-layout
+        name: torah-scroll-layout.json consistency check
+        entry: node devops/import-torah-scroll-layout.mjs --check
+        language: node
+        additional_dependencies: ["@types/node@26.6.12"]
+        files: ^(devops/import-torah-scroll-layout\.mjs|web/bible-on-site/src/data/parasha/torah-scroll-layout\.json|web/bible-on-site/src/data/db/sefaria-dump-.*\.tanah_view\.json)$
+        pass_filenames: false
+        priority: 10
       # cargo-make ZIP ingestion gate (#2826): the installed CLI embeds an
       # SDK whose nonoptional zip ^2 dependency is affected by
       # GHSA-m665-v7pm-7grj. A Makefile.toml task that starts ingesting
