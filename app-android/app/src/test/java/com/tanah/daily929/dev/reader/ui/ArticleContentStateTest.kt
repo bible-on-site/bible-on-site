@@ -95,6 +95,25 @@ class ArticleContentStateTest {
         assertNull(state.detailRoute)
     }
 
+
+    /**
+     * Detail visibility ownership notifies only false→true and true→false transitions,
+     * not detail-to-detail identity changes.
+     */
+    @Test
+    fun `detail visibility callback fires only ownership transitions`() {
+        val state = ArticleContentState()
+        val transitions = mutableListOf<Boolean>()
+        state.detailVisibilityChanged = { transitions += it }
+
+        state.openDetail(ShellRoute.ArticleDetail(articleId = 42, perekId = 7), ownerPerek = PEREK)
+        state.openDetail(ShellRoute.ArticleDetail(articleId = 43, perekId = 7), ownerPerek = PEREK)
+        state.closeDetail()
+        state.closeDetail()
+
+        assertEquals(listOf(true, false), transitions)
+    }
+
     /** List scroll state captured before detail opens is restored when detail closes. */
     @Test
     fun `article list state survives a detail round trip`() {
