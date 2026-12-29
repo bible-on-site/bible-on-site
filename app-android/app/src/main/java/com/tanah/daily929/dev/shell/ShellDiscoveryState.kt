@@ -23,5 +23,6 @@ internal fun rememberDiscoveryState(stack: List<ShellRoute>): SaveableStateHolde
 internal fun ShellRoute.discoveryStateKey(depth: Int): String? = when (this) {
     ShellRoute.HomeSearch -> "search:$depth"
     ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.AUTHORS) -> "authors:$depth"
+    is ShellRoute.MoedDetail -> "moed:$slug:$depth"
     else -> null
 }

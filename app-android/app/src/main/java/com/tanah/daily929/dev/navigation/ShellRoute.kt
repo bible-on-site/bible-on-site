@@ -179,10 +179,16 @@ sealed interface ShellRoute {
         override val routeName: String = destination.routeName
     }
 
-    /** Native `פרשה על הפרק` reader route for a single weekly parasha unit. */
+    /**
+     * Native `פרשה על הפרק` reader route. An explicit [unitId] wins; otherwise
+     * [perekId] targets the unit containing that perek's first pasuk, and a
+     * route without either target resolves the last-learnt resume unit.
+     */
     data class ParashaReader(
-        /** Canonical parasha unit id (1..54). */
-        val unitId: Int,
+        /** Canonical parasha unit id (1..54), or null for target resolution. */
+        val unitId: Int? = null,
+        /** Canonical perek whose first pasuk selects the unit, or null. */
+        val perekId: Int? = null,
     ) : ShellRoute {
         override val routeName: String = ROUTE_NAME
 
