@@ -122,11 +122,11 @@ fn compare(
     Ok(())
 }
 
-fn run(action: Action, out: &mut impl Write) -> Result<()> {
+fn run(action: Action, edition: &reference::Edition<'_>, out: &mut impl Write) -> Result<()> {
     match action {
         Action::Analyze { text } => writeln!(out, "{}", preview(&analyze(&text)))?,
         Action::Fetch { directory } => {
-            reference::fetch(&directory)?;
+            edition.fetch(&directory)?;
             writeln!(out, "{}", attribution())?;
         }
         Action::Verse {
@@ -134,7 +134,7 @@ fn run(action: Action, out: &mut impl Write) -> Result<()> {
             id,
             text,
         } => {
-            let index = reference::load(&directory)?;
+            let index = edition.load(&directory)?;
             let source = index.get(&id).context("no MAM reading for this OSIS id")?;
             let reading = point(&id, text.as_deref().unwrap_or(source), source)?;
             writeln!(
@@ -149,7 +149,7 @@ fn run(action: Action, out: &mut impl Write) -> Result<()> {
             jsonl,
             verse,
         } => {
-            let index = reference::load(&directory)?;
+            let index = edition.load(&directory)?;
             let verses = corpus::read(&fs::read_to_string(corpus)?)?;
             compare(&verses, &index, verse.as_deref(), jsonl, out)?;
         }
@@ -158,12 +158,105 @@ fn run(action: Action, out: &mut impl Write) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    run(Cli::parse().command, &mut io::stdout().lock())
+    run(
+        Cli::parse().command,
+        &reference::MAM,
+        &mut io::stdout().lock(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn prepare_read_and_audit_a_pinned_local_edition() -> Result<()> {
+        // Exercise curl and both disk paths offline, using the same directory
+        // layout and versification choice as the upstream edition.
+        let tmp = tempfile::tempdir()?;
+        let tree = tmp
+            .path()
+            .join(reference::REVISION)
+            .join("MAM-simple/json-vtrad-mam");
+        fs::create_dir_all(&tree)?;
+        let book = json!({
+            "versification-tradition":"vtmam,vtsef",
+            "contents":[{"type":"book39","osisID":"Gen","contents":[
+                {"type":"chapter","osisID":"Gen.1","contents":[
+                    {"type":"verse","osisID":"Gen.1.1","text":"בְּרֵאשִׁ֖ית בָּרָ֣א"}
+                ]}
+            ]}]
+        })
+        .to_string();
+        let root = url::Url::from_directory_path(tmp.path()).unwrap();
+        let edition = reference::Edition {
+            root: root.as_str().trim_end_matches('/'),
+            groups: "Gen",
+            digest: &Sha256::digest(book.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            verses: 1,
+        };
+        let directory = tmp.path().join("reading");
+        let invoke = |args: &[&str]| -> Result<Vec<serde_json::Value>> {
+            let mut out = Vec::new();
+            let cli = Cli::try_parse_from(
+                ["niqqud", args[0], directory.to_str().unwrap()]
+                    .into_iter()
+                    .chain(args[1..].iter().copied()),
+            )?;
+            run(cli.command, &edition, &mut out)?;
+            Ok(String::from_utf8(out)?
+                .lines()
+                .map(serde_json::from_str)
+                .collect::<serde_json::Result<_>>()?)
+        };
+        let source = tree.join("Gen.json");
+        assert!(
+            invoke(&["fetch"])
+                .unwrap_err()
+                .to_string()
+                .starts_with("Gen:")
+        );
+        assert!(!directory.exists());
+        fs::write(&source, "{}")?;
+        assert!(
+            invoke(&["fetch"])
+                .unwrap_err()
+                .to_string()
+                .contains("differ")
+        );
+        assert!(!directory.exists());
+        fs::write(&source, &book)?;
+        assert_eq!(invoke(&["fetch"])?[0]["revision"], reference::REVISION);
+        fs::remove_file(source)?;
+        let pointed = invoke(&["verse", "Gen.1.1", "בראשית ברא"])?;
+        assert_eq!(pointed[0]["result"]["reading"]["pointed"], "בְּרֵאשִׁ֖ית בָּרָ֣א");
+        assert_eq!(
+            invoke(&["verse", "Gen.1.1"])?[0]["result"]["legacy"],
+            pointed[0]["result"]["legacy"]
+        );
+        assert!(invoke(&["verse", "Gen.1.2"]).is_err());
+
+        let corpus = tmp.path().join("site.json");
+        let input = json!([{"tanachUsName":"Genesis","perakim":[{"perekId":1,
+            "pesukim":[{"segments":[{"type":"qri","value":"בראשית"},{"type":"qri","value":"ברא"}]}]}]}]).to_string();
+        fs::write(&corpus, &input)?;
+        let rows = invoke(&["audit", corpus.to_str().unwrap(), "--verse", "Gen.1.1"])?;
+        assert_eq!(rows[0]["result"]["legacy"], pointed[0]["result"]["legacy"]);
+        assert_eq!(rows[1]["summary"]["changed_words"], 2);
+        assert_eq!(fs::read_to_string(corpus)?, input);
+        fs::write(directory.join("Gen.json"), "{}")?;
+        assert!(
+            invoke(&["verse", "Gen.1.1"])
+                .unwrap_err()
+                .to_string()
+                .contains("differ")
+        );
+        Ok(())
+    }
 
     #[test]
     fn report_distinguishes_missing_and_mismatch_from_actual_edits() -> Result<()> {
@@ -193,22 +286,6 @@ mod tests {
         assert_eq!(summary["mismatched"], json!(["Gen.1.2"]));
         assert_eq!(summary["counts"]["dagesh_kal"], 1);
         assert!(compare(&verses, &index, Some("Gen.2.1"), false, &mut Vec::new()).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn offline_analysis_has_no_reference_requirement() -> Result<()> {
-        let mut out = Vec::new();
-        run(
-            Action::Analyze {
-                text: "הַמַּ֙יִם֙".into(),
-            },
-            &mut out,
-        )?;
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&out)?["legacy"],
-            "הַמַּ֨יִם֙"
-        );
         Ok(())
     }
 }

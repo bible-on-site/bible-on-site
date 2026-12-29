@@ -24,6 +24,10 @@ fn sheva_pairs_and_sheva_on_a_geminate() {
     check(&r, 4, 2, DageshHazak);
     check(&r, 5, 2, ShevaNah);
     check(&r, 6, 2, ShevaNa);
+    // Gen.1.20 has a second medial sheva without a dagesh.
+    let r = analyze("יִשְׁרְצ֣וּ");
+    check(&r, 1, 2, ShevaNah);
+    check(&r, 1, 3, ShevaNa);
 }
 
 #[test]
@@ -51,18 +55,37 @@ fn long_and_short_vowels_mater_and_stress() {
         check(&r, i, l, k);
     }
     check(&analyze("נִֽמְלָֽטְנוּ׃"), 1, 4, ShevaUnresolved);
+    // Gen.19.5 places stress before the silent alef, unlike וַיֹּאמְרוּ above.
+    check(&analyze("וַיֹּ֣אמְרוּ"), 1, 4, ShevaNah);
+    check(&analyze("יְכָונְיָ֨ה"), 1, 4, ShevaUnresolved);
     check(
         &point("Ps.124.7", "נמלטנו", "נִמְלָֽטְנוּ׃").unwrap(),
         1,
         4,
         ShevaNah,
     );
-    check(
-        &point("Dan.2.4", "דריוש", "דָּרְיָוֶשׁ").unwrap(),
-        1,
-        2,
-        ShevaUnresolved,
-    );
+}
+
+#[test]
+fn aramaic_sections_withhold_the_hebrew_long_vowel_rule() {
+    for (id, spelling, reading, letter) in [
+        ("Dan.2.4", "לעלמין", "לְעָלְמִ֣ין", 3),
+        ("Ezra.4.8", "ספרא", "סָֽפְרָ֔א", 2),
+        ("Ezra.7.13", "לירושלם", "לִֽירוּשְׁלֶ֛ם", 5),
+    ] {
+        let r = point(id, spelling, reading).unwrap();
+        check(&r, 1, letter, ShevaUnresolved);
+    }
+}
+
+#[test]
+fn an_uncertain_preceding_point_does_not_imply_a_light_dagesh() {
+    // 1Sam.17.35 has an unpointed yod before tav.
+    check(&analyze("וַהֲמִיתִּֽיו"), 1, 5, DotUnresolved);
+    // A conflicting vowel on the shin invalidates both decisions.
+    let r = analyze("מִשְַׁפְּחֹתָ֖ם");
+    check(&r, 1, 2, ShevaUnresolved);
+    check(&r, 1, 3, DotUnresolved);
 }
 
 #[test]
