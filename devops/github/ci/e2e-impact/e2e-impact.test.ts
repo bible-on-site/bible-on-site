@@ -2212,13 +2212,14 @@ describe("resolveDiff compare-base", () => {
 	}
 
 	async function withToken<T>(run: () => Promise<T>): Promise<T> {
-		const token = process.env.GH_TOKEN;
+		const hadToken = "GH_TOKEN" in process.env;
+		const original = process.env.GH_TOKEN;
 		process.env.GH_TOKEN = "test-token";
 		try {
 			return await run();
 		} finally {
-			if (token === undefined) delete process.env.GH_TOKEN;
-			else process.env.GH_TOKEN = token;
+			if (hadToken) process.env.GH_TOKEN = original;
+			else delete process.env.GH_TOKEN;
 		}
 	}
 
