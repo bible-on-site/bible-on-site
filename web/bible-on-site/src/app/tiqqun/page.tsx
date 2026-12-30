@@ -4,7 +4,9 @@ import {
 	getParashaFirstUnitBySefer,
 	getParashaUnitsForSefer,
 	parashaRefSpan,
+	rangesRefSpans,
 } from "@/data/parasha/parasha-units";
+import { getOccasionReadings } from "@/data/parasha/tiqqun-readings";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
@@ -20,6 +22,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function TiqqunLanding() {
+	const occasionGroups = Map.groupBy(
+		getOccasionReadings().values(),
+		({ occasion }) => occasion.group,
+	);
 	return (
 		<main className={styles.container}>
 			<h1 className={styles.heading}>{TIQQUN_LABEL}</h1>
@@ -42,6 +48,28 @@ export default function TiqqunLanding() {
 							</li>
 						))}
 					</ol>
+				</section>
+			))}
+			{[...occasionGroups].map(([group, readings]) => (
+				<section key={group} className={styles.helekSection}>
+					<h2 className={styles.helekHeading}>{group}</h2>
+					<ul className={styles.parashaList}>
+						{readings.map(({ occasion, scrolls }) => (
+							<li key={occasion.slug} className={styles.parashaItem}>
+								<Link
+									href={tiqqunHref(occasion.slug)}
+									className={styles.seferLink}
+								>
+									<span className={styles.seferName}>{occasion.name}</span>
+									<span className={styles.unitCount}>
+										{scrolls.length > 0
+											? rangesRefSpans(scrolls[0]).join(", ")
+											: "הפטרה"}
+									</span>
+								</Link>
+							</li>
+						))}
+					</ul>
 				</section>
 			))}
 		</main>

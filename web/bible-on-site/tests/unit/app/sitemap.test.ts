@@ -15,7 +15,10 @@ import {
 	type SitemapConfig,
 	TOTAL_PERAKIM,
 } from "@/app/sitemap";
-import { getAllParashaUnits } from "@/data/parasha/parasha-units";
+import {
+	getAllParashaUnits,
+	getParashaOccasions,
+} from "@/data/parasha/parasha-units";
 import { CATEGORY_SLUGS } from "@/lib/tanahpedia/category-slug";
 
 jest.mock("@/lib/seo/perek-images-data", () => ({
@@ -25,8 +28,8 @@ jest.mock("@/lib/seo/perek-images-data", () => ({
 /** `/pedia` landing entry plus one entry per Hebrew category slug. */
 const PEDIA_STATIC_COUNT = 1 + Object.keys(CATEGORY_SLUGS).length;
 const PARASHA_STATIC_COUNT = 55;
-/** The Parasha and Tiqqun hubs, each with its 54 readings. */
-const READING_STATIC_COUNT = 2 * PARASHA_STATIC_COUNT;
+/** Both hubs with their 54 readings, and the 46 special days of Tiqqun. */
+const READING_STATIC_COUNT = 2 * PARASHA_STATIC_COUNT + 46;
 // The /מועדים landing entry always ships (#3101); published moed detail
 // pages add one URL each on top of it.
 const MOADIM_STATIC_COUNT = 1;
@@ -160,13 +163,16 @@ describe("sitemap", () => {
 	});
 
 	describe("generateTiqqunEntries", () => {
-		it("lists the hub and one canonical page per parasha", () => {
+		it("lists the hub and one canonical page per parasha and special day", () => {
 			expect(
 				generateTiqqunEntries(mockConfig).map((entry) => entry.url),
 			).toEqual([
 				"https://example.com/תיקון-קוראים",
 				...getAllParashaUnits().map(
 					(unit) => `https://example.com/תיקון-קוראים/${unit.slug}`,
+				),
+				...getParashaOccasions().map(
+					({ slug }) => `https://example.com/תיקון-קוראים/${slug}`,
 				),
 			]);
 		});

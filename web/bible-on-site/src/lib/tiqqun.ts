@@ -1,3 +1,8 @@
+import type {
+	AliyahMinhagId,
+	AliyahMinhagPreference,
+} from "@/lib/minhag-preferences";
+
 /** תיקון קוראים — the scroll-layout view of the Torah reading. */
 export const TIQQUN_ROOT = "/תיקון-קוראים";
 export const TIQQUN_LABEL = "תיקון קוראים";
@@ -5,7 +10,59 @@ export const TIQQUN_LABEL = "תיקון קוראים";
 export const tiqqunHref = (parashaSlug: string) =>
 	`${TIQQUN_ROOT}/${parashaSlug}`;
 
-/** Suffix of the row ids where the parasha begins, one per side. */
+/** One aliyah of a division, in display form. */
+export interface TiqqunAliyah {
+	label: string;
+	/** Printed reference, e.g. "בראשית א א - ב ג". */
+	refSpan: string;
+	/** `perekId:pasuk` it opens on. */
+	start: string;
+	/** Index of the scroll it is read from; null when it is on another page. */
+	scroll: number | null;
+}
+
+/** A way to divide a reading into aliyot: by day, custom or joined parasha. */
+export interface TiqqunDivision {
+	id: string;
+	label: string;
+	/** Customs that follow it; empty for a common division. */
+	customs: readonly AliyahMinhagId[];
+	aliyot: TiqqunAliyah[];
+}
+
+/** The chosen division, else the saved custom's own one, else the first. */
+export function selectDivision(
+	divisions: TiqqunDivision[],
+	chosen: string | null,
+	custom: AliyahMinhagPreference,
+): TiqqunDivision | undefined {
+	return (
+		divisions.find(({ id }) => id === chosen) ??
+		divisions.find(({ customs }) =>
+			customs.some((candidate) => candidate === custom),
+		) ??
+		divisions[0]
+	);
+}
+
+/** Labels of the aliyot opening on one pasuk; a run is shown by its ends. */
+export function aliyahLabelsAt(
+	division: TiqqunDivision | undefined,
+	scroll: number,
+	start: string,
+): string[] {
+	const labels = (division?.aliyot ?? [])
+		.filter((aliyah) => aliyah.scroll === scroll && aliyah.start === start)
+		.map(({ label }) => label);
+	return labels.length > 2 ? [`${labels[0]}-${labels.at(-1)}`] : labels;
+}
+
+const SCROLL_ORDINALS = ["ראשון", "שני", "שלישי"];
+
+/** Name of a scroll by its place among those taken out that day. */
+export const scrollTitle = (place: number) => `ספר ${SCROLL_ORDINALS[place]}`;
+
+/** Suffix of the row ids where the reading begins, one per side. */
 export const UNIT_START_ANCHOR = "parasha-start";
 
 /** Strips a (possibly masked) pointed word down to what is written. */

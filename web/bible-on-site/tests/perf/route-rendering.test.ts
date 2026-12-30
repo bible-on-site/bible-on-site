@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import divisionData from "../../src/data/parasha/parasha-division.json" with {
+	type: "json",
+};
 import { parashaCanonicalSlug } from "../../src/data/parasha/parasha-slugs";
 import { reportBenchmark } from "../util/benchmark";
 
@@ -158,13 +161,14 @@ test.describe("Route Rendering Modes", () => {
 			).toHaveLength(54);
 		});
 
-		test("the Tiqqun hub and all 54 scroll readings are prerendered", () => {
+		test("the Tiqqun hub, all 54 parashot and the special days are prerendered", () => {
 			for (const route of [
 				"/tiqqun",
 				...Array.from(
 					{ length: 54 },
 					(_, index) => `/tiqqun/${parashaCanonicalSlug(index + 1)}`,
 				),
+				...divisionData.occasions.map(({ slug }) => `/tiqqun/${slug}`),
 			]) {
 				expect(manifest.routes[route], `${route} must stay SSG`).toBeDefined();
 				expect(manifest.routes[route].initialRevalidateSeconds).toBe(false);
