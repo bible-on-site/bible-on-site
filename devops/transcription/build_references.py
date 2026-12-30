@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 
 from .text import configure_output
 
+SOURCE_ERRORS = (OSError, ValueError, TypeError, EOFError, sqlite3.Error, struct.error, zlib.error)
 _APP = Path(__file__).resolve().parents[2] / "app" / "BibleOnSite"
 # Match titles from this pack's own catalog, never unstable numeric IDs.
 # Early Hebrew verse commentaries cover all three divisions of the Bible.
@@ -77,44 +78,52 @@ def _verses(db: sqlite3.Connection) -> Iterator[tuple[str, str]]:
         yield f"{labels[chapter]}:{number}", " ".join(row[2] for row in verse)
 
 
-def _notes(db: sqlite3.Connection) -> Iterator[str]:
+def _notes(db: sqlite3.Connection, works: set[str]) -> Iterator[tuple[str, int, int, str]]:
     """Read the same PNB1 chapter records as BibleOnSite/Helpers/PerushNoteBlob.cs."""
     row = db.execute("SELECT value FROM _metadata WHERE key='perush_catalog'").fetchone()
     catalog = json.loads(row[0]) if row else None
     if not isinstance(catalog, dict):
         raise TypeError("Missing or invalid commentary catalog in the notes pack")
-    selected = {int(key) for key, name in catalog.items() if name in _WORKS}
-    for (compressed,) in db.execute("SELECT data FROM note_blob ORDER BY perek_id"):
+    selected = {int(key): name for key, name in catalog.items() if name in works}
+    for chapter, compressed in db.execute("SELECT perek_id, data FROM note_blob ORDER BY perek_id"):
         data = zlib.decompress(compressed)
         magic, count = _HEADER.unpack_from(data)
         if magic != b"PNB1":
             raise ValueError("Unsupported commentary record format")
         offset = _HEADER.size
         for _ in range(count):
-            work, _, _, size = _RECORD.unpack_from(data, offset)
+            work, verse, _, size = _RECORD.unpack_from(data, offset)
             offset += _RECORD.size
+            if size > len(data) - offset:
+                raise ValueError("Invalid commentary record length")
             if work in selected:
-                yield data[offset:offset + size].decode("utf-8")
+                yield selected[work], chapter, verse, data[offset:offset + size].decode("utf-8")
             offset += size
         if offset != len(data):
             raise ValueError("Invalid commentary record length")
 
 
-def build(directory: Path) -> tuple[int, int]:
-    """Stage the corpus and labeled verses together before publishing either file."""
+def _sources(staging: Path) -> tuple[Path, Path]:
+    """Unpack only the commentary database matching the bundled Tanakh edition."""
     candidates = list((_APP / "Resources/Raw").glob("sefaria-dump-*.tanah_view.sqlite"))
     if len(candidates) != 1:
         raise ValueError("Expected exactly one Tanakh SQLite database under app/BibleOnSite/Resources/Raw")
     bible = candidates[0]
     version = bible.name.removesuffix(".tanah_view.sqlite")
     pack = _APP / "Platforms/Android/AssetPacks/perushim_notes" / f"{version}.perushim_notes.sqlite.gz"
+    notes = staging / "notes.sqlite"
+    with gzip.open(pack, "rb") as source, notes.open("wb") as target:
+        shutil.copyfileobj(source, target)
+    return bible, notes
+
+
+def build(directory: Path) -> tuple[int, int]:
+    """Stage the corpus and labeled verses together before publishing either file."""
     directory = directory.expanduser()
     directory.mkdir(parents=True, exist_ok=True)
     verse_count = note_count = 0
     with TemporaryDirectory(dir=directory) as tmp:
-        notes = Path(tmp) / "notes.sqlite"
-        with gzip.open(pack, "rb") as source, notes.open("wb") as target:
-            shutil.copyfileobj(source, target)
+        bible, notes = _sources(Path(tmp))
         result = Path(tmp) / "references.txt"
         tanakh = Path(tmp) / "tanakh.tsv"
         with result.open("w", encoding="utf-8", newline="\n") as output:
@@ -128,7 +137,7 @@ def build(directory: Path) -> tuple[int, int]:
             if not verse_count:
                 raise ValueError("No verse text in the selected corpus")
             with closing(_open(notes)) as db:
-                for text in _notes(db):
+                for _, _, _, text in _notes(db, _WORKS):
                     words = _words(text)
                     if words:
                         output.write(f"commentary\t{words}\n")
@@ -148,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         verses, notes = build(args.lesson_models)
-    except (OSError, ValueError, TypeError, EOFError, sqlite3.Error, struct.error, zlib.error) as error:
+    except SOURCE_ERRORS as error:
         print(f"Could not build Hebrew references: {error}", file=sys.stderr)
         return 1
     print(f"Prepared references.txt with {verses} verses and {notes} commentary notes.")

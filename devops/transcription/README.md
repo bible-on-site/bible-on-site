@@ -262,8 +262,71 @@ engine and the digest of each collection. Source coordinates use
 `tanakh:` for verses, `bavli:` for tractate, daf side and segment,
 and `extra:` plus the file stem for other editions.
 
+### Select extra references by lecture topic
+
+To enable topic selection, set up the paragraph model and whole-quotation
+search above. Run these commands once from the repository root. They create
+local TSVs under `$models/topics/`. Preparation downloads public texts and
+reads the bundled notes. Processing a lecture remains offline.
+
+```powershell
+python -m devops.transcription.build_topics --lesson-models $models
+python -m devops.transcription.build_commentaries --lesson-models $models
+```
+
+The first command accepts repeated `--source` options to prepare a subset
+such as `--source shulchan-arukh --source arukh-hashulchan`. The second
+reads 21 traditional works from the app's notes pack and keeps separate
+verse coordinates and attributions. That pack lacks per-edition license
+metadata. Check the relevant terms before distributing any of its text.
+
+With a recognized topic file present, the local Qwen model classifies each
+recording once. It sees the title and up to nine excerpts spread across the
+original speech, including both ends. A sustained second subject can add
+another group of sources. A passing reference is insufficient.
+
+| Subject | Additional collections |
+| --- | --- |
+| Halakha and practical questions | Mishneh Torah, Shulchan Arukh, Mishnah Berurah, Arukh HaShulchan |
+| Tanakh and the weekly portion | Verse commentaries and Midrash Rabbah |
+| Mussar and Jewish thought | Midrash Rabbah |
+| Other or unclear | None by default |
+
+The study book, Mishnah, Tanakh, Bavli and operator-selected `sources/` keep
+their own search budgets. Incomplete labels fall back to these collections.
+Each additional index is built only on first use in a batch. Every recording
+gets its own selection. Inspect `lesson.provenance` for `lesson_topics`
+(primary first), `topic_sources`, `missing_topic_sources`, the prompt digest
+and source digests. A match from a topic file carries the prefix `topic:`.
+For an excerpt inside a longer topic entry, the full spoken phrase must have
+at least nine words, the same number of words as the excerpt, two matching
+words at each end and at least 90% character similarity. These candidates
+go through the usual quotation safeguards below.
+
+The [pinned Sefaria archive](https://github.com/Sefaria/Sefaria-Export-Archive/tree/3f1013631fdfe452e953a93a2c5f921319e394ed)
+supplies named editions with verified digests. Direct downloads from Hebrew
+Wikisource fill Mishnah Berurah 1–186 and Bereshit Rabbah 88 using pinned
+revisions and digests. The source numbering is preserved, including gaps
+within a chapter. Midrash Rabbah covers
+Genesis, Exodus, Leviticus, Lamentations, Ecclesiastes, Ruth and Song of Songs.
+Arukh HaShulchan includes all four parts, with
+[gaps in the available editions](https://he.wikisource.org/wiki/AHS%3AYD#חלקים_חסרים)
+of Yoreh De'ah and Even HaEzer. The Hebrew Wikisource contributors' editions
+of [Mishneh Torah](https://he.wikisource.org/wiki/משנה_תורה_לרמב%22ם)
+and portions of [Arukh HaShulchan](https://he.wikisource.org/wiki/ערוך_השולחן),
+[Mishnah Berurah](https://he.wikisource.org/wiki/משנה_ברורה) and
+[Bereshit Rabbah](https://he.wikisource.org/wiki/בראשית_רבה) retain
+[CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/). The conversion
+normalizes unpointed text, strips markup and adds coordinates. Preserve
+the credits, licenses and revision references with copies or adaptations.
+
+### Verify quotation candidates
+
 [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
-aligns whole source phrases with the transcript. A passage can span
+aligns whole source phrases with the transcript. For a short citation from the
+general collections (under nine words) embedded in a longer sentence, both
+boundary words must match to protect the surrounding explanation. The explicitly
+selected study text keeps its own alignment criteria. A passage can span
 consecutive speech segments. The changed words must fit within one segment.
 The checker skips audience turns and rejects overlaps with prior changes.
 DictaBERT can supply full spelling for restored words.
