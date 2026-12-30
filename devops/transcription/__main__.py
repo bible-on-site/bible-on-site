@@ -9,6 +9,7 @@ from .colab import ColabConfig, SUPPORTED_COLAB_AUTH, SUPPORTED_COLAB_GPUS
 from .model import ModelConfig
 from .pipeline import ExportOptions, run, run_batch
 from .refine import LessonProcessor
+from .text import configure_output
 
 
 def parser() -> argparse.ArgumentParser:
@@ -71,11 +72,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Return nonzero on failure and print only completed artifact paths on success."""
-    # Windows pipes may default to a legacy encoding even when files/arguments
-    # contain Hebrew. A successful export must remain a successful command.
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    configure_output()
     args = parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     try:

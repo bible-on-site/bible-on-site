@@ -51,6 +51,18 @@ class SpeakerTests(unittest.TestCase):
         self.assertEqual([(p.text, p.speaker) for p in passages],
                          [("גם ביום הראשון.", 8), ("לא, רק אז.", 7), ("ואחר כך מותר?", 8)])
 
+    def test_short_question_without_final_punctuation_and_quiet_followup(self):
+        turns = [Turn(0, 5, 4), Turn(5, 6.1, 9), Turn(6.1, 8, 4), Turn(8, 9, 9)]
+        text = "צריך לשאול גם על זה או ש..."
+        self.assertEqual(attribute(0, Segment(5, 7, text), text, turns, 4), [Passage(0, text, 9)])
+        self.assertEqual(attribute(1, Segment(7.8, 8.8, "רק פעם"), "רק פעם", turns, 4),
+                         [Passage(1, "רק פעם", 9)])
+
+    def test_backchannels_do_not_outweigh_the_longer_question(self):
+        turns = [Turn(0, 7, 4), Turn(7, 15, 9), Turn(9, 9.4, 4)]
+        text = "ואם מדובר באדם אחר"
+        self.assertEqual(attribute(0, Segment(5, 10, text), text, turns, 4), [Passage(0, text, 9)])
+
     def test_silence_and_short_noises_do_not_become_student_speech(self):
         self.assertIsNone(speakers._voice(0, 1, [], 7))
         self.assertIsNone(speakers._voice(0, 1, [Turn(0.3, 0.4, 9)], 7))

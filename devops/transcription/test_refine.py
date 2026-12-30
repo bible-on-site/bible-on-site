@@ -8,7 +8,7 @@ import sys
 import unittest
 import wave
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -143,6 +143,19 @@ class RefinementTests(unittest.TestCase):
                 self.assertIn("--lesson-models requires local recordings and --language he", err.getvalue())
         self.loader.assert_not_called()
         self.scorer.assert_not_called()
+
+    def test_refine_cli_handles_hebrew_paths_on_legacy_windows_pipes(self):
+        for error in (None, OSError("הקלטה חסרה")):
+            stdout = self.enterContext(TextIOWrapper(BytesIO(), encoding="cp1252"))
+            stderr = self.enterContext(TextIOWrapper(BytesIO(), encoding="cp1252"))
+            with (self.subTest(error=error), redirect_stdout(stdout), redirect_stderr(stderr),
+                  patch.object(refine.LessonProcessor, "refine", side_effect=error,
+                               return_value=Mock(directory=Path("תמלול")))):
+                status = refine.main(["input.json", "שיעור.wav", *self.options])
+                self.assertEqual(status, 1 if error else 0)
+                stream = stderr if error else stdout
+                stream.flush()
+                self.assertIn(str(error) if error else "תמלול", stream.buffer.getvalue().decode("utf-8"))
 
     def test_refine_module_help_does_not_load_models(self):
         with patch.dict(sys.modules), patch("sys.argv", ["refine", "--help"]):

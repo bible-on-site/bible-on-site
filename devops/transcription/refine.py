@@ -16,6 +16,7 @@ from .pipeline import (
     validate_transcript,
 )
 from .sources import materialize_source
+from .text import configure_output
 
 
 def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, str]:
@@ -80,6 +81,7 @@ class LessonProcessor:
 
 def main(argv: list[str] | None = None) -> int:
     """Refine a saved result without running Whisper or allocating a GPU."""
+    configure_output()
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("manifest", type=Path)
     cli.add_argument("recording")

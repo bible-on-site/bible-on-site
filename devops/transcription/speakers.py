@@ -97,7 +97,7 @@ def _voice(start: float, end: float, nearby: list[Turn], main: int) -> int | Non
             overlap[turn.speaker] += duration
             # During crosstalk a brief interjection can be entirely inside
             # the other speaker's much longer turn. Prefer the tighter fit.
-            scores[turn.speaker] += duration / math.sqrt(turn.end - turn.start)
+            scores[turn.speaker] = max(scores[turn.speaker], duration / math.sqrt(turn.end - turn.start))
     if not overlap:
         return None
     speaker = scores.most_common(1)[0][0]
@@ -122,8 +122,15 @@ def attribute(index: int, segment: Segment, text: str, turns: list[Turn], main: 
                   if turn.speaker != main and turn.end > segment.start - 3 and turn.start < segment.end + 3)
     if support < 1.5 and "?" not in text:
         return [Passage(index, text, main)]
-    if any(turn.speaker == main for turn in nearby) and "?" not in text and " -" not in text:
-        nearby = [turn for turn in nearby if turn.speaker == main or turn.end - turn.start >= 1.2]
+    if "?" not in text and " -" not in text:
+        # Preserve brief questions that occupy most of the voiced part of
+        # their segment, even when Whisper ended the sentence with "…".
+        def overlap(turn: Turn) -> float:
+            return min(turn.end, segment.end) - max(turn.start, segment.start)
+
+        primary = sum(overlap(turn) for turn in nearby if turn.speaker == main)
+        nearby = [turn for turn in nearby if turn.speaker == main or turn.end - turn.start >= 1.2
+                  or overlap(turn) > primary]
     # Old manifests lack word times. Use proportional positions only for
     # comparing speech at plausible breaks. Never export these as word times.
     parts = list(re.finditer(r"(?<=[.?!])\s+|\s+(?=-\S|(?:למה|מדוע|איך|האם)\b[^.?!]*\?)", text))
