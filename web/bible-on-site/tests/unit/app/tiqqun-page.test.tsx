@@ -419,6 +419,32 @@ describe("תיקון קוראים parasha page", () => {
 			Reflect.deleteProperty(Element.prototype, "checkVisibility");
 		});
 
+		it("stays at a linked row, and where it is below the last one", async () => {
+			const scrollIntoView = jest.fn();
+			Element.prototype.scrollIntoView = scrollIntoView;
+			Element.prototype.checkVisibility = () => true;
+			window.location.hash = "#written-parasha-start";
+			const measure = jest
+				.spyOn(Element.prototype, "getBoundingClientRect")
+				.mockImplementation(rect(5000));
+			await renderUnit("נח");
+			await new Promise(requestAnimationFrame);
+			expect(scrollIntoView).not.toHaveBeenCalled();
+			window.location.hash = "";
+			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+
+			// Every row is above the lower edge of the toolbar.
+			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
+			measure.mockImplementation(function (this: Element) {
+				return this.hasAttribute("data-row") ? rect(-90)() : rect(0)();
+			});
+			fireEvent.click(screen.getByRole("radio", { name: "ספר תורה" }));
+			fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
+			expect(scrollBy).not.toHaveBeenCalled();
+			scrollBy.mockRestore();
+			measure.mockRestore();
+		});
+
 		it("holds the top row where it was when the view changes", async () => {
 			await renderUnit("נח");
 			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();

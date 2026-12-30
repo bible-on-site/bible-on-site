@@ -104,11 +104,11 @@ interface Place {
 }
 
 /** The row at the top of the screen, looked up before the view changes. */
-function findPlace(page: Element | null, settings: TiqqunSettings) {
-	const edge = page?.firstElementChild?.getBoundingClientRect().bottom ?? 0;
+function findPlace(page: Element, settings: TiqqunSettings) {
+	const [toolbar] = page.children;
+	const edge = toolbar.getBoundingClientRect().bottom;
 	const parchments = Array.from(
-		page?.querySelectorAll("[data-scroll]:not([hidden]) [data-parchment]") ??
-			[],
+		page.querySelectorAll("[data-scroll]:not([hidden]) [data-parchment]"),
 	);
 	for (const [order, parchment] of parchments.entries()) {
 		const column = parchment.children[measureColumns(parchment).open];
@@ -199,7 +199,7 @@ export function TiqqunReader({
 				settings={settings}
 				fullscreenTarget={page}
 				onBeforeChoose={() => {
-					heldPlace.current = findPlace(page.current, settings);
+					heldPlace.current = page.current && findPlace(page.current, settings);
 				}}
 			/>
 			<section className={styles.aliyot} aria-label="עליות">
