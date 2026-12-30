@@ -20,6 +20,11 @@ base and under one large cone, with a lining, rimonim, browner parchment and a
 crimson cloth. Ornament keeps to vines, beads and pomegranates, and avoids any
 cross-like shape.
 
+The silver is not drawn but rendered: `scripts/tik/render.py` models the case in
+Blender for three screen widths, and its pictures are committed beside the page.
+The page repeats the script's measures, so change both together. The scroll
+stays live text between the pictures, its staves standing on the case's floor.
+
 A parasha opens on its first row, which is usually far down a column, and
 changing the view keeps the column and row in place. On the scroll side,
 pressing a row shows it vocalized; from the keyboard Enter walks down the rows

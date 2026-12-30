@@ -108,6 +108,29 @@ test.describe("תיקון קוראים", () => {
 		expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(4);
 	});
 
+	for (const casing of ["rollers", "tik"]) {
+		test(`shows the rolling arrows from the top of the page: ${casing}`, async ({
+			page,
+		}) => {
+			await page.addInitScript(
+				(settings) => localStorage.setItem("tiqqunSettings", settings),
+				JSON.stringify({ view: "scroll", casing }),
+			);
+			await page.goto(unitPath("יתרו"));
+			await expect(page.locator(`[data-casing="${casing}"]`)).toBeVisible();
+			const arrows = page.locator("[data-step]");
+			await expect(arrows).toHaveCount(2);
+			for (const top of [0, 1200]) {
+				await page.evaluate(
+					(y) => window.scrollTo({ top: y, behavior: "instant" }),
+					top,
+				);
+				for (const arrow of await arrows.all())
+					await expect(arrow).toBeInViewport({ ratio: 1 });
+			}
+		});
+	}
+
 	test("rolls to the next column with the roller", async ({ page }) => {
 		await page.goto(unitPath("נח"));
 		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
