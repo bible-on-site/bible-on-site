@@ -211,9 +211,15 @@
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
 			"criteria": [
 				"perek-reader#AC-1",
-				"perek-reader#AC-9",
-				"perek-reader#AC-10"
+				"perek-reader#AC-9"
 			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage pins word-weighted progress at stored pasuk boundaries, including back-scrolling, verifies completion exactly at the final reading-row edge rather than one pixel earlier or at the blank footer's scroll end, verifies that the floating bottom dock obstructs that edge, and verifies a screen-sized perek complete at scroll zero.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-reader-progress-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderProgressUiAutomatorTest.kt"],
+			"criteria": ["perek-reader#AC-10"]
 		},
 		{
 			"platforms": ["android"],
