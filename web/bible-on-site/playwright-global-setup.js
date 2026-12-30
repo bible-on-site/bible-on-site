@@ -6,6 +6,14 @@ const BENCHMARK_OUTPUT_DIR = resolve(
 	".playwright-report/perf/bencher",
 );
 const BENCHMARK_OUTPUT_FILE = resolve(BENCHMARK_OUTPUT_DIR, "benchmark.json");
+const PERUSH_READS = "api/tanah/perush-reads";
+// Exercise the reader's read-only commentary handler. GET returns 405.
+const PERUSH_REQUEST = {
+	method: "POST",
+	redirect: "error",
+	headers: { "Content-Type": "application/json" },
+	body: JSON.stringify({ read: "notes", perekId: 1, perushIds: [1] }),
+};
 
 // Routes to warm up before exercising a dev server. Every dynamic route
 // pattern gets one sequential hit so its static-paths resolution finishes
@@ -22,15 +30,7 @@ const WARMUP_ROUTES = [
 	// Search results are loaded by a separate route handler after the page's
 	// first interaction. Compile that handler before the search tests submit.
 	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
-	// Exercise the reader's read-only commentary handler. GET returns 405.
-	{
-		path: "api/tanah/perush-reads",
-		init: {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ read: "notes", perekId: 1, perushIds: [1] }),
-		},
-	},
+	PERUSH_READS,
 	"929",
 	"929/1",
 	"929/188",
@@ -79,6 +79,13 @@ async function warmUpServer(baseURL, webServerCommand) {
 		return;
 	}
 
+	// webServerUrl fixes the host. Only the isolated checkout port varies.
+	const configured = new URL(baseURL);
+	const server = new URL("http://127.0.0.1/");
+	server.port = configured.port;
+	if (configured.origin !== server.origin) {
+		throw new Error("Expected the local Playwright dev server");
+	}
 	console.log("[global-setup] Warming up dev-server routes...");
 
 	// Wait for server to be ready
@@ -87,7 +94,7 @@ async function warmUpServer(baseURL, webServerCommand) {
 
 	for (let i = 0; i < maxRetries; i++) {
 		try {
-			const response = await fetch(`${baseURL}/`);
+			const response = await fetch(server, { redirect: "manual" });
 			if (response.ok) {
 				break;
 			}
@@ -104,11 +111,13 @@ async function warmUpServer(baseURL, webServerCommand) {
 	}
 
 	// Warm up each route sequentially to avoid overwhelming the dev server
-	for (const entry of WARMUP_ROUTES) {
-		const { path: route, init } =
-			typeof entry === "string" ? { path: entry } : entry;
+	for (const route of WARMUP_ROUTES) {
 		try {
-			const response = await fetch(`${baseURL}/${route}`, init);
+			// The /929 GET intentionally redirects to today's chapter.
+			const response = await fetch(
+				new URL(route, server),
+				route === PERUSH_READS ? PERUSH_REQUEST : undefined,
+			);
 			if (response.ok) {
 				// Consume the response body to ensure full page generation
 				await response.text();
