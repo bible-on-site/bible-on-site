@@ -101,6 +101,7 @@ test("Docker Hub digest updates keep the scoped upstream stability-check workaro
 		"node",
 		"oven/bun",
 		"rust",
+		"swift",
 	]);
 	assert.equal(rule.minimumReleaseAgeBehaviour, "timestamp-optional");
 	assert.equal(
