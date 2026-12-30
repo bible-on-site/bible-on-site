@@ -10,7 +10,10 @@ test.describe("תיקון קוראים", () => {
 		await expect(
 			page.getByRole("heading", { level: 1, name: "תיקון קוראים" }),
 		).toBeVisible();
-		await page.getByRole("link", { name: /^פרשת נח/ }).click();
+		await page
+			.getByRole("link", { name: /^פרשת נח/ })
+			.last()
+			.click();
 		await expect(
 			page.getByRole("heading", { level: 1, name: /פרשת נח/ }),
 		).toBeVisible();
@@ -30,7 +33,9 @@ test.describe("תיקון קוראים", () => {
 			});
 		}).toPass();
 		await page.evaluate(() => document.fonts.ready.then(() => undefined));
-		const problems = await page.evaluate(() => {
+		// A phone has no room for two columns: the scroll row goes underneath.
+		const isStacked = (page.viewportSize()?.width ?? 0) <= 700;
+		const problems = await page.evaluate((stacked) => {
 			const found: string[] = [];
 			const sides = (name: string) =>
 				Array.from(
@@ -40,15 +45,16 @@ test.describe("תיקון קוראים", () => {
 				);
 			const pointed = sides("pointed");
 			sides("written").forEach((row, index) => {
+				const facing = pointed[index].getBoundingClientRect();
 				const gap =
 					row.getBoundingClientRect().top -
-					pointed[index].getBoundingClientRect().top;
+					(stacked ? facing.bottom : facing.top);
 				if (Math.abs(gap) > 1) found.push(`row ${index} is ${gap}px off`);
 				if (row.scrollWidth > row.clientWidth * 1.02)
 					found.push(`row ${index} overflows`);
 			});
 			return found;
-		});
+		}, isStacked);
 		expect(problems).toEqual([]);
 	});
 
@@ -69,16 +75,42 @@ test.describe("תיקון קוראים", () => {
 		await expect(page.locator("#written-parasha-start")).toBeHidden();
 	});
 
+	test("opens on the parasha and shows the vowels of a pressed row", async ({
+		page,
+	}) => {
+		await page.goto(unitPath("יתרו"));
+		const written = page.locator("#written-parasha-start");
+		await expect(written).toBeInViewport();
+		const pointed = page.locator("#pointed-parasha-start");
+		await expect(pointed).toBeHidden();
+		await written.click();
+		await expect(pointed).toBeVisible();
+		await expect(pointed).toContainText("יִתְר֨וֹ");
+		await pointed.click();
+		await expect(pointed).toBeHidden();
+	});
+
 	test("rolls to the next column with the roller", async ({ page }) => {
 		await page.goto(unitPath("נח"));
 		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
 		const position = () => parchment.evaluate((element) => element.scrollLeft);
+		// The second column takes the place of the first, whatever its width.
+		const nextColumn = await parchment.evaluate(({ children: [open, next] }) =>
+			Math.ceil(
+				next.getBoundingClientRect().right - open.getBoundingClientRect().right,
+			),
+		);
 		await expect(async () => {
 			await page.getByRole("button", { name: "גלילה לעמוד הבא" }).click();
-			await expect.poll(position, { timeout: 1000 }).toBeLessThan(-400);
+			await expect
+				.poll(position, { timeout: 1000 })
+				.toBeLessThanOrEqual(nextColumn + 1);
 		}).toPass();
-		await page.getByRole("button", { name: "גלילה לעמוד הקודם" }).click();
-		await expect.poll(position).toBeGreaterThan(-100);
+		// A press repeated around hydration may have rolled two columns.
+		await expect(async () => {
+			await page.getByRole("button", { name: "גלילה לעמוד הקודם" }).click();
+			await expect.poll(position, { timeout: 1000 }).toBeGreaterThan(-100);
+		}).toPass();
 	});
 
 	test("redirects a numeric parasha to its Hebrew name", async ({ page }) => {

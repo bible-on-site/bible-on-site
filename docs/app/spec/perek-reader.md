@@ -302,6 +302,9 @@ preferences contract in [preferences-and-sync.md](preferences-and-sync.md).
   elokim-family substitution (ה→ק), hyphenation, `ה'`/`ד'` (yhwh only),
   custom text. Constraints: יהוה cannot render as-is; אל has no custom
   option.
+- A masked name loses its vowels and keeps its taamim and meteg, on the last
+  letter of the replacement when its letters change (`ה֑'`, `א-לה֑ים`). The
+  website does this; the MAUI, Android and iOS apps still drop the taamim.
 - Masking is a display transform over the canonical text applied at render
   time; it composes with taamim variants through a shared text-display
   revision counter. It never affects search keys, recitation matching, or

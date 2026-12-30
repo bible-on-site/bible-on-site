@@ -84,6 +84,7 @@ export default async function TiqqunUnitPage({
 				</span>
 			</h1>
 			<TiqqunReader
+				title={`פרשת ${unit.heading}`}
 				rolledBefore={(columns[0].number - 1) / SCROLL_COLUMN_COUNT}
 				rolledAfter={
 					1 - columns[columns.length - 1].number / SCROLL_COLUMN_COUNT

@@ -140,11 +140,12 @@ function Rows({ column, side }: { column: Column; side: Side }) {
 					// biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
 					key={index}
 					style={
-						side === "written"
-							? ({
-									"--stretch": letterStretch(row, column).toFixed(3),
-								} as CSSProperties)
-							: undefined
+						{
+							"--row": index + 1,
+							...(side === "written" && {
+								"--stretch": letterStretch(row, column).toFixed(3),
+							}),
+						} as CSSProperties
 					}
 					className={styles.row}
 					data-row={index + 1}

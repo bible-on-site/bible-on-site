@@ -4,7 +4,6 @@
 
 .breadcrumb,
 .heading,
-.toolbar,
 .unitNav {
 	margin-inline: auto;
 	padding-inline: 16px;
@@ -32,57 +31,203 @@
 	color: var(--muted-text);
 }
 
-.toStart {
-	margin-inline-start: auto;
-	align-self: center;
-	color: var(--link-accent);
+/* The reader's choices, held under the site header along the scroll. */
+.toolbar {
+	position: sticky;
+	top: 72px;
+	z-index: 3;
+	background: var(--background);
+	border-block: 1px solid var(--border-subtle);
 }
 
-.toolbar {
+.toolbarRow {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 16px;
-	margin-block-end: 16px;
+	align-items: center;
+	gap: 6px 14px;
+	margin-inline: auto;
+	padding: 6px 16px;
+	max-width: 1280px;
+}
+
+.toolbarTitle {
+	font-weight: 700;
+	white-space: nowrap;
+	color: var(--pasuk-num-color);
+}
+
+/* The heading above says the same until it scrolls away. */
+@supports (animation-timeline: scroll()) {
+	.toolbarTitle {
+		animation: appear linear both;
+		animation-timeline: scroll();
+		animation-range: 40px 90px;
+	}
+}
+
+@keyframes appear {
+	from {
+		opacity: 0;
+	}
+}
+
+.icon {
+	flex: none;
+	width: 22px;
+	height: 22px;
 }
 
 .choice {
 	display: flex;
+	gap: 2px;
 	margin: 0;
-	padding: 0;
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-md);
-	overflow: hidden;
+	padding: 3px;
+	border-radius: var(--radius-pill);
+	background: color-mix(in srgb, var(--link-accent) 10%, var(--background));
 }
 
 .choice label {
+	position: relative;
 	cursor: pointer;
 }
 
 .choice input {
 	position: absolute;
+	inset: 0;
 	opacity: 0;
+	pointer-events: none;
 }
 
-.choice span {
-	display: block;
-	padding: 10px 14px;
+.option {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding-inline: 14px;
+	min-width: 44px;
 	min-height: 44px;
-	background: var(--surface-elevated);
+	border-radius: var(--radius-pill);
+	font-size: 0.95rem;
+	white-space: nowrap;
 	color: var(--foreground);
+	transition: background-color 0.15s ease;
 }
 
-.choice input:checked + span {
+@media (hover: hover) {
+	.choice input:not(:checked):hover + .option {
+		background: color-mix(in srgb, var(--link-accent) 14%, transparent);
+	}
+}
+
+.choice input:checked + .option {
 	background: var(--accent-600);
 	color: #ffffff;
 }
 
-.choice input:focus-visible + span {
+.choice input:focus-visible + .option {
 	outline: 3px solid var(--link-accent);
-	outline-offset: -5px;
+	outline-offset: 2px;
 }
 
-.choice input:checked:focus-visible + span {
-	outline-color: #ffffff;
+.actions {
+	display: flex;
+	margin-inline-start: auto;
+}
+
+.action {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding-inline: 12px;
+	min-width: 44px;
+	min-height: 44px;
+	border-radius: var(--radius-pill);
+	font-size: 0.95rem;
+	white-space: nowrap;
+	color: var(--link-accent);
+	background: none;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.action:hover {
+		background: color-mix(in srgb, var(--link-accent) 14%, transparent);
+	}
+}
+
+.action:focus-visible {
+	outline: 3px solid var(--link-accent);
+	outline-offset: 2px;
+}
+
+@media (max-width: 1000px) {
+	.toolbarTitle {
+		display: none;
+	}
+
+	.besideIcon {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.choice .option:has(.besideIcon) {
+		padding-inline: 8px;
+	}
+
+	.action {
+		padding-inline: 8px;
+	}
+}
+
+@media (max-width: 700px) {
+	.toolbarRow {
+		gap: 4px;
+		padding: 4px 6px;
+		justify-content: space-between;
+	}
+
+	.choice {
+		gap: 0;
+		padding: 0;
+	}
+
+	.option {
+		padding-inline: 7px;
+		font-size: 0.84rem;
+	}
+
+	.choice .option:has(.besideIcon) {
+		padding-inline: 0;
+		min-width: 36px;
+	}
+
+	.action {
+		padding-inline: 0;
+		min-width: 36px;
+	}
+
+	.actions {
+		margin-inline-start: 0;
+	}
+}
+
+.reader:fullscreen {
+	overflow-y: auto;
+	background: #14264a;
+}
+
+.reader:fullscreen .toolbar {
+	top: 0;
+}
+
+/* The toolbar sticks to the nearest scroll box, which has to be the page:
+   clipping, unlike hiding, does not make one of these. */
+:global(body):has(.page),
+:global(.page-shell):has(.page) {
+	overflow-x: clip;
 }
 
 .visuallyHidden {
@@ -115,8 +260,39 @@
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
 	padding: 58px 12px;
+	position: relative;
 	color: var(--ink);
-	background: radial-gradient(ellipse at center, #243f73, #14264a);
+	/* A velvet cover with a gold cord along its edges. */
+	--cloth: #1d3563;
+	--gold: linear-gradient(#f0d58c, #a87b2c);
+	background:
+		var(--gold) top 6px center / 100% 2px no-repeat,
+		var(--gold) bottom 6px center / 100% 2px no-repeat,
+		radial-gradient(
+			ellipse at 50% 30%,
+			rgb(255 255 255 / 10%),
+			transparent 55%,
+			rgb(0 0 0 / 38%)
+		),
+		var(--grain),
+		var(--cloth);
+	/* Fine fibres, shared by the cloth and the parchment. */
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8 .35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .19 0 0 0 0 .05 0 0 0 .4 -.15'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* Sits on the cloth above the parchment, in the scroll view only. */
+.hint {
+	position: absolute;
+	top: 22px;
+	inset-inline: 72px;
+	margin: 0;
+	text-align: center;
+	font-size: 0.9rem;
+	color: #f3e6c4;
+}
+
+.stage:not([data-view="scroll"]) .hint {
+	display: none;
 }
 
 @media (max-width: 700px) {
@@ -124,7 +300,13 @@
 		--roll-min: 12px;
 		--roll-growth: 14px;
 		--beside: 152px;
-		padding: 40px 4px;
+		padding: 44px 4px;
+	}
+
+	.hint {
+		top: 14px;
+		inset-inline: 28px;
+		font-size: 0.8rem;
 	}
 
 	.stage[data-view="scroll"] {
@@ -143,11 +325,19 @@
 	background:
 		linear-gradient(
 			to right,
-			rgb(70 44 12 / 38%),
-			transparent 26px calc(100% - 26px),
-			rgb(70 44 12 / 38%)
+			rgb(70 44 12 / 46%),
+			rgb(70 44 12 / 12%) 14px,
+			transparent 40px calc(100% - 40px),
+			rgb(70 44 12 / 12%) calc(100% - 14px),
+			rgb(70 44 12 / 46%)
 		),
-		var(--parchment);
+		linear-gradient(
+			rgb(120 80 30 / 22%),
+			transparent 22px calc(100% - 22px),
+			rgb(120 80 30 / 26%)
+		),
+		var(--grain), var(--parchment);
+	box-shadow: 0 10px 22px rgb(0 0 0 / 45%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -174,8 +364,9 @@
 }
 
 .roll {
-	display: block;
-	height: 100%;
+	position: absolute;
+	inset-block: 0;
+	inset-inline: var(--shell, 0);
 	background:
 		linear-gradient(
 			to right,
@@ -198,40 +389,106 @@
 .roller::after {
 	--wood: linear-gradient(
 		to right,
-		#3d210c,
-		#8a5426 30%,
-		#c48a4e 48%,
-		#8a5426 66%,
-		#3d210c
+		#33190a,
+		#84491d 26%,
+		#d09a5c 46%,
+		#8f5426 68%,
+		#33190a
+	);
+	--brass: linear-gradient(
+		to right,
+		#6d4b12,
+		#f2d98f 45%,
+		#8b6320 75%,
+		#5b3d0d
 	);
 	content: "";
 	position: absolute;
-	inset-inline: -6px;
-	height: 52px;
+	inset-inline: -8px;
+	height: 54px;
+	/* A turned handle: its knob, the shaft, a brass ring and the disc. */
 	background:
-		var(--wood) center bottom / 100% 12px no-repeat,
-		var(--wood) center top / 16px 100% no-repeat;
+		radial-gradient(
+			ellipse closest-side,
+			#d9a567,
+			#8f5426 62%,
+			#33190a 97%,
+			transparent
+		)
+		center top / 22px 16px no-repeat,
+		var(--brass) center bottom 14px / 24px 5px no-repeat,
+		var(--wood) center bottom / 100% 14px no-repeat,
+		var(--wood) center top 8px / 14px 100% no-repeat;
+	filter: drop-shadow(0 4px 4px rgb(0 0 0 / 40%));
 }
 
 .roller::before {
 	bottom: 100%;
-	border-radius: 8px 8px 3px 3px;
+	border-radius: 0 0 3px 3px;
 }
 
 .roller::after {
 	top: 100%;
 	transform: scaleY(-1);
-	border-radius: 8px 8px 3px 3px;
+	border-radius: 0 0 3px 3px;
 }
 
 @media (max-width: 700px) {
 	.roller::before,
 	.roller::after {
 		inset-inline: -3px;
-		height: 36px;
+		height: 38px;
 		background-size:
-			100% 9px,
-			10px 100%;
+			15px 11px,
+			16px 4px,
+			100% 10px,
+			9px 100%;
+		background-position:
+			center top,
+			center bottom 10px,
+			center bottom,
+			center top 5px;
+	}
+}
+
+/* Follows the reader down the roll and says which way it turns. */
+.arrow {
+	position: sticky;
+	top: 55vh;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	margin-inline: calc(50% - 18px);
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	color: #fff6df;
+	background: rgb(58 31 10 / 82%);
+	box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+	transition: background-color 0.15s ease;
+}
+
+.arrow svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+	.roller:hover .arrow {
+		background: #6e3a12;
+	}
+}
+
+@media (max-width: 700px) {
+	.arrow {
+		margin-inline: calc(50% - 14px);
+		width: 28px;
+		height: 28px;
 	}
 }
 
@@ -262,6 +519,10 @@
 	background:
 		linear-gradient(#6b1423, #6b1423) center / calc(100% - 10px) 100% no-repeat,
 		var(--silver);
+}
+
+.stage[data-casing="tik"] .hint {
+	top: 40px;
 }
 
 .stage[data-casing="tik"] .roller::before {
@@ -318,6 +579,7 @@
 
 :global(html[data-a11y-contrast="high"]) .stage {
 	--parchment: #ffffff;
+	--grain: none;
 	--ink: #000000;
 	--margin-ink: #000000;
 	--scored: transparent;
@@ -379,9 +641,60 @@
 	font-family: var(--font-al-heperek), serif;
 }
 
-.stage[data-view="scroll"] .pointed,
 .stage[data-view="pointed"] .written {
 	display: none;
+}
+
+/* The vocalized side lies unseen over the scroll side, and a pressed row
+   shows through. */
+.stage[data-view="scroll"] .sides {
+	position: relative;
+}
+
+.stage[data-view="scroll"] .written {
+	cursor: pointer;
+}
+
+.stage[data-view="scroll"] .pointed {
+	position: absolute;
+	inset: 0 0 auto auto;
+	padding: 0;
+	visibility: hidden;
+}
+
+.row[data-peek] {
+	visibility: visible;
+	z-index: 1;
+	border-radius: 3px;
+	background: #fffaeb;
+	box-shadow:
+		0 0 0 calc(var(--letter-size) * 0.22) #fffaeb,
+		0 2px 12px calc(var(--letter-size) * 0.22) rgb(70 44 12 / 55%);
+	cursor: pointer;
+}
+
+/* Two columns do not fit a phone, so each scroll row goes under its
+   vocalized row. */
+@media (max-width: 700px) {
+	.stage[data-view="both"] .sides {
+		display: grid;
+		gap: 0;
+		grid-template-columns: calc(var(--column-ems) * var(--letter-size));
+		padding-inline-start: 44px;
+	}
+
+	.stage[data-view="both"] :is(.pointed, .written) {
+		display: contents;
+	}
+
+	.stage[data-view="both"] .pointed .row {
+		grid-row: calc(2 * var(--row) - 1);
+	}
+
+	.stage[data-view="both"] .written .row {
+		grid-row: calc(2 * var(--row));
+		margin-block-end: calc(var(--letter-size) * 0.7);
+	}
 }
 
 :global(:root[data-tanakh-font="noto"]) .pointed {
@@ -443,6 +756,10 @@
 	line-height: 1.15;
 	text-align-last: end;
 	color: var(--margin-ink);
+}
+
+.stage[data-view="scroll"] .margin {
+	display: none;
 }
 
 .row [data-outside] {

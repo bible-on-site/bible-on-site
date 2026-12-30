@@ -16,6 +16,14 @@ scored lines, and a stitched seam every four columns, a common sheet length
 rather than sourced data. The reader can show both sides or the vocalized one,
 and choose bare rollers (עצי חיים) or an upright case (תיק).
 
+A parasha opens on its first row, which is usually far down a column, and
+changing the view keeps the column and row in place. On the scroll side,
+pressing a row shows it vocalized; from the keyboard Enter walks down the rows
+and Escape closes. A phone has no room for two columns, so there each scroll
+row stands under its vocalized row. The list of parashot opens with the parasha
+of the coming Shabbat on the Israel schedule, computed as in the MAUI app and
+pinned to the same published schedule.
+
 Possible later additions: joined parashot, weekday and variant aliyot, festival
 readings, and recitation that follows the rows.
 

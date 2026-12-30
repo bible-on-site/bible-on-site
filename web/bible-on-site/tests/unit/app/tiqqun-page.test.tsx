@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
 	notFound: () => {
@@ -60,6 +60,7 @@ describe("תיקון קוראים hub", () => {
 		expect(
 			screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
 		).toEqual([
+			expect.stringMatching(/^השבת הקרובה, /),
 			"ספר בראשית",
 			"ספר שמות",
 			"ספר ויקרא",
@@ -72,6 +73,33 @@ describe("תיקון קוראים hub", () => {
 		);
 		const metadata = await generateLandingMetadata();
 		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים");
+	});
+});
+
+describe("the weekly parasha on the hub", () => {
+	afterEach(() => {
+		delete process.env.MOCK_DATE;
+	});
+
+	it.each([
+		["one parasha", "2026-12-30T09:00:00Z", 'כ"ג טבת', ["שמות"]],
+		["a joined pair", "2020-03-18T09:00:00Z", 'כ"ה אדר', ["ויקהל", "פקודי"]],
+	])("opens with %s", (_, now, date, slugs) => {
+		process.env.MOCK_DATE = now;
+		render(<TiqqunLanding />);
+		const card = screen.getByRole("region", { name: /^השבת הקרובה/ });
+		expect(card).toHaveTextContent(date);
+		const hrefs = slugs.map((slug) => `/תיקון-קוראים/${slug}`);
+		expect(
+			within(card)
+				.getAllByRole("link")
+				.map((link) => link.getAttribute("href")),
+		).toEqual(hrefs);
+		expect(
+			Array.from(document.querySelectorAll("[aria-current]"), (link) =>
+				link.getAttribute("href"),
+			),
+		).toEqual(hrefs);
 	});
 });
 
@@ -236,6 +264,138 @@ describe("תיקון קוראים parasha page", () => {
 		expect(parchment.parentElement?.style.getPropertyValue("--turned")).toBe(
 			"-40px",
 		);
+	});
+
+	describe("peeking at a row", () => {
+		const peeked = () =>
+			Array.from(document.querySelectorAll("[data-peek]"), (row) =>
+				row.getAttribute("data-row"),
+			);
+		beforeEach(() => {
+			Element.prototype.scrollIntoView = jest.fn();
+		});
+
+		it("shows the vocalized row over the pressed one, one at a time", async () => {
+			await renderUnit("בראשית");
+			const written = rows(1, "written");
+			fireEvent.click(written[2]);
+			expect(peeked()).toEqual(["3"]);
+			expect(rows(1, "pointed")[2]).toHaveAttribute("data-peek");
+			fireEvent.click(written[4]);
+			expect(peeked()).toEqual(["5"]);
+			fireEvent.click(rows(1, "pointed")[4]);
+			expect(peeked()).toEqual([]);
+			fireEvent.click(screen.getByRole("region", { name: "עמודי ספר התורה" }));
+			expect(peeked()).toEqual([]);
+		});
+
+		it("walks down the rows with Enter and closes with Escape", async () => {
+			await renderUnit("נח");
+			const parchment = screen.getByRole("region", {
+				name: "עמודי ספר התורה",
+			});
+			const start = document.getElementById("pointed-parasha-start");
+			fireEvent.keyDown(parchment, { key: "a" });
+			expect(peeked()).toEqual([]);
+			fireEvent.keyDown(parchment, { key: "Enter" });
+			expect(start).toHaveAttribute("data-peek");
+			fireEvent.keyDown(parchment, { key: "Enter" });
+			expect(start?.nextElementSibling).toHaveAttribute("data-peek");
+			fireEvent.keyDown(parchment, { key: "Escape" });
+			expect(peeked()).toEqual([]);
+		});
+
+		it("leaves selected text and the vocalized views alone", async () => {
+			await renderUnit("בראשית");
+			const [row] = rows(1, "written");
+			getSelection()?.selectAllChildren(row);
+			fireEvent.click(row);
+			expect(peeked()).toEqual([]);
+			getSelection()?.removeAllRanges();
+			fireEvent.click(row);
+			fireEvent.click(screen.getByRole("radio", { name: "ניקוד וטעמים" }));
+			expect(peeked()).toEqual([]);
+			fireEvent.click(rows(1, "pointed")[0]);
+			fireEvent.keyDown(row, { key: "Enter" });
+			expect(peeked()).toEqual([]);
+		});
+	});
+
+	describe("keeping the reader's place", () => {
+		const rect = (top: number) => () => new DOMRect(0, top, 100, 20);
+
+		it("opens on the first row of the parasha when it is off the screen", async () => {
+			const scrollIntoView = jest.fn();
+			Element.prototype.scrollIntoView = scrollIntoView;
+			const visible = jest.fn(function (this: Element) {
+				return this.id === "written-parasha-start";
+			});
+			Element.prototype.checkVisibility = visible;
+			const measure = jest
+				.spyOn(Element.prototype, "getBoundingClientRect")
+				.mockImplementation(rect(5000));
+			await renderUnit("נח");
+			await new Promise(requestAnimationFrame);
+			expect(scrollIntoView.mock.contexts).toEqual([
+				document.getElementById("written-parasha-start"),
+			]);
+			measure.mockRestore();
+			Reflect.deleteProperty(Element.prototype, "checkVisibility");
+		});
+
+		it("holds the top row where it was when the view changes", async () => {
+			await renderUnit("נח");
+			const scrollBy = jest.spyOn(window, "scrollBy").mockReturnValue();
+			const column = Number(
+				document
+					.querySelector("section[aria-labelledby]")
+					?.getAttribute("aria-labelledby")
+					?.replace("column-", ""),
+			);
+			rows(column, "written").forEach((row, index) => {
+				row.getBoundingClientRect = rect(index * 20 - 45);
+			});
+			rows(column, "pointed").forEach((row, index) => {
+				row.getBoundingClientRect = rect(index * 50);
+			});
+			fireEvent.click(screen.getByRole("radio", { name: "זה מול זה" }));
+			// The fourth row was 15px down and is now 150px down. The toolbar has
+			// no height here.
+			expect(scrollBy).toHaveBeenLastCalledWith({
+				top: 135,
+				behavior: "instant",
+			});
+			scrollBy.mockRestore();
+		});
+	});
+
+	it("fills the screen and leaves it, where the browser can", async () => {
+		await renderUnit("נח");
+		expect(screen.queryByRole("button", { name: "מסך מלא" })).toBeNull();
+		const define = (name: string, value: unknown) =>
+			Object.defineProperty(document, name, { configurable: true, value });
+		define("fullscreenEnabled", true);
+		const exitFullscreen = jest.fn().mockResolvedValue(undefined);
+		define("exitFullscreen", exitFullscreen);
+		const requestFullscreen = jest.fn().mockRejectedValue(new Error("denied"));
+		Element.prototype.requestFullscreen = requestFullscreen;
+		act(() => {
+			document.dispatchEvent(new Event("fullscreenchange"));
+		});
+		fireEvent.click(screen.getByRole("button", { name: "מסך מלא" }));
+		expect(requestFullscreen).toHaveBeenCalledTimes(1);
+		define("fullscreenElement", document.body);
+		act(() => {
+			document.dispatchEvent(new Event("fullscreenchange"));
+		});
+		fireEvent.click(screen.getByRole("button", { name: "יציאה ממסך מלא" }));
+		expect(exitFullscreen).toHaveBeenCalledTimes(1);
+		for (const name of [
+			"fullscreenEnabled",
+			"exitFullscreen",
+			"fullscreenElement",
+		])
+			Reflect.deleteProperty(document, name);
 	});
 
 	it("sews the sheets together every fourth column", async () => {
