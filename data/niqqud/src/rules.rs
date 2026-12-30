@@ -13,6 +13,8 @@ pub enum Kind {
     Shuruq,
     Mappiq,
     Qadma,
+    QadmaUnresolved,
+    Metiga,
     PashtaMilra,
     PashtaMilel,
     PashtaEcho,
@@ -88,6 +90,7 @@ pub struct Context<'a> {
     pub previous: &'a str,
     pub separator: &'a str,
     pub ending: &'a str,
+    pub metiga: bool,
     pub referenced: bool,
 }
 
@@ -184,6 +187,9 @@ impl Atom<'_> {
 
     fn stressed(&self, i: usize) -> bool {
         let here = self.letters[i];
+        if here.has(QADMA) && (self.ctx.metiga || here.sheva()) {
+            return false;
+        }
         // Meteg and silluq share a code point. Ambiguous multiple marks
         // should not be resolved simply by picking the last one.
         if here.has(METEG) && self.ctx.ending.contains('׃') {
@@ -316,7 +322,13 @@ impl Atom<'_> {
         let mut add = |letter, kind, rule| out.push(Finding::new(letter, kind, rule));
         if p.is_empty() {
             for i in q {
-                add(i, Qadma, "qadma");
+                if self.ctx.metiga {
+                    add(i, Metiga, "before_zaqef_qatan");
+                } else if self.letters[i - 1].sheva() {
+                    add(i, QadmaUnresolved, "qadma_on_sheva");
+                } else {
+                    add(i, Qadma, "qadma");
+                }
             }
             return;
         }

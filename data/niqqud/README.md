@@ -36,6 +36,14 @@ a word. Maqaf separates words for indexing.
   signs and use the reference vowels, consonant points and unambiguous
   pashta or qadma corrections. Equal sets of points keep the input order.
   Input spaces, maqaf and punctuation stay in place.
+- A lone qadma on a sheva is flagged as `qadma_unresolved` unless an aligned
+  reading gives a clear vowel for the same accent. In דברי הימים ב ו טז
+  the [MAM note](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ה#ספר_דברי_הימים)
+  records a sign above the dalet. The reading לְעַבְדְּךָ֨ carries stress
+  on the final kaf. The input stays available in `original`.
+- U+05A8 before zaqef qatan in the same word or maqaf compound is
+  [מתיגה](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ד).
+  The engine preserves its position and labels it as `metiga`.
 - `audit` aligns the site's qri by verse and exact consonants in every word.
   A spelling or segmentation mismatch blocks reference transfer for the
   entire verse. Missing and mismatched verses still get rule analysis on
@@ -75,6 +83,7 @@ display projections only with a verified font and shaping engine.
 | דגש חזק | U+05C9 | U+05BC with ss05 |
 | שווא נח, דגש קל, שורוק, מפיק | Original | Original |
 | קדמא | U+05A8 | Same |
+| מתיגה | U+05A8 | Same |
 | פשטא מלרע | Final U+0599 | Final U+0599 |
 | פשטא מלעיל | Medial U+05A8 and final U+0599 | Same |
 

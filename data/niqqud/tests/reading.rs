@@ -174,6 +174,81 @@ fn pashta_is_not_a_standalone_qadma() {
 }
 
 #[test]
+fn an_aligned_reading_resolves_a_qadma_on_sheva() {
+    // 2Chr.6.16, Aleppo 224v. Keep the written position in the original.
+    let manuscript = "לְעַבְדְּ֨ךָ";
+    let reading = "לְעַבְדְּךָ֨";
+    let r = point("2Chr.6.16", manuscript, reading).unwrap();
+    assert_eq!(r.words[0].original, manuscript);
+    assert_eq!(r.pointed, reading);
+    check(&r, 1, 4, ShevaNa);
+    check(&r, 1, 5, Qadma);
+
+    // The displaced accent in the site's Ezek.13.19 moves in the other direction.
+    let r = point("Ezek.13.19", "וַתְּחַלֶּלְ֨נָה", "וַתְּחַלֶּ֨לְנָה").unwrap();
+    assert_eq!(r.pointed, "וַתְּחַלֶּ֨לְנָה");
+    check(&r, 1, 4, Qadma);
+    check(&r, 1, 5, ShevaNah);
+    let sheva = r.words[0]
+        .findings
+        .iter()
+        .find(|f| f.kind == ShevaNah && f.letter == 5)
+        .unwrap();
+    assert_eq!(sheva.rule, "after_stress");
+}
+
+#[test]
+fn a_sheva_alone_cannot_supply_a_new_stress_position() {
+    let text = "לְעַבְדְּ֨ךָ";
+    for r in [
+        analyze(text),
+        point("2Chr.6.16", text, "לְעַבְדְּךָ").unwrap(),
+        point("2Chr.6.16", text, "לְעַבְדְּ֨ךָ").unwrap(),
+    ] {
+        assert_eq!(r.pointed, text);
+        check(&r, 1, 4, QadmaUnresolved);
+        assert!(!r.words[0].findings.iter().any(|f| f.kind == Qadma));
+    }
+}
+
+#[test]
+fn metiga_before_zaqef_is_distinct_from_qadma_even_across_maqaf() {
+    for (id, text, reference, letter) in [
+        ("Gen.41.12", "וַנְּ֨סַפֶּר־ל֔וֹ", "וַ֨נְּסַפֶּר־ל֔וֹ", 2),
+        ("Ezra.10.1", "וּכְ֨הִתְוַדֹּת֔וֹ", "וּכְהִתְוַדֹּת֔וֹ", 2),
+    ] {
+        let r = point(id, text, reference).unwrap();
+        assert_eq!(r.pointed, text);
+        check(&r, 1, letter, Metiga);
+    }
+    let reference = "וַ֨נְּסַפֶּר־ל֔וֹ";
+    check(
+        &point("Gen.41.12", "ונספר לו", reference).unwrap(),
+        1,
+        1,
+        Metiga,
+    );
+    let mixed = point("Gen.41.12", "וַנְּ֨סַפֶּר־לו", reference).unwrap();
+    assert_eq!(mixed.pointed, "וַנְּ֨סַפֶּר־ל֔וֹ");
+    check(&mixed, 1, 2, Metiga);
+    let other = point("Gen.41.12", "ונספר־ל֖וֹ", reference).unwrap();
+    assert_eq!(other.pointed, "וַ֨נְּסַפֶּר־ל֖וֹ");
+    assert!(!other.words[0].findings.iter().any(|f| f.kind == Metiga));
+    check(&analyze("בְּכַ֨זֶּבְכֶ֔ם"), 1, 2, Metiga);
+    check(&analyze("לְעַבְדְּךָ֨ דָוִ֔יד"), 1, 5, Qadma);
+
+    // Gen.21.33. The short vowel explains the silent sheva, not primary stress.
+    let r = analyze("וַיִּ֨קְרָא־שָׁ֔ם");
+    check(&r, 1, 2, Metiga);
+    assert!(
+        r.words[0]
+            .findings
+            .iter()
+            .any(|f| f.kind == ShevaNah && f.letter == 3 && f.rule == "short_vowel")
+    );
+}
+
+#[test]
 fn same_vowels_different_accents_and_split_features() {
     // Exod.34.10, Gen.3.14, Gen.32.18
     let r = analyze("אַתָּ֨ה אַתָּה֙ אַ֙תָּה֙");
