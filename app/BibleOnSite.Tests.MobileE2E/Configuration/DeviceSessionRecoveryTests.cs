@@ -335,6 +335,8 @@ public sealed class DeviceSessionRecoveryTests
         public bool LastAcquireSoftReset => false;
         public void InvalidateProcessEnvironment()
         {
+            // The fake never soft-resets, so there is no process
+            // environment signature to forget.
         }
         public int Acquisitions { get; private set; }
         public IReadOnlyDictionary<string, string>? LastEnvironment { get; private set; }

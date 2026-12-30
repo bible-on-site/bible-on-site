@@ -510,6 +510,8 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public bool LastAcquireSoftReset => false;
         public void InvalidateProcessEnvironment()
         {
+            // The fake never soft-resets, so there is no process
+            // environment signature to forget.
         }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
         {
