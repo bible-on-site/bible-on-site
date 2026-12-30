@@ -332,6 +332,12 @@ public sealed class DeviceSessionRecoveryTests
             MobilePlatform.Android, "/test/app", "test-device", artifacts,
             new Uri("http://127.0.0.1:4723"));
         public AppiumDriver? Driver => null;
+        public bool LastAcquireSoftReset => false;
+        public void InvalidateProcessEnvironment()
+        {
+            // The fake never soft-resets, so there is no process
+            // environment signature to forget.
+        }
         public int Acquisitions { get; private set; }
         public IReadOnlyDictionary<string, string>? LastEnvironment { get; private set; }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
