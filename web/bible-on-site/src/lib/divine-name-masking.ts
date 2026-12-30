@@ -14,13 +14,14 @@
  *   non-combining-mark character in their body (e.g. an internal maqaf in
  *   a multi-word string) are never matched.
  * - Matching compares base Hebrew letters only (NFD); niqqud, taamim and
- *   other combining marks are ignored for letter comparison. The vowels are
- *   dropped from the output; the taamim stay, so a hidden name can still be
- *   chanted. Each stays on its own letter, and a replacement for the whole
- *   stem carries the stem's taamim on its last letter. Meteg counts as a
- *   taam because silluq is written with it.
- * - Attached clitic prefixes are allowed and preserved (as bare letters,
- *   without their vowels) ahead of the replacement:
+ *   other combining marks are ignored for letter comparison. Every letter
+ *   that is kept keeps all its marks, so a hidden name can still be read
+ *   and chanted. A replacement for the whole stem (ה', ד', custom text) has
+ *   other letters: the stem's vowels do not fit it, and its taamim go on
+ *   the last letter. Meteg counts as a taam because silluq is written
+ *   with it.
+ * - Attached clitic prefixes are allowed and preserved, with their marks,
+ *   ahead of the replacement:
  *     יהוה / אלהים-family / שדי: one or two letters from ו ב כ ל מ ה ש
  *       (covers ובאלהים, מהאלהים, ולה', שה' …)
  *     אל: one letter from ו ב כ ל מ ה, or ו followed by one of ב כ ל מ ה
@@ -42,8 +43,8 @@
  *   (excludes שְׂדֵי "my fields") and either ד bears dagesh or the word is
  *   fully unpointed (unpointed שדי is masked — שָׂדַי unpointed is an
  *   accepted false positive, same documented ambiguity).
- * - Replacement styles, applied to the matched stem letters (suffixes are
- *   kept without their vowels, prefixes likewise):
+ * - Replacement styles, applied to the matched stem letters (prefixes
+ *   and suffixes are kept with their marks):
  *     אלהים-family "אלקים": first ה of the stem becomes ק; when the stem
  *       ends in ה (אלוה/אלה), an ה is appended so אלוה→אלוקה. Suffixes are
  *       kept: אלוהינו→אלוקינו.
@@ -203,11 +204,11 @@ function cliticPrefixes(forEl: boolean): string[] {
 
 type DivineNameMatch = {
 	key: DivineNameKey;
-	/** Clitic prefix letters with their taamim. */
+	/** Clitic prefix letters with their marks. */
 	prefix: string;
-	/** Matched stem letters, each with its taamim. */
+	/** Matched stem letters, each with its marks. */
 	stem: string[];
-	/** Stem suffix letters for the אלהים family, with their taamim. */
+	/** Stem suffix letters for the אלהים family, with their marks. */
 	suffix: string;
 	/** Trailing punctuation re-appended after the replacement. */
 	tail: string;
@@ -302,33 +303,39 @@ function matchDivineName(value: string): DivineNameMatch | null {
 	if (form.key === "el" && !matchEl(body, form.prefixLength)) return null;
 	if (form.key === "shaddai" && !matchShaddai(body, form.prefixLength))
 		return null;
-	const chanted = Array.from(letters, (letter, index) =>
-		[letter, ...marksAt(body, index)]
-			.filter((ch) => ch === letter || isTaam(ch))
-			.join(""),
+	const marked = Array.from(
+		letters,
+		(letter, index) => letter + marksAt(body, index),
 	);
 	const stemEnd = form.prefixLength + form.stemLength;
 	return {
 		key: form.key,
-		prefix: chanted.slice(0, form.prefixLength).join(""),
-		stem: chanted.slice(form.prefixLength, stemEnd),
-		suffix: chanted.slice(stemEnd).join(""),
+		prefix: marked.slice(0, form.prefixLength).join(""),
+		stem: marked.slice(form.prefixLength, stemEnd),
+		suffix: marked.slice(stemEnd).join(""),
 		tail,
 	};
 }
 
-/** אלוהים→אלקים convention: first ה→ק; a stem-final ה is restored after it. */
+/**
+ * אלוהים→אלקים convention: first ה→ק. A stem-final ה is restored after it
+ * and takes back its mappiq; the vowel is read with the ק.
+ */
 function elokimStem(stem: string[]): string {
 	const heh = stem.findIndex((letter) => letter[0] === "ה");
-	const replaced = stem
-		.map((letter, index) => (index === heh ? `ק${letter.slice(1)}` : letter))
-		.join("");
-	return heh === stem.length - 1 ? `${replaced}ה` : replaced;
+	const marks = stem[heh].slice(1);
+	const isFinal = heh === stem.length - 1;
+	const kof = isFinal
+		? `ק${marks.replace(DAGESH, "")}ה${marks.includes(DAGESH) ? DAGESH : ""}`
+		: `ק${marks}`;
+	return [...stem.slice(0, heh), kof, ...stem.slice(heh + 1)].join("");
 }
 
 /** Puts all the stem's taamim on the last letter of its replacement. */
 function chantedReplacement(replacement: string, stem: string[]): string {
-	const taamim = [...new Set(stem.flatMap((letter) => [...letter.slice(1)]))];
+	const taamim = [
+		...new Set(stem.flatMap((letter) => [...letter].filter(isTaam))),
+	];
 	let end = replacement.length;
 	while (end > 0 && !isHebrewLetter(replacement[end - 1])) end--;
 	if (end === 0) return replacement;

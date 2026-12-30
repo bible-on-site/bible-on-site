@@ -36,10 +36,10 @@ describe("maskDivineNameValue", () => {
 		it.each([
 			["יְהוָ֑ה", "ה֑'"],
 			["יהוה", "ה'"],
-			["בַּֽיהוָ֔ה", "בֽה֔'"],
-			["וַֽיהוָ֖ה", "וֽה֖'"],
-			["לַ֭יהוָה", "ל֭ה'"],
-			["וּבַֽיהוָ֔ה", "ובֽה֔'"],
+			["בַּֽיהוָ֔ה", "בַּֽה֔'"],
+			["וַֽיהוָ֖ה", "וַֽה֖'"],
+			["לַ֭יהוָה", "לַ֭ה'"],
+			["וּבַֽיהוָ֔ה", "וּבַֽה֔'"],
 		])("masks %s as %s", (value, expected) =>
 			expect(maskDivineNameValue(value, s)).toBe(expected),
 		);
@@ -53,7 +53,7 @@ describe("maskDivineNameValue", () => {
 					"וַֽיהוָ֖ה",
 					enabled({ yhwh: "custom", yhwhCustom: "השם" }),
 				),
-			).toBe("וֽהשם֖"));
+			).toBe("וַֽהשם֖"));
 		it("keeps the word untouched when custom text is blank", () =>
 			expect(
 				maskDivineNameValue(
@@ -74,27 +74,27 @@ describe("maskDivineNameValue", () => {
 	describe("אלהים", () => {
 		const s = enabled();
 		it.each([
-			["אֱלֹהִ֑ים", "א-לה֑ים"],
-			["אֱלֹהֵ֗ינוּ", "א-לה֗ינו"],
-			["אֱלֹהֶֽיךָ", "א-להֽיך"],
-			["אֱלֹהַ֔י", "א-לה֔י"],
-			["וְאֱלֹהִ֖ים", "וא-לה֖ים"],
-			["לֵֽאלֹהִ֑ים", "לֽא-לה֑ים"],
-			["מֵהָאֱלֹהִים֙", "מהא-להים֙"],
-			["אֱלָהָ֔א", "א-לה֔א"],
-			["אֱלָהֲה֔וֹן", "א-להה֔ון"],
-			["אֱלָהֲךְ֙", "א-להך֙"],
-			["אֱלֹהִים־", "א-להים־"],
+			["אֱלֹהִ֑ים", "אֱ-לֹהִ֑ים"],
+			["אֱלֹהֵ֗ינוּ", "אֱ-לֹהֵ֗ינוּ"],
+			["אֱלֹהֶֽיךָ", "אֱ-לֹהֶֽיךָ"],
+			["אֱלֹהַ֔י", "אֱ-לֹהַ֔י"],
+			["וְאֱלֹהִ֖ים", "וְאֱ-לֹהִ֖ים"],
+			["לֵֽאלֹהִ֑ים", "לֵֽא-לֹהִ֑ים"],
+			["מֵהָאֱלֹהִים֙", "מֵהָאֱ-לֹהִים֙"],
+			["אֱלָהָ֔א", "אֱ-לָהָ֔א"],
+			["אֱלָהֲה֔וֹן", "אֱ-לָהֲה֔וֹן"],
+			["אֱלָהֲךְ֙", "אֱ-לָהֲךְ֙"],
+			["אֱלֹהִים־", "אֱ-לֹהִים־"],
 		])("masks %s as %s", (value, expected) =>
 			expect(maskDivineNameValue(value, s)).toBe(expected),
 		);
 		it.each([
-			["אֱלֹהִ֑ים", "אלק֑ים"],
-			["אֱלֹהֵ֗ינוּ", "אלק֗ינו"],
-			["אֱלֹהַ֔י", "אלק֔י"],
-			["אֱלוֹהַ֥", "אלוק֥ה"],
-			["אֱלֹהֵיהֶ֑ם", "אלקיה֑ם"],
-			["בֵּאלֹהִ֖ים", "באלק֖ים"],
+			["אֱלֹהִ֑ים", "אֱלֹקִ֑ים"],
+			["אֱלֹהֵ֗ינוּ", "אֱלֹקֵ֗ינוּ"],
+			["אֱלֹהַ֔י", "אֱלֹקַ֔י"],
+			["אֱלוֹהַ֥", "אֱלוֹקַ֥ה"],
+			["אֱלֹהֵיהֶ֑ם", "אֱלֹקֵיהֶ֑ם"],
+			["בֵּאלֹהִ֖ים", "בֵּאלֹקִ֖ים"],
 		])("masks %s as %s with אלקים", (value, expected) =>
 			expect(maskDivineNameValue(value, enabled({ elohim: "elokim" }))).toBe(
 				expected,
@@ -110,7 +110,7 @@ describe("maskDivineNameValue", () => {
 					"וְאֱלֹהֵינוּ֙",
 					enabled({ elohim: "custom", elohimCustom: "אלופו" }),
 				),
-			).toBe("ואלופונו֙"));
+			).toBe("וְאלופונוּ֙"));
 		it("leaves אלה-lookalikes alone", () => {
 			for (const value of ["אֵ֣לֶּה", "אֲלֵהֶ֗ם", "אֲלֵהֶ֜ן", "אֵ֥לּוּ"])
 				expect(maskDivineNameValue(value, s)).toBe(value);
@@ -120,13 +120,13 @@ describe("maskDivineNameValue", () => {
 	describe("אל", () => {
 		const s = enabled();
 		it.each([
-			["אֵ֑ל", "א֑-ל"],
-			["לְאֵ֖ל", "לא֖-ל"],
-			["מֵאֵ֣ל", "מא֣-ל"],
-			["הָאֵ֤ל", "הא֤-ל"],
-			["וְהָאֵל֙", "והא-ל֙"],
-			["בְּאֵ֣ל", "בא֣-ל"],
-			["אֵל־", "א-ל־"],
+			["אֵ֑ל", "אֵ֑-ל"],
+			["לְאֵ֖ל", "לְאֵ֖-ל"],
+			["מֵאֵ֣ל", "מֵאֵ֣-ל"],
+			["הָאֵ֤ל", "הָאֵ֤-ל"],
+			["וְהָאֵל֙", "וְהָאֵ-ל֙"],
+			["בְּאֵ֣ל", "בְּאֵ֣-ל"],
+			["אֵל־", "אֵ-ל־"],
 		])("masks %s as %s", (value, expected) =>
 			expect(maskDivineNameValue(value, s)).toBe(expected),
 		);
@@ -135,7 +135,7 @@ describe("maskDivineNameValue", () => {
 		it("masks אל written with presentation-form letters", () =>
 			// U+FB31 is בּ (BET WITH DAGESH) — NFD decomposes it, so the word
 			// still parses as prefix ב + אל just like the pointed form.
-			expect(maskDivineNameValue("בּאל", s)).toBe("בא-ל"));
+			expect(maskDivineNameValue("בּאל", s)).toBe("בּא-ל"));
 		it.each([
 			["אֶ֖ל"],
 			["אַ֣ל"],
@@ -158,8 +158,8 @@ describe("maskDivineNameValue", () => {
 	describe("שדי", () => {
 		const s = enabled();
 		it.each([
-			["שַׁדַּ֥י", "שד֥-י"],
-			["וְשַׁדַּ֖י", "ושד֖-י"],
+			["שַׁדַּ֥י", "שַׁדַּ֥-י"],
+			["וְשַׁדַּ֖י", "וְשַׁדַּ֖-י"],
 			["שדי", "שד-י"],
 		])("masks %s as %s", (value, expected) =>
 			expect(maskDivineNameValue(value, s)).toBe(expected),
@@ -173,7 +173,7 @@ describe("maskDivineNameValue", () => {
 					"לְשַׁדַּ֥י",
 					enabled({ shaddai: "custom", shaddaiCustom: "אל שדי" }),
 				),
-			).toBe("לאל שדי֥"));
+			).toBe("לְאל שדי֥"));
 		it("keeps שדי as-is when that option is chosen", () =>
 			expect(maskDivineNameValue("שַׁדַּ֥י", enabled({ shaddai: "asis" }))).toBe(
 				"שַׁדַּ֥י",
@@ -208,18 +208,19 @@ describe("maskDivineNameValue", () => {
 			),
 		).toBe("שַׁדַּ֥י"));
 
-	it("keeps every taam and no vowel of a hidden name", () => {
-		const s = enabled();
-		for (const value of ["יְהוָ֣ה ׀", "מֵהָאֱלֹהִים֙", "וְהָאֵ֤ל", "לְשַׁדַּ֥י"]) {
-			const masked = maskDivineNameValue(value, s);
-			const marks = (text: string) =>
-				[...text].filter((ch) => /\p{Mn}/u.test(ch));
-			const taamim = marks(value).filter((ch) =>
-				/[\u0591-\u05ae\u05bd]/.test(ch),
-			);
-			expect(marks(masked)).toEqual(taamim);
-		}
+	it("keeps every mark of the letters that stay", () => {
+		const marks = (text: string) => text.replace(/[^\u0591-\u05c7]/g, "");
+		for (const value of ["מֵהָאֱלֹהִים֙", "וְהָאֵ֤ל", "לְשַׁדַּ֥י", "אֱלֹהֵיהֶ֑ם"])
+			for (const elohim of ["hyphen", "elokim"] as const)
+				expect(marks(maskDivineNameValue(value, enabled({ elohim })))).toBe(
+					marks(value),
+				);
 	});
+
+	it("gives the restored ה its mappiq, and the ק the vowel", () =>
+		expect(maskDivineNameValue("אֱל֥וֹהַּ", enabled({ elohim: "elokim" }))).toBe(
+			"אֱל֥וֹקַהּ",
+		));
 
 	it("carries two taamim, once each, on a one-letter replacement", () => {
 		expect(maskDivineNameValue("יְהוָ֨ה֙", enabled())).toBe("ה֨֙'");
@@ -247,7 +248,7 @@ describe("maskDivineNameText", () => {
 			"וַיִּשְׁמַ֤ע ה֙' וַיִּתְאַנַּ֥ף בְּיִשְׂרָאֵ֑ל",
 		));
 	it("handles maqaf-joined compounds word-by-word", () =>
-		expect(maskDivineNameText("יְהוָה־אֱלֹהֵינוּ֙", enabled())).toBe("ה'־א-להינו֙"));
+		expect(maskDivineNameText("יְהוָה־אֱלֹהֵינוּ֙", enabled())).toBe("ה'־אֱ-לֹהֵינוּ֙"));
 	it("returns text unchanged when disabled", () =>
 		expect(
 			maskDivineNameText("יְהוָ֑ה אֱלֹהִ֖ים", {
@@ -305,7 +306,7 @@ describe("containsDivineName", () => {
 		expect(maskDivineNameText(text, enabled({ enabled: false }))).toBe(text);
 		expect(containsDivineName(text)).toBe(true);
 		expect(maskDivineNameText(text, enabled({ shaddai: "hyphen" }))).toBe(
-			"שד֥-י",
+			"שַׁדַּ֥-י",
 		);
 	});
 });

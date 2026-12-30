@@ -22,7 +22,7 @@ const storageEvent = (key: string | null) =>
 describe("DivineNameText", () => {
 	it("masks names out of the box for a fresh install (#2404)", () => {
 		render(<DivineNameText value="יְהוָ֑ה אֵ֑ל" />);
-		expect(screen.getByText("ה֑' א֑-ל")).toBeTruthy();
+		expect(screen.getByText("ה֑' אֵ֑-ל")).toBeTruthy();
 	});
 	it("renders the canonical value while masking is off", () => {
 		saveDivineNameMaskingSettings(
@@ -52,17 +52,17 @@ describe("DivineNameText", () => {
 			normalizeDivineNameMasking({ enabled: true }),
 		);
 		render(<DivineNameText value="יְהוָה אֱלֹהִים" />);
-		expect(screen.getByText("ה' א-להים")).toBeTruthy();
+		expect(screen.getByText("ה' אֱ-לֹהִים")).toBeTruthy();
 	});
 	it("re-renders when preferences change and restores canonical text when off", () => {
 		render(<DivineNameText value="אֱלֹהִ֑ים" />);
-		expect(screen.getByText("א-לה֑ים")).toBeTruthy();
+		expect(screen.getByText("אֱ-לֹהִ֑ים")).toBeTruthy();
 		act(() =>
 			saveDivineNameMaskingSettings(
 				normalizeDivineNameMasking({ enabled: true, elohim: "elokim" }),
 			),
 		);
-		expect(screen.getByText("אלק֑ים")).toBeTruthy();
+		expect(screen.getByText("אֱלֹקִ֑ים")).toBeTruthy();
 		act(() =>
 			saveDivineNameMaskingSettings(
 				normalizeDivineNameMasking({ enabled: false }),
@@ -91,6 +91,6 @@ describe("DivineNameText", () => {
 			window.dispatchEvent(storageEvent("otherPref"));
 		});
 		// The stored opt-out was not re-read, so the masked default stays.
-		expect(screen.getByText("א֑-ל")).toBeTruthy();
+		expect(screen.getByText("אֵ֑-ל")).toBeTruthy();
 	});
 });

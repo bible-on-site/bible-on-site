@@ -145,7 +145,7 @@ it.each([false, true])(
 		);
 		expect(screen.getByTestId("verse")).toBe(verse);
 		// Custom text replaces the stem; the canonical final mem suffix remains.
-		expect(verse).toHaveTextContent(`${ordinary} שםם שד-י`);
+		expect(verse).toHaveTextContent(`${ordinary} שםם שַׁדַּ-י`);
 		expect(subscribe).toHaveBeenCalledTimes(2);
 	},
 );
