@@ -31,6 +31,52 @@ const packagingSteps = Object.entries(workflow.jobs ?? {}).flatMap(
 			.map((step) => ({ jobName, step })),
 );
 
+describe("app package PR signing gates", () => {
+	test("selects unsigned Windows compilation only for fork or Dependabot PRs", () => {
+		assert.equal(
+			ci.jobs.package_windows_pr.with.compile_only,
+			"${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]') }}",
+		);
+		assert.equal(workflow.on.workflow_call.inputs.compile_only.default, false);
+		const steps = workflow.jobs.package_windows.steps;
+		const compile = steps.find((step) => step.name === "Compile Windows Release");
+		assert.equal(compile.if, "${{ inputs.compile_only }}");
+		assert.match(compile.run, /dotnet build .* -c Release -f net11\.0-windows/);
+		assert.match(
+			compile.run,
+			/(?:^|\s)-p:TargetFrameworks=net11\.0-windows10\.0\.19041\.0(?:\s|$)/,
+		);
+		for (const step of steps.filter((step) =>
+			JSON.stringify(step).includes("secrets."),
+		)) {
+			assert.equal(step.if, "${{ !inputs.compile_only }}", step.name);
+		}
+		assert.equal(
+			steps.find((step) => step.name === "Cleanup certificate").if,
+			"${{ always() && !inputs.compile_only }}",
+		);
+	});
+
+	test("runs signed iOS validation only for relevant same-repository non-Dependabot PRs", () => {
+		assert.equal(
+			ci.jobs.package_ios_pr.if,
+			"${{ always() && !cancelled() && !failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && needs.determine_changes.outputs.app_ios_package_ci_changed == 'true' }}",
+		);
+		assert.equal(ci.jobs.package_ios_pr.with.platform, "iOS");
+		const prerequisites = ci.jobs.cross_module_ci.steps.find(
+			(step) => step.id === "check_prerequisites",
+		);
+		assert.equal(
+			prerequisites.env.PR_HEAD_REPO,
+			"${{ github.event.pull_request.head.repo.full_name }}",
+		);
+		assert.equal(
+			prerequisites.env.PR_AUTHOR_LOGIN,
+			"${{ github.event.pull_request.user.login }}",
+		);
+	});
+});
+
 describe("app package API signing credential", () => {
 	test("every packaged-platform step gates the signing key secret to master artifacts", () => {
 		assert.deepEqual(

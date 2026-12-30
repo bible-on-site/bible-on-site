@@ -37,7 +37,13 @@ internal static class E2eIl
             {
                 throw new BadImageFormatException("Truncated IL instruction.");
             }
-            var operand = size == 4 ? BinaryPrimitives.ReadInt32LittleEndian(il.AsSpan(offset, 4)) : 0;
+            var operand = size switch
+            {
+                1 => (sbyte)il[offset],
+                2 => BinaryPrimitives.ReadInt16LittleEndian(il.AsSpan(offset, 2)),
+                4 => BinaryPrimitives.ReadInt32LittleEndian(il.AsSpan(offset, 4)),
+                _ => 0
+            };
             instructions.Add(new(opcode, operand));
             offset += size;
         }

@@ -62,6 +62,7 @@ internal fun PreferencesScreen(
 ) {
     val navigation = rememberSaveable(saver = PreferencesCategoryNavigation.saver) { PreferencesCategoryNavigation() }
     val selectedCategory = navigation.selectedCategory
+    PreferencesAnalytics(navigation)
     BackHandler(enabled = selectedCategory != null) { navigation.back() }
     val backPipeline = LocalShellBackPipeline.current
     DisposableEffect(backPipeline, navigation) {
@@ -128,7 +129,7 @@ private fun PreferencesLayout(
                 ) { Text("חזרה להעדפות") }
             }
             Text(
-                text = category?.title ?: COPY_SCREEN_TITLE,
+                text = category?.title ?: PREFERENCES_SCREEN_TITLE,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.semantics { heading() },
@@ -352,22 +353,6 @@ private fun RemovalConfirmationDialog(interaction: PerushimPackInteraction) {
     )
 }
 
-@Composable
-private fun ErrorDialog(message: String, onDismiss: () -> Unit) {
-    HingeClearAlertDialog(
-        onDismissRequest = onDismiss,
-        content = HingeClearAlertContent(
-            title = { Text(COPY_ERROR_TITLE) },
-            text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(COPY_ERROR_DISMISS)
-                }
-            },
-        ),
-    )
-}
-
 private fun packStatusCopy(interaction: PerushimPackInteraction): String = when {
     interaction.downloading -> COPY_DOWNLOADING
     interaction.availability == PerushimNotesAvailability.AVAILABLE -> COPY_INSTALLED
@@ -379,7 +364,6 @@ private const val MIN_TOUCH_TARGET_DP = 48
 private const val INLINE_LIMIT_MIN = 1
 private const val INLINE_LIMIT_MAX = 100
 
-private const val COPY_SCREEN_TITLE = "העדפות"
 private const val COPY_PACK_TITLE = "חבילת הפירושים (רש\"י, תרגום ועוד)"
 private const val COPY_NOT_INSTALLED = "חבילת הפירושים לא הותקנה. הורידו כדי להפעיל פירושים."
 private const val COPY_INSTALLED = "חבילת הפירושים מותקנת ✓"
@@ -390,8 +374,6 @@ private const val COPY_REMOVE = "הסרת חבילת הפירושים"
 private const val COPY_REMOVE_CONFIRM = "הפירושים יוסרו מהמכשיר. ניתן להתקין את החבילה שוב בכל עת."
 private const val COPY_REMOVE_CONFIRM_ACTION = "הסרה"
 private const val COPY_CANCEL = "ביטול"
-private const val COPY_ERROR_TITLE = "שגיאה"
-private const val COPY_ERROR_DISMISS = "אישור"
 private const val COPY_SECTION_TITLE = "פירושים"
 private const val COPY_LIMIT_SECTION = "פירושים על הפרק"
 private const val COPY_LIMIT_LABEL = "מספר פירושים בו זמנית על הפרק"

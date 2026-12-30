@@ -99,7 +99,11 @@ internal class ShellArticles(
     fun installReaderArticles(surface: PerekReaderSurface) {
         surface.articleMode.install(
             initiallyOpen = state.readerArticlesOpen,
-            changed = { state.readerArticlesOpen = it },
+            changed = { open ->
+                state.readerArticlesOpen = open
+                surface.analytics.onArticlesVisibilityChanged(open)
+            },
+            detailChanged = surface.analytics::onArticleDetailVisibilityChanged,
             count = { state.starterSnapshot?.articleCount(it) },
         ) { perek ->
             CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
@@ -128,7 +132,11 @@ internal class ShellArticles(
                     }
                     ArticleDetailScreen(
                         detail,
-                        ArticleDetailData(state.starterSnapshot?.content, articles),
+                        ArticleDetailData(
+                            state.starterSnapshot?.content,
+                            articles,
+                            perekSource = { state.catalog?.perekSource(it) },
+                        ),
                         scale,
                         ArticleDetailActions(
                             back = { surface.articleMode.closeDetail() },

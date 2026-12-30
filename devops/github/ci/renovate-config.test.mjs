@@ -39,9 +39,14 @@ test("Maven Central mirrors stay out of the Gradle Plugin Portal redirect path",
 		"https://maven-central.storage-download.googleapis.com/maven2/",
 	]);
 	assert.equal(
-		mavenRules[generalIndex].registryUrls.some((url) =>
-			url.includes("plugins.gradle.org") || url.includes("repo.maven.apache.org") || url.includes("repo1.maven.org"),
-		),
+		mavenRules[generalIndex].registryUrls.some((url) => {
+			const { hostname } = new URL(url);
+			return (
+				hostname === "plugins.gradle.org" ||
+				hostname === "repo.maven.apache.org" ||
+				hostname === "repo1.maven.org"
+			);
+		}),
 		false,
 		"ordinary Maven lookups must not reach the portal or Central directly",
 	);

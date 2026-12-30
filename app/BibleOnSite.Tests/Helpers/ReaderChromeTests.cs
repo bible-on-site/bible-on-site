@@ -2,6 +2,7 @@ using System.Reflection;
 using BibleOnSite.Controls;
 using BibleOnSite.Helpers;
 using BibleOnSite.Models;
+using BibleOnSite.Services;
 using Microsoft.Maui;
 using Microsoft.Maui.Animations;
 using Microsoft.Maui.Controls;
@@ -23,8 +24,16 @@ namespace BibleOnSite.Tests.Helpers;
 /// The page-level wiring contract lives in ReaderChromeContractTests.
 /// </summary>
 [Collection("Application state")]
-public class ReaderChromeTests
+public class ReaderChromeTests : IDisposable
 {
+    public ReaderChromeTests() => PreferencesService.Initialize(new InMemoryPreferencesStorage());
+
+    public void Dispose() => PreferencesService.ResetForTesting();
+
+    private static void SendViewportEvent(VisualElement viewport, string method) =>
+        typeof(VisualElement).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)!
+            .Invoke(viewport, null);
+
     private static AbsoluteLayout FanContainerOf(ReaderFanMenu fan) =>
         fan.Children.OfType<AbsoluteLayout>().Single();
 
@@ -862,6 +871,241 @@ public class ReaderChromeTests
         rig.Sheet.Sizes.Should().HaveCount(updates);
     }
 
+    [Fact]
+    public void FullScreen_ResizesOpenDockWithoutWaitingForAnotherLayout()
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 700));
+            var chrome = rig.CreateChrome();
+            rig.BottomBar.RaisePerushimToggle();
+            var dockedWidth = DesktopSpreadPlan.ForWidth(1200).CompanionWidth;
+
+            chrome.ToggleFullScreen();
+            rig.Sheet.Sizes.Should().ContainSingle().Which.Should().Be((800d, 692d, 1200d, dockedWidth));
+
+            chrome.ExitFullScreen();
+            rig.Sheet.Sizes.Last().Should().Be((800d, 636d, 1200d, dockedWidth));
+            rig.Sheet.IsOpen.Should().BeTrue();
+        }
+        finally
+        {
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExitFullScreen_MovesFocusOnlyWhenTheExitButtonHadFocus(bool exitFocused)
+    {
+        var rig = new Rig();
+        var bottomBarFocus = TrackFocus(rig.BottomBar);
+        var chrome = rig.CreateChrome();
+        chrome.ToggleFullScreen();
+        rig.ExitButton.SetValue(VisualElement.IsFocusedPropertyKey, exitFocused);
+
+        chrome.ExitFullScreen();
+
+        bottomBarFocus.Verify(handler => handler.Invoke(nameof(IView.Focus), It.IsAny<object?>()),
+            exitFocused ? Times.Once() : Times.Never());
+    }
+
+    private static Mock<IViewHandler> TrackFocus(VisualElement view)
+    {
+        var handler = new Mock<IViewHandler>();
+        handler.Setup(h => h.Invoke(nameof(IView.Focus), It.IsAny<object?>()))
+            .Callback((string _, object? args) =>
+            {
+                view.IsVisible.Should().BeTrue("hidden reader surfaces cannot receive keyboard focus");
+                ((FocusRequest)args!).TrySetResult(true);
+            });
+        view.Handler = handler.Object;
+        return handler;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FontScaleChange_CollapsesAndRestoresTheOpenCompanion(bool articles)
+    {
+        var previous = ReaderChrome.TestWideCompanionSpread;
+        ReaderChrome.TestWideCompanionSpread = true;
+        var rig = new Rig();
+        rig.ContentArea.Arrange(new Rect(0, 0, 1200, 700));
+        var notifications = new List<bool>();
+        var chrome = rig.CreateChrome(articlesVisibilityChanged: notifications.Add);
+        try
+        {
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            if (articles) { rig.BottomBar.RaiseArticles(); }
+            else { rig.BottomBar.RaisePerushimToggle(); }
+            var spreadMargin = rig.Content.Margin;
+            spreadMargin.Right.Should().BeGreaterThan(0);
+
+            PreferencesService.Instance.FontFactor = 1.25;
+
+            chrome.IsShowingArticles.Should().Be(articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            rig.Content.IsVisible.Should().Be(!articles);
+            rig.Content.Margin.Should().Be(new Thickness());
+            rig.Sheet.IsOpen.Should().Be(!articles);
+            if (!articles) { rig.Sheet.Sizes.Last().DockedWidth.Should().Be(0); }
+
+            PreferencesService.Instance.FontFactor = 1.0;
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Should().Be(spreadMargin);
+            chrome.IsShowingArticles.Should().Be(articles);
+            rig.Sheet.IsOpen.Should().Be(!articles);
+            if (articles)
+            {
+                rig.ReloadCount.Should().Be(1);
+                notifications.Should().Equal(true);
+            }
+            else
+            {
+                rig.Sheet.Sizes.Last().DockedWidth.Should().Be(DesktopSpreadPlan.ForWidth(1200).CompanionWidth);
+            }
+
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            PreferencesService.Instance.FontFactor = 1.25;
+            rig.Content.Margin.Should().Be(spreadMargin, "an unloaded reader does not observe preferences");
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            rig.Content.Margin.Should().Be(new Thickness(), "a reloaded reader applies the current preference");
+        }
+        finally
+        {
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            ReaderChrome.TestWideCompanionSpread = previous;
+        }
+    }
+
+    [Fact]
+    public void SystemTextScale_CollapsesArticlesSpreadOnNextLayout()
+    {
+        var previousSpread = ReaderChrome.TestWideCompanionSpread;
+        var previousScale = ReaderChrome.TestSystemTextScale;
+        var systemScale = 1.0;
+        ReaderChrome.TestWideCompanionSpread = true;
+        ReaderChrome.TestSystemTextScale = () => systemScale;
+        try
+        {
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 700));
+            var chrome = rig.CreateChrome();
+            PreferencesService.Instance.FontFactor.Should().Be(1.0);
+            rig.BottomBar.RaiseArticles();
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Right.Should().BeGreaterThan(0);
+
+            systemScale = 1.25;
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 701));
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.IsVisible.Should().BeFalse();
+            rig.Content.Margin.Should().Be(new Thickness());
+        }
+        finally
+        {
+            ReaderChrome.TestSystemTextScale = previousScale;
+            ReaderChrome.TestWideCompanionSpread = previousSpread;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SystemTextScaleChange_CollapsesAndRestoresTheOpenCompanionWithoutResize(bool articles)
+    {
+        var previousSpread = ReaderChrome.TestWideCompanionSpread;
+        var previousScale = ReaderChrome.TestSystemTextScale;
+        var systemScale = 1.0;
+        ReaderChrome.TestWideCompanionSpread = true;
+        ReaderChrome.TestSystemTextScale = () => systemScale;
+        var rig = new Rig();
+        try
+        {
+            rig.ContentArea.Arrange(new Rect(0, 0, 1320, 700));
+            var chrome = rig.CreateChrome();
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            if (articles) { rig.BottomBar.RaiseArticles(); }
+            else { rig.BottomBar.RaisePerushimToggle(); }
+            var spreadMargin = rig.Content.Margin;
+            spreadMargin.Right.Should().BeGreaterThan(0);
+
+            var articlesFocus = TrackFocus(rig.Articles);
+            rig.Content.SetValue(VisualElement.IsFocusedPropertyKey, articles);
+            systemScale = 1.25;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+
+            articlesFocus.Verify(handler => handler.Invoke(nameof(IView.Focus), It.IsAny<object?>()),
+                articles ? Times.Once() : Times.Never());
+            rig.Content.Margin.Should().Be(new Thickness());
+            chrome.IsShowingArticles.Should().Be(articles);
+            rig.Articles.IsVisible.Should().Be(articles);
+            rig.Content.IsVisible.Should().Be(!articles);
+            rig.Sheet.IsOpen.Should().Be(!articles);
+            if (!articles) { rig.Sheet.Sizes.Last().DockedWidth.Should().Be(0); }
+
+            systemScale = 1.0;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+
+            rig.Content.IsVisible.Should().BeTrue();
+            rig.Content.Margin.Should().Be(spreadMargin);
+            if (!articles)
+            {
+                rig.Sheet.Sizes.Last().DockedWidth.Should().Be(DesktopSpreadPlan.ForWidth(1320).CompanionWidth);
+            }
+
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            systemScale = 1.25;
+            ReaderChrome.RaiseTestSystemTextScaleChanged();
+            rig.Content.Margin.Should().Be(spreadMargin);
+            SendViewportEvent(rig.ContentArea, "SendLoaded");
+            rig.Content.Margin.Should().Be(new Thickness());
+        }
+        finally
+        {
+            SendViewportEvent(rig.ContentArea, "SendUnloaded");
+            ReaderChrome.TestSystemTextScale = previousScale;
+            ReaderChrome.TestWideCompanionSpread = previousSpread;
+        }
+    }
+
+    [Theory]
+    [InlineData(0.8, 1.25, true)]
+    [InlineData(0, 1.25, false)]
+    [InlineData(1.25, double.NaN, false)]
+    public void SpreadPlan_CombinesPositiveFiniteTextScales(double appScale, double systemScale, bool spreadActive)
+    {
+        var previousSpread = ReaderChrome.TestWideCompanionSpread;
+        var previousScale = ReaderChrome.TestSystemTextScale;
+        ReaderChrome.TestWideCompanionSpread = true;
+        ReaderChrome.TestSystemTextScale = () => systemScale;
+        try
+        {
+            PreferencesService.Instance.FontFactor = appScale;
+            var rig = new Rig();
+            rig.ContentArea.Arrange(new Rect(0, 0, 1200, 700));
+            var chrome = rig.CreateChrome();
+
+            rig.BottomBar.RaiseArticles();
+
+            chrome.IsShowingArticles.Should().BeTrue();
+            rig.Articles.IsVisible.Should().BeTrue();
+            rig.Content.IsVisible.Should().Be(spreadActive);
+            (rig.Content.Margin.Right > 0).Should().Be(spreadActive);
+        }
+        finally
+        {
+            ReaderChrome.TestSystemTextScale = previousScale;
+            ReaderChrome.TestWideCompanionSpread = previousSpread;
+        }
+    }
 
     [Fact]
     public void PerushimToggle_OnWideWindows_DocksThePaneBesideScripture()

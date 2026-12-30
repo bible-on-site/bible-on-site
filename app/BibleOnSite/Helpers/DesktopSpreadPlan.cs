@@ -13,24 +13,29 @@ public readonly record struct DesktopSpreadPlan(
 {
     public static DesktopSpreadPlan None => new(false, 0, 0, 0);
 
-    public static DesktopSpreadPlan ForWidth(double viewportWidth)
+    public static DesktopSpreadPlan ForWidth(double viewportWidth) => ForWidth(viewportWidth, 1.0);
+
+    public static DesktopSpreadPlan ForWidth(double viewportWidth, double textScale)
     {
         if (!double.IsFinite(viewportWidth) || viewportWidth <= 0)
         {
             return None;
         }
 
+        var effectiveScale = double.IsFinite(textScale) && textScale > 1.0 ? textScale : 1.0;
+        var minReader = Math.Min(DesktopLayout.ReaderColumnMaxWidth, DesktopLayout.ReaderViewportMinWidth * effectiveScale);
+        var minCompanion = DesktopLayout.ReaderCompanionMinWidth * effectiveScale;
+        var maxCompanion = Math.Max(minCompanion, DesktopLayout.ReaderCompanionMaxWidth * effectiveScale);
         var gap = DesktopLayout.ReaderSpreadGap;
         var companionWidth = Math.Clamp(
             viewportWidth * DesktopLayout.ReaderCompanionWidthRatio,
-            DesktopLayout.ReaderCompanionMinWidth,
-            DesktopLayout.ReaderCompanionMaxWidth);
+            minCompanion,
+            maxCompanion);
         companionWidth = Math.Min(
             companionWidth,
-            viewportWidth - gap - DesktopLayout.ReaderViewportMinWidth);
+            viewportWidth - gap - minReader);
         var readerWidth = viewportWidth - companionWidth - gap;
-        if (companionWidth < DesktopLayout.ReaderCompanionMinWidth
-            || readerWidth < DesktopLayout.ReaderViewportMinWidth)
+        if (companionWidth < minCompanion || readerWidth < minReader)
         {
             return None;
         }

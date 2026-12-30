@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import com.tanah.daily929.dev.articles.ui.ArticleListActions
 import com.tanah.daily929.dev.articles.ui.ArticleLoadFailure
 import com.tanah.daily929.dev.articles.ui.ArticleRow
@@ -34,6 +35,7 @@ import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.ReaderAuthor
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
+import com.tanah.daily929.dev.reader.model.PasukDisplayItems
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
 import com.tanah.daily929.dev.recitation.AndroidRecitationEnvironment
 import com.tanah.daily929.dev.recitation.DivisionPerekSlice
@@ -178,7 +180,7 @@ internal fun MoedDetailScreen(
     articleMode: MoedArticleMode,
 ) {
     var revision by remember(context.slug) { mutableIntStateOf(0) }
-    val state = detailState(context.repository, context.slug, display.catalog, revision)
+    val state = analyticsDetailState(context.repository, context.slug, display.catalog, revision, articleMode.open)
     val cached by produceState<MoadimCatalogue?>(null, context.repository, context.slug, state.loading) {
         value = withContext(Dispatchers.IO) { context.repository.cachedCatalogue() }
     }
@@ -226,7 +228,7 @@ internal fun MoedDetailScreen(
             moedReadingItems(
                 reading = reading,
                 playback = playback,
-                masking = display.masking,
+                display = display,
                 focusedRow = focusedRow,
                 onFocusedRowChange = { focusedRow = it },
             )
@@ -282,7 +284,7 @@ private fun MoedDetailHeader(
 private fun LazyListScope.moedReadingItems(
     reading: MoedReading?,
     playback: MoedPlaybackState,
-    masking: DivineNameMaskingOptions,
+    display: MoedReadingDisplay,
     focusedRow: Int,
     onFocusedRowChange: (Int) -> Unit,
 ) {
@@ -292,7 +294,7 @@ private fun LazyListScope.moedReadingItems(
             val key = reading?.moed?.let { MoedRecitation.sectionPlaybackKey(it, section.sectionId) }
             playback.model(key, playback.sectionSegments[section.sectionId].orEmpty())
         }
-        MoedRow(row, masking, focused, sectionPlayback) {
+        MoedRow(row, display, focused, sectionPlayback) {
             onFocusedRowChange(if (focused) -1 else index)
         }
     }
@@ -347,6 +349,8 @@ private val moedControls = DivisionReaderLabels(
     DivisionReaderControl("המועד הבא", "MoedNextUnitButton"),
 )
 
+private const val MOED_LINE_HEIGHT_MULTIPLIER = 1.4f
+
 @Composable
 private fun MoedReadingStatus(state: MoadimState<MoedReading>) {
     val reading = state.content
@@ -362,7 +366,7 @@ private fun MoedReadingStatus(state: MoadimState<MoedReading>) {
 @Composable
 private fun MoedRow(
     row: MoedReadingRow,
-    masking: DivineNameMaskingOptions,
+    display: MoedReadingDisplay,
     focused: Boolean,
     playback: MoedPlaybackModel?,
     onTap: () -> Unit,
@@ -394,12 +398,17 @@ private fun MoedRow(
         is MoedReadingRow.Perek ->
             Heading(row.source, Modifier.automationResourceId("MoedPerekHeader"))
         is MoedReadingRow.Verse -> Column {
-            val text = row.displayText(masking)
+            val text = row.displayText(display.masking)
+            val fontSp = PasukDisplayItems.PASUK_FONT_SIZE_BASE *
+                (display.preferences?.pasukFontFactor ?: 1.0).toFloat()
             Text(
                 text,
                 Modifier.fillMaxWidth().clickable(onClick = onTap).automationResourceId("PasukText")
                     .semantics { selected = focused },
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = fontSp.sp,
+                    lineHeight = (fontSp * MOED_LINE_HEIGHT_MULTIPLIER).sp,
+                ),
             )
             if (focused) DivisionVerseActions(text)
         }
@@ -415,11 +424,12 @@ private data class MoedReading(
 )
 
 @Composable
-private fun detailState(
+private fun analyticsDetailState(
     repository: MoadimRepository,
     slug: String,
     catalog: PerekCatalog?,
     revision: Int,
+    articlesOpen: Boolean,
 ): MoadimState<MoedReading> {
     val context = LocalContext.current.applicationContext
     val state by produceState(MoadimState<MoedReading>(loading = true), repository, slug, catalog, revision) {
@@ -433,6 +443,7 @@ private fun detailState(
             MoadimState(reading, failed = fresh.failed)
         }
     }
+    MoedDetailAnalytics(slug, state.content?.moed, state.loading, state.failed, articlesOpen)
     return state
 }
 

@@ -40,11 +40,31 @@
 	],
 	"progress": [
 		{
-			"platforms": ["android", "ios"],
+			"platforms": ["ios"],
 			"status": "unassessed",
-			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim Android/iOS native analytics implementation.",
+			"note": "The #4422 canonical GA4 screen_class change rewrites the analytics target contract in the legacy MAUI app; it does not claim iOS native analytics implementation.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4422"],
 			"criteria": ["analytics#AC-2", "analytics#AC-3"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage passed five analytics tests: suppression marking, collection-disabled Firebase wiring, one cold-start Home event, one deep-link/swipe/panel/Back sequence, and no duplicate after activity recreation. Host tests cover canonical paths and scoped lists, delayed metadata, clamping and path fallback, configuration-recreation versus new-process identity policy, privacy parameter keys, and emitter failure isolation.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsCaptureUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/androidTest/java/com/tanah/daily929/dev/AnalyticsFirebaseWiringTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsScreensTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AndroidAnalyticsSessionTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4421-android-analytics/app-android/app/src/test/java/com/tanah/daily929/dev/analytics/AnalyticsRuntimeTest.kt"
+			],
+			"criteria": [
+				"analytics#AC-1",
+				"analytics#AC-2",
+				"analytics#AC-3",
+				"analytics#AC-4",
+				"analytics#AC-5",
+				"analytics#AC-6"
+			]
 		},
 		{
 			"platforms": ["android"],
@@ -337,11 +357,36 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Preferences opens Packs as a separate view from the category overview. Download links can open Packs directly, and Back from Packs restores the overview.",
-			"blocker": "Device verification of the Packs-to-overview flow is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4430"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, Back from Packs restores the settings overview and a fresh preferences entry also opens the overview instead of remaining in the category.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4430",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/HomeScreenParityUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-8"]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host convergence coverage adopts the cloud document in a fresh install without rewriting it and preserves unknown future fields through the Firestore codec. On an API 35 emulator, not physical devices, two isolated installs sharing the Firebase-emulator account converge last-learnt edits through server-acknowledged writes, propagate clearing as a tombstone deletion, and keep Android-only inAppBackButton out of the shared document and the other install.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/sync/ReconnectSyncCoordinatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/test/java/com/tanah/daily929/dev/sync/FirestorePreferencesCodecTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/androidTest/java/com/tanah/daily929/dev/FirebaseEmulatorPreferencesSyncTest.kt"
+			],
+			"criteria": [
+				"preferences-and-sync#AC-3",
+				"preferences-and-sync#AC-4",
+				"preferences-and-sync#AC-5",
+				"preferences-and-sync#AC-6"
+			]
+		},
+		{
+			"platforms": ["android"],
+			"status": "verified",
+			"note": "Host coverage returns from startup while cloud I/O remains pending, then keeps the local last-learnt setting intact when a later fetch fails.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-sync-convergence/app-android/app/src/test/java/com/tanah/daily929/dev/shell/ShellPreferenceSyncTest.kt"],
+			"criteria": ["preferences-and-sync#AC-7"]
 		},
 		{
 			"platforms": ["android"],
@@ -352,9 +397,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The open perek reader repaints scripture on a size change without navigation, including the already-rendered neighbouring perek. Restart persistence and live updates on the other reading surfaces are not demonstrated.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, the open perek reader and its already-rendered neighbouring perek repaint scripture on a size change without navigation, and open Parasha, Masora, Moed, and product-shell article surfaces repaint live when their font preferences change. Font writes reach the durable MAUI-compatible shared-preferences file, a fresh preferences object after activity recreation reads them back, and the recreated perek reader renders with the persisted scale.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-font-live/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PreferencesTypographyUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-1"]
 		},
 		{
@@ -858,10 +906,8 @@
 			"blocker": "Under review in #4290; not on master. Full gesture ownership across future galleries, selection and playback, the foldable/hinge matrix, and physical-device validation remain open.",
 			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4290"],
 			"criteria": [
-				"adaptive-reading#AC-1",
 				"adaptive-reading#AC-2",
 				"adaptive-reading#AC-3",
-				"adaptive-reading#AC-4",
 				"adaptive-reading#AC-5",
 				"adaptive-reading#AC-6",
 				"adaptive-reading#AC-7",
@@ -871,6 +917,22 @@
 				"adaptive-reading#AC-11",
 				"adaptive-reading#AC-12"
 			]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "The reader measures the detail pane after navigation chrome, scales its spread width budget with the system body text size, and uses one pane at accessibility text sizes. FlipBookTests checks the width boundaries.",
+			"blocker": "Physical-device multitasking validation remains open.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929Tests/FlipBookTests.swift"],
+			"criteria": ["adaptive-reading#AC-1"]
+		},
+		{
+			"platforms": ["ios"],
+			"status": "in-progress",
+			"note": "ReaderLinkAndResizeChecks covers iPad rotation between one pane and an RTL spread, checking the perek, scrolled pasuk, and access to the paired companion.",
+			"blocker": "The full live-resize matrix still needs editing selection, active companion state, navigation state, and active playback preservation evidence.",
+			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/devin/1798448363-ios-spread-dynamic-type/app-ios/TanahDaily929UITests/ReaderLinkAndResizeChecks.swift"],
+			"criteria": ["adaptive-reading#AC-4"]
 		},
 		{
 			"platforms": ["ios"],

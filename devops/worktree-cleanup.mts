@@ -361,12 +361,12 @@ const HEAVY_DIRS = new Set([
 ]);
 
 /** Build output is producer-owned only at configured project output roots:
- *  the Android Gradle project and the iOS downloader extension's explicit
- *  xcodebuild derived-data path. The bare name `build` is not evidence
- *  anywhere else — the website has its own ignored /build directory that can
- *  hold local files. */
+ *  the Android Gradle project's root, app-module and buildSrc outputs, and
+ *  the iOS downloader extension's explicit xcodebuild derived-data path.
+ *  The bare name `build` is not evidence anywhere else — the website has
+ *  its own ignored /build directory that can hold local files. */
 const PRODUCER_BUILD_PATH_RE =
-	/^(?:app-android\/(?:build|app\/build)|app\/extensions\/AssetPackDownloader\/build)(?:\/|$)/;
+	/^(?:app-android\/(?:build|app\/build|buildSrc\/build)|app\/extensions\/AssetPackDownloader\/build)(?:\/|$)/;
 
 function isRegenerableDirAtPath(name: string, path: string): boolean {
 	return REGENERABLE_NAMES.has(name) || PRODUCER_BUILD_PATH_RE.test(path);

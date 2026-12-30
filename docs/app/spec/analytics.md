@@ -10,6 +10,8 @@ advertising ID, no ad personalization, anonymous usage only.
 Evidence: [`Services/AnalyticsService.cs`](../../../app/BibleOnSite/Services/AnalyticsService.cs),
 [`Services/AnalyticsScreens.cs`](../../../app/BibleOnSite/Services/AnalyticsScreens.cs),
 manifest/plist pins ([platform-and-release.md](platform-and-release.md) §5-6).
+Native Android implementation evidence: `app-android/app/src/main/java/com/tanah/daily929/dev/analytics/`
+and `shell/ShellRouteAnalytics.kt`.
 
 ## 1. Collection posture (normative)
 
@@ -17,10 +19,13 @@ manifest/plist pins ([platform-and-release.md](platform-and-release.md) §5-6).
   it only ever saw host containers, never logical pages. Screens are
   reported manually per §2.
 - Firebase analytics collection defaults **off** in the manifest/plist
-  (`firebase_analytics_collection_deactivated` /
-  `FIREBASE_ANALYTICS_COLLECTION_ENABLED=false`); ADID collection and ad
-  personalization are disabled; `AD_ID` permission is removed on Android.
-- `DISABLE_ANALYTICS` builds (Debug, e2e) compile all analytics to no-ops.
+  (`firebase_analytics_collection_enabled=false` on Android /
+  `FIREBASE_ANALYTICS_COLLECTION_ENABLED=false` on iOS); debug-lane Android
+  permanently deactivates collection. ADID collection and ad personalization
+  are disabled; `AD_ID` permission is removed on Android.
+- Debug and e2e analytics emit nothing. The pinned `DISABLE_ANALYTICS`
+  builds compile all analytics to no-ops; native Android suppresses emitter
+  construction and permanently deactivates debug-lane collection.
 - E2e-marked launches suppress even the managed events belt-and-suspenders.
 - Analytics failures must never crash anything — every emit is inside a
   failure boundary.
@@ -33,7 +38,7 @@ manifest/plist pins ([platform-and-release.md](platform-and-release.md) §5-6).
 One logical `screen_view` per user-visible screen:
 
 - `screen_name` — a readable public label, such as `מלכים ב כא` or an
-  article title. Chapter and article names fall back to a stable ID label
+  article title. Perek and article names fall back to a stable ID label
   when the public label is unavailable.
 - `screen_class` — the public website pathname for a shared destination,
   using browser URL encoding and no host, query, fragment or Shell state.
@@ -68,21 +73,24 @@ Historical events and older clients retain their prior values.
 
 ### Emission rules
 
-- Shell `Navigated` reports the page's descriptor unless the page opts out:
+- In the pinned implementation, Shell `Navigated` reports the page's
+  descriptor unless the page opts out; native Android applies the same
+  opt-out matrix from its central shell-route effect:
   - **Readers** emit their unit-scoped events themselves from lifecycle and
     carousel swipes (a Shell event would double-count).
   - `ArticleDetailPage` and the Tanahpedia entry page self-report after
     resolving metadata.
   - `LoadingPage` never reports.
-- The startup replacement of `LoadingPage` with the root destination bypasses
-  Shell `Navigated`; that replacement path reports the swapped destination
-  once, with a late or replayed navigation unable to double the same visit.
+- Startup loading never reports. The pinned startup replacement of
+  `LoadingPage` with the root destination bypasses Shell `Navigated` and
+  reports the swapped destination once; native Android keeps its loading
+  surface outside the analytics effect for the same exactly-once result.
 - A Tanahpedia entry's loading/error state does not consume its visit; a
   retry that resolves the entry emits the canonical `/pedia/{uniqueName}`
   screen once.
 - Articles catalogue/in-reader panels report their **browsing scope**
   (`Articles/{all|perek|author|parasha|masora|moed}[/{id} {label}]`) — a
-  list visit is never a chapter or article detail row. Only the standalone
+  list visit is never a perek or article detail row. Only the standalone
   author scope has a shared website path; other lists retain their app class.
 - Home reports as `Home`.
 
@@ -122,14 +130,15 @@ may add interaction events deliberately.
 - Unit: `AnalyticsScreens` naming/clamping/spoof-protection tests,
   scope-naming tests, startup-swap and Tanahpedia retry lifecycle regression
   tests.
-- E2e: analytics are suppressed in e2e; verification is by unit tests and
-  manual Firebase DebugView sessions (documented gap — no automated
-  end-to-end analytics assertion exists).
+- Android native: host descriptor/lifecycle tests plus the suppressed
+  UiAutomator capture override cover deep-link startup, swipes, activity
+  recreation, panel open/close and Back. A collection-disabled device test
+  validates the programmatic Firebase wiring. Production Firebase traffic
+  remains excluded from automated lanes by the debug/E2E emission boundary.
+- E2e: analytics are suppressed in e2e; production-stream verification is
+  manual via an isolated stream or Firebase DebugView.
 
 ## Gaps
 
-- The exact full list of `{kind}/{id}` prefixes per screen family lives in
-  `AnalyticsScreens.cs` — the naming scheme is contractual, individual
-  labels are content.
 - No automated verification of the production analytics stream exists;
   validation is manual via Firebase DebugView.
