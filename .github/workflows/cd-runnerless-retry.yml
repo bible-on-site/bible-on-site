@@ -1,0 +1,56 @@
+name: Recover runnerless CD legs
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cd-runnerless-retry.yml
+      - devops/github/release/cd-runnerless-retry.mjs
+      - devops/github/release/cd-runnerless-retry.test.mjs
+      - .nvmrc
+  workflow_run:
+    workflows: [Continuous Deployment - App]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  # One recovery decision per CD run; unrelated completions queue behind it
+  # rather than replacing it, since a dropped decision leaves a store leg dead.
+  group: >-
+    cd-runnerless-retry-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  test:
+    timeout-minutes: 10
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: node --test devops/github/release/cd-runnerless-retry.test.mjs
+  recover:
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # These events run trusted default-branch code, never candidate code/artifacts.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Re-run proven runnerless deployment legs within the attempt budget
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          CD_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node devops/github/release/cd-runnerless-retry.mjs

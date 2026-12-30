@@ -147,11 +147,13 @@ function FullscreenButton({ target }: { target: RefObject<Element | null> }) {
 /** The reader's choices, in a bar that stays in view along the scroll. */
 export function TiqqunToolbar({
 	title,
+	startLabel,
 	settings,
 	fullscreenTarget,
 	onBeforeChoose,
 }: {
 	title: string;
+	startLabel: string;
 	settings: TiqqunSettings;
 	fullscreenTarget: RefObject<Element | null>;
 	/** Runs while the old view is still on the page. */
@@ -181,13 +183,13 @@ export function TiqqunToolbar({
 				<div className={styles.actions}>
 					<a
 						className={styles.action}
-						title="לתחילת הפרשה"
+						title={startLabel}
 						href={`#${settings.view === "scroll" ? "written" : "pointed"}-${UNIT_START_ANCHOR}`}
 					>
 						<Icon>
 							<path d="M5 4h14M12 20V9M7 13l5-5 5 5" />
 						</Icon>
-						<span className={styles.besideIcon}>לתחילת הפרשה</span>
+						<span className={styles.besideIcon}>{startLabel}</span>
 					</a>
 					<FullscreenButton target={fullscreenTarget} />
 				</div>

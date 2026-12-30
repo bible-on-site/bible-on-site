@@ -348,7 +348,16 @@ test("rejects malformed unmergeable commits before any cancellation", async () =
 test("unrelated events and refs are ignored",async()=>{
  const f=fixture();f.payload.workflow_run.event="pull_request";assert.equal((await call(f)).ignored,"unrelated-event");
  const g=fixture();const r=await reap({eventName:"delete",payload:{repository:repo(),ref_type:"branch",ref:"feature/master"},api:g.api,dryRun:false});assert.equal(r.ignored,"unrelated-ref");assert.deepEqual(g.state.cancels,[]);
+})
+test("schedule and dispatch sweeps reconcile the same global inventory",async()=>{
+ for(const eventName of ["schedule","workflow_dispatch"]){
+  const f=fixture();
+  const result=await reap({eventName,payload:{repository:repo()},api:f.api,dryRun:false,journal:f.journal});
+  assert.equal(result.mutationConfirmed,1);
+  assert.deepEqual(f.state.cancels,[1]);
+ }
 });
+;
 test("only the fixed repository/workflow and immutable run identity qualify",async()=>{
  for(const change of [r=>r.workflow_id++,r=>r.repository.id++,r=>r.head_repository.id++,r=>r.head_commit.id=sha("f")]){
   const f=fixture();change(f.payload.workflow_run);await assert.rejects(call(f,{dryRun:false}),/TRIGGER_RUN/);assert.deepEqual(f.state.cancels,[]);
@@ -434,29 +443,37 @@ test("HTTP body and per-run request budgets are bounded",async()=>{
  let count=0;const limited=new GitHubApi("test-token",async()=>{count++;return Response.json({id:1});});for(let i=0;i<POLICY.maxRequests;i++)await limited.getRun(1);await assert.rejects(limited.getRun(1),/REQUEST_BUDGET_EXHAUSTED/);assert.equal(count,POLICY.maxRequests);
 });
 test("apply is scoped to trusted metadata events and never checks out candidate code",async()=>{
- const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");assert.match(text,/inspect:[\s\S]*permissions:[\s\S]*contents: read\s+actions: write/);assert.doesNotMatch(text,/BOT_PAT|force-cancel|workflow_run\.head_sha/);assert.match(text,/ref: \$\{\{ github.sha \}\}/);assert.match(text,/--apply/);assert.match(text,/workflow_run\.event == 'merge_group'/);assert.match(text,/cancel-in-progress: false/);
+ const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");assert.match(text,/inspect:[\s\S]*permissions:[\s\S]*contents: read\s+actions: write/);assert.doesNotMatch(text,/BOT_PAT|force-cancel|workflow_run\.head_sha/);assert.match(text,/ref: \$\{\{ github.sha \}\}/);assert.match(text,/--apply/);assert.match(text,/cancel-in-progress: false/);
 });
 
-test("workflow_run passes stay bounded to CI starts and completions",async()=>{
- // Starts reconcile active obsolete groups; completions are the first point at
- // which GitHub accepts a rerun. Requested remains a duplicate start.
+test("workflow_run passes stay bounded to CI completions",async()=>{
+ // Completions are the first point at which GitHub accepts a rerun, and the
+ // only point recovery can act on. Starts are excluded: every reconciliation
+ // they triggered is global-state work that the bounded sweep covers with
+ // fresher state, and at fleet saturation they spawned hundreds of redundant
+ // passes per hour that queued twenty deep and executed staler than the
+ // sweep they were meant to beat. Requested remains a duplicate start.
  const text=await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml",import.meta.url),"utf8");
  assert.match(text,/workflow_run:\s*([\s\S]*?)workflows: \[Continuous Integration\]/);
- assert.match(text,/workflow_run:[\s\S]*?types: \[in_progress, completed\]/);
- assert.match(text,/inspect:[\s\S]*?github\.event\.action == 'in_progress'/);
- assert.match(text,/merged:[\s\S]*?github\.event\.action == 'in_progress'/);
+ assert.match(text,/workflow_run:[\s\S]*?types: \[completed\]/);
+ assert.doesNotMatch(text,/types: \[in_progress/);
+ assert.doesNotMatch(text,/github\.event\.action == 'in_progress'/);
+ assert.match(text,/inspect:[\s\S]*?REAPER_OPERATION: reap/);
+ assert.match(text,/inspect:[\s\S]*?contains\(fromJSON\('\["schedule", "workflow_dispatch"\]'\), github\.event_name\)/);
+ assert.match(text,/merged:[\s\S]*?contains\(fromJSON\('\["schedule", "workflow_dispatch"\]'\), github\.event_name\)/);
  assert.match(text,/recover:[\s\S]*?github\.event\.action == 'completed'/);
+ assert.match(text,/recover:[\s\S]*?\["merge_group", "pull_request", "push", "workflow_dispatch"\]/);
  assert.match(text,/recover:[\s\S]*?permissions:\s+contents: write\s+actions: write\s+pull-requests: write/);
  assert.match(text,/recover:[\s\S]*?group: xcode-acquisition-recovery-\$\{\{ github\.event\.workflow_run\.id \}\}/);
  assert.doesNotMatch(text,/xcode-acquisition-recovery-control/);
  assert.doesNotMatch(text,/workflow_run:[\s\S]*?requested/);
-});
+});;
 
 test("queued acquisition watchdog uses bounded schedule/manual triggers and read-only permissions", async () => {
  // workflow_run starts/completions cannot exist for an acquisition that never
  // reaches completion; the bounded sweep is therefore required rather than redundant.
  const text = await readFile(new URL("../../../.github/workflows/reap-obsolete-merge-groups.yml", import.meta.url), "utf8");
- assert.match(text, /schedule:\s*\n\s*- cron: "\*\/30 \* \* \* \*"/);
+ assert.match(text, /schedule:\s*\n\s*- cron: "\*\/10 \* \* \* \*"/);
  assert.match(text, /^  workflow_dispatch:$/m);
  assert.match(text, /watch:[\s\S]*?contains\(fromJSON\('\["schedule", "workflow_dispatch"\]'\), github\.event_name\)/);
  assert.match(text, /watch:[\s\S]*?permissions:\s+contents: read\s+actions: read/);
@@ -1003,6 +1020,35 @@ test("acquisition recovery dry run performs every proof but no mutation", async 
  assert.equal(result.actions[0].outcome, "would-rerun-workflow");
  assert.deepEqual(f.state.reruns, []);
  assert.deepEqual(f.state.journal, []);
+});
+
+test("dispatch and push acquisition cancellations recover while their ref head is current", async () => {
+ for (const event of ["workflow_dispatch", "push"]) {
+  const f = recoveryFixture({event});
+  f.state.refs.set("feature/recovery", {status: 200, ref: "refs/heads/feature/recovery", sha: sha("a")});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.complete, true);
+  assert.equal(result.actions[0].outcome, "rerun-started");
+  assert.equal(result.mutationConfirmed, 1);
+  assert.deepEqual(f.state.reruns, [900]);
+  assert.equal(f.state.journal[0].proof, "current-ref-head");
+ }
+});
+
+test("a moved or deleted ref blocks dispatch recovery", async () => {
+ const moved = recoveryFixture({event: "workflow_dispatch"});
+ moved.state.refs.set("feature/recovery", {status: 200, ref: "refs/heads/feature/recovery", sha: sha("f")});
+ const movedResult = await recoverCall(moved, {dryRun: false});
+ assert.equal(movedResult.actions[0].outcome, "skipped");
+ assert.equal(movedResult.actions[0].reason, "ref-head-changed");
+ assert.deepEqual(moved.state.reruns, []);
+ assert.deepEqual(moved.state.journal, []);
+ const deleted = recoveryFixture({event: "workflow_dispatch"});
+ const deletedResult = await recoverCall(deleted, {dryRun: false});
+ assert.equal(deletedResult.actions[0].outcome, "skipped");
+ assert.equal(deletedResult.actions[0].reason, "ref-deleted");
+ assert.deepEqual(deleted.state.reruns, []);
+ assert.deepEqual(deleted.state.journal, []);
 });
 
 test("multiple independent acquisition leaves share one bounded full-run rerun mutation", async () => {

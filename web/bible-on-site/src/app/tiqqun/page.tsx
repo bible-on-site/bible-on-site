@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import {
 	getParashaFirstUnitBySefer,
 	getParashaUnitsForSefer,
 	parashaRefSpan,
+	rangesRefSpans,
 } from "@/data/parasha/parasha-units";
+import { getOccasionReadings } from "@/data/parasha/tiqqun-readings";
 import { getWeeklyParasha } from "@/data/parasha/weekly-parasha";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
@@ -57,12 +60,32 @@ function Crown() {
 	);
 }
 
+/** A scroll whose columns are lists of readings. */
+function OpenScroll({ children }: { children: ReactNode }) {
+	const roller = (
+		<span className={`${scroll.roller} ${styles.roller}`}>
+			<span className={scroll.roll} />
+		</span>
+	);
+	return (
+		<div className={`${scroll.stage} ${styles.stage}`}>
+			{roller}
+			<div className={`${scroll.scroll} ${styles.sefarim}`}>{children}</div>
+			{roller}
+		</div>
+	);
+}
+
 /** The weekly plate moves on during the hour after nightfall on Shabbat. */
 export const revalidate = 3600;
 
 export default function TiqqunLanding() {
 	const weekly = getWeeklyParasha(constructTsetAwareHDate(getCurrentDate()));
 	const weeklyIds = weekly.units.map(({ unitId }) => unitId);
+	const occasionGroups = Map.groupBy(
+		getOccasionReadings().values(),
+		({ occasion }) => occasion.group,
+	);
 	return (
 		<main className={`${styles.page} ${cloth.cloth}`}>
 			<header className={styles.header}>
@@ -90,42 +113,62 @@ export default function TiqqunLanding() {
 					))}
 				</section>
 			</header>
-			<div className={`${scroll.stage} ${styles.stage}`}>
-				<span className={`${scroll.roller} ${styles.roller}`}>
-					<span className={scroll.roll} />
-				</span>
-				<div className={`${scroll.scroll} ${styles.sefarim}`}>
-					{getParashaFirstUnitBySefer().map(({ seferName }) => (
-						<section key={seferName} className={styles.sefer}>
-							<h2 className={styles.seferHeading}>ספר {seferName}</h2>
-							<ol className={styles.parashot}>
-								{getParashaUnitsForSefer(seferName).map((unit) => (
-									<li key={unit.unitId}>
-										<Link
-											href={tiqqunHref(unit.slug)}
-											className={styles.parasha}
-											aria-current={
-												weeklyIds.includes(unit.unitId) ? "date" : undefined
-											}
-										>
-											<span className={styles.parashaName}>
-												<span className={styles.visuallyHidden}>פרשת </span>
-												{unit.heading}
-											</span>
-											<span className={styles.parashaRef}>
-												{parashaRefSpan(unit)}
-											</span>
-										</Link>
-									</li>
-								))}
-							</ol>
-						</section>
-					))}
-				</div>
-				<span className={`${scroll.roller} ${styles.roller}`}>
-					<span className={scroll.roll} />
-				</span>
-			</div>
+			<OpenScroll>
+				{getParashaFirstUnitBySefer().map(({ seferName }) => (
+					<section key={seferName} className={styles.sefer}>
+						<h2 className={styles.seferHeading}>ספר {seferName}</h2>
+						<ol className={styles.parashot}>
+							{getParashaUnitsForSefer(seferName).map((unit) => (
+								<li key={unit.unitId}>
+									<Link
+										href={tiqqunHref(unit.slug)}
+										className={styles.parasha}
+										aria-current={
+											weeklyIds.includes(unit.unitId) ? "date" : undefined
+										}
+									>
+										<span className={styles.parashaName}>
+											<span className={styles.visuallyHidden}>פרשת </span>
+											{unit.heading}
+										</span>
+										<span className={styles.parashaRef}>
+											{parashaRefSpan(unit)}
+										</span>
+									</Link>
+								</li>
+							))}
+						</ol>
+					</section>
+				))}
+			</OpenScroll>
+			<h2 className={`${styles.scrollName} ${cloth.embroidered}`}>
+				ימים מיוחדים
+			</h2>
+			<OpenScroll>
+				{[...occasionGroups].map(([group, readings]) => (
+					<section key={group} className={styles.sefer}>
+						<h3 className={styles.seferHeading}>{group}</h3>
+						<ul className={styles.parashot}>
+							{readings.map(({ occasion, scrolls, divisions }) => (
+								<li key={occasion.slug}>
+									<Link
+										href={tiqqunHref(occasion.slug)}
+										className={styles.parasha}
+									>
+										<span className={styles.parashaName}>{occasion.name}</span>
+										<span className={styles.parashaRef}>
+											{/* ראש חודש may add a scroll before the day's own. */}
+											{rangesRefSpans(
+												scrolls[divisions[0]?.aliyot[0].scroll ?? 0] ?? [],
+											).join(", ") || "הפטרה"}
+										</span>
+									</Link>
+								</li>
+							))}
+						</ul>
+					</section>
+				))}
+			</OpenScroll>
 		</main>
 	);
 }

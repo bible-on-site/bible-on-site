@@ -43,8 +43,14 @@ Above it hangs a silver shield (טס) whose plate names the parasha of the comin
 Shabbat, and a pointer (יד) marks it in the list. The schedule is Israel's,
 computed as in the MAUI app and pinned to the same published schedule.
 
-Possible later additions: joined parashot, weekday and variant aliyot, festival
-readings, and recitation that follows the rows.
+Special days have pages of the same kind, with one scroll for each Sefer Torah
+taken out. The reader picks the division of the aliyot (Shabbat, weekday,
+custom or joined parasha), starting from the custom saved in the reader
+settings. The haftarah follows the scroll as vocalized text, since the row data
+covers the Torah only.
+
+Possible later additions: the second festival days of the diaspora, joined
+parashot on one page, and recitation that follows the rows.
 
 ## Native apps
 

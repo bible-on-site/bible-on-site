@@ -24,6 +24,7 @@
 }
 
 .refSpan {
+	display: inline-block;
 	margin-inline-start: 12px;
 	font-size: 0.95rem;
 	font-weight: 400;
@@ -307,6 +308,8 @@
 
 .scroll {
 	display: flex;
+	/* A short reading lies in the middle of the open parchment. */
+	justify-content: safe center;
 	gap: calc(var(--letter-size) * 2.4);
 	overflow-x: auto;
 	scrollbar-width: none;
@@ -985,4 +988,138 @@
 
 .unitNavNext {
 	margin-inline-start: auto;
+}
+
+/* The aliyot of the reading: a jump to each, and how they are divided. */
+.aliyot,
+.notes,
+.scrollTitle {
+	margin-inline: auto;
+	padding-inline: 16px;
+	max-width: 1280px;
+}
+
+.aliyot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin-block: 14px;
+}
+
+.division {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 0.9rem;
+}
+
+.division select {
+	min-height: 44px;
+	max-width: 60vw;
+	padding: 0 10px;
+	border: 1px solid #c79a4b;
+	border-radius: var(--radius-pill);
+	background: #f7ecd0;
+	color: #2b1a08;
+	font: inherit;
+}
+
+.aliyahList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.aliyahList button {
+	min-height: 44px;
+	padding: 4px 12px;
+	border: 1px solid rgb(236 208 138 / 45%);
+	border-radius: var(--radius-pill);
+	background: rgb(0 0 0 / 28%);
+	color: var(--on-cloth);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.aliyahList b {
+	color: var(--gold);
+}
+
+@media (hover: hover) {
+	.aliyahList button:enabled:hover {
+		background: rgb(255 236 190 / 16%);
+	}
+}
+
+.aliyahList button:focus-visible,
+.division select:focus-visible {
+	outline: 3px solid #ffffff;
+	outline-offset: 2px;
+}
+
+.aliyahList button:disabled {
+	opacity: 0.65;
+	cursor: default;
+}
+
+@media (max-width: 700px) {
+	.aliyahList {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+
+	.aliyahList button {
+		white-space: nowrap;
+	}
+}
+
+.scrollTitle {
+	margin-block: 28px 12px;
+	font-size: 1.5rem;
+	font-weight: 700;
+	color: var(--gold);
+}
+
+.notes {
+	margin-block: 0 16px;
+	list-style: none;
+	line-height: 1.7;
+}
+
+.notes a {
+	color: var(--gold);
+	text-decoration: underline;
+}
+
+/* The haftarah lies beside the Torah scroll, on a sheet of its own. */
+.haftarah {
+	--foreground: #17130d;
+	--muted-text: #5d4220;
+	--pasuk-num-color: #6b3410;
+	--link-accent: #6b3410;
+	margin: 40px auto 0;
+	padding: 1px 12px 24px;
+	width: min(1040px, 100% - 24px);
+	color: var(--foreground);
+	background: var(--grain), #f1e4c6;
+	box-shadow:
+		inset 0 0 40px rgb(120 80 30 / 26%),
+		0 10px 22px rgb(0 0 0 / 45%);
+}
+
+.haftarah > section {
+	border-block-start: 0;
+}
+
+:global(html[data-a11y-contrast="high"]) .haftarah {
+	--foreground: #000000;
+	--muted-text: #000000;
+	--pasuk-num-color: #000000;
+	--link-accent: #000000;
+	background: #ffffff;
 }

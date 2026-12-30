@@ -2,17 +2,32 @@
 
 import {
 	type CSSProperties,
+	createContext,
 	type ReactNode,
+	type RefObject,
+	useContext,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
+	useState,
 	useSyncExternalStore,
 } from "react";
 import { getFullscreenElement } from "@/lib/fullscreen";
+import { ALL_MINHAGIM } from "@/lib/minhag-preferences";
 import {
+	getStoredReaderSettings,
+	READER_SETTINGS_EVENT,
+} from "@/lib/reader-settings";
+import {
+	aliyahLabelsAt,
 	parseTiqqunSettings,
 	readTiqqunSettings,
+	scrollTitle,
+	selectDivision,
 	subscribeTiqqunSettings,
+	type TiqqunDivision,
+	type TiqqunSettings,
 	UNIT_START_ANCHOR,
 } from "@/lib/tiqqun";
 import styles from "../tiqqun.module.css";
@@ -65,16 +80,163 @@ function peekFromPointer(parchment: Element, target: EventTarget) {
 	peekAt(parchment, rowsOf(parchment, side).indexOf(row));
 }
 
-/** Enter walks down the rows from the start of the parasha; Escape closes. */
+/** Enter walks down the rows from the start of the reading; Escape closes. */
 function peekFromKeyboard(parchment: Element, key: string) {
 	const rows = rowsOf(parchment, "pointed");
 	const shown = rows.findIndex((row) => row.hasAttribute(PEEK));
 	if (key === "Escape") peekAt(parchment, -1);
 	if (key !== "Enter") return;
-	const start = rows.findIndex(({ id }) => id.endsWith(UNIT_START_ANCHOR));
+	const start = rows.findIndex((row) => row.hasAttribute("data-opening"));
 	const next = shown < 0 ? start : shown + 1;
 	peekAt(parchment, next);
 	rows[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/** The side a view shows, or the leading one of the two. */
+const leadingSide = ({ view }: TiqqunSettings) =>
+	view === "scroll" ? "written" : "pointed";
+
+/** A row of the open column of a scroll, and its height on the screen. */
+interface Place {
+	parchment: Element;
+	index: number;
+	top: number;
+}
+
+/** The row at the top of the screen, looked up before the view changes. */
+function findPlace(page: Element | null, settings: TiqqunSettings) {
+	const edge = page?.firstElementChild?.getBoundingClientRect().bottom ?? 0;
+	const parchments = Array.from(
+		page?.querySelectorAll("[data-scroll]:not([hidden]) [data-parchment]") ??
+			[],
+	);
+	for (const [order, parchment] of parchments.entries()) {
+		const column = parchment.children[measureColumns(parchment).open];
+		const tops = rowsOf(column, leadingSide(settings)).map(
+			(row) => row.getBoundingClientRect().top,
+		);
+		const index = tops.findIndex((top) => top >= edge);
+		if (index < 0) continue;
+		// Above the first row there is no place to keep.
+		return order + index > 0 ? { parchment, index, top: tops[index] } : null;
+	}
+	return null;
+}
+
+const HeldPlace = createContext<RefObject<Place | null>>({ current: null });
+
+function useTiqqunSettings(): TiqqunSettings {
+	return parseTiqqunSettings(
+		useSyncExternalStore(
+			subscribeTiqqunSettings,
+			readTiqqunSettings,
+			/* istanbul ignore next: server snapshot */ () => null,
+		),
+	);
+}
+
+function subscribeReaderSettings(onChange: () => void) {
+	window.addEventListener(READER_SETTINGS_EVENT, onChange);
+	window.addEventListener("storage", onChange);
+	return () => {
+		window.removeEventListener(READER_SETTINGS_EVENT, onChange);
+		window.removeEventListener("storage", onChange);
+	};
+}
+
+const Division = createContext<TiqqunDivision | undefined>(undefined);
+const Scroll = createContext(0);
+
+/** Labels of the aliyot that open on a row, in the chosen division. */
+export function AliyahLabels({ starts }: { starts: string[] }) {
+	const division = useContext(Division);
+	const scroll = useContext(Scroll);
+	return starts
+		.flatMap((start) => aliyahLabelsAt(division, scroll, start))
+		.map((label) => <b key={label}>{label}</b>);
+}
+
+/** Brings the row an aliyah opens on into view, on the side shown. */
+function goToRow(page: Element | null, scroll: number, start: string) {
+	const side = leadingSide(parseTiqqunSettings(readTiqqunSettings()));
+	page
+		?.querySelector(
+			`[data-scroll="${scroll}"] [data-side="${side}"] [data-starts~="${start}"]`,
+		)
+		?.scrollIntoView({ block: "center", inline: "start" });
+}
+
+/**
+ * One page of the tiqqun: the toolbar, the division of the aliyot, and the
+ * scrolls given as children.
+ */
+export function TiqqunReader({
+	title,
+	children,
+	divisions,
+	startLabel,
+}: {
+	title: string;
+	children: ReactNode;
+	divisions: TiqqunDivision[];
+	startLabel: string;
+}) {
+	const settings = useTiqqunSettings();
+	const custom = useSyncExternalStore(
+		subscribeReaderSettings,
+		() => getStoredReaderSettings().aliyahCustom,
+		/* istanbul ignore next: server snapshot */ () => ALL_MINHAGIM,
+	);
+	const [chosen, setChosen] = useState<string | null>(null);
+	const page = useRef<HTMLDivElement>(null);
+	const heldPlace = useRef<Place>(null);
+	const division = selectDivision(divisions, chosen, custom);
+	return (
+		<div className={styles.reader} ref={page}>
+			<TiqqunToolbar
+				title={title}
+				startLabel={startLabel}
+				settings={settings}
+				fullscreenTarget={page}
+				onBeforeChoose={() => {
+					heldPlace.current = findPlace(page.current, settings);
+				}}
+			/>
+			<section className={styles.aliyot} aria-label="עליות">
+				{divisions.length > 1 && (
+					<label className={styles.division}>
+						חלוקת העליות
+						<select
+							value={division?.id}
+							onChange={(event) => setChosen(event.target.value)}
+						>
+							{divisions.map(({ id, label }) => (
+								<option key={id} value={id}>
+									{label}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
+				<ol className={styles.aliyahList}>
+					{division?.aliyot.map(({ label, refSpan, start, scroll }) => (
+						<li key={label}>
+							<button
+								type="button"
+								disabled={scroll === null}
+								onClick={() => goToRow(page.current, scroll ?? 0, start)}
+							>
+								<b>{label}</b> {refSpan}
+							</button>
+						</li>
+					))}
+				</ol>
+			</section>
+			<HeldPlace value={heldPlace}>
+				<Division value={division}>{children}</Division>
+			</HeldPlace>
+		</div>
+	);
 }
 
 /**
@@ -83,49 +245,38 @@ function peekFromKeyboard(parchment: Element, key: string) {
  * column are prerendered, and the reader's choice only shows or hides them,
  * so rows never re-flow.
  */
-export function TiqqunReader({
-	title,
+export function TiqqunScroll({
 	children,
 	rolledBefore,
 	rolledAfter,
+	index,
+	titleOffset,
 }: {
-	title: string;
 	children: ReactNode;
 	/** Shares of the whole scroll wound on each roller, 0 to 1. */
 	rolledBefore: number;
 	rolledAfter: number;
+	/** Place of the scroll on the page. */
+	index: number;
+	/** Scrolls read before those of the page; omitted, no title is shown. */
+	titleOffset?: number;
 }) {
-	const settings = parseTiqqunSettings(
-		useSyncExternalStore(
-			subscribeTiqqunSettings,
-			readTiqqunSettings,
-			/* istanbul ignore next: server snapshot */ () => null,
-		),
-	);
-	const { view, casing } = settings;
-	const reader = useRef<HTMLDivElement>(null);
+	const { view, casing } = useTiqqunSettings();
+	const division = useContext(Division);
+	// Scrolls the chosen division takes out, in order.
+	const inUse = [...new Set(division?.aliyot.map(({ scroll }) => scroll))];
+	const place = inUse.indexOf(index);
+	const title =
+		titleOffset === undefined
+			? undefined
+			: scrollTitle(Math.max(place, 0) + titleOffset);
+	const hintId = useId();
+	const held = useContext(HeldPlace);
 	const stage = useRef<HTMLDivElement>(null);
 	const parchment = useRef<HTMLElement>(null);
 	const openColumn = useRef(0);
-	const place = useRef<{ index: number; top: number }>(null);
-
-	/** Notes the row at the top of the screen before the view changes. */
-	const holdPlace = () => {
-		const bar = reader.current?.firstElementChild;
-		const column = parchment.current?.children[openColumn.current];
-		if (!bar || !column) return;
-		const edge = bar.getBoundingClientRect().bottom;
-		const side = view === "scroll" ? "written" : "pointed";
-		const tops = rowsOf(column, side).map(
-			(row) => row.getBoundingClientRect().top,
-		);
-		const index = tops.findIndex((top) => top >= edge);
-		// Above the first row there is no place to keep.
-		place.current = index > 0 ? { index, top: tops[index] } : null;
-	};
 
 	// Columns move with the view and the casing; the open one and its row stay put.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the casing moves the rows
 	useLayoutEffect(() => {
 		const element = parchment.current;
 		if (!element) return;
@@ -133,18 +284,18 @@ export function TiqqunReader({
 		const left = measureColumns(element).offsets[openColumn.current];
 		element.scrollBy?.({ left, behavior: "instant" });
 		const row =
-			place.current &&
+			held.current?.parchment === element &&
 			rowsOf(
 				element.children[openColumn.current],
-				view === "scroll" ? "written" : "pointed",
-			)[place.current.index];
-		if (!place.current || !row) return;
-		const top = row.getBoundingClientRect().top - place.current.top;
-		place.current = null;
+				leadingSide({ view, casing }),
+			)[held.current.index];
+		if (!held.current || !row) return;
+		const top = row.getBoundingClientRect().top - held.current.top;
+		held.current = null;
 		(getFullscreenElement() ?? window).scrollBy({ top, behavior: "instant" });
-	}, [view, casing]);
+	}, [view, casing, held]);
 
-	// Most parashot begin far down a column. A fresh visit opens on that row;
+	// Most readings begin far down a column. A fresh visit opens on that row;
 	// a link to a row or a restored position is left alone.
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => {
@@ -179,20 +330,15 @@ export function TiqqunReader({
 		</button>
 	);
 	return (
-		<div className={styles.reader} ref={reader}>
-			<TiqqunToolbar
-				title={title}
-				settings={settings}
-				fullscreenTarget={reader}
-				onBeforeChoose={holdPlace}
-			/>
+		<div data-scroll={index} hidden={place < 0}>
+			{title && <h2 className={styles.scrollTitle}>{title}</h2>}
 			<div
 				className={styles.stage}
 				data-view={view}
 				data-casing={casing}
 				ref={stage}
 			>
-				<p id="tiqqun-peek-hint" className={styles.hint}>
+				<p id={hintId} className={styles.hint}>
 					לחיצה על שורה מציגה אותה בניקוד ובטעמים
 				</p>
 				{casing === "tik" ? (
@@ -206,11 +352,14 @@ export function TiqqunReader({
 				{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
 				<section
 					className={styles.scroll}
-					aria-label="עמודי ספר התורה"
-					aria-describedby={view === "scroll" ? "tiqqun-peek-hint" : undefined}
+					aria-label={
+						title === undefined ? "עמודי ספר התורה" : `עמודי ${title}`
+					}
+					aria-describedby={view === "scroll" ? hintId : undefined}
 					// Keyboard users scroll the parchment with the arrow keys.
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region
 					tabIndex={0}
+					data-parchment=""
 					ref={parchment}
 					onScroll={({ currentTarget }) => {
 						openColumn.current = measureColumns(currentTarget).open;
@@ -226,7 +375,7 @@ export function TiqqunReader({
 						if (view === "scroll") peekFromKeyboard(currentTarget, key);
 					}}
 				>
-					{children}
+					<Scroll value={index}>{children}</Scroll>
 				</section>
 				{roller(1, "גלילה לעמוד הבא", rolledAfter)}
 			</div>

@@ -16,17 +16,23 @@ on:
     # Only the CI workflow triggers this controller; each job below keeps its
     # own lifecycle and merge-group or merged-validation event condition.
     workflows: [Continuous Integration]
-    # Starts reconcile the active inventory. Completions are the earliest safe
+    # Only completions trigger a pass. Completions are the earliest safe
     # recovery point for acquisition-only cancellations: GitHub rejects a
-    # full-run rerun while any part of the workflow is still active.
-    types: [in_progress, completed]
+    # full-run rerun while any part of the workflow is still active. Starts
+    # triggered hundreds of redundant global-scan passes per hour; every
+    # reconciliation they ran is global-state work that the bounded sweep
+    # covers with fresher state.
+    types: [completed]
   delete:
   # An indefinitely queued acquisition produces no job or workflow lifecycle
-  # event, so completion-triggered recovery can never observe it. A half-hour
-  # bounded sweep is the only event source that exists while the fleet is
-  # stuck; workflow_dispatch provides the same read-only proof on demand.
+  # event, so completion-triggered recovery can never observe it. The bounded
+  # sweep is the only event source that exists while the fleet is stuck, and
+  # it is also the primary surface for the global reconciliations (obsolete
+  # merge groups, merged-PR validation) whose leak cases by definition produce
+  # no reliable lifecycle event. workflow_dispatch provides the same pass on
+  # demand.
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,11 +55,9 @@ jobs:
       - run: node --test devops/github/ci/cancel-merged-pr-runs.test.mjs
   inspect:
     if: >-
-      (github.event_name == 'workflow_run' && github.event.action == 'in_progress' &&
-       github.event.workflow_run.event == 'merge_group' &&
-       github.event.workflow_run.workflow_id == 105623149) ||
       (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
-       startsWith(github.event.ref, 'gh-readonly-queue/master/pr-'))
+       startsWith(github.event.ref, 'gh-readonly-queue/master/pr-')) ||
+      contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Each pass reconciles a different candidate set. A PR event must not
@@ -77,6 +81,9 @@ jobs:
       - name: Cancel only obsolete merge-group runs after two fresh proofs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Schedule and dispatch events branch to the watchdog inside the
+          # script unless the job declares its operation explicitly.
+          REAPER_OPERATION: reap
         run: node devops/github/ci/reap-obsolete-merge-groups.mjs --apply
       - uses: actions/upload-artifact@v7
         if: always()
@@ -88,7 +95,7 @@ jobs:
     if: >-
       github.repository == 'bible-on-site/bible-on-site' &&
       github.event_name == 'workflow_run' && github.event.action == 'completed' &&
-      contains(fromJSON('["merge_group", "pull_request"]'), github.event.workflow_run.event) &&
+      contains(fromJSON('["merge_group", "pull_request", "push", "workflow_dispatch"]'), github.event.workflow_run.event) &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.workflow_id == 105623149
     runs-on: ubuntu-latest
@@ -158,8 +165,7 @@ jobs:
     if: >-
       github.repository == 'bible-on-site/bible-on-site' &&
       (github.event_name == 'push' ||
-       (github.event_name == 'workflow_run' && github.event.action == 'in_progress' &&
-        contains(fromJSON('["merge_group", "pull_request", "dynamic"]'), github.event.workflow_run.event)) ||
+       contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) ||
        (github.event_name == 'delete' && github.event.ref_type == 'branch' &&
         startsWith(github.event.ref, 'gh-readonly-queue/master/pr-')))
     runs-on: ubuntu-latest

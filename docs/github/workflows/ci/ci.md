@@ -212,6 +212,12 @@ Android lint, and the debug assembly. The scaffold can therefore block merges
 without entering MAUI packaging, store-release, version-bump, or mobile-e2e
 lanes.
 
+`ubuntu-latest` is a floating GitHub-hosted alias, not an Ubuntu version pin.
+Jobs whose toolchain contract depends on an exact Ubuntu userspace use explicit
+labels (`ubuntu-26.04` for x64 and `ubuntu-26.04-arm` for ARM64); jobs on the
+floating alias must remain compatible with whichever generally available image
+GitHub currently serves.
+
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|
 | Website CI | `website_e2e` | `web/bible-on-site` | Lint, unit, E2E (coverage) — dev-server E2E, no production build |
@@ -221,7 +227,8 @@ lanes.
 | App CI | `app_ci` | `app` | Lint, unit, integration (coverage) |
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
 | App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR and merge queue only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
-| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — toolchain `swift-format` lint, pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest contract suite on `macos-26` (the MAUI e2e/packaging lanes stay on `xcode-27` — the .NET 11 iOS workload builds only against Xcode 27.2); never packages, releases, or uploads artifacts |
+| App iOS Swift package CI | `app_ios_swift_linux_ci` | `app-ios` | **PR and merge queue only** — strict toolchain `swift-format` and pure-Foundation SwiftPM tests on `ubuntu-26.04` inside a digest-pinned official Swift Ubuntu 26.04 (`resolute`) container; never packages, releases, or uploads artifacts |
+| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest unit/UI contract suites on `macos-26` (the MAUI e2e/packaging lanes stay on `xcode-27` — the .NET 11 iOS workload builds only against Xcode 27.2); never packages, releases, or uploads artifacts |
 | Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests in every enabled build lane, detekt Kotlin static analysis, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |

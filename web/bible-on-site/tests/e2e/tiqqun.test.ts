@@ -131,6 +131,26 @@ test.describe("תיקון קוראים", () => {
 		});
 	}
 
+	test("goes to an aliyah of a special day in the chosen division", async ({
+		page,
+	}) => {
+		await page.goto(unitPath("ראש-השנה-יום-א"));
+		await expect(async () => {
+			await page.getByLabel("חלוקת העליות").selectOption("shabbat");
+			await expect(page.getByRole("button", { name: /^שביעי/ })).toBeVisible({
+				timeout: 1000,
+			});
+		}).toPass();
+		const maftir = page.locator(
+			'[data-scroll="1"] [data-side="written"] [data-starts~="146:1"]',
+		);
+		await page.getByRole("button", { name: /^מפטיר/ }).click();
+		await expect(maftir).toBeInViewport();
+		await expect(
+			page.getByRole("heading", { name: "הפטרה", exact: true }),
+		).toBeAttached();
+	});
+
 	test("rolls to the next column with the roller", async ({ page }) => {
 		await page.goto(unitPath("נח"));
 		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
