@@ -163,8 +163,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage seeds an older version marker, drives the real product shell through upgrade reconciliation, and proves the identical packaged database keeps its exact length, modification time, and inode while only the marker is rewritten; the next launch reuses both files byte-for-byte. Host installer coverage pins marker, digest, and atomic-copy behavior.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/test/java/com/tanah/daily929/dev/content/BundledSqliteInstallerTest.kt"
+			],
 			"criteria": ["startup-and-connectivity#AC-4"]
 		},
 		{
@@ -183,18 +187,24 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The #4390 parity changes restore the startup brand mark and Material 3 progress indicator alongside the announced status. With animations disabled, the indicator is static instead of spinning. Device comparison of this loading surface is pending.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "API 35 UiAutomator coverage gates the catalog read deterministically to prove the loading surface appears during startup, compares two indicator pixel captures 180 ms apart with animator scale zero and finds no animation, then verifies that same-process recreation after completed startup returns to Home without LoadingScreen appearing in 20 ms polling.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/main/java/com/tanah/daily929/dev/shell/LoadingScreenView.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/main/java/com/tanah/daily929/dev/shell/ProductShellController.kt"
+			],
 			"criteria": ["startup-and-connectivity#AC-6"]
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The internal API 35 emulator test covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Package-scoped intents do not verify production App Link domains.",
+			"status": "verified",
+			"note": "API 35 internal-lane UiAutomator coverage covers a cold /929/154?pasuk=3 launch and background and foreground retargets that reuse the activity. Host manifest coverage pins the exact verified filter: HTTPS, only the two Hebrew IDN hosts, the /929 path prefix, VIEW, DEFAULT, and BROWSABLE; both live punycode hosts serve assetlinks for the production package and signing certificate. The production-signed pre-release device proof remains a phase-9 cutover gate rather than missing behavioral implementation.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4305",
-				"https://github.com/bible-on-site/bible-on-site/pull/4393"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/DeepLinkContinuityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-navigation-startup-verification/app-android/app/src/test/java/com/tanah/daily929/dev/links/AppLinkManifestTest.kt",
+				"https://xn--febl3a.co.il/.well-known/assetlinks.json",
+				"https://xn--febl3a.com/.well-known/assetlinks.json"
 			],
 			"criteria": ["navigation#AC-5"]
 		},
