@@ -35,6 +35,18 @@ _TRANSGRESSION = re.compile(
     r"\b(?:[ומ]?גוף |גופי |ש?מצווה (?:ה?באה )?ב(?=אווירה(?:[.,?!]|$)))(ה?אוויר(?:ה|ות))\b"
 )
 Scorer = Callable[[str, str, str], str | None]
+_REVIEW = re.compile(r'(?<=\w)(, )([א-ת]{4,})(?= [א-ת])|(?<= )([א-ת]{2,}ף)(?= [א-ת])')
+
+
+@dataclass(frozen=True)
+class ContextScorer:
+    """Keep hypotheses requiring acoustic evidence separate from text-only edits."""
+
+    suggest: Scorer
+    propose: Scorer
+
+    def __call__(self, left: str, original: str, right: str) -> str | None:
+        return self.suggest(left, original, right)
 
 
 @dataclass(frozen=True)
@@ -101,7 +113,7 @@ def _choose(original: str, scores: dict[str, float], baseline: float | None) -> 
     return best if score >= max(0.001, 30 * runner_up) else None
 
 
-def load_scorer() -> Scorer:
+def load_scorer() -> ContextScorer:
     """Load only a previously cached CPU model. Never send lecture text elsewhere."""
     try:
         import torch
@@ -115,8 +127,18 @@ def load_scorer() -> Scorer:
 
     vocab = tokenizer.get_vocab()
 
-    def suggest(left: str, original: str, right: str) -> str | None:
+    def masked(left: str, right: str):
         """Score the designated mask only, even if the lecture quotes '[MASK]'."""
+        before = tokenizer.encode(left, add_special_tokens=False)[-64:]
+        after = tokenizer.encode(right, add_special_tokens=False)[:64]
+        tokens = [tokenizer.cls_token_id, *before, tokenizer.mask_token_id,
+                  *after, tokenizer.sep_token_id]
+        with torch.inference_mode():
+            # Project only the mask through the large Hebrew vocabulary.
+            hidden = model.bert(input_ids=torch.tensor([tokens])).last_hidden_state
+            return model.cls(hidden[0, len(before) + 1]).softmax(dim=-1)
+
+    def suggest(left: str, original: str, right: str) -> str | None:
         original = original.replace("״", '"')
         if '"' in original and original not in _ALTERNATIVES:
             if not _REFERENCE.search(left) or _NUMERAL.fullmatch(original.replace('"', '')):
@@ -124,21 +146,61 @@ def load_scorer() -> Scorer:
         candidates = _variants(original, vocab)
         if not candidates:
             return None
-        before = tokenizer.encode(left, add_special_tokens=False)[-64:]
-        after = tokenizer.encode(right, add_special_tokens=False)[:64]
-        tokens = [tokenizer.cls_token_id, *before, tokenizer.mask_token_id,
-                  *after, tokenizer.sep_token_id]
-        with torch.inference_mode():
-            logits = model(input_ids=torch.tensor([tokens])).logits[0, len(before) + 1]
-            probabilities = logits.softmax(dim=-1)
+        probabilities = masked(left, right)
         scores = {word: float(probabilities[vocab[word]]) for word in candidates}
         baseline = float(probabilities[vocab[original]]) if original in vocab else None
         return _choose(original, scores, baseline)
 
-    return suggest
+    def propose(left: str, original: str, right: str) -> str | None:
+        """Reconsider even a dictionary word, but never authorize changing it here."""
+        if original not in vocab:
+            return None
+        if left.endswith(", "):
+            # Whisper may insert a comma in the middle of a grammatical unit.
+            probabilities = masked(left.replace(",", ""), right.replace(",", ""))
+            token = int(probabilities.argmax())
+            best = tokenizer.convert_ids_to_tokens(token)
+            if (float(probabilities[token]) >= 0.1 and float(probabilities[vocab[original]]) < 0.0001
+                    and re.fullmatch("[א-ת]{3,}", best)):
+                return best
+        elif original.endswith("ף"):
+            # Final /f/ and /v/ can both produce real words in Hebrew.
+            candidates = [original[:-1] + end for end in "בו" if original[:-1] + end in vocab]
+            if candidates:
+                probabilities = masked(left, right)
+                score, best = max((float(probabilities[vocab[word]]), word) for word in candidates)
+                if score >= max(1e-5, 100 * float(probabilities[vocab[original]])):
+                    return best
+        return None
+
+    return ContextScorer(suggest, propose)
 
 
-def proofread(texts: Sequence[str], scorer: Scorer | None = None) -> tuple[list[str], list[Correction]]:
+def acoustic_edits(texts: Sequence[str], index: int, propose: Scorer,
+                   confirm: Callable[[int, int, str, str], bool],
+                   existing: list[Correction]) -> list[Correction]:
+    """Remove a suspected false pause only with independent speech evidence."""
+    text = texts[index]
+    result = []
+    for match in _REVIEW.finditer(text):
+        if any(match.start() < e.start + len(e.before) and match.end() > e.start for e in existing):
+            continue
+        pause = bool(match[1])
+        position = match.start(2 if pause else 3)
+        original = match[2] or match[3]
+        radius = 1 if pause else 2
+        left = " ".join([*texts[max(0, index - radius):index], text[:position]])
+        right = " ".join([text[match.end():], *texts[index + 1:index + radius + 1]])
+        candidate = propose(left, original, right)
+        if candidate and confirm(index, position, original, candidate):
+            after = " " + candidate if pause else candidate
+            result.append(Correction(index, match.start(), match[0], after, "dictabert+audio"))
+    return result
+
+
+def proofread(texts: Sequence[str], scorer: Scorer | None = None, *,
+              quotations: dict[int, list[Correction]] | None = None,
+              confirm: Callable[[int, int, str, str], bool] | None = None) -> tuple[list[str], list[Correction]]:
     """Use adjacent ASR segments as context while keeping every source index."""
     changes = []
     revised = []
@@ -155,6 +217,12 @@ def proofread(texts: Sequence[str], scorer: Scorer | None = None) -> tuple[list[
             if "מצווה" in match[0] and match.end() == len(text) and following:
                 continue
             edits.append(Correction(index, match.start(1), match[1], _ALTERNATIVES[match[1]], "legal-context"))
+        references = (quotations or {}).get(index, [])
+        if references:
+            edits = [e for e in edits if not any(
+                e.start < ref.start + len(ref.before) and e.start + len(e.before) > ref.start
+                for ref in references)]
+            edits.extend(references)
         if scorer is not None:
             preceding = " ".join(texts[max(0, index - 2):index])
             for match in _CANDIDATE.finditer(text):
@@ -165,6 +233,8 @@ def proofread(texts: Sequence[str], scorer: Scorer | None = None) -> tuple[list[
                 candidate = scorer(left, match[0], right)
                 if candidate:
                     edits.append(Correction(index, match.start(), match[0], candidate, "dictabert"))
+        if confirm is not None and isinstance(scorer, ContextScorer):
+            edits.extend(acoustic_edits(texts, index, scorer.propose, confirm, edits))
         edits.sort(key=lambda edit: edit.start)
         for edit in reversed(edits):
             text = text[:edit.start] + edit.after + text[edit.start + len(edit.before):]

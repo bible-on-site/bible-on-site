@@ -70,7 +70,12 @@ def diarize(engine, recording: Path, stream: int | None) -> list[Turn]:
     if engine.sample_rate != SAMPLE_RATE:
         raise ValueError("Speaker model and recording sample rates do not match.")
     decoded = decode_media(recording, audio_stream=stream)
-    result = engine.process(decoded.samples).sort_by_start_time()
+    return diarize_samples(engine, decoded.samples)
+
+
+def diarize_samples(engine, samples: object) -> list[Turn]:
+    """Share decoded mono samples with the optional second recognition pass."""
+    result = engine.process(samples).sort_by_start_time()
     return [Turn(r.start, r.end, r.speaker) for r in result]
 
 

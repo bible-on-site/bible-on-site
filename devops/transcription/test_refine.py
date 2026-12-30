@@ -144,6 +144,40 @@ class RefinementTests(unittest.TestCase):
         self.loader.assert_not_called()
         self.scorer.assert_not_called()
 
+    def test_optional_reference_and_acoustic_pass_share_audio_and_verify_each_segment_once(self):
+        self.models.mkdir()
+        (self.models / "recheck").mkdir()
+        reference = b"verse\t" + "והיה עקב תשמעון את המשפטים".encode("utf8") + b"\n"
+        (self.models / "references.txt").write_bytes(reference)
+        raw = Transcript((
+            Segment(0, 3, "והיה איקר תשמון,"),
+            Segment(8, 10, "אדם, בשביל שבשבת זה לאף של גניבה."),
+        ), "he", 1, 20, {"audio": {"selected_audio_stream": 0}})
+        with materialize_source(str(self.recording)) as source:
+            manifest = export_transcript(source, raw, self.root / "raw", ExportOptions()).directory
+        verify = Mock(return_value="אדם יודע שבשבת זה לאו של גניבה.")
+        self.scorer.return_value = proofread.ContextScorer(
+            Mock(return_value=None), Mock(side_effect=["יודע", "לאו"]),
+        )
+        samples = range(20 * 16000)
+        with (patch.object(refine.relisten, "load_verifier", return_value=verify),
+              patch.object(refine, "decode_media", return_value=Mock(samples=samples)) as decode):
+            processor = refine.LessonProcessor(self.models)
+            result = processor.refine(manifest / "transcript.json", str(self.recording), self.output)
+            decode.assert_called_once()
+            self.engine.process.assert_called_once_with(samples)
+            verify.assert_called_once_with(samples[16000:17 * 16000])
+            self.engine.sample_rate = 48000
+            with self.assertRaisesRegex(ValueError, "sample rates"):
+                processor.refine(manifest / "transcript.json", str(self.recording), self.output)
+        lesson = json.loads((result.directory / "transcript.json").read_bytes())["lesson"]
+        self.assertEqual(lesson["provenance"]["rechecked_segments"], [1])
+        self.assertEqual(lesson["provenance"]["reference_sha256"], hashlib.sha256(reference).hexdigest())
+        self.assertEqual(lesson["provenance"]["recheck_revision"], refine.relisten.REVISION)
+        self.assertEqual([e["method"] for e in lesson["corrections"]],
+                         ["verse", "dictabert+audio", "dictabert+audio"])
+        self.assertEqual(lesson["passages"][1]["text"], "אדם יודע שבשבת זה לאו של גניבה.")
+
     def test_refine_cli_handles_hebrew_paths_on_legacy_windows_pipes(self):
         for error in (None, OSError("הקלטה חסרה")):
             stdout = self.enterContext(TextIOWrapper(BytesIO(), encoding="cp1252"))

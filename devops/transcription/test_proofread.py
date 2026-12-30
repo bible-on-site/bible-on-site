@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, Mock, patch
 from devops.transcription.proofread import (
     MODEL,
     REVISION,
+    ContextScorer,
     Correction,
     _choose,
     _variants,
@@ -113,15 +114,18 @@ class DictaBertScorerTests(unittest.TestCase):
 
         vocab.update({
             "חומד": 8, "חומר": 9, "לקרב": 10, "לקלף": 11,
-            'יו"ד': 12, 'יו"ט': 13, 'יו"ר': 14,
+            'יו"ד': 12, 'יו"ט': 13, 'יו"ר': 14, "לאף": 15, "לאו": 16, "בשביל": 17,
+            "יודע": 18, "חורף": 19,
         })
         tokenizer = SimpleNamespace(cls_token_id=1, mask_token_id=2, sep_token_id=3, get_vocab=lambda: vocab, encode=encode)
+        tokenizer.convert_ids_to_tokens = {index: word for word, index in vocab.items()}.__getitem__
         self.tokenizer_loader = Mock(return_value=tokenizer)
         self.model_loader = Mock()
-        self.model = self.model_loader.return_value.eval.return_value
-        self.logits = MagicMock()
-        self.model.return_value.logits = self.logits
-        self.softmax = self.logits.__getitem__.return_value.softmax
+        model = self.model_loader.return_value.eval.return_value
+        self.model = model.bert
+        self.hidden = MagicMock()
+        self.model.return_value.last_hidden_state = self.hidden
+        self.softmax = model.cls.return_value.softmax
         self.inference = Mock(side_effect=nullcontext)
         modules = {
             "torch": SimpleNamespace(tensor=lambda batch: batch, inference_mode=self.inference),
@@ -146,7 +150,7 @@ class DictaBertScorerTests(unittest.TestCase):
         self.assertEqual(self.prefer(left, "אווירה", right), "עבירה")
         self.inference.assert_called_once_with()
         self.model.assert_called_once_with(input_ids=[[1] + [6] * 63 + [2, 2, 2] + [7] * 63 + [3]])
-        self.logits.__getitem__.assert_called_once_with((0, 65))
+        self.hidden.__getitem__.assert_called_once_with((0, 65))
         self.softmax.assert_called_once_with(dim=-1)
 
     def test_rejects_unknown_or_unchanged_words_before_inference(self):
@@ -154,6 +158,42 @@ class DictaBertScorerTests(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIsNone(self.prefer("", word, ""))
         self.model.assert_not_called()
+
+    def test_recheck_considers_real_words_without_automatically_changing_them(self):
+        propose = self.prefer.propose
+        self.assertIsNone(propose("", "לאידוע", ""))
+        self.assertIsNone(propose("", "חורף", ""))
+        self.assertIsNone(propose("", "יודע", ""))
+        self.model.assert_not_called()
+        for base, expected in [(1e-7, "לאו"), (0.04, None)]:
+            self.softmax.return_value = {15: base, 16: 0.00004}
+            self.assertEqual(propose("ממש ", "לאף", " של"), expected)
+        for value, predicted, expected in [(0.17, 18, "יודע"), (0.09, 18, None), (0.2, 2, None)]:
+            probabilities = MagicMock()
+            probabilities.argmax.return_value = predicted
+            probabilities.__getitem__.side_effect = {17: 0.000001, predicted: value}.__getitem__
+            self.softmax.return_value = probabilities
+            self.assertEqual(propose("אדם, ", "בשביל", " שבשבת"), expected)
+
+    def test_only_confirmed_audio_proposals_repair_a_pause_or_a_final_sound(self):
+        raw = ["ממש לאף של גניבה.", "אדם, בשביל שבשבת הוא נח."]
+        scorer = ContextScorer(Mock(return_value=None), Mock(side_effect=["לאו", "יודע"] * 2))
+        self.assertEqual(proofread(raw, scorer), (raw, []))
+        self.assertEqual(proofread(raw, scorer, confirm=Mock(return_value=False)), (raw, []))
+        confirm = Mock(return_value=True)
+        edited, changes = proofread(raw, scorer, confirm=confirm)
+        self.assertEqual(edited, ["ממש לאו של גניבה.", "אדם יודע שבשבת הוא נח."])
+        self.assertEqual(changes[1], Correction(1, 3, ", בשביל", " יודע", "dictabert+audio"))
+        confirm.assert_called_with(1, 5, "בשביל", "יודע")
+
+    def test_reference_phrase_has_priority_over_overlapping_lexical_and_audio_edits(self):
+        phrase = "האצלות, אווירות של אחרים"
+        quotation = Correction(0, 0, phrase, "נוסח המקור", "commentary")
+        scorer = ContextScorer(Mock(), Mock())
+        revised, changes = proofread([phrase], scorer, quotations={0: [quotation]}, confirm=self.fail)
+        self.assertEqual((revised, changes), (["נוסח המקור"], [quotation]))
+        scorer.suggest.assert_not_called()
+        scorer.propose.assert_not_called()
 
     def test_alternatives_are_generated_even_for_unseen_words(self):
         vocab = {"לכתוב": 1, "להכתיב": 2, "לכתיב": 3, "סיפור": 4, "ספר": 5}
@@ -227,6 +267,9 @@ class CachedHebrewModelTests(unittest.TestCase):
 
     def test_context_decides_between_same_sounding_words(self):
         scorer = load_scorer()
+        self.assertEqual(scorer.propose("למשל שבת, באופן כללי אדם, ", "בשביל",
+                                        " שבשבת הוא לא נוסע לעבודה. אבל"), "יודע")
+        self.assertIsNone(scorer.propose("הוא לא אמר ", "לאף", " אחד."))
         for source, expected in [
             ("יש כאלה שרוצים לקרף אנשים אחרים", "יש כאלה שרוצים לקרב אנשים אחרים"),
             ("הוא ניסה לקרף את התפוח.", "הוא ניסה לקלף את התפוח."),

@@ -157,6 +157,10 @@ tar -xf "$models/segmenter.tar.bz2" -C $models "$segmenter/model.onnx"
 Copy-Item "$models/$segmenter/model.onnx" "$models/segmentation.onnx"
 curl.exe -fSL "$release/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx" -o "$models/embedding.onnx"
 
+# Optional quotation matching and acoustic verification for Hebrew lessons
+python -m devops.transcription.build_references --lesson-models $models
+hf download ivrit-ai/whisper-large-v3-turbo-ct2 --revision 72ad623a37947395efcc3933132353790e5a12f5 --local-dir "$models/recheck" config.json preprocessor_config.json model.bin tokenizer.json vocabulary.json
+
 python -m devops.transcription lesson.wav --compute-type float16 --lesson-models $models
 ```
 
@@ -177,6 +181,24 @@ competing spellings. It checks unfamiliar abbreviations for letter names
 in reference contexts, protecting Hebrew numerals and known abbreviations.
 Close competing scores leave the original in place. The score cutoffs are
 heuristics and do not estimate transcription accuracy.
+
+Two local resources enable further checks. Each is optional. The lesson
+manifest records which ones ran and the source or model digests.
+
+- Build `references.txt` once from the repository root with the command above.
+  It reads the app's Tanakh and historical Hebrew commentaries from the bundled
+  SQLite databases. The pass compares short clauses against verse openings
+  and word pairs in those sources. It keeps the observed number of words and
+  refuses ambiguous matches. The index stays local and can be regenerated
+  when the source pack changes.
+- With the pinned `recheck` directory present, the pass checks all five model
+  files and loads the second recognizer on CPU. It reconsiders suspect words
+  after a comma and ambiguous final consonants, including dictionary words.
+  DictaBERT proposes a reading. Whisper Turbo independently transcribes
+  the segment with seven seconds of surrounding audio on either side. No
+  suggested words or transcript are sent to this recognizer. An edit requires
+  the same word between the same immediate neighbors, without a competing
+  original reading. The extra pass runs only for segments with proposals.
 
 To run the optional regression cases against the pinned model offline, set
 `$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run
