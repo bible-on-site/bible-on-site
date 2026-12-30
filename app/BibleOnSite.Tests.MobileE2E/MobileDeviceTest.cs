@@ -51,6 +51,19 @@ public abstract class MobileDeviceTest : IAsyncLifetime
     // on the scenario's app restart instead of holding per-test session caps.
     protected virtual IReadOnlyDictionary<string, string>? LaunchEnvironment => null;
 
+    /// <summary>
+    /// Connect with a guaranteed process replacement. The environment-matching
+    /// soft reset (#4557) skips termination, which is correct between scenarios
+    /// but wrong for a scenario whose subject is the relaunch itself: state
+    /// that must survive in app data, or layout that must recompose from a cold
+    /// start, is proven only when the process actually restarts.
+    /// </summary>
+    protected void ReconnectWithFreshProcess()
+    {
+        _session.InvalidateProcessEnvironment();
+        Connect();
+    }
+
     public virtual ValueTask InitializeAsync()
     {
         Assert.SkipWhen(E2eSelection.IsExcluded(TestContext.Current),

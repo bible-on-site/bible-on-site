@@ -172,6 +172,23 @@ public sealed class IosStartupChannelTests
     }
 
     [Fact]
+    public void FreshProcessReconnectInvalidatesBeforeAcquiring()
+    {
+        var executor = new ChannelExecutor("iOS");
+        var session = CreateIosSession(executor);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
+
+        test.ReconnectFreshNow();
+
+        // Relaunch-semantic scenarios prove persistence or cold-start
+        // recomposition only when the process actually restarts: invalidating
+        // after the acquire would leave the environment-matching soft reset
+        // re-navigating the very process under test.
+        Assert.Equal(1, session.Invalidations);
+        Assert.Equal(1, Assert.Single(session.InvalidationsAtAcquire));
+    }
+
+    [Fact]
     public void ChannelStillFaultingAfterRepairFailsTheConnect()
     {
         var executor = new ChannelExecutor("iOS") { Faulted = true, StaysFaulted = true };
@@ -235,10 +252,12 @@ public sealed class IosStartupChannelTests
         public void InvalidateProcessEnvironment() => Invalidations++;
         private readonly AppiumDriver _driver = driver;
         public List<IReadOnlyDictionary<string, string>?> Environments { get; } = [];
+        public List<int> InvalidationsAtAcquire { get; } = [];
         public int Acquisitions => Environments.Count;
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
         {
             Environments.Add(environment);
+            InvalidationsAtAcquire.Add(Invalidations);
             Adapter.RestartApp(_driver, environment);
         }
     }
@@ -258,6 +277,7 @@ public sealed class IosStartupChannelTests
         protected override TimeSpan LiveChannelProbe => TimeSpan.FromMilliseconds(700);
         public PerekPage StartupPage => Page;
         public void ConnectNow() => Connect();
+        public void ReconnectFreshNow() => ReconnectWithFreshProcess();
     }
 
     private sealed class ListOutput(List<string> lines) : ITestOutputHelper
