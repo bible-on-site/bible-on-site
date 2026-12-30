@@ -145,7 +145,7 @@ it.each([false, true])(
 		);
 		expect(screen.getByTestId("verse")).toBe(verse);
 		// Custom text replaces the stem; the canonical final mem suffix remains.
-		expect(verse).toHaveTextContent(`${ordinary} שםם שד-י`);
+		expect(verse).toHaveTextContent(`${ordinary} שםם שַׁדַּ-י`);
 		expect(subscribe).toHaveBeenCalledTimes(2);
 	},
 );
@@ -172,8 +172,8 @@ it("preserves multi-word qri, maqaf spacing, ktiv and recitation wrapper coordin
 		wrapped,
 	);
 	const { container } = render(<p>{content}</p>);
-	expect(container.textContent).toBe("בָּא־א-להים (א-להים ה')  ");
-	expect(container.querySelector(".qri")).toHaveTextContent("(א-להים ה')");
+	expect(container.textContent).toBe("בָּא־א-להים (אֱ-לֹהִים ה')  ");
+	expect(container.querySelector(".qri")).toHaveTextContent("(אֱ-לֹהִים ה')");
 	expect(container.querySelector(".qri [data-qri-label]")).toBeInTheDocument();
 	expect(container.querySelector("label")).toBeNull();
 	expect(
@@ -183,7 +183,7 @@ it("preserves multi-word qri, maqaf spacing, ktiv and recitation wrapper coordin
 		[5, 3],
 	]);
 	expect(container.querySelector('[data-word="5:3"]')).toHaveTextContent(
-		"א-להים ה'",
+		"אֱ-לֹהִים ה'",
 	);
 	expect(screen.getByTestId("ptuha")).toBeInTheDocument();
 	expect(screen.getByTestId("stuma")).toBeInTheDocument();
@@ -240,54 +240,59 @@ it("preserves linked segment ranges and word coordinates across preference chang
 it("pre-renders עשרת הדברות variants with mode-dependent maqaf spaces", () => {
 	const { container } = render(
 		<p>
-			{renderSegmentRange(
-				[qri("לֹֽ֣א"), qri("יִהְיֶֽה־"), qri("לְךָ֛֩")],
-				0,
-				2,
-				2,
-				() => null,
-				() => null,
-				"qri",
-				undefined,
-				70,
-			).content}
+			{
+				renderSegmentRange(
+					[qri("לֹֽ֣א"), qri("יִהְיֶֽה־"), qri("לְךָ֛֩")],
+					0,
+					2,
+					2,
+					() => null,
+					() => null,
+					"qri",
+					undefined,
+					70,
+				).content
+			}
 		</p>,
 	);
-	expect(container.querySelector('[data-taamim-variant="meshulav"]')).toHaveTextContent("לֹֽ֣א");
-	expect(container.querySelector('[data-taamim-variant="tachton"]')).toHaveTextContent("לֹֽא־");
-	expect(container.querySelector('[data-taamim-variant="elyon"]')).toHaveTextContent("לֹ֣א");
+	expect(
+		container.querySelector('[data-taamim-variant="meshulav"]'),
+	).toHaveTextContent("לֹֽ֣א");
+	expect(
+		container.querySelector('[data-taamim-variant="tachton"]'),
+	).toHaveTextContent("לֹֽא־");
+	expect(
+		container.querySelector('[data-taamim-variant="elyon"]'),
+	).toHaveTextContent("לֹ֣א");
 	// The first space exists only in the upper/combined forms; the second is
 	// absent in those forms but exists in טעם תחתון.
 	expect(container.textContent).toContain("לְךָ֛֩");
-	expect(container.querySelectorAll('[data-taamim-variant]')).toHaveLength(12);
+	expect(container.querySelectorAll("[data-taamim-variant]")).toHaveLength(12);
 });
 
 it("keeps עשרת הדברות coordinates aligned across parasha-marker segments", () => {
 	const { container } = render(
 		<p>
-			{renderSegmentRange(
-				[
-					qri("לֹ֥֖א"),
-					qri("תִּֿרְצָֽ֖ח׃"),
-					{ type: "stuma" },
-					qri("לֹ֣֖א"),
-					qri("תִּֿנְאָֽ֑ף׃"),
-				],
-				0,
-				4,
-				12,
-				() => null,
-				() => null,
-				"qri",
-				undefined,
-				70,
-			).content}
+			{
+				renderSegmentRange(
+					[qri("לֹ֥֖א"), qri("תִּֿרְצָֽ֖ח׃"), { type: "stuma" }, qri("לֹ֣֖א"), qri("תִּֿנְאָֽ֑ף׃")],
+					0,
+					4,
+					12,
+					() => null,
+					() => null,
+					"qri",
+					undefined,
+					70,
+				).content
+			}
 		</p>,
 	);
-	const words = [...container.querySelectorAll('[data-taamim-variant="elyon"]')].map((el) => el.textContent);
+	const words = [
+		...container.querySelectorAll('[data-taamim-variant="elyon"]'),
+	].map((el) => el.textContent);
 	expect(words).toEqual(["לֹ֖א", "תִּרְצָֽח׃", "לֹ֖א", "תִּנְאָֽף׃"]);
 });
-
 
 it("masks divine names inside every pre-rendered cantillation variant", () => {
 	const { container } = render(
@@ -321,7 +326,9 @@ it("uses the neutral perek default when clipping entity-ref runs outside cantill
 		() => null,
 		"qri",
 		(entry, children, key) => (
-			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+			<a key={key} href={`/pedia/${entry}`}>
+				{children}
+			</a>
 		),
 	);
 	const { container } = render(<p>{content}</p>);
@@ -340,7 +347,9 @@ it("returns empty content when a non-linked clipped range is empty and preserves
 		() => null,
 		"qri",
 		(entry, children, key) => (
-			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+			<a key={key} href={`/pedia/${entry}`}>
+				{children}
+			</a>
 		),
 	);
 	expect(empty).toEqual([]);
@@ -355,7 +364,9 @@ it("returns empty content when a non-linked clipped range is empty and preserves
 		() => null,
 		"qri",
 		(entry, children, key) => (
-			<a key={key} href={`/pedia/${entry}`}>{children}</a>
+			<a key={key} href={`/pedia/${entry}`}>
+				{children}
+			</a>
 		),
 	);
 	const { container } = render(<p>{partial}</p>);

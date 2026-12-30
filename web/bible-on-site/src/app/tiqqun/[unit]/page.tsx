@@ -21,14 +21,15 @@ import {
 	getParashaDivisions,
 	type OccasionReading,
 } from "@/data/parasha/tiqqun-readings";
-import type { ReadingUnit } from "@/lib/reading/contract";
 import {
 	getScrollColumns,
 	getScrollColumnsForUnit,
 } from "@/data/parasha/torah-scroll";
+import type { ReadingUnit } from "@/lib/reading/contract";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
+import cloth from "../cloth.module.css";
 import { ScrollStage } from "./components/ScrollColumn";
 import { TiqqunReader } from "./components/TiqqunReader";
 import styles from "./tiqqun.module.css";
@@ -99,19 +100,22 @@ function ParashaReading({ unit }: { unit: ReadingUnit }) {
 				</Link>
 			</nav>
 			<h1 className={styles.heading}>
-				פרשת {unit.heading}
+				<span className={cloth.embroidered}>פרשת {unit.heading}</span>
 				<span className={styles.refSpan}>
 					{parashaRefSpan(unit)}, עמודים {toLetters(columns[0].number)}-
 					{toLetters(columns[columns.length - 1].number)}
 				</span>
 			</h1>
 			<TiqqunReader
+				title={`פרשת ${unit.heading}`}
 				divisions={getParashaDivisions(unit)}
 				startLabel="לתחילת הפרשה"
 			>
 				<ScrollStage columns={columns} />
 			</TiqqunReader>
-			<HaftaraSection unit={unit} entityRefsByPerek={{}} />
+			<div className={styles.haftarah}>
+				<HaftaraSection unit={unit} entityRefsByPerek={{}} />
+			</div>
 			<nav className={styles.unitNav} aria-label="ניווט בין פרשיות">
 				{prev && (
 					<Link href={tiqqunHref(prev.slug)} rel="prev">
@@ -140,7 +144,9 @@ function SpecialReading({ reading }: { reading: OccasionReading }) {
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
 			</nav>
-			<h1 className={styles.heading}>{occasion.name}</h1>
+			<h1 className={styles.heading}>
+				<span className={cloth.embroidered}>{occasion.name}</span>
+			</h1>
 			<ul className={styles.notes}>
 				{withWeeklyParasha && (
 					<li>
@@ -155,7 +161,11 @@ function SpecialReading({ reading }: { reading: OccasionReading }) {
 				))}
 			</ul>
 			{scrolls.length > 0 && (
-				<TiqqunReader divisions={divisions} startLabel="לתחילת הקריאה">
+				<TiqqunReader
+					title={occasion.name}
+					divisions={divisions}
+					startLabel="לתחילת הקריאה"
+				>
 					{scrolls.map((ranges, index) => (
 						<ScrollStage
 							// biome-ignore lint/suspicious/noArrayIndexKey: scrolls are positional
@@ -170,11 +180,13 @@ function SpecialReading({ reading }: { reading: OccasionReading }) {
 				</TiqqunReader>
 			)}
 			{haftarot.length > 0 && (
-				<HaftaraVariants
-					haftarot={haftarot}
-					notes={[]}
-					entityRefsByPerek={{}}
-				/>
+				<div className={styles.haftarah}>
+					<HaftaraVariants
+						haftarot={haftarot}
+						notes={[]}
+						entityRefsByPerek={{}}
+					/>
+				</div>
 			)}
 		</>
 	);
@@ -188,7 +200,7 @@ export default async function TiqqunUnitPage({
 	const reading = resolveReading((await params).unit);
 	const fonts = [hebrewSerif, taameyD].map((font) => font.variable).join(" ");
 	return (
-		<main className={`${styles.page} ${fonts}`}>
+		<main className={`${styles.page} ${cloth.cloth} ${fonts}`}>
 			<ReaderSettings />
 			{"special" in reading ? (
 				<SpecialReading reading={reading.special} />

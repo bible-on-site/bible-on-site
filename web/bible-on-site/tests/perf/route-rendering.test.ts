@@ -162,8 +162,9 @@ test.describe("Route Rendering Modes", () => {
 		});
 
 		test("the Tiqqun hub, all 54 parashot and the special days are prerendered", () => {
+			// The hub names the weekly parasha, so it is regenerated hourly.
+			expect(manifest.routes["/tiqqun"]?.initialRevalidateSeconds).toBe(3600);
 			for (const route of [
-				"/tiqqun",
 				...Array.from(
 					{ length: 54 },
 					(_, index) => `/tiqqun/${parashaCanonicalSlug(index + 1)}`,

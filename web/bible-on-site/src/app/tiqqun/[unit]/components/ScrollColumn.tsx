@@ -152,15 +152,17 @@ function Rows({
 					// biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
 					key={index}
 					style={
-						side === "written"
-							? ({
-									"--stretch": letterStretch(row, column).toFixed(3),
-								} as CSSProperties)
-							: undefined
+						{
+							"--row": index + 1,
+							...(side === "written" && {
+								"--stretch": letterStretch(row, column).toFixed(3),
+							}),
+						} as CSSProperties
 					}
 					className={styles.row}
 					data-row={index + 1}
 					data-starts={rowStarts(row).join(" ") || undefined}
+					data-opening={index === column.unitStartRow ? "" : undefined}
 					id={
 						isAnchored && index === column.unitStartRow
 							? `${side}-${UNIT_START_ANCHOR}`
