@@ -25,6 +25,7 @@ import { prepareIosProcessInspector } from "./ios-process-inspector.mjs";
 import { copyIosCrashReports } from "./ios-crash-reports.mjs";
 import { exitCode, phaseRecorder, remainingBudget } from "./shutdown-budget.mjs";
 import { prepareDiscoveryEvidence } from "./ios-discovery-evidence.mjs";
+import { startHostUtilization } from "./host-utilization.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const runStarted = Date.now();
@@ -33,6 +34,15 @@ if (!["android", "ios"].includes(platform)) throw new Error("Set MOBILE_PLATFORM
 if (!process.env.MOBILE_UDID) throw new Error("Set MOBILE_UDID to the emulator/simulator identifier.");
 const artifacts = resolve(process.env.MOBILE_E2E_ARTIFACTS ?? resolve(directory, "../.artifacts/mobile-e2e", platform));
 mkdirSync(artifacts, { recursive: true });
+// Host-utilization evidence (#2121): the xcode fleet is scarce and its hosts
+// are small, so every shard's CPU budget is contested — the first profile
+// (run 52625918828) showed a zero-idle 3-core host whose Spotlight indexing
+// alone burned ~220 core-seconds per suite. This stream is how fleet-efficiency
+// remediations prove their effect in the artifacts of the very runs they ship
+// in. Measured on the mac fleet only — Android lanes answer a different fleet
+// question and top/sysctl are macOS paths. Starts before boot and install so
+// the whole pilot is covered.
+const hostUtilization = process.platform === "darwin" ? startHostUtilization({ artifacts }) : undefined;
 // Coverage evidence is per-run state: a stale record from an earlier run must
 // never attribute its automation ids to tests of this run (#2085).
 rmSync(resolve(artifacts, "coverage-evidence"), { recursive: true, force: true });
@@ -273,6 +283,11 @@ try {
   const deadlineMs = Number(process.env.MOBILE_E2E_PILOT_DEADLINE_MS);
   const phase = phaseRecorder(resolve(artifacts, "pilot-phases.jsonl"));
   const budget = (capMs) => Math.min(capMs, remainingBudget(deadlineMs, 3000));
+  try {
+    await phase("host-utilization", () => hostUtilization?.stop());
+  } catch (error) {
+    console.error("Could not finish host-utilization evidence:", error);
+  }
   try {
     await phase("test-host-shutdown", () => shutdownMonitor?.stop());
   } catch (error) {

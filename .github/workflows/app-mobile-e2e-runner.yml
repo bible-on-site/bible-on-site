@@ -97,6 +97,19 @@ jobs:
       # that obfuscated builds still launch (#2708, #2373).
       MAUI_WORKLOAD_SET_ANDROID: "11.0.100.1"
     steps:
+      # Spotlight indexing is pure waste on an ephemeral CI runner: nothing
+      # here is ever searched, yet the measured host-utilization profile
+      # (run 52625918828) shows mds/mds_stores burning ~220 core-seconds of
+      # a zero-idle 3-core host per iOS suite — indexing the very artifacts
+      # and simulator writes the run itself produces. Disable before any
+      # file-write activity so the churn never starts; the host-utilization
+      # probe measures the effect in this run's own artifacts.
+      - name: Disable Spotlight indexing
+        if: runner.os == 'macOS'
+        run: |
+          sudo -n mdutil -i off /
+          mdutil -s /
+
       - name: Checkout
         uses: actions/checkout@v7
 
