@@ -1,5 +1,6 @@
 """Verify Hebrew lesson corrections without loading or downloading model weights."""
 
+import os
 import sys
 import unittest
 from contextlib import nullcontext
@@ -10,6 +11,7 @@ from devops.transcription.proofread import (
     MODEL,
     REVISION,
     Correction,
+    _choose,
     _variants,
     load_scorer,
     proofread,
@@ -109,7 +111,10 @@ class DictaBertScorerTests(unittest.TestCase):
             self.assertFalse(add_special_tokens)
             return [vocab.get(word, 0) for word in text.split()]
 
-        vocab.update({"חומד": 8, "חומר": 9})
+        vocab.update({
+            "חומד": 8, "חומר": 9, "לקרב": 10, "לקלף": 11,
+            'יו"ד': 12, 'יו"ט': 13, 'יו"ר': 14,
+        })
         tokenizer = SimpleNamespace(cls_token_id=1, mask_token_id=2, sep_token_id=3, get_vocab=lambda: vocab, encode=encode)
         self.tokenizer_loader = Mock(return_value=tokenizer)
         self.model_loader = Mock()
@@ -169,8 +174,69 @@ class DictaBertScorerTests(unittest.TestCase):
                 self.softmax.return_value = {4: original, 5: replacement}
                 self.assertEqual(self.prefer("", "אווירה", ""), "עבירה" if expected else None)
 
-    def test_split_recognition_requires_stronger_absolute_support(self):
+    def test_single_hypothesis_requires_absolute_support(self):
         for score, expected in [(0.0299, False), (0.03, True)]:
+            with self.subTest(score=score):
+                self.assertEqual(_choose("להיכשר", {"להיכשל": score}, None), "להיכשל" if expected else None)
+        for score, expected in [(0.00099, False), (0.001, True)]:
             with self.subTest(score=score):
                 self.softmax.return_value = {8: score}
                 self.assertEqual(self.prefer("", "חומט", ""), "חומד" if expected else None)
+
+    def test_final_consonant_adds_a_competitor_without_forcing_the_answer(self):
+        self.softmax.side_effect = [
+            {10: 0.00074, 11: 0.000013},
+            {10: 0.000036, 11: 0.17},
+            {10: 0.0002, 11: 0.0001},
+            {10: 1e-7, 11: 1e-9},
+        ]
+        self.assertEqual(self.prefer("שרוצים ", "לקרף", " אנשים"), "לקרב")
+        self.assertEqual(self.prefer("ניסה ", "לקרף", " תפוח"), "לקלף")
+        self.assertIsNone(self.prefer("", "לקרף", ""))
+        self.assertIsNone(self.prefer("", "לקרף", ""))
+        self.assertIsNone(self.prefer("", "לקלף", ""))
+        self.assertEqual(self.model.call_count, 4)
+
+    def test_abbreviations_require_a_reference_and_accept_both_quote_styles(self):
+        self.softmax.return_value = {12: 0.000056, 13: 0.000005, 14: 0.0}
+        revised, changes = proofread(['הגענו לפרק', 'יו"ת, ואחר כך לסימן יו״ת.'], self.prefer)
+        self.assertEqual(revised, ['הגענו לפרק', 'יו"ד, ואחר כך לסימן יו"ד.'])
+        self.assertEqual([c.before for c in changes], ['יו"ת', 'יו״ת'])
+        self.assertEqual([c.start for c in changes], [0, len('יו"ת, ואחר כך לסימן ')])
+        self.softmax.return_value = {12: 0.00001, 13: 0.18, 14: 0.0}
+        self.assertIsNone(self.prefer("פרק ", 'יו"ת', " שחל בשבת"))
+        self.softmax.return_value = {12: 1e-9, 13: 1e-12, 14: 0.0}
+        self.assertIsNone(self.prefer("פרק ", 'יו"ת', ""))
+
+    def test_protects_existing_abbreviations_and_hebrew_numerals_before_inference(self):
+        original = ['הלכות יו"ת', 'פרק יו"ט', 'פרק יו״ר', 'סימן קמ"ח', 'פרק ט"ו', 'דף ט״ז', 'פרק י"ד']
+        self.assertEqual(proofread(original, self.prefer), (original, []))
+        self.model.assert_not_called()
+
+    def test_unrelated_competitors_need_more_support_than_final_devoicing(self):
+        for score, expected in [(0.0004, None), (0.003, None), (0.02, "הונה")]:
+            with self.subTest(score=score):
+                self.assertEqual(_choose("הונע", {"הונה": score, "הונא": 0.0002}, None), expected)
+        self.assertIsNone(_choose("נקיי", {"נקי": 0.00014, "מקיי": 1e-10}, None))
+        self.assertIsNone(_choose("שייף", {"זייף": 0.00035, "שייב": 4e-7}, None))
+
+
+@unittest.skipUnless(os.environ.get("TRANSCRIPTION_TEST_HEBREW") == "1", "requires cached DictaBERT")
+class CachedHebrewModelTests(unittest.TestCase):
+    """Exercise the real tokenizer, model, candidate generation and thresholds offline."""
+
+    def test_context_decides_between_same_sounding_words(self):
+        scorer = load_scorer()
+        for source, expected in [
+            ("יש כאלה שרוצים לקרף אנשים אחרים", "יש כאלה שרוצים לקרב אנשים אחרים"),
+            ("הוא ניסה לקרף את התפוח.", "הוא ניסה לקלף את התפוח."),
+            ('הפרק שלנו הוא פרק יו"ת,', 'הפרק שלנו הוא פרק יו"ד,'),
+            ('התחלנו בפרק יו״ת של הספר', 'התחלנו בפרק יו"ד של הספר'),
+            ("את הלולף קונים לפני חג הסוכות.", "את הלולב קונים לפני חג הסוכות."),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(proofread([source], scorer)[0], [expected])
+        for text in ('הלכות יו"ט שחל בשבת', 'יו״ר הוועדה', 'סימן קמ"ח', "נקיי הדעת שבירושלים.",
+                     "הוא מחבר שני קרשים.", "לקלף תפוחים.", "שייף אותם ועשה אותם כמו חדשים,"):
+            with self.subTest(text=text):
+                self.assertEqual(proofread([text], scorer), ([text], []))

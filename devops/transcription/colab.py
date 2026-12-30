@@ -369,13 +369,13 @@ class ColabTranscriber:
         if not arguments or arguments[0] not in _ACTIONS:
             raise ValueError("Unsupported Colab CLI action")
         self._require_budget(arguments[0])
-        command = [*self._cli_prefix(), *arguments]
         environment = {
             **os.environ,
             "PYTHONUTF8": "1",
             "PYTHONIOENCODING": "utf-8",
         }
         if on_stdout_line is None:
+            command = [*self._cli_prefix(), *arguments]
             # The operator selects the executable. Actions are allowlisted and
             # all additional parameters are separate arguments, never shell input.
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
@@ -393,7 +393,7 @@ class ColabTranscriber:
             )
             completed = _CliResult(result.returncode, result.stdout, result.stderr)
         else:
-            completed = self._stream_cli(command, stdin_text=stdin_text, environment=environment,
+            completed = self._stream_cli(arguments, stdin_text=stdin_text, environment=environment,
                                          on_stdout_line=on_stdout_line)
         self._require_budget(arguments[0])
         if check and completed.returncode != 0:
@@ -411,17 +411,25 @@ class ColabTranscriber:
             raise RuntimeError(f"Google Colab CLI command 'colab {arguments[0]}' failed: {detail}")
         return completed
 
-    @staticmethod
     def _stream_cli(
-        command: list[str],
+        self,
+        requested_args: list[str],
         *,
         stdin_text: str | None,
         environment: dict[str, str],
         on_stdout_line: Callable[[str], None],
     ) -> _CliResult:
-        """Stream remote execution lines live so progress and checkpoints arrive incrementally."""
+        """Stream only the transcription worker on the active Colab session."""
+        session = self._session_name
+        if session is None or not _SESSION_PATTERN.fullmatch(session):
+            raise ValueError("Streaming requires a valid active Colab session.")
+        worker_args = ["exec", "-s", session, "--timeout", "0"]
+        if requested_args != worker_args:
+            raise ValueError("Streaming is restricted to the active Colab worker command.")
+        # Caller arguments are checked above but never passed to the process.
+        command = [*self._cli_prefix(), *worker_args]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        with subprocess.Popen(  # nosec B603 # Same validated argv as the non-streaming path.
+        with subprocess.Popen(  # nosec B603 # Resolved executable and fixed worker action.
             command,
             shell=False,
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,

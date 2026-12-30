@@ -14,8 +14,20 @@ _ALTERNATIVES = {
     "האווירות": "העבירות", "אריות": "עריות", "באריות": "בעריות",
     "חזר": 'חז"ל', 'חז"ן': 'חז"ל', "עונה": "אונאה",
 }
-_CANDIDATE = re.compile(r"""(?<!["'א-ת])\b(?:[א-ת]{4,}|חזר|חז"ן)\b(?!["'א-ת])""")
-_SOUNDS = ("אהע", "טתד", "בופ", "סשזצ", "חכק", "גק", "לר", "מנ")
+_CANDIDATE = re.compile(
+    r"""(?<![א-ת]["'״׳])\b(?:[א-ת]{1,6}["״][א-ת]|[א-ת]{4,}|חזר)\b(?!["'״׳][א-ת])"""
+)
+_REFERENCE = re.compile(r"\b[ובכלמהש]{0,3}(?:פרק|סימן|סעיף|אות|עמוד|דף|הלכה|משנה|פסוק|שער|חלק)\s+$")
+# Hebrew numerals, including the special forms for 15 and 16, are open-ended
+# references. Their absence from a language model's vocabulary proves nothing.
+_NUMERAL = re.compile(r"ת*[קרש]?(?:ט[וז]|[יכלמנסעפצ]?[אבגדהוזחט]?)")
+_LETTER_NAMES = frozenset(
+    "אלף בית גימל גמל דלת הא הי וו ואו ויו זין זיין חית טית יוד כף למד מם נון סמך עין פה פא צדי קוף ריש שין תו תיו".split()
+)
+# A voiceless consonant at the end of a word may stand for its voiced
+# counterpart. Keep competing hypotheses, even ones with a different stem.
+_VOICED = {"ף": "ב", "ט": "ד", "ת": "ד", "ק": "ג", "ס": "ז"}
+_SOUNDS = ("אהע", "טתד", "בופ", "סשזצץ", "חכקך", "גק", "לר", "מנ")
 _LAZINESS = re.compile(r"\b([ובכלמהש]{0,3})אצלות\b")
 _AUTHOR = re.compile(r"\bהוא מחבר\b")
 _AUTHOR_CONTEXT = re.compile(r"^(?:גם\s+)?(?:בביאור|דן|מביא|אומר|מסביר|כותב|מפרש|מזכיר|פוסק|מציין)\b")
@@ -41,19 +53,52 @@ def _variants(word: str, vocab: dict[str, int]) -> list[str]:
     if word in _ALTERNATIVES:
         target = _ALTERNATIVES[word]
         return [target] if target in vocab else []
-    if word in vocab or len(word) > 16:
+    if not word or word in vocab or len(word) > 16:
         return []
     candidates = set()
-    if word.startswith("ל"):
+    quoted = '"' in word
+    if word[-1] in _VOICED:
+        candidates.add(word[:-1] + _VOICED[word[-1]])
+    if not quoted and word.startswith("ל"):
         candidates.add("לה" + word[1:])
     for i, letter in enumerate(word):
         for group in _SOUNDS:
             if letter in group:
                 candidates.update(word[:i] + other + word[i + 1:] for other in group)
+        if quoted:
+            continue
         candidates.add(word[:i] + letter + word[i:])
         if i and letter == word[i - 1]:
             candidates.add(word[:i] + word[i + 1:])
     return sorted(candidate for candidate in candidates if candidate in vocab)
+
+
+def _choose(original: str, scores: dict[str, float], baseline: float | None) -> str | None:
+    """Compare plausible alternatives without treating a split word as probability zero."""
+    best = max(scores, key=scores.__getitem__)
+    score = scores[best]
+    if baseline is not None:
+        return best if score >= max(0.02, 30 * baseline) else None
+    reference = '"' in original and original not in _ALTERNATIVES
+    if reference and best.replace('"', '') not in _LETTER_NAMES:
+        return None
+    # Only an actual change of the final sound earns the lower threshold.
+    # Its mere presence among losing candidates says nothing about the stem.
+    voiced = original[-1] in _VOICED and best == original[:-1] + _VOICED[original[-1]]
+    if len(scores) == 1:
+        # A lone hypothesis cannot earn a relative preference by default.
+        minimum = 0.001 if voiced and not reference else 0.03
+        return best if score >= minimum else None
+    runner_up = max(value for word, value in scores.items() if word != best)
+    if score < 5 * runner_up:
+        return None
+    if reference:
+        return best if score >= 1e-6 else None
+    if voiced:
+        # Ranking a closed set is meaningful even when the mask alone
+        # admits thousands of other, phonetically unrelated completions.
+        return best if score >= 1e-5 else None
+    return best if score >= max(0.001, 30 * runner_up) else None
 
 
 def load_scorer() -> Scorer:
@@ -72,6 +117,10 @@ def load_scorer() -> Scorer:
 
     def suggest(left: str, original: str, right: str) -> str | None:
         """Score the designated mask only, even if the lecture quotes '[MASK]'."""
+        original = original.replace("״", '"')
+        if '"' in original and original not in _ALTERNATIVES:
+            if not _REFERENCE.search(left) or _NUMERAL.fullmatch(original.replace('"', '')):
+                return None
         candidates = _variants(original, vocab)
         if not candidates:
             return None
@@ -82,11 +131,9 @@ def load_scorer() -> Scorer:
         with torch.inference_mode():
             logits = model(input_ids=torch.tensor([tokens])).logits[0, len(before) + 1]
             probabilities = logits.softmax(dim=-1)
-        # Compare like-for-like single tokens. For a broken ASR word that
-        # tokenizes into multiple pieces, require stronger absolute support.
-        score, best = max((float(probabilities[vocab[word]]), word) for word in candidates)
-        minimum = max(0.02, 30 * float(probabilities[vocab[original]])) if original in vocab else 0.03
-        return best if score >= minimum else None
+        scores = {word: float(probabilities[vocab[word]]) for word in candidates}
+        baseline = float(probabilities[vocab[original]]) if original in vocab else None
+        return _choose(original, scores, baseline)
 
     return suggest
 

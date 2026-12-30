@@ -169,8 +169,19 @@ python -m devops.transcription.refine path/to/transcript.json lesson.wav --lesso
 ```
 
 The pass checks spelling, grammatical context across segment boundaries and
-common halakhic expressions. DictaBERT ranks phonetic spelling candidates and
-confusable words in context. Only a supported candidate can replace a word.
+common halakhic expressions. The cached DictaBERT masked language model
+ranks phonetic alternatives using up to two neighboring segments on each side.
+It receives a masked word in context without an instruction prompt. For
+unrecognized words, the pass considers final consonant devoicing and compares
+competing spellings. It checks unfamiliar abbreviations for letter names
+in reference contexts, protecting Hebrew numerals and known abbreviations.
+Close competing scores leave the original in place. The score cutoffs are
+heuristics and do not estimate transcription accuracy.
+
+To run the optional regression cases against the pinned model offline, set
+`$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run
+`python -m unittest devops.transcription.test_proofread` in that environment.
+
 The `lesson` section in the new manifest links to the first run and records
 the changes, acoustic turns and display passages. Edit offsets refer to the
 normalized source segment. Raw `transcription.segments` remain unchanged.

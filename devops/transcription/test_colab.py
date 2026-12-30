@@ -589,19 +589,41 @@ class ColabTranscriberTests(unittest.TestCase):
             self.assertIn(f"colab stop -s {name}", logs.output[-1])
             self.assertEqual([call.args[0][1:] for call in cli.call_args_list[-2:]], [["stop", "-s", name]] * 2)
 
-    def test_stream_cli_without_stdin_and_payload_validation(self):
+    def test_stream_rejects_inactive_sessions_and_non_worker_arguments_before_launch(self):
+        runner = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
+        with patch("devops.transcription.colab.subprocess.Popen") as popen:
+            for session, args in [
+                (None, ["exec", "-s", "lesson", "--timeout", "0"]),
+                ("--help", ["exec", "-s", "--help", "--timeout", "0"]),
+                ("lesson", ["exec", "-s", "other", "--timeout", "0"]),
+                ("lesson", ["exec", "-s", "lesson", "--timeout", "0", "--env", "X=1"]),
+                ("lesson", ["stop", "-s", "lesson"]),
+            ]:
+                runner._session_name = session
+                with self.subTest(args=args), self.assertRaisesRegex(ValueError, "Streaming"):
+                    runner._run_cli(args, on_stdout_line=self.fail)
+            popen.assert_not_called()
+
+    def test_stream_cli_uses_cli_prefix_and_active_worker_without_stdin(self):
+        config = ColabConfig(command=str(self.binary), auth="adc", cli_config="lesson sessions.json")
+        runner = ColabTranscriber(ModelConfig(), config)
+        runner._session_name = "lesson-1"
         with patch("devops.transcription.colab.subprocess.Popen", return_value=FakePopen(["ok\n"])) as popen:
             seen: list[str] = []
-            completed = ColabTranscriber._stream_cli(
-                ["colab", "sessions"],
-                stdin_text=None,
-                environment={"PYTHONUTF8": "1"},
+            completed = runner._run_cli(
+                ["exec", "-s", "lesson-1", "--timeout", "0"],
                 on_stdout_line=seen.append,
             )
             self.assertEqual(completed.returncode, 0)
             self.assertEqual(seen, ["ok"])
+            self.assertEqual(popen.call_args.args[0], [
+                str(self.binary.resolve()), "--auth", "adc", "--config", "lesson sessions.json",
+                "exec", "-s", "lesson-1", "--timeout", "0",
+            ])
+            self.assertIs(popen.call_args.kwargs["shell"], False)
             self.assertEqual(popen.call_args.kwargs["stdin"], DEVNULL)
 
+    def test_payload_validation(self):
         transcriber = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
         with self.assertRaisesRegex(RuntimeError, "corrupt or unreadable"):
             transcriber._parse_remote_payload(b"not-gzip")
