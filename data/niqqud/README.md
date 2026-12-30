@@ -4,14 +4,17 @@ This internal Rust library and CLI produce review candidates. They leave the
 Bible, recitation hashes and database unchanged. The first target is a known
 verse. Analysis of other Hebrew requires existing vowel points.
 
-From `data/`, run the following commands. Only `fetch` needs the network and
-`curl`. Give it a new directory under an existing parent.
+From `data/`, run the following commands. Only `fetch` and `fetch-letteris`
+need the network and `curl`. Give each a new path under an existing parent.
 
 ```sh
 cargo run -p niqqud -- analyze "לָאוֹר֙ תֹ֙הוּ֙ בְּרֵאשִׁית"
 cargo run -p niqqud -- fetch target/mam
 cargo run -p niqqud -- verse target/mam Gen.1.1 "בראשית ברא אלהים את השמים ואת הארץ"
 cargo run -p niqqud -- verse target/mam Ps.9.14
+cargo run -p niqqud -- fetch-letteris target/letteris.txt
+cargo run -p niqqud -- verse target/mam Lev.25.2 --letteris target/letteris.txt
+cargo run --release -p niqqud -- read target/mam --letteris target/letteris.txt > target/reader.jsonl
 cargo run --release -p niqqud -- audit target/mam ../web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json
 cargo test -p niqqud
 ```
@@ -64,6 +67,40 @@ a word. Maqaf separates words for indexing.
   the site's reading. The two placeholders in יהושע כא לו-לז count as
   missing. Alignment and change counts measure agreement between editions.
   Accuracy against Simanim or a reviewed כסא רחמים corpus remains unmeasured.
+
+## Reader geayot
+
+`read` streams all 23,204 MAM readings as JSON lines in OSIS key order,
+followed by a summary and attribution. Use the id to select a passage.
+Add `--letteris <file>` to `verse`, `read` or `audit` to opt into supplemental
+geayot. The library equivalent is `reading.with_geayot(witness)` with a
+complete verse from the same coordinate. An audit enriches only verses
+aligned to MAM. Omitting the option
+keeps the original analysis and all existing marks.
+
+The pass runs after the engine has decided sheva, dagesh and stress. It
+adds U+05BD at specific letters, keeps all existing points and reports
+each addition separately.
+
+- `meteg_letteris` records a stroke supported by the
+  [Letteris edition](https://github.com/benemanuel/letteris/tree/760fa9220b2a98a450da311139be3a7eb94293dd)
+  (GPL-3.0). The CLI verifies the SHA-256 of the separately downloaded file.
+  Its 23,202 mapped readings exclude שמות כ יג and דברים ה יז because of
+  split verses and multiple cantillation systems. No reading is imported
+  from a verse with a different word count or more than one consonantal
+  mismatch. A single differing word is skipped. Each candidate requires
+  matching consonants and a compatible vowel, accounting for holam and
+  shuruq spelling. A silent or unresolved sheva, qamats qatan, an accented
+  letter, the divine name and competing nearby strokes are protected.
+  In the last word the two final U+05BD positions must agree. Only earlier
+  strokes are eligible because silluq uses the same character.
+- In ויקרא כה י-יא the evidence supports הַֽחֲמִשִּׁים with a meteg on he.
+  The he of הַשְּׁבִיעִת stays unmarked in ויקרא כה ד and ויקרא כה כ,
+  as does the he of the plene spelling הַשְּׁבִיעִית in יהושע ו טז.
+
+The [MAM introduction](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ג#נוסח_הגעיות_במהדורתנו)
+explains the distinction between the base text and additional reading
+aids. Keep the witness identifiable in review.
 
 ## Decisions and sources
 

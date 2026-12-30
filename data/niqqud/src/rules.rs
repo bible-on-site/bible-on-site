@@ -20,6 +20,7 @@ pub enum Kind {
     PashtaEcho,
     PashtaUnresolved,
     QamatsQatan,
+    MetegLetteris,
 }
 
 use Kind::*;
@@ -37,7 +38,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    fn new(letter: usize, kind: Kind, rule: &'static str) -> Self {
+    pub(crate) fn new(letter: usize, kind: Kind, rule: &'static str) -> Self {
         let legacy_split_feature = match kind {
             ShevaNa => Some("ss04"),
             DageshHazak => Some("ss05"),
