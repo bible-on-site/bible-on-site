@@ -30,16 +30,15 @@ _RATE_PATTERN = re.compile(r"^Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr$", re.MULTI
 _ASSIGNMENTS_PATTERN = re.compile(r"^Active assignments:\s*([0-9]+)$", re.MULTILINE)
 _REMOTE_ROOT = "/content/.bos-transcription"
 _EVENT_PREFIX = "BOS_COLAB_EVENT:"
+_WORKER_JSON_PREFIX = "BOS_WORKER_JSON:"
 _LOGGER = logging.getLogger(__name__)
 DiagnosticHook = Callable[[str, dict[str, object]], None]
 
 _REMOTE_WORKER_SOURCE = """\
 from dataclasses import asdict, is_dataclass
-import glob
 import gzip
 import json
 import logging
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,9 +46,12 @@ import time
 
 from devops.transcription.model import LocalTranscriber, ModelConfig
 
+_PREFIX = "BOS_WORKER_JSON:"
+
 
 def _emit(event: str, **fields: object) -> None:
-    sys.__stdout__.write(json.dumps({"event": event, **fields}, ensure_ascii=False, allow_nan=False) + "\\n")
+    line = json.dumps({"event": event, **fields}, ensure_ascii=False, allow_nan=False)
+    sys.__stdout__.write(_PREFIX + line + "\\n")
     sys.__stdout__.flush()
 
 
@@ -708,7 +710,12 @@ class ColabTranscriber:
                 "    nvidia_dirs = sorted(glob.glob(str(root / '.venv' / 'lib' / 'python*' / 'site-packages' / 'nvidia' / '*' / 'lib')))\n"
                 "    existing_ld = os.environ.get('LD_LIBRARY_PATH', '')\n"
                 "    ld_path = ':'.join([*nvidia_dirs, *([existing_ld] if existing_ld else [])])\n"
-                "    worker_env = {**os.environ, 'PYTHONPATH': str(root / 'pkg'), 'LD_LIBRARY_PATH': ld_path}\n"
+                "    worker_env = {\n"
+                "        **os.environ,\n"
+                "        'PYTHONPATH': str(root / 'pkg'),\n"
+                "        'LD_LIBRARY_PATH': ld_path,\n"
+                "        'HF_HUB_DISABLE_PROGRESS_BARS': '1',\n"
+                "    }\n"
                 "    worker = subprocess.Popen(\n"
                 "        [str(root / '.venv' / 'bin' / 'python'), '-u', str(root / 'worker.py')],\n"
                 "        stdin=subprocess.PIPE,\n"
@@ -716,14 +723,16 @@ class ColabTranscriber:
                 "        stderr=subprocess.STDOUT,\n"
                 "        text=True,\n"
                 "        encoding='utf-8',\n"
+                "        errors='replace',\n"
                 "        env=worker_env,\n"
                 "    )\n"
                 "    globals_dict['_BOS_TRANSCRIPTION_WORKER'] = worker\n"
                 "    globals_dict['_BOS_TRANSCRIPTION_KEY'] = desired_key\n"
-                f"request_json = {json.dumps(request_payload, ensure_ascii=False)}\n"
+                f"request_json = {json.dumps(request_payload, ensure_ascii=False)!r}\n"
                 "assert worker.stdin is not None and worker.stdout is not None\n"
                 "worker.stdin.write(request_json + '\\n')\n"
                 "worker.stdin.flush()\n"
+                f"worker_prefix = {_WORKER_JSON_PREFIX!r}\n"
                 "while True:\n"
                 "    raw = worker.stdout.readline()\n"
                 "    if not raw:\n"
@@ -733,8 +742,12 @@ class ColabTranscriber:
                 "    stripped = raw.strip()\n"
                 "    if not stripped:\n"
                 "        continue\n"
-                f"    print({_EVENT_PREFIX!r} + stripped, flush=True)\n"
-                "    parsed = json.loads(stripped)\n"
+                "    if not stripped.startswith(worker_prefix):\n"
+                f"        print({_EVENT_PREFIX!r} + json.dumps({{'event': 'log', 'message': stripped}}), flush=True)\n"
+                "        continue\n"
+                "    payload_json = stripped[len(worker_prefix):]\n"
+                f"    print({_EVENT_PREFIX!r} + payload_json, flush=True)\n"
+                "    parsed = json.loads(payload_json)\n"
                 "    if parsed.get('event') == 'done':\n"
                 "        break\n"
             )

@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 from devops.transcription.colab import (
     _EVENT_PREFIX,
     _REMOTE_WORKER_SOURCE,
+    _WORKER_JSON_PREFIX,
     ColabConfig,
     ColabTranscriber,
     _remote_content_path,
@@ -199,6 +200,8 @@ class ColabTranscriberTests(unittest.TestCase):
         def fake_run(command, **kwargs):
             args = command[1:]
             run_calls.append(args)
+            if args[0] == "exec" and kwargs.get("input") is not None:
+                compile(kwargs["input"], "<colab-exec-run>", "exec")
             if args[0] == "usage":
                 return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if args[0] == "upload" and "jobs/" in args[4]:
@@ -207,16 +210,11 @@ class ColabTranscriberTests(unittest.TestCase):
                 Path(args[4]).write_bytes(_gzip_payload(self._valid_payload()))
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        def fake_popen(command, **kwargs):
-            stdin_script = FakePopen([])
-            stdin_payload = kwargs.get("env")
-            self.assertEqual(stdin_payload["PYTHONUTF8"], "1")
-            return stdin_script
-
         def streaming_popen(command, **kwargs):
             class CapturingStdin(StringIO):
                 def close(inner_self):
                     script = inner_self.getvalue()
+                    compile(script, "<colab-exec-stream>", "exec")
                     marker = '"expected_result_tag": "'
                     tag = script.split(marker, 1)[1].split('"', 1)[0]
                     proc.stdout = iter([
@@ -546,7 +544,10 @@ class ColabTranscriberTests(unittest.TestCase):
             root_logger.handlers[:] = saved_handlers
             root_logger.setLevel(saved_level)
 
-        events = [json.loads(line) for line in fake_stdout.getvalue().splitlines()]
+        events = [
+            json.loads(line.removeprefix(_WORKER_JSON_PREFIX))
+            for line in fake_stdout.getvalue().splitlines()
+        ]
         kinds = [event["event"] for event in events]
         self.assertIn("recognition_started", kinds)
         self.assertIn("segment", kinds)
