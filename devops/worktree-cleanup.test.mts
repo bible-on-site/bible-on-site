@@ -475,6 +475,7 @@ describe("heavyDirs", () => {
 			for (const dir of [
 				["app-android", "build"],
 				["app-android", "app", "build"],
+				["app-android", "buildSrc", "build"],
 				["app", "extensions", "AssetPackDownloader", "build"],
 				["app-android", "unconfigured", "build"],
 				["web", "bible-on-site", "build"],
@@ -485,6 +486,7 @@ describe("heavyDirs", () => {
 				[
 					join(root, "app-android", "app", "build"),
 					join(root, "app-android", "build"),
+					join(root, "app-android", "buildSrc", "build"),
 					join(root, "app", "extensions", "AssetPackDownloader", "build"),
 				].sort(),
 			);
@@ -943,6 +945,13 @@ describe("isRegenerableIgnored", () => {
 			);
 			assert.ok(isRegenerableIgnored("app-android/build/"));
 			assert.ok(isRegenerableIgnored("app-android/build/intermediates/x"));
+			// buildSrc is a Gradle build of its own whose output carries the
+			// project's convention plugins — same producer ownership as the
+			// app module's build directory.
+			assert.ok(isRegenerableIgnored("app-android/buildSrc/build/"));
+			assert.ok(
+				isRegenerableIgnored("app-android/buildSrc/build/libs/x.jar"),
+			);
 			assert.ok(
 				isRegenerableIgnored("app/extensions/AssetPackDownloader/build/"),
 			);

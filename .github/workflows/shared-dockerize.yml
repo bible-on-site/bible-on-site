@@ -112,7 +112,12 @@ jobs:
         working-directory: ${{ env.MODULE_DIRECTORY }}
         id: bun_ci
         run: |
-          bun install --frozen-lockfile
+          attempt=1
+          while ! bun install --frozen-lockfile; do
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 5))"
+            attempt=$((attempt + 1))
+          done
 
       - name: Save bun store cache
         if: ${{ env.IS_NPM == 'true' && github.ref == 'refs/heads/master' && steps.module-bun-cache.outputs.cache-hit != 'true' }}
