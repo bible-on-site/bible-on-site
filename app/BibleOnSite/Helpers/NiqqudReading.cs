@@ -44,16 +44,15 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
         // encodes the combined accents, so edits cannot cross to other variants.
         var value = TaamimVariants.SegmentDisplayValue(pasuk, index);
         var reading = value == segment.Value && pasuk.PerekId > 0
-            ? Decode(value, FindToken(pasuk.PerekId, pasuk.PasukNum, pasuk.SegmentIndexOffset + index))
+            ? Decode(value, FindToken(EmbeddedChapters.Value, pasuk.PerekId, pasuk.PasukNum, pasuk.SegmentIndexOffset + index))
             : new NiqqudReading(value);
         var masked = DivineNameMasking.MaskText(reading.Text);
         return masked == reading.Text ? reading : new(masked);
     }
 
-    private static ReadOnlySpan<char> FindToken(int perek, int pasuk, int index)
+    internal static ReadOnlySpan<char> FindToken(string[][] chapters, int perek, int pasuk, int index)
     {
-        var chapters = EmbeddedChapters.Value;
-        if (perek <= chapters.Length && chapters[perek - 1] is { } verses &&
+        if (perek > 0 && perek <= chapters.Length && chapters[perek - 1] is { } verses &&
             pasuk > 0 && pasuk <= verses.Length)
         {
             var verse = verses[pasuk - 1].AsSpan();

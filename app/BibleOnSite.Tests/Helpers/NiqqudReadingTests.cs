@@ -37,6 +37,68 @@ public class NiqqudReadingTests : IDisposable
     }
 
     [Fact]
+    public void missing_chapter_does_not_shift_the_following_chapters_or_their_segment_offsets()
+    {
+        const string data = """{"version":1,"chapters":[null,["63a90002.97ad02.e2481.a05a1@Bׇ.c9aa1"]]}""";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(data));
+        var chapters = NiqqudReading.Load(stream);
+        NiqqudReading.FindToken(chapters, 0, 1, 3).IsEmpty.Should().BeTrue();
+        NiqqudReading.FindToken(chapters, 1, 1, 3).IsEmpty.Should().BeTrue();
+        var token = NiqqudReading.FindToken(chapters, 2, 1, 3);
+        NiqqudReading.Decode("וְכָל־", token).Text.Should().Be("וְכׇל־");
+    }
+
+    [Theory]
+    [InlineData(930, 1, 0)]
+    [InlineData(1, 0, 0)]
+    [InlineData(1, 32, 0)]
+    [InlineData(1, 1, 6)] // The last word of בראשית א א has no trailing edition token.
+    public void outside_the_edition_the_reader_retains_the_original_text(int perek, int verse, int offset)
+    {
+        var pasuk = Verse(perek, verse, "הָאָֽרֶץ׃");
+        pasuk.SegmentIndexOffset = offset;
+        NiqqudReading.ForSegment(pasuk, 0).Should().Be(new NiqqudReading(pasuk.Text));
+    }
+
+    [Theory]
+    [InlineData(70, 13, 1, "תִּֿרְצָֽ֖ח׃", "תִּֿרְצָ֖\u034fֽח׃")]
+    [InlineData(19, 33, 14, "וּבְקׄוּמָֽהּ׃", "וּבְקוּׄמָֽהּ׃")]
+    [InlineData(594, 13, 0, "לׅׄוּלֵׅׄ֗אׅׄ", "לׅׄוּׅׄלֵׅ֗ׄאׅׄ")]
+    [InlineData(111, 10, 3, "אֲ\u200dֽשֶׁר־", "אֲֽשֶׁר־")]
+    public void reading_handles_rafe_masoretic_dots_and_joiners_in_the_edition(
+        int perek, int verse, int offset, string original, string displayed)
+    {
+        var pasuk = Verse(perek, verse, original);
+        pasuk.SegmentIndexOffset = offset;
+        pasuk.FormattedText.ToString().Should().Be(displayed);
+        pasuk.Segments.Single().Value.Should().Be(original);
+    }
+
+    [Fact]
+    public void dagesh_hazak_in_vayaas_keeps_the_final_sin_dot_on_its_own_letter()
+    {
+        var pasuk = Verse(1, 7, "וַיַּ֣עַשׂ");
+        var formatted = pasuk.FormattedText;
+        formatted.ToString().Should().Be("וַיַּ֣עַשׂ");
+        Letters(formatted).Should().Equal(("יַּ֣", NiqqudFeatures.DageshHazak));
+        TikkunKorimTextBuilder.StripMarks(formatted.ToString()).Should().Be("ויעש");
+    }
+
+    [Fact]
+    public void a_pending_verse_marker_and_a_directional_suffix_do_not_move_the_styled_letter()
+    {
+        var reading = NiqqudReading.Decode("וְאָמַרְתָּ֣\u200f", "b46e1@Bָֽ");
+        var formatted = new FormattedString();
+        var marker = new Span { Text = null };
+        formatted.Spans.Add(marker);
+        formatted.Spans.Add(reading.CreateSpan());
+        NiqqudSpan.Enumerate(formatted).Should().Equal(new NiqqudRange(0, 2, NiqqudFeatures.ShevaNa));
+        marker.Text = "ב ";
+        NiqqudSpan.Enumerate(formatted).Should().Equal(new NiqqudRange(2, 2, NiqqudFeatures.ShevaNa));
+        formatted.ToString().Should().Be("ב וְאָֽמַרְתָּ֣\u200f");
+    }
+
+    [Fact]
     public void behar_keeps_maqaf_and_uses_canonical_coordinates_in_a_clipped_pasuk()
     {
         var original = Verse(115, 2, "דַּבֵּ֞ר", "אֶל־", "בְּנֵ֤י", "יִשְׂרָאֵל֙", "וְאָמַרְתָּ֣",
@@ -123,6 +185,11 @@ public class NiqqudReadingTests : IDisposable
             ("ר֙", NiqqudFeatures.PashtaPair));
         var focused = NiqqudReading.ForSegment(pasuk, 1).CreateSpan();
         focused.Text.Should().Be(formatted.Spans.Single(s => s.BackgroundColor != null).Text);
+        pasuk.IsSelected = true;
+        var selected = pasuk.FormattedText.Spans.Single(s => s.BackgroundColor != null);
+        selected.Text.Should().Be(focused.Text);
+        selected.FontAttributes.Should().Be(FontAttributes.Bold);
+        Letters(pasuk.FormattedText).Should().Equal(Letters(formatted));
         var track = new RecitationTrack(193, "", "",
             "d41de4875504021723dd735ed9e7e3142bd3b38bd888ea29cc7ebab355747e6f", 300, "ready",
             [new(7, 2, "וַיֹּ֙אמֶר֙", 0, 100), new(7, 3, "אֶל־", 100, 200), new(7, 4, "הָעָ֔ם", 200, 300)]);
@@ -182,6 +249,8 @@ public class NiqqudReadingTests : IDisposable
     [InlineData("EE3E1@A")]
     [InlineData("ee3e8@A")]
     [InlineData("ee3e1@")]
+    [InlineData("ee3e01@1ָ")]
+    [InlineData("ee3e01@aָ")]
     [InlineData("ee3e01@Aב")]
     [InlineData("ee3e01@A־")]
     [InlineData("ee3e01@A׀")]
