@@ -356,7 +356,7 @@ impl Atom<'_> {
     }
 }
 
-pub fn analyze(ctx: &Context<'_>, word: &str) -> Vec<Finding> {
+pub fn analyze(ctx: &Context<'_>, word: &str, source: &str) -> Vec<Finding> {
     let atom = Atom {
         ctx,
         spelling: bare(word),
@@ -373,10 +373,14 @@ pub fn analyze(ctx: &Context<'_>, word: &str) -> Vec<Finding> {
         }
         if l.has(QATAN) {
             let ruled = mazuz(ctx.id, &atom.spelling) == Some((i + 1, ShevaNah));
-            add((
-                QamatsQatan,
-                if ruled { MAZUZ_SHORT } else { "explicit_qatan" },
-            ));
+            let rule = if ruled {
+                MAZUZ_SHORT
+            } else if source.contains(HATAF_QAMATS) && letters(source)[i].has(HATAF_QAMATS) {
+                "non_guttural_hataf_qamats"
+            } else {
+                "explicit_qatan"
+            };
+            add((QamatsQatan, rule));
         }
     }
     atom.pashta(&mut out);

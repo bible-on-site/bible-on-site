@@ -44,6 +44,12 @@ a word. Maqaf separates words for indexing.
 - U+05A8 before zaqef qatan in the same word or maqaf compound is
   [מתיגה](https://he.wikisource.org/wiki/ויקיטקסט:מבוא_למקרא_על_פי_המסורה/פרק_ד).
   The engine preserves its position and labels it as `metiga`.
+- The reader keeps hataf qamats (U+05B3) and hataf patah (U+05B2) on
+  א ה ח ע. On other letters it uses qamats qatan (U+05C7) for the short
+  o vowel in שִׁבׇּלִים and מׇרְדׇּכַי, and evaluates hataf patah as sheva
+  in context. These conventions apply to `analyze`, `verse` and `audit`.
+  Each word retains its input in `original`. The audit also reports the
+  unmodified reference text.
 - `audit` aligns the site's qri by verse and exact consonants in every word.
   A spelling or segmentation mismatch blocks reference transfer for the
   entire verse. Missing and mismatched verses still get rule analysis on
@@ -63,6 +69,11 @@ inform the rules. Stress, vowel length and cross-word gemination can require
 interpretation. The engine withholds the Hebrew long-vowel rule in Aramaic
 passages and treats ordinary qamats without a distinguishing edition cautiously.
 
+For הַֽמְלֵאָה in עמוס ב יג, the [MAM note](https://he.wikisource.org/wiki/עמוס_ב/הערות_נוסח#יג)
+records hataf patah on the mem. [Answer 13919](https://ykr.org.il/question/13919/)
+applies the short-vowel rule and reads silent sheva. The same analysis of
+הַֽמְנַשֶּׁה and וְהַֽמְאַסֵּף is an inference from that pattern.
+
 When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
 Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.
 [Answer 11713](https://ykr.org.il/question/11713/) specifies short qamats
@@ -81,6 +92,8 @@ display projections only with a verified font and shaping engine.
 | --- | --- | --- |
 | שווא נע | U+05C8 | U+05B0 with ss04 |
 | דגש חזק | U+05C9 | U+05BC with ss05 |
+| קמץ קטן | U+05C7 | Same |
+| חטף קמץ | U+05B3 | Same |
 | שווא נח, דגש קל, שורוק, מפיק | Original | Original |
 | קדמא | U+05A8 | Same |
 | מתיגה | U+05A8 | Same |

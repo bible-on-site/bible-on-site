@@ -280,6 +280,41 @@ fn same_vowels_different_accents_and_split_features() {
 }
 
 #[test]
+fn non_guttural_hataf_qamats_keeps_the_o_vowel_in_both_displays() {
+    for (id, text, source, expected, letter) in [
+        ("Esth.2.5", "מרדכי", "מׇרְדֳּכַ֗י", "מׇרְדׇּכַ֗י", 3),
+        ("Gen.41.5", "שִׁבֳּלִ֗ים", "שִׁבֳּלִ֗ים", "שִׁבׇּלִ֗ים", 2),
+        ("Dan.2.15", "קדם", "קֳדָ֣ם", "קׇדָ֣ם", 1),
+    ] {
+        let r = point(id, text, source).unwrap();
+        assert_eq!(r.words[0].original, text);
+        assert_eq!(r.pointed, expected);
+        assert!(r.words[0].findings.iter().any(|f| f.letter == letter
+            && f.kind == QamatsQatan
+            && f.rule == "non_guttural_hataf_qamats"));
+        for mode in [Display::Legacy, Display::Unicode18] {
+            let rendered = r.display(mode);
+            assert!(!rendered.contains('\u{05b3}'));
+            assert_eq!(rendered.matches('ׇ').count(), expected.matches('ׇ').count());
+        }
+        assert_eq!(analyze(expected).pointed, expected);
+    }
+    let r = analyze("מִֽמׇּחֳרָ֔ת אֳנִיֹּ֔ת אׇהֳלֹֽה עֳנִ֥י מָרְדֳּכַי שִׁבֳּלִים");
+    assert_eq!(r.pointed, "מִֽמׇּחֳרָ֔ת אֳנִיֹּ֔ת אׇהֳלֹֽה עֳנִ֥י מָרְדׇּכַי שִׁבׇּלִים");
+    assert_eq!(r.words[4].original, "מָרְדֳּכַי");
+}
+
+#[test]
+fn hataf_patah_outside_gutturals_is_read_as_sheva_with_its_own_context() {
+    let r = analyze("הַֽמֲלֵאָ֥ה הַֽמֲנַשֶּׁ֑ה וְהַֽמֲאַסֵּ֗ף גֲלִ֑י הַאֲזִ֥ינָה חֲלוֹם");
+    assert_eq!(r.pointed, "הַֽמְלֵאָ֥ה הַֽמְנַשֶּׁ֑ה וְהַֽמְאַסֵּ֗ף גְלִ֑י הַאֲזִ֥ינָה חֲלוֹם");
+    check(&r, 1, 2, ShevaNah);
+    check(&r, 2, 2, ShevaNah);
+    check(&r, 3, 3, ShevaNah);
+    check(&r, 4, 1, ShevaNa);
+}
+
+#[test]
 fn mazuz_readings_are_local_and_traceable() {
     for (id, word, l) in [
         ("Song.7.3", "שָׁרְרֵךְ֙", 2),
@@ -329,7 +364,8 @@ fn alignment_and_rendering_are_lossless_for_unrelated_marks() {
     }
     let stacked = "לׅׄוּׅׄלֵׅ֗ׄאׅׄ יְרוּשָׁלִַ֗ם בְּ\u{034f}ֽרֵאשִׁית בֲ\u{200d}ֽ הַמַּ֙יִם֙";
     let r = analyze(stacked);
-    assert_eq!(r.pointed, stacked);
+    assert_eq!(r.words[3].original, "בֲ\u{200d}ֽ");
+    assert_eq!(r.pointed, stacked.replace("בֲ", "בְ"));
     assert_eq!(r.words[4].original, "הַמַּ֙יִם֙");
     let rich = r.display(Display::Unicode18);
     assert!(rich.contains("בּ\u{05c8}\u{034f}ֽ"));

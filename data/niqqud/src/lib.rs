@@ -183,7 +183,12 @@ fn process(
         });
         let linked =
             after == "־" || source.is_some_and(|(j, _)| source_parts.get(j + 1) == Some(&"־"));
-        let pointed = project(id, original, source.map(|(_, word)| **word), linked);
+        let pointed = reader_vowels(project(
+            id,
+            original,
+            source.map(|(_, word)| **word),
+            linked,
+        ));
         result.push_str(&pointed);
         words.push(Word {
             index: index + 1,
@@ -204,7 +209,10 @@ fn process(
             metiga: metiga(&words[i..], &boundaries[i..]),
             referenced: reference.is_some(),
         };
-        words[i].findings = rules::analyze(&ctx, &words[i].pointed);
+        let vowels = sources
+            .get(i)
+            .map_or(words[i].original.as_str(), |(_, w)| **w);
+        words[i].findings = rules::analyze(&ctx, &words[i].pointed, vowels);
     }
     Ok(Reading {
         pointed: result,
