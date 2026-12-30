@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "bible-on-site-bulletin"
-version = "0.1.99"
+version = "0.1.100"
 dependencies = [
  "ammonia",
  "anyhow",
