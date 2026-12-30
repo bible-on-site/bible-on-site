@@ -462,6 +462,7 @@ test("workflow_run passes stay bounded to CI completions",async()=>{
  assert.match(text,/inspect:[\s\S]*?contains\(fromJSON\('\["schedule", "workflow_dispatch"\]'\), github\.event_name\)/);
  assert.match(text,/merged:[\s\S]*?contains\(fromJSON\('\["schedule", "workflow_dispatch"\]'\), github\.event_name\)/);
  assert.match(text,/recover:[\s\S]*?github\.event\.action == 'completed'/);
+ assert.match(text,/recover:[\s\S]*?\["merge_group", "pull_request", "push", "workflow_dispatch"\]/);
  assert.match(text,/recover:[\s\S]*?permissions:\s+contents: write\s+actions: write\s+pull-requests: write/);
  assert.match(text,/recover:[\s\S]*?group: xcode-acquisition-recovery-\$\{\{ github\.event\.workflow_run\.id \}\}/);
  assert.doesNotMatch(text,/xcode-acquisition-recovery-control/);
@@ -1019,6 +1020,35 @@ test("acquisition recovery dry run performs every proof but no mutation", async 
  assert.equal(result.actions[0].outcome, "would-rerun-workflow");
  assert.deepEqual(f.state.reruns, []);
  assert.deepEqual(f.state.journal, []);
+});
+
+test("dispatch and push acquisition cancellations recover while their ref head is current", async () => {
+ for (const event of ["workflow_dispatch", "push"]) {
+  const f = recoveryFixture({event});
+  f.state.refs.set("feature/recovery", {status: 200, ref: "refs/heads/feature/recovery", sha: sha("a")});
+  const result = await recoverCall(f, {dryRun: false});
+  assert.equal(result.complete, true);
+  assert.equal(result.actions[0].outcome, "rerun-started");
+  assert.equal(result.mutationConfirmed, 1);
+  assert.deepEqual(f.state.reruns, [900]);
+  assert.equal(f.state.journal[0].proof, "current-ref-head");
+ }
+});
+
+test("a moved or deleted ref blocks dispatch recovery", async () => {
+ const moved = recoveryFixture({event: "workflow_dispatch"});
+ moved.state.refs.set("feature/recovery", {status: 200, ref: "refs/heads/feature/recovery", sha: sha("f")});
+ const movedResult = await recoverCall(moved, {dryRun: false});
+ assert.equal(movedResult.actions[0].outcome, "skipped");
+ assert.equal(movedResult.actions[0].reason, "ref-head-changed");
+ assert.deepEqual(moved.state.reruns, []);
+ assert.deepEqual(moved.state.journal, []);
+ const deleted = recoveryFixture({event: "workflow_dispatch"});
+ const deletedResult = await recoverCall(deleted, {dryRun: false});
+ assert.equal(deletedResult.actions[0].outcome, "skipped");
+ assert.equal(deletedResult.actions[0].reason, "ref-deleted");
+ assert.deepEqual(deleted.state.reruns, []);
+ assert.deepEqual(deleted.state.journal, []);
 });
 
 test("multiple independent acquisition leaves share one bounded full-run rerun mutation", async () => {

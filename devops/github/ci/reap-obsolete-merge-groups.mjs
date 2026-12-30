@@ -257,7 +257,8 @@ function immutableRecoveryRun(run) {
     && hex(run.head_sha) && run.head_commit?.id === run.head_sha
     && positive(run.run_attempt) && isoTimestamp(run.created_at))) return false;
   if (run.event === "merge_group") return queueRef(run.head_branch);
-  return run.event === "pull_request" && typeof run.head_branch === "string"
+  return ["pull_request", "push", "workflow_dispatch"].includes(run.event)
+    && typeof run.head_branch === "string"
     && run.head_branch.length > 0 && run.head_branch.length <= 128;
 }
 function sameRecoveryRun(a, b) {
@@ -606,8 +607,18 @@ async function provePullRequestRecovery(api, run) {
   }
   return { safe: true, kind: "open-pull-request" };
 }
+async function proveRefHeadRecovery(api, run) {
+  const ref = await api.getRef(run.head_branch);
+  requireValue(ref && (ref.status === 200 || ref.status === 404), "REF_READ_NOT_PROVEN");
+  if (ref.status === 404) return { safe: false, reason: "ref-deleted" };
+  requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_READ_NOT_PROVEN");
+  if (ref.sha !== run.head_sha) return { safe: false, reason: "ref-head-changed" };
+  return { safe: true, kind: "current-ref-head" };
+}
 async function proveRecoveryIdentity(api, run) {
-  return run.event === "merge_group" ? proveMergeGroupRecovery(api, run) : provePullRequestRecovery(api, run);
+  if (run.event === "merge_group") return proveMergeGroupRecovery(api, run);
+  if (["push", "workflow_dispatch"].includes(run.event)) return proveRefHeadRecovery(api, run);
+  return provePullRequestRecovery(api, run);
 }
 async function proveMasterWatchIdentity(api, run) {
   const master = await api.getRef(POLICY.base);
@@ -1099,7 +1110,13 @@ export class GitHubApi {
       { essential })).data;
   }
   async getRef(branch) {
-    requireValue(branch === POLICY.base || queueRef(branch), "REF_INPUT");
+    // Dispatch and push recovery read the head of ordinary branches. Git
+    // branch names cannot contain dot-dot or control characters, and the
+    // request layer rejects path traversal independently, so a conservative
+    // printable ref pattern is sufficient widening beyond master/queue refs.
+    requireValue(branch === POLICY.base || queueRef(branch)
+      || (/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(branch) && !branch.includes("..")),
+    "REF_INPUT");
     const r = await this.request("/repos/" + POLICY.repository + "/git/ref/heads/" + branch,
       { missing: true });
     return r.status === 404 ? { status: 404 }
@@ -1245,7 +1262,7 @@ async function main() {
   try {
     const recovery = process.env.GITHUB_EVENT_NAME === "workflow_run"
       && (payload.action === "completed" || payload.workflow_run?.status === "completed")
-      && ["merge_group", "pull_request"].includes(payload.workflow_run?.event);
+      && ["merge_group", "pull_request", "push", "workflow_dispatch"].includes(payload.workflow_run?.event);
     const watchdog = ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME);
     const client = new GitHubApi(process.env.GITHUB_TOKEN);
     const journal = durableJournal(".artifacts/obsolete-merge-groups/actions.jsonl");
