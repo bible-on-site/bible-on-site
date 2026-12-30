@@ -20,9 +20,13 @@ A parasha opens on its first row, which is usually far down a column, and
 changing the view keeps the column and row in place. On the scroll side,
 pressing a row shows it vocalized; from the keyboard Enter walks down the rows
 and Escape closes. A phone has no room for two columns, so there each scroll
-row stands under its vocalized row. The list of parashot opens with the parasha
-of the coming Shabbat on the Israel schedule, computed as in the MAUI app and
-pinned to the same published schedule.
+row stands under its vocalized row. Both pages lie on a velvet cloth,
+and the parchment is unrolled when a page opens.
+
+The list of parashot is itself one open scroll with a sefer on each column.
+Above it hangs a silver shield (טס) whose plate names the parasha of the coming
+Shabbat, and a pointer (יד) marks it in the list. The schedule is Israel's,
+computed as in the MAUI app and pinned to the same published schedule.
 
 Possible later additions: joined parashot, weekday and variant aliyot, festival
 readings, and recitation that follows the rows.

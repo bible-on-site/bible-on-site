@@ -14,21 +14,20 @@
 	display: flex;
 	gap: 8px;
 	font-size: 0.9rem;
-	color: var(--link-accent);
+	color: var(--on-cloth);
 }
 
 .heading {
 	margin-block: 8px 12px;
 	font-size: 1.8rem;
 	font-weight: 700;
-	color: var(--pasuk-num-color);
 }
 
 .refSpan {
 	margin-inline-start: 12px;
 	font-size: 0.95rem;
 	font-weight: 400;
-	color: var(--muted-text);
+	color: var(--on-cloth);
 }
 
 /* The reader's choices, held under the site header along the scroll. */
@@ -36,8 +35,10 @@
 	position: sticky;
 	top: 72px;
 	z-index: 3;
-	background: var(--background);
-	border-block: 1px solid var(--border-subtle);
+	/* A dark wooden rail with a brass edge. */
+	background: linear-gradient(#4a2b14, #2f1a0b);
+	border-block: 1px solid #c79a4b;
+	box-shadow: 0 4px 12px rgb(0 0 0 / 40%);
 }
 
 .toolbarRow {
@@ -52,7 +53,7 @@
 .toolbarTitle {
 	font-weight: 700;
 	white-space: nowrap;
-	color: var(--pasuk-num-color);
+	color: var(--gold);
 }
 
 /* The heading above says the same until it scrolls away. */
@@ -82,7 +83,7 @@
 	margin: 0;
 	padding: 3px;
 	border-radius: var(--radius-pill);
-	background: color-mix(in srgb, var(--link-accent) 10%, var(--background));
+	background: rgb(0 0 0 / 32%);
 }
 
 .choice label {
@@ -108,23 +109,23 @@
 	border-radius: var(--radius-pill);
 	font-size: 0.95rem;
 	white-space: nowrap;
-	color: var(--foreground);
+	color: var(--on-cloth);
 	transition: background-color 0.15s ease;
 }
 
 @media (hover: hover) {
 	.choice input:not(:checked):hover + .option {
-		background: color-mix(in srgb, var(--link-accent) 14%, transparent);
+		background: rgb(255 236 190 / 16%);
 	}
 }
 
 .choice input:checked + .option {
-	background: var(--accent-600);
-	color: #ffffff;
+	background: linear-gradient(#f7ecd0, #e2cd9b);
+	color: #2b1a08;
 }
 
 .choice input:focus-visible + .option {
-	outline: 3px solid var(--link-accent);
+	outline: 3px solid #ffffff;
 	outline-offset: 2px;
 }
 
@@ -144,19 +145,19 @@
 	border-radius: var(--radius-pill);
 	font-size: 0.95rem;
 	white-space: nowrap;
-	color: var(--link-accent);
+	color: var(--gold);
 	background: none;
 	cursor: pointer;
 }
 
 @media (hover: hover) {
 	.action:hover {
-		background: color-mix(in srgb, var(--link-accent) 14%, transparent);
+		background: rgb(255 236 190 / 16%);
 	}
 }
 
 .action:focus-visible {
-	outline: 3px solid var(--link-accent);
+	outline: 3px solid #ffffff;
 	outline-offset: 2px;
 }
 
@@ -216,7 +217,7 @@
 
 .reader:fullscreen {
 	overflow-y: auto;
-	background: #14264a;
+	background: var(--grain), var(--cloth);
 }
 
 .reader:fullscreen .toolbar {
@@ -262,22 +263,11 @@
 	padding: 58px 12px;
 	position: relative;
 	color: var(--ink);
-	/* A velvet cover with a gold cord along its edges. */
-	--cloth: #1d3563;
-	--gold: linear-gradient(#f0d58c, #a87b2c);
+	/* The scroll lies between two gold cords. */
+	--cord: linear-gradient(#f0d58c, #a87b2c);
 	background:
-		var(--gold) top 6px center / 100% 2px no-repeat,
-		var(--gold) bottom 6px center / 100% 2px no-repeat,
-		radial-gradient(
-			ellipse at 50% 30%,
-			rgb(255 255 255 / 10%),
-			transparent 55%,
-			rgb(0 0 0 / 38%)
-		),
-		var(--grain),
-		var(--cloth);
-	/* Fine fibres, shared by the cloth and the parchment. */
-	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8 .35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .19 0 0 0 0 .05 0 0 0 .4 -.15'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+		var(--cord) top 6px center / 100% 2px no-repeat,
+		var(--cord) bottom 6px center / 100% 2px no-repeat;
 }
 
 /* Sits on the cloth above the parchment, in the scroll view only. */
@@ -335,6 +325,21 @@
 			rgb(120 80 30 / 22%),
 			transparent 22px calc(100% - 22px),
 			rgb(120 80 30 / 26%)
+		),
+		radial-gradient(
+			ellipse 420px 300px at 18% 22%,
+			rgb(150 100 40 / 16%),
+			transparent
+		),
+		radial-gradient(
+			ellipse 520px 380px at 74% 64%,
+			rgb(150 100 40 / 14%),
+			transparent
+		),
+		radial-gradient(
+			ellipse 380px 520px at 46% 90%,
+			rgb(255 252 238 / 40%),
+			transparent
 		),
 		var(--grain), var(--parchment);
 	box-shadow: 0 10px 22px rgb(0 0 0 / 45%);
@@ -448,6 +453,33 @@
 			center bottom 10px,
 			center bottom,
 			center top 5px;
+	}
+}
+
+/* The scroll is unrolled when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+	.scroll {
+		animation: unroll 0.9s cubic-bezier(0.3, 0, 0.2, 1);
+	}
+
+	.roller {
+		animation: part 0.9s cubic-bezier(0.3, 0, 0.2, 1);
+	}
+
+	.scroll ~ .roller {
+		--from: calc(50vw - 100%);
+	}
+}
+
+@keyframes unroll {
+	from {
+		clip-path: inset(0 50%);
+	}
+}
+
+@keyframes part {
+	from {
+		transform: translateX(var(--from, calc(100% - 50vw)));
 	}
 }
 
@@ -673,6 +705,18 @@
 	cursor: pointer;
 }
 
+.row[data-peek]::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: calc(100% + var(--letter-size) * 0.3);
+	top: 0;
+	width: calc(var(--letter-size) * 2.1);
+	height: 100%;
+	background: var(--yad) right center / auto 78% no-repeat;
+	mask-image: linear-gradient(to right, transparent, #000 35%);
+	filter: drop-shadow(0 3px 2px rgb(40 20 0 / 45%));
+}
+
 /* Two columns do not fit a phone, so each scroll row goes under its
    vocalized row. */
 @media (max-width: 700px) {
@@ -795,7 +839,8 @@
 	display: flex;
 	justify-content: space-between;
 	margin-block-start: 24px;
-	color: var(--link-accent);
+	color: var(--gold);
+	font-size: 1.1rem;
 }
 
 .unitNavNext {

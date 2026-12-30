@@ -1,199 +1,260 @@
-.container {
-	margin: 0 auto;
-	padding: 96px 16px 48px;
-	max-width: 1040px;
+.page {
+	padding: 88px 0 56px;
+}
+
+.header {
+	/* Keeps the chains of the shield above the cloth. */
+	isolation: isolate;
+	padding-inline: 16px;
+	text-align: center;
+}
+
+.crown {
+	margin: 8px auto 0;
+	width: 84px;
+	filter: drop-shadow(0 2px 2px rgb(0 0 0 / 50%));
 }
 
 .heading {
-	margin-block-end: 8px;
-	font-size: 2rem;
+	margin: 0;
+	font-size: clamp(2.4rem, 6vw, 3.6rem);
 	font-weight: 700;
-	color: var(--pasuk-num-color);
+	line-height: 1.3;
 }
 
 .intro {
-	margin-block: 0 24px;
-	max-width: 60ch;
+	margin: 0 auto;
+	max-width: 56ch;
 	line-height: 1.7;
-	color: var(--muted-text);
+	text-wrap: balance;
 }
 
-/* This week's parasha, on a small open scroll. */
-.weekly {
-	--ink: #17130d;
-	--roll: linear-gradient(to right, #8d7a55, #fbf3dc 45%, #cdbb92 70%, #7d6a45);
+/* The silver shield (טס) that hangs on a Sefer Torah and says which reading
+   it is rolled to: this week's parasha is on its plate. */
+.shield {
+	--silver: linear-gradient(
+		115deg,
+		#838a95,
+		#f1f4f7 24%,
+		#b3bac4 46%,
+		#fafbfc 64%,
+		#8f97a2
+	);
 	position: relative;
-	margin: 20px 10px 28px;
-	padding: 24px 44px;
-	text-align: center;
-	color: var(--ink);
-	background:
-		linear-gradient(
-			to right,
-			rgb(70 44 12 / 36%),
-			transparent 44px calc(100% - 44px),
-			rgb(70 44 12 / 36%)
-		),
-		#f1e4c6;
-	box-shadow: 0 8px 22px rgb(20 38 74 / 28%);
+	margin: 58px auto 34px;
+	padding: 18px 22px 30px;
+	width: min(340px, 100%);
+	border: 3px solid #c79a4b;
+	border-radius: 26px 26px 50% 50% / 26px 26px 34% 34%;
+	color: #1d232c;
+	background: var(--silver);
+	box-shadow:
+		inset 0 0 0 4px #eef1f4,
+		inset 0 0 0 5px #79808b,
+		0 12px 24px rgb(0 0 0 / 45%);
 }
 
-.weekly::before,
-.weekly::after {
+/* The chains it hangs from. */
+.shield::before {
 	content: "";
 	position: absolute;
-	inset-block: -18px;
-	width: 26px;
+	inset: -52px 26px auto;
+	z-index: -1;
+	height: 52px;
 	background:
-		linear-gradient(to right, #33190a, #d09a5c 46%, #33190a) center / 9px 100%
+		repeating-linear-gradient(#e6eaee 0 6px, #59606b 6px 8px) left / 4px 100%
+		no-repeat,
+		repeating-linear-gradient(#e6eaee 0 6px, #59606b 6px 8px) right / 4px 100%
 		no-repeat;
-	border-image: none;
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
 }
 
-.weekly::before {
-	inset-inline-start: -10px;
-}
-
-.weekly::after {
-	inset-inline-end: -10px;
-}
-
-.roll {
-	position: absolute;
-	inset-block: 0;
-	inset-inline-start: -10px;
-	z-index: 1;
-	width: 26px;
-	background: var(--roll);
-	box-shadow:
-		0 -4px 0 #8f5426,
-		0 4px 0 #8f5426;
-}
-
-.roll + .roll {
-	inset-inline: auto -10px;
-}
-
-.weeklyLabel {
-	margin: 0;
-	font-size: 1rem;
+.shieldDate {
+	margin: 0 0 10px;
+	font-size: 0.95rem;
 	font-weight: 600;
-	color: #6b4a1f;
 }
 
-.weeklyLinks {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 8px 28px;
-	margin-block-start: 6px;
+.plate {
+	display: block;
+	margin-block-start: 8px;
+	padding: 8px 12px 10px;
+	border: 2px solid #a87b2c;
+	border-radius: 8px;
+	color: #2b1a08;
+	background: linear-gradient(
+		115deg,
+		#d9ae58,
+		#fbeebf 40%,
+		#e3bd6c 75%,
+		#f5e0a4
+	);
+	box-shadow:
+		inset 0 1px 2px #fff8df,
+		0 2px 5px rgb(0 0 0 / 35%);
+	transition: filter 0.15s ease;
 }
 
-.weeklyLink {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: 4px 18px 8px;
-	border-radius: var(--radius-md);
+@media (hover: hover) {
+	.plate:hover {
+		filter: brightness(1.08);
+	}
 }
 
-.weeklyName {
-	font-size: 2.1rem;
+.plate:focus-visible {
+	outline: 3px solid var(--accent-600);
+	outline-offset: 3px;
+}
+
+.plateName {
+	display: block;
+	font-size: 1.9rem;
 	font-weight: 700;
 	line-height: 1.25;
 }
 
-.weeklyRef {
-	color: #5a4323;
+.plateRef {
+	display: block;
+	font-size: 0.95rem;
 }
 
-.weeklyLink:focus-visible {
-	outline: 3px solid var(--accent-600);
+/* The five sefarim are the columns of one open scroll. */
+.stage {
+	--letter-size: 22px;
+	--wound: 0.7;
 }
 
-@media (hover: hover) {
-	.weeklyLink:hover {
-		background: rgb(107 74 31 / 12%);
-	}
+.roller {
+	cursor: default;
 }
 
 .sefarim {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin-block-end: 28px;
-}
-
-.sefarim a {
-	padding: 10px 18px;
-	min-height: 44px;
-	border-radius: var(--radius-pill);
-	color: var(--link-accent);
-	background: color-mix(in srgb, var(--link-accent) 10%, var(--background));
-}
-
-@media (max-width: 500px) {
-	.sefarim {
-		gap: 6px;
-		justify-content: space-between;
-	}
-
-	.sefarim a {
-		padding-inline: 10px;
-	}
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 0;
+	padding-inline: 14px;
 }
 
 .sefer {
-	margin-block-end: 32px;
+	position: relative;
+	padding-inline: 14px;
+}
+
+/* The stitches between two sheets. */
+.sefer + .sefer::before {
+	content: "";
+	position: absolute;
+	inset-block: calc(var(--letter-size) * -2.2) calc(var(--letter-size) * -3);
+	inset-inline-start: -3px;
+	width: 6px;
+	background:
+		repeating-linear-gradient(#fffaf0 0 9px, transparent 9px 17px) center / 2px
+		100% no-repeat,
+		linear-gradient(to right, transparent, rgb(70 44 12 / 45%) 50%, transparent);
 }
 
 .seferHeading {
-	margin-block: 0 12px;
-	font-size: 1.3rem;
-	font-weight: 600;
-	color: var(--pasuk-num-color);
+	margin: 0 0 10px;
+	text-align: center;
+	font-size: 1.5rem;
+	font-weight: 700;
 }
 
 .parashot {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-	gap: 10px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
+/* A row of the scroll, hung from its scored line. */
 .parasha {
+	position: relative;
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: 12px 16px;
-	height: 100%;
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-md);
-	background: var(--surface-elevated);
-	transition: background-color 0.15s ease;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	column-gap: 10px;
+	padding: 7px 6px;
+	min-height: 46px;
+	border-block-start: 1px solid var(--scored);
 }
 
-.parasha[aria-current] {
-	border-color: #b98a45;
-	background: color-mix(in srgb, #b98a45 16%, var(--surface-elevated));
+.parashaName {
+	font-size: 1.3rem;
+}
+
+.parashaRef {
+	font-size: 0.82rem;
+	color: var(--margin-ink);
 }
 
 @media (hover: hover) {
 	.parasha:hover {
-		border-color: #b98a45;
-		background: color-mix(in srgb, #b98a45 10%, var(--surface-elevated));
+		background: rgb(255 252 238 / 70%);
 	}
 }
 
-.parashaName {
-	font-size: 1.05rem;
-	font-weight: 600;
-	color: var(--pasuk-num-color);
+.parasha:focus-visible {
+	outline: 3px solid var(--accent-600);
 }
 
-.parashaRef {
-	font-size: 0.85rem;
-	color: var(--muted-text);
+.parasha[aria-current] {
+	font-weight: 700;
+	background: #fffaeb;
+	box-shadow: 0 2px 10px rgb(70 44 12 / 40%);
+}
+
+/* The pointer lies on this week's row, in the place of its reference, which
+   the shield shows. */
+.parasha[aria-current] .parashaRef {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.parasha[aria-current]::after {
+	content: "";
+	align-self: center;
+	width: 100px;
+	height: 20px;
+	background: var(--yad) center / contain no-repeat;
+	filter: drop-shadow(0 3px 2px rgb(40 20 0 / 45%));
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+@media (max-width: 1100px) {
+	.sefarim {
+		grid-template-columns: minmax(0, 1fr);
+		padding-inline: 4px;
+	}
+
+	/* Four blank rows part one sefer from the next in a Sefer Torah. */
+	.sefer + .sefer {
+		padding-block-start: 118px;
+	}
+
+	.sefer + .sefer::before {
+		inset: 14px 0 auto;
+		width: auto;
+		height: 79px;
+		background: repeating-linear-gradient(
+			var(--scored) 0 1px,
+			transparent 1px 26px
+		);
+	}
+
+	.parashot {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+		column-gap: 28px;
+	}
 }

@@ -19,6 +19,7 @@ import {
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
+import cloth from "../cloth.module.css";
 import { ScrollColumn } from "./components/ScrollColumn";
 import { TiqqunReader } from "./components/TiqqunReader";
 import styles from "./tiqqun.module.css";
@@ -67,7 +68,7 @@ export default async function TiqqunUnitPage({
 	const fonts = [hebrewSerif, taameyD].map((font) => font.variable).join(" ");
 
 	return (
-		<main className={`${styles.page} ${fonts}`}>
+		<main className={`${styles.page} ${cloth.cloth} ${fonts}`}>
 			<ReaderSettings />
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
@@ -77,7 +78,7 @@ export default async function TiqqunUnitPage({
 				</Link>
 			</nav>
 			<h1 className={styles.heading}>
-				פרשת {unit.heading}
+				<span className={cloth.embroidered}>פרשת {unit.heading}</span>
 				<span className={styles.refSpan}>
 					{parashaRefSpan(unit)}, עמודים {toLetters(columns[0].number)}-
 					{toLetters(columns[columns.length - 1].number)}
