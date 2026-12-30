@@ -107,8 +107,7 @@ interface Place {
 function findPlace(page: Element | null, settings: TiqqunSettings) {
 	const edge = page?.firstElementChild?.getBoundingClientRect().bottom ?? 0;
 	const parchments = Array.from(
-		page?.querySelectorAll("[data-scroll]:not([hidden]) [data-parchment]") ??
-			[],
+		page?.querySelectorAll("[data-parchment]") ?? [],
 	);
 	for (const [order, parchment] of parchments.entries()) {
 		const column = parchment.children[measureColumns(parchment).open];
@@ -135,7 +134,7 @@ function useTiqqunSettings(): TiqqunSettings {
 	);
 }
 
-function subscribeReaderSettings(onChange: () => void) {
+export function subscribeReaderSettings(onChange: () => void) {
 	window.addEventListener(READER_SETTINGS_EVENT, onChange);
 	window.addEventListener("storage", onChange);
 	return () => {
@@ -168,18 +167,20 @@ function goToRow(page: Element | null, scroll: number, start: string) {
 
 /**
  * One page of the tiqqun: the toolbar, the division of the aliyot, and the
- * scrolls given as children.
+ * scrolls given as children. A day may have a haftarah alone, and no aliyot.
  */
 export function TiqqunReader({
 	title,
 	children,
 	divisions,
 	startLabel,
+	hasHaftarah,
 }: {
 	title: string;
 	children: ReactNode;
 	divisions: TiqqunDivision[];
-	startLabel: string;
+	startLabel?: string;
+	hasHaftarah: boolean;
 }) {
 	const settings = useTiqqunSettings();
 	const custom = useSyncExternalStore(
@@ -202,36 +203,45 @@ export function TiqqunReader({
 					heldPlace.current = findPlace(page.current, settings);
 				}}
 			/>
-			<section className={styles.aliyot} aria-label="עליות">
-				{divisions.length > 1 && (
-					<label className={styles.division}>
-						חלוקת העליות
-						<select
-							value={division?.id}
-							onChange={(event) => setChosen(event.target.value)}
-						>
-							{divisions.map(({ id, label }) => (
-								<option key={id} value={id}>
-									{label}
-								</option>
-							))}
-						</select>
-					</label>
-				)}
-				<ol className={styles.aliyahList}>
-					{division?.aliyot.map(({ label, refSpan, start, scroll }) => (
-						<li key={label}>
-							<button
-								type="button"
-								disabled={scroll === null}
-								onClick={() => goToRow(page.current, scroll ?? 0, start)}
+			{division && (
+				<section className={styles.aliyot} aria-label="עליות">
+					{divisions.length > 1 && (
+						<label className={styles.division}>
+							חלוקת העליות
+							<select
+								value={division.id}
+								onChange={(event) => setChosen(event.target.value)}
 							>
-								<b>{label}</b> {refSpan}
-							</button>
-						</li>
-					))}
-				</ol>
-			</section>
+								{divisions.map(({ id, label }) => (
+									<option key={id} value={id}>
+										{label}
+									</option>
+								))}
+							</select>
+						</label>
+					)}
+					<ol className={styles.aliyahList}>
+						{division.aliyot.map(({ label, refSpan, start, scroll }) => (
+							<li key={label}>
+								<button
+									type="button"
+									disabled={scroll === null}
+									onClick={() => goToRow(page.current, scroll ?? 0, start)}
+								>
+									<b>{label}</b> {refSpan}
+								</button>
+							</li>
+						))}
+						{hasHaftarah && (
+							<li>
+								<a href="#haftarah">
+									<b>הפטרה</b>
+								</a>
+							</li>
+						)}
+					</ol>
+				</section>
+			)}
 			<HeldPlace value={heldPlace}>
 				<Division value={division}>{children}</Division>
 			</HeldPlace>
@@ -240,41 +250,40 @@ export function TiqqunReader({
 }
 
 /**
- * The Sefer Torah: parchment between its two rollers, bare or
+ * A scroll: parchment between its two rollers, bare or
  * inside an upright case. Both sides of every
  * column are prerendered, and the reader's choice only shows or hides them,
  * so rows never re-flow.
  */
-export function TiqqunScroll({
+export function Stage({
 	children,
+	label,
 	rolledBefore,
 	rolledAfter,
-	index,
-	titleOffset,
 }: {
 	children: ReactNode;
+	label: string;
 	/** Shares of the whole scroll wound on each roller, 0 to 1. */
 	rolledBefore: number;
 	rolledAfter: number;
-	/** Place of the scroll on the page. */
-	index: number;
-	/** Scrolls read before those of the page; omitted, no title is shown. */
-	titleOffset?: number;
 }) {
 	const { view, casing } = useTiqqunSettings();
-	const division = useContext(Division);
-	// Scrolls the chosen division takes out, in order.
-	const inUse = [...new Set(division?.aliyot.map(({ scroll }) => scroll))];
-	const place = inUse.indexOf(index);
-	const title =
-		titleOffset === undefined
-			? undefined
-			: scrollTitle(Math.max(place, 0) + titleOffset);
 	const hintId = useId();
 	const held = useContext(HeldPlace);
 	const stage = useRef<HTMLDivElement>(null);
 	const parchment = useRef<HTMLElement>(null);
 	const openColumn = useRef(0);
+	// Nothing is left to roll where every column is in view.
+	const [isWhole, setIsWhole] = useState(false);
+	useEffect(() => {
+		const element = parchment.current;
+		if (!element || !("ResizeObserver" in window)) return;
+		const observer = new ResizeObserver(() =>
+			setIsWhole(element.scrollWidth <= element.clientWidth),
+		);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
 
 	// Columns move with the view and the casing; the open one and its row stay put.
 	useLayoutEffect(() => {
@@ -315,6 +324,7 @@ export function TiqqunScroll({
 			type="button"
 			className={styles.roller}
 			aria-label={label}
+			disabled={isWhole}
 			// A roll's thickness grows with the root of the length wound on it.
 			style={{ "--wound": Math.sqrt(share).toFixed(3) } as CSSProperties}
 			onClick={() => {
@@ -330,55 +340,83 @@ export function TiqqunScroll({
 		</button>
 	);
 	return (
+		<div
+			className={styles.stage}
+			data-view={view}
+			data-casing={casing}
+			ref={stage}
+		>
+			<p id={hintId} className={styles.hint}>
+				לחיצה על שורה מציגה אותה בניקוד ובטעמים
+			</p>
+			{casing === "tik" ? (
+				<TikCase />
+			) : (
+				// Engraved on the discs of the staves (Mishlei 3:18).
+				<p className={styles.visuallyHidden}>
+					עץ חיים היא למחזיקים בה ותמכיה מאשר
+				</p>
+			)}
+			{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
+			<section
+				className={styles.scroll}
+				aria-label={label}
+				aria-describedby={view === "scroll" ? hintId : undefined}
+				// Keyboard users scroll the parchment with the arrow keys.
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region
+				tabIndex={0}
+				data-parchment=""
+				ref={parchment}
+				onScroll={({ currentTarget }) => {
+					openColumn.current = measureColumns(currentTarget).open;
+					stage.current?.style.setProperty(
+						"--turned",
+						`${currentTarget.scrollLeft}px`,
+					);
+				}}
+				onClick={({ currentTarget, target }) => {
+					if (view === "scroll") peekFromPointer(currentTarget, target);
+				}}
+				onKeyDown={({ currentTarget, key }) => {
+					if (view === "scroll") peekFromKeyboard(currentTarget, key);
+				}}
+			>
+				{children}
+			</section>
+			{roller(1, "גלילה לעמוד הבא", rolledAfter)}
+		</div>
+	);
+}
+
+/** One of the Torah scrolls taken out, shown while the division uses it. */
+export function TiqqunScroll({
+	children,
+	index,
+	titleOffset,
+	...rolled
+}: {
+	children: ReactNode;
+	rolledBefore: number;
+	rolledAfter: number;
+	/** Place of the scroll on the page. */
+	index: number;
+	/** Scrolls read before those of the page; omitted, no title is shown. */
+	titleOffset?: number;
+}) {
+	const division = useContext(Division);
+	// Scrolls the chosen division takes out, in order.
+	const inUse = [...new Set(division?.aliyot.map(({ scroll }) => scroll))];
+	const place = inUse.indexOf(index);
+	const title =
+		titleOffset === undefined
+			? undefined
+			: scrollTitle(Math.max(place, 0) + titleOffset);
+	return (
 		<div data-scroll={index} hidden={place < 0}>
 			{title && <h2 className={styles.scrollTitle}>{title}</h2>}
-			<div
-				className={styles.stage}
-				data-view={view}
-				data-casing={casing}
-				ref={stage}
-			>
-				<p id={hintId} className={styles.hint}>
-					לחיצה על שורה מציגה אותה בניקוד ובטעמים
-				</p>
-				{casing === "tik" ? (
-					<TikCase />
-				) : (
-					// Engraved on the discs of the staves (Mishlei 3:18).
-					<p className={styles.visuallyHidden}>
-						עץ חיים היא למחזיקים בה ותמכיה מאשר
-					</p>
-				)}
-				{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
-				<section
-					className={styles.scroll}
-					aria-label={
-						title === undefined ? "עמודי ספר התורה" : `עמודי ${title}`
-					}
-					aria-describedby={view === "scroll" ? hintId : undefined}
-					// Keyboard users scroll the parchment with the arrow keys.
-					// biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region
-					tabIndex={0}
-					data-parchment=""
-					ref={parchment}
-					onScroll={({ currentTarget }) => {
-						openColumn.current = measureColumns(currentTarget).open;
-						stage.current?.style.setProperty(
-							"--turned",
-							`${currentTarget.scrollLeft}px`,
-						);
-					}}
-					onClick={({ currentTarget, target }) => {
-						if (view === "scroll") peekFromPointer(currentTarget, target);
-					}}
-					onKeyDown={({ currentTarget, key }) => {
-						if (view === "scroll") peekFromKeyboard(currentTarget, key);
-					}}
-				>
-					<Scroll value={index}>{children}</Scroll>
-				</section>
-				{roller(1, "גלילה לעמוד הבא", rolledAfter)}
-			</div>
+			<Stage label={`עמודי ${title ?? "ספר התורה"}`} {...rolled}>
+				<Scroll value={index}>{children}</Scroll>
+			</Stage>
 		</div>
 	);
 }
