@@ -837,15 +837,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Corrupt local search index recovery (close, delete with sidecars, single rebuild) and corrupt illustration cache hygiene are implemented with host regression coverage.",
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Product-shell corruptContentAndSearchCachesRecoverIntoReadingAndSearch passed in 8.964s: pre-corrupted bundled scripture working bytes plus hebrew-search.sqlite and WAL/SHM sidecars were replaced or rebuilt, after which perek rendering and chapter search succeeded. Host coverage pins corrupt working-database repair/degradation, byte-corrupted search-index close/delete/rebuild, invalid illustration disk-entry replacement, and cache hygiene.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4217",
-				"https://github.com/bible-on-site/bible-on-site/pull/4236",
-				"https://github.com/bible-on-site/bible-on-site/pull/4255",
-				"https://github.com/bible-on-site/bible-on-site/pull/4414",
-				"https://github.com/bible-on-site/bible-on-site/pull/4416",
-				"https://github.com/bible-on-site/bible-on-site/pull/4418"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ContentCorruptionRecoveryUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/content/BundledContentDatabaseTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/search/index/SearchIndexEngineTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/reader/illustrations/PerekIllustrationImageLoaderTest.kt"
 			],
 			"criteria": ["data-contracts#AC-5"]
 		},
