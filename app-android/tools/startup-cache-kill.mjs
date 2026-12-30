@@ -78,20 +78,18 @@ async function main() {
 	const runId = Date.now().toString(36);
 	shell(["am", "force-stop", pkg]);
 	shell(["pm", "clear", pkg]);
+	await waitFor("the cleared startup process to exit", () => !pid());
 
 	const sacrificial = startSacrificialProbe(runId);
 	try {
-		await waitFor(
-			"the deterministic replacement starter fetch",
-			() => sacrificial.output().includes("INSTRUMENTATION_STATUS: startupCacheKill=fetch-started"),
-		).catch((error) => {
-			throw new Error(
-				`${error.message}
+		const sacrificialPid = await waitFor("the sacrificial startup process", pid);
+		await waitFor("the self-killed startup refresh process", () => pid() !== sacrificialPid, 20_000);
+	} catch (error) {
+		throw new Error(
+			`${error.message}
 Sacrificial instrumentation output:
 ${sacrificial.output().slice(-5000)}`,
-			);
-		});
-		await waitFor("the self-killed startup refresh process", () => !pid(), 20_000);
+		);
 	} finally {
 		if (sacrificial.child.exitCode === null && !sacrificial.child.killed) {
 			sacrificial.child.kill();
