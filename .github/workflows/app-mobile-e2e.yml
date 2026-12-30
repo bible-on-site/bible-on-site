@@ -90,12 +90,21 @@ jobs:
           if [ "${{ inputs.force_full_suite }}" = "true" ]; then
             FORCE_ARGS=(--force-full)
           fi
+          # A pull request diffs only its own change: the merge commit also
+          # carries every master commit since the coverage snapshot, and
+          # master's edits were already validated by master CI — comparing
+          # from the snapshot re-selects the full suite in every descendant
+          # PR whenever master last touched a global-trigger path.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform android \
             --tested-sha "${{ github.sha }}" \
             --out "$RUNNER_TEMP/android-plan/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
       - name: Plan runtime-balanced Android shards
         run: |
           HISTORY_ARGS=()
@@ -356,12 +365,21 @@ jobs:
           # --allow-empty: today's smoke policy always selects ≥1 case, but a
           # future policy could legitimately empty the set — the ios-shards==0
           # guards on the ios/merge_ios jobs then skip the whole iOS leg.
+          # A pull request diffs only its own change: the merge commit also
+          # carries every master commit since the coverage snapshot, and
+          # master's edits were already validated by master CI — comparing
+          # from the snapshot re-selects the full suite in every descendant
+          # PR whenever master last touched a global-trigger path.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite app/mobile-e2e \
             --platform ios \
             --tested-sha "${{ github.sha }}" \
             --out "$RUNNER_TEMP/ios-plan/selection-manifest.json" \
-            --compare --allow-empty "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}"
+            --compare --allow-empty "${BASELINE_ARGS[@]}" "${FORCE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
       - name: Plan runtime-balanced iOS shards
         run: |
           HISTORY_ARGS=()

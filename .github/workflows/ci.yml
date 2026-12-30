@@ -1521,12 +1521,17 @@ jobs:
           if [ "${{ steps.impact-baseline.outputs.available }}" == "true" ]; then
             BASELINE_ARGS=(--baseline "${{ steps.impact-baseline.outputs.baseline-file }}")
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite web/bible-on-site \
             --platform web \
             --tested-sha "${{ github.sha }}" \
             --out "$GITHUB_WORKSPACE/web/bible-on-site/.coverage/e2e-impact/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # Gate before any Playwright launch: enforce mode's `--list` enumeration
       # already spawns the webServer, so the marker must exist by then or the
@@ -1951,12 +1956,17 @@ jobs:
           if [ "${{ steps.impact-baseline.outputs.available }}" == "true" ]; then
             BASELINE_ARGS=(--baseline "${{ steps.impact-baseline.outputs.baseline-file }}")
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite web/admin \
             --platform web \
             --tested-sha "${{ github.sha }}" \
             --out "$GITHUB_WORKSPACE/web/admin/.coverage/e2e-impact/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # Enforce mode (#2085) consumes the manifest into concrete Playwright
       # args; a `--list` enumeration supplies dynamic files' titles first.
@@ -2250,12 +2260,17 @@ jobs:
           if [ "${{ steps.impact-baseline.outputs.available }}" == "true" ]; then
             BASELINE_ARGS=(--baseline "${{ steps.impact-baseline.outputs.baseline-file }}")
           fi
+          # A pull request diffs only its own change; see app-mobile-e2e.yml.
+          COMPARE_BASE_ARGS=()
+          if [ "${{ github.event_name }}" == "pull_request" ]; then
+            COMPARE_BASE_ARGS=(--compare-base "${{ github.event.pull_request.base.sha }}")
+          fi
           node devops/github/ci/e2e-impact/e2e-impact.ts select \
             --suite web/api \
             --platform api \
             --tested-sha "${{ github.sha }}" \
             --out "$GITHUB_WORKSPACE/web/api/.coverage/e2e-impact/selection-manifest.json" \
-            --compare "${BASELINE_ARGS[@]}"
+            --compare "${BASELINE_ARGS[@]}" "${COMPARE_BASE_ARGS[@]}"
 
       # Enforce mode (#2085) consumes the manifest into concrete Playwright
       # args; a `--list` enumeration supplies dynamic files' titles first.
