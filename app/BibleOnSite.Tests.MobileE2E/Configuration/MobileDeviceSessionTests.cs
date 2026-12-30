@@ -156,6 +156,49 @@ public sealed class MobileDeviceSessionTests
     }
 
     [Fact]
+    public async Task SoftResetScrollsAScrolledDownHomeBackIntoView()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        // The previous scenario ended on home but scrolled down — the daily
+        // tile rides above the viewport where presence passes and hit-tests
+        // fail (the #4584 shard evidence: y=-944).
+        executor.HomeTileY = -944;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.True(session.LastAcquireSoftReset);
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(1, executor.ScrollGestures);
+        Assert.Equal(10, executor.HomeTileY);
+        Assert.Equal(0, executor.Terminations);
+        Assert.Empty(executor.Launches);
+    }
+
+    [Fact]
+    public async Task SoftResetFallsBackToTheProvenRestartWhenHomeWillNotScrollUp()
+    {
+        var factory = new DriverFactory(MobilePlatform.IOS);
+        await using var session = CreateSession(factory);
+        session.Acquire(ScenarioEnvironment(FirstLaunchId, synthetic: false));
+        var executor = Assert.Single(factory.Executors);
+        executor.HomeTileY = -944;
+        // The surface ignores the gesture: bounded scrolls exhaust and the
+        // reset declines rather than handing startup a home it cannot use.
+        executor.ScrollsEffective = false;
+
+        session.Acquire(ScenarioEnvironment(NextLaunchId, synthetic: false));
+
+        Assert.False(session.LastAcquireSoftReset);
+        Assert.Equal(4, executor.ScrollGestures);
+        Assert.Equal(0, executor.BackPresses);
+        Assert.Equal(1, executor.Terminations);
+        Assert.Single(executor.Launches);
+    }
+
+    [Fact]
     public async Task SoftResetThatCannotReachHomeFallsBackToTheProvenRestart()
     {
         var factory = new DriverFactory(MobilePlatform.IOS);
@@ -497,6 +540,13 @@ public sealed class MobileDeviceSessionTests
         public int NavigationDepth { get; set; }
         public bool BacksEffective { get; set; } = true;
         public int BackPresses { get; private set; }
+        // The home tile's vertical tree position: negative models a scenario
+        // that ended scrolled down — the page sits below the viewport top and
+        // its first card rides above it. A scroll-up gesture at home raises
+        // it back into view when effective.
+        public int HomeTileY { get; set; } = 10;
+        public bool ScrollsEffective { get; set; } = true;
+        public int ScrollGestures { get; private set; }
         public void FailTermination(WebDriverException exception) => _terminationFailure = exception;
         public void FailLaunch(WebDriverException exception) => _launchFailure = exception;
         public void FailQuit(WebDriverException exception) => _quitFailure = exception;
@@ -577,6 +627,13 @@ public sealed class MobileDeviceSessionTests
             {
                 value = "PORTRAIT";
             }
+            else if (command.Name == DriverCommand.GetWindowRect)
+            {
+                value = new Dictionary<string, object>
+                {
+                    ["x"] = 0, ["y"] = 0, ["width"] = 390, ["height"] = 844
+                };
+            }
             else if (command.Name == DriverCommand.FindElements)
             {
                 var locator = (string)command.Parameters["value"]!;
@@ -603,17 +660,34 @@ public sealed class MobileDeviceSessionTests
             }
             else if (command.Name == DriverCommand.GetElementRect)
             {
+                var elementId = command.Parameters?["id"] as string;
                 value = new Dictionary<string, object>
                 {
-                    ["x"] = 10, ["y"] = 10, ["width"] = 40, ["height"] = 40
+                    ["x"] = 10,
+                    ["y"] = elementId == "home" ? HomeTileY : 10,
+                    ["width"] = 40,
+                    ["height"] = 40
                 };
             }
             else if (command.Name == DriverCommand.Actions)
             {
-                BackPresses++;
-                if (BacksEffective && NavigationDepth > 0)
+                if (NavigationDepth == 0 && HomeTileY < 0)
                 {
-                    NavigationDepth--;
+                    // At home with the tile above the viewport the gesture is
+                    // the scroll-up the reset issues — not a back press.
+                    ScrollGestures++;
+                    if (ScrollsEffective)
+                    {
+                        HomeTileY = 10;
+                    }
+                }
+                else
+                {
+                    BackPresses++;
+                    if (BacksEffective && NavigationDepth > 0)
+                    {
+                        NavigationDepth--;
+                    }
                 }
             }
             else if (command.Name == DriverCommand.Quit || command.Name == "bibleConfirmedQuit")

@@ -136,7 +136,7 @@ public abstract class MobilePlatformAdapter
         {
             if (IsHomeVisible(driver))
             {
-                return true;
+                return TryScrollHomeTileIntoView(driver, deadline);
             }
             if (presses == maxPresses || DateTime.UtcNow >= deadline)
             {
@@ -148,9 +148,44 @@ public abstract class MobilePlatformAdapter
     }
 
     /// <summary>
+    /// Navigating home restores the page but not its scroll offset: a scenario
+    /// that ended scrolled down leaves the daily tile above the viewport
+    /// (negative y), where tree presence passes while the startup tap target
+    /// never becomes hittable. The fresh-launch home a process restart would
+    /// have produced always opens at its top, so the soft reset scrolls the
+    /// tile back inside the same budget. A surface that will not move fails
+    /// the reset into the proven hard restart rather than handing startup a
+    /// home it cannot use.
+    /// </summary>
+    private bool TryScrollHomeTileIntoView(AppiumDriver driver, DateTime deadline)
+    {
+        const int maxScrolls = 4;
+        var scrolls = 0;
+        while (true)
+        {
+            var tile = driver.FindElements(AutomationId(HomeTileAutomationId)).FirstOrDefault();
+            if (tile is null)
+            {
+                return false;
+            }
+            if (ReadFrame(tile).Location.Y >= 0)
+            {
+                return true;
+            }
+            if (scrolls == maxScrolls || DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+            ScrollPageUp(driver);
+            scrolls++;
+        }
+    }
+
+    /// <summary>
     /// Whether the home screen's daily tile is present in the tree. Presence
-    /// is enough — the startup flow re-verifies the visible, hittable tap
-    /// target before driving it — and skipping the per-element displayed read
+    /// answers the navigation question only — whether the stack popped home —
+    /// while <see cref="TryScrollHomeTileIntoView"/> answers the usability one
+    /// the scroll offset decides. Skipping the per-element displayed read
     /// halves the loop's round trips.
     /// </summary>
     protected virtual bool IsHomeVisible(AppiumDriver driver) =>
