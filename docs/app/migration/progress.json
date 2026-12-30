@@ -322,8 +322,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4335"],
+			"status": "verified",
+			"note": "API 35 emulator coverage verifies no-restart install/use, removal tombstones and file cleanup across a force-stopped process and new PID, deliberate reinstall, focused-pasuk listing of every commentary with no inline selection, Back restoration of scroll/playback, and commentary progress interpolation/completion plus tikkun hiding.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/tools/perushim-pack-lifecycle.mjs",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerushimPackLifecycleUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/RecitationParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-perushim-verification/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerushimProgressUiAutomatorTest.kt"
+			],
 			"criteria": [
 				"extension-packs#AC-2",
 				"perek-reader#AC-7",
