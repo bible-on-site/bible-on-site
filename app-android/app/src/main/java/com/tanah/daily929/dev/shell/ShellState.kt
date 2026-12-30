@@ -91,6 +91,9 @@ internal class ShellState(val preferenceStore: PreferenceKeyValueStore) {
     /** Whether startup completed — the shell renders loading until it does. */
     var startupComplete by mutableStateOf(false)
 
+    /** Whether a restored session must rehydrate without showing loading again. */
+    var suppressStartupLoading by mutableStateOf(false)
+
     /** Render version incremented by the navigator whenever the active route rendering changes. */
     var navigationVersion by mutableIntStateOf(0)
 

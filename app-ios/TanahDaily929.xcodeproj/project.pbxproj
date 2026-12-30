@@ -232,8 +232,8 @@
 				A4384000000000000000000D /* AlHeperek-license.txt */,
 			);
 			name = Fonts;
-			path = Resources/Fonts;
-			sourceTree = "<group>";
+			path = "../web/shared/branding/fonts";
+			sourceTree = SOURCE_ROOT;
 		};
 		538211CEC0971B9785AAB39C = {
 			isa = PBXGroup;

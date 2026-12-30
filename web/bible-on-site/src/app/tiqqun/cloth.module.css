@@ -1,0 +1,42 @@
+/* The reading table: a velvet cloth behind the whole page. It depicts a
+   physical object, like the scroll on it, so both color schemes share it. */
+.cloth {
+	--cloth: #1a2f5a;
+	--sheen: rgb(120 150 220 / 30%);
+	--weave: none;
+	--gold: #ecd08a;
+	--gold-ink: linear-gradient(#fbeebf, #d9ae58 55%, #f3d993);
+	--on-cloth: #f6ecd2;
+	/* Fine fibres, shared by the cloth and the parchment. */
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8 .35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .19 0 0 0 0 .05 0 0 0 .4 -.15'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+	/* A silver pointer (יד), its finger to the right. */
+	--yad: url("./yad.webp");
+	color: var(--on-cloth);
+	background:
+		radial-gradient(ellipse 90% 700px at 50% 260px, var(--sheen), transparent),
+		var(--weave), var(--grain), var(--cloth);
+}
+
+/* Text embroidered in gold thread. */
+.embroidered {
+	color: var(--gold);
+	background: var(--gold-ink);
+	background-clip: text;
+	-webkit-text-fill-color: transparent;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 55%));
+}
+
+:global(html[data-a11y-contrast="high"]) .cloth {
+	--cloth: #000000;
+	--gold: #ffffff;
+	--gold-ink: #ffffff;
+	--on-cloth: #ffffff;
+	--grain: none;
+	background: var(--cloth);
+}
+
+@media (forced-colors: active) {
+	.embroidered {
+		-webkit-text-fill-color: currentColor;
+	}
+}

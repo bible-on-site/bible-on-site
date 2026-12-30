@@ -3,6 +3,7 @@ import {
 	type AliyahMinhagId,
 } from "@/lib/minhag-preferences";
 import type { ReadingUnit, ScriptureRange } from "@/lib/reading/contract";
+import { canonicalPasukCount } from "@/lib/reading/queries";
 import {
 	compareCoordinates,
 	rangeContainsCoordinate,
@@ -115,6 +116,14 @@ export interface OccasionReading {
 	divisions: TiqqunDivision[];
 }
 
+/** Whether a range opens on the pasuk right after another one ends. */
+const follows = ({ start }: ScriptureRange, { end }: ScriptureRange) =>
+	start.perekId === end.perekId
+		? start.pasuk === end.pasuk + 1
+		: start.perekId === end.perekId + 1 &&
+			start.pasuk === 1 &&
+			end.pasuk === canonicalPasukCount(end.perekId);
+
 /** Sorts ranges and joins those that touch or overlap. */
 function mergeRanges(ranges: ScriptureRange[]): ScriptureRange[] {
 	const merged: ScriptureRange[] = [];
@@ -122,7 +131,11 @@ function mergeRanges(ranges: ScriptureRange[]): ScriptureRange[] {
 		compareCoordinates(a.start, b.start, "start"),
 	)) {
 		const last = merged.at(-1);
-		if (!last || compareCoordinates(range.start, last.end, "start") > 0) {
+		if (
+			!last ||
+			(compareCoordinates(range.start, last.end, "start") > 0 &&
+				!follows(range, last))
+		) {
 			merged.push({ ...range });
 		} else if (compareCoordinates(range.end, last.end, "end") > 0) {
 			last.end = range.end;

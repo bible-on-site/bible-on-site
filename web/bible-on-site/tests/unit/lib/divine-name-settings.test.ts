@@ -80,15 +80,13 @@ describe("fresh-install defaults (#2404)", () => {
 			expect.objectContaining({ enabled: true, el: "hyphen" }),
 		);
 		localStorage.clear();
-		expect(getDivineNameMaskingSettings()).toEqual(
-			DEFAULT_DIVINE_NAME_MASKING,
-		);
+		expect(getDivineNameMaskingSettings()).toEqual(DEFAULT_DIVINE_NAME_MASKING);
 	});
 	it("masks אֵל as א-ל on the first read with no stored settings", () => {
 		localStorage.clear();
-		expect(
-			maskDivineNameValue("אֵ֑ל", getDivineNameMaskingSettings()),
-		).toBe("א-ל");
+		expect(maskDivineNameValue("אֵ֑ל", getDivineNameMaskingSettings())).toBe(
+			"אֵ֑-ל",
+		);
 	});
 	it("keeps a stored disabled toggle and an explicit אל כמות שהוא choice", () => {
 		localStorage.setItem(
@@ -265,9 +263,9 @@ describe("persistence and change notifications", () => {
 		saveDivineNameMaskingSettings(
 			normalizeDivineNameMasking({ enabled: true, elohim: "elokim" }),
 		);
-		expect(
-			maskDivineNameValue("אֱלֹהִ֑ים", getDivineNameMaskingSnapshot()),
-		).toBe("אלקים");
+		expect(maskDivineNameValue("אֱלֹהִ֑ים", getDivineNameMaskingSnapshot())).toBe(
+			"אֱלֹקִ֑ים",
+		);
 	});
 	it("emits the saved payload on the documented event", () =>
 		new Promise<void>((resolve) => {

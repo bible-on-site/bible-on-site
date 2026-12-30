@@ -16,7 +16,22 @@ public interface IMobileDeviceSession
     MobilePlatformAdapter Adapter { get; }
     MobileTestConfiguration Configuration { get; }
     AppiumDriver? Driver { get; }
+    /// <summary>
+    /// Whether the last <see cref="Acquire"/> restored state by navigating the
+    /// still-running app back home instead of restarting its process. The
+    /// startup flow skips the fresh-process readiness handshake then — there
+    /// is no cold start to correlate, and the process identity is proven by
+    /// never having died.
+    /// </summary>
+    bool LastAcquireSoftReset { get; }
     void Acquire(IReadOnlyDictionary<string, string>? environment);
+    /// <summary>
+    /// Forget the running process's known environment so the next
+    /// <see cref="Acquire"/> takes the hard-restart path. Recovery flows that
+    /// relaunch on purpose (the live-channel re-pinning) need the real process
+    /// replacement a soft reset deliberately avoids.
+    /// </summary>
+    void InvalidateProcessEnvironment();
 }
 
 // One Appium session serves the whole collection on the device. Creating a
@@ -34,6 +49,42 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
     public MobilePlatformAdapter Adapter { get; }
     public MobileTestConfiguration Configuration { get; }
     public AppiumDriver? Driver { get; private set; }
+    public bool LastAcquireSoftReset { get; private set; }
+    private string? _processEnvironmentSignature;
+
+    public void InvalidateProcessEnvironment() => _processEnvironmentSignature = null;
+
+    /// <summary>
+    /// The scenario-variable content a process was launched with, excluding
+    /// the per-scenario launch id: that nonce correlates the readiness probe
+    /// with its process, it carries no isolation meaning, and excluding it is
+    /// what lets consecutive id-only-different scenarios share one process.
+    /// Null signatures never match, so an unknown process state always takes
+    /// the hard-restart path.
+    /// </summary>
+    private static string? EnvironmentSignature(IReadOnlyDictionary<string, string>? environment)
+    {
+        if (environment == null)
+        {
+            return "";
+        }
+        return string.Join("\n", environment
+            .Where(pair => pair.Key != ReaderStartupReadiness.LaunchIdEnvironmentVariable)
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => $"{pair.Key}={pair.Value}"));
+    }
+
+    // The soft reset only applies where launch cost is measured and the
+    // environment channel is understood: iOS replaces the complete process
+    // environment on every launchApp, so a matching signature proves the
+    // running process already carries everything the scenario declares.
+    // Android delivers scenario variables through intent extras whose
+    // persistence semantics differ — it keeps the proven hard restart until
+    // measured (#4557).
+    private bool CanSoftReset(IReadOnlyDictionary<string, string>? environment) =>
+        Configuration.Platform == MobilePlatform.IOS
+        && _processEnvironmentSignature != null
+        && _processEnvironmentSignature == EnvironmentSignature(environment);
 
     public MobileDeviceSession()
         : this(MobileTestConfiguration.FromEnvironment())
@@ -81,6 +132,7 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
     public void Acquire(IReadOnlyDictionary<string, string>? environment)
     {
         var created = Driver == null;
+        LastAcquireSoftReset = false;
         if (created)
         {
             CreateWithOneRetry(environment);
@@ -95,7 +147,21 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
         }
         try
         {
+            // Environment-matching scenarios skip the terminate+launch the
+            // suite otherwise pays per test (#4557): navigate the running app
+            // back home instead. A loop that cannot confirm home returns false
+            // and the proven hard restart runs — the wrong guess costs the
+            // attempts on top of the restart, never correctness.
+            if (!created && CanSoftReset(environment)
+                && Adapter.TryResetToHome(Driver!, TimeSpan.FromSeconds(15)))
+            {
+                LastAcquireSoftReset = true;
+                Console.WriteLine($"{Configuration.Platform}: scenario state restored by navigating home; " +
+                    "the terminate+launch was skipped (#4557).");
+                return;
+            }
             Adapter.RestartApp(Driver!, environment);
+            _processEnvironmentSignature = EnvironmentSignature(environment);
         }
         catch (WebDriverException exception) when (DeviceSessionDeath.Matches(exception))
         {
@@ -287,5 +353,13 @@ public sealed class MobileDeviceSession : IMobileDeviceSession, IAsyncLifetime
             }
         });
         Adapter.OnSessionRecreated();
+        // iOS session creation launches with the scenario environment through
+        // processArguments — the process signature is known from this point.
+        // Android's intent-extra channel has different persistence semantics
+        // and is never soft-reset, so it does not need tracking here.
+        if (Configuration.Platform == MobilePlatform.IOS)
+        {
+            _processEnvironmentSignature = EnvironmentSignature(environment);
+        }
     }
 }

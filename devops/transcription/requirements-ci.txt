@@ -2,3 +2,7 @@ coverage==7.18.1
 boto3==1.45.8
 av==19.1.0
 numpy==2.5.5
+rapidfuzz==4.0.1
+jiwer==4.0.0
+urllib3==2.8.1
+tantivy==0.27.0

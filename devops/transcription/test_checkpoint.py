@@ -175,6 +175,39 @@ class CheckpointTests(unittest.TestCase):
         self.assertFalse(self.rows()[-1]["complete"])
         self.assertEqual(self.rows()[-1]["error_type"], "ImportError")
 
+    def test_colab_backend_records_remote_diagnostics_without_local_whisper(self):
+        original_init = cp.ColabTranscriber.__init__
+
+        def colab_ordinary(argv):
+            transcriber = cp.ColabTranscriber(cp.ModelConfig())
+            self.assertIsNotNone(transcriber.diagnostic_hook)
+            transcriber.diagnostic_hook("recognition_started", {"recognition_elapsed_seconds": 0.0})
+            transcriber.diagnostic_hook("segment", {
+                "recognition_elapsed_seconds": 2.5,
+                "segment": {"start": 0.0, "end": 1.0, "text": "שלום"},
+            })
+            return 0
+
+        status, _, _ = self.invoke(
+            colab_ordinary,
+            import_error=AssertionError("local faster_whisper must not be imported for colab"),
+            arguments=["lecture.wav", "--backend", "colab", "--colab-gpu", "L4"],
+        )
+        self.assertEqual(status, 0)
+        self.assertIs(cp.ColabTranscriber.__init__, original_init)
+        rows = self.rows()
+        self.assertEqual([row["event"] for row in rows], ["started", "recognition_started", "segment", "finished"])
+        self.assertEqual(rows[0]["request"]["backend"], "colab")
+        self.assertEqual(rows[0]["request"]["colab_gpu"], "L4")
+        self.assertEqual(rows[2]["recognition_elapsed_seconds"], 2.5)
+        self.assertEqual(rows[2]["segment"]["text"], "שלום")
+
+    def test_multiple_sources_are_rejected_before_opening_checkpoint(self):
+        with patch.dict(os.environ, {"TRANSCRIPTION_SEGMENT_CHECKPOINT": str(self.path)}), redirect_stderr(StringIO()) as stderr:
+            self.assertEqual(cp.main(["one.wav", "two.wav"]), 1)
+        self.assertIn("single source", stderr.getvalue())
+        self.assertFalse(self.path.exists())
+
     def test_missing_destination_and_help_need_no_runtime(self):
         with patch.dict(os.environ, {}, clear=True), redirect_stderr(StringIO()) as stderr:
             self.assertEqual(cp.main(["lecture.opus"]), 1)

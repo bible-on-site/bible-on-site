@@ -3,6 +3,7 @@ import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
 import {
 	getAllParashaUnits,
 	getParashaUnitById,
+	rangesRefSpans,
 } from "@/data/parasha/parasha-units";
 import {
 	getOccasionReadings,
@@ -45,6 +46,17 @@ describe("special-day readings", () => {
 			}
 			expect(divisions.length > 0 || occasion.haftarot.length > 0).toBe(true);
 		}
+	});
+
+	it("joins aliyot that follow one another into one reading", () => {
+		const spans = (slug: string) =>
+			getOccasionReadings().get(slug)?.scrolls.map(rangesRefSpans);
+		expect(spans("ראש-השנה-יום-א")).toEqual([
+			["בראשית כא א-לד"],
+			["במדבר כט א-ו"],
+		]);
+		// The fast-day reading skips from פרק לב to פרק לד.
+		expect(spans("תענית-ציבור-מנחה")?.[0]).toHaveLength(2);
 	});
 
 	it("calls up five on a festival, six on יום כיפור and seven on Shabbat", () => {
