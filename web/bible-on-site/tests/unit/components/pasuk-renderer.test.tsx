@@ -282,9 +282,9 @@ it("keeps intact pashta pairs contextual and marks both halves only when split",
 
 it("never applies reading features to a masked replacement", () => {
 	const { container } = render(
-		<Verse segments={[{ type: "qri", value: "וְאֱלֹהִים", niqqud: "1" }]} />,
+		<Verse segments={[{ type: "qri", value: "יְהוָה", niqqud: "1" }]} />,
 	);
-	expect(container.textContent).toBe("וא-להים");
+	expect(container.textContent).toBe("ה'");
 	expect(container.querySelector("[data-niqqud]")).toBeNull();
 	act(() =>
 		saveDivineNameMaskingSettings({
@@ -293,7 +293,7 @@ it("never applies reading features to a masked replacement", () => {
 		}),
 	);
 	expect(container.querySelector('[data-niqqud="1"]')).toHaveTextContent(
-		"וְאֱלֹהִים",
+		"יְהוָה",
 	);
 });
 
