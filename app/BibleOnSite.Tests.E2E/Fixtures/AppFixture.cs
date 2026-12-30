@@ -1256,7 +1256,7 @@ public class AppFixture : IAsyncLifetime
     /// </summary>
     public bool TryInjectedActivationClick(AutomationElement element)
     {
-        return TryInjectedActivationClickAt(ClickablePoint(element));
+        return TryInjectedActivationClickAtCore(() => ClickablePoint(element));
     }
 
     /// <summary>
@@ -1269,9 +1269,17 @@ public class AppFixture : IAsyncLifetime
     /// </summary>
     public bool TryInjectedActivationClickAt(Point point)
     {
+        return TryInjectedActivationClickAtCore(() => point);
+    }
+
+    private bool TryInjectedActivationClickAtCore(Func<Point> pointFactory)
+    {
         // Raising clears idle foreign coverage before the click, while the
-        // click itself still performs the real input-driven activation.
+        // click itself still performs the real input-driven activation. The
+        // target is resolved after raising because clickable-point fallback
+        // itself proves z-order through a physical hit test.
         var raised = RaiseWindowInZOrder();
+        var point = pointFactory();
         var covering = WindowFromPoint(point);
         GetWindowThreadProcessId(covering, out var coveringPid);
         if (coveringPid != App.ProcessId)
