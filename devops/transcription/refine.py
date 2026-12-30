@@ -34,7 +34,7 @@ def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, st
         if transcript.language != "he":
             raise ValueError("The lesson pass requires a Hebrew transcript")
         track = transcript.model["audio"]["selected_audio_stream"]
-        if type(track) is not int or track < 0:
+        if isinstance(track, bool) or not isinstance(track, int) or track < 0:
             raise ValueError("Invalid audio stream in manifest")
         formatting = raw["formatting"]
         options = ExportOptions(raw["article"]["title"], formatting["paragraph_pause"],
@@ -64,6 +64,7 @@ class LessonProcessor:
     """Share local CPU models across recordings after any Colab VM has stopped."""
 
     def __init__(self, directory: Path) -> None:
+        """Preflight both local models before starting a batch."""
         self.diarizer = speakers.load_diarizer(directory)
         self.scorer = proofread.load_scorer()
 

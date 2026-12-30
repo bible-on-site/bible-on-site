@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 # The local CLI accepts argv only. No shell is used.
 from tempfile import TemporaryDirectory
 from threading import Timer
 import time
@@ -26,6 +26,9 @@ DEFAULT_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 DEFAULT_MIN_COMPUTE_UNITS = 5.0
 DEFAULT_MAX_COMPUTE_UNITS_SPEND = 20.0
 _STOP_HEADROOM_SECONDS = 30.0
+_ACTIONS = frozenset({"usage", "status", "new", "upload", "download", "exec", "stop"})
+# The normal and streaming commands must share the same wire encoding on Windows.
+_CLI_TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 _SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _BALANCE_PATTERN = re.compile(r"^Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units$", re.MULTILINE)
 _RATE_PATTERN = re.compile(r"^Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr$", re.MULTILINE)
@@ -295,6 +298,15 @@ def _remote_content_path(absolute_remote_path: str) -> str:
     return absolute_remote_path.lstrip("/")
 
 
+@dataclass(frozen=True)
+class _CliResult:
+    """Retain the CLI output only, excluding private arguments and paths."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
 class ColabTranscriber:
     """Manage a Google Colab GPU runtime and execute pinned Whisper inference on it."""
 
@@ -329,7 +341,10 @@ class ColabTranscriber:
     def _cli_prefix(self) -> list[str]:
         """Build the validated global command prefix for google-colab-cli."""
         if self._executable is None:
-            self._executable = _resolve_executable(self.colab.command)
+            executable = _resolve_executable(self.colab.command)
+            if Path(executable).suffix.lower() in {".bat", ".cmd"}:
+                raise ValueError("Use the Colab executable directly, not a batch script.")
+            self._executable = executable
         prefix = [self._executable]
         if self.colab.auth is not None:
             prefix.extend(["--auth", self.colab.auth])
@@ -349,8 +364,10 @@ class ColabTranscriber:
         stdin_text: str | None = None,
         check: bool = True,
         on_stdout_line: Callable[[str], None] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> _CliResult:
         """Invoke google-colab-cli with UTF-8 mode and non-interactive stdin."""
+        if not arguments or arguments[0] not in _ACTIONS:
+            raise ValueError("Unsupported Colab CLI action")
         self._require_budget(arguments[0])
         command = [*self._cli_prefix(), *arguments]
         environment = {
@@ -359,18 +376,22 @@ class ColabTranscriber:
             "PYTHONIOENCODING": "utf-8",
         }
         if on_stdout_line is None:
-            completed = subprocess.run(
+            # The operator selects the executable. Actions are allowlisted and
+            # all additional parameters are separate arguments, never shell input.
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+            result = subprocess.run(  # nosec B603 # Resolved executable and validated argv.
+                # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
                 command,
+                shell=False,
                 input=stdin_text,
                 stdin=None if stdin_text is not None else subprocess.DEVNULL,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                **_CLI_TEXT,
                 env=environment,
                 check=False,
                 timeout=_STOP_HEADROOM_SECONDS if arguments[0] in {"usage", "stop"} else None,
             )
+            completed = _CliResult(result.returncode, result.stdout, result.stderr)
         else:
             completed = self._stream_cli(command, stdin_text=stdin_text, environment=environment,
                                          on_stdout_line=on_stdout_line)
@@ -397,18 +418,18 @@ class ColabTranscriber:
         stdin_text: str | None,
         environment: dict[str, str],
         on_stdout_line: Callable[[str], None],
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> _CliResult:
         """Stream remote execution lines live so progress and checkpoints arrive incrementally."""
-        with subprocess.Popen(
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        with subprocess.Popen(  # nosec B603 # Same validated argv as the non-streaming path.
             command,
+            shell=False,
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             # The CLI can write enough progress diagnostics to fill a separate
             # stderr pipe before the next stdout event arrives.
             stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            **_CLI_TEXT,
             env=environment,
         ) as process:
             if stdin_text is not None and process.stdin is not None:
@@ -420,7 +441,7 @@ class ColabTranscriber:
                     stdout_lines.append(line)
                     on_stdout_line(line.rstrip("\r\n"))
             returncode = process.wait()
-        return subprocess.CompletedProcess(command, returncode, "".join(stdout_lines), "")
+        return _CliResult(returncode, "".join(stdout_lines), "")
 
     def _check_usage(self) -> tuple[float, float, int]:
         """Query the account's total Colab balance and active usage rate."""
