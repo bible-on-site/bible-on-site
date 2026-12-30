@@ -346,7 +346,7 @@ describe("special-occasion readings", () => {
 		expect(names).toContain("שבת הגדול");
 		expect(names).toContain("שבועות");
 		expect(names).toContain("יום העצמאות");
-		expect(names).toHaveLength(23);
+		expect(names).toHaveLength(46);
 	});
 
 	it("keeps the intentional repeated pasuk in שבת ראש חודש", () => {
