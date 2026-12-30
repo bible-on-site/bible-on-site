@@ -94,21 +94,10 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 	transform-style: flat;
 }
 
-/* Distant paper stays laid out for consecutive turns. While the whole
-   page is masked it needs neither a 3D layer nor backface culling. The
-   library unmasks the paper before exposing it. An immediate underlay
-   can have a masked scrollport alone and still needs its paper layer. */
-.he-book .page--paper.flipbook-layout-dormant {
-	visibility: hidden;
-	transform-style: flat;
-	backface-visibility: visible;
-}
-
-/* Skip covered pane painting while retaining its layout and existing masks.
-   Keep page boxes available for back-face preparation; the library clears
-   the pane mask before exposing its content. Dormancy is marked only by the
-   class — the library never writes inline visibility — so no !important is
-   needed to win the cascade here. */
+/* The library flattens fully masked paper and keeps it laid out. Skip
+   painting the reader's covered content too. A nearby underlay can have a
+   masked scrollport alone, so its paper keeps the preparation hints above. */
+.he-book .page--paper.flipbook-layout-dormant,
 .he-book .flipbook-page-scrollport.flipbook-layout-dormant {
 	visibility: hidden;
 }
