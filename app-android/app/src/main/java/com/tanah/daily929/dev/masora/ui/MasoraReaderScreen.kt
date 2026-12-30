@@ -229,9 +229,10 @@ private fun MasoraUnitReading(
     val preferences = dependencies.preferences
     val recitationEnvironment = dependencies.recitationEnvironment
     val preferenceVersion = dependencies.preferenceVersion
+    val assets = LocalContext.current.assets
     val reading by produceState<MasoraUnitPayload?>(null, database, unit) {
         value = database.read { db ->
-            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it) }
+            MasoraUnitText.buildPayload(unit) { PesukimLoader.load(db, it, assets) }
         } ?: MasoraUnitPayload(emptyList(), emptyMap())
     }
     val playbackKey = MasoraRecitation.playbackKey(unit)

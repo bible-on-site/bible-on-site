@@ -102,6 +102,12 @@ val copyTaamimMappingAsset = tasks.register<Copy>("copyTaamimMappingAsset") {
     }
     into(generatedAssetsDirectory)
 }
+val copyNiqqudAsset = tasks.register<Sync>("copyNiqqudAsset") {
+    val reading = rootProject.layout.projectDirectory.file("../web/shared/niqqud/reading.json")
+    doFirst { check(reading.asFile.isFile) { "Missing shared niqqud data: $reading" } }
+    from(reading)
+    into(layout.buildDirectory.dir("generated/niqqud-assets"))
+}
 val sharedFonts = rootProject.layout.projectDirectory.dir("../web/shared/branding/fonts")
 val alHeperekFonts = mapOf(
     "AlHeperekUI-Regular.ttf" to "al_heperek_regular.ttf",
@@ -335,6 +341,9 @@ androidComponents {
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyTaamimMappingAsset) { task ->
+            task.destinationDirectory
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copyNiqqudAsset) { task ->
             task.destinationDirectory
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copyAlHeperekFontAssets) { task ->

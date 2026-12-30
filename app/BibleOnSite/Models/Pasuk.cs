@@ -247,6 +247,19 @@ public partial class Pasuk : ObservableObject
     {
         var formatted = new FormattedString();
         var plain = new StringBuilder();
+        List<NiqqudRange>? plainRanges = null;
+
+        void AppendPlain(NiqqudReading reading)
+        {
+            if (reading.Ranges is { } ranges)
+            {
+                foreach (var range in ranges)
+                {
+                    (plainRanges ??= []).Add(range with { Start = plain.Length + range.Start });
+                }
+            }
+            plain.Append(reading.Text);
+        }
 
         void FlushPlain()
         {
@@ -254,15 +267,16 @@ public partial class Pasuk : ObservableObject
             {
                 return;
             }
-            formatted.Spans.Add(new Span { Text = plain.ToString() });
+            formatted.Spans.Add(new NiqqudSpan(plain.ToString(), plainRanges));
             plain.Clear();
+            plainRanges = null;
         }
 
         for (int i = 0; i < Segments.Count; i++)
         {
             var segment = Segments[i];
             bool isLast = i == Segments.Count - 1;
-            var displayValue = TaamimVariants.SegmentDisplayValue(this, i);
+            var reading = NiqqudReading.ForSegment(this, i);
 
             switch (segment.Type)
             {
@@ -271,7 +285,7 @@ public partial class Pasuk : ObservableObject
                     // only — segment.Value stays canonical)
                     if (!string.IsNullOrEmpty(segment.Value))
                     {
-                        plain.Append(DivineNameMasking.MaskText(displayValue));
+                        AppendPlain(reading);
                     }
                     break;
 
@@ -279,7 +293,6 @@ public partial class Pasuk : ObservableObject
                     if (segment.IsQriDifferentThanKtiv)
                     {
                         // Qri differs from ktiv: show "(קְרִי: value)" with special styling.
-                        // MaskText (not MaskValue) — a bracketed qri can hold several words.
                         FlushPlain();
                         formatted.Spans.Add(new Span
                         {
@@ -288,9 +301,8 @@ public partial class Pasuk : ObservableObject
                             FontSize = 14
                         });
                         var variantReciting = RecitingSegment == i + 1;
-                        formatted.Spans.Add(new Span
+                        formatted.Spans.Add(new NiqqudSpan(reading.Text, reading.Ranges)
                         {
-                            Text = DivineNameMasking.MaskText(displayValue),
                             TextColor = variantReciting ? RecitingText : QriTextColor,
                             BackgroundColor = variantReciting ? RecitingBackground() : null,
                             FontAttributes = variantReciting && IsSelected ? FontAttributes.Bold : FontAttributes.None
@@ -310,9 +322,8 @@ public partial class Pasuk : ObservableObject
                             if (RecitingSegment == i + 1)
                             {
                                 FlushPlain();
-                                formatted.Spans.Add(new Span
+                                formatted.Spans.Add(new NiqqudSpan(reading.Text, reading.Ranges)
                                 {
-                                    Text = DivineNameMasking.MaskText(displayValue),
                                     TextColor = RecitingText,
                                     BackgroundColor = RecitingBackground(),
                                     FontAttributes = IsSelected ? FontAttributes.Bold : FontAttributes.None
@@ -320,7 +331,7 @@ public partial class Pasuk : ObservableObject
                             }
                             else
                             {
-                                plain.Append(DivineNameMasking.MaskText(displayValue));
+                                AppendPlain(reading);
                             }
                         }
                     }
@@ -330,7 +341,7 @@ public partial class Pasuk : ObservableObject
                     FlushPlain();
                     formatted.Spans.Add(new Span
                     {
-                        Text = " {פ} ",
+                        Text = reading.Text,
                         TextColor = MasoraMark,
                         FontAttributes = FontAttributes.Bold
                     });
@@ -340,7 +351,7 @@ public partial class Pasuk : ObservableObject
                     FlushPlain();
                     formatted.Spans.Add(new Span
                     {
-                        Text = " {ס} ",
+                        Text = reading.Text,
                         TextColor = MasoraMark,
                         FontAttributes = FontAttributes.Bold
                     });
@@ -358,7 +369,7 @@ public partial class Pasuk : ObservableObject
             if (!isLast &&
                 segment.Type != SegmentType.Ptuha &&
                 segment.Type != SegmentType.Stuma &&
-                !displayValue.EndsWith('־') &&
+                !reading.Text.EndsWith('־') &&
                 !string.IsNullOrEmpty(segment.Value))
             {
                 plain.Append(' ');

@@ -152,6 +152,7 @@
     <EmbeddedResource Include="../../web/shared/branding/fonts/AlHeperekUI-*.ttf" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../BibleOnSite/Resources/Fonts/AlHeperekUI-outlines.json" LogicalName="AlHeperekUI-outlines.json" />
     <EmbeddedResource Include="../../web/shared/taamim/aseret-hadibrot.json" LogicalName="aseret-hadibrot.json" />
+    <EmbeddedResource Include="../../web/shared/niqqud/reading.json" LogicalName="niqqud-reading.json" />
   </ItemGroup>
 
 </Project>

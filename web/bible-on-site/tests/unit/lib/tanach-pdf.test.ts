@@ -131,6 +131,10 @@ function makePerek(
 }
 
 describe("segmentsToText", () => {
+	it("uses the verified pointing without leaking a feature mask to PDF text", () => {
+		expect(segmentsToText([{ type: "qri", value: "וְאָמַרְתָּ֣", niqqud: "1@Bָֽ" }])).toBe("וְאָֽמַרְתָּ֣");
+	});
+
 	it("separates word-segments with spaces", () => {
 		const segments = [qri("וַיְדַבֵּר"), qri("יְהוָה"), qri("אֶל־"), qri("מֹשֶׁה")];
 		expect(segmentsToText(segments)).toBe("וַיְדַבֵּר יְהוָה אֶל־מֹשֶׁה");

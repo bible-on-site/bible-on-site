@@ -28,6 +28,8 @@ interface Timeframe {
 interface QriSegment {
 	type: "qri";
 	value: string;
+	/** Verified display-only mark changes and per-letter OpenType flags. */
+	niqqud?: string;
 	recordingTimeFrame?: Timeframe;
 	/**
 	 * Offset to the paired ktiv segment. Only set when qri differs from ktiv.

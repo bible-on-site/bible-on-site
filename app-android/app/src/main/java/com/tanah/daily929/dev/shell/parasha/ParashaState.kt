@@ -236,7 +236,9 @@ internal class ParashaUiState(
             catalog = perekCatalog,
             aliyahCustom = activeAliyah,
             haftaraCustom = activeHaftara,
-            loadPasukim = { perekId -> cache.getOrPut(perekId) { PesukimLoader.load(database, perekId) } },
+            loadPasukim = { perekId ->
+                cache.getOrPut(perekId) { PesukimLoader.load(database, perekId, appContext.assets) }
+            },
         )
         ParashaUnitPayload(rows, cache.toMap())
     } ?: ParashaUnitPayload(emptyList(), emptyMap())

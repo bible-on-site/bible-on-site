@@ -33,7 +33,12 @@ repos:
         priority: 10
       - id: check-added-large-files
         priority: 10
-        exclude: ^(data/mysql/.*_data\.sql|app/BibleOnSite/Resources/Raw/.*\.sqlite|app/BibleOnSite/Resources/Fonts/.*\.ttf|app/BibleOnSite/Platforms/Android/AssetPacks/.*\.sqlite\.gz|web/bulletin/data/.*\.json|web/shared/branding/fonts/.*\.ttf)$
+        exclude: ^(data/mysql/.*_data\.sql|app/BibleOnSite/Resources/Raw/.*\.sqlite|app/BibleOnSite/Resources/Fonts/.*\.ttf|app/BibleOnSite/Platforms/Android/AssetPacks/.*\.sqlite\.gz|web/bulletin/data/.*\.json|web/shared/branding/fonts/.*\.ttf|web/shared/niqqud/reading\.json)$
+      - id: check-added-large-files
+        name: Check generated niqqud data size
+        files: ^web/shared/niqqud/reading\.json$
+        args: [--maxkb=1600, --enforce-all]
+        priority: 10
       - id: check-xml
         priority: 10
         # The migration malformed fixture is deliberately unclosed XML: it pins

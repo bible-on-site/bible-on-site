@@ -1,11 +1,11 @@
 import { toLetters } from "gematry";
 import Link from "next/link";
 import { Fragment } from "react";
-import { DivineNameText } from "@/app/929/[number]/components/DivineNameText";
+import { renderReadingText } from "@/app/929/[number]/components/TaamimSegmentText";
 import type { Segment } from "@/data/db/tanah-view-types";
 import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
 import { getPerekByPerekId } from "@/data/perek-dto";
-import { containsDivineName } from "@/lib/divine-name-masking";
+import { pointedSegment, segmentFlags } from "@/lib/tanach/niqqud";
 import type { EntryTanahOccurrence } from "@/lib/tanahpedia/service";
 import styles from "./entry-occurrences.module.css";
 
@@ -25,11 +25,7 @@ function OccurrenceCitation({
 				range.segmentEnd === null ||
 				(index >= range.segmentStart && index <= range.segmentEnd),
 		);
-		const value = containsDivineName(segment.value) ? (
-			<DivineNameText value={segment.value} />
-		) : (
-			segment.value
-		);
+		const value = renderReadingText(pointedSegment(segment), segmentFlags(segment));
 		const text =
 			segment.type === "qri" && isQriDifferentThanKtiv(segment) ? (
 				<>({value})</>

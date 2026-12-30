@@ -2,10 +2,12 @@ import { containsDivineName } from "@/lib/divine-name-masking";
 import { taamimSegmentVariants } from "@/lib/taamim";
 import type { TaamimMode } from "@/lib/reader-settings";
 import { DivineNameText } from "./DivineNameText";
+import { niqqudText } from "./niqqud-text";
 
-function SegmentValue({ value }: { value: string }) {
-	if (containsDivineName(value)) return <DivineNameText value={value} />;
-	return <>{value}</>;
+export function renderReadingText(value: string, flags = "") {
+	if (containsDivineName(value))
+		return <DivineNameText value={value} flags={flags} />;
+	return niqqudText(value, flags);
 }
 
 /**
@@ -19,23 +21,23 @@ export function TaamimVariantText({
 	pasuk,
 	segmentIndex,
 	value,
+	flags,
 }: {
 	perekId: number;
 	pasuk: number;
 	segmentIndex: number;
 	value: string;
+	flags?: string;
 }) {
-	const variants = taamimSegmentVariants(
-		perekId,
-		pasuk,
-		segmentIndex,
-		value,
-	);
+	const variants = taamimSegmentVariants(perekId, pasuk, segmentIndex, value);
 	return (
 		<>
 			{(Object.keys(variants) as TaamimMode[]).map((mode) => (
 				<span key={mode} data-taamim-variant={mode}>
-					<SegmentValue value={variants[mode]} />
+					{renderReadingText(
+						variants[mode],
+						variants[mode] === value ? flags : "",
+					)}
 				</span>
 			))}
 		</>
@@ -54,12 +56,7 @@ export function TaamimVariantSpace({
 	segmentIndex: number;
 	value: string;
 }) {
-	const variants = taamimSegmentVariants(
-		perekId,
-		pasuk,
-		segmentIndex,
-		value,
-	);
+	const variants = taamimSegmentVariants(perekId, pasuk, segmentIndex, value);
 	const endsWithMaqaf = (text: string) => text.at(-1) === "־";
 	if (
 		endsWithMaqaf(variants.meshulav) === endsWithMaqaf(variants.tachton) &&

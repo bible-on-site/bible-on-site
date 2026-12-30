@@ -107,7 +107,7 @@ class PerekLoadPipeline(
     /** The blocking payload read — pesukim plus metrics plus the header date, one round-trip each. */
     private fun loadPayload(perekId: Int): PerekReaderController.PerekPayload {
         val db = openDatabase()
-        val pesukim = PesukimLoader.load(db, perekId)
+        val pesukim = PesukimLoader.load(db, perekId, appContext.assets)
         val metric = ReadingMetricsLoader.loadPerekMetric(db, perekId)
         val pasukMetrics = ReadingMetricsLoader.loadPasukMetrics(db, perekId)
         val units = pasukMetrics.map { ReadingProgressUnit(it.pasuk.toString(), it.wordCount, it.cumulativeWords) }

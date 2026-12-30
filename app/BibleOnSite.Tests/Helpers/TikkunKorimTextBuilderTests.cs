@@ -35,6 +35,7 @@ public class TikkunKorimTextBuilderTests
         {
             TikkunKorimTextBuilder.StripMarks("כָּל־הָאָרֶץ׃")
                 .Should().Be("כל־הארץ׃");
+            TikkunKorimTextBuilder.StripMarks("עֲבָדִ֑\u034fֽים׃").Should().Be("עבדים׃");
         }
 
         [Fact]

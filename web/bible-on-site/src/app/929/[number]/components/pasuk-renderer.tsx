@@ -1,12 +1,12 @@
 import React from "react";
 import type { Segment } from "@/data/db/tanah-view-types";
 import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
-import { containsDivineName } from "@/lib/divine-name-masking";
+import { pointedSegment, segmentFlags } from "@/lib/tanach/niqqud";
 import type { EntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import { getSegmentRuns } from "@/lib/tanahpedia/entity-ref-lookup";
 import { getTaamimPassage, isTaamimSegment } from "@/lib/taamim";
-import { DivineNameText } from "./DivineNameText";
 import {
+	renderReadingText,
 	TaamimVariantSpace,
 	TaamimVariantText,
 } from "./TaamimSegmentText";
@@ -50,17 +50,18 @@ export function renderSegmentRange(
 			isTaamimSegment(perekId, pasukIdx + 1, i + 1);
 		let value: React.ReactNode = null;
 		if (segment.type === "ktiv" || segment.type === "qri") {
+			const pointed = pointedSegment(segment);
+			const flags = segmentFlags(segment);
 			value = taamimSegment ? (
 				<TaamimVariantText
 					perekId={perekId}
 					pasuk={pasukIdx + 1}
 					segmentIndex={i + 1}
-					value={segment.value}
+					value={pointed}
+					flags={flags}
 				/>
-			) : containsDivineName(segment.value) ? (
-				<DivineNameText value={segment.value} />
 			) : (
-				segment.value
+				renderReadingText(pointed, flags)
 			);
 		}
 		const segmentContent =

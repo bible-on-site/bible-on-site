@@ -1,6 +1,7 @@
 import FlipBook
 import SwiftUI
 import TanahFeatureState
+import UIKit
 
 struct ReaderPasukFramePreferenceKey: PreferenceKey {
     static var defaultValue: [Int: CGRect] {
@@ -117,7 +118,7 @@ struct ReaderFlipBookPageView: View {
         }
         .sheet(item: $focusedPasuk) { pasuk in
             VStack(alignment: .trailing, spacing: 16) {
-                scriptureText(pasuk, highlightFont: AppTypography.font(.title2, weight: .bold))
+                scriptureText(pasuk, size: UIFont.preferredFont(forTextStyle: .title2).pointSize)
                     .font(AppTypography.font(.title2))
                     .multilineTextAlignment(.trailing)
                 Button("נגן פסוק") { playPreview(pasuk) }
@@ -199,7 +200,7 @@ extension ReaderFlipBookPageView {
         let spoken = recitation.activePerekID == perekID && recitation.activePasukNumber == pasuk.number
         let selected = isVisible && recitationSelection.pesukim?.contains(pasuk.number) == true
         let fontSize = scriptureFontSize * viewModel.preferencesSnapshot.pasukFontFactor
-        return scriptureText(pasuk, highlightFont: AppTypography.fixedFont(size: fontSize, weight: .bold))
+        return scriptureText(pasuk, size: fontSize)
             .font(AppTypography.fixedFont(size: fontSize))
             .tracking(viewModel.preferencesSnapshot.readingLetterSpacing)
             .lineSpacing(7)
@@ -263,19 +264,14 @@ extension ReaderFlipBookPageView {
         recitation.start(perekID: perekID, mode: .preview(pasuk.number))
     }
 
-    private func scriptureText(_ pasuk: PerekPasuk, highlightFont: Font) -> Text {
-        let text = pasuk.displayText(preferences: viewModel.preferencesSnapshot, perekID: perekID)
+    private func scriptureText(_ pasuk: PerekPasuk, size: CGFloat) -> Text {
+        let reading = pasuk.reading(preferences: viewModel.preferencesSnapshot, perekID: perekID)
         let number = "\(HebrewNumerals.letters(for: pasuk.number))  "
-        guard recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number,
-            let range = highlightedRange(of: word, in: text)
-        else { return Text(number + text) }
-        var highlighted = AttributedString(String(text[range]))
-        highlighted.foregroundColor = HomeColors.blue
-        highlighted.font = highlightFont
-        var result = AttributedString(number + text[..<range.lowerBound])
-        result += highlighted
-        result += AttributedString(String(text[range.upperBound...]))
-        return Text(result)
+        var highlight: Range<String.Index>?
+        if recitation.activePerekID == perekID, let word = recitation.activeWord, word.pasuk == pasuk.number {
+            highlight = highlightedRange(of: word, in: reading.text)
+        }
+        return AppTypography.scripture(reading, prefix: number, size: size, highlight: highlight)
     }
 
     private func highlightedRange(of word: RecitationWord, in text: String) -> Range<String.Index>? {

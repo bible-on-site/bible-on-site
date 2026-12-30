@@ -237,6 +237,37 @@ it("preserves linked segment ranges and word coordinates across preference chang
 	expect(subscribe).toHaveBeenCalledTimes(1);
 });
 
+it("keeps matching dagesh/sheva variants together and splits mixed marks by whole clusters", () => {
+	const { container } = render(<Verse segments={[
+		{type: "qri", value: "הַשְּׁבִיעִ֗ת", niqqud: "03"},
+		{type: "qri", value: "וְאָמַרְתָּ֣", niqqud: "1@Bָֽ"},
+		{type: "qri", value: "וַיַּבְדֵּ֣ל", niqqud: "02"},
+	]} />);
+	expect(container.textContent).toBe("הַשְּׁבִיעִ֗ת וְאָֽמַרְתָּ֣ וַיַּבְדֵּ֣ל");
+	expect([...container.querySelectorAll("[data-niqqud]")].map((el) => [
+		el.getAttribute("data-niqqud"), el.textContent,
+	])).toEqual([["3", "הַשְּׁבִיעִ֗ת"], ["1", "וְ"], ["2", "יַּ"]]);
+	expect(subscribe).not.toHaveBeenCalled();
+});
+
+it("keeps intact pashta pairs contextual and marks both halves only when split", () => {
+	const { container } = render(<Verse segments={[
+		qri("אַתָּ֨ה"), qri("אַתָּה֙"),
+		{type: "qri", value: "תֹ֙הוּ֙", niqqud: "404@Aֹ֨"},
+		{type: "qri", value: "וְשֶׁמְאֵ֙בֶר֙", niqqud: "100404@Dֵ֨"},
+	]} />);
+	expect(container.textContent).toBe("אַתָּ֨ה אַתָּה֙ תֹ֨הוּ֙ וְשֶׁמְאֵ֨בֶר֙");
+	expect([...container.querySelectorAll('[data-niqqud="4"]')].map((el) => el.textContent)).toEqual(["אֵ֨", "ר֙"]);
+});
+
+it("never applies reading features to a masked replacement", () => {
+	const {container} = render(<Verse segments={[{type: "qri", value: "וְאֱלֹהִים", niqqud: "1"}]} />);
+	expect(container.textContent).toBe("וא-להים");
+	expect(container.querySelector("[data-niqqud]")).toBeNull();
+	act(() => saveDivineNameMaskingSettings({...DEFAULT_DIVINE_NAME_MASKING, enabled:false}));
+	expect(container.querySelector('[data-niqqud="1"]')).toHaveTextContent("וְאֱלֹהִים");
+});
+
 it("pre-renders עשרת הדברות variants with mode-dependent maqaf spaces", () => {
 	const { container } = render(
 		<p>

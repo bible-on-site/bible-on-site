@@ -63,7 +63,38 @@ internal static class TikkunFont
 
     public static TikkunGlyphRun Shape(string markedText, float fontSize) => Shape(markedText, fontSize, 0);
 
-    public static TikkunGlyphRun Shape(string markedText, float fontSize, float letterSpacing)
+    public static TikkunGlyphRun Shape(string markedText, float fontSize, float letterSpacing) =>
+        Shape(markedText, fontSize, letterSpacing, string.Empty);
+
+    // HarfBuzz cluster positions match AddUtf16 offsets. Keep a whole word
+    // in one buffer so the contextual spacing also sees adjacent letters.
+    internal static Feature[] FontFeatures(string mask)
+    {
+        if (mask.Length == 0) { return []; }
+        var features = new List<Feature>();
+        for (var start = 0; start < mask.Length;)
+        {
+            var end = start + 1;
+            while (end < mask.Length && mask[end] == mask[start]) { end++; }
+            var flags = (NiqqudFeatures)(mask[start] - '0');
+            if (flags.HasFlag(NiqqudFeatures.ShevaNa))
+            {
+                features.Add(new(Tag.Parse("ss04"), 1, (uint)start, (uint)end));
+            }
+            if (flags.HasFlag(NiqqudFeatures.DageshHazak))
+            {
+                features.Add(new(Tag.Parse("ss05"), 1, (uint)start, (uint)end));
+            }
+            if (flags.HasFlag(NiqqudFeatures.PashtaPair))
+            {
+                features.Add(new(Tag.Parse("ss06"), 1, (uint)start, (uint)end));
+            }
+            start = end;
+        }
+        return features.ToArray();
+    }
+
+    internal static TikkunGlyphRun Shape(string markedText, float fontSize, float letterSpacing, string featureMask)
     {
         var data = Reference.Value;
         // Each shape owns its native handles; cached runs contain managed
@@ -76,7 +107,7 @@ internal static class TikkunFont
         using var buffer = new HbBuffer();
         buffer.AddUtf16(markedText);
         buffer.GuessSegmentProperties();
-        font.Shape(buffer);
+        font.Shape(buffer, FontFeatures(featureMask));
 
         var scale = fontSize / data.UnitsPerEm;
         var bases = new PathF();

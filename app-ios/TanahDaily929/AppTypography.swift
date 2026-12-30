@@ -1,4 +1,6 @@
+import CoreText
 import SwiftUI
+import TanahFeatureState
 import UIKit
 
 enum AppTypography {
@@ -108,5 +110,57 @@ enum AppTypography {
         compatibleWith traits: UITraitCollection? = nil
     ) -> [NSAttributedString.Key: Any] {
         uiFont(style, weight: weight, compatibleWith: traits).map { [.font: $0] } ?? [:]
+    }
+}
+
+extension AppTypography {
+    /// Core Text stylistic sets 4, 5 and 6. Fallback fonts always get
+    /// ordinary Hebrew points and never receive private display characters.
+    @MainActor
+    static func readingFont(size: CGFloat, flags: UInt8, bold: Bool) -> Font {
+        let weight: Weight = bold ? .bold : .regular
+        guard flags != 0, let font = UIFont(name: weight.postScriptName, size: size)
+        else { return fixedFont(size: size, weight: weight) }
+        let selectors = [kStylisticAltFourOnSelector, kStylisticAltFiveOnSelector, kStylisticAltSixOnSelector]
+        let settings: [[UIFontDescriptor.FeatureKey: Int]] = selectors.enumerated().compactMap { offset, value in
+            guard flags & (1 << offset) != 0 else { return nil }
+            return [.type: Int(kStylisticAlternativesType), .selector: Int(value)]
+        }
+        let descriptor = font.fontDescriptor.addingAttributes([.featureSettings: settings])
+        return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
+    }
+
+    @MainActor
+    static func scripture(
+        _ reading: NiqqudReading, prefix: String, size: CGFloat, highlight: Range<String.Index>? = nil
+    ) -> Text {
+        if reading.features.isEmpty, highlight == nil { return Text(prefix + reading.text) }
+        var result = AttributedString(prefix)
+        var fonts: [UInt8: Font] = [:]
+        let text = reading.text
+        var start = text.startIndex
+        var style: UInt8 = 0
+        func appendRun(through end: String.Index) {
+            guard start < end else { return }
+            var run = AttributedString(String(text[start..<end]))
+            let bold = style & 8 != 0
+            if bold { run.foregroundColor = HomeColors.blue }
+            if style != 0 {
+                let font = fonts[style] ?? readingFont(size: size, flags: style & 7, bold: bold)
+                fonts[style] = font
+                run.font = font
+            }
+            result += run
+        }
+        for (offset, index) in text.indices.enumerated() {
+            let next = (reading.features[offset] ?? 0) | (highlight?.contains(index) == true ? 8 : 0)
+            if next != style {
+                appendRun(through: index)
+                style = next
+                start = index
+            }
+        }
+        appendRun(through: text.endIndex)
+        return Text(result)
     }
 }
