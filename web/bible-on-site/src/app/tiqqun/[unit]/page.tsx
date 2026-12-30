@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ReaderSettings from "@/app/929/[number]/components/ReaderSettings";
 import { hebrewSerif, taameyD } from "@/app/929/[number]/hebrew-font";
+import { JsonLd } from "@/app/components/JsonLd";
 import { resolveParashaSegment } from "@/data/parasha/parasha-slugs";
 import {
 	getAdjacentParashaUnits,
@@ -16,8 +17,10 @@ import {
 	getScrollColumnsForUnit,
 	SCROLL_COLUMN_COUNT,
 } from "@/data/parasha/torah-scroll";
+import type { ReadingUnit } from "@/lib/reading/contract";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { buildTiqqunGraph } from "@/lib/seo/tiqqun-jsonld";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
 import { ScrollColumn } from "./components/ScrollColumn";
 import { TiqqunReader } from "./components/TiqqunReader";
@@ -43,6 +46,9 @@ function resolveUnit(param: string) {
 	return getParashaUnitById(resolved.unitId);
 }
 
+const unitDescription = (unit: ReadingUnit) =>
+	`תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}) אונליין וללא תשלום: כתב ספר התורה מול ניקוד וטעמי המקרא, עם חלוקה לעליות, להכנה לקריאה בתורה.`;
+
 export async function generateMetadata({
 	params,
 }: {
@@ -51,7 +57,7 @@ export async function generateMetadata({
 	const unit = resolveUnit((await params).unit);
 	return pageMetadata({
 		title: `${TIQQUN_LABEL} - פרשת ${unit.heading} | ${SITE_NAME}`,
-		description: `תיקון קוראים לפרשת ${unit.heading} (${parashaRefSpan(unit)}): כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה.`,
+		description: unitDescription(unit),
 		canonical: tiqqunHref(unit.slug),
 	});
 }
@@ -68,6 +74,7 @@ export default async function TiqqunUnitPage({
 
 	return (
 		<main className={`${styles.page} ${fonts}`}>
+			<JsonLd data={buildTiqqunGraph(unitDescription(unit), unit)} />
 			<ReaderSettings />
 			<nav className={styles.breadcrumb} aria-label="מיקום באתר">
 				<Link href={TIQQUN_ROOT}>{TIQQUN_LABEL}</Link>
@@ -77,7 +84,7 @@ export default async function TiqqunUnitPage({
 				</Link>
 			</nav>
 			<h1 className={styles.heading}>
-				פרשת {unit.heading}
+				{TIQQUN_LABEL} לפרשת {unit.heading}
 				<span className={styles.refSpan}>
 					{parashaRefSpan(unit)}, עמודים {toLetters(columns[0].number)}-
 					{toLetters(columns[columns.length - 1].number)}

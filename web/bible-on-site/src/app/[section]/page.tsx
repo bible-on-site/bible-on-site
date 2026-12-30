@@ -6,6 +6,7 @@ import { pageHeader } from "@/app/components/PageShell";
 import { getBookshelfDedicationLines } from "@/lib/dedications/loaders";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { TIQQUN_LABEL, TIQQUN_ROOT } from "@/lib/tiqqun";
 import { AppSection } from "../components/AppSection";
 import { ContactSection } from "../components/ContactSection";
 import { DailyBulletinSection } from "../components/DailyBulletinSection";
@@ -132,6 +133,25 @@ export default async function Home({ params }: Props) {
 							<p>
 								בתנ&quot;ך על הפרק לומדים במקביל ללימוד של 929 - פרק ליום.
 								הלימוד נעים, מעמיק ומחכים.
+							</p>
+						</article>
+						<article className={styles.headlineArticle}>
+							<h2 className={styles.headlineTitle}>
+								<Link href={TIQQUN_ROOT}>
+									<Image
+										className="icon-white"
+										src="/icons/scroll.svg"
+										alt=""
+										unoptimized
+										width={48}
+										height={48}
+									/>
+									<span>{TIQQUN_LABEL}</span>
+								</Link>
+							</h2>
+							<p>
+								הכנה לקריאה בתורה לכל פרשות השבוע: כתב ספר התורה מול ניקוד
+								וטעמים, שורה מול שורה.
 							</p>
 						</article>
 						<article className={styles.headlineArticle}>

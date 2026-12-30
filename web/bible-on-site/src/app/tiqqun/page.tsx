@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/app/components/JsonLd";
 import {
 	getParashaFirstUnitBySefer,
 	getParashaUnitsForSefer,
@@ -7,14 +8,18 @@ import {
 } from "@/data/parasha/parasha-units";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { buildTiqqunGraph } from "@/lib/seo/tiqqun-jsonld";
 import { TIQQUN_LABEL, TIQQUN_ROOT, tiqqunHref } from "@/lib/tiqqun";
 import styles from "../parasha/page.module.css";
+import { AboutTiqqun } from "./AboutTiqqun";
+
+const DESCRIPTION =
+	"תיקון קוראים אונליין וללא תשלום לכל פרשות התורה: כתב ספר התורה מול ניקוד וטעמי המקרא, שורה מול שורה, להכנה לקריאה בתורה, לפרשת השבוע ולבר מצווה.";
 
 export async function generateMetadata(): Promise<Metadata> {
 	return pageMetadata({
-		title: `${TIQQUN_LABEL} | ${SITE_NAME}`,
-		description:
-			"תיקון קוראים לכל פרשות התורה: כתיב ספר התורה מול ניקוד וטעמים, לפי העמודים והשורות של ספר תורה.",
+		title: `${TIQQUN_LABEL} אונליין לכל פרשות התורה | ${SITE_NAME}`,
+		description: DESCRIPTION,
 		canonical: TIQQUN_ROOT,
 	});
 }
@@ -22,6 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function TiqqunLanding() {
 	return (
 		<main className={styles.container}>
+			<JsonLd data={buildTiqqunGraph(DESCRIPTION)} />
 			<h1 className={styles.heading}>{TIQQUN_LABEL}</h1>
 			<p className={styles.intro}>
 				הכנה לקריאה בתורה לפי העמודים והשורות של ספר תורה: הכתיב שבספר מול ניקוד
@@ -44,6 +50,7 @@ export default function TiqqunLanding() {
 					</ol>
 				</section>
 			))}
+			<AboutTiqqun />
 		</main>
 	);
 }

@@ -65,13 +65,52 @@ describe("תיקון קוראים hub", () => {
 			"ספר ויקרא",
 			"ספר במדבר",
 			"ספר דברים",
+			"מה זה תיקון קוראים?",
+			"איך מתכוננים לקריאה בתורה?",
 		]);
+		expect(screen.getByRole("link", { name: "פרשה על הפרק" })).toHaveAttribute(
+			"href",
+			"/פרשה",
+		);
 		expect(screen.getByRole("link", { name: /פרשת נח/ })).toHaveAttribute(
 			"href",
 			"/תיקון-קוראים/נח",
 		);
 		const metadata = await generateLandingMetadata();
 		expect(metadata.alternates?.canonical).toBe("/תיקון-קוראים");
+		expect(metadata.title).toBe(
+			'תיקון קוראים אונליין לכל פרשות התורה | תנ"ך על הפרק',
+		);
+	});
+});
+
+describe("תיקון קוראים structured data", () => {
+	const graph = () =>
+		JSON.parse(
+			document.querySelector('script[type="application/ld+json"]')
+				?.textContent ?? "{}",
+		)["@graph"];
+
+	it("describes the hub and the spellings readers search for", () => {
+		render(<TiqqunLanding />);
+		const [work, page, breadcrumb] = graph();
+		expect(work.alternateName).toContain("Tikkun Korim");
+		expect(page["@type"]).toBe("CollectionPage");
+		expect(page.about["@id"]).toBe(work["@id"]);
+		expect(breadcrumb.itemListElement).toHaveLength(2);
+	});
+
+	it("places a parasha under the hub", async () => {
+		await renderUnit("נח");
+		const [, page, breadcrumb] = graph();
+		expect(page.name).toBe("תיקון קוראים לפרשת נח");
+		expect(page.breadcrumb["@id"]).toBe(breadcrumb["@id"]);
+		expect(
+			breadcrumb.itemListElement.map((item: { name: string }) => item.name),
+		).toEqual(["בית", "תיקון קוראים", "פרשת נח"]);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			/^תיקון קוראים לפרשת נח/,
+		);
 	});
 });
 
