@@ -10,10 +10,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+from devops.transcription.colab import ColabConfig
 from devops.transcription.model import ModelConfig, Segment, Transcript
 from devops.transcription.pipeline import (
     ArticleCandidate, ExportOptions, build_article, export_transcript,
-    normalize_display, preview_document, run, validate_transcript,
+    normalize_display, preview_document, run, run_batch, validate_transcript,
 )
 from devops.transcription.sources import SourceFile
 
@@ -261,6 +262,48 @@ class ExportTests(unittest.TestCase):
                 run(str(self.media), self.output)
             backend.assert_called_once_with(ModelConfig())
         self.assertFalse(self.output.exists())
+
+    def test_colab_run_and_batch_share_one_managed_remote_backend(self):
+        second_media = self.root / "שיעור שני.mp3"
+        second_media.write_bytes(b"second fixture")
+        colab = ColabConfig(gpu="L4")
+        with patch("devops.transcription.pipeline.ColabTranscriber") as remote_cls:
+            remote = remote_cls.return_value
+            remote.__enter__.return_value = remote
+            remote.transcribe.return_value = recognized()
+            single = run(str(self.media), self.output, colab=colab)
+            self.assertTrue(single.directory.is_dir())
+            remote.__exit__.assert_called_once()
+
+            remote_cls.reset_mock()
+            remote = remote_cls.return_value
+            remote.__enter__.return_value = remote
+            remote.transcribe.return_value = recognized()
+            batch = run_batch([str(self.media), str(second_media)], self.output, colab=colab)
+            self.assertEqual(len(batch), 2)
+            self.assertEqual([item.article.title for item in batch], ["הרצאה", "שיעור שני"])
+            remote_cls.assert_called_once_with(ModelConfig(), colab)
+            self.assertEqual(remote.transcribe.call_count, 2)
+            remote.__exit__.assert_called_once()
+
+    def test_run_batch_local_and_explicit_transcriber_and_validation(self):
+        with self.assertRaisesRegex(ValueError, "At least one source"):
+            run_batch([], self.output)
+        with self.assertRaisesRegex(ValueError, "--title cannot be combined"):
+            run_batch([str(self.media), str(self.media)], self.output, options=ExportOptions(title="אחיד"))
+
+        explicit = Mock()
+        explicit.transcribe.return_value = recognized()
+        explicit_results = run_batch([str(self.media), str(self.media)], self.output, transcriber=explicit)
+        self.assertEqual(len(explicit_results), 2)
+        self.assertEqual(explicit.transcribe.call_count, 2)
+
+        with patch("devops.transcription.pipeline.LocalTranscriber") as local_cls:
+            local_cls.return_value.transcribe.return_value = recognized()
+            local_results = run_batch([str(self.media), str(self.media)], self.output)
+            self.assertEqual(len(local_results), 2)
+            local_cls.assert_called_once_with(ModelConfig())
+            self.assertEqual(local_cls.return_value.transcribe.call_count, 2)
 
 
 if __name__ == "__main__":
