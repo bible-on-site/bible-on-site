@@ -532,68 +532,79 @@
 }
 
 /* The case (תיק) of the Mizrahi communities: a rigid cylinder that stands
-   upright on a single base under one large cone, and opens in front. Each roll
-   stands against the lining, beside a carved silver rim. */
+   upright on a single base under one large cone, and opens in front. Its
+   round silver is drawn in tik-drawing.ts; here are the walls on both sides
+   of the opening, turning away from the reader, and the lining inside. */
 .stage[data-casing="tik"] {
 	/* The parchment is the browner gvil of these scrolls. */
 	--parchment: #e6c795;
-	--rim: 34px;
-	--lining: 26px;
-	--cone: 236px;
-	--coronet: 72px;
-	--base: 84px;
-	--silver: linear-gradient(
-		to right,
-		#666c77,
-		#e8ebef 20%,
-		#a6adb7 42%,
-		#fafbfc 62%,
-		#959ca7 82%,
-		#565c67
-	);
-	padding: calc(var(--cone) + var(--coronet) + 78px) 26px
-		calc(var(--base) + 18px);
+	--wall: 66px;
+	--lining: 30px;
+	/* The heights of the drawing, as in TikCase.tsx. */
+	--sag: 64px;
+	--band: 72px;
+	--petal: 34px;
+	--roof: 300px;
+	--step: 20px;
+	--tip: 60px;
+	--top: calc(var(--tip) + var(--roof) + var(--band));
+	--base: calc(var(--sag) + var(--band) + var(--step) + 4px);
+	padding: calc(var(--top) + 16px) 30px calc(var(--base) + 30px);
+}
+
+.stage[data-casing="tik"] .scroll {
+	/* The front of the coronet hangs over the parchment. */
+	padding-block-start: calc(var(--sag) + 26px + var(--letter-size) * 1.6);
 }
 
 .stage[data-casing="tik"] .roller {
-	padding-inline-start: calc(var(--rim) + var(--lining));
+	--outward: 270deg;
+	--inward: right;
+	padding-inline-start: calc(var(--wall) + var(--lining));
+	/* The carving narrows as the wall turns away. */
 	background:
-		var(--carving) right center / var(--rim) auto repeat-y,
+		var(--carving) var(--inward) calc(var(--wall) * 0.44) top /
+		calc(var(--wall) * 0.48) 68px repeat-y,
+		var(--carving) var(--inward) calc(var(--wall) * 0.16) top /
+		calc(var(--wall) * 0.28) 68px repeat-y,
+		var(--carving) var(--inward) calc(var(--wall) * 0.04) top /
+		calc(var(--wall) * 0.12) 68px repeat-y,
 		linear-gradient(
-			to left,
-			transparent var(--rim),
-			rgb(0 0 0 / 55%) var(--rim),
-			transparent calc(var(--rim) + 14px)
-		),
-		var(--silver) right / var(--rim) 100% no-repeat,
-		var(--lining-cloth);
-	box-shadow: 0 10px 22px rgb(0 0 0 / 45%);
+			var(--outward),
+			#2a2e35,
+			#4d535e 14%,
+			#8f96a2 38%,
+			#fafbfc 72%,
+			#b9bfc8 88%,
+			#7b5a1e 93%,
+			#f6dc97 97%,
+			#7b5a1e
+		)
+		var(--inward) / var(--wall) 100% no-repeat,
+		linear-gradient(
+			var(--outward),
+			#010b0b var(--wall),
+			#0b3f3d calc(var(--wall) + 9px),
+			#23857c calc(var(--wall) + 21px),
+			#06302e calc(var(--wall) + 34px)
+		);
 	/* Vines and beads beaten into the silver. */
-	--carving: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 68'%3E%3Cg fill='none' stroke='%23434954' stroke-opacity='.75' stroke-width='1.100'%3E%3Cpath d='M3 0v68M31 0v68'/%3E%3Cpath d='M17 0c9 8 9 14 0 20-9 6-9 12 0 14 9 2 9 8 0 14-9 6-9 12 0 20'/%3E%3Cpath d='M17 20c-5-1-9-5-9-10 5 0 9 4 9 10zM17 48c5-1 9-5 9-10-5 0-9 4-9 10z' fill='%23fff' fill-opacity='.5'/%3E%3Ccircle cx='17' cy='34' r='5' fill='%23fff' fill-opacity='.55'/%3E%3Ccircle cx='17' cy='34' r='3.200'/%3E%3C/g%3E%3Cg fill='%23d9ae58' stroke='%23694a14' stroke-width='.5'%3E%3Ccircle cx='17' cy='34' r='1.800'/%3E%3Ccircle cx='17' cy='1' r='2.200'/%3E%3Ccircle cx='17' cy='67' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
-	--lining-cloth: linear-gradient(to left, #0b3f3d, #1d7a72 60%, #0a3634);
+	--carving: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 68' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23434954' stroke-opacity='.75' stroke-width='1.100'%3E%3Cpath d='M3 0v68M31 0v68'/%3E%3Cpath d='M17 0c9 8 9 14 0 20-9 6-9 12 0 14 9 2 9 8 0 14-9 6-9 12 0 20'/%3E%3Cpath d='M17 20c-5-1-9-5-9-10 5 0 9 4 9 10zM17 48c5-1 9-5 9-10-5 0-9 4-9 10z' fill='%23fff' fill-opacity='.5'/%3E%3Ccircle cx='17' cy='34' r='5' fill='%23fff' fill-opacity='.55'/%3E%3Ccircle cx='17' cy='34' r='3.200'/%3E%3C/g%3E%3Cg fill='%23d9ae58' stroke='%23694a14' stroke-width='.5'%3E%3Ccircle cx='17' cy='34' r='1.800'/%3E%3Ccircle cx='17' cy='1' r='2.200'/%3E%3Ccircle cx='17' cy='67' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .stage[data-casing="tik"] .scroll ~ .roller {
-	padding-inline: 0 calc(var(--rim) + var(--lining));
-	background:
-		var(--carving) left center / var(--rim) auto repeat-y,
-		linear-gradient(
-			to right,
-			transparent var(--rim),
-			rgb(0 0 0 / 55%) var(--rim),
-			transparent calc(var(--rim) + 14px)
-		),
-		var(--silver) left / var(--rim) 100% no-repeat,
-		var(--lining-cloth);
+	--outward: 90deg;
+	--inward: left;
+	padding-inline: 0 calc(var(--wall) + var(--lining));
 }
 
 .stage[data-casing="tik"] .roll {
-	inset-inline: calc(var(--rim) + var(--lining)) 0;
-	box-shadow: 0 0 12px rgb(0 0 0 / 60%);
+	inset-inline: calc(var(--wall) + var(--lining)) 0;
+	box-shadow: 0 0 16px 2px rgb(0 0 0 / 70%);
 }
 
 .stage[data-casing="tik"] .scroll ~ .roller .roll {
-	inset-inline: 0 calc(var(--rim) + var(--lining));
+	inset-inline: 0 calc(var(--wall) + var(--lining));
 }
 
 .stage[data-casing="tik"] .roller::before,
@@ -601,25 +612,58 @@
 	display: none;
 }
 
-/* All that stands above the parchment, as wide as the case. */
-.top {
+.metals {
 	position: absolute;
-	bottom: 100%;
+}
+
+/* All that stands above the parchment, wider than the walls. */
+.top,
+.foot {
+	position: absolute;
 	inset-inline: 10px;
 	z-index: 2;
-	margin-block-end: calc((var(--cone) + var(--coronet) + 78px) * -1 - 3px);
-	height: calc(var(--cone) + var(--coronet) + 20px);
-	filter: drop-shadow(0 6px 7px rgb(0 0 0 / 45%));
+	container-type: inline-size;
 	pointer-events: none;
 }
 
-.cone {
-	--cone-width: min(74%, 580px);
+.top {
+	top: 18px;
+	height: calc(var(--top) + var(--sag));
+	filter: drop-shadow(0 12px 9px rgb(0 0 0 / 50%));
+}
+
+.foot {
+	bottom: 30px;
+	height: var(--base);
+	filter: drop-shadow(0 16px 10px rgb(0 0 0 / 55%));
+}
+
+.roof,
+.coronet,
+.base {
 	position: absolute;
-	bottom: calc(var(--coronet) + 6px);
-	left: calc(50% - var(--cone-width) / 2);
-	width: var(--cone-width);
-	height: var(--cone);
+	inset-inline: 0;
+	width: 100%;
+}
+
+.roof {
+	top: var(--tip);
+	height: calc(var(--roof) + var(--sag));
+}
+
+.coronet {
+	bottom: 0;
+	height: calc(var(--petal) + var(--band) + var(--sag));
+}
+
+.base {
+	bottom: 0;
+	height: var(--base);
+}
+
+.top [data-size="narrow"],
+.foot [data-size="narrow"] {
+	display: none;
 }
 
 .rimon {
@@ -630,126 +674,108 @@
 /* The finial on the tip of the cone. */
 .tip {
 	position: absolute;
-	bottom: calc(var(--coronet) + var(--cone) - 2px);
-	left: calc(50% - 20px);
-	width: 40px;
-	height: 56px;
+	top: 0;
+	left: calc(50% - 24px);
+	width: 48px;
+	height: calc(var(--tip) + 7px);
 }
 
+/* On the shoulder, behind the petals. */
 .rimonim {
 	position: absolute;
-	bottom: calc(var(--coronet) + 10px);
-	inset-inline: 22px;
+	bottom: calc(var(--band) + var(--sag) * 0.55 + 8px);
+	inset-inline: 5%;
 	display: flex;
 	justify-content: space-between;
-	height: 104px;
+	height: 118px;
 }
 
 .rimonim .rimon {
-	width: 74px;
+	width: 84px;
 }
 
-.coronet,
-.base {
-	display: grid;
-	place-items: center;
-	border-block: 4px solid #d0a04a;
-	background:
-		var(--relief) center / auto 100% repeat-x,
-		linear-gradient(#f4f6f8, #a3aab4 34%, #e9ecef 58%, #878e99 88%, #5c626c);
-	/* The rim's vines and beads, running sideways. */
-	--relief: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 40'%3E%3Cg fill='none' stroke='%23434954' stroke-opacity='.7' stroke-width='1.1'%3E%3Cpath d='M0 4h80M0 36h80'/%3E%3Cpath d='M0 20c10 11 18 11 26 0 8-11 20-11 28 0 8 11 16 11 26 0'/%3E%3Cpath d='M26 20c-2-6-7-10-13-10 0 6 6 10 13 10zM54 20c2-6 7-10 13-10 0 6-6 10-13 10z' fill='%23fff' fill-opacity='.5'/%3E%3Ccircle cx='40' cy='20' r='6' fill='%23fff' fill-opacity='.55'/%3E%3Ccircle cx='40' cy='20' r='3.800'/%3E%3C/g%3E%3Cg fill='%23d9ae58' stroke='%23694a14' stroke-width='.5'%3E%3Ccircle cx='40' cy='20' r='2'/%3E%3Ccircle cx='0' cy='20' r='2.5'/%3E%3Ccircle cx='80' cy='20' r='2.5'/%3E%3C/g%3E%3C/svg%3E");
-}
-
-.coronet {
+.inscription {
+	--size: 1.95cqw;
 	position: absolute;
 	bottom: 0;
 	inset-inline: 0;
-	height: var(--coronet);
-}
-
-/* The petals along the top of the coronet. */
-.coronet::before {
-	content: "";
-	position: absolute;
-	bottom: 100%;
-	inset-inline: 0;
-	height: 24px;
-	background:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 24'%3E%3Cdefs%3E%3ClinearGradient id='p'%3E%3Cstop stop-color='%23767d88'/%3E%3Cstop offset='.45' stop-color='%23fafbfc'/%3E%3Cstop offset='1' stop-color='%238d949f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 24C1 10 10 6 20 1c10 5 19 9 20 23z' fill='url(%23p)' stroke='%23434954' stroke-width='.9'/%3E%3Ccircle cx='20' cy='14' r='3' fill='%23d9ae58' stroke='%23694a14' stroke-width='.5'/%3E%3C/svg%3E")
-		center bottom / 40px 24px repeat-x;
-}
-
-/* One base under the whole case, in widening steps. */
-.base {
-	position: absolute;
-	/* Its top edge meets the foot of the case. */
-	bottom: 45px;
-	inset-inline: 10px;
-	z-index: 2;
-	height: calc(var(--base) - 26px);
-	filter: drop-shadow(0 14px 10px rgb(0 0 0 / 45%));
-}
-
-/* The fluted step it stands on. */
-.base::after {
-	content: "";
-	position: absolute;
-	top: calc(100% + 4px);
-	inset-inline: -7px;
-	height: 17px;
-	border-block-end: 3px solid #d0a04a;
-	border-radius: 0 0 5px 5px;
-	background: repeating-linear-gradient(
-		to right,
-		#6d747f,
-		#fafbfc 7px,
-		#a3aab4 13px,
-		#6d747f 18px
-	);
-}
-
-.plaque {
 	margin: 0;
-	padding: 3px 28px;
-	border: 2px solid #d0a04a;
-	border-radius: 999px;
+	height: var(--band);
+	line-height: var(--band);
 	text-align: center;
-	font-size: clamp(0.8rem, 2vw, 1.5rem);
+	font-size: var(--size);
 	font-weight: 700;
-	line-height: 1.4;
 	white-space: nowrap;
-	background: #0f5450;
 }
 
-/* The cone fills the cloth, so the hint moves to the parchment's margin. */
+.foot .inscription {
+	bottom: calc(var(--step) + 4px);
+}
+
+/* Follows the sag of the band: at the share --at of the half inscription. */
+.word {
+	--reach: 0.35;
+	--away: calc(var(--at) * var(--reach));
+	display: inline-block;
+	transform: translateY(
+			calc(var(--sag) * (sqrt(1 - var(--away) * var(--away)) - 1))
+		)
+		rotate(calc(var(--away) * var(--lean, 5deg)));
+}
+
+/* The roof fills the cloth, so the hint moves to the parchment's margin. */
 .stage[data-casing="tik"] .hint {
-	top: calc(var(--cone) + var(--coronet) + 88px);
+	top: calc(var(--top) + var(--sag) + 30px);
 	z-index: 1;
 	color: var(--margin-ink);
 }
 
+/* A whole column still fits between slimmer walls. */
+@media (min-width: 701px) and (max-width: 1000px) {
+	.stage[data-casing="tik"] {
+		--wall: 40px;
+		--lining: 14px;
+		--roll-growth: 20px;
+		--beside: 310px;
+	}
+}
+
 @media (max-width: 700px) {
 	.stage[data-casing="tik"] {
-		--rim: 9px;
-		--lining: 4px;
-		--cone: 104px;
-		--coronet: 40px;
-		--base: 58px;
+		--wall: 17px;
+		--lining: 6px;
+		--sag: 24px;
+		--band: 40px;
+		--petal: 14px;
+		--roof: 150px;
+		--step: 12px;
+		--tip: 40px;
 		--roll-growth: 8px;
-		padding-inline: 5px;
+		padding-inline: 7px;
 	}
 
-	.top {
+	.top,
+	.foot {
 		inset-inline: 1px;
 	}
 
-	.base {
-		inset-inline: 7px;
+	.top [data-size="wide"],
+	.foot [data-size="wide"] {
+		display: none;
+	}
+
+	.top [data-size="narrow"],
+	.foot [data-size="narrow"] {
+		display: block;
+	}
+
+	.tip {
+		left: calc(50% - 16px);
+		width: 32px;
 	}
 
 	.rimonim {
-		inset-inline: 4px;
+		inset-inline: 2%;
 		height: 66px;
 	}
 
@@ -757,13 +783,13 @@
 		width: 46px;
 	}
 
-	.plaque {
-		padding-inline: 12px;
+	.inscription {
+		--size: 4.35cqw;
 	}
 
-	.coronet::before {
-		height: 16px;
-		background-size: 26px 16px;
+	.word {
+		--reach: 0.74;
+		--lean: 9deg;
 	}
 }
 
