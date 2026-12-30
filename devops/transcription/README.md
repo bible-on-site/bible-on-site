@@ -183,7 +183,7 @@ in reference contexts, protecting Hebrew numerals and known abbreviations.
 Close competing scores leave the original in place. The score cutoffs are
 heuristics and do not estimate transcription accuracy.
 
-Four local resources enable further checks. Each is optional. The lesson
+Five local resources enable further checks. Each is optional. The lesson
 manifest records which ones ran and the source or model digests.
 
 - Build `references.txt` once from the repository root with the command above.
@@ -221,7 +221,31 @@ manifest records which ones ran and the source or model digests.
 hf download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf --revision 3885219b6810b007914f3a7950a8d1b469d598a5 --local-dir "$models/llm"
 ```
 
-An `llm` subdirectory enables this last pass. The runner verifies the weights,
+- For whole quotations, install [Dicta BEREL 3.0](https://huggingface.co/dicta-il/BEREL_3.0)
+  and run the archive builder once. It downloads the public-domain Romm
+  edition of the Mishnah from [Sefaria](https://github.com/Sefaria/Sefaria-Export-Archive/tree/3f1013631fdfe452e953a93a2c5f921319e394ed/json/Mishnah).
+  It verifies the archive digest before replacing `mishnah.tsv`.
+
+```powershell
+hf download dicta-il/BEREL_3.0 --revision 25dc07f2e622ba14eeea6c026eaa54f3586ceabf config.json tokenizer.json tokenizer_config.json vocab.txt model.safetensors
+python -m devops.transcription.build_mishnah --lesson-models $models
+```
+
+The presence of `mishnah.tsv` enables a final quotation check with or
+without the paragraph model. SQLite FTS5 searches the local study book
+and the 63 tractates. [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
+aligns whole source phrases with the transcript. A passage can span
+consecutive speech segments. The changed words must fit within one segment.
+The checker skips audience turns and rejects overlaps with prior changes.
+DictaBERT can supply full spelling for restored words.
+[Minicons](https://github.com/kanishkamisra/minicons) compares the readings
+with BEREL using `within_word_l2r` pseudo-log-likelihood.
+The `quotation_evidence` entries retain the reference, similarity and
+both scores in input and candidate order. A study reference points to
+a one-based line number. Check quotations against the audio because a
+printed phrase can differ from a deliberate paraphrase.
+
+An `llm` subdirectory enables paragraph review. The runner verifies the weights,
 starts an offline, loopback-only server for one recording, checks the server
 identity and closes the child on exit. It requests full GPU offload with
 an 8192-token context and disables the extra RAM cache. The Hebrew prompt in `contextual.py` asks for short
@@ -253,6 +277,30 @@ reverse meaning. The manifest lists the exact windows for review.
 To run the optional regression cases against the pinned model offline, set
 `$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run
 `python -m unittest devops.transcription.test_proofread devops.transcription.test_contextual`.
+
+For the offline BEREL integration test, also set
+`$env:TRANSCRIPTION_TEST_RABBINIC = "1"` and run
+`python -m unittest devops.transcription.test_refine`.
+
+### Checking accuracy on human-reviewed speech
+
+Keep reference excerpts in a private UTF-8 JSON array. Each object contains
+`start` (inclusive) and `stop` (exclusive) zero-based ASR segment indices
+plus `text` with the expected speech. Use non-overlapping ranges and
+keep review material separate from model inputs.
+
+```powershell
+python -m devops.transcription.evaluate path/to/transcript.json reviewed.json --fail-on-regression
+```
+
+The [JiWER](https://github.com/jitsi/jiwer) report counts substitutions,
+insertions and deletions in raw and refined text without speaker labels.
+It pools errors across excerpts, reports every regression separately and
+exits with status 2 on regression when the flag is set. It excludes speech
+and filenames from the report. Use fresh recordings for an independent
+estimate of word error rate.
+
+### Speaker labels and source data
 
 The `lesson` section in the new manifest links to the first run and records
 the changes, acoustic turns and display passages. Edit offsets refer to the

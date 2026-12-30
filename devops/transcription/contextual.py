@@ -58,6 +58,7 @@ class Excerpts:
     """Find small, relevant excerpts using shared terms weighted by rarity."""
 
     def __init__(self, book: StudyText | None):
+        """Index short passages and their exact subphrases for this recording."""
         self.words = book.words if book else ()
         self.bigrams = set(zip(self.words, self.words[1:]))
         self.triples = set(zip(self.words, self.words[1:], self.words[2:]))
@@ -333,6 +334,14 @@ def review(source: Sequence[str], draft: list[str], changes: list[Correction],
             change = _proposal(item, indices, source, draft, prior)
             if change:
                 proposed[change.index].add(change)
+    _accept(proposed, parallels, prior, source, excerpts, grade)
+    return apply_edits(source, prior)
+
+
+def _accept(proposed: dict[int, set[Correction]], parallels: set[Correction],
+            prior: dict[int, list[Correction]], source: Sequence[str],
+            excerpts: Excerpts, grade: Grade | None) -> None:
+    """Drop unsupported or overlapping replacements before rendering."""
     for index, group in proposed.items():
         if grade:
             group = {e for e in group if not excerpts.confirms_original(e, source)
@@ -344,6 +353,10 @@ def review(source: Sequence[str], draft: list[str], changes: list[Correction],
                        and e.start + len(e.before) > other.start for other in group):
                 prior[index].append(Correction(e.index, e.start, e.before, e.after, "study-context")
                                     if e in parallels else e)
+
+
+def apply_edits(source: Sequence[str], prior: dict[int, list[Correction]]) -> tuple[list[str], list[Correction]]:
+    """Apply accepted edits in reverse order against verified source offsets."""
     revised = list(source)
     ordered = []
     for index in sorted(prior):
@@ -351,6 +364,8 @@ def review(source: Sequence[str], draft: list[str], changes: list[Correction],
         ordered.extend(edits)
         for e in reversed(edits):
             text = revised[index]
+            if text[e.start:e.start + len(e.before)] != e.before:
+                raise ValueError("Mismatched correction offset")
             revised[index] = text[:e.start] + e.after + text[e.start + len(e.before):]
     return revised, ordered
 

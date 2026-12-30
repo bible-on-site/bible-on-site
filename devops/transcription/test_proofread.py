@@ -227,6 +227,31 @@ class DictaBertScorerTests(unittest.TestCase):
         self.assertEqual(alternatives("הזולעת"), ["הזולת"])
         self.assertEqual(alternatives("דודאים"), [])
 
+    def test_full_spelling_requires_the_top_mask_prediction_and_is_opt_in(self):
+        self.tokenizer_loader.return_value.get_vocab().update({"תפילה": 20, "אוכל": 21, "אכל": 22})
+        probabilities = MagicMock()
+        probabilities.argmax.side_effect = [20, 21, 22, 18]
+        self.softmax.return_value = probabilities
+        spelling = self.prefer.spelling
+        self.assertEqual(spelling("לפני ", "תפלה", " אחרי"), "תפילה")
+        self.model.assert_called_once_with(input_ids=[[1, 6, 2, 7, 3]])
+        self.assertEqual(spelling("הוא ", "אכל", " כעת"), "אוכל")
+        self.assertIsNone(spelling("הוא ", "אכל", " אתמול"))
+        self.assertIsNone(spelling("לפני ", "תפלה", " אחרי"))
+        self.assertIsNone(ContextScorer(Mock(), Mock()).spelling)
+        self.assertEqual(proofread(["אכל"], self.prefer), (["אכל"], []))
+        self.assertEqual(self.model.call_count, 4)
+
+    def test_full_spelling_rejects_affixes_negations_and_other_changes_before_inference(self):
+        self.tokenizer_loader.return_value.get_vocab().update({
+            "וכתב": 20, "כתבי": 21, "כתובה": 22, "כתבם": 23, "כותיב": 24,
+            "איין": 25, "אין": 26, "תפילו": 27, "ויום": 28, "ייתן": 29, "בניי": 30,
+        })
+        for word in ("כתב", "אין", "אן", "תפלה", "יום", "יתן", "בני", 'תפ"לה', "תפ לה", "", "א" * 1000):
+            with self.subTest(word=word):
+                self.assertIsNone(self.prefer.spelling("", word, ""))
+        self.model.assert_not_called()
+
     def test_acronym_candidates_change_the_final_sound_but_exclude_numerals(self):
         vocab = self.tokenizer_loader.return_value.get_vocab()
         vocab.update({"חזר": 20, 'חז"ר': 21, 'חז"ל': 22, 'קמ"ד': 23, 'קמ"ט': 24})
@@ -357,6 +382,8 @@ class CachedHebrewModelTests(unittest.TestCase):
 
     def test_context_decides_between_same_sounding_words(self):
         scorer = load_scorer()
+        self.assertEqual(scorer.spelling("עבירות שבין אדם לחברו אין יום ", "הכפורים",
+                                         " מכפר עד שירצה את חברו"), "הכיפורים")
         self.assertEqual(scorer.propose("למשל שבת, באופן כללי אדם, ", "בשביל",
                                         " שבשבת הוא לא נוסע לעבודה. אבל"), "יודע")
         self.assertIsNone(scorer.propose("הוא לא אמר ", "לאף", " אחד."))

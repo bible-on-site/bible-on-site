@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import contextual, local_llm, polarity, proofread, quotations, relisten, speakers, study
+from . import contextual, local_llm, passages as citations, polarity, proofread, quotations, relisten, speakers, study
 from .audio import SAMPLE_RATE, decode_media
 from .model import Segment, Transcript
 from .pipeline import (
@@ -49,7 +49,7 @@ def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, st
 def analyze(transcript: Transcript, turns: list[speakers.Turn],
             scorer: proofread.Scorer, run_id: str, *, references: Path | None = None,
             book: study.StudyText | None = None,
-            context_models: Path | None = None,
+            context_models: Path | None = None, reviewer: citations.Reviewer | None = None,
             recheck: Callable[[Segment, int], str] | None = None) -> Lesson:
     """Retain speaker turns, edit reasons and source references for review."""
     main = speakers.lecturer(turns)
@@ -95,6 +95,10 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
                           rechecked_segments=sorted({index for index, _ in readings}),
                           audio_windows=[{"index": index, "padding_seconds": padding}
                                          for index, padding in sorted(readings)])
+    if reviewer is not None:
+        spelling = scorer.spelling if isinstance(scorer, proofread.ContextScorer) else None
+        revised, changes, evidence = review_readings(transcript, turns, texts, revised, changes, reviewer, spelling)
+        provenance.update(evidence)
     passages = []
     for index, segment in enumerate(transcript.segments):
         passages.extend(speakers.attribute(index, segment, revised[index], turns, main))
@@ -104,6 +108,21 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
         "segmentation_sha256": speakers.SEGMENTATION, "embedding_sha256": speakers.EMBEDDING,
         "cluster_threshold": speakers.THRESHOLD, "alignment": "estimated-phrase-overlap",
     })
+
+
+def review_readings(transcript: Transcript, turns: list[speakers.Turn], source: list[str],
+                    revised: list[str], changes: list[proofread.Correction], reviewer: citations.Reviewer,
+                    spelling: proofread.Scorer | None) -> tuple[list[str], list[proofread.Correction], dict]:
+    """Keep quotation recovery out of audience interventions and long pauses."""
+    main = speakers.lecturer(turns)
+    draft = revised.copy()
+    boundaries = set()
+    for i, segment in enumerate(transcript.segments):
+        if i and segment.start - transcript.segments[i - 1].end > 2:
+            boundaries.add(i)
+        if any(t.speaker != main and t.start < segment.end and t.end > segment.start for t in turns):
+            draft[i] = ""
+    return reviewer.review(source, draft, changes, boundaries, spelling)
 
 
 class LessonProcessor:
@@ -122,6 +141,11 @@ class LessonProcessor:
         verifier = directory / "recheck"
         self.verifier = relisten.load_verifier(verifier) if verifier.exists() else None
         self.context_models = directory if (directory / "llm").is_dir() else None
+        self.reviewer = None
+        mishnah = directory / "mishnah.tsv"
+        if mishnah.is_file():
+            library = citations.Library(books[0] if books else None, mishnah)
+            self.reviewer = citations.Reviewer(library, citations.load_ranker())
 
     def refine(self, manifest: Path, recording: str, output: Path) -> ExportResult:
         """Use the caller's local recording, ensuring it matches the prior export."""
@@ -142,7 +166,7 @@ class LessonProcessor:
                 return self.verifier(samples[start:end])
 
             lesson = analyze(transcript, turns, self.scorer, run_id, references=self.references, book=self.book,
-                             context_models=self.context_models,
+                             context_models=self.context_models, reviewer=self.reviewer,
                              recheck=recheck if self.verifier is not None else None)
             return export_transcript(source, transcript, output, options, lesson=lesson)
 

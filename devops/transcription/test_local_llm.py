@@ -5,10 +5,11 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import secrets
 import subprocess  # nosec B404 # Test doubles for process constants and timeout.
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from devops.transcription import local_llm
 
@@ -25,6 +26,7 @@ class LocalModelTests(unittest.TestCase):
     """Never invoke a binary, download weights or send test data to a real port."""
 
     def setUp(self):
+        """Prepare a private installation and mock both process and HTTP transport."""
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name).resolve() / "test server"
@@ -41,7 +43,6 @@ class LocalModelTests(unittest.TestCase):
         self.launch = self.enterContext(patch.object(local_llm.subprocess, "Popen"))
         self.child = self.launch.return_value
         self.child.poll.return_value = None
-        self.enterContext(patch.object(local_llm.time, "sleep"))
         self.enterContext(patch.object(local_llm.secrets, "token_hex", return_value="unique-instance"))
         self.responses = [response({"status": "ok"})]
         self.connections = []
@@ -63,9 +64,10 @@ class LocalModelTests(unittest.TestCase):
         request = {"messages": [{"role": "user", "content": "בדיקה"}]}
         result = {"choices": [{"message": {"content": "אישור"}}]}
         self.responses.insert(0, response({}, 503))
+        self.child.wait.side_effect = [subprocess.TimeoutExpired("server", 0.2), 0]
         for _ in range(2):
             self.responses.extend([response(self.identity), response(result)])
-        with patch.dict(os.environ, {"LLAMA_ARG_HOST": "example.invalid", "HF_TOKEN": "private"}):
+        with patch.dict(os.environ, {"LLAMA_ARG_HOST": "example.invalid", "HF_TOKEN": secrets.token_urlsafe()}):
             with local_llm.serve(self.directory) as complete:
                 self.assertEqual(complete(request), result)
                 self.assertEqual(complete(request), result)
@@ -99,12 +101,13 @@ class LocalModelTests(unittest.TestCase):
             self.assertIn(b"Content-Type: application/json", headers)
             self.assertEqual(json.loads(body), {**request, "model": "unique-instance"})
         self.child.terminate.assert_called_once()
-        self.child.wait.assert_called_once_with(timeout=5)
+        self.assertEqual(self.child.wait.call_args_list, [call(timeout=0.2), call(timeout=5)])
 
     def test_credential_is_fresh_for_each_child_and_never_inherited_or_exported(self):
         self.responses.append(response({"status": "ok"}))
         keys = set()
-        with patch.dict(os.environ, {"LLAMA_API_KEY": "inherited"}):
+        inherited = secrets.token_urlsafe()
+        with patch.dict(os.environ, {"LLAMA_API_KEY": inherited}):
             for _ in range(2):
                 with local_llm.serve(self.directory):
                     args, kwargs = self.launch.call_args
@@ -113,7 +116,7 @@ class LocalModelTests(unittest.TestCase):
                     self.assertNotEqual(key, os.environ["LLAMA_API_KEY"])
                     self.assertNotIn(key, " ".join(args[0]))
                     keys.add(key)
-                self.assertEqual(os.environ["LLAMA_API_KEY"], "inherited")
+                self.assertEqual(os.environ["LLAMA_API_KEY"], inherited)
         self.assertEqual(len(keys), 2)
 
     def test_authentication_failure_prevents_post_and_hides_response(self):
@@ -161,13 +164,25 @@ class LocalModelTests(unittest.TestCase):
 
     def test_not_ready_is_bounded_and_kills_an_unresponsive_process(self):
         self.connect.side_effect = ConnectionRefusedError
-        self.child.wait.side_effect = [subprocess.TimeoutExpired("server", 5), 0]
+        self.child.wait.side_effect = [
+            subprocess.TimeoutExpired("server", 0.2), subprocess.TimeoutExpired("server", 5), 0,
+        ]
         with patch.object(local_llm.time, "monotonic", side_effect=[0, 0, 121]):
             with self.assertRaisesRegex(RuntimeError, "did not become ready"), local_llm.serve(self.directory):
                 self.fail("server never became ready")
         self.child.terminate.assert_called_once()
         self.child.kill.assert_called_once()
-        self.assertEqual(self.child.wait.call_count, 2)
+        self.assertEqual(self.child.wait.call_args_list, [call(timeout=0.2), call(timeout=5), call()])
+
+    def test_child_exit_while_loading_prevents_another_health_request(self):
+        self.responses = [response({}, 503)]
+        self.child.poll.side_effect = [None, 1]
+        self.child.wait.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, "exited"), local_llm.serve(self.directory):
+            self.fail("server exited during startup")
+        self.child.wait.assert_called_once_with(timeout=0.2)
+        self.assertEqual(self.connect.call_count, 1)
+        self.child.terminate.assert_not_called()
 
     def test_health_redirect_is_not_followed(self):
         self.responses = [response({}, 302)]

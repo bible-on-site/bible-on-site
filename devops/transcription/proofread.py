@@ -48,6 +48,7 @@ class ContextScorer:
     propose: Scorer
     grade: Grade | None = None
     alternatives: Alternatives | None = None
+    spelling: Scorer | None = None
 
     def __call__(self, left: str, original: str, right: str) -> str | None:
         return self.suggest(left, original, right)
@@ -152,6 +153,56 @@ def _choose(original: str, scores: dict[str, float], baseline: float | None) -> 
     return best if score >= max(0.001, 30 * runner_up) else None
 
 
+def _spelling_scorer(vocab: dict[str, int], predict: Callable[[str, str], int]) -> Scorer:
+    """Offer a single internal vowel letter only when the full vocabulary ranks it first."""
+    longest_token = max(map(len, vocab))
+
+    def spelling(left: str, original: str, right: str) -> str | None:
+        if (len(original) >= longest_token or not re.fullmatch("[א-ת]{2,}", original)
+                or _NEGATIONS.fullmatch(original)):
+            return None
+        candidates = {}
+        for i in range(1, len(original)):
+            for letter in "יו":
+                word = original[:i] + letter + original[i:]
+                if word.startswith(original) or word.endswith(original):
+                    continue
+                if word in vocab and not _NEGATIONS.fullmatch(word):
+                    candidates[vocab[word]] = word
+        if not candidates:
+            return None
+        return candidates.get(predict(left, right))
+
+    return spelling
+
+
+def _acoustic_scorer(vocab: dict[str, int], masked: Callable, tokenizer) -> Scorer:
+    """Identify candidates that need a separate audio check."""
+    def propose(left: str, original: str, right: str) -> str | None:
+        """Reconsider even a dictionary word, but never authorize changing it here."""
+        if original not in vocab:
+            return None
+        if left.endswith(", "):
+            # Whisper may insert a comma in the middle of a grammatical unit.
+            probabilities = masked(left.replace(",", ""), right.replace(",", ""))
+            token = int(probabilities.argmax())
+            best = tokenizer.convert_ids_to_tokens(token)
+            if (float(probabilities[token]) >= 0.1 and float(probabilities[vocab[original]]) < 0.0001
+                    and re.fullmatch("[א-ת]{3,}", best)):
+                return best
+        elif original.endswith("ף"):
+            # Final /f/ and /v/ can both produce real words in Hebrew.
+            candidates = [original[:-1] + end for end in "בו" if original[:-1] + end in vocab]
+            if candidates:
+                probabilities = masked(left, right)
+                score, best = max((float(probabilities[vocab[word]]), word) for word in candidates)
+                if score >= max(1e-5, 100 * float(probabilities[vocab[original]])):
+                    return best
+        return None
+
+    return propose
+
+
 def load_scorer() -> ContextScorer:
     """Load only a previously cached CPU model. Never send lecture text elsewhere."""
     try:
@@ -179,9 +230,9 @@ def load_scorer() -> ContextScorer:
 
     def suggest(left: str, original: str, right: str) -> str | None:
         original = original.replace("״", '"')
-        if '"' in original and original not in _ALTERNATIVES:
-            if not _REFERENCE.search(left) or _NUMERAL.fullmatch(original.replace('"', '')):
-                return None
+        if ('"' in original and original not in _ALTERNATIVES
+                and (not _REFERENCE.search(left) or _NUMERAL.fullmatch(original.replace('"', '')))):
+            return None
         candidates = _variants(original, vocab)
         if not candidates:
             return None
@@ -189,28 +240,6 @@ def load_scorer() -> ContextScorer:
         scores = {word: float(probabilities[vocab[word]]) for word in candidates}
         baseline = float(probabilities[vocab[original]]) if original in vocab else None
         return _choose(original, scores, baseline)
-
-    def propose(left: str, original: str, right: str) -> str | None:
-        """Reconsider even a dictionary word, but never authorize changing it here."""
-        if original not in vocab:
-            return None
-        if left.endswith(", "):
-            # Whisper may insert a comma in the middle of a grammatical unit.
-            probabilities = masked(left.replace(",", ""), right.replace(",", ""))
-            token = int(probabilities.argmax())
-            best = tokenizer.convert_ids_to_tokens(token)
-            if (float(probabilities[token]) >= 0.1 and float(probabilities[vocab[original]]) < 0.0001
-                    and re.fullmatch("[א-ת]{3,}", best)):
-                return best
-        elif original.endswith("ף"):
-            # Final /f/ and /v/ can both produce real words in Hebrew.
-            candidates = [original[:-1] + end for end in "בו" if original[:-1] + end in vocab]
-            if candidates:
-                probabilities = masked(left, right)
-                score, best = max((float(probabilities[vocab[word]]), word) for word in candidates)
-                if score >= max(1e-5, 100 * float(probabilities[vocab[original]])):
-                    return best
-        return None
 
     def pieces(word: str) -> list[int]:
         """Prefer a recognized stem over an arbitrary split through the stem."""
@@ -236,7 +265,9 @@ def load_scorer() -> ContextScorer:
             logits = model.cls(hidden[range(len(ids)), positions])
             return float(logits.log_softmax(dim=-1)[range(len(ids)), ids].mean())
 
-    return ContextScorer(suggest, propose, grade, lambda word: _homophones(word, vocab))
+    propose = _acoustic_scorer(vocab, masked, tokenizer)
+    spelling = _spelling_scorer(vocab, lambda left, right: int(masked(left, right).argmax()))
+    return ContextScorer(suggest, propose, grade, lambda word: _homophones(word, vocab), spelling=spelling)
 
 
 def acoustic_edits(texts: Sequence[str], index: int, propose: Scorer,
@@ -261,6 +292,22 @@ def acoustic_edits(texts: Sequence[str], index: int, propose: Scorer,
     return result
 
 
+def _lexical_edits(index: int, text: str, following: str) -> list[Correction]:
+    """Collect spelling and context rules before applying quotation precedence."""
+    edits = []
+    for match in _LAZINESS.finditer(text):
+        edits.append(Correction(index, match.start(), match[0], match[1] + "עצלות", "spelling"))
+    for match in _AUTHOR.finditer(text):
+        context = (text[match.end():] + " " + following).strip()
+        if _AUTHOR_CONTEXT.match(context):
+            edits.append(Correction(index, match.start(), match[0], "המחבר", "author-context"))
+    for match in _TRANSGRESSION.finditer(text):
+        if "מצווה" in match[0] and match.end() == len(text) and following:
+            continue
+        edits.append(Correction(index, match.start(1), match[1], _ALTERNATIVES[match[1]], "legal-context"))
+    return edits
+
+
 def proofread(texts: Sequence[str], scorer: Scorer | None = None, *,
               quotations: dict[int, list[Correction]] | None = None,
               confirm: Callable[[int, int, str, str], bool] | None = None) -> tuple[list[str], list[Correction]]:
@@ -269,17 +316,7 @@ def proofread(texts: Sequence[str], scorer: Scorer | None = None, *,
     revised = []
     for index, text in enumerate(texts):
         following = " ".join(texts[index + 1:index + 3])
-        edits = []
-        for match in _LAZINESS.finditer(text):
-            edits.append(Correction(index, match.start(), match[0], match[1] + "עצלות", "spelling"))
-        for match in _AUTHOR.finditer(text):
-            context = (text[match.end():] + " " + following).strip()
-            if _AUTHOR_CONTEXT.match(context):
-                edits.append(Correction(index, match.start(), match[0], "המחבר", "author-context"))
-        for match in _TRANSGRESSION.finditer(text):
-            if "מצווה" in match[0] and match.end() == len(text) and following:
-                continue
-            edits.append(Correction(index, match.start(1), match[1], _ALTERNATIVES[match[1]], "legal-context"))
+        edits = _lexical_edits(index, text, following)
         references = (quotations or {}).get(index, [])
         if references:
             edits = [e for e in edits if not any(

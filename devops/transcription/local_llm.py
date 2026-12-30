@@ -58,7 +58,11 @@ def _ready(process: subprocess.Popen, port: int) -> None:
                         raise RuntimeError("Unexpected local llama-server health response.")
         except (OSError, HTTPException):
             pass  # The child may not have bound its socket yet.
-        time.sleep(0.2)
+        try:
+            process.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            continue
+        raise RuntimeError("The local llama-server exited unexpectedly.")
     raise RuntimeError("Local llama-server did not become ready within 120 seconds.")
 
 

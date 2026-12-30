@@ -97,6 +97,7 @@ class RefinementTests(unittest.TestCase):
         self.engine = Mock(sample_rate=16000)
         self.engine.process.return_value.sort_by_start_time.return_value = TURNS
         self.loader = self.enterContext(patch.object(speakers, "load_diarizer", return_value=self.engine))
+        self.load_real_scorer = proofread.load_scorer
         self.scorer = self.enterContext(patch.object(proofread, "load_scorer", return_value=Mock(return_value=False)))
 
     @staticmethod
@@ -154,6 +155,48 @@ class RefinementTests(unittest.TestCase):
         (books / "other.txt").write_text("חיבור נוסף", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "single study text"):
             refine.LessonProcessor(self.models)
+
+    def test_only_configured_mishnah_enables_the_local_ranker_and_protects_speaker_changes(self):
+        self.models.mkdir()
+        library = self.models / "mishnah.tsv"
+        library.touch()
+        with (patch.object(refine.citations, "Library") as index,
+              patch.object(refine.citations, "load_ranker") as ranker,
+              patch.object(refine.citations, "Reviewer") as review):
+            processor = refine.LessonProcessor(self.models)
+        index.assert_called_once_with(None, library)
+        review.assert_called_once_with(index.return_value, ranker.return_value)
+        self.assertIs(processor.reviewer, review.return_value)
+        raw = Transcript((Segment(0, 2, "הקדמה"), Segment(2, 6, "מדוע? כך."), Segment(9, 11, "סיום.")),
+                         "he", 1, 11, {})
+        texts = [segment.text for segment in raw.segments]
+        spelling = Mock()
+        scorer = proofread.ContextScorer(Mock(return_value=None), Mock(), spelling=spelling)
+        review.return_value.review.return_value = (texts, [], {"quotation_evidence": []})
+        result = refine.analyze(raw, TURNS, scorer, "input", reviewer=processor.reviewer)
+        review.return_value.review.assert_called_once_with(texts, [texts[0], "", texts[2]], [], {2}, spelling)
+        self.assertEqual(result.provenance["quotation_evidence"], [])
+
+    @unittest.skipUnless(os.environ.get("TRANSCRIPTION_TEST_RABBINIC") == "1", "requires cached BEREL and DictaBERT")
+    def test_recover_multiword_errors_without_a_handwritten_answer_or_chat_response(self):
+        self.models.mkdir()
+        (self.models / "mishnah.tsv").write_text(
+            "יומא 8:9\tעבירות שבין אדם לחברו. אין יום הכפורים מכפר. עד שירצה את חברו.\n"
+            "בבא בתרא 5:10\tהסיטון מקנח מדותיו אחת לשלשים יום.\n", encoding="utf-8")
+        with patch.object(proofread, "load_scorer", self.load_real_scorer):
+            processor = refine.LessonProcessor(self.models)
+        self.addCleanup(processor.reviewer.library.db.close)
+        segments = (Segment(0, 4, "עבירות שבין אדם לחברו אין יום כי הוא מוכר עד שיש צחרון."),
+                    Segment(4, 6, "הקטון מקנך מידותיו אחת לשלושים יום."),
+                    Segment(6, 9, "הוא מוכר פירות בשוק ואף אחד לא קונה."))
+        raw = Transcript(segments, "he", 1, 9, {})
+        lesson = refine.analyze(raw, [], processor.scorer, "input", reviewer=processor.reviewer)
+        self.assertEqual([p.text for p in lesson.passages], [
+            "עבירות שבין אדם לחברו אין יום הכיפורים מכפר עד שירצה את חברו.",
+            "הסיטון מקנח מידותיו אחת לשלושים יום.", segments[2].text,
+        ])
+        self.assertEqual([e["reference"] for e in lesson.provenance["quotation_evidence"]],
+                         ["יומא 8:9", "בבא בתרא 5:10"])
 
     def test_paragraph_model_sees_the_corrected_draft_and_preserves_offsets_and_raw_text(self):
         (self.models / "llm").mkdir(parents=True)

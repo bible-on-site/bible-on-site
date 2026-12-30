@@ -6,3 +6,6 @@ numpy==2.5.5
 sherpa-onnx==2.0.4
 torch==2.16.0
 transformers==5.27.1
+rapidfuzz==4.0.1
+jiwer==4.0.0
+minicons==0.3.41

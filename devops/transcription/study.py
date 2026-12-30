@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import pairwise
@@ -74,13 +74,12 @@ class StudyText:
         ends = frozenset(i for i, m in enumerate(matches) if re.match(r"[.!?\n]", text[m.end():m.end()+1]))
         return cls(tuple(m[0] for m in matches), ends, hashlib.sha256(data).hexdigest())
 
-    def align(self, texts: Sequence[str], hear: Callable[[int, int], str] | None = None) -> list[Correction]:
-        """Fill small mismatches between clusters of exact, ordered word matches."""
-        slots = [(i, m) for i, text in enumerate(texts) for m in _WORD.finditer(text)]
-        words = [m[0] for _, m in slots]
+    def _supported_gaps(self, words: list[str], slots: list[tuple[int, re.Match[str]]]) -> Iterator[
+        tuple[int, int, list[str], bool]
+    ]:
+        """Yield the spoken span, corresponding printed words and sentence-tail flag."""
         blocks = SequenceMatcher(None, words, self.words, autojunk=False).get_matching_blocks()
         anchors = {block.a + k: block.b + k for block in blocks for k in range(block.size)}
-        edits = []
         for left, right in pairwise(blocks):
             i, j = left.a + left.size, left.b + left.size
             count, size = right.a - i, right.b - j
@@ -99,10 +98,18 @@ class StudyText:
                           if p in anchors and abs((anchors[p] - p) - (j - i)) <= 4)
             if support < (8 if tail else 7):
                 continue
+            yield i, count, list(self.words[j:j + size]), tail
+
+    def align(self, texts: Sequence[str], hear: Callable[[int, int], str] | None = None) -> list[Correction]:
+        """Fill small mismatches between clusters of exact, ordered word matches."""
+        slots = [(i, m) for i, text in enumerate(texts) for m in _WORD.finditer(text)]
+        words = [m[0] for _, m in slots]
+        edits = []
+        for i, count, printed, tail in self._supported_gaps(words, slots):
             index, first = slots[i]
             start, end = first.start(), slots[i + count - 1][1].end()
             before = texts[index][start:end]
-            original, printed = words[i:i + count], list(self.words[j:j + size])
+            original, size = words[i:i + count], len(printed)
             if before != " ".join(original) or _NEGATION.intersection(original + printed):
                 continue
             if size > count and (_sound("".join(original), "".join(printed)) < 0.9
