@@ -15,31 +15,12 @@ use crate::{
 use entities::tanahpedia::{entry, entry_revision};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, FromQueryResult, IntoActiveModel,
-    QueryFilter, QueryOrder, QuerySelect, Statement, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseBackend, EntityTrait, IntoActiveModel, QueryFilter,
+    QueryOrder, QuerySelect, Statement, TransactionTrait,
 };
 
 const REVISION_STATUS_PENDING: &str = "PENDING";
 const REVISION_STATUS_APPLIED: &str = "APPLIED";
-
-/// Topological APPLIED-head lookup shared with the admin writer: an APPLIED
-/// row is superseded when another APPLIED row names it as `base_revision_id`.
-/// Timestamp/id ordering is only the deterministic fallback for a corrupt or
-/// branching graph with several unreferenced tips — it must never make a
-/// displaced row win merely because timestamps share a second and UUIDs are
-/// random.
-const APPLIED_HEAD_SQL: &str = concat!(
-    "SELECT id, entry_id, proposed_unique_name, proposed_title, proposed_content, source, notes, ",
-    "status, base_revision_id, created_at, updated_at ",
-    "FROM tanahpedia_entry_revision ",
-    "WHERE entry_id = ? AND status = 'APPLIED' ",
-    "AND NOT EXISTS (",
-    "SELECT 1 FROM tanahpedia_entry_revision c ",
-    "WHERE c.entry_id = ? AND c.status = 'APPLIED' ",
-    "AND c.base_revision_id = tanahpedia_entry_revision.id",
-    ") ",
-    "ORDER BY created_at DESC, id DESC LIMIT 1"
-);
 
 /// Result of a committed apply: the audit row plus the post-commit public-cache
 /// invalidation outcome. Revalidation is intentionally outside the write
@@ -240,14 +221,25 @@ async fn latest_applied_revision(
     conn: &impl ConnectionTrait,
     entry_id: &str,
 ) -> Result<Option<entry_revision::Model>, ServiceError> {
-    entry_revision::Model::find_by_statement(Statement::from_sql_and_values(
-        DatabaseBackend::MySql,
-        APPLIED_HEAD_SQL,
-        [entry_id.into(), entry_id.into()],
-    ))
-    .one(conn)
-    .await
-    .map_err(|db_err| ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err)))
+    // The topology filter runs in Rust rather than as a self-referencing
+    // subquery: MySQL cannot reopen a temporary table twice within one
+    // statement (error 1137), and the real-MySQL test fixtures are temporary.
+    // Revision history per entry is small, so the extra rows cost nothing.
+    let applied = entry_revision::Entity::find()
+        .filter(entry_revision::Column::EntryId.eq(entry_id))
+        .filter(entry_revision::Column::Status.eq(REVISION_STATUS_APPLIED))
+        .order_by_desc(entry_revision::Column::CreatedAt)
+        .order_by_desc(entry_revision::Column::Id)
+        .all(conn)
+        .await
+        .map_err(db_error)?;
+    let displaced: std::collections::HashSet<String> = applied
+        .iter()
+        .filter_map(|row| row.base_revision_id.clone())
+        .collect();
+    Ok(applied
+        .into_iter()
+        .find(|row| !displaced.contains(row.id.as_str())))
 }
 
 /// Persists a revision proposed by an external AI client for human triage.
@@ -1165,11 +1157,15 @@ mod tests {
     async fn apply_revision_head_query_is_topological_before_timestamp_uuid_fallback() {
         let displaced_id = "ffffffff-ffff-ffff-ffff-ffffffffffff";
         let tip_id = "00000000-0000-0000-0000-000000000001";
-        let mut head = revision_model(Some("entry-1"), "APPLIED");
-        head.id = tip_id.to_string();
-        head.base_revision_id = Some(displaced_id.to_string());
-        head.created_at = timestamp("2030-01-01 10:00:00");
-        head.updated_at = head.created_at;
+        let mut tip = revision_model(Some("entry-1"), "APPLIED");
+        tip.id = tip_id.to_string();
+        tip.base_revision_id = Some(displaced_id.to_string());
+        tip.created_at = timestamp("2030-01-01 10:00:00");
+        tip.updated_at = tip.created_at;
+        let mut displaced = revision_model(Some("entry-1"), "APPLIED");
+        displaced.id = displaced_id.to_string();
+        displaced.created_at = tip.created_at;
+        displaced.updated_at = tip.created_at;
         let conn = MockDatabase::new(DatabaseBackend::MySql)
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
                 revision_model(Some("entry-1"), "PENDING"),
@@ -1177,8 +1173,11 @@ mod tests {
             .append_query_results::<entry::Model, Vec<entry::Model>, _>([vec![entry_model(
                 "entry-1",
             )]])
+            // Same-second commits with inverted UUID order: the database returns
+            // the displaced row first, so only the topological filter can pick
+            // the real tip.
             .append_query_results::<entry_revision::Model, Vec<entry_revision::Model>, _>([vec![
-                head,
+                displaced, tip,
             ]])
             .append_exec_results([
                 exec_result(), // entry write
@@ -1195,19 +1194,6 @@ mod tests {
             .expect("revision should apply");
 
         assert_eq!(applied.base_revision_id.as_deref(), Some(tip_id));
-        let statements = statement_log(conn);
-        let head_query = statements
-            .iter()
-            .find(|statement| statement.contains("NOT EXISTS"))
-            .unwrap_or_else(|| panic!("missing topological head query: {statements:#?}"));
-        assert!(
-            head_query.contains("c.base_revision_id = tanahpedia_entry_revision.id"),
-            "the topology filter must disqualify rows an APPLIED child points at: {head_query}"
-        );
-        assert!(
-            head_query.contains("ORDER BY created_at DESC, id DESC LIMIT 1"),
-            "the deterministic fallback must match the admin writer: {head_query}"
-        );
     }
 
     #[tokio::test]
