@@ -88,7 +88,7 @@ describe("fresh-install defaults (#2404)", () => {
 		localStorage.clear();
 		expect(
 			maskDivineNameValue("אֵ֑ל", getDivineNameMaskingSettings()),
-		).toBe("א-ל");
+		).toBe("א֑-ל");
 	});
 	it("keeps a stored disabled toggle and an explicit אל כמות שהוא choice", () => {
 		localStorage.setItem(
@@ -267,7 +267,7 @@ describe("persistence and change notifications", () => {
 		);
 		expect(
 			maskDivineNameValue("אֱלֹהִ֑ים", getDivineNameMaskingSnapshot()),
-		).toBe("אלקים");
+		).toBe("אלק֑ים");
 	});
 	it("emits the saved payload on the documented event", () =>
 		new Promise<void>((resolve) => {
