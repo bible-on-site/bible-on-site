@@ -183,7 +183,7 @@ it("preserves multi-word qri, maqaf spacing, ktiv and recitation wrapper coordin
 		[5, 3],
 	]);
 	expect(container.querySelector('[data-word="5:3"]')).toHaveTextContent(
-		"א-להים ה'",
+		"אֱ-לֹהִים ה'",
 	);
 	expect(screen.getByTestId("ptuha")).toBeInTheDocument();
 	expect(screen.getByTestId("stuma")).toBeInTheDocument();
