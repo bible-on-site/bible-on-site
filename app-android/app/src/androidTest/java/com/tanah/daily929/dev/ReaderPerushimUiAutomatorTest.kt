@@ -152,19 +152,7 @@ class ReaderPerushimUiAutomatorTest {
     /** Installed rows, inline commentary, commentary progress, and the focused pasuk keep the exact migration ids. */
     @Test
     fun cInstalledPerushimRowsInlineAndFocusedPasukUseExactAutomationContract() {
-        perushim.open()
-        assertTrue(
-            "populated perushim sheet did not open",
-            ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
-        )
-        for (automationId in listOf(
-            "InlineCommentaryLimitMessage",
-            "PerushimSelectionStatus",
-            "PerushCheckBox",
-            "PerushReadingTimeBadge",
-        )) {
-            ui.assertHasResource(automationId)
-        }
+        perushim.assertUncheckedFocusedPasukContract()
 
         perushim.selectFirst()
         assertTrue(
@@ -438,6 +426,66 @@ class ReaderPerushimUiAutomatorTest {
     }
 
     private inner class PerushimSelectorUi {
+        /** Asserts populated selector ids, then proves focused reading ignores the empty inline selection. */
+        fun assertUncheckedFocusedPasukContract() {
+            open()
+            assertTrue(
+                "populated perushim sheet did not open",
+                ui.waitForResource("PerushNameSearch", CONTENT_TIMEOUT_MS),
+            )
+            for (automationId in listOf(
+                "InlineCommentaryLimitMessage",
+                "PerushimSelectionStatus",
+                "PerushCheckBox",
+                "PerushReadingTimeBadge",
+            )) {
+                ui.assertHasResource(automationId)
+            }
+
+            if (!ui.hasResource(ID_COMPANION_PANE)) {
+                ui.objectForResource(ID_PERUSHIM_CHEVRON).click()
+                assertTrue(
+                    "perushim sheet did not close before the unchecked focused-pasuk proof",
+                    ui.waitUntilGone(ID_SHEET_VIEWPORT, INTERACTION_TIMEOUT_MS),
+                )
+            }
+            val surface = checkNotNull(instrumentation.awaitReaderSurface(CONTENT_TIMEOUT_MS))
+            var expectedDisplays = 0
+            instrumentation.runOnMainSync {
+                val loaded = surface.controller.loads.loadState(surface.displayedPerekId)
+                val pasuk = (loaded as PerekReaderController.LoadState.Loaded).payload.pesukim.first()
+                expectedDisplays = surface.perushimFeature.currentSnapshot.allDisplaysForPasuk(pasuk.pasukNum).size
+                assertTrue(
+                    "the unchecked-state proof accidentally started with inline perushim checked",
+                    surface.perushimFeature.currentSnapshot.checkedPerushim.isEmpty(),
+                )
+                surface.perushimChrome.focusedPasuk.open(pasuk, playPreview = false)
+            }
+            assertTrue(
+                "unchecked focused pasuk overlay did not open",
+                ui.waitForResource(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS),
+            )
+            assertTrue(
+                "unchecked focused commentary rows did not render",
+                ui.waitForResource("FocusedPerushName", INTERACTION_TIMEOUT_MS),
+            )
+            instrumentation.runOnMainSync {
+                val overlay = surface.perushimChrome.focusedPasuk.overlay
+                assertTrue("no unchecked focused commentary displays were expected", expectedDisplays > 0)
+                assertEquals(
+                    "the focused pasuk filtered commentaries by the unchecked inline selection",
+                    expectedDisplays,
+                    countFocusedPerushNames(overlay),
+                )
+                surface.perushimChrome.focusedPasuk.close()
+            }
+            assertTrue(
+                "the unchecked focused pasuk overlay did not close",
+                ui.waitUntilGone(ID_FOCUSED_PASUK, INTERACTION_TIMEOUT_MS),
+            )
+            open()
+        }
+
         fun open() {
             if (ui.hasResource(ID_COMPANION_PANE)) {
                 assertTrue("compact chevron was shown alongside the companion", !ui.hasResource(ID_PERUSHIM_CHEVRON))
@@ -622,6 +670,16 @@ class ReaderPerushimUiAutomatorTest {
         private const val DEEP_LINKED_PASUK_20_PREFIX = "כ "
         private const val DEEP_LINKED_PASUK_10_PREFIX = "י "
     }
+}
+
+private fun countFocusedPerushNames(view: View): Int {
+    val own = if (view.id == R.id.FocusedPerushName) 1 else 0
+    val children = if (view is ViewGroup) {
+        (0 until view.childCount).sumOf { countFocusedPerushNames(view.getChildAt(it)) }
+    } else {
+        0
+    }
+    return own + children
 }
 
 private fun assertFocusedPasukPageScrolling(

@@ -2,6 +2,7 @@ package com.tanah.daily929.dev
 
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.widget.TextView
@@ -21,8 +22,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val MISMATCH_HINT = "ההקלטה אינה תואמת לטקסט המותקן"
+private const val ID_FOCUSED_PASUK_OVERLAY = "FocusedPasukOverlay"
+private const val FOCUSED_OPEN_ERROR = "focused view did not open"
 private const val FOLLOWED_WORDS = 12
 private const val PREVIEW_WORD_MS = 500.0
+private const val SCROLL_SWIPE_STEPS = 24
+private const val SCROLL_SETTLE_TIMEOUT_MS = 3_000L
+private const val SCROLL_SETTLE_POLL_MS = 100L
 
 /** recitation AC-1 to AC-5 through the product reader controls. */
 @RunWith(AndroidJUnit4::class)
@@ -63,7 +69,7 @@ class RecitationParityUiAutomatorTest {
             instrumentation.installRecitationFixture(surface)
             assertEquals("browsing interrupted other audio", emptyList<Int>(), changes.toList())
 
-            resource(ID_PASUK_TEXT).click()
+            harness.resource(ID_PASUK_TEXT).click()
             instrumentation.await(PLAYBACK) { surface.playingState == RecitationState.PLAYING }
             instrumentation.await("focus loss") { changes.contains(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
 
@@ -81,14 +87,14 @@ class RecitationParityUiAutomatorTest {
         val surface = instrumentation.readerSurface()
         instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(textMatches = false))
 
-        assertFalse("header play stayed enabled", resource(ID_HEADER_PLAY).isEnabled)
-        resource("PasukText").click()
+        assertFalse("header play stayed enabled", harness.resource(ID_HEADER_PLAY).isEnabled)
+        harness.resource("PasukText").click()
         device.waitForIdle()
         assertEquals(RecitationState.IDLE, instrumentation.onMain { surface.playingState })
 
-        resource("PasukText").longClick()
+        harness.resource("PasukText").longClick()
         assertTrue(harness.waitForResource(ID_SELECTION_BAR))
-        val button = resource(ID_SELECTION_PLAY)
+        val button = harness.resource(ID_SELECTION_PLAY)
         assertFalse("selection play stayed enabled", button.isEnabled)
         assertEquals(MISMATCH_HINT, button.contentDescription)
     }
@@ -111,10 +117,59 @@ class RecitationParityUiAutomatorTest {
         val before = instrumentation.onMain { surface.engine.resumePoint?.sourceMs ?: 0.0 }
 
         instrumentation.doubleTapAt(center.x, center.y)
-        assertTrue("focused view did not open", harness.waitForResource("FocusedPasukOverlay"))
+        assertTrue(FOCUSED_OPEN_ERROR, harness.waitForResource(ID_FOCUSED_PASUK_OVERLAY))
         assertEquals(key, instrumentation.onMain { surface.engine.cursor.playingKey })
         assertEquals(RecitationState.PLAYING, instrumentation.onMain { surface.playingState })
         assertTrue("audio restarted", instrumentation.onMain { surface.engine.resumePoint!!.sourceMs } > before)
+    }
+
+    /** perek-reader AC-7: Back closes the focused view while playback and the reader viewport stay intact. */
+    @Test
+    fun backFromFocusedPasukRestoresScrollAndKeepsPlayback() {
+        harness.launchReader()
+        val surface = instrumentation.readerSurface()
+        instrumentation.installRecitationFixture(surface, RecitationFixtureOptions(wordMs = PREVIEW_WORD_MS))
+        device.swipe(
+            device.displayWidth / 2,
+            device.displayHeight * 3 / 4,
+            device.displayWidth / 2,
+            device.displayHeight / 4,
+            SCROLL_SWIPE_STEPS,
+        )
+        instrumentation.await("scripture scrolling") { surface.pageScrollY > 0 }
+        val settleDeadline = SystemClock.uptimeMillis() + SCROLL_SETTLE_TIMEOUT_MS
+        var previousScrollY = -1
+        var scrollBefore = instrumentation.onMain { surface.pageScrollY }
+        while (scrollBefore != previousScrollY) {
+            assertTrue("scripture scrolling did not settle", SystemClock.uptimeMillis() < settleDeadline)
+            SystemClock.sleep(SCROLL_SETTLE_POLL_MS)
+            previousScrollY = scrollBefore
+            scrollBefore = instrumentation.onMain { surface.pageScrollY }
+        }
+        val pasuk = device.findObjects(By.res(ADAPTIVE_AUTOMATION_PACKAGE, ID_PASUK_TEXT)).firstOrNull { row ->
+            row.visibleBounds.centerY() in device.displayHeight / 4 until device.displayHeight * 3 / 4
+        } ?: error("no fully usable pasuk row remained visible after scrolling")
+        val center = pasuk.visibleCenter
+
+        device.click(center.x, center.y)
+        instrumentation.await("pasuk preview before focusing") {
+            surface.playingState == RecitationState.PLAYING && surface.recitation.recitingWord != null
+        }
+        val key = instrumentation.onMain { surface.engine.cursor.playingKey }
+        instrumentation.doubleTapAt(center.x, center.y)
+        assertTrue(FOCUSED_OPEN_ERROR, harness.waitForResource(ID_FOCUSED_PASUK_OVERLAY))
+
+        device.pressBack()
+        assertTrue(
+            "focused view did not close on Back",
+            harness.waitUntilGone(ID_FOCUSED_PASUK_OVERLAY, ADAPTIVE_INTERACTION_TIMEOUT_MS),
+        )
+        assertTrue("the reader did not return", harness.waitForResource(ID_PASUK_TEXT))
+        assertEquals(key, instrumentation.onMain { surface.engine.cursor.playingKey })
+        assertEquals(RecitationState.PLAYING, instrumentation.onMain { surface.playingState })
+        instrumentation.await("the exact reader viewport to restore") {
+            surface.pageScrollY == scrollBefore
+        }
     }
 
     /** AC-4: chapter playback highlights the sounding word and scrolls it into view. */
@@ -206,10 +261,11 @@ class RecitationParityUiAutomatorTest {
         return heard
     }
 
-    private fun resource(id: String): UiObject2 {
-        assertTrue("$id did not appear", harness.waitForResource(id))
-        return device.findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, id))
-    }
+}
+
+private fun AdaptiveDeviceHarness.resource(id: String): UiObject2 {
+    assertTrue("$id did not appear", waitForResource(id))
+    return device.findObject(By.res(ADAPTIVE_AUTOMATION_PACKAGE, id))
 }
 
 private fun PerekReaderSurface.pasukRow(pasukNum: Int): TextView? =
