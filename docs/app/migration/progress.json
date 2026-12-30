@@ -397,9 +397,12 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "The open perek reader repaints scripture on a size change without navigation, including the already-rendered neighbouring perek. Restart persistence and live updates on the other reading surfaces are not demonstrated.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt"],
+			"status": "verified",
+			"note": "On an API 35 emulator, not a physical device, the open perek reader and its already-rendered neighbouring perek repaint scripture on a size change without navigation, and open Parasha, Masora, Moed, and product-shell article surfaces repaint live when their font preferences change. Font writes reach the durable MAUI-compatible shared-preferences file, a fresh preferences object after activity recreation reads them back, and the recreated perek reader renders with the persisted scale.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/TextDisplayParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-font-live/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PreferencesTypographyUiAutomatorTest.kt"
+			],
 			"criteria": ["preferences-and-sync#AC-1"]
 		},
 		{
