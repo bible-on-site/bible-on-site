@@ -276,14 +276,16 @@ impl Atom<'_> {
         if self.stressed(i - 1) {
             return (ShevaNah, "after_stress");
         }
+        // An initial shuruq gives the same silent reading whether its
+        // vertical stroke is a meteg or a silluq. Keep the twin-letter rule.
+        if i == 1 && prev.shuruq() && l.base != next.base {
+            return (ShevaNah, "initial_shuruq");
+        }
         if prev.has(METEG) && self.ctx.ending.contains('׃') {
             return (ShevaUnresolved, "ambiguous_silluq");
         }
         if l.base == next.base {
             return (ShevaNa, "repeated_consonant");
-        }
-        if prev.shuruq() && i == 1 {
-            return (ShevaNah, "initial_shuruq");
         }
         if prev
             .marks

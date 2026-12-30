@@ -331,6 +331,14 @@ fn second_tsadi_of_the_cymbals_takes_mobile_sheva() {
         assert_eq!(r.display(Display::Unicode18), "וּֽבְצֶלְצ\u{05c8}לִֽים");
     }
     assert_eq!(analyze(reference).words[0].original, reference);
+    // The verse ends here. A second vertical stroke must not make the
+    // bet ambiguous when the word is read with its sof pasuq.
+    let verse = analyze("וּֽבְצֶלְצֱלִֽים׃");
+    check(&verse, 1, 2, ShevaNah);
+    check(&verse, 1, 4, ShevaNah);
+    check(&verse, 1, 5, ShevaNa);
+    check(&analyze("וּֽלְיַעֲקֹֽב׃"), 1, 2, ShevaNah);
+    check(&analyze("וּֽלְלַמְּדָ֥ם"), 1, 2, ShevaNa);
 }
 
 #[test]
