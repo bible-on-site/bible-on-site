@@ -541,6 +541,13 @@ The shared window/placement/focus contract is
   Left/Right arrows step one perek when no transient surface owns input —
   left means next and right means previous in Hebrew RTL reading flow.
   Focused controls keep their own caret/navigation/scrolling keys first.
+- **Unit actions and touch/pen**: the Windows toolbar carries explicit
+  previous/next chevrons (physical right for previous, physical left for
+  next) with `PageUp`/`PageDown` shortcut hints. A deliberate horizontal
+  touch or pen swipe on the reading surface follows the same Hebrew order;
+  vertical gestures scroll and mouse drags do not page. Keyboard activation
+  of a chevron returns focus to that persistent button when asynchronous
+  carousel navigation completes.
 - **Mouse wheel**: the wheel handler attaches to the reading surface, not
   the window. Ordinary vertical scrolling keeps priority. Only when the
   innermost vertical reading pane under the pointer is already at the

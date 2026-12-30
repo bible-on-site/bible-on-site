@@ -169,6 +169,11 @@ instance in the Perek division — Back returns to the search context (see
     progress anchor even if the platform never emitted a user-scroll tick.
 - The reader's chapter search paints above every other reader overlay and
   owns Back while open ([perek-reader.md](perek-reader.md) §12).
+- A user-initiated close is a focus-restoring dismissal: the in-reader
+  surface returns focus to the unit source after its header is restored,
+  and the global search host opened from a perek returns focus to that
+  source after the Shell pop. Lifecycle or mode-transition closes do not
+  claim focus.
 
 ## 7. Screen/navigation search index
 
