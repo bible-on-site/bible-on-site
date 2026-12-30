@@ -25,10 +25,7 @@ export function niqqudText(value: string, flags: string): ReactNode {
 	const runs: ReactNode[] = [];
 	let start = 0;
 	let mask = Number(flags[0]);
-	for (let i = 1; i <= letters.length; i++) {
-		const next = Number(flags[i]) || 0;
-		if (next === mask && i < letters.length) continue;
-		const end = letters[i]?.index ?? value.length;
+	function appendRun(end: number) {
 		const text = value.slice(start, end);
 		runs.push(
 			mask ? (
@@ -40,7 +37,13 @@ export function niqqudText(value: string, flags: string): ReactNode {
 			),
 		);
 		start = end;
+	}
+	for (let i = 1; i < letters.length; i++) {
+		const next = Number(flags[i]) || 0;
+		if (next === mask) continue;
+		appendRun(letters[i].index);
 		mask = next;
 	}
+	appendRun(value.length);
 	return runs;
 }
