@@ -215,8 +215,11 @@ describe("תיקון קוראים parasha page", () => {
 		fireEvent.click(view.getByRole("radio", { name: "זה מול זה" }));
 		expect(stage).toHaveAttribute("data-view", "both");
 		expect(stage).toHaveAttribute("data-casing", "rollers");
+		expect(stage).not.toHaveTextContent("וזאת התורה אשר שם משה");
 		fireEvent.click(screen.getByRole("radio", { name: "תיק" }));
 		expect(stage).toHaveAttribute("data-casing", "tik");
+		expect(stage).toHaveTextContent("וזאת התורה אשר שם משה");
+		expect(stage).toHaveTextContent("תורה צוהלנו משה");
 		expect(toStart).toHaveAttribute("href", "#pointed-parasha-start");
 		expect(JSON.parse(localStorage.getItem("tiqqunSettings") ?? "")).toEqual({
 			view: "both",

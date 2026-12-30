@@ -360,6 +360,8 @@
    handle at either end. Pressing it rolls the scroll one column. */
 .roller {
 	position: relative;
+	/* Over the parchment, also while the scroll unrolls. */
+	z-index: 1;
 	box-sizing: content-box;
 	width: calc(var(--roll-min) + var(--roll-growth) * var(--wound));
 	padding: 0;
@@ -529,89 +531,153 @@
 	outline-offset: 2px;
 }
 
-/* The case (תיק): a rigid cylinder standing upright and opened like a book,
-   a lined silver half around each roll, with domed caps and finials. */
+/* The case (תיק) of the Mizrahi communities: a rigid cylinder that stands
+   upright and opens like a book. Each half holds a roll against its lining,
+   between a carved silver rim and the parchment, under a crown and a rimon. */
 .stage[data-casing="tik"] {
-	--shell: 18px;
-	--finial: 22px;
+	/* The parchment is the browner gvil of these scrolls. */
+	--parchment: #e6c795;
+	--rim: 34px;
+	--lining: 26px;
+	--crown: 208px;
+	--foot: 44px;
 	--silver: linear-gradient(
 		to right,
-		#6f7580,
-		#dfe3e8 22%,
-		#9aa1ab 45%,
-		#f4f6f8 62%,
-		#8b929c 82%,
-		#5c626c
+		#666c77,
+		#e8ebef 20%,
+		#a6adb7 42%,
+		#fafbfc 62%,
+		#959ca7 82%,
+		#565c67
 	);
-	padding: 96px 12px 30px;
+	padding: calc(var(--crown) + 18px) 14px calc(var(--foot) + 16px);
 }
 
 .stage[data-casing="tik"] .roller {
-	padding-inline: var(--shell);
+	padding-inline-start: calc(var(--rim) + var(--lining));
 	background:
-		linear-gradient(#6b1423, #6b1423) center / calc(100% - 10px) 100% no-repeat,
-		var(--silver);
+		var(--carving) right center / var(--rim) auto repeat-y,
+		linear-gradient(
+			to left,
+			transparent var(--rim),
+			rgb(0 0 0 / 55%) var(--rim),
+			transparent calc(var(--rim) + 14px)
+		),
+		var(--silver) right / var(--rim) 100% no-repeat,
+		var(--lining-cloth);
+	box-shadow: 0 10px 22px rgb(0 0 0 / 45%);
+	/* Leaves, rosettes and beads beaten into the silver. */
+	--carving: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 68'%3E%3Cg fill='none' stroke='%23434954' stroke-opacity='.75' stroke-width='1.100'%3E%3Cpath d='M3 0v68M31 0v68'/%3E%3Cpath d='M17 0c9 8 9 14 0 20-9 6-9 12 0 14 9 2 9 8 0 14-9 6-9 12 0 20'/%3E%3Cpath d='M17 20c-5-1-9-5-9-10 5 0 9 4 9 10zM17 48c5-1 9-5 9-10-5 0-9 4-9 10z' fill='%23fff' fill-opacity='.5'/%3E%3Ccircle cx='17' cy='34' r='5' fill='%23fff' fill-opacity='.55'/%3E%3Cpath d='M17 29v10M12 34h10M13.500 30.500l7 7M20.500 30.500l-7 7'/%3E%3C/g%3E%3Cg fill='%23d9ae58' stroke='%23694a14' stroke-width='.5'%3E%3Ccircle cx='17' cy='34' r='1.800'/%3E%3Ccircle cx='17' cy='1' r='2.200'/%3E%3Ccircle cx='17' cy='67' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
+	--lining-cloth: linear-gradient(to left, #0b3f3d, #1d7a72 60%, #0a3634);
+}
+
+.stage[data-casing="tik"] .scroll ~ .roller {
+	padding-inline: 0 calc(var(--rim) + var(--lining));
+	background:
+		var(--carving) left center / var(--rim) auto repeat-y,
+		linear-gradient(
+			to right,
+			transparent var(--rim),
+			rgb(0 0 0 / 55%) var(--rim),
+			transparent calc(var(--rim) + 14px)
+		),
+		var(--silver) left / var(--rim) 100% no-repeat,
+		var(--lining-cloth);
+}
+
+.stage[data-casing="tik"] .roll {
+	inset-inline: calc(var(--rim) + var(--lining)) 0;
+	box-shadow: 0 0 12px rgb(0 0 0 / 60%);
+}
+
+.stage[data-casing="tik"] .scroll ~ .roller .roll {
+	inset-inline: 0 calc(var(--rim) + var(--lining));
+}
+
+.stage[data-casing="tik"] .roller::before,
+.stage[data-casing="tik"] .roller::after {
+	display: none;
+}
+
+.crown,
+.foot {
+	position: absolute;
+	inset-inline: -8px;
+	width: calc(100% + 16px);
+	filter: drop-shadow(0 5px 6px rgb(0 0 0 / 45%));
+}
+
+.crown {
+	bottom: calc(100% - 2px);
+	height: var(--crown);
+}
+
+.foot {
+	top: calc(100% - 2px);
+	height: var(--foot);
+}
+
+.inscription {
+	font:
+		700 15px var(--font-al-heperek),
+		sans-serif;
+	fill: #f3d993;
+}
+
+/* What the congregation says when the scroll is shown to it. */
+.verse {
+	position: absolute;
+	top: calc(var(--crown) * 0.42);
+	inset-inline: 190px;
+	margin: 0;
+	text-align: center;
+	font-size: clamp(1.1rem, 2.6vw, 2.2rem);
+	font-weight: 700;
+	line-height: 1.35;
+	text-wrap: balance;
 }
 
 .stage[data-casing="tik"] .hint {
-	top: 40px;
-}
-
-.stage[data-casing="tik"] .roller::before {
-	inset-inline: 0;
-	height: 92px;
-	border-radius: 0;
-	/* Finial, its neck, and the dome with an engraved band. */
-	background:
-		radial-gradient(
-			circle closest-side,
-			#ffffff,
-			#aab0b9 50%,
-			#666c76 94%,
-			transparent
-		)
-		center top / var(--finial) var(--finial) no-repeat,
-		var(--silver) center 12px / 5px 32px no-repeat,
-		linear-gradient(#4d535d, #4d535d) center bottom 7px / 100% 2px no-repeat,
-		var(--silver) center bottom / 100% 14px no-repeat,
-		radial-gradient(
-			ellipse 50% 100% at 50% 100%,
-			#eef1f4,
-			#a3aab4 60%,
-			#636974 98%,
-			transparent 100%
-		)
-		center bottom 14px / 100% 40px no-repeat;
-}
-
-.stage[data-casing="tik"] .roller::after {
-	inset-inline: -3px;
-	height: 20px;
-	border-radius: 0 0 4px 4px;
-	transform: none;
-	background:
-		linear-gradient(#4d535d, #4d535d) center 8px / 100% 2px no-repeat,
-		var(--silver);
+	top: calc(var(--crown) - 12px);
 }
 
 @media (max-width: 700px) {
 	.stage[data-casing="tik"] {
-		--shell: 5px;
-		--finial: 13px;
-		--roll-growth: 10px;
-		padding: 96px 4px 26px;
+		--rim: 9px;
+		--lining: 4px;
+		--crown: 104px;
+		--foot: 22px;
+		--roll-growth: 8px;
+		padding-inline: 4px;
 	}
 
-	.stage[data-casing="tik"] .roller {
-		background-size:
-			calc(100% - 4px) 100%,
-			auto;
+	.crown,
+	.foot {
+		inset-inline: -4px;
+		width: calc(100% + 8px);
 	}
+
+	.verse {
+		inset-inline: 54px;
+		top: 22px;
+	}
+
+	.inscription {
+		display: none;
+	}
+}
+
+/* This case stands on its own cloth: crimson, woven with rosettes. */
+.page:has([data-casing="tik"]) {
+	--cloth: #571627;
+	--sheen: rgb(220 120 120 / 26%);
+	--weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='none' stroke='%23e3bd6c' stroke-opacity='.2'%3E%3Cg id='r'%3E%3Cpath d='M48 24c8 8 8 16 0 24-8-8-8-16 0-24zM48 72c8-8 8-16 0-24-8 8-8 16 0 24zM24 48c8-8 16-8 24 0-8 8-16 8-24 0zM72 48c-8-8-16-8-24 0 8 8 16 8 24 0z'/%3E%3Ccircle cx='48' cy='48' r='30'/%3E%3C/g%3E%3Cpath d='M0 -8l8 8-8 8-8-8zM96 -8l8 8-8 8-8-8zM0 88l8 8-8 8-8-8zM96 88l8 8-8 8-8-8zM0 18v60M96 18v60M18 0h60M18 96h60'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 :global(html[data-a11y-contrast="high"]) .stage {
 	--parchment: #ffffff;
 	--grain: none;
+	--carving: none;
 	--ink: #000000;
 	--margin-ink: #000000;
 	--scored: transparent;

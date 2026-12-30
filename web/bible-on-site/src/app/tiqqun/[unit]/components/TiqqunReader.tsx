@@ -15,7 +15,9 @@ import {
 	subscribeTiqqunSettings,
 	UNIT_START_ANCHOR,
 } from "@/lib/tiqqun";
+import cloth from "../../cloth.module.css";
 import styles from "../tiqqun.module.css";
+import { TikHalf } from "./TikHalf";
 import { TiqqunToolbar } from "./TiqqunToolbar";
 
 /** How far each column is from the opening edge, and which is open. */
@@ -169,6 +171,9 @@ export function TiqqunReader({
 			}}
 		>
 			<span className={styles.roll} />
+			{settings.casing === "tik" && (
+				<TikHalf side={step < 0 ? "right" : "left"} />
+			)}
 			<span className={styles.arrow} data-step={step} aria-hidden="true">
 				<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
 					<path d={step < 0 ? "M9 5l7 7-7 7" : "M15 5l-7 7 7 7"} />
@@ -193,6 +198,11 @@ export function TiqqunReader({
 				<p id="tiqqun-peek-hint" className={styles.hint}>
 					לחיצה על שורה מציגה אותה בניקוד ובטעמים
 				</p>
+				{settings.casing === "tik" && (
+					<p className={`${styles.verse} ${cloth.embroidered}`}>
+						וזאת התורה אשר שם משה לפני בני ישראל
+					</p>
+				)}
 				{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
 				<section
 					className={styles.scroll}
