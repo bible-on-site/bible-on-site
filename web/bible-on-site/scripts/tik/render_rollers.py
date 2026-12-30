@@ -1,10 +1,9 @@
-"""Renders the staves (עצי חיים) of the tiqqun's bare scroll, and its pointer.
+"""Renders the staves (עצי חיים) of the tiqqun's bare scroll, and its pointer."""
 
-    tik/bin/python scripts/tik/render_rollers.py OUT_DIR [--part yad] [--samples 96]
-
-See render.py for the setup and the units. The heights are repeated in
-src/app/tiqqun/[unit]/tiqqun.module.css.
-"""
+#     tik/bin/python scripts/tik/render_rollers.py OUT_DIR [--part yad] [--samples 96]
+#
+# See render.py for the setup and the units. The heights are repeated in
+# src/app/tiqqun/[unit]/tiqqun.module.css.
 
 import argparse
 import math

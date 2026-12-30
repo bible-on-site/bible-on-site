@@ -1,12 +1,11 @@
-"""Renders the silver case (תיק) of the tiqqun with Blender's Cycles.
+"""Renders the silver case (תיק) of the tiqqun with Blender's Cycles."""
 
-    uv venv -p 3.11 tik && uv pip install -p tik/bin/python bpy==5.0.1 pillow
-    tik/bin/python scripts/tik/render.py OUT_DIR [--size wide] [--part top] [--samples 96]
-
-One unit is 100 CSS pixels. The camera is orthographic and looks slightly
-down, so the front of a ring hangs `sag` pixels below its sides. The heights
-of SHAPES are repeated in src/app/tiqqun/[unit]/tiqqun.module.css.
-"""
+#     uv venv -p 3.11 tik && uv pip install -p tik/bin/python bpy==5.0.1 pillow
+#     tik/bin/python scripts/tik/render.py OUT_DIR [--size wide] [--part top] [--samples 96]
+#
+# One unit is 100 CSS pixels. The camera is orthographic and looks slightly
+# down, so the front of a ring hangs `sag` pixels below its sides. The heights
+# of SHAPES are repeated in src/app/tiqqun/[unit]/tiqqun.module.css.
 
 import argparse
 import math
@@ -949,10 +948,8 @@ def build_base(shape, mats):
 
 
 def build_stave(shape, mats):
-    """Model the wooden disc and stave of a roller in a brass socket.
-
-    Drawn at 84 pixels wide; the page fits it to the roll.
-    """
+    """Model the wooden disc and stave of a roller in a brass socket."""
+    # Drawn at 84 pixels wide; the page fits it to the roll.
     lift = shape["lift"] / 100
     lathe(
         "disc",
