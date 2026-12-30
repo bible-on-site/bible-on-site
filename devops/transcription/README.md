@@ -112,20 +112,78 @@ separate commands, and stop it explicitly with `colab stop -s NAME` when done.
 Supported `--colab-gpu` accelerators are `T4` (default, 15 GiB VRAM — supports
 both `float16` and full `float32`), `L4`, `G4`, `H100` and `A100`.
 
-To stay strictly within included Google AI Pro / Colab Pro compute units,
-`ColabTranscriber` runs a fail-closed `colab usage` check before allocating a
-session and before each recording in a batch. Execution is blocked (and any
-session created by the run is immediately stopped) if the effective balance
-drops below `--colab-min-compute-units` (default `5.0` CU reserve, minimum `1.0`)
-or if the run's estimated spend reaches `--colab-max-compute-units` (default
-`20.0` CU). Google Colab never bills automatic overages unless a Pay-As-You-Go
-pack is purchased manually, and this pipeline never invokes `colab pay`.
+`ColabTranscriber` checks `colab usage` before allocation, after attaching and
+before each subsequent recording. It refuses to proceed without a verifiable
+balance and active usage rate. It reserves `--colab-min-compute-units` (default
+5 CU, minimum 1) and limits estimated spend to `--colab-max-compute-units`
+(default 20 CU). A local timer requests shutdown of a newly allocated VM
+before either limit, including during long jobs. Failures override
+`--colab-keep` for VMs created by the command.
+
+The CLI reports total account units and cannot distinguish purchased units
+from subscription units. The pipeline never buys units. These estimates cannot
+guarantee a billing cap if another job changes the rate, the process is killed
+or Colab fails to stop a VM. Existing sessions and intentionally retained
+sessions remain the owner's responsibility. Check `colab sessions` after an
+interruption and stop any unused session.
 
 Arrange an exclusive GPU window for full-precision validation. Concurrent model
 allocations can force Windows to use shared GPU memory and slow a run without
 an out-of-memory exception. Check all compute processes throughout the test;
 a measurement that overlaps another GPU workload does not establish this
 pipeline's standalone capacity or processing time.
+
+## Hebrew lessons with questions and answers
+
+For Hebrew lectures with one main speaker, add `--lesson-models DIR` to the
+local or Colab command. This option takes local recordings only. It runs the
+CPU pass locally after the entire Whisper batch exits, so the default Colab
+session has already been released. It keeps the first export and prints the
+paths of the refined exports. No text or audio is sent to a second service.
+
+Install the optional dependencies in the active Python 3.12 environment.
+Download the pinned Hebrew model and two [sherpa-onnx speaker models](https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/offline-speaker-diarization.py)
+once. The local pass checks the ONNX file digests before loading them.
+
+```powershell
+python -m pip install -r devops/transcription/requirements-lesson.txt
+hf download dicta-il/dictabert --revision 8884c6db002aba4002ee638fe4070c92e9ffbbf1 config.json tokenizer.json tokenizer_config.json vocab.txt model.safetensors
+$models = "$HOME/.cache/lesson-models"
+New-Item -ItemType Directory -Force -Path $models
+$release = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
+$segmenter = "sherpa-onnx-pyannote-segmentation-3-0"
+curl.exe -fSL "$release/speaker-segmentation-models/$segmenter.tar.bz2" -o "$models/segmenter.tar.bz2"
+tar -xf "$models/segmenter.tar.bz2" -C $models "$segmenter/model.onnx"
+Copy-Item "$models/$segmenter/model.onnx" "$models/segmentation.onnx"
+curl.exe -fSL "$release/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx" -o "$models/embedding.onnx"
+
+python -m devops.transcription lesson.wav --compute-type float16 --lesson-models $models
+```
+
+To repeat just the local pass, supply a completed export and its original
+recording. The command verifies the source hash and uses the same audio track.
+The manifest cannot direct the command to download or open another recording.
+
+```powershell
+python -m devops.transcription.refine path/to/transcript.json lesson.wav --lesson-models $models
+```
+
+The pass checks spelling, grammatical context across segment boundaries and
+common halakhic expressions. DictaBERT ranks phonetic spelling candidates and
+confusable words in context. Only a supported candidate can replace a word.
+The `lesson` section in the new manifest links to the first run and records
+the changes, acoustic turns and display passages. Edit offsets refer to the
+normalized source segment. Raw `transcription.segments` remain unchanged.
+
+The majority voice by speaking time is treated as the rabbi. With no majority
+the pass leaves roles unlabeled. Other voices start a paragraph labeled
+`שואל (זהות לא ידועה):`, and the return to the lecturer is labeled
+`תשובת הרב:`. Speaker numbers are anonymous and local to one recording.
+Question marks alone cannot create a speaker. Within a mixed segment the
+pass estimates phrase positions from text length and acoustic overlap.
+Review short interruptions, crosstalk and quoted speech against the recording.
+This mode assumes audience interventions are questions. It cannot identify
+individuals, reconstruct missed speech or reliably separate simultaneous voices.
 
 ## Private archive input
 

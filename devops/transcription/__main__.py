@@ -8,6 +8,7 @@ import sys
 from .colab import ColabConfig, SUPPORTED_COLAB_AUTH, SUPPORTED_COLAB_GPUS
 from .model import ModelConfig
 from .pipeline import ExportOptions, run, run_batch
+from .refine import LessonProcessor
 
 
 def parser() -> argparse.ArgumentParser:
@@ -61,6 +62,8 @@ def parser() -> argparse.ArgumentParser:
                      help="Standard temperature fallback, or beam-only decoding (default: fallback)")
     cli.add_argument("--model-cache", help="Hugging Face cache directory")
     cli.add_argument("--offline", action="store_true", help="Require cached model weights; never download models")
+    cli.add_argument("--lesson-models", type=Path, metavar="DIR",
+                     help="Apply cached Hebrew contextual correction and speaker models to local recordings")
     cli.add_argument("--paragraph-pause", type=float, default=1.5, metavar="SECONDS")
     cli.add_argument("--max-paragraph-characters", type=int, default=900)
     return cli
@@ -100,6 +103,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--colab-* options require --backend colab")
         model_config = ModelConfig(**config_args)
         export_options = ExportOptions(args.title, args.paragraph_pause, args.max_paragraph_characters)
+        processor = None
+        if args.lesson_models is not None:
+            if args.language != "he" or any("://" in source for source in args.sources):
+                raise ValueError("--lesson-models requires local recordings and --language he")
+            processor = LessonProcessor(args.lesson_models)
         if args.backend == "local" and len(args.sources) == 1:
             results = (
                 run(args.sources[0], args.output_dir, config=model_config,
@@ -128,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
                 options=export_options,
                 aws_profile=args.aws_profile,
                 colab=colab_config,
+            )
+        if processor is not None:
+            # Finish the entire GPU batch before running the local CPU pass.
+            results = tuple(
+                processor.refine(result.directory / "transcript.json", source, args.output_dir)
+                for result, source in zip(results, args.sources, strict=True)
             )
     except (ValueError, OSError, RuntimeError) as error:
         print(f"Transcription failed: {error}", file=sys.stderr)

@@ -1,0 +1,206 @@
+"""Check lesson editing, attribution and local re-export without model downloads."""
+
+import hashlib
+import json
+import os
+import runpy
+import sys
+import unittest
+import wave
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+from devops.transcription import __main__ as cli
+from devops.transcription import proofread, refine, speakers
+from devops.transcription.model import Segment, Transcript
+from devops.transcription.pipeline import (
+    ExportOptions,
+    Lesson,
+    build_article,
+    export_transcript,
+)
+from devops.transcription.sources import materialize_source
+from devops.transcription.speakers import Passage, Turn
+
+
+def recognition():
+    """Include a correction spanning a boundary and a question inside one segment."""
+    return Transcript((
+        Segment(0, 1, "  \u202bשבו הוא מחבר"),
+        Segment(1, 2, "דן בביאור האצלות."),
+        Segment(2, 8, "אסור. -למה? -ככה."),
+    ), "he", 0.995, 8, {"audio": {"selected_audio_stream": 0}})
+
+
+TURNS = [Turn(0, 4, 7), Turn(4, 6, 2), Turn(6, 8, 7)]
+
+
+class LessonRenderingTests(unittest.TestCase):
+    """Render dialogue without changing the speaker labels into recognized words."""
+
+    def test_inline_turns_keep_source_index_and_split_without_pause(self):
+        raw = recognition()
+        lesson = refine.analyze(raw, TURNS, Mock(return_value=False), "initial")
+        self.assertEqual(lesson.lecturer, 7)
+        self.assertEqual(lesson.passages[-3:], [
+            Passage(2, "אסור.", 7), Passage(2, "למה?", 2), Passage(2, "ככה.", 7)])
+        article = build_article(raw, "שיעור", ExportOptions(), lesson)
+        self.assertEqual(article.content, (
+            "<p>שבו המחבר דן בביאור העצלות. אסור.</p>\n"
+            "<p><strong>שואל (זהות לא ידועה):</strong> למה?</p>\n"
+            "<p><strong>תשובת הרב:</strong> ככה.</p>\n"))
+        self.assertEqual(raw, recognition())
+
+    def test_escape_dialogue_and_label_once_per_turn_despite_wrapping_and_pauses(self):
+        speech = ("<b>למה?</b>", "ועוד", "מה הדין?", "כן & לא", "כך", "מותר")
+        raw = Transcript(tuple(Segment(i, i + 0.5, text) for i, text in enumerate(speech)),
+                         "he", 1, 6, {})
+        passages = [Passage(i, segment.text, 1 if i < 3 else 0)
+                    for i, segment in enumerate(raw.segments)]
+        lesson = Lesson(passages, 0, [], [], {})
+        for options in (ExportOptions(paragraph_pause=0.5), ExportOptions(max_paragraph_characters=5)):
+            with self.subTest(options=options):
+                article = build_article(raw, "שיעור", options, lesson)
+                self.assertEqual(article.content, (
+                    "<p><strong>שואל (זהות לא ידועה):</strong> &lt;b&gt;למה?&lt;/b&gt;</p>\n"
+                    "<p>ועוד</p>\n<p>מה הדין?</p>\n"
+                    "<p><strong>תשובת הרב:</strong> כן &amp; לא</p>\n"
+                    "<p>כך</p>\n<p>מותר</p>\n"))
+
+    def test_uncertain_speech_stays_visible_without_fabricating_an_answer(self):
+        lesson = Lesson([Passage(0, "איך?", 1), Passage(1, "עוד קול", None),
+                         Passage(2, "לעניין זה", 0)], 0, [], [], {})
+        result = build_article(recognition(), "שיעור", ExportOptions(), lesson)
+        self.assertEqual(result.content, (
+            "<p><strong>שואל (זהות לא ידועה):</strong> איך?</p>\n"
+            "<p>עוד קול</p>\n<p>לעניין זה</p>\n"))
+
+    def test_empty_display_pass_cannot_publish_a_blank_article(self):
+        empty = Lesson([Passage(0, "\u200f", None)], None, [], [], {})
+        with self.assertRaisesRegex(ValueError, "No speech"):
+            build_article(recognition(), "שיעור", ExportOptions(), empty)
+
+
+class RefinementTests(unittest.TestCase):
+    """Use real source snapshots, export directories and CLI argument parsing."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.recording = self.root / "שיעור.wav"
+        self.output = self.root / "lessons"
+        self.models = self.root / "models"
+        self.options = ["--lesson-models", str(self.models), "--output-dir", str(self.output)]
+        self.write_wav(self.recording, 4096)
+        self.engine = Mock(sample_rate=16000)
+        self.engine.process.return_value.sort_by_start_time.return_value = TURNS
+        self.loader = self.enterContext(patch.object(speakers, "load_diarizer", return_value=self.engine))
+        self.scorer = self.enterContext(patch.object(proofread, "load_scorer", return_value=Mock(return_value=False)))
+
+    @staticmethod
+    def write_wav(path, level):
+        with wave.open(str(path), "wb") as recording:
+            recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            recording.writeframes(level.to_bytes(2, "little") * (8 * 16000))
+
+    def export_raw(self):
+        with materialize_source(str(self.recording)) as source:
+            raw = export_transcript(source, recognition(), self.root / "raw", ExportOptions("שיעור <א>", 2.5, 80))
+        return raw.directory / "transcript.json"
+
+    def test_mismatched_recording_or_remote_uri_never_reaches_diarization(self):
+        manifest = self.export_raw()
+        self.write_wav(self.recording, 2048)
+        for recording, expected in [(str(self.recording), "hash mismatch"), ("s3://archive/item", "local recording")]:
+            with self.subTest(recording=recording), redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                self.assertEqual(refine.main([str(manifest), recording, *self.options]), 1)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn(expected, err.getvalue())
+        self.engine.process.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_invalid_manifest_or_missing_track_before_decoding(self):
+        path = self.export_raw()
+        initial = path.read_bytes()
+        processor = refine.LessonProcessor(self.models)
+        for updates in ({"language": "en"}, {"model": {}}, {"segments": []},
+                        *({"model": {"audio": {"selected_audio_stream": track}}} for track in (-1, False, None))):
+            with self.subTest(updates=updates):
+                manifest = json.loads(initial)
+                manifest["transcription"].update(updates)
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    processor.refine(path, str(self.recording), self.output)
+        self.engine.process.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_cli_rejects_non_hebrew_or_remote_batch_before_loading_models(self):
+        for args in (["--language", "auto"], ["s3://archive/lecture.wav"]):
+            with self.subTest(args=args), redirect_stderr(StringIO()) as err:
+                self.assertEqual(cli.main([str(self.recording), *args, *self.options]), 1)
+                self.assertIn("--lesson-models requires local recordings and --language he", err.getvalue())
+        self.loader.assert_not_called()
+        self.scorer.assert_not_called()
+
+    def test_refine_module_help_does_not_load_models(self):
+        with patch.dict(sys.modules), patch("sys.argv", ["refine", "--help"]):
+            sys.modules.pop(refine.__name__, None)
+            with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as exited:
+                runpy.run_module(refine.__name__, run_name="__main__")
+        self.assertEqual(exited.exception.code, 0)
+        self.assertIn("--lesson-models", out.getvalue())
+        self.loader.assert_not_called()
+
+    @unittest.skipUnless(os.getenv("TRANSCRIPTION_TEST_MEDIA") == "1", "Requires PyAV and NumPy")
+    def test_refine_preserves_raw_export_and_links_review_evidence(self):
+        path = self.export_raw()
+        initial = path.read_bytes()
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(refine.main([str(path), str(self.recording), *self.options]), 0)
+        directory = Path(out.getvalue().strip())
+        refined = json.loads((directory / "transcript.json").read_bytes())
+        raw = json.loads(initial)
+        self.assertEqual(path.read_bytes(), initial)
+        self.assertNotEqual(raw["run_id"], refined["run_id"])
+        self.assertNotIn("lesson", raw)
+        for key in ("source", "transcription", "formatting"):
+            self.assertEqual(refined[key], raw[key])
+        lesson = refined["lesson"]
+        self.assertEqual(lesson["provenance"]["input_run"], raw["run_id"])
+        self.assertEqual(lesson["provenance"]["revision"], proofread.REVISION)
+        self.assertEqual([turn["speaker"] for turn in lesson["turns"]], [7, 2, 7])
+        self.assertEqual([edit["after"] for edit in lesson["corrections"]], ["המחבר", "העצלות"])
+        article = (directory / "article.html").read_bytes()
+        self.assertEqual(hashlib.sha256(article).hexdigest(), refined["article"]["content_sha256"])
+        preview = (directory / "preview.html").read_text(encoding="utf-8")
+        self.assertIn("שיעור &lt;א&gt;", preview)
+        self.assertIn(article.decode("utf-8"), preview)
+        self.assertIn("תשובת הרב:", preview)
+
+    @unittest.skipUnless(os.getenv("TRANSCRIPTION_TEST_MEDIA") == "1", "Requires PyAV and NumPy")
+    def test_colab_batch_releases_gpu_before_local_pass_and_preserves_order(self):
+        other = self.root / "שני.wav"
+        self.write_wav(other, 8192)
+        with patch("devops.transcription.pipeline.ColabTranscriber") as backend:
+            session = backend.return_value
+            transcribe = session.__enter__.return_value.transcribe
+            transcribe.return_value = recognition()
+
+            def check_teardown(samples):
+                session.__exit__.assert_called_once()
+                self.assertEqual(transcribe.call_count, 2)
+                self.assertEqual(len(samples), 8 * 16000)
+                return self.engine.process.return_value
+
+            self.engine.process.side_effect = check_teardown
+            with redirect_stdout(StringIO()) as out:
+                status = cli.main([str(self.recording), str(other), "--backend", "colab", *self.options])
+        self.assertEqual(status, 0)
+        self.loader.assert_called_once_with(self.models)
+        self.scorer.assert_called_once_with()
+        self.assertEqual([float(c.args[0][0]) for c in self.engine.process.call_args_list], [0.125, 0.25])
+        outputs = [json.loads((Path(line) / "transcript.json").read_bytes()) for line in out.getvalue().splitlines()]
+        self.assertEqual([item["source"]["filename"] for item in outputs], [self.recording.name, other.name])
+        self.assertTrue(all(item["lesson"]["lecturer"] == 7 for item in outputs))
