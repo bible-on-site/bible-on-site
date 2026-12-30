@@ -97,18 +97,29 @@ jobs:
       # that obfuscated builds still launch (#2708, #2373).
       MAUI_WORKLOAD_SET_ANDROID: "11.0.100.1"
     steps:
-      # Spotlight indexing is pure waste on an ephemeral CI runner: nothing
-      # here is ever searched, yet the measured host-utilization profile
-      # (run 52625918828) shows mds/mds_stores burning ~220 core-seconds of
-      # a zero-idle 3-core host per iOS suite — indexing the very artifacts
-      # and simulator writes the run itself produces. Disable before any
-      # file-write activity so the churn never starts; the host-utilization
-      # probe measures the effect in this run's own artifacts.
-      - name: Disable Spotlight indexing
+      # Spotlight on an ephemeral CI runner is pure waste: nothing here is
+      # ever searched, yet the measured host-utilization profile shows
+      # mds/mds_stores burning ~220-250 core-seconds of a zero-idle 3-core
+      # host per iOS suite. Disabling indexing alone did NOT help (#4586:
+      # run 52714643757 measured the same cost as baseline) — the store
+      # shipped inside the runner image keeps getting compacted against the
+      # run's own file churn, and / is only the system half of the firmlink
+      # pair. Erase the stores and disable indexing on both volumes before
+      # any file-write activity; the host-utilization probe in this run's
+      # own artifacts validates or refutes the iteration. Erase must run
+      # while indexing is still on — mdutil refuses -E on a disabled volume.
+      - name: Erase Spotlight stores and disable indexing
         if: runner.os == 'macOS'
         run: |
+          sudo -n mdutil -E /
           sudo -n mdutil -i off /
+          if [ -d /System/Volumes/Data ]; then
+            sudo -n mdutil -E /System/Volumes/Data
+            sudo -n mdutil -i off /System/Volumes/Data
+            mdutil -s /System/Volumes/Data
+          fi
           mdutil -s /
+          mount | grep '^/dev/'
 
       - name: Checkout
         uses: actions/checkout@v7
