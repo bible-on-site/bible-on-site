@@ -47,12 +47,17 @@ class ReaderTest(unittest.TestCase):
         marked = {**word, "pointed": "וְאָֽמַרְתָּ֣"}
         reference = [row(1, marked), row(2, marked), summary]
         audit = [row(1, word), row(2, word), summary]
-        edition, counts = compile_reading(books, reference, iter(audit))
+        edition, counts = compile_reading(books, reference + audit)
         self.assertEqual(edition["chapters"], [[".e3c1@Bָֽ", ""]])
         self.assertEqual(counts["changed"], 1)
         self.assertEqual(segment["value"], original)
         with self.assertRaisesRegex(ValueError, "coordinate"):
-            compile_reading(books, reference, iter([row(1, {**word, "segment": 1})]))
+            compile_reading(books, reference + [row(1, {**word, "segment": 1})])
+        for truncated in (reference, reference + audit[:-1]):
+            with self.assertRaisesRegex(ValueError, "Incomplete audit"):
+                compile_reading(books, truncated)
+        with self.assertRaisesRegex(ValueError, "Mismatched source"):
+            compile_reading(books, reference + audit + [summary])
 
     def test_packaged_reader_matches_every_canonical_coordinate(self):
         edition = json.loads(DEFAULT.read_bytes())

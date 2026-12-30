@@ -72,7 +72,8 @@ internal static class TikkunFont
     {
         if (mask.Length == 0) { return []; }
         var features = new List<Feature>();
-        for (var start = 0; start < mask.Length;)
+        var start = 0;
+        while (start < mask.Length)
         {
             var end = start + 1;
             while (end < mask.Length && mask[end] == mask[start]) { end++; }

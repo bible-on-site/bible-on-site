@@ -15,7 +15,7 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
 
     internal NiqqudSpan CreateSpan() => new(Text, Ranges);
 
-    private static readonly Lazy<string[][]> Chapters = new(() =>
+    private static readonly Lazy<string[][]> EmbeddedChapters = new(() =>
     {
         using var stream = typeof(NiqqudReading).Assembly.GetManifestResourceStream("niqqud-reading.json");
         return Load(stream);
@@ -52,14 +52,15 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
 
     private static ReadOnlySpan<char> FindToken(int perek, int pasuk, int index)
     {
-        var chapters = Chapters.Value;
+        var chapters = EmbeddedChapters.Value;
         if (perek <= chapters.Length && chapters[perek - 1] is { } verses &&
             pasuk > 0 && pasuk <= verses.Length)
         {
             var verse = verses[pasuk - 1].AsSpan();
             foreach (var range in verse.Split('.'))
             {
-                if (index-- == 0) { return verse[range]; }
+                if (index == 0) { return verse[range]; }
+                index--;
             }
         }
         return [];
@@ -86,10 +87,12 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
         List<NiqqudRange>? ranges = null;
         var letter = 0;
         var pairCount = 0;
-        for (var pos = 0; pos < original.Length;)
+        var pos = 0;
+        while (pos < original.Length)
         {
             var outputStart = text?.Length ?? pos;
-            var c = original[pos++];
+            var c = original[pos];
+            pos++;
             text?.Append(c);
             if (c is < 'א' or > 'ת') { continue; }
 
@@ -107,7 +110,8 @@ internal readonly record struct NiqqudReading(string Text, IReadOnlyList<NiqqudR
                 var flags = (NiqqudFeatures)(features[letter] - '0');
                 if (!HasExpectedMarks(flags, marks, pairCount)) { return unchanged; }
                 if (flags.HasFlag(NiqqudFeatures.PashtaPair)) { pairCount++; }
-                (ranges ??= []).Add(new(outputStart, 1 + marks.Length, flags));
+                ranges ??= [];
+                ranges.Add(new(outputStart, 1 + marks.Length, flags));
             }
             letter++;
         }

@@ -253,9 +253,10 @@ public partial class Pasuk : ObservableObject
         {
             if (reading.Ranges is { } ranges)
             {
+                plainRanges ??= [];
                 foreach (var range in ranges)
                 {
-                    (plainRanges ??= []).Add(range with { Start = plain.Length + range.Start });
+                    plainRanges.Add(range with { Start = plain.Length + range.Start });
                 }
             }
             plain.Append(reading.Text);

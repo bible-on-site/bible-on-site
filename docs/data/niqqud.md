@@ -33,11 +33,18 @@ runs. Keep downloaded editions and intermediate readings out of Git.
 cargo build --release --locked --manifest-path data/Cargo.toml -p niqqud
 data/target/release/niqqud fetch data/target/mam
 data/target/release/niqqud fetch-letteris data/target/letteris.txt
-python data/niqqud/compile_reading.py --engine data/target/release/niqqud --mam data/target/mam --letteris data/target/letteris.txt
+engine=data/target/release/niqqud
+source=web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json
+(
+  "$engine" read data/target/mam --letteris data/target/letteris.txt &&
+  "$engine" audit data/target/mam "$source" --jsonl --letteris data/target/letteris.txt
+) | python data/niqqud/compile_reading.py
 python -B -m unittest discover -s data/niqqud -p test_compile_reading.py
 ```
 
-Append `--check` to the compiler invocation to compare without writing.
+The compiler reads both engine outputs from standard input and verifies both
+summaries before writing. Append `--check` to the compiler invocation to compare
+without writing.
 The test checks all coordinates and the source fingerprint without downloads.
 Regenerate after an editorial change or a change to any qri or raw position.
 A stale word falls back to its existing standard text.

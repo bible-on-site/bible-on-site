@@ -2,12 +2,11 @@
 
 import argparse
 from collections import Counter
-from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "web/bible-on-site/src/data/db/sefaria-dump-5784-sivan-4.tanah_view.json"
@@ -60,24 +59,16 @@ def project(word):
     return pointed, flags
 
 
-@contextmanager
-def rows(command):
-    """Consume CLI output as a stream and require successful termination."""
-    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf8") as child:
-        with child.stdout as output:
-            yield (json.loads(line) for line in output)
-        if child.wait():
-            raise subprocess.CalledProcessError(child.returncode, command)
-
-
-def compile_reading(books, reference, audit):
+def compile_reading(books, rows):
+    """Read the engine's reference then audit from one JSONL stream, each ending with a summary."""
+    rows = iter(rows)
     readings = {}
     source = None
-    for row in reference:
+    for row in rows:
         if "summary" in row:
             source = row["source"]
             require(len(readings) == row["summary"]["verses"], "Incomplete reference")
-            continue
+            break
         require(row["id"] not in readings, "Duplicate reference")
         readings[row["id"]] = [project(w) for w in row["result"]["reading"]["words"]]
     require(source and "letteris" in source, "Missing edition attribution")
@@ -88,7 +79,8 @@ def compile_reading(books, reference, audit):
         require(pid == chapter["perekId"], f"Unexpected chapter {pid}")
         verses = []
         for number, verse in enumerate(chapter["pesukim"], 1):
-            row = next(audit)
+            row = next(rows, None)
+            require(row and "alignment" in row, "Incomplete audit")
             require((row["perek"], row["pasuk"]) == (pid, number), "Unexpected verse order")
             aligned = row["alignment"] == "aligned"
             counts[row["alignment"]] += 1
@@ -109,8 +101,9 @@ def compile_reading(books, reference, audit):
                 counts["styled"] += bool(any(flags))
             verses.append(".".join(tokens).rstrip("."))
         index.append(verses)
-    tail = next(audit)
-    require(tail["source"] == source and next(audit, None) is None, "Mismatched source")
+    tail = next(rows, None)
+    require(tail and "summary" in tail, "Incomplete audit")
+    require(tail["source"] == source and next(rows, None) is None, "Mismatched source")
     require(sum(map(len, index)) == tail["summary"]["verses"], "Incomplete audit")
     return {"version": 1, "source": source, "qriSha256": digest.hexdigest(),
             "chapters": index}, counts
@@ -118,16 +111,10 @@ def compile_reading(books, reference, audit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", required=True)
-    parser.add_argument("--mam", required=True)
-    parser.add_argument("--letteris", required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     books = json.loads(SOURCE.read_bytes())
-    extra = ["--letteris", args.letteris]
-    with rows([args.engine, "read", args.mam, *extra]) as ref, \
-         rows([args.engine, "audit", args.mam, str(SOURCE), "--jsonl", *extra]) as audit:
-        result, counts = compile_reading(books, ref, audit)
+    result, counts = compile_reading(books, (json.loads(line) for line in sys.stdin.buffer))
     require(len(result["chapters"]) == 929, "Incomplete Tanakh")
     # Keep line sizes bounded to make a local correction easy to review.
     data = (json.dumps(result, ensure_ascii=False, indent=1) + "\n").encode()
