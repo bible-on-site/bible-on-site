@@ -646,6 +646,14 @@ repeated timestamps are retained separately as the same render opportunity.
 Observation timestamps use `performance.now()`, since the scheduled frame start
 can precede an input handled in that frame.
 
+For a drag, the driver sends the press and first held move in order on one
+Chromium session, then awaits both acknowledgements before continuing the
+14-step gesture. The raw `inputs` retain the press timestamp (`at`), capture
+time (`receivedAt`) and the first trusted held move for that pointer
+(`firstMove.at` and `firstMove.receivedAt`). Compare the two event timestamps
+to identify input spacing and each capture time to its event timestamp to
+identify delivery delays. The response budget includes both delays.
+
 All three limits apply to the first turn, consecutive turns, and the complete
 sample. Keep every frame, including buffer cleanup between turns. Missing,
 untrusted, out-of-order, unfinished or nonpositive samples fail validation.
@@ -670,6 +678,11 @@ the fixture counts, build ID and actual library source/package with each run, th
 ```sh
 bun run test:perf tests/perf/sefer-consecutive-turns.test.ts --project=Desktop --workers=1 --retries=0
 ```
+
+To reproduce the software profile on a GPU-equipped host, set
+`SEFER_TURN_SOFTWARE=1` for that command. Chromium launches with
+`--disable-gpu` and the suite verifies the reported profile. Unset the
+variable for the hardware run and confirm `hardware-cadence` in the samples.
 
 Keep raw samples and browser/GPU metadata from
 `.playwright-report/perf/diagnostics/sefer-turns`, together with the before/after

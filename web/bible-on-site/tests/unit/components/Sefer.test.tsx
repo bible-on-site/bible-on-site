@@ -976,7 +976,7 @@ describe("Sefer component", () => {
 		expect(document.title).toBe("other page title");
 	});
 
-	it("dates each panel by its own perek's scheduled day in the active cycle (#3612)", () => {
+	it("dates each panel by its own perek's scheduled day in the active cycle (#3612)", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -991,6 +991,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		// The frozen clock sits on כ"ג אדר ה'תשפ"ו — perek 140's day of cycle 4 —
 		// so none of these chapters may show it. Each spread carries its own
 		// perek's scheduled study date in the active cycle instead of "today".
@@ -1861,7 +1862,7 @@ describe("Sefer component", () => {
 		).toBeNull();
 	});
 
-	it("jumps to the cited chapter spread and targets only its panel for a perush citation", () => {
+	it("jumps to the cited chapter spread and targets only its panel for a perush citation", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -1876,6 +1877,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		const lastPanelProps = (perekId: number) =>
 			capturedSeferPanelProps
 				.filter((panel) => panel.perekId === perekId)
@@ -1930,7 +1932,7 @@ describe("Sefer component", () => {
 		);
 	});
 
-	it("targets the article id on the cited chapter panel for an article citation", () => {
+	it("targets the article id on the cited chapter panel for an article citation", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -1945,6 +1947,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 
 		act(() => {
 			document.dispatchEvent(
@@ -2034,7 +2037,7 @@ describe("Sefer component", () => {
 		expect(mockRestorePage).not.toHaveBeenCalled();
 	});
 
-	it("clears the QA expansion only when the consuming token matches", () => {
+	it("clears the QA expansion only when the consuming token matches", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -2049,6 +2052,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		act(() => {
 			document.dispatchEvent(
 				new CustomEvent("qa-navigate-sefer", {

@@ -60,7 +60,12 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
 /* Prepare the covered back face before the next turn starts. Keep the hint
    off the current spread and hover folds to preserve their text antialiasing.
    Leaf owns the inline hint throughout an active drag or animation. */
-.he-book .page--paper.even:not(.current-page):not(.page--folded) {
+.he-book
+	.page--paper.even:not(
+		.current-page,
+		.page--folded,
+		.flipbook-layout-dormant
+	) {
 	will-change: transform, clip-path;
 }
 
@@ -71,7 +76,9 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
    covered face's rendering, and a leaf owns its inline hint during motion.
    Chrome can change glyph-edge smoothing in motion; text layout, font styles,
    colors, controls and resting-page appearance stay intact. */
-.he-book .page--paper:not(.current-page) > .flipbook-page-scrollport {
+.he-book
+	.page--paper:not(.current-page, .flipbook-layout-dormant)
+	> .flipbook-page-scrollport {
 	will-change: opacity;
 }
 
@@ -81,18 +88,16 @@ html[data-sefer-view]:not(:has(> body > .perek-layout)) {
    lands between device pixels and softens its text — the right leaf sits
    at an integer offset and stays crisp (#3927). Flattening the resting
    spread repaints the text into the page layer where glyph edges snap to
-   pixels again. Only the resting spread flattens: flipping/folded leaves
-   keep preserve-3d so the fold's backface culling and 3D scene survive,
-   and `current-page` only marks leaves while they rest or turn. */
+   pixels again. Flipping/folded leaves keep preserve-3d so the fold's
+   backface culling and 3D scene survive. */
 .he-book .page--paper.current-page:not(.page--flipping):not(.page--folded) {
 	transform-style: flat;
 }
 
-/* Skip covered pane painting while retaining its layout and existing masks.
-   Keep page boxes available for back-face preparation; the library clears
-   the pane mask before exposing its content. Dormancy is marked only by the
-   class — the library never writes inline visibility — so no !important is
-   needed to win the cascade here. */
+/* The library flattens fully masked paper and keeps it laid out. Skip
+   painting the reader's covered content too. A nearby underlay can have a
+   masked scrollport alone, so its paper keeps the preparation hints above. */
+.he-book .page--paper.flipbook-layout-dormant,
 .he-book .flipbook-page-scrollport.flipbook-layout-dormant {
 	visibility: hidden;
 }
