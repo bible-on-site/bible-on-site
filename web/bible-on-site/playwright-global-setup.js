@@ -22,8 +22,15 @@ const WARMUP_ROUTES = [
 	// Search results are loaded by a separate route handler after the page's
 	// first interaction. Compile that handler before the search tests submit.
 	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
-	// The reader's commentary panel reads from its own route handler.
-	"api/tanah/perush-reads",
+	// Exercise the reader's read-only commentary handler. GET returns 405.
+	{
+		path: "api/tanah/perush-reads",
+		init: {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ read: "notes", perekId: 1, perushIds: [1] }),
+		},
+	},
 	"929",
 	"929/1",
 	"929/188",
@@ -97,9 +104,11 @@ async function warmUpServer(baseURL, webServerCommand) {
 	}
 
 	// Warm up each route sequentially to avoid overwhelming the dev server
-	for (const route of WARMUP_ROUTES) {
+	for (const entry of WARMUP_ROUTES) {
+		const { path: route, init } =
+			typeof entry === "string" ? { path: entry } : entry;
 		try {
-			const response = await fetch(`${baseURL}/${route}`);
+			const response = await fetch(`${baseURL}/${route}`, init);
 			if (response.ok) {
 				// Consume the response body to ensure full page generation
 				await response.text();
