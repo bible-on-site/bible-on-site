@@ -20,6 +20,61 @@ const load = (name) => {
 const ci = load("ci.yml");
 const jobs = ci.jobs;
 
+function checkoutInputs(job) {
+	const step = jobs[job].steps.find((step) =>
+		step.uses?.startsWith("actions/checkout@"),
+	);
+	assert.equal(step.with["fetch-tags"], false, job);
+	assert.equal(step.with["sparse-checkout-cone-mode"], false, job);
+	return step.with["sparse-checkout"].trim().split("\n").sort();
+}
+
+test("lightweight CI checkouts materialize only their reporting, test, or policy inputs", () => {
+	for (const [job, paths] of Object.entries({
+		setup_env: ["/web/admin/package.json", "/web/bible-on-site/package.json"],
+		website_publish_test_results_to_codecov: ["/codecov.yml"],
+		cross_module_ci: [
+			"/codecov.yml",
+			"/devops/github/ci/codecov-report-state.mjs",
+			"/devops/merge-lcov.mts",
+			"*.c",
+			"*.cpp",
+			"*.cxx",
+			"*.dart",
+			"*.go",
+			"*.h",
+			"*.hpp",
+			"*.kt",
+			"*.m",
+			"*.php",
+			"*.swift",
+			"*.vala",
+		],
+	})) {
+		assert.deepEqual(checkoutInputs(job), paths.sort(), job);
+	}
+});
+
+test("Cross Module CI materializes the whole tree before any repo-wide audits", () => {
+	const steps = jobs.cross_module_ci.steps;
+	const materialize = steps.findIndex(
+		(step) => step.run === "git sparse-checkout disable",
+	);
+	const setup = steps.findIndex((step) => step.id === "devops-bun-cache");
+	assert.ok(materialize >= 0 && materialize < setup);
+	assert.equal(steps[materialize].if, steps[setup].if);
+	assert.equal(
+		steps[materialize].if,
+		"${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}",
+	);
+	for (const name of [
+		"Test release, deployment, and CI reporting guards",
+		"Validate Renovate configuration",
+	]) {
+		assert.ok(steps.findIndex((step) => step.name === name) > materialize, name);
+	}
+});
+
 // The router output every gate consumes.
 test("determine_changes publishes the docs_only output", () => {
 	assert.equal(

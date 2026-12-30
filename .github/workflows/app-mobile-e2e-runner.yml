@@ -660,8 +660,13 @@ jobs:
             ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
             test -s "$ubuntu_sources"
             apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
-            sudo apt-get "${apt_options[@]}" update
-            sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0
+            attempt=1
+            while ! { sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
+              sudo apt-get "${apt_options[@]}" install --no-install-recommends -y libpulse0; }; do
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep "$((attempt * 5))"
+              attempt=$((attempt + 1))
+            done
           fi
           sudo chmod 666 /dev/kvm
 

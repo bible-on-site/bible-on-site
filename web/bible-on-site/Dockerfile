@@ -25,7 +25,12 @@ COPY bible-on-site/bun.lock bible-on-site/bunfig.toml ./
 # The final runner stage uses Next.js standalone output, so dev deps don't end up in production.
 # Source-dependent postinstall helpers run outside this dependency-only stage.
 # prebuild derives the browser catalog after the full source is copied.
-RUN bun install --frozen-lockfile --prefer-offline --ignore-scripts
+RUN attempt=1; \
+    while ! bun install --frozen-lockfile --prefer-offline --ignore-scripts; do \
+        if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+        sleep "$((attempt * 5))"; \
+        attempt=$((attempt + 1)); \
+    done
 
 # Rebuild the source code only when needed
 FROM base AS builder
@@ -102,7 +107,12 @@ ARG WEBSITE_ISR_CHECKPOINT
 ENV WEBSITE_ISR_CHECKPOINT=$WEBSITE_ISR_CHECKPOINT
 
 # Install curl for ECS health checks
-RUN apk add --no-cache curl~=8
+RUN attempt=1; \
+    while ! apk add --no-cache curl~=8; do \
+        if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+        sleep "$((attempt * 5))"; \
+        attempt=$((attempt + 1)); \
+    done
 
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs

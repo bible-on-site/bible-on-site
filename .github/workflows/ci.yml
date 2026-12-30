@@ -220,6 +220,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /web/admin/package.json
+            /web/bible-on-site/package.json
       - name: Get Website Playwright version
         id: get_website_playwright_version
         working-directory: ${{ env.WEBSITE_DIRECTORY }}
@@ -616,7 +621,7 @@ jobs:
       platform: All
       perushim_notes_sqlite_artifact: ${{ needs.perushim_data.result != 'skipped' && format('perushim-sqlite-v2-indexed.{0}', github.run_id) || 'perushim-sqlite-v2-indexed.master' }}
 
-  # Compile and inspect the actual signed distribution on relevant PRs too.
+  # Compile and inspect the actual signed distribution on relevant PRs with signing secrets.
   # Simulator builds cannot detect missing App Groups provisioning or a broken
   # embedded downloader; publication remains in the master-only job above.
   # Pull requests only: the ~17-minute macOS job already gated the PR, and
@@ -624,7 +629,11 @@ jobs:
   package_ios_pr:
     name: Validate iOS Distribution
     needs: [setup_env, determine_changes, perushim_data]
-    if: ${{ always() && !cancelled() && !failure() && github.event_name == 'pull_request' && needs.determine_changes.outputs.app_ios_package_ci_changed == 'true' }}
+    if: >-
+      ${{ always() && !cancelled() && !failure() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      needs.determine_changes.outputs.app_ios_package_ci_changed == 'true' }}
     permissions:
       contents: read
       actions: read
@@ -639,8 +648,8 @@ jobs:
   # regression shipped in #2496 undetected (#2526). The release-path gate
   # (#2292) runs the real packaging leg before merge — signed MSIX publish,
   # recitation/perushim prep, extension-pack optional packages and payload
-  # verification — with publication skipped, like package_ios_pr. Same-repo PR
-  # and merge-queue runs carry the signing secrets via inherit.
+  # verification — with publication skipped, like package_ios_pr. Fork and
+  # Dependabot PRs still compile Windows Release without signing secrets.
   package_windows_pr:
     name: Validate Windows Package
     needs: [setup_env, determine_changes, perushim_data]
@@ -655,6 +664,7 @@ jobs:
     uses: ./.github/workflows/app-package.yml
     with:
       platform: Windows
+      compile_only: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]') }}
       perushim_notes_sqlite_artifact: ${{ needs.perushim_data.result != 'skipped' && format('perushim-sqlite-v2-indexed.{0}', github.run_id) || 'perushim-sqlite-v2-indexed.master' }}
 
   # Same release/pre-merge split as package_api (#2292).
@@ -3658,6 +3668,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /codecov.yml
 
       - name: Restore Website JUnit Reports
         uses: actions/download-artifact@v8
@@ -3759,6 +3773,8 @@ jobs:
       - name: Check Prerequisites
         id: check_prerequisites
         env:
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
           RELEASE_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website.result }}
           RELEASE_WEBSITE_PACKAGE_VERSION: ${{ needs.package_website.outputs.module_version }}
           PREVIEW_WEBSITE_PACKAGE_RESULT: ${{ needs.package_website_preview.result }}
@@ -3930,7 +3946,10 @@ jobs:
 
           if [ "${{ needs.determine_changes.outputs.app_module_changed }}" = "true" ]; then APP_MODULE_CHANGED=true; else APP_MODULE_CHANGED=false; fi
           if [ "${{ needs.determine_changes.outputs.app_ci_changed }}" = "true" ]; then APP_CI_CHANGED=true; else APP_CI_CHANGED=false; fi
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ needs.determine_changes.outputs.app_ios_package_ci_changed }}" = "true" ] && [ "${{ needs.package_ios_pr.result }}" != "success" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ] &&
+             [ "$PR_HEAD_REPO" = "$GITHUB_REPOSITORY" ] && [ "$PR_AUTHOR_LOGIN" != "dependabot[bot]" ] &&
+             [ "${{ needs.determine_changes.outputs.app_ios_package_ci_changed }}" = "true" ] &&
+             [ "${{ needs.package_ios_pr.result }}" != "success" ]; then
             echo "Signed iOS distribution validation failed or did not run"
             exit 1
           fi
@@ -4048,6 +4067,26 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          fetch-tags: false
+          sparse-checkout-cone-mode: false
+          # Codecov file fixes open matching source paths from git ls-files,
+          # including paths Git would otherwise leave outside the worktree.
+          sparse-checkout: |
+            /codecov.yml
+            /devops/github/ci/codecov-report-state.mjs
+            /devops/merge-lcov.mts
+            *.c
+            *.cpp
+            *.cxx
+            *.dart
+            *.go
+            *.h
+            *.hpp
+            *.kt
+            *.m
+            *.php
+            *.swift
+            *.vala
 
       - name: Restore Website Coverage Report
         if: needs.website_e2e.result != 'skipped'
@@ -4222,6 +4261,12 @@ jobs:
           disable_search: true
           flags: data
           fail_ci_if_error: false
+
+      # The generic-catch and cargo-make audits read the whole source tree;
+      # the latter follows arbitrary Makefile includes. Keep both audits whole.
+      - name: Materialize repository for regression tests and whole-tree audits
+        if: ${{ needs.determine_changes.outputs.docs_only != 'true' || needs.determine_changes.outputs.renovate_config_only == 'true' }}
+        run: git sparse-checkout disable
 
       - name: Setup devops bun, Node.js and dependencies
         id: devops-bun-cache
