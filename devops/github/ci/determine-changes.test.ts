@@ -3050,7 +3050,7 @@ describe("merge-group workflow contract", () => {
 	test("iOS package CI gates Linux formatting and tests; scaffold CI gates pinned strict lint before build", () => {
 		const linux = job("app_ios_swift_linux_ci");
 		for (const fragment of [
-			"runs-on: ubuntu-24.04",
+			"runs-on: ubuntu-26.04",
 			"- name: Validate Swift formatting",
 			"swift-format lint --strict --recursive --parallel",
 			"--configuration .swift-format",
@@ -3060,6 +3060,15 @@ describe("merge-group workflow contract", () => {
 		]) {
 			assert.ok(linux.includes(fragment), fragment);
 		}
+		assert.match(
+			linux,
+			/container: swift:\d+\.\d+\.\d+-resolute@sha256:[a-f0-9]{64}/,
+			"the Ubuntu 26.04 Swift toolchain must come from a digest-pinned official resolute image",
+		);
+		assert.ok(
+			!linux.includes("swift-actions/setup-swift"),
+			"setup-swift v2 rejects Ubuntu 26.04 and the v3 beta installs a Swiftly version without Ubuntu 26.04 support",
+		);
 		const scaffold = job("app_ios_swift_ci");
 		assert.ok(!scaffold.includes("- name: Validate Swift formatting"));
 		for (const fragment of [
