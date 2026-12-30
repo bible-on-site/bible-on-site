@@ -731,7 +731,7 @@
 }
 
 /* A whole column still fits between slimmer walls. */
-@media (min-width: 701px) and (max-width: 1000px) {
+@media (min-width: 701px) and (max-width: 1200px) {
 	.stage[data-casing="tik"] {
 		--wall: 40px;
 		--lining: 14px;

@@ -102,7 +102,7 @@ export function TiqqunReader({
 			/* istanbul ignore next: server snapshot */ () => null,
 		),
 	);
-	const { view } = settings;
+	const { view, casing } = settings;
 	const reader = useRef<HTMLDivElement>(null);
 	const stage = useRef<HTMLDivElement>(null);
 	const parchment = useRef<HTMLElement>(null);
@@ -124,7 +124,8 @@ export function TiqqunReader({
 		place.current = index > 0 ? { index, top: tops[index] } : null;
 	};
 
-	// Columns change size with the view; the open one and its row stay put.
+	// Columns move with the view and the casing; the open one and its row stay put.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the casing moves the rows
 	useLayoutEffect(() => {
 		const element = parchment.current;
 		if (!element) return;
@@ -141,7 +142,7 @@ export function TiqqunReader({
 		const top = row.getBoundingClientRect().top - place.current.top;
 		place.current = null;
 		(getFullscreenElement() ?? window).scrollBy({ top, behavior: "instant" });
-	}, [view]);
+	}, [view, casing]);
 
 	// Most parashot begin far down a column. A fresh visit opens on that row;
 	// a link to a row or a restored position is left alone.
@@ -188,13 +189,13 @@ export function TiqqunReader({
 			<div
 				className={styles.stage}
 				data-view={view}
-				data-casing={settings.casing}
+				data-casing={casing}
 				ref={stage}
 			>
 				<p id="tiqqun-peek-hint" className={styles.hint}>
 					לחיצה על שורה מציגה אותה בניקוד ובטעמים
 				</p>
-				{settings.casing === "tik" && <TikCase />}
+				{casing === "tik" && <TikCase />}
 				{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
 				<section
 					className={styles.scroll}

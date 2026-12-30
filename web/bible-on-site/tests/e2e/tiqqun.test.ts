@@ -90,6 +90,23 @@ test.describe("תיקון קוראים", () => {
 		await expect(pointed).toBeHidden();
 	});
 
+	test("keeps the reader's row when the casing changes", async ({ page }) => {
+		await page.goto(unitPath("יתרו"));
+		const row = page.locator("#written-parasha-start");
+		await expect(row).toBeInViewport();
+		const before = await row.boundingBox();
+		const tik = page.getByRole("radio", { name: "תיק" });
+		// A press before hydration is lost, so press until it takes.
+		await expect(async () => {
+			await page.locator("label", { has: tik }).click();
+			await expect(page.locator('[data-casing="tik"]')).toBeVisible({
+				timeout: 1000,
+			});
+		}).toPass();
+		const after = await row.boundingBox();
+		expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(4);
+	});
+
 	test("rolls to the next column with the roller", async ({ page }) => {
 		await page.goto(unitPath("נח"));
 		const parchment = page.getByRole("region", { name: "עמודי ספר התורה" });
