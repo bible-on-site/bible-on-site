@@ -110,23 +110,23 @@ change. Cross Module CI requires the called workflow to succeed when selected.
 
 ### 1. Setup & Detection
 
-- **Setup Environment Variables** (`setup_env`): resolves tool versions
-  (e.g. Playwright) and module paths used by every other job.
-- **Determine Baseline Availability** (`determine_baseline_availability`):
-  checks which trusted `master` artifacts exist (name-filtered REST lookups)
-  and emits one availability flag per baseline; each consumer then fetches
-  the baseline directly by name through the REST API — same-run artifacts
-  still resolve through ordinary `actions/download-artifact`. Covered
-  baselines:
-  per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
-  perushim data (`perushim-data-sql.master`,
-  `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
-  (`app-e2e-coverage.master.{android,ios}`).
-- **Determine Docker Image Availability**
-  (`determine_docker_image_availability`): checks the GHCR Sefaria MongoDB
-  image (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
-  computes `can_publish_sefaria_mongo` (fork PRs get a read-only token and
-  cannot push to GHCR).
+- **Setup Environment Variables** (`setup_env`): one consolidated
+  control-plane job resolving tool versions (e.g. Playwright) and module
+  paths used by every other job, plus two detection layers that share the
+  same runner instead of acquiring one each for seconds of API work:
+  - Baseline availability: checks which trusted `master` artifacts exist
+    (name-filtered REST lookups) and emits one availability flag per
+    baseline; each consumer then fetches the baseline directly by name
+    through the REST API — same-run artifacts still resolve through ordinary
+    `actions/download-artifact`. Covered baselines:
+    per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
+    perushim data (`perushim-data-sql.master`,
+    `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
+    (`app-e2e-coverage.master.{android,ios}`).
+  - Docker image availability: checks the GHCR Sefaria MongoDB image
+    (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
+    computes `can_publish_sefaria_mongo` (fork PRs get a read-only token
+    and cannot push to GHCR).
 - **Determine Changes** (`determine_changes`): one job running
   [`determine-changes.ts`](../../../../devops/github/ci/determine-changes.ts),
   which diffs the event's base revision (merge parent for PRs,
@@ -166,11 +166,17 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     `transcription_ci`, `perushim_data`) and every module job — so docs-only
     PRs, master pushes and queue entries cost only detection, the cheap
     unconditional guards, and the status-resolution tail.
-    `workflow_timeouts` and `root_evidence_guard` never depend on the
-    PR-controlled change classifier: they run and are enforced on every
-    event because a classification bug or malicious diff must not be able to
-    bypass workflow-policy or repository-root evidence validation. The
-    detection tier (`setup_env`, both availability detectors) still runs,
+    The workflow-policy, repository-root-evidence and migration-dashboard
+    guards never depend on the classification outcome: they run as steps of
+    the unconditional `determine_changes` job, which no `if` can skip, and
+    they execute on every event because a classification bug or malicious
+    diff must not be able to bypass them. Their execution order is part of
+    the contract — the root-evidence scan is pure Node stdlib and runs
+    immediately after checkout and Node setup, before any dependency
+    lifecycle script (`setup-js`) or in-repo routing code can mutate the
+    git index it inspects; the remaining guards validate the checked-out
+    files themselves, which the pull request inherently controls. The
+    detection tier (`setup_env`, carrying both availability detectors) still runs,
     and the prerequisite gate always evaluates their results so a failed
     detector cannot ride a skipped check to green. A missing coverage
     baseline keeps its normal recovery path: `baseline_recovery_required`
@@ -206,6 +212,12 @@ Android lint, and the debug assembly. The scaffold can therefore block merges
 without entering MAUI packaging, store-release, version-bump, or mobile-e2e
 lanes.
 
+`ubuntu-latest` is a floating GitHub-hosted alias, not an Ubuntu version pin.
+Jobs whose toolchain contract depends on an exact Ubuntu userspace use explicit
+labels (`ubuntu-26.04` for x64 and `ubuntu-26.04-arm` for ARM64); jobs on the
+floating alias must remain compatible with whichever generally available image
+GitHub currently serves.
+
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|
 | Website CI | `website_e2e` | `web/bible-on-site` | Lint, unit, E2E (coverage) — dev-server E2E, no production build |
@@ -215,7 +227,8 @@ lanes.
 | App CI | `app_ci` | `app` | Lint, unit, integration (coverage) |
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
 | App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR and merge queue only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
-| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — toolchain `swift-format` lint, pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest contract suite on `xcode-27`; never packages, releases, or uploads artifacts |
+| App iOS Swift package CI | `app_ios_swift_linux_ci` | `app-ios` | **PR and merge queue only** — strict toolchain `swift-format` and pure-Foundation SwiftPM tests on `ubuntu-26.04` inside a digest-pinned official Swift Ubuntu 26.04 (`resolute`) container; never packages, releases, or uploads artifacts |
+| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest unit/UI contract suites on `macos-26` (the MAUI e2e/packaging lanes stay on `xcode-27` — the .NET 11 iOS workload builds only against Xcode 27.2); never packages, releases, or uploads artifacts |
 | Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests in every enabled build lane, detekt Kotlin static analysis, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
@@ -236,13 +249,12 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
 ### 3. Cross Module CI (`cross_module_ci`)
 
 - **Check Prerequisites** — the required merge gate, failing closed:
-  - The detection jobs (`determine_changes`, `determine_baseline_availability`,
-    `determine_docker_image_availability`) must succeed — module jobs skip
-    silently when they fail, so an unchecked failure would pass untested.
-  - The unconditional `workflow_timeouts` and `root_evidence_guard` jobs
-    must succeed on every event. Their results are checked before the
-    docs-only suite gate so diff classification can never switch off these
-    cheap policy guards.
+  - The control-plane jobs (`determine_changes`, `setup_env`) must
+    succeed — module jobs skip silently when they fail, so an unchecked
+    failure would pass untested. Because the policy guards run as steps
+    inside `determine_changes` and the availability detectors inside
+    `setup_env`, these two results also enforce every cheap guard and
+    detector on every event: diff classification can never switch them off.
   - Every suite whose own trigger fired (`<module>_module_changed`,
     `<module>_ci_changed`, or a missing coverage/Docker-image baseline) must
     report `success` — a failed, skipped, or cancelled triggered suite still

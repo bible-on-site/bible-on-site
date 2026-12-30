@@ -35,7 +35,10 @@ internal data class Moed(
     val sections: List<MoedSection>? = null,
     val explicitArticleIds: List<Int>? = null,
     val articles: List<MoedArticleRef>? = null,
-)
+) {
+    /** Server-resolved range/explicit article union, deduplicated defensively in API order. */
+    fun articleIds(): List<Int> = articles.orEmpty().map { it.id }.distinct()
+}
 
 @Serializable
 internal data class MoedSection(val id: Int, val label: String, val position: Int, val ranges: List<MoedRange>?)

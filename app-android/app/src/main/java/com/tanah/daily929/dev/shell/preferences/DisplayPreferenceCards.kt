@@ -38,8 +38,10 @@ private fun FontSizeCard(state: ReadingPreferencesState) {
             ),
             value = state.masterPercent.toFloat(),
             valueText = "${state.masterPercent}%",
-            onChange = { state.masterPercent = it.roundToInt() },
-            onReset = {},
+            actions = NumericPreferenceActions(
+                onChange = { state.masterPercent = it.roundToInt() },
+                onReset = {},
+            ),
             middleContent = {
                 PreviewVerse("FontPreviewText", state.pasukEffectiveSize.sp, state.letterSpacing)
             },
@@ -84,8 +86,10 @@ private fun RelativeFontSizeCard(
             setting = setting,
             value = percent.toFloat(),
             valueText = "$percent%",
-            onChange = { onChange(it.roundToInt()) },
-            onReset = { onChange(AppPreferences.FONT_PERCENT_DEFAULT.toInt()) },
+            actions = NumericPreferenceActions(
+                onChange = { onChange(it.roundToInt()) },
+                onReset = { onChange(AppPreferences.FONT_PERCENT_DEFAULT.toInt()) },
+            ),
             middleContent = {
                 PreferenceHint(
                     effectiveSizeCopy(effectiveSize),
@@ -125,8 +129,10 @@ private fun LetterSpacingCard(state: ReadingPreferencesState) {
             ),
             value = state.letterSpacing.toFloat(),
             valueText = String.format(Locale.ROOT, "%.2f", state.letterSpacing),
-            onChange = { state.letterSpacing = it.toDouble() },
-            onReset = { state.letterSpacing = AppPreferences.READING_LETTER_SPACING_DEFAULT },
+            actions = NumericPreferenceActions(
+                onChange = { state.letterSpacing = it.toDouble() },
+                onReset = { state.letterSpacing = AppPreferences.READING_LETTER_SPACING_DEFAULT },
+            ),
         )
         PreferenceHint("בטקסט לקריאה בלבד. ערך 0 מחזיר את הריווח המקורי של הגופן.")
     }

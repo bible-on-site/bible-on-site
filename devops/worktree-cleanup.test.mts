@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import {
+	acquireScanMutex,
 	classify,
 	deepestMtime,
 	dirContentMtime,
@@ -38,6 +39,7 @@ import {
 	splitStatus,
 	sweepableContainer,
 	trackedFiles,
+	withRetry,
 } from "./worktree-cleanup.mts";
 
 const PORCELAIN = `worktree C:/repo/main
@@ -474,6 +476,7 @@ describe("heavyDirs", () => {
 			for (const dir of [
 				["app-android", "build"],
 				["app-android", "app", "build"],
+				["app-android", "buildSrc", "build"],
 				["app", "extensions", "AssetPackDownloader", "build"],
 				["app-android", "unconfigured", "build"],
 				["web", "bible-on-site", "build"],
@@ -484,6 +487,7 @@ describe("heavyDirs", () => {
 				[
 					join(root, "app-android", "app", "build"),
 					join(root, "app-android", "build"),
+					join(root, "app-android", "buildSrc", "build"),
 					join(root, "app", "extensions", "AssetPackDownloader", "build"),
 				].sort(),
 			);
@@ -942,6 +946,13 @@ describe("isRegenerableIgnored", () => {
 			);
 			assert.ok(isRegenerableIgnored("app-android/build/"));
 			assert.ok(isRegenerableIgnored("app-android/build/intermediates/x"));
+			// buildSrc is a Gradle build of its own whose output carries the
+			// project's convention plugins — same producer ownership as the
+			// app module's build directory.
+			assert.ok(isRegenerableIgnored("app-android/buildSrc/build/"));
+			assert.ok(
+				isRegenerableIgnored("app-android/buildSrc/build/libs/x.jar"),
+			);
 			assert.ok(
 				isRegenerableIgnored("app/extensions/AssetPackDownloader/build/"),
 			);
@@ -1758,6 +1769,123 @@ describe("isIgnoredDir", () => {
 			assert.equal(isIgnoredDir(repo, join(repo, "src"), repo), false);
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("withRetry", () => {
+	it("returns the first non-null result without retrying", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return "ok";
+		}, 3, 0);
+		assert.equal(out, "ok");
+		assert.equal(calls, 1);
+	});
+
+	it("retries past transient nulls up to the attempt budget", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return calls < 3 ? null : "recovered";
+		}, 3, 0);
+		assert.equal(out, "recovered");
+		assert.equal(calls, 3);
+	});
+
+	it("returns null when every attempt fails", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return null;
+		}, 3, 0);
+		assert.equal(out, null);
+		assert.equal(calls, 3);
+	});
+});
+
+describe("acquireScanMutex", () => {
+	it("excludes a second acquisition while held and releases cleanly", () => {
+		const dir = join(mkdtempSync(join(tmpdir(), "wt-mutex-")), "lock");
+		const release = acquireScanMutex(dir, 60000, () => true);
+		assert.ok(release !== null);
+		// A live holder within the age bound turns contenders away.
+		assert.equal(acquireScanMutex(dir, 60000, () => true), null);
+		release();
+		const reacquired = acquireScanMutex(dir, 60000, () => true);
+		assert.ok(reacquired !== null);
+		reacquired();
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("steals the lock once the holder process is gone", () => {
+		const dir = join(mkdtempSync(join(tmpdir(), "wt-mutex-steal-")), "lock");
+		const release = acquireScanMutex(dir, 60000, () => true);
+		assert.ok(release !== null);
+		// Same lock dir, but now the recorded pid reads as dead — the lock is
+		// crash residue, not ownership.
+		const stolen = acquireScanMutex(dir, 60000, () => false);
+		assert.ok(stolen !== null);
+		stolen();
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("steals an ancient lock even while its holder is alive", () => {
+		const dir = join(mkdtempSync(join(tmpdir(), "wt-mutex-age-")), "lock");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "pid"), `${process.pid} ${Date.now() - 4 * 3600_000}`);
+		// A scan can never legitimately outlive the bound — the live pid is
+		// either reuse or a genuinely stuck scan, and either way the
+		// automation must not deadlock.
+		const acquired = acquireScanMutex(dir, 60000, () => true);
+		assert.ok(acquired !== null);
+		acquired?.();
+		rmSync(dir, { recursive: true, force: true });
+	});
+});
+
+describe("locked worktree scan skip", () => {
+	it("classifies locked worktrees protected even when the remote is unreachable", () => {
+		const base = mkdtempSync(join(tmpdir(), "wt-locked-skip-"));
+		const repo = join(base, "repo");
+		const bucket = join(base, "bos-wt");
+		const locked = join(bucket, "locked-wt");
+		const git = (args: string[]) =>
+			execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+		try {
+			mkdirSync(repo, { recursive: true });
+			git(["init", "-q"]);
+			writeFileSync(join(repo, "tracked"), "tracked-content");
+			git(["add", "."]);
+			git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]);
+			mkdirSync(bucket, { recursive: true });
+			git(["worktree", "add", "-q", "-b", "feat/locked", locked]);
+			git(["worktree", "lock", locked]);
+
+			// No remote at all: the fetch fails, so every unlocked worktree
+			// degrades to remote-unknown — a heavy-prunable disposition. The
+			// locked one must stay protected regardless, and the skip means it
+			// never pays the status walk to find out.
+			const report = processRepo(
+				repo,
+				{
+					repos: [],
+					yes: true,
+					debrisDays: 0,
+					idleDays: 14,
+					heavyIdleDays: 3,
+					heavy: false,
+					keepNames: new Set<string>(),
+				},
+				() => {},
+			);
+
+			const entry = report.kept.find(([p]) => resolve(p) === resolve(locked));
+			assert.ok(entry, "locked worktree must appear in the keep report");
+			assert.equal(entry[1], "protected");
+		} finally {
+			rmSync(base, { recursive: true, force: true });
 		}
 	});
 });

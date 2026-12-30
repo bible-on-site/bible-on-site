@@ -4,6 +4,7 @@ import {
 	PARASHA_CUSTOM_DEFAULT_NOTE,
 	PARASHA_JOINED_NOTE,
 	PARASHA_JOINED_PAIRS,
+	type ParashaHaftara,
 	rangesRefSpans,
 } from "@/data/parasha/parasha-units";
 import type { ReadingUnit } from "@/lib/reading/contract";
@@ -13,7 +14,7 @@ import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import styles from "../page.module.css";
 
 /**
- * The הפטרה section appended after a parasha's Torah reading. Every
+ * The הפטרה section of a reading. Every
  * variant the source table distinguishes is rendered with its own
  * label — nothing is flattened to a single "default" reading. Variant
  * ranges render through the shared range resolver, so chapter/book
@@ -21,27 +22,16 @@ import styles from "../page.module.css";
  * carry the source-table provenance (וי"א alternatives, joined-parasha
  * rules, occasion exceptions).
  */
-export function HaftaraSection({
-	unit,
+export function HaftaraVariants({
+	haftarot,
+	notes,
 	entityRefsByPerek,
 }: {
-	unit: ReadingUnit;
+	haftarot: ParashaHaftara[];
+	notes: string[];
 	entityRefsByPerek: Record<number, PerekEntityReference[]>;
 }) {
-	const entry = getParashaEntry(unit.unitId);
-	const auxReadings = unit.auxiliaryReadings ?? [];
-	const joinedPair = PARASHA_JOINED_PAIRS.find((pair) =>
-		pair.includes(unit.heading),
-	);
-	const visibility = haftaraVariantVisibility(entry.haftarot);
-	const notes = [
-		...entry.notes,
-		...(joinedPair
-			? [`פרשה מחוברת (${joinedPair.join("-")}) - ${PARASHA_JOINED_NOTE}`]
-			: []),
-		PARASHA_CUSTOM_DEFAULT_NOTE,
-	];
-
+	const visibility = haftaraVariantVisibility(haftarot);
 	return (
 		<section
 			className={styles.haftaraSection}
@@ -50,8 +40,7 @@ export function HaftaraSection({
 			<h2 id="haftara-heading" className={styles.haftaraHeading}>
 				הפטרה
 			</h2>
-			{auxReadings.map((aux) => {
-				const source = entry.haftarot.find((h) => h.id === aux.id);
+			{haftarot.map((aux) => {
 				return (
 					<div
 						key={aux.id}
@@ -81,8 +70,8 @@ export function HaftaraSection({
 							anchorScope={aux.id}
 							modestPerekLabels
 						/>
-						{source?.note && (
-							<p className={styles.haftaraNote}>{source.note}</p>
+						{aux.note && (
+							<p className={styles.haftaraNote}>{aux.note}</p>
 						)}
 					</div>
 				);
@@ -95,5 +84,35 @@ export function HaftaraSection({
 				</ul>
 			)}
 		</section>
+	);
+}
+
+/** The הפטרה section appended after a parasha's Torah reading. */
+export function HaftaraSection({
+	unit,
+	entityRefsByPerek,
+}: {
+	unit: ReadingUnit;
+	entityRefsByPerek: Record<number, PerekEntityReference[]>;
+}) {
+	const entry = getParashaEntry(unit.unitId);
+	const joinedPair = PARASHA_JOINED_PAIRS.find((pair) =>
+		pair.includes(unit.heading),
+	);
+	const notes = [
+		...entry.notes,
+		...(joinedPair
+			? [`פרשה מחוברת (${joinedPair.join("-")}) - ${PARASHA_JOINED_NOTE}`]
+			: []),
+		PARASHA_CUSTOM_DEFAULT_NOTE,
+	];
+	return (
+		<HaftaraVariants
+			haftarot={entry.haftarot.filter(({ id }) =>
+				unit.auxiliaryReadings?.some((aux) => aux.id === id),
+			)}
+			notes={notes}
+			entityRefsByPerek={entityRefsByPerek}
+		/>
 	);
 }

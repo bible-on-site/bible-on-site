@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -17,13 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,15 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.parasha.ParashaCustomPreferences
 import com.tanah.daily929.dev.preferences.AppPreferences
-import com.tanah.daily929.dev.reader.perushim.PerushimNotesAvailability
 import com.tanah.daily929.dev.shell.CatalogLanePayload
-import com.tanah.daily929.dev.shell.HingeClearAlertContent
-import com.tanah.daily929.dev.shell.HingeClearAlertDialog
 import com.tanah.daily929.dev.shell.LocalShellBackPipeline
 import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellState
@@ -64,6 +54,7 @@ internal fun PreferencesScreen(
 ) {
     val navigation = rememberSaveable(saver = PreferencesCategoryNavigation.saver) { PreferencesCategoryNavigation() }
     val selectedCategory = navigation.selectedCategory
+    PreferencesAnalytics(navigation)
     BackHandler(enabled = selectedCategory != null) { navigation.back() }
     val backPipeline = LocalShellBackPipeline.current
     DisposableEffect(backPipeline, navigation) {
@@ -78,7 +69,7 @@ internal fun PreferencesScreen(
     val recitation = state.recitationEnvironment?.let { environment ->
         remember(environment) { RecitationPackInteraction(environment) }
     }
-    val capsuleTitle = selectedCategory?.title ?: COPY_SCREEN_TITLE
+    val capsuleTitle = selectedCategory?.title ?: PREFERENCES_SCREEN_TITLE
     LaunchedEffect(state, capsuleTitle) { state.capsuleTitleOverride = capsuleTitle }
     DisposableEffect(state) {
         onDispose { state.capsuleTitleOverride = null }
@@ -244,31 +235,11 @@ private fun LimitStepper(limit: Int, onStep: (Int) -> Unit) {
     }
 }
 
-@Composable
-private fun ErrorDialog(message: String, onDismiss: () -> Unit) {
-    HingeClearAlertDialog(
-        onDismissRequest = onDismiss,
-        content = HingeClearAlertContent(
-            title = { Text(COPY_ERROR_TITLE) },
-            text = { Text(message) },
-            confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(COPY_ERROR_DISMISS)
-                }
-            },
-        ),
-    )
-}
-
-
 private const val CAPSULE_CLEARANCE_DP = 84
 private const val MIN_TOUCH_TARGET_DP = 48
 private const val INLINE_LIMIT_MIN = 1
 private const val INLINE_LIMIT_MAX = 100
 
-private const val COPY_SCREEN_TITLE = "העדפות"
-private const val COPY_ERROR_TITLE = "שגיאה"
-private const val COPY_ERROR_DISMISS = "אישור"
 private const val COPY_LIMIT_SECTION = "פירושים על הפרק"
 private const val COPY_LIMIT_LABEL = "מספר פירושים בו זמנית על הפרק"
 private const val COPY_STEP_DOWN = "−"

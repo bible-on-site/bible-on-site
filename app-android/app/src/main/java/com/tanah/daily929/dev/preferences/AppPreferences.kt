@@ -312,14 +312,10 @@ class AppPreferences(
         }
     }
 
-    /** Removes a listener registered with [addChangeListener]. */
-    fun removeChangeListener(listener: () -> Unit) {
-        changeListeners.remove(listener)
-    }
-
-    /** Listener registration for the single preferences-changed event shape. */
-    fun addChangeListener(listener: () -> Unit) {
+    /** Listener registration for the single preferences-changed event shape; the returned handle removes it. */
+    fun addChangeListener(listener: () -> Unit): () -> Unit {
         changeListeners.add(listener)
+        return { changeListeners.remove(listener) }
     }
 
     /** Publishes a write that bypassed the typed accessors: cloud sync application or a direct store write. */

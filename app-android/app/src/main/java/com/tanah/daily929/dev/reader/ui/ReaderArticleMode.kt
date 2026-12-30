@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.widget.TextViewCompat
+import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.ui.perushim.PerushimCompanionMemory
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
 
@@ -65,13 +66,28 @@ internal class ReaderArticleMode(
     val docked: Boolean
         get() = revealBesideDock != null
 
+    /** The reader-hosted article detail, scoped to the companion unit where it was opened. */
+    val detailRoute: ShellRoute.ArticleDetail?
+        get() = contentState.detailRoute
+
+    /** Opens article detail inside the reader article surface instead of pushing a shell route. */
+    fun openDetail(route: ShellRoute.ArticleDetail) {
+        contentState.openDetail(route, ownerPerek = currentPerek())
+    }
+
+    /** Returns from reader-hosted detail to the article list. */
+    fun closeDetail(): Boolean = contentState.closeDetail()
+
     fun install(
         initiallyOpen: Boolean,
         changed: (Boolean) -> Unit,
+        detailChanged: (Boolean) -> Unit,
         count: (Int) -> Int?,
         content: @Composable (Int) -> Unit,
     ) {
         onChange = changed
+        contentState.detailVisibilityChanged = detailChanged
+        detailChanged(contentState.detailRoute != null)
         countForPerek = count
         this.content = content
         view.setContent {
@@ -87,6 +103,7 @@ internal class ReaderArticleMode(
 
     fun refreshCount() {
         perek = currentPerek()
+        contentState.retainDetailForPerek(perek)
         val count = countForPerek(perek)
         val label = if (count != null && count > 0) "$LABEL ($count)" else LABEL
         button?.text = label
@@ -105,7 +122,8 @@ internal class ReaderArticleMode(
     @Composable
     fun Content() {
         val shown = perek
-        val registry = remember(shown) { contentState.open(shown) }
+        val detailOpen = contentState.detailRoute != null
+        val registry = remember(shown, detailOpen) { contentState.open(shown) }
         CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { movableContent(shown) }
     }
 
@@ -140,11 +158,52 @@ internal class ReaderArticleMode(
     }
 }
 
-/** Carries article search and scroll state between hosts and across activity recreation. */
+/** Carries article search, scroll and reader-hosted detail state between hosts and across activity recreation. */
 internal class ArticleContentState {
     private var registry: SaveableStateRegistry? = null
     private var perek = 0
     private var saved = emptyMap<String, List<Any?>>()
+
+    /** The open reader-hosted detail, or null while the article list owns the surface. */
+    var detailRoute by mutableStateOf<ShellRoute.ArticleDetail?>(null)
+        private set
+    private var detailOwnerPerek by mutableIntStateOf(0)
+
+    /** Synchronous visibility ownership notification for the reader's logical-screen reporter. */
+    var detailVisibilityChanged: (Boolean) -> Unit = {}
+
+    /** Opens [route] under the companion unit that owns it. */
+    fun openDetail(route: ShellRoute.ArticleDetail, ownerPerek: Int) {
+        require(ownerPerek > 0) { "Reader article details belong to a realized perek" }
+        capture()
+        setDetailRoute(route, ownerPerek)
+    }
+
+    /** Closes reader-hosted detail; returns whether a detail was open. */
+    fun closeDetail(): Boolean {
+        capture()
+        val hadDetail = detailRoute != null
+        setDetailRoute(null, 0)
+        return hadDetail
+    }
+
+    /** Updates detail identity and reports only ownership transitions; detail-to-detail remains self-reported. */
+    private fun setDetailRoute(route: ShellRoute.ArticleDetail?, ownerPerek: Int) {
+        val wasOpen = detailRoute != null
+        detailRoute = route
+        detailOwnerPerek = ownerPerek
+        val isOpen = route != null
+        if (wasOpen != isOpen) {
+            detailVisibilityChanged(isOpen)
+        }
+    }
+
+    /** A completed perek turn closes the source unit's detail instead of reusing it under the target. */
+    fun retainDetailForPerek(currentPerek: Int) {
+        if (currentPerek > 0 && detailRoute != null && detailOwnerPerek != currentPerek) {
+            closeDetail()
+        }
+    }
 
     fun open(shown: Int): SaveableStateRegistry {
         val restored = saved.takeIf { shown == perek }
@@ -158,17 +217,53 @@ internal class ArticleContentState {
 
     fun save(): HashMap<String, Any> {
         capture()
-        return hashMapOf(PEREK to perek, SAVED to HashMap(saved))
+        val state = hashMapOf<String, Any>(PEREK to perek, SAVED to HashMap(saved))
+        detailRoute?.let { detail ->
+            state[DETAIL_ARTICLE_ID] = detail.articleId
+            state[DETAIL_ARTICLE_PEREK_ID] = detail.perekId
+            state[DETAIL_OWNER_PEREK_ID] = detailOwnerPerek
+            detail.searchExcerpt?.let { state[DETAIL_SEARCH_EXCERPT] = it }
+            detail.searchPhrase?.let { state[DETAIL_SEARCH_PHRASE] = it }
+        }
+        return state
     }
 
     fun restore(state: Map<*, *>) {
         perek = state[PEREK] as? Int ?: return
         saved = (state[SAVED] as? Map<*, *>).orEmpty().entries
             .associate { (key, values) -> key.toString() to (values as? List<*>).orEmpty() }
+        restoreDetail(state)
+    }
+
+    private fun restoreDetail(state: Map<*, *>) {
+        val articleId = (state[DETAIL_ARTICLE_ID] as? Number)?.toInt()
+        val articlePerek = (state[DETAIL_ARTICLE_PEREK_ID] as? Number)?.toInt()
+        val ownerPerek = (state[DETAIL_OWNER_PEREK_ID] as? Number)?.toInt()
+        val valid = articleId != null && articleId > 0 &&
+            articlePerek != null && articlePerek > 0 &&
+            ownerPerek != null && ownerPerek > 0
+        if (!valid) {
+            closeDetail()
+            return
+        }
+        setDetailRoute(
+            ShellRoute.ArticleDetail(
+                articleId = checkNotNull(articleId),
+                perekId = checkNotNull(articlePerek),
+                searchExcerpt = state[DETAIL_SEARCH_EXCERPT] as? String,
+                searchPhrase = state[DETAIL_SEARCH_PHRASE] as? String,
+            ),
+            checkNotNull(ownerPerek),
+        )
     }
 
     private companion object {
         const val PEREK = "perek"
         const val SAVED = "saved"
+        const val DETAIL_ARTICLE_ID = "detailArticleId"
+        const val DETAIL_ARTICLE_PEREK_ID = "detailArticlePerekId"
+        const val DETAIL_OWNER_PEREK_ID = "detailOwnerPerekId"
+        const val DETAIL_SEARCH_EXCERPT = "detailSearchExcerpt"
+        const val DETAIL_SEARCH_PHRASE = "detailSearchPhrase"
     }
 }

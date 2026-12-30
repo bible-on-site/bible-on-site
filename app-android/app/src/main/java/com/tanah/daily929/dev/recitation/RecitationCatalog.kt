@@ -229,6 +229,14 @@ data class RecitationCatalog(
     /** Sefer packs. */
     val books: List<RecitationBookPack>,
 ) {
+    /** The pack carrying [perekId]; throws when the catalog covers no such perek. */
+    fun requireBookForPerek(perekId: Int): RecitationBookPack =
+        checkNotNull(books.firstOrNull { perekId in it.perekIds }) { "No pack for perek $perekId." }
+
+    /** The pack of [seferId]; throws when the catalog carries no such sefer. */
+    fun requireBookForSefer(seferId: Int): RecitationBookPack =
+        checkNotNull(books.firstOrNull { it.seferId == seferId }) { "No pack for sefer $seferId." }
+
     /** Throws [IllegalArgumentException] on any contract violation. */
     fun validate() {
         val tracks = content.tracks

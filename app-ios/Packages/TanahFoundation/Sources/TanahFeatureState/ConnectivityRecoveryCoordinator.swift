@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 public struct ConnectivityRecoveryDependencies: Sendable {
     public var starterRefresh: @Sendable () async throws -> Void

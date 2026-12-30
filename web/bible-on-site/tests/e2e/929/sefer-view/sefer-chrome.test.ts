@@ -179,6 +179,11 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 
 		const article = blank.locator("[data-article-view]");
 		await expect(article).toBeVisible({ timeout: 30_000 });
+		// The grid stays mounted to preserve its position, but the open
+		// article must override its normal scrolling and hide it from view.
+		const gridScroller = blank.locator('[class*="articlesScroll"]');
+		await expect(gridScroller).toHaveCSS("overflow-y", "hidden");
+		await expect(gridScroller).toHaveCSS("visibility", "hidden");
 		// The standalone-reader card treatment never reaches the book: no
 		// rounded/bordered/shadowed wrapper, no outer inset gap.
 		await expect(blank.locator('[class*="expandedArticle"]')).toHaveCount(0);
@@ -217,7 +222,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		await blank.getByRole("button", { name: "מסך מלא" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toBeVisible();
-		const measureSurface = () => dialog.evaluate((el) => {
+		const measureSurface = (el: HTMLElement | SVGElement) => {
 			const box = el.getBoundingClientRect();
 			const viewport = {
 				w: document.documentElement.clientWidth,
@@ -271,8 +276,8 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 					? colorAlpha(controlsBackground)
 					: 0,
 			};
-		});
-		const fs = await measureSurface();
+		};
+		const fs = await dialog.evaluate(measureSurface);
 		expect(Math.round(fs.box.left)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.top)).toBeLessThanOrEqual(1);
 		expect(Math.round(fs.box.width)).toBeGreaterThanOrEqual(fs.viewport.w - 2);
@@ -299,7 +304,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(await measuredControlContrast(hoveredAction)).toBeGreaterThanOrEqual(
 			4.5,
 		);
-		const darkFs = await measureSurface();
+		const darkFs = await dialog.evaluate(measureSurface);
 		expect(darkFs.coverColor.toLowerCase()).toBe("#8b0000");
 		expect(darkFs.coverAffectsBackground).toBe(false);
 		expect(darkFs.dialogBackgroundAlpha).toBe(1);
@@ -317,7 +322,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		await expect(dialog).toBeHidden();
 	});
 
-	test("commentary chips drop the checkmark slot and keep equal inline padding", async ({
+	test("commentary chips keep equal padding and a solid selected fill on hover", async ({
 		page,
 	}) => {
 		test.setTimeout(90_000);
@@ -333,6 +338,7 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 			const computed = getComputedStyle(el);
 			return {
 				html: el.innerHTML,
+				fill: computed.backgroundColor,
 				padStart: computed.paddingInlineStart,
 				padEnd: computed.paddingInlineEnd,
 			};
@@ -343,12 +349,20 @@ test.describe("Sefer in-leaf chrome (#2994)", () => {
 		expect(Number.parseFloat(chipMeta.padStart)).toBeGreaterThan(0);
 
 		await chip.click();
-		const selected = await chip.evaluate((el) => ({
-			pressed: el.getAttribute("aria-pressed"),
-			padStart: getComputedStyle(el).paddingInlineStart,
-			padEnd: getComputedStyle(el).paddingInlineEnd,
-		}));
-		expect(selected.pressed).toBe("true");
+		await expect(chip).toHaveAttribute("aria-pressed", "true");
+		await chip.hover();
+		await finishControlTransitions(chip);
+		const selected = await chip.evaluate((el) => {
+			const computed = getComputedStyle(el);
+			return {
+				fill: computed.backgroundColor,
+				border: computed.borderTopColor,
+				padStart: computed.paddingInlineStart,
+				padEnd: computed.paddingInlineEnd,
+			};
+		});
+		expect(selected.fill).not.toBe(chipMeta.fill);
+		expect(selected.border).toBe(selected.fill);
 		expect(selected.padStart).toBe(selected.padEnd);
 	});
 });
@@ -406,6 +420,9 @@ test.describe("Sefer bookmark settings (#2974/#3873)", () => {
 		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
 			timeout: bookMountTimeoutMs,
 		});
+		// The pre-paint script sets data-book-view before the reader mounts.
+		// Exercise the settings on a live book and let it apply the change.
+		await new SeferPage(page).verifySeferViewIsOpen();
 		await openSettings();
 		await expect(bookmarkGroup).toBeVisible();
 		await expect(
@@ -440,6 +457,7 @@ test.describe("Sefer bookmark settings (#2974/#3873)", () => {
 		await attachment.selectOption("leaf");
 		await dialog.getByRole("checkbox", { name: "סימניות פרקים" }).click();
 		await closeSettings();
+		await expect(page.locator(".flipbook-bookmark")).toHaveCount(0);
 		await page.getByTestId("read-mode-toggler").click();
 		await expect(page.locator("html")).not.toHaveAttribute("data-book-view", {
 			timeout: 10_000,

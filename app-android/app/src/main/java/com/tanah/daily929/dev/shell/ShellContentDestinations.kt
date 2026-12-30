@@ -24,6 +24,7 @@ import com.tanah.daily929.dev.articles.ui.AuthorsScreen
 import com.tanah.daily929.dev.content.AndroidContentDatabaseFactory
 import com.tanah.daily929.dev.content.BundledContentDatabaseContracts
 import com.tanah.daily929.dev.masora.MasoraCommentary
+import com.tanah.daily929.dev.masora.ui.MasoraReaderDependencies
 import com.tanah.daily929.dev.masora.ui.MasoraReaderScreen
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.shell.calendar.LearningCalendarHost
@@ -112,8 +113,18 @@ internal fun ArticleDestination(
             val scale = remember(state.preferenceVersion) { state.preferences?.articleFontFactor?.toFloat() ?: 1f }
             ArticleDetailScreen(
                 route,
-                ArticleDetailData(state.starterSnapshot?.content, feature.articles), scale,
-                ArticleDetailActions(navigator::pop, feature::openAuthor) { feature.openLink(context, it) }, modifier,
+                ArticleDetailData(
+                    state.starterSnapshot?.content,
+                    feature.articles,
+                    perekSource = { state.catalog?.perekSource(it) },
+                ),
+                scale,
+                ArticleDetailActions(
+                    back = navigator::pop,
+                    openAuthor = feature::openAuthor,
+                    openLink = { feature.openLink(context, it) },
+                ),
+                modifier,
             )
         }
         else -> Unit
@@ -160,9 +171,17 @@ internal fun MasoraDestinationContent(
     }
     val environment = state.perushimEnvironment
     val commentary = remember(environment) { MasoraCommentary(environment) }
-    MasoraReaderScreen(database, state.preferences, capsuleVisible, commentary) {
-        state.articleFeature?.openLink(context, it)
-    }
+    MasoraReaderScreen(
+        database = database,
+        dependencies = MasoraReaderDependencies(
+            preferences = state.preferences,
+            recitationEnvironment = state.recitationEnvironment,
+            preferenceVersion = state.preferenceVersion,
+            commentary = commentary,
+            onLink = { state.articleFeature?.openLink(context, it) },
+        ),
+        capsuleVisible = capsuleVisible,
+    )
 }
 
 @Composable
@@ -174,7 +193,7 @@ internal fun ParashaDestinationContent(
     navigator: ShellNavigator,
 ) {
     ParashaScreen(
-        selectedUnitId = parashaRoute?.unitId,
+        readerRoute = parashaRoute,
         state = state,
         capsuleVisible = capsuleVisible,
         windowMetrics = windowMetrics,

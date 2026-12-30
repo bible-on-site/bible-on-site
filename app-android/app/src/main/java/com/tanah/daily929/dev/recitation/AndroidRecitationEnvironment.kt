@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -81,6 +82,7 @@ class AndroidRecitationEnvironment(
         catalogText = { asset(RECITATION_CATALOG_ASSET)?.use { it.readBytes().decodeToString() } },
         dataDirectory = applicationContext.filesDir,
         packs = ::asset,
+        atomicRename = AndroidAtomicFileRename,
     )
 
     init {

@@ -12,6 +12,7 @@ import time
 from typing import TextIO
 
 from .__main__ import main as ordinary_main, parser
+from .colab import ColabTranscriber
 from .model import ModelConfig
 
 
@@ -54,29 +55,58 @@ def checkpoint_transcribe(original, checkpoint: Checkpoint):
     return wrapped
 
 
+def _colab_diagnostic_init(original_init, checkpoint: Checkpoint):
+    """Attach a checkpoint event writer to ColabTranscriber instances."""
+    @wraps(original_init)
+    def wrapped(self, *args, **kwargs):
+        def _hook(kind: str, event: dict[str, object]) -> None:
+            elapsed = event.get("recognition_elapsed_seconds")
+            fields: dict[str, object] = {}
+            if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool):
+                fields["recognition_elapsed_seconds"] = float(elapsed)
+            if kind == "segment" and isinstance(event.get("segment"), dict):
+                fields["segment"] = event["segment"]
+            checkpoint.record(kind, **fields)
+
+        kwargs.setdefault("diagnostic_hook", _hook)
+        original_init(self, *args, **kwargs)
+
+    return wrapped
+
+
 def _run(argv, args, checkpoint: Checkpoint) -> int:
     """Scope the diagnostic wrapper to this command, restoring it on every exit."""
     defaults = ModelConfig()
-    checkpoint.record("started", complete=False, request={
-        "source": args.source, "model": args.model,
+    request = {
+        "source": args.sources[0], "backend": args.backend, "model": args.model,
         "model_revision": args.model_revision or (defaults.revision if args.model == defaults.model else None),
         "language": args.language, "compute_type": args.compute_type,
         "device_index": args.device_index, "audio_stream": args.audio_stream,
         "beam_size": args.beam_size, "offline": args.offline,
         "random_seed": args.random_seed, "decoding_mode": args.decoding_mode,
-    })
+    }
+    if args.backend == "colab":
+        request["colab_gpu"] = args.colab_gpu
+    checkpoint.record("started", complete=False, request=request)
     exit_code = None
     whisper = None
     original = None
+    original_colab_init = None
     try:
-        whisper = importlib.import_module("faster_whisper")
-        original = whisper.WhisperModel.transcribe
-        whisper.WhisperModel.transcribe = checkpoint_transcribe(original, checkpoint)
+        if args.backend == "colab":
+            original_colab_init = ColabTranscriber.__init__
+            ColabTranscriber.__init__ = _colab_diagnostic_init(original_colab_init, checkpoint)
+        else:
+            whisper = importlib.import_module("faster_whisper")
+            original = whisper.WhisperModel.transcribe
+            whisper.WhisperModel.transcribe = checkpoint_transcribe(original, checkpoint)
         exit_code = ordinary_main(argv)
         return exit_code
     finally:
         if original is not None:
             whisper.WhisperModel.transcribe = original
+        if original_colab_init is not None:
+            ColabTranscriber.__init__ = original_colab_init
         error_type = sys.exc_info()[0]
         checkpoint.record("finished", complete=exit_code == 0, exit_code=exit_code,
                           error_type=error_type.__name__ if error_type else None)
@@ -89,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = parser().parse_args(argv)
+    if len(args.sources) != 1:
+        print("Diagnostic checkpoints require a single source recording.", file=sys.stderr)
+        return 1
     destination = os.environ.get("TRANSCRIPTION_SEGMENT_CHECKPOINT")
     if not destination:
         print("TRANSCRIPTION_SEGMENT_CHECKPOINT must name a new JSONL file.", file=sys.stderr)

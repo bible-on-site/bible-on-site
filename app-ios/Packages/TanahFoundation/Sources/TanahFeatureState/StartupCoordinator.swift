@@ -1,5 +1,5 @@
 import Foundation
-import TanahPlatform
+import TanahCore
 
 public enum StartupStage: String, Codable, Equatable, Sendable {
     case initializeConfiguration

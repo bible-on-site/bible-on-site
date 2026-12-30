@@ -48,16 +48,11 @@ internal fun ArticleListScreen(
     val reader = actions.back == null
     var query by rememberSaveable(route.perekId, route.authorId) { mutableStateOf("") }
     val authors = snapshot?.authors.orEmpty().associateBy { it.id }
+    val authorName = authors[route.authorId]?.name
+    ArticleListAnalytics(route, data, actions, authorName, reader)
     val all = snapshot?.let { ArticleListPolicy.groups(it, route.perekId, route.authorId, dates) }.orEmpty()
     val phrase = SearchText.normalize(query)
-    val matching = all.map { group ->
-        group.copy(articles = group.articles.filter { article ->
-            phrase.isBlank() || SearchText.normalize(
-                listOfNotNull(article.name, articlePreview(article.abstract), authors[article.authorId]?.name)
-                    .joinToString(" "),
-            ).contains(phrase, ignoreCase = true)
-        })
-    }.filter { it.articles.isNotEmpty() }
+    val matching = matchingArticleGroups(all, phrase, authors)
     Column(modifier.fillMaxSize().then(if (reader) Modifier.automationResourceId("ReaderArticlesView") else Modifier)) {
         actions.back?.let { back ->
             val author = authors[route.authorId]
@@ -95,6 +90,24 @@ internal fun ArticleListScreen(
     }
 }
 
+private fun matchingArticleGroups(
+    groups: List<ArticleListPolicy.Group>,
+    phrase: String,
+    authors: Map<Int, ReaderAuthor>,
+) = groups.map { group ->
+    group.copy(articles = group.articles.filter { article -> articleMatches(article, phrase, authors) })
+}.filter { it.articles.isNotEmpty() }
+
+private fun articleMatches(
+    article: GetStarterOperation.StarterArticle,
+    phrase: String,
+    authors: Map<Int, ReaderAuthor>,
+): Boolean {
+    if (phrase.isBlank()) return true
+    val searchable = listOfNotNull(article.name, articlePreview(article.abstract), authors[article.authorId]?.name)
+    return SearchText.normalize(searchable.joinToString(" ")).contains(phrase, ignoreCase = true)
+}
+
 @Composable
 private fun ArticleRows(
     groups: List<ArticleListPolicy.Group>,
@@ -124,7 +137,7 @@ private fun ArticleRows(
 }
 
 @Composable
-private fun ArticleRow(
+internal fun ArticleRow(
     article: GetStarterOperation.StarterArticle,
     author: ReaderAuthor?,
     actions: ArticleListActions,

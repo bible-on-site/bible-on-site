@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import com.tanah.daily929.dev.R
+import com.tanah.daily929.dev.analytics.PerekReaderAnalytics
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.preferences.AppPreferences
 import com.tanah.daily929.dev.reader.data.Pasuk
@@ -90,6 +91,9 @@ class PerekReaderSurface(
     /** Reports the visible reading position after user-driven or intentional reading movement. */
     internal var onPasukPositionChanged: ((perekId: Int, anchor: PasukViewportAnchor) -> Unit)? = null
 
+    /** Selection-mode entry vibration; tests substitute observation while production vibrates best-effort. */
+    internal var triggerSelectionHaptics: () -> Unit = { SelectionHaptics.trigger(context) }
+
     private val pasukLandingRequest = PasukLandingRequest()
 
     /** Whether an intentional scripture/commentary landing still waits for content settlement. */
@@ -126,6 +130,13 @@ class PerekReaderSurface(
     private var contentEndReached = false
     private var darkPalette = ReaderTheme.isDark(context)
     private var released = false
+
+    /** The reader visit's logical-screen reporter, begun before launch navigation and ended with the surface. */
+    internal val analytics = PerekReaderAnalytics(
+        post = { action -> handler.post(action) },
+        perekSource = { perekId -> controller.perekSource(perekId).takeIf(String::isNotBlank) },
+    )
+
     private val dockMode = DockModeController()
     internal val articleMode = ReaderArticleMode(context, { displayedPerekId }) { open ->
         carousel.visibility = if (open) View.INVISIBLE else View.VISIBLE
@@ -141,7 +152,13 @@ class PerekReaderSurface(
 
     /** The perek currently navigated — mirrors the controller for chrome refresh. */
     var displayedPerekId: Int = 0
-        internal set
+        internal set(value) {
+            if (field == value) {
+                return
+            }
+            field = value
+            analytics.onPerekDisplayed(value)
+        }
 
     internal val menu = ReaderMenuController(this)
     internal val selectionChrome = SelectionChromeController(this)
@@ -426,6 +443,7 @@ class PerekReaderSurface(
                 true
             }
             perushimChrome.selector.close() -> true
+            articleMode.open && articleMode.closeDetail() -> true
             articleMode.open -> {
                 articleMode.show(false)
                 true
@@ -448,6 +466,7 @@ class PerekReaderSurface(
             return
         }
         released = true
+        analytics.end()
         chromeIdle.cancel()
         articleMode.view.disposeComposition()
         recitation.release()
@@ -525,8 +544,12 @@ class PerekReaderSurface(
 
         override fun onPasukLongPress(pasuk: Pasuk) {
             if (!controller.modes.tikkunKorimEnabled) {
+                val enteringSelection = !controller.selectionActive
                 chromeIdle.revealForInteraction()
                 controller.toggleSelection(pasuk.pasukNum)
+                if (enteringSelection && controller.selectionActive) {
+                    triggerSelectionHaptics()
+                }
             }
         }
 

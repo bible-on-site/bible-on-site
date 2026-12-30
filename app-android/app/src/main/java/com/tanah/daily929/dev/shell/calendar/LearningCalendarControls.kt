@@ -70,11 +70,11 @@ import com.tanah.daily929.dev.shell.theme.MauiGray575
 import com.tanah.daily929.dev.shell.theme.MauiGray900
 import com.tanah.daily929.dev.shell.theme.MauiPrimary
 
-private const val MIN_TOUCH_TARGET = 48
+internal const val MIN_TOUCH_TARGET = 48
 private val CalendarPrimary = MauiPrimary
 private val CalendarAccentDark = MauiAccentOnDark
 
-private data class CalendarPalette(
+internal data class CalendarPalette(
     val surface: Color,
     val ink: Color,
     val stroke: Color,
@@ -83,7 +83,7 @@ private data class CalendarPalette(
 )
 
 @Composable
-private fun calendarPalette(): CalendarPalette {
+internal fun calendarPalette(): CalendarPalette {
     val dark = isSystemInDarkTheme()
     return CalendarPalette(
         surface = if (dark) ActionSurfaceDark else Color.White,
@@ -114,12 +114,13 @@ internal fun LearningCalendarControls(
         PeriodNavigation(
             policy = policy,
             selection = selection,
-            onSelect = onSelect,
-            onExport = onExport,
-            onMonth = { onReveal(policy.revealMonth(selection, it), null) },
-        ) {
-            onReveal(policy.goToToday(selection), policy.today)
-        }
+            actions = PeriodNavigationActions(
+                onSelect = onSelect,
+                onExport = onExport,
+                onMonth = { onReveal(policy.revealMonth(selection, it), null) },
+                onToday = { onReveal(policy.goToToday(selection), policy.today) },
+            ),
+        )
         PeriodTitle(policy, selection)
         CyclePickerRow(policy, selection) { onReveal(it, null) }
     }
@@ -132,8 +133,7 @@ private fun ViewSwitcher(view: CalendarViewMode, onView: (CalendarViewMode) -> U
             CalendarToggleButton(
                 label = label,
                 selected = view == mode,
-                automationId = automation.first,
-                description = automation.second,
+                automation = automation,
                 modifier = Modifier.weight(1f),
             ) {
                 onView(mode)
@@ -146,8 +146,7 @@ private fun ViewSwitcher(view: CalendarViewMode, onView: (CalendarViewMode) -> U
 private fun CalendarToggleButton(
     label: String,
     selected: Boolean,
-    automationId: String,
-    description: String,
+    automation: Pair<String, String>,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -156,7 +155,7 @@ private fun CalendarToggleButton(
         onClick = onClick,
         modifier = modifier
             .heightIn(min = MIN_TOUCH_TARGET.dp)
-            .automationResourceId(automationId, description),
+            .automationResourceId(automation.first, automation.second),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, if (selected) CalendarPrimary else palette.stroke),
         colors = ButtonDefaults.outlinedButtonColors(
@@ -169,14 +168,19 @@ private fun CalendarToggleButton(
     }
 }
 
+/** The four period-navigation callbacks, bundled so the row stays within the parameter budget. */
+private data class PeriodNavigationActions(
+    val onSelect: (CalendarSelection) -> Unit,
+    val onExport: () -> Unit,
+    val onMonth: (CalendarMonth) -> Unit,
+    val onToday: () -> Unit,
+)
+
 @Composable
 private fun PeriodNavigation(
     policy: LearningCalendarPolicy,
     selection: CalendarSelection,
-    onSelect: (CalendarSelection) -> Unit,
-    onExport: () -> Unit,
-    onMonth: (CalendarMonth) -> Unit,
-    onToday: () -> Unit,
+    actions: PeriodNavigationActions,
 ) {
     val month = selection.month
     Row(
@@ -186,20 +190,20 @@ private fun PeriodNavigation(
     ) {
         CalendarIconButton(
             glyph = FluentIcons.CHEVRON_RIGHT,
-            onClick = { onSelect(policy.goBack(selection)) },
+            onClick = { actions.onSelect(policy.goBack(selection)) },
             enabled = policy.canGoBack(selection),
             automationId = "CalendarPrevMonth",
             description = "חודש קודם",
         )
         CalendarTextButton(
             label = "היום",
-            onClick = onToday,
+            onClick = actions.onToday,
             automationId = "CalendarToday",
             description = "חזרה לחודש הנוכחי",
         )
         CalendarIconButton(
             glyph = FluentIcons.CHEVRON_LEFT,
-            onClick = { onSelect(policy.goForward(selection)) },
+            onClick = { actions.onSelect(policy.goForward(selection)) },
             enabled = policy.canGoForward(selection),
             automationId = "CalendarNextMonth",
             description = "חודש הבא",
@@ -207,18 +211,18 @@ private fun PeriodNavigation(
         CalendarPicker(
             label = monthName(month.year, month.month),
             options = policy.months(month.year).map { it.month to monthName(it.year, it.month) },
-            onPick = { onMonth(month.copy(month = it)) },
+            onPick = { actions.onMonth(month.copy(month = it)) },
             modifier = Modifier.weight(1f).automationResourceId("CalendarMonthPicker"),
         )
         CalendarPicker(
             label = yearLabel(month.year),
             options = (policy.minMonth.year..policy.maxMonth.year).map { it to yearLabel(it) },
-            onPick = { onMonth(month.copy(year = it)) },
+            onPick = { actions.onMonth(month.copy(year = it)) },
             modifier = Modifier.weight(1f).automationResourceId("CalendarYearPicker"),
         )
         CalendarIconButton(
             glyph = FluentIcons.ARROW_DOWNLOAD,
-            onClick = onExport,
+            onClick = actions.onExport,
             enabled = policy.canExport(selection),
             automationId = "CalendarDownloadPdf",
             description = "הורדת לוח הלימוד כ-PDF",
@@ -305,85 +309,4 @@ private fun PeriodTitle(policy: LearningCalendarPolicy, selection: CalendarSelec
             .automationResourceId("CalendarPeriodTitle")
             .semantics { heading() },
     )
-}
-
-@Composable
-private fun CyclePickerRow(
-    policy: LearningCalendarPolicy,
-    selection: CalendarSelection,
-    onCycle: (CalendarSelection) -> Unit,
-) {
-    val cycle = policy.displayedCycle(selection)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        CalendarPicker(
-            label = cycle?.let(::cycleName) ?: "מחזור",
-            options = (1..policy.nextCycle.number).map { it to cycleName(policy.schedule.cycle(it)) },
-            onPick = { onCycle(policy.selectCycle(selection, it)) },
-            modifier = Modifier.automationResourceId("CalendarCyclePicker"),
-            fillWidth = false,
-        )
-        if (selection.view != CalendarViewMode.CYCLE && cycle != null) {
-            Text(
-                text = cycleLabel(cycle),
-                fontSize = 12.sp,
-                color = calendarPalette().secondaryText,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-private fun monthName(year: Int, month: Int): String =
-    HebrewDateFormatting.monthName(month, HebrewCalendar.isLeapYear(year))
-
-@Composable
-private fun CalendarPicker(
-    label: String,
-    options: List<Pair<Int, String>>,
-    onPick: (Int) -> Unit,
-    modifier: Modifier,
-    fillWidth: Boolean = true,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val palette = calendarPalette()
-    Box(modifier = modifier) {
-        OutlinedButton(
-            onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, palette.stroke),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.surface, contentColor = palette.text),
-            modifier = Modifier
-                // An unbounded fillMaxWidth would eat the row and starve weighted siblings
-                // down to zero-width text that wraps one character per line.
-                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.widthIn(min = 120.dp))
-                .heightIn(min = MIN_TOUCH_TARGET.dp)
-                .semantics { contentDescription = label },
-        ) {
-            Text(
-                label,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (value, text) ->
-                DropdownMenuItem(
-                    // The popup window would otherwise order a trailing geresh left to right.
-                    text = { Text(text, style = LocalTextStyle.current.copy(textDirection = TextDirection.Rtl)) },
-                    onClick = {
-                        expanded = false
-                        onPick(value)
-                    },
-                )
-            }
-        }
-    }
 }

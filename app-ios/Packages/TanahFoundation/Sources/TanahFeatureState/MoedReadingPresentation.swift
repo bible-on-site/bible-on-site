@@ -1,4 +1,5 @@
 public enum MoedReadingPresentation {
+    #if !os(Linux)
     public static func sections(
         for unit: MoedUnit,
         catalogService: PerekCatalogService,
@@ -23,6 +24,8 @@ public enum MoedReadingPresentation {
         }
     }
 
+    #endif
+
     public static func articles(
         for unit: MoedUnit,
         snapshot: GetStarterOperation.StarterSnapshot?
@@ -37,6 +40,7 @@ public enum MoedReadingPresentation {
         }
     }
 
+    #if !os(Linux)
     private static func sectionSpecs(for unit: MoedUnit) -> [ReadingUnitSectionSpec] {
         unit.sections.map { section in
             ReadingUnitSectionSpec(
@@ -51,4 +55,5 @@ public enum MoedReadingPresentation {
             )
         }
     }
+    #endif
 }

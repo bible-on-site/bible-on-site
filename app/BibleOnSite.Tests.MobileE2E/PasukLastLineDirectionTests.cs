@@ -56,8 +56,10 @@ public sealed class PasukLastLineDirectionTests(ITestOutputHelper output, Mobile
         Page.WaitForStableFrame("PasukText");
         AssertShortFinalLinesFlushRight("back to portrait");
 
-        // The reported run reproduced after this exact relaunch path.
-        Connect();
+        // The reported run reproduced after this exact relaunch path, so the
+        // process must actually restart — a recomposition the soft reset's
+        // running process would never perform.
+        ReconnectWithFreshProcess();
         AssertShortFinalLinesFlushRight("after relaunch");
     });
 

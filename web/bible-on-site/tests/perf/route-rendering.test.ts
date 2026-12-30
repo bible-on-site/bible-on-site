@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import divisionData from "../../src/data/parasha/parasha-division.json" with {
+	type: "json",
+};
 import { parashaCanonicalSlug } from "../../src/data/parasha/parasha-slugs";
 import { reportBenchmark } from "../util/benchmark";
 
@@ -156,6 +159,21 @@ test.describe("Route Rendering Modes", () => {
 					/^\/parasha\/[^/]+$/.test(route),
 				),
 			).toHaveLength(54);
+		});
+
+		test("the Tiqqun hub, all 54 parashot and the special days are prerendered", () => {
+			// The hub names the weekly parasha, so it is regenerated hourly.
+			expect(manifest.routes["/tiqqun"]?.initialRevalidateSeconds).toBe(3600);
+			for (const route of [
+				...Array.from(
+					{ length: 54 },
+					(_, index) => `/tiqqun/${parashaCanonicalSlug(index + 1)}`,
+				),
+				...divisionData.occasions.map(({ slug }) => `/tiqqun/${slug}`),
+			]) {
+				expect(manifest.routes[route], `${route} must stay SSG`).toBeDefined();
+				expect(manifest.routes[route].initialRevalidateSeconds).toBe(false);
+			}
 		});
 
 		test("all expected static routes exist in prerender manifest", () => {

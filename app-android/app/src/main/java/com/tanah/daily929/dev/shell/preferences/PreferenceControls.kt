@@ -112,7 +112,6 @@ internal fun PreferenceRadioRow(
     label: String,
     selected: Boolean,
     onSelect: () -> Unit,
-    hint: String? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
@@ -126,9 +125,6 @@ internal fun PreferenceRadioRow(
         RadioButton(selected = selected, onClick = null)
         Column(modifier = Modifier.padding(start = 8.dp)) {
             Text(label, style = MaterialTheme.typography.bodyLarge, color = preferenceInk())
-            if (hint != null) {
-                PreferenceHint(hint)
-            }
         }
         trailingContent?.let { content ->
             Spacer(modifier = Modifier.width(8.dp))
@@ -179,16 +175,22 @@ internal data class NumericSetting(
     val description: String = label,
 )
 
+/** The change and reset callbacks of one numeric preference row. */
+internal data class NumericPreferenceActions(
+    val onChange: (Float) -> Unit,
+    val onReset: () -> Unit,
+)
+
 /** Label, −/+ stepper, slider and reset for one numeric setting. */
 @Composable
 internal fun NumericPreference(
     setting: NumericSetting,
     value: Float,
     valueText: String,
-    onChange: (Float) -> Unit,
-    onReset: () -> Unit,
+    actions: NumericPreferenceActions,
     middleContent: (@Composable () -> Unit)? = null,
 ) {
+    val onChange = actions.onChange
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -215,7 +217,7 @@ internal fun NumericPreference(
         }
         if (setting.resetId != null) {
             OutlinedButton(
-                onClick = onReset,
+                onClick = actions.onReset,
                 modifier = Modifier
                     .heightIn(min = TOUCH_TARGET_DP.dp)
                     .automationResourceId(setting.resetId),

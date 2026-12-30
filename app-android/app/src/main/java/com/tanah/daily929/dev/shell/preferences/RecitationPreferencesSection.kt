@@ -50,11 +50,12 @@ internal fun RecitationPlaybackCard(
             PlaybackSettings(preferences)
         }
         PreferenceNavigationRow(
-            automationId = "RecitationVolumeShortcut",
-            description = "עוצמה",
+            automation = "RecitationVolumeShortcut" to "עוצמה",
             icon = FluentIcons.SPEAKER,
-            title = "עוצמה",
-            subtitle = "${(preferences.recitationVolume * PERCENT).roundToInt()}%",
+            copy = NavigationRowCopy(
+                title = "עוצמה",
+                subtitle = "${(preferences.recitationVolume * PERCENT).roundToInt()}%",
+            ),
             onClick = onOpenSound,
         )
     }
@@ -64,33 +65,41 @@ internal fun RecitationPlaybackCard(
             it.installSummary()
         }.orEmpty()
         PreferenceNavigationRow(
-            automationId = "RecitationInstallRow",
-            description = "התקנת הקלטות",
+            automation = "RecitationInstallRow" to "התקנת הקלטות",
             icon = FluentIcons.ARROW_DOWNLOAD,
-            title = "התקנת הקלטות",
-            subtitle = installStateText,
-            subtitleAutomationId = "RecitationSummaryState",
+            copy = NavigationRowCopy(
+                title = "התקנת הקלטות",
+                subtitle = installStateText,
+                subtitleAutomationId = "RecitationSummaryState",
+            ),
             onClick = onOpenPacks,
         )
     }
 }
 
+/** The title, subtitle and optional subtitle automation id of one preference navigation row. */
+private data class NavigationRowCopy(
+    val title: String,
+    val subtitle: String,
+    val subtitleAutomationId: String? = null,
+)
+
 @Composable
 private fun PreferenceNavigationRow(
-    automationId: String,
-    description: String,
+    automation: Pair<String, String>,
     icon: String,
-    title: String,
-    subtitle: String,
+    copy: NavigationRowCopy,
     onClick: () -> Unit,
-    subtitleAutomationId: String? = null,
 ) {
+    val title = copy.title
+    val subtitle = copy.subtitle
+    val subtitleAutomationId = copy.subtitleAutomationId
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .automationResourceId(automationId, description)
+            .automationResourceId(automation.first, automation.second)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
     ) {
@@ -120,8 +129,7 @@ private fun PlaybackSettings(preferences: AppPreferences) {
     var speed by remember { mutableStateOf(preferences.recitationSpeed.toFloat()) }
     var follow by remember { mutableStateOf(preferences.recitationAutoScroll) }
     LabeledSlider(
-        label = "מהירות",
-        value = "${recitationSpeedLabel(speed.toDouble())}×",
+        copy = "מהירות" to "${recitationSpeedLabel(speed.toDouble())}×",
         name = "RecitationSpeedSlider",
         position = speed,
         range = 0.5f..2f,
@@ -180,15 +188,13 @@ internal fun SoundPreferencesCard(preferences: AppPreferences) {
         SoundChannelCard(
             icon = FluentIcons.HEADPHONES,
             title = "קריינות",
-            sliderDescription = "עוצמת קריינות",
-            sliderId = "RecitationVolumeSlider",
+            sliderAutomation = "RecitationVolumeSlider" to "עוצמת קריינות",
             initialVolume = preferences.recitationVolume.toFloat(),
         ) { preferences.recitationVolume = it.toDouble() }
         SoundChannelCard(
             icon = FluentIcons.DESKTOP_SPEAKER,
             title = "שיעורים מוקלטים",
-            sliderDescription = "עוצמת שיעורים מוקלטים",
-            sliderId = "LessonsVolumeSlider",
+            sliderAutomation = "LessonsVolumeSlider" to "עוצמת שיעורים מוקלטים",
             initialVolume = preferences.lessonsVolume.toFloat(),
         ) { preferences.lessonsVolume = it.toDouble() }
     }
@@ -198,8 +204,7 @@ internal fun SoundPreferencesCard(preferences: AppPreferences) {
 private fun SoundChannelCard(
     icon: String,
     title: String,
-    sliderDescription: String,
-    sliderId: String,
+    sliderAutomation: Pair<String, String>,
     initialVolume: Float,
     onVolumeChange: (Float) -> Unit,
 ) {
@@ -235,8 +240,8 @@ private fun SoundChannelCard(
                 onVolumeChange(it)
             },
             modifier = Modifier
-                .automationResourceId(sliderId)
-                .semantics { contentDescription = sliderDescription },
+                .automationResourceId(sliderAutomation.first)
+                .semantics { contentDescription = sliderAutomation.second },
         )
     }
 }
@@ -276,16 +281,15 @@ private fun BareSlider(
 
 @Composable
 private fun LabeledSlider(
-    label: String,
-    value: String,
+    copy: Pair<String, String>,
     name: String,
     position: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(text = label, modifier = Modifier.weight(1f))
-        Text(text = value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = copy.first, modifier = Modifier.weight(1f))
+        Text(text = copy.second, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     val state = rememberSliderState(value = position, trackRange = range)
     Slider(
@@ -294,7 +298,7 @@ private fun LabeledSlider(
             state.value = it
             onChange(it)
         },
-        modifier = Modifier.automationResourceId(name, label),
+        modifier = Modifier.automationResourceId(name, copy.first),
     )
 }
 

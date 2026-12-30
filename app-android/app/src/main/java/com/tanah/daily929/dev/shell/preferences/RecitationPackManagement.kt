@@ -79,17 +79,17 @@ private fun InstalledRecordings(interaction: RecitationPackInteraction, catalog:
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        PackButton("ביטול ההורדה", "RecitationCancelDownloadButton") { interaction.cancel() }
+        PackButton("ביטול ההורדה", "RecitationCancelDownloadButton" to "ביטול ההורדה") { interaction.cancel() }
     } else if (interaction.available) {
         PackButton(
             label = "הורדת כל תנ\"ך (כ-935 MB)",
-            name = "RecitationDownloadAllButton",
+            automation = "RecitationDownloadAllButton" to "הורדת כל תנ\"ך (כ-935 MB)",
             style = PackActionStyle.PRIMARY,
             enabled = !interaction.downloading,
         ) { interaction.downloadAll() }
         PackButton(
-            label = "הסרת כל ההקלטות",
-            name = "RemoveAllRecitationButton",
+            label = REMOVE_ALL_COPY,
+            automation = "RemoveAllRecitationButton" to REMOVE_ALL_COPY,
             style = PackActionStyle.DESTRUCTIVE,
             enabled = interaction.canRemove,
         ) { interaction.requestRemoveAll() }
@@ -148,16 +148,14 @@ private fun RecitationBookRowActions(row: RecitationBookRow, interaction: Recita
             if (row.showCancel) {
                 PackButton(
                     label = "ביטול",
-                    name = "CancelBookDownloadButton",
-                    description = "ביטול הורדת הקלטות ${row.name}",
+                    automation = "CancelBookDownloadButton" to "ביטול הורדת הקלטות ${row.name}",
                 ) { interaction.cancel() }
             }
         } else {
             if (row.showDownload) {
                 PackButton(
                     label = row.downloadLabel,
-                    name = "DownloadBookButton",
-                    description = "הורדת הקלטות ${row.name}",
+                    automation = "DownloadBookButton" to "הורדת הקלטות ${row.name}",
                     style = PackActionStyle.PRIMARY,
                     enabled = row.actionsEnabled,
                 ) { interaction.downloadBook(row.pack.seferId) }
@@ -165,8 +163,7 @@ private fun RecitationBookRowActions(row: RecitationBookRow, interaction: Recita
             if (row.showRemove) {
                 PackButton(
                     label = "הסרה",
-                    name = "RemoveBookButton",
-                    description = "הסרת הקלטות ${row.name}",
+                    automation = "RemoveBookButton" to "הסרת הקלטות ${row.name}",
                     style = PackActionStyle.DESTRUCTIVE,
                     enabled = row.actionsEnabled,
                 ) { interaction.requestRemoveBook(row) }
@@ -189,7 +186,7 @@ private fun RecitationRemovalConfirmation(interaction: RecitationPackInteraction
             dismissButton = {
                 TextButton(onClick = interaction::dismissRemoval) { Text("ביטול") }
             },
-            title = { Text(if (request.removesAll) "הסרת כל ההקלטות" else "הסרת הקלטות") },
+            title = { Text(if (request.removesAll) REMOVE_ALL_COPY else "הסרת הקלטות") },
             text = {
                 Text(
                     if (request.removesAll) {
@@ -203,13 +200,14 @@ private fun RecitationRemovalConfirmation(interaction: RecitationPackInteraction
     )
 }
 
+private const val REMOVE_ALL_COPY = "הסרת כל ההקלטות"
+
 private enum class PackActionStyle { PRIMARY, SECONDARY, DESTRUCTIVE }
 
 @Composable
 private fun PackButton(
     label: String,
-    name: String,
-    description: String = label,
+    automation: Pair<String, String>,
     style: PackActionStyle = PackActionStyle.SECONDARY,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -217,7 +215,7 @@ private fun PackButton(
     val modifier = Modifier
         .padding(horizontal = 4.dp, vertical = 2.dp)
         .heightIn(min = 48.dp)
-        .automationResourceId(name, description)
+        .automationResourceId(automation.first, automation.second)
     when (style) {
         PackActionStyle.PRIMARY -> Button(onClick = onClick, enabled = enabled, modifier = modifier) {
             Text(label)

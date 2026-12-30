@@ -106,7 +106,7 @@ public final class DailyPerekNotificationCenterBridge: NSObject, UNUserNotificat
     private var pendingLaunchURL: URL?
     private var tapHandler: (@MainActor @Sendable (URL) -> Void)?
 
-    public init(now: @escaping @Sendable () -> Date = Date.init) {
+    public init(now: @escaping @Sendable () -> Date = { Date() }) {
         self.now = now
         super.init()
     }

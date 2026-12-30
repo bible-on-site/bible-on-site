@@ -56,8 +56,8 @@ public sealed class AnalyticsService : IAnalyticsService
 	}
 
 	/// <summary>
-	/// GA4 screen_view params: the logical name plus the stable page-family
-	/// class, merged with public content identity (#3378). Content parameters
+	/// GA4 screen_view params: the logical name and class, merged with the
+	/// app screen family and public content identity. Content parameters
 	/// can never spoof the reserved screen_name/screen_class fields — the
 	/// descriptor always wins those keys.
 	/// </summary>

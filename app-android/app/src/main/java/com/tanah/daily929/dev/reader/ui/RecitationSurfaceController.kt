@@ -50,6 +50,8 @@ internal class RecitationSurfaceController(
             return RecitationSessionSnapshot(perekId, chapterSelection, bookmark, playback, sha)
         }
 
+    private val releasePreferences: () -> Unit
+
     private val preferenceListener: () -> Unit = {
         if (!preferences.qriynotEnabled) reset() else engine.applySettings()
         refresh()
@@ -60,7 +62,7 @@ internal class RecitationSurfaceController(
 
     init {
         engine.listener = this
-        preferences.addChangeListener(preferenceListener)
+        releasePreferences = preferences.addChangeListener(preferenceListener)
         environment.whenVerified {
             verified = true
             if (!released) refresh()
@@ -97,7 +99,7 @@ internal class RecitationSurfaceController(
     /** Permanent teardown with the surface. */
     fun release() {
         released = true
-        preferences.removeChangeListener(preferenceListener)
+        releasePreferences()
         engine.release()
     }
 

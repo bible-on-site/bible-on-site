@@ -141,4 +141,3 @@ private const val COPY_PARASHA_TITLE = "פרשה על הפרק"
 private const val CAPSULE_CLEARANCE_DP = 80
 private const val PAGE_MARGIN_DP = 8
 private const val ROW_GAP_DP = 6
-private const val MIN_TOUCH_TARGET_DP = 48

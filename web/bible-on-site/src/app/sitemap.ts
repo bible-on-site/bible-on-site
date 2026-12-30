@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import {
+	getParashaOccasions,
 	getParashaUnitById,
 	getParashaUnitCount,
 	PARASHA_DIVISION,
@@ -16,6 +17,7 @@ import { getAllPerushPerekNamePairs } from "../lib/perushim";
 import { SITE_ORIGIN } from "../lib/seo/jsonld";
 import type { PerekIllustration } from "../lib/seo/perek-illustrations";
 import { getPerekImagesByChapter } from "../lib/seo/perek-images-data";
+import { TIQQUN_ROOT, tiqqunHref } from "../lib/tiqqun";
 import { CATEGORY_SLUGS, categoryHref } from "../lib/tanahpedia/category-slug";
 import { getAllEntryUniqueNames } from "../lib/tanahpedia/service";
 import type { CategoryKey } from "../lib/tanahpedia/types";
@@ -124,6 +126,25 @@ export function generateParashaUnitEntries(
 		lastModified: config.lastModified,
 		changeFrequency: "monthly" as const,
 		priority: 0.7,
+	}));
+}
+
+/** The תיקון קוראים hub and its page per parasha and special day. */
+export function generateTiqqunEntries(
+	config: SitemapConfig,
+): MetadataRoute.Sitemap {
+	const paths = [
+		TIQQUN_ROOT,
+		...Array.from({ length: getParashaUnitCount() }, (_, index) =>
+			tiqqunHref(getParashaUnitById(index + 1).slug),
+		),
+		...getParashaOccasions().map(({ slug }) => tiqqunHref(slug)),
+	];
+	return paths.map((path) => ({
+		url: `${config.baseUrl}${path}`,
+		lastModified: config.lastModified,
+		changeFrequency: "monthly" as const,
+		priority: 0.6,
 	}));
 }
 
@@ -305,6 +326,7 @@ export function generateSitemapEntries(
 		...generateMoedEntries(config, moedSlugs),
 		generateParashaIndexEntry(config),
 		...generateParashaUnitEntries(config),
+		...generateTiqqunEntries(config),
 	];
 }
 

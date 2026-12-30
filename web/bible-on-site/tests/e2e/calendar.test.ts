@@ -954,8 +954,7 @@ test.describe("/לוח vertical flip book — engine-owned exposure (#3615)", ()
 		expect(Math.abs(parts[1] + 1)).toBeLessThan(0.01);
 		expect(Math.abs(parts[2] - 1)).toBeLessThan(0.01);
 
-		// #3484 / upstream #416: vertical books paint toolbar text white,
-		// so the scoped calendar rule keeps the jump input dark-on-light.
+		// The calendar keeps its jump input dark on white even before editing.
 		const indicator = page.getByRole("textbox", { name: "עבור לחודש" });
 		await expect(indicator).toHaveCSS("color", "rgb(26, 26, 26)");
 		await expect(indicator).toHaveCSS(
@@ -963,13 +962,18 @@ test.describe("/לוח vertical flip book — engine-owned exposure (#3615)", ()
 			"rgb(255, 255, 255)",
 		);
 
-		// Evidence attachments for the PR record: the shipped dark-on-light
-		// field, then the same field with the scoped rule stripped — the
-		// white-on-white regression upstream #416 still tracks.
-		await testInfo.attach("indicator-fixed", {
+		await testInfo.attach("indicator-calendar", {
 			body: await indicator.screenshot(),
 			contentType: "image/png",
 		});
+		// Capture the short viewport with the calendar styling still applied.
+		await page.setViewportSize({ width: 1280, height: 640 });
+		await testInfo.attach("book-short-viewport", {
+			body: await page.screenshot(),
+			contentType: "image/png",
+		});
+
+		// Check the package defaults separately, without the calendar override.
 		await page.evaluate(() => {
 			for (const sheet of document.styleSheets) {
 				for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
@@ -984,16 +988,14 @@ test.describe("/לוח vertical flip book — engine-owned exposure (#3615)", ()
 			}
 		});
 		await expect(indicator).toHaveCSS("color", "rgb(255, 255, 255)");
-		await testInfo.attach("indicator-upstream-416-regression", {
+		await expect(indicator).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await testInfo.attach("indicator-library-idle", {
 			body: await indicator.screenshot(),
 			contentType: "image/png",
 		});
-
-		// Short-viewport evidence: the book must still fit its sheet.
-		await page.setViewportSize({ width: 1280, height: 640 });
-		await testInfo.attach("book-short-viewport", {
-			body: await page.screenshot(),
-			contentType: "image/png",
-		});
+		await indicator.click();
+		await expect(indicator).toHaveCSS("color", "rgb(26, 26, 26)");
+		await expect(indicator).toHaveCSS("background-color", "rgb(255, 255, 255)");
+		await indicator.press("Escape");
 	});
 });

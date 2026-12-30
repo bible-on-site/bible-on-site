@@ -289,41 +289,11 @@ private fun Modifier.cellFrame(cell: CalendarCell, style: CalendarGridStyle): Mo
     }
 }
 
-private fun Modifier.dashedBorder(color: Color, corner: Int = CELL_CORNER): Modifier = drawBehind {
+internal fun Modifier.dashedBorder(color: Color, corner: Int = CELL_CORNER): Modifier = drawBehind {
     val dash = DASH.dp.toPx()
     drawRoundRect(
         color = color,
         cornerRadius = CornerRadius(corner.dp.toPx()),
         style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
     )
-}
-
-/** Key to the cell treatments. */
-@Composable
-internal fun CalendarLegend() {
-    val palette = learningCalendarPalette(isSystemInDarkTheme())
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val shape = RoundedCornerShape(3.dp)
-        val outline = palette.outline
-        val ink = palette.secondaryText
-        LegendEntry(
-            "יום לימוד",
-            Modifier.background(palette.learningSurface, shape),
-            ink,
-        )
-        LegendEntry("יום חזרה", Modifier.dashedBorder(outline, corner = 3), ink)
-        LegendEntry("לא משובץ", Modifier, ink)
-    }
-}
-
-@Composable
-private fun LegendEntry(label: String, modifier: Modifier, ink: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Spacer(modifier = Modifier.size(12.dp).then(modifier))
-        Text(label, fontSize = 11.sp, color = ink)
-    }
 }

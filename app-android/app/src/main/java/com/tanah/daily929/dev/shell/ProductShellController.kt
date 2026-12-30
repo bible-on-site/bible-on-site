@@ -63,6 +63,7 @@ internal class ProductShellController(
             cloud = syncLane.cloud,
             onPreferencesApplied = { handler.post { if (!destroyed) state.preferences?.notifyExternalWrite() } },
             authenticatedUid = syncLane.authenticatedUid,
+            ensureAuthenticated = syncLane.ensureAuthenticated,
         ),
         onFailure = { Log.w("ProductShell", "Preference sync failed; keeping local changes pending", it) },
     )
@@ -114,6 +115,9 @@ internal class ProductShellController(
         backPipeline = ShellBackPipeline(activity, state, navigator)
         linkRouter = DeepLinkRouter(state, navigator)
         state.articleFeature = ShellArticles(activity, state, handler, background, navigator, linkRouter)
+        state.suppressStartupLoading = savedInstanceState?.let {
+            it.getBoolean(STATE_STARTUP_COMPLETED) && it.getString(STATE_STARTUP_RECREATION_ID) == recreationId
+        } == true
         restoreInstanceState(savedInstanceState)
         if (savedInstanceState == null) {
             AppLink.parse(activity.intent?.dataString)?.let { target ->
@@ -124,7 +128,7 @@ internal class ProductShellController(
         val lane = StartupPipeline.Lane { work -> background.execute(work) }
         val pipeline = StartupPipeline(catalogLane = lane, snapshotLane = lane)
         pipeline.start(
-            catalogReads = listOf(ShellStartupBinder.catalogRead(activity)),
+            catalogReads = listOf(activity.startupCatalogRead()),
             snapshotReads = ShellStartupBinder.snapshotReads(activity, syncStore),
             completionEdge = StartupPipeline.Lane { work -> handler.post(work) },
         ) { catalogOutcomes, snapshotOutcomes ->
@@ -169,6 +173,8 @@ internal class ProductShellController(
 
     /** Serializes navigation, transient shell surfaces, and any still-undelivered link for recreation. */
     fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_STARTUP_COMPLETED, state.startupComplete)
+        outState.putString(STATE_STARTUP_RECREATION_ID, recreationId)
         outState.putString(
             STATE_NAV_STACK,
             ShellStateSnapshot.serialize(
@@ -302,6 +308,8 @@ internal class ProductShellController(
     }
 
     private companion object {
+        private const val STATE_STARTUP_COMPLETED = "shell.startupComplete"
+        private const val STATE_STARTUP_RECREATION_ID = "shell.startupRecreationId"
         private const val STATE_NAV_STACK = "shell.navStack"
         private const val STATE_LEARNING_CALENDAR = "shell.learningCalendar"
         private const val STATE_PENDING_LINK = "shell.pendingLink"

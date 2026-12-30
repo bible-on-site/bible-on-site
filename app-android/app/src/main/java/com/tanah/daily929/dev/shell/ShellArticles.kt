@@ -1,28 +1,30 @@
 package com.tanah.daily929.dev.shell
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
-import android.util.Log
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import com.tanah.daily929.dev.articles.ArticleContentCache
 import com.tanah.daily929.dev.articles.ArticleListPolicy
 import com.tanah.daily929.dev.articles.ArticleRepository
 import com.tanah.daily929.dev.articles.SqliteArticleContentStore
 import com.tanah.daily929.dev.articles.createAuthorPortraitLoader
+import com.tanah.daily929.dev.articles.ui.ArticleDetailActions
+import com.tanah.daily929.dev.articles.ui.ArticleDetailData
+import com.tanah.daily929.dev.articles.ui.ArticleDetailScreen
 import com.tanah.daily929.dev.articles.ui.ArticleListActions
 import com.tanah.daily929.dev.articles.ui.ArticleListData
 import com.tanah.daily929.dev.articles.ui.ArticleListScreen
 import com.tanah.daily929.dev.articles.ui.LocalAuthorPortraitLoader
 import com.tanah.daily929.dev.calendar.LearningDateResolver
 import com.tanah.daily929.dev.composition.AndroidReaderGraphQLFactory
+import com.tanah.daily929.dev.content.AndroidAtomicFileRename
 import com.tanah.daily929.dev.navigation.ShellRoute
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 import com.tanah.daily929.dev.reader.perushim.ContentLinkClassifier
 import com.tanah.daily929.dev.reader.perushim.ContentLinkTarget
 import com.tanah.daily929.dev.reader.ui.PerekReaderSurface
+import com.tanah.daily929.dev.shell.info.openExternal
 import com.tanah.daily929.dev.startup.ReconnectRefreshGate
 import com.tanah.daily929.dev.startup.StarterSnapshotRepository
 import com.tanah.daily929.dev.tanahpedia.pediaSlug
@@ -45,7 +47,7 @@ internal class ShellArticles(
     val portraits = createAuthorPortraitLoader(activity)
     private val starter = StarterSnapshotRepository(
         background, service::getStarterRevision, service::getStarter,
-        { StarterSnapshotRepository.persist(directory, it) },
+        { StarterSnapshotRepository.persist(directory, it, AndroidAtomicFileRename) },
         { snapshot -> cache.prune(snapshot.articles.associate { it.id to it.revision }) },
     )
 
@@ -97,16 +99,53 @@ internal class ShellArticles(
     fun installReaderArticles(surface: PerekReaderSurface) {
         surface.articleMode.install(
             initiallyOpen = state.readerArticlesOpen,
-            changed = { state.readerArticlesOpen = it },
+            changed = { open ->
+                state.readerArticlesOpen = open
+                surface.analytics.onArticlesVisibilityChanged(open)
+            },
+            detailChanged = surface.analytics::onArticleDetailVisibilityChanged,
             count = { state.starterSnapshot?.articleCount(it) },
         ) { perek ->
             CompositionLocalProvider(LocalAuthorPortraitLoader provides portraits) {
-                ArticleListScreen(
-                    ShellRoute.ArticleList(perekId = perek),
-                    ArticleListData(state.starterSnapshot?.content, state.articleStarterLoading, learningDates(perek)),
-                    listActions(back = null),
-                    onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
-                )
+                val detail = surface.articleMode.detailRoute
+                if (detail == null) {
+                    val actions = listActions(back = null).copy(openDetail = { route ->
+                        if (surface.articleMode.docked) {
+                            surface.articleMode.openDetail(route)
+                        } else {
+                            navigator.pushUser(route)
+                        }
+                    })
+                    ArticleListScreen(
+                        ShellRoute.ArticleList(perekId = perek),
+                        ArticleListData(
+                            state.starterSnapshot?.content,
+                            state.articleStarterLoading,
+                            learningDates(perek),
+                        ),
+                        actions,
+                        onWheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
+                    )
+                } else {
+                    val scale = remember(state.preferenceVersion) {
+                        state.preferences?.articleFontFactor?.toFloat() ?: 1f
+                    }
+                    ArticleDetailScreen(
+                        detail,
+                        ArticleDetailData(
+                            state.starterSnapshot?.content,
+                            articles,
+                            perekSource = { state.catalog?.perekSource(it) },
+                        ),
+                        scale,
+                        ArticleDetailActions(
+                            back = { surface.articleMode.closeDetail() },
+                            openAuthor = ::openAuthor,
+                            openLink = { openLink(activity, it) },
+                            wheelOverflow = { surface.articleMode.docked && surface.readerInput.overflow(it) },
+                        ),
+                    )
+                }
             }
         }
     }
@@ -117,11 +156,7 @@ internal class ShellArticles(
             is ContentLinkTarget.PediaEntry -> pediaSlug(link.href)
                 ?.let { navigator.pushUser(ShellRoute.TanahpediaEntry(it)) }
             null -> Unit
-            else -> try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.href)))
-            } catch (_: ActivityNotFoundException) {
-                Log.w("ArticleDetail", "No browser activity")
-            }
+            else -> openExternal(context, link.href)
         }
     }
 }

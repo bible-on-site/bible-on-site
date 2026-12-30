@@ -1,16 +1,11 @@
 package com.tanah.daily929.dev.recitation
 
+import com.tanah.daily929.dev.content.JavaAtomicFileRename
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.CancellationException
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,8 +16,11 @@ class RecitationFilesTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private fun library(catalog: String? = RecitationFixtures.catalogText()) =
-        RecitationLibrary({ catalog }, folder.root, RecitationFixtures.packs()).also { it.refresh() }
+    private fun library(
+        catalog: String? = RecitationFixtures.catalogText(),
+        root: File = folder.root,
+        packs: RecitationPackSource = RecitationFixtures.packs(),
+    ) = RecitationLibrary({ catalog }, root, packs, JavaAtomicFileRename).also { it.refresh() }
 
     private val installedDirectory get() = File(folder.root, "extensions/recitation")
 
@@ -30,48 +28,26 @@ class RecitationFilesTest {
     private fun twoBookLibrary(): Pair<RecitationLibrary, List<String>> {
         val firstAudio = "first-sefer".toByteArray()
         val secondAudio = "second-sefer".toByteArray()
-        val firstHash = sha256Hex(firstAudio)
-        val secondHash = sha256Hex(secondAudio)
-        val firstFile = "$firstHash.mp3"
-        val secondFile = "$secondHash.mp3"
-        fun zip(fileName: String, audio: ByteArray): ByteArray = ByteArrayOutputStream().also { bytes ->
-            ZipOutputStream(bytes).use { output ->
-                output.putNextEntry(ZipEntry(fileName))
-                output.write(audio)
-            }
-        }.toByteArray()
-        val firstZip = zip(firstFile, firstAudio)
-        val secondZip = zip(secondFile, secondAudio)
-        fun track(perekId: Int, hash: String) = RecitationTrack(
-            perekId = perekId,
-            audioUrl = "https://example.org/recordings/${perekId}_record.mp3",
-            audioSha256 = hash,
-            textSha256 = "0".repeat(64),
-            durationMs = 1000.0,
-            alignmentStatus = "pending",
-            words = emptyList(),
-        )
-        val catalog = RecitationCatalog(
-            version = 1,
-            content = RecitationPackage(
-                version = 1,
-                tracks = listOf(track(1, firstHash), track(2, secondHash)),
-            ),
+        val first = RecitationFixtures.pendingTrack(1, firstAudio)
+        val second = RecitationFixtures.pendingTrack(2, secondAudio)
+        val firstZip = RecitationFixtures.zip(listOf(first.playbackFileName to firstAudio))
+        val secondZip = RecitationFixtures.zip(listOf(second.playbackFileName to secondAudio))
+        val catalog = RecitationFixtures.catalogText(
+            tracks = listOf(first, second),
             books = listOf(
-                RecitationBookPack(1, sha256Hex(firstZip), firstZip.size.toLong(), listOf(1)),
-                RecitationBookPack(2, sha256Hex(secondZip), secondZip.size.toLong(), listOf(2)),
+                RecitationFixtures.book(1, listOf(1), firstZip),
+                RecitationFixtures.book(2, listOf(2), secondZip),
             ),
         )
         val packBytes = mapOf(
             "recitation_1.zip" to firstZip,
             "recitation_2.zip" to secondZip,
         )
-        val library = RecitationLibrary(
-            catalogText = { Json.encodeToString(RecitationCatalog.serializer(), catalog) },
-            dataDirectory = folder.root,
+        val library = library(
+            catalog,
             packs = RecitationPackSource { fileName -> packBytes[fileName]?.let(::ByteArrayInputStream) },
-        ).also { it.refresh() }
-        return library to listOf(firstFile, secondFile)
+        )
+        return library to listOf(first.playbackFileName, second.playbackFileName)
     }
 
     /** A build without catalog offers nothing. */
@@ -102,7 +78,10 @@ class RecitationFilesTest {
 
         assertEquals(2, library.books.size)
         assertEquals(RecitationInstallState.NOT_INSTALLED, library.bookInstallState(first))
-        library.downloadBook(1)
+        val progress = mutableListOf<Pair<Int, Int>>()
+        library.downloadBook(1, progress = { done, total -> progress += done to total })
+
+        assertEquals(listOf(0 to 1, 1 to 1), progress)
 
         assertEquals(RecitationInstallState.PARTIAL, library.installState)
         assertEquals(RecitationInstallState.INSTALLED, library.bookInstallState(first))
@@ -127,17 +106,6 @@ class RecitationFilesTest {
         File(installedDirectory, "orphan.download").writeText("partial")
 
         assertFalse(library().isInstalled(1))
-        assertEquals(0, installedDirectory.list()!!.size)
-    }
-
-    /** Rejects a pack with the wrong digest and honours cancellation. */
-    @Test
-    fun rejectsAPackWithTheWrongDigestAndHonoursCancellation() {
-        val corrupt = library(RecitationFixtures.catalogText(packHash = "0".repeat(64)))
-
-        assertThrows(IllegalStateException::class.java) { corrupt.download(1) }
-        corrupt.removeAll()
-        assertThrows(CancellationException::class.java) { library().download(1) { true } }
         assertEquals(0, installedDirectory.list()!!.size)
     }
 

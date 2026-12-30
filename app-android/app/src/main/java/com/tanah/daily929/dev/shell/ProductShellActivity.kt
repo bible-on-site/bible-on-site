@@ -14,12 +14,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.tanah.daily929.dev.analytics.AndroidAnalytics
 import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.reader.ui.ReaderKeyCommand
 import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.readerKeyCommand
 import com.tanah.daily929.dev.reader.ui.readerKeyPreemptsFocusDispatch
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
+import com.tanah.daily929.dev.startup.StartupPipeline
 import java.util.UUID
 
 /**
@@ -43,6 +45,10 @@ import java.util.UUID
 open class ProductShellActivity : ComponentActivity() {
     internal open val articleService: ReaderGraphQLService? get() = null
 
+    /** The startup catalog read; validation lanes can gate this edge without changing startup ordering. */
+    internal open fun startupCatalogRead(): StartupPipeline.LocalRead<CatalogLanePayload> =
+        ShellStartupBinder.catalogRead(this)
+
     private lateinit var controller: ProductShellController
     private var fontScale = 1f
 
@@ -50,7 +56,10 @@ open class ProductShellActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         fontScale = resources.configuration.fontScale
-        controller = ProductShellController(this, ViewModelProvider(this)[ReaderRecreationSession::class.java].id)
+        val recreationSessionId = ViewModelProvider(this)[ReaderRecreationSession::class.java].id
+        AndroidAnalytics.configure(this)
+        AndroidAnalytics.noteShellSession(recreationSessionId)
+        controller = ProductShellController(this, recreationSessionId)
         controller.onCreate(savedInstanceState)
         lifecycle.addObserver(controller.connectivity)
         setContent {
@@ -111,6 +120,10 @@ open class ProductShellActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A singleTop reuse can be the first launch edge after instrumentation
+        // marked this app data, so re-apply the lane/E2E policy before any
+        // link-driven navigation can report from the reused activity.
+        AndroidAnalytics.configure(this)
         controller.onNewIntent(intent)
     }
 

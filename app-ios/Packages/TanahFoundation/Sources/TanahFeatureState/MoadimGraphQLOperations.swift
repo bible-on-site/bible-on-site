@@ -1,4 +1,4 @@
-import TanahPlatform
+import TanahCore
 
 private let moedGraphQLFields = """
     id

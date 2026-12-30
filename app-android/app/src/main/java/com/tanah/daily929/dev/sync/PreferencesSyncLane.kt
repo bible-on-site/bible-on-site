@@ -3,6 +3,7 @@ package com.tanah.daily929.dev.sync
 internal class PreferencesSyncLane(
     val cloud: PreferencesCloudStore,
     val authenticatedUid: () -> String?,
+    val ensureAuthenticated: suspend () -> Unit = {},
 ) {
     companion object {
         val Unauthenticated = PreferencesSyncLane(

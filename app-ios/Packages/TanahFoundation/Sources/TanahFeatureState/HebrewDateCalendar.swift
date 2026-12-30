@@ -342,6 +342,9 @@ public struct JerusalemHebrewClock: Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let components = calendar.dateComponents([.hour, .minute, .second], from: instant)
-        return TimeInterval((components.hour ?? 0) * 3_600 + (components.minute ?? 0) * 60 + (components.second ?? 0))
+        let hours = components.hour ?? 0
+        let minutes = components.minute ?? 0
+        let seconds = components.second ?? 0
+        return TimeInterval(hours * 3_600 + minutes * 60 + seconds)
     }
 }

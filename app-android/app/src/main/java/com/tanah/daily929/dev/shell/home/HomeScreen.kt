@@ -41,13 +41,11 @@ import com.tanah.daily929.dev.shell.theme.ShellCanvasLight
  */
 @Composable
 internal fun HomeScreen(
-    featuredState: FeaturedCardUiState,
-    masoraVisible: Boolean,
-    capsuleVisible: Boolean,
-    preferenceVersion: Int,
+    snapshot: HomeScreenSnapshot,
     windowMetrics: ShellWindowMetrics,
     callbacks: HomeScreenCallbacks,
 ) {
+    val (featuredState, masoraVisible, capsuleVisible, preferenceVersion) = snapshot
     Column(
         modifier = Modifier
             .fillMaxSize()

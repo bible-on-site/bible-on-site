@@ -36,6 +36,16 @@ export const POLICY = Object.freeze({
   maxRecoveryLeaves: 16,
   maxAutomaticRunAttempt: 3,
   maxReenqueuePerPrHead: 1,
+  xcodeFleetConcurrencyGroup: "xcode27-fleet",
+  maxConcurrencyGroups: 100,
+  // queue:max permits 100 pending members in addition to the one lease holder.
+  maxConcurrencyGroupMembers: 101,
+  maxFleetHolders: 1,
+  // Job 161582349212 entered xcode acquisition at 2026-12-28T07:49:38Z and
+  // legitimately acquired a runner 4h25m later. Six hours is therefore an
+  // incident-detection floor, never a cancellation deadline: a slower valid
+  // allocation remains possible and this controller must not destroy it.
+  minQueuedAcquisitionEvidenceMs: 6 * 60 * 60 * 1000,
   // GitHub's hosted-runner acquisition abandonment is observed at roughly
   // fifteen minutes. Without its exact annotation, infer it only inside this
   // narrow queueing window; shorter or longer runnerless cancellations remain
@@ -49,6 +59,7 @@ export const POLICY = Object.freeze({
 export const ACQUISITION_ANNOTATION = "The job was not acquired by Runner of type hosted even after multiple attempts";
 export const ACTIVE_RUN_STATUSES = Object.freeze(["queued", "in_progress", "requested", "waiting", "pending"]);
 const active = new Set(ACTIVE_RUN_STATUSES);
+const jobStatuses = new Set([...active, "completed"]);
 const completedWithoutCancellation = new Set(["success", "failure", "neutral", "skipped", "timed_out", "action_required", "stale", "startup_failure"]);
 const states = new Set(["AWAITING_CHECKS", "LOCKED", "MERGEABLE", "QUEUED", "UNMERGEABLE"]);
 function cancellationPriority(run) {
@@ -75,9 +86,10 @@ function httpError(status) {
   return error;
 }
 const apiMethods = ["getRepository", "getWorkflow", "listRuns", "getRun",
-  "getPullRequest", "getRef", "getQueue", "cancelRun", "listJobs",
+  "getPullRequest", "getRef", "getQueue", "cancelRun", "listJobs", "getJob",
   "getCheckRunAnnotations", "rerunWorkflow", "listPullRequestsForCommit",
-  "getPullRequestTimeline", "listMergeGroupRunsSince", "enqueuePullRequest"];
+  "getPullRequestTimeline", "listMergeGroupRunsSince", "enqueuePullRequest",
+  "listConcurrencyGroups", "getConcurrencyGroup"];
 function meteredApi(api) {
   let logicalRequests = 0;
   const metered = {};
@@ -245,17 +257,31 @@ function immutableRecoveryRun(run) {
     && hex(run.head_sha) && run.head_commit?.id === run.head_sha
     && positive(run.run_attempt) && isoTimestamp(run.created_at))) return false;
   if (run.event === "merge_group") return queueRef(run.head_branch);
-  return run.event === "pull_request" && typeof run.head_branch === "string"
+  return ["pull_request", "push", "workflow_dispatch"].includes(run.event)
+    && typeof run.head_branch === "string"
     && run.head_branch.length > 0 && run.head_branch.length <= 128;
 }
 function sameRecoveryRun(a, b) {
   return immutableRecoveryRun(b) && a.id === b.id && a.event === b.event
     && a.head_sha === b.head_sha && a.head_branch === b.head_branch && a.created_at === b.created_at;
 }
+function immutableWatchRun(run) {
+  const masterValidation = positive(run?.id) && run.workflow_id === POLICY.workflowId
+    && repository(run.repository) && repository(run.head_repository)
+    && hex(run.head_sha) && run.head_commit?.id === run.head_sha
+    && positive(run.run_attempt) && isoTimestamp(run.created_at)
+    && ["push", "workflow_dispatch"].includes(run.event) && run.head_branch === POLICY.base;
+  return (immutableRecoveryRun(run) || masterValidation)
+    && typeof run.status === "string"
+    && (run.conclusion === null || typeof run.conclusion === "string");
+}
 function validateJob(job) {
   requireValue(positive(job?.id) && positive(job.run_attempt)
     && typeof job.name === "string" && job.name.length > 0
-    && typeof job.status === "string" && typeof job.conclusion === "string"
+    && jobStatuses.has(job.status)
+    && (job.status === "completed"
+      ? typeof job.conclusion === "string"
+      : job.conclusion === null)
     && Array.isArray(job.labels) && Array.isArray(job.steps)
     && typeof job.check_run_url === "string", "JOB_INVENTORY");
 }
@@ -304,6 +330,7 @@ function checkRunId(job) {
 }
 const reusableXcodeJobNames = new Set([
   "App Mobile E2E / Build shared iOS app / iOS build",
+  "Package App / Package iOS (IPA)",
   "Validate iOS Distribution / Package iOS (IPA)",
 ]);
 function reusableXcodeJobName(name) {
@@ -314,14 +341,16 @@ function reusableXcodeJobName(name) {
 function runnerlessCancellation(job) {
   return job.conclusion === "cancelled" && job.runner_id === 0 && job.runner_name === "" && job.steps.length === 0;
 }
-function acquisitionLeafShape(job) {
-  if (!runnerlessCancellation(job)) return false;
+function xcodeWorkloadIdentity(job) {
   if (job.labels.length === 1 && job.labels[0] === "xcode-27") return true;
   // Reusable-workflow jobs can omit their labels and their check annotation
   // when acquisition dies before a runner exists. For those rows the exact
   // caller/callee job name is the only proof that the workload asked for
-  // xcode-27, so no other empty-label cancellation can become a leaf.
+  // xcode-27, so no other empty-label row can use that structural identity.
   return job.labels.length === 0 && reusableXcodeJobName(job.name);
+}
+function acquisitionLeafShape(job) {
+  return runnerlessCancellation(job) && xcodeWorkloadIdentity(job);
 }
 function jobWaitMs(job) {
   if (!isoTimestamp(job.created_at) || !isoTimestamp(job.started_at) || !isoTimestamp(job.completed_at)) return null;
@@ -348,6 +377,86 @@ function crossModuleAggregateShape(job) {
   if (!["failure", "cancelled"].includes(job.conclusion)) return false;
   const failedSteps = job.steps.filter(step => !["success", "skipped", "neutral"].includes(step?.conclusion));
   return failedSteps.length === 1 && failedSteps[0].name === "Check Prerequisites";
+}
+function validateWatchJob(job) {
+  requireValue(positive(job?.id) && positive(job.run_id) && positive(job.run_attempt)
+    && typeof job.name === "string" && job.name.length > 0
+    && typeof job.status === "string"
+    && (job.conclusion === null || typeof job.conclusion === "string")
+    && Array.isArray(job.labels) && job.labels.every(label => typeof label === "string")
+    && Array.isArray(job.steps)
+    && typeof job.check_run_url === "string"
+    && hex(job.head_sha) && typeof job.head_branch === "string"
+    && job.head_branch.length > 0 && job.head_branch.length <= 128
+    && isoTimestamp(job.created_at) && isoTimestamp(job.started_at)
+    && (job.completed_at === null || isoTimestamp(job.completed_at))
+    && (job.runner_id === null || Number.isSafeInteger(job.runner_id))
+    && (job.runner_name === null || typeof job.runner_name === "string"), "JOB_INVENTORY");
+}
+function sameWatchJobIdentity(a, b) {
+  validateWatchJob(a); validateWatchJob(b);
+  return a.id === b.id && a.run_id === b.run_id && a.run_attempt === b.run_attempt
+    && a.name === b.name && a.head_sha === b.head_sha
+    && a.head_branch === b.head_branch && a.created_at === b.created_at;
+}
+function fullConcurrencyGroups(page) {
+  const groups = page?.concurrency_groups, total = page?.total_count;
+  const complete = Number.isSafeInteger(total) && total >= 0
+    && total <= POLICY.maxConcurrencyGroups && Array.isArray(groups)
+    && groups.length === total && page.hasNextPage === false;
+  if (!complete) {
+    throw invariantError("INCOMPLETE_CONCURRENCY_GROUP_PAGE", { total_count: total,
+      rows: Array.isArray(groups) ? groups.length : null,
+      hasNextPage: page?.hasNextPage === true });
+  }
+  const names = new Set();
+  for (const group of groups) {
+    requireValue(typeof group?.group_name === "string" && group.group_name.length > 0
+      && group.group_name.length <= 128 && typeof group.group_url === "string"
+      && (group.last_acquired_at === null || isoTimestamp(group.last_acquired_at)),
+      "CONCURRENCY_GROUP_INVENTORY");
+    const key = group.group_name.toLowerCase();
+    requireValue(!names.has(key), "CONCURRENCY_GROUP_INVENTORY");
+    names.add(key);
+  }
+  return groups;
+}
+function fullConcurrencyGroup(response) {
+  const members = response?.group_members, total = response?.total_count;
+  requireValue(response?.group_name === POLICY.xcodeFleetConcurrencyGroup
+    && Number.isSafeInteger(total) && total >= 0 && total <= POLICY.maxConcurrencyGroupMembers
+    && Array.isArray(members) && members.length === total, "CONCURRENCY_GROUP_INVENTORY");
+  const ids = new Set();
+  for (const member of members) {
+    requireValue(positive(member?.run_id) && positive(member.job_id)
+      && typeof member.run_name === "string" && typeof member.job_name === "string"
+      && member.job_name.length > 0 && ["in_progress", "pending"].includes(member.status),
+      "CONCURRENCY_GROUP_INVENTORY");
+    requireValue(!ids.has(member.job_id), "CONCURRENCY_GROUP_INVENTORY");
+    ids.add(member.job_id);
+  }
+  return members;
+}
+function runnerlessUnstartedJob(job) {
+  return (job.runner_id === 0 || job.runner_id === null)
+    && (job.runner_name === "" || job.runner_name === null) && job.steps.length === 0;
+}
+function evaluateQueuedAcquisition(job, acquisitionStartedAt, nowMs) {
+  requireValue(Number.isSafeInteger(nowMs), "WATCH_CLOCK");
+  if (job.status !== "queued") return { eligible: false, reason: "job-not-queued" };
+  if (!xcodeWorkloadIdentity(job)) return { eligible: false, reason: "not-xcode-workload" };
+  if (!runnerlessUnstartedJob(job)) return { eligible: false, reason: "runner-or-steps-present" };
+  requireValue(isoTimestamp(acquisitionStartedAt), "CONCURRENCY_ACQUISITION_TIME");
+  // Do not use job.started_at here: a job that waited behind xcode27-fleet
+  // keeps its original pending-row timestamp when GitHub promotes it to
+  // queued. The concurrency group's last_acquired_at is the only observed
+  // public timestamp for the start of this holder's runner acquisition.
+  const waitMs = nowMs - Date.parse(acquisitionStartedAt);
+  if (waitMs < 0) return { eligible: false, reason: "acquisition-clock-skew", waitMs };
+  if (waitMs < POLICY.minQueuedAcquisitionEvidenceMs) {
+    return { eligible: false, reason: "below-evidence-threshold", waitMs };
+  }
+  return { eligible: true, waitMs };
 }
 async function acquisitionEvidence(api, job) {
   const annotations = await api.getCheckRunAnnotations(checkRunId(job));
@@ -498,8 +607,165 @@ async function provePullRequestRecovery(api, run) {
   }
   return { safe: true, kind: "open-pull-request" };
 }
+async function proveRefHeadRecovery(api, run) {
+  const ref = await api.getRef(run.head_branch);
+  requireValue(ref && (ref.status === 200 || ref.status === 404), "REF_READ_NOT_PROVEN");
+  if (ref.status === 404) return { safe: false, reason: "ref-deleted" };
+  requireValue(ref.ref === "refs/heads/" + run.head_branch && hex(ref.sha), "REF_READ_NOT_PROVEN");
+  if (ref.sha !== run.head_sha) return { safe: false, reason: "ref-head-changed" };
+  return { safe: true, kind: "current-ref-head" };
+}
 async function proveRecoveryIdentity(api, run) {
-  return run.event === "merge_group" ? proveMergeGroupRecovery(api, run) : provePullRequestRecovery(api, run);
+  if (run.event === "merge_group") return proveMergeGroupRecovery(api, run);
+  if (["push", "workflow_dispatch"].includes(run.event)) return proveRefHeadRecovery(api, run);
+  return provePullRequestRecovery(api, run);
+}
+async function proveMasterWatchIdentity(api, run) {
+  const master = await api.getRef(POLICY.base);
+  requireValue(master.status === 200 && master.ref === "refs/heads/master" && hex(master.sha),
+    "REF_READ_NOT_PROVEN");
+  if (master.sha !== run.head_sha) return { safe: false, reason: "master-head-changed" };
+  return { safe: true, kind: "current-master-head" };
+}
+async function proveWatchIdentity(api, run) {
+  if (["push", "workflow_dispatch"].includes(run.event)) return proveMasterWatchIdentity(api, run);
+  const proof = await proveRecoveryIdentity(api, run);
+  // A still-running merge group that has already been ejected is obsolete,
+  // not a current head. The recovery-only dequeued proof exists to repair a
+  // completed acquisition-only run and must not upgrade this watchdog's
+  // current-head evidence.
+  if (proof.safe && proof.kind === "dequeued-merge-group") {
+    return { safe: false, reason: "superseded-or-dequeued" };
+  }
+  return proof;
+}
+
+/**
+ * Bounded detection for the distinct indefinite xcode acquisition state.
+ * This watchdog is intentionally detection/journaling only. GitHub's public
+ * Actions API has no job-scoped cancellation; the only cancellation mutation
+ * targets the whole workflow run. Restoring that run with a full rerun would
+ * re-execute successful jobs, while failed/specific-job reruns are already
+ * proven malformed for the nested reusable xcode lanes that dominate this
+ * incident. No automatic mutation can therefore satisfy the current-head and
+ * successful-work preservation contract, so detection never calls cancel or
+ * rerun and instead leaves an immutable proof in the durable artifact journal.
+ */
+export async function watchQueuedXcodeAcquisition({ payload, api, journal, now = () => Date.now() }) {
+  const report = { mode: "observe", complete: false, actions: [], detected: 0,
+    mutation: "disabled-no-safe-job-scoped-recovery" };
+  const client = meteredApi(api);
+  try {
+    requireValue(repository(payload?.repository)
+      && payload.repository.default_branch === POLICY.base, "EVENT_REPOSITORY");
+    const repo = await client.getRepository();
+    requireValue(repository(repo) && repo.default_branch === POLICY.base, "API_REPOSITORY");
+    const workflow = await client.getWorkflow();
+    requireValue(workflow.id === POLICY.workflowId && workflow.path === POLICY.workflowPath,
+      "WORKFLOW_IDENTITY");
+    const detail = await client.getConcurrencyGroup(POLICY.xcodeFleetConcurrencyGroup);
+    if (detail === null) {
+      report.complete = true; report.ignored = "xcode-fleet-inactive"; return report;
+    }
+    const summaries = fullConcurrencyGroups(await client.listConcurrencyGroups());
+    const summary = summaries.find(group =>
+      group.group_name.toLowerCase() === POLICY.xcodeFleetConcurrencyGroup);
+    if (!summary) {
+      // The detailed/listing views can straddle a lease release. That benign
+      // race is not proof of an incident; an actually malformed complete page
+      // has already failed closed inside fullConcurrencyGroups.
+      report.complete = true; report.ignored = "fleet-state-changed"; return report;
+    }
+    const members = fullConcurrencyGroup(detail);
+    const holders = members.filter(member => member.status === "in_progress");
+    requireValue(holders.length <= POLICY.maxFleetHolders, "FLEET_HOLDER_LIMIT");
+    if (holders.length === 0) {
+      for (const member of members) {
+        report.actions.push({ runId: member.run_id, jobId: member.job_id,
+          name: member.job_name, outcome: "skipped", reason: "concurrency-pending" });
+      }
+      report.complete = true; report.ignored = "no-fleet-holder"; return report;
+    }
+    const nowMs = now();
+    for (const member of members) {
+      const action = { runId: member.run_id, jobId: member.job_id, name: member.job_name };
+      report.actions.push(action);
+      if (member.status === "pending") {
+        action.outcome = "skipped"; action.reason = "concurrency-pending"; continue;
+      }
+      const job = await client.getJob(member.job_id);
+      validateWatchJob(job);
+      requireValue(job.run_id === member.run_id && job.name === member.job_name,
+        "CONCURRENCY_JOB_IDENTITY");
+      action.head = job.head_sha; action.attempt = job.run_attempt;
+      const evaluation = evaluateQueuedAcquisition(job, summary.last_acquired_at, nowMs);
+      action.evaluation = evaluation;
+      if (!evaluation.eligible) {
+        action.outcome = "skipped"; action.reason = evaluation.reason; continue;
+      }
+      const run = await client.getRun(job.run_id);
+      requireValue(immutableWatchRun(run), "RUN_IDENTITY");
+      requireValue(run.id === job.run_id && run.run_attempt === job.run_attempt
+        && run.head_sha === job.head_sha && run.head_branch === job.head_branch,
+        "RUN_JOB_IDENTITY");
+      if (!active.has(run.status) || run.conclusion !== null) {
+        action.outcome = "skipped"; action.reason = "run-not-active"; continue;
+      }
+      // The candidate is rare, so only now pay for the complete all-attempt
+      // inventory. It independently reproves the holder row inside its run and
+      // records the successful/active-work blast radius that currently makes
+      // automatic whole-run cancellation unsafe.
+      const inventory = await fullJobInventory(client, run.id);
+      const inventoryJob = inventory.find(candidate => candidate.id === job.id);
+      requireValue(inventoryJob, "WATCH_JOB_MISSING_FROM_INVENTORY");
+      requireValue(sameWatchJobIdentity(job, inventoryJob), "WATCH_JOB_INVENTORY_MISMATCH");
+      const inventoryEvaluation = evaluateQueuedAcquisition(inventoryJob,
+        summary.last_acquired_at, nowMs);
+      action.inventoryEvaluation = inventoryEvaluation;
+      const latestJobs = inventory.filter(candidate => candidate.run_attempt === run.run_attempt);
+      action.jobInventory = { totalCount: inventory.length,
+        latestAttemptCount: latestJobs.length,
+        activeCount: latestJobs.filter(candidate => active.has(candidate.status)).length,
+        successfulCount: latestJobs.filter(candidate => candidate.conclusion === "success").length };
+      if (!inventoryEvaluation.eligible) {
+        action.outcome = "skipped"; action.reason = inventoryEvaluation.reason; continue;
+      }
+      const proof = await proveWatchIdentity(client, run);
+      action.proof = proof;
+      if (!proof.safe) {
+        action.outcome = "skipped"; action.reason = proof.reason; continue;
+      }
+      // A second job read is the final freshness fence before evidence is
+      // journaled. If GitHub acquired a runner or advanced steps meanwhile,
+      // the row is slow-valid work and must not become an incident record.
+      const currentJob = await client.getJob(job.id);
+      requireValue(sameWatchJobIdentity(job, currentJob), "JOB_CHANGED");
+      const currentEvaluation = evaluateQueuedAcquisition(currentJob,
+        summary.last_acquired_at, nowMs);
+      action.currentEvaluation = currentEvaluation;
+      if (!currentEvaluation.eligible) {
+        action.outcome = "skipped"; action.reason = currentEvaluation.reason; continue;
+      }
+      requireValue(typeof journal === "function", "DURABLE_JOURNAL_REQUIRED");
+      await journal({ kind: "queued-acquisition-observed", runId: run.id,
+        head: run.head_sha, attempt: run.run_attempt, jobId: job.id, name: job.name,
+        waitMs: currentEvaluation.waitMs, acquisitionStartedAt: summary.last_acquired_at,
+        jobStartedAt: job.started_at, event: run.event, proof: proof.kind,
+        activeJobCount: action.jobInventory.activeCount,
+        successfulJobCount: action.jobInventory.successfulCount });
+      action.outcome = "detected";
+      action.waitMs = currentEvaluation.waitMs;
+      report.detected++;
+    }
+    report.complete = true;
+    return report;
+  } catch (error) {
+    report.error = error instanceof ReaperError ? error.code : "API_READ_FAILED";
+    if (error instanceof ReaperError && error.detail !== undefined) report.detail = error.detail;
+    const failure = new ReaperError(report.error);
+    failure.report = report;
+    throw failure;
+  }
 }
 
 async function reenqueuePullRequest(client, run, proof, evaluation, action, journal) {
@@ -655,7 +921,7 @@ export async function reap({ eventName, payload, api, dryRun = true, journal, de
       if (payload.ref_type !== "branch" || !queueRef(payload.ref)) {
         report.complete = true; report.ignored = "unrelated-ref"; return report;
       }
-    } else {
+    } else if (!["schedule", "workflow_dispatch"].includes(eventName)) {
       throw new ReaperError("UNSUPPORTED_EVENT");
     }
     const repo = await client.getRepository();
@@ -844,7 +1110,13 @@ export class GitHubApi {
       { essential })).data;
   }
   async getRef(branch) {
-    requireValue(branch === POLICY.base || queueRef(branch), "REF_INPUT");
+    // Dispatch and push recovery read the head of ordinary branches. Git
+    // branch names cannot contain dot-dot or control characters, and the
+    // request layer rejects path traversal independently, so a conservative
+    // printable ref pattern is sufficient widening beyond master/queue refs.
+    requireValue(branch === POLICY.base || queueRef(branch)
+      || (/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(branch) && !branch.includes("..")),
+    "REF_INPUT");
     const r = await this.request("/repos/" + POLICY.repository + "/git/ref/heads/" + branch,
       { missing: true });
     return r.status === 404 ? { status: 404 }
@@ -868,6 +1140,21 @@ export class GitHubApi {
     const r = await this.request("/repos/" + POLICY.repository + "/actions/runs/" + runId
       + "/jobs?filter=all&per_page=100&page=" + page);
     return { ...r.data, hasNextPage: r.hasNextPage };
+  }
+  async getJob(jobId) {
+    requireValue(positive(jobId), "JOB_ID");
+    return (await this.request("/repos/" + POLICY.repository + "/actions/jobs/" + jobId)).data;
+  }
+  async listConcurrencyGroups() {
+    const r = await this.request("/repos/" + POLICY.repository
+      + "/actions/concurrency_groups?per_page=100");
+    return { ...r.data, hasNextPage: r.hasNextPage };
+  }
+  async getConcurrencyGroup(name) {
+    requireValue(name === POLICY.xcodeFleetConcurrencyGroup, "CONCURRENCY_GROUP_INPUT");
+    const r = await this.request("/repos/" + POLICY.repository + "/actions/concurrency_groups/"
+      + encodeURIComponent(name), { missing: true });
+    return r.status === 404 ? null : r.data;
   }
   async getCheckRunAnnotations(checkRunIdValue) {
     requireValue(positive(checkRunIdValue), "CHECK_RUN_ID");
@@ -924,8 +1211,19 @@ function journalEvidence(entry, jobId) {
 export function durableJournal(path) {
   return async value => {
     const allowed = new Set(["cancel-intent", "cancel-observed", "recovery-intent", "recovery-observed",
-      "reenqueue-intent", "reenqueue-observed"]);
+      "reenqueue-intent", "reenqueue-observed", "queued-acquisition-observed"]);
     requireValue(allowed.has(value.kind) && positive(value.runId) && hex(value.head), "JOURNAL_SCHEMA");
+    if (value.kind === "queued-acquisition-observed") {
+      requireValue(positive(value.attempt) && positive(value.jobId)
+        && typeof value.name === "string" && value.name.length > 0
+        && Number.isSafeInteger(value.waitMs) && value.waitMs >= POLICY.minQueuedAcquisitionEvidenceMs
+        && isoTimestamp(value.acquisitionStartedAt) && isoTimestamp(value.jobStartedAt)
+        && Number.isSafeInteger(value.activeJobCount) && value.activeJobCount >= 0
+        && Number.isSafeInteger(value.successfulJobCount) && value.successfulJobCount >= 0
+        && ["merge_group", "pull_request", "push", "workflow_dispatch"].includes(value.event)
+        && ["current-master-head", "current-merge-group", "open-pull-request",
+          "merged-production-validation"].includes(value.proof), "JOURNAL_SCHEMA");
+    }
     if (value.kind === "recovery-intent" || value.kind === "reenqueue-intent") {
       requireValue(positive(value.attempt) && Array.isArray(value.jobIds) && value.jobIds.length > 0
         && value.jobIds.every(positive) && Array.isArray(value.evidence)
@@ -964,11 +1262,18 @@ async function main() {
   try {
     const recovery = process.env.GITHUB_EVENT_NAME === "workflow_run"
       && (payload.action === "completed" || payload.workflow_run?.status === "completed")
-      && ["merge_group", "pull_request"].includes(payload.workflow_run?.event);
+      && ["merge_group", "pull_request", "push", "workflow_dispatch"].includes(payload.workflow_run?.event);
+    const watchdog = ["schedule", "workflow_dispatch"].includes(process.env.GITHUB_EVENT_NAME);
     const client = new GitHubApi(process.env.GITHUB_TOKEN);
     const journal = durableJournal(".artifacts/obsolete-merge-groups/actions.jsonl");
-    const operation = recovery ? recoverAcquisitionCancellations({ payload,
-      api: client, dryRun: args[0] === "--dry-run", journal })
+    const forced = process.env.REAPER_OPERATION;
+    requireValue(forced === undefined || ["reap", "watch", "recover"].includes(forced),
+      "OPERATION_OVERRIDE");
+    const sweep = forced === "watch" || (!forced && watchdog);
+    const recoverOp = forced === "recover" || (!forced && !watchdog && recovery);
+    const operation = sweep ? watchQueuedXcodeAcquisition({ payload, api: client, journal })
+      : recoverOp ? recoverAcquisitionCancellations({ payload,
+        api: client, dryRun: args[0] === "--dry-run", journal })
       : reap({ eventName: process.env.GITHUB_EVENT_NAME, payload,
         api: client, dryRun: args[0] === "--dry-run", journal });
     report = await operation;

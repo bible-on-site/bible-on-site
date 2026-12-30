@@ -192,9 +192,7 @@ internal fun PickerItem(
     label: String,
     selected: Boolean,
     automation: PickerItemAutomation,
-    focusRequester: FocusRequester? = null,
-    fontSizeSp: Int = 16,
-    verticalPaddingDp: Int = 12,
+    style: PickerItemStyle = PickerItemStyle(),
     onClick: () -> Unit,
 ) {
     val background = if (selected) indexPickerPalette(isSystemInDarkTheme()).brand else Color.Transparent
@@ -205,7 +203,7 @@ internal fun PickerItem(
             .fillMaxWidth()
             .heightIn(min = PICKER_MIN_TOUCH_TARGET.dp)
             .background(background)
-            .then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
+            .then(if (style.focusRequester == null) Modifier else Modifier.focusRequester(style.focusRequester))
             .automationResourceId(automation.automationId, label)
             .semantics {
                 this.selected = selected
@@ -217,12 +215,19 @@ internal fun PickerItem(
                 )
             }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = verticalPaddingDp.dp),
+            .padding(horizontal = 8.dp, vertical = style.verticalPaddingDp.dp),
         color = textColor,
-        fontSize = fontSizeSp.sp,
+        fontSize = style.fontSizeSp.sp,
         textAlign = TextAlign.Center,
     )
 }
+
+/** The per-row presentation overrides of one picker row: initial focus, font size and vertical padding. */
+internal data class PickerItemStyle(
+    val focusRequester: FocusRequester? = null,
+    val fontSizeSp: Int = 16,
+    val verticalPaddingDp: Int = 12,
+)
 
 internal data class IndexPickerSelection(
     val selectedGroup: SeferGroup?,
@@ -293,7 +298,7 @@ private fun GroupPickerColumn(
                 label = group.title,
                 selected = group == selection.selectedGroup,
                 automation = PickerItemAutomation("PickerGroupItem", index),
-                focusRequester = if (index == 0) initialFocus else null,
+                style = PickerItemStyle(focusRequester = if (index == 0) initialFocus else null),
             ) {
                 callbacks.onGroupSelected(group)
             }
@@ -326,7 +331,7 @@ private fun SeferPickerColumn(
                 label = perakim.first().seferName,
                 selected = key == selection.selectedSeferKey,
                 automation = PickerItemAutomation("PickerSeferItem", index),
-                fontSizeSp = 14,
+                style = PickerItemStyle(fontSizeSp = 14),
             ) {
                 callbacks.onSeferSelected(key, perakim)
             }
@@ -357,8 +362,7 @@ private fun PerekPickerColumn(
                 label = perekPickerLabel(perek),
                 selected = perek.perekId == selection.selectedPerekId,
                 automation = PickerItemAutomation("PickerPerekItem", index),
-                fontSizeSp = 14,
-                verticalPaddingDp = 10,
+                style = PickerItemStyle(fontSizeSp = 14, verticalPaddingDp = 10),
             ) {
                 callbacks.onPerekSelected(perek.perekId)
             }

@@ -1,12 +1,6 @@
 import Foundation
 import TanahPlatform
 
-public enum PerekCatalogServiceError: Error, Equatable, Sendable {
-    case contentUnavailable(ContentDatabaseUnavailableReason)
-    case catalogMissing
-    case malformedPasukContent
-}
-
 /// Local-first catalog boundary. Opening the service database performs the
 /// packaged-content adoption and validation gate before any SQLite read; the
 /// network is never involved.
