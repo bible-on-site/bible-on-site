@@ -1080,10 +1080,22 @@ public class AppFixture : IAsyncLifetime
     /// </summary>
     public bool TryInjectedActivationClick(AutomationElement element)
     {
+        return TryInjectedActivationClickAt(ClickablePoint(element));
+    }
+
+    /// <summary>
+    /// Point-based variant of the activation click for targets whose physical
+    /// point was already proven against the exact hit region (e.g. a row edge
+    /// rather than the container center). A real user's click on a background
+    /// window activates it and is delivered to the control in one gesture, so
+    /// this path is also how a scenario bootstraps foreground ownership when
+    /// the desktop foreground lock rejects programmatic activation.
+    /// </summary>
+    public bool TryInjectedActivationClickAt(Point point)
+    {
         // Raising clears idle foreign coverage before the click, while the
         // click itself still performs the real input-driven activation.
         var raised = RaiseWindowInZOrder();
-        var point = ClickablePoint(element);
         var covering = WindowFromPoint(point);
         GetWindowThreadProcessId(covering, out var coveringPid);
         if (coveringPid != App.ProcessId)
@@ -1457,7 +1469,13 @@ public class AppFixture : IAsyncLifetime
         }.FirstOrDefault(point => IsRenderedAtPoint(container, point));
         rowPoint.Should().NotBe(default(Point),
             "the settled result row physically renders inside its item container");
-        ClickAt(rowPoint);
+        // The row click is the scenario's first physical input: exactly the
+        // gesture a real user uses to open a chapter from a background window,
+        // so it must be allowed to perform the input-driven activation rather
+        // than demanding foreground ownership the desktop lock may have
+        // already handed to an unrelated window.
+        TryInjectedActivationClickAt(rowPoint).Should().BeTrue(
+            "the chapter row click is delivered to the app window");
         var opened = await WaitForElementAsync(window => window
             .FindAllDescendants(CF.ByAutomationId("PerekSource").And(CF.ByName(chapterSource)))
             .FirstOrDefault(element => !element.IsOffscreen && HasCenterInsideWindow(element) && IsRenderedAtCenter(element)), TimeSpan.FromSeconds(30));

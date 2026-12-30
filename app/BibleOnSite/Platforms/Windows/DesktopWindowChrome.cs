@@ -409,7 +409,9 @@ internal sealed class DesktopWindowChrome
 		ApplyContrastTheme();
 	}
 
+	#pragma warning disable S1172 // The ThemeSettings.Changed TypedEventHandler signature requires the args parameter.
 	private void OnThemeSettingsChanged(ThemeSettings sender, object _) =>
+	#pragma warning restore S1172
 		_shell.Dispatcher.Dispatch(() => ApplyContrastTheme(sender));
 
 	private void ApplyContrastTheme()
