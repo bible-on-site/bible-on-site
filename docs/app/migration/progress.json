@@ -329,9 +329,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "Recitation, articles and search surfaces exist; airplane-mode parity still needs criterion-specific verification.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Airplane-mode internal-lane UiAutomator coverage passed 3 tests (23.787s class time): בראשית א, יחזקאל יג and דברי הימים ב לו render offline, an RTL touch turn loads the adjacent perek, chapter search returns local pasuk results, and installed recitation reaches the production decoder/player path while ConnectivityManager activeNetwork is null; radios are restored afterward. Host golden coverage loads all 929 bundled perakim densely and non-empty. Existing offline article, search and perushim-pack suites cover the downloaded-content exception.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekOfflineReadingUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/test/java/com/tanah/daily929/dev/reader/data/PesukimLoaderTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleOfflineParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt"
+			],
 			"criteria": ["perek-reader#AC-11"]
 		},
 		{
