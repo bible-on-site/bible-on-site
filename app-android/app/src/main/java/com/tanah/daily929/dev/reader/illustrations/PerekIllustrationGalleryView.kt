@@ -47,7 +47,12 @@ internal class PerekIllustrationGalleryView(context: Context) : LinearLayout(con
     private val caption = captionLabel(context)
     private val controls = IllustrationControls(context) { step(it) }
     private val drag = GalleryDrag(this) { step(it) }
-    private val storeListener: () -> Unit = { post { reload() } }
+    private val storeListener: () -> Unit = {
+        post {
+            // A publication queued before detach must not restart the frame's cancelled pixel load.
+            if (isAttachedToWindow) reload()
+        }
+    }
     private var items: List<GalleryIllustration> = emptyList()
     private var index = 0
     private var perekId = 0
