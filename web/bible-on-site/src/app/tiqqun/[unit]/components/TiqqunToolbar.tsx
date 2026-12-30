@@ -36,12 +36,14 @@ function Icon({ children }: { children: ReactNode }) {
 const CASING_ICONS: Record<TiqqunCasing, ReactNode> = {
 	rollers: (
 		<Icon>
-			<path d="M5 2v20M19 2v20M3 5h4M3 19h4M17 5h4M17 19h4M7 7h10M7 17h10M10 11h4M10 14h4" />
+			<rect x="2.5" y="3" width="4.5" height="18" rx="2.2" />
+			<rect x="17" y="3" width="4.5" height="18" rx="2.2" />
+			<path d="M7 6h10M7 18h10M10 10.500h4M10 13.500h4" />
 		</Icon>
 	),
 	tik: (
 		<Icon>
-			<path d="M12 2v3M6 10a6 5 0 0 1 12 0v11H6zM6 10h12M12 10v11M6 18h12" />
+			<path d="M12 2c.5 4 2.500 6 6 8H6c3.500-2 5.500-4 6-8zM7 10v8M17 10v8M4.500 21l1.500-3h12l1.500 3zM10 13.500h4" />
 		</Icon>
 	),
 };

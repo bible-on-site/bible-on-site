@@ -15,8 +15,10 @@ as a Sefer Torah: rollers whose thickness follows the place in the Torah,
 scored lines, and a stitched seam every four columns, a common sheet length
 rather than sourced data. The reader can show both sides or the vocalized one,
 and choose bare rollers (עצי חיים) or an upright case (תיק). The case
-is drawn open around the scroll as Mizrahi communities use it: carved silver, a
-lining, a crown and rimon on each half, browner parchment and a crimson cloth.
+follows Mizrahi custom: one body of carved silver around the scroll, on a single
+base and under one large cone, with a lining, rimonim, browner parchment and a
+crimson cloth. Ornament keeps to vines, beads and pomegranates, and avoids any
+cross-like shape.
 
 A parasha opens on its first row, which is usually far down a column, and
 changing the view keeps the column and row in place. On the scroll side,
