@@ -2823,7 +2823,8 @@ describe("main", () => {
 		for (const [files, expected] of [
 			[["renovate.json"], ["actions"]],
 			[["docs/guide.md"], ["actions"]],
-			[["web/api/src/main.rs"], ["actions"]],
+			[["web/api/src/main.rs"], ["rust"]],
+			[["data/sefaria/Cargo.lock"], ["rust"]],
 			[[".github/workflows/ci.yml"], ["actions"]],
 			[["app/BibleOnSite/AppShell.xaml.cs"], ["csharp"]],
 			[["web/admin/src/page.tsx"], ["javascript-typescript"]],

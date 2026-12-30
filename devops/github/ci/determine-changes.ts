@@ -605,7 +605,7 @@ const RENOVATE_CONFIG_PATTERN =
 // Language inputs for the repo-managed CodeQL workflow (#3795): a pull
 // request scans only the languages its diff can actually alter. Dependency
 // manifests stay in scope so a dependency change is still scanned. Anything
-// outside every map — config-only JSON, docs, Rust, data — resolves to the
+// outside every map — config-only JSON, docs, data — resolves to the
 // cheapest language so the required code-scanning status still reports.
 const CODEQL_LANGUAGE_PATHS: Record<string, RegExp> = {
 	actions: /^\.github\/(?:workflows|actions)\//,
@@ -615,6 +615,8 @@ const CODEQL_LANGUAGE_PATHS: Record<string, RegExp> = {
 		/\.(?:m?ts|tsx|[cm]?js|jsx|d\.ts)$|(?:^|\/)(?:package\.json|bun\.lock|bunfig\.toml|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|tsconfig[^/]*\.json)$/i,
 	python:
 		/\.pyi?$|(?:^|\/)(?:requirements[^/]*\.txt|pyproject\.toml|Pipfile(?:\.lock)?|setup\.py|constraints[^/]*\.txt)$/i,
+	rust:
+		/\.rs$|(?:^|\/)(?:Cargo\.toml|Cargo\.lock|rust-toolchain(?:\.toml)?)$/i,
 };
 
 /** Languages whose inputs the diff can alter; never empty for PR scoping. */
