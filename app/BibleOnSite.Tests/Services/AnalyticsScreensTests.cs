@@ -367,6 +367,38 @@ public class AnalyticsScreensTests
             .Class.Should().Be("/929/authors/%D7%A8%20%D7%9E%D7%A9%D7%94");
     }
 
+    [Theory]
+    [InlineData("PERSON", "אישים")]
+    [InlineData("PLACE", "מקומות")]
+    [InlineData("EVENT", "אירועים")]
+    [InlineData("WAR", "מלחמות")]
+    [InlineData("ANIMAL", "בעלי-חיים")]
+    [InlineData("OBJECT", "חפצים")]
+    [InlineData("TEMPLE_TOOL", "כלי-מקדש")]
+    [InlineData("PLANT", "צמחים")]
+    [InlineData("ASTRONOMICAL_OBJECT", "גרמי-שמיים")]
+    [InlineData("SAYING", "אמרות")]
+    [InlineData("SEFER", "ספרים")]
+    [InlineData("TANAH_SEFER", "ספרי-תנך")]
+    [InlineData("PROPHECY", "נבואות")]
+    [InlineData("NATION", "עמים")]
+    [InlineData("PROPHET", "נביאים")]
+    [InlineData("KING", "מלכים")]
+    [InlineData("TANAH_COMMENTATOR", "מפרשי-התנך")]
+    [InlineData("BEHEMA", "בהמות")]
+    [InlineData("CHAYA", "חיות")]
+    [InlineData("OF", "עופות")]
+    [InlineData("SHERETZ", "שרצים")]
+    [InlineData("TAHOR", "טהורים")]
+    [InlineData("TAMEH", "טמאים")]
+    public void ForPediaCategory_MapsEveryPublicTypeToItsHebrewSlug(string categoryKey, string hebrewSlug)
+    {
+        var screen = AnalyticsScreens.ForPediaCategory(categoryKey);
+
+        screen.Class.Should().StartWith("/pedia/");
+        Uri.UnescapeDataString(screen.Class["/pedia/".Length..]).Should().Be(hebrewSlug);
+    }
+
     [Fact]
     public void CanonicalPath_FallsBackRatherThanTruncatingOrUsingAnInvalidIdentifier()
     {
