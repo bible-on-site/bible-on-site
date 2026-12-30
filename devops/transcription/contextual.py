@@ -59,6 +59,7 @@ class Excerpts:
 
     def __init__(self, book: StudyText | None):
         self.words = book.words if book else ()
+        self.bigrams = set(zip(self.words, self.words[1:]))
         self.triples = set(zip(self.words, self.words[1:], self.words[2:]))
         self.positions = defaultdict(list)
         for i, word in enumerate(self.words):
@@ -73,6 +74,17 @@ class Excerpts:
         after = comparison_text(text[change.start + len(change.before):]).split()[:2]
         words = before + comparison_text(change.before).split() + after
         return any(triple in self.triples for triple in zip(words, words[1:], words[2:]))
+
+    def plausible(self, change: Correction, source: Sequence[str]) -> bool:
+        """A loose sound match needs a collocation in the book or an acronym."""
+        old, new = change.before, change.after
+        if '"' in new or _sound(old, new) >= 0.7:
+            return True
+        text = source[change.index]
+        left = comparison_text(text[:change.start]).split()[-1:]
+        right = comparison_text(text[change.start + len(old):]).split()[:1]
+        words = left + comparison_text(new).split() + right
+        return any(pair in self.bigrams for pair in zip(words, words[1:]))
 
     def find(self, paragraph: str) -> list[str]:
         scores = Counter()
@@ -324,6 +336,7 @@ def review(source: Sequence[str], draft: list[str], changes: list[Correction],
     for index, group in proposed.items():
         if grade:
             group = {e for e in group if not excerpts.confirms_original(e, source)
+                     and (e in parallels or excerpts.plausible(e, source))
                      and _supported(e, source, grade, e in parallels)}
             group = {e for e in group if not _subsumed(e, group & parallels)}
         for e in group:

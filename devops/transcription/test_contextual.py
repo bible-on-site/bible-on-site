@@ -115,6 +115,17 @@ class EvidenceTests(unittest.TestCase):
                            Mock(side_effect=[-15, -2]), lambda word: choices.get(word, []))
         self.assertEqual(result, ["אושר ושמחה.", source[1]])
 
+    def test_loose_sound_matches_require_support_from_an_adjacent_word_in_the_book(self):
+        source = ["הסניגור נהפך לו לקטגור.", "עם כזה כת.", "לפנים משורת אוהדים."]
+        complete = Mock(return_value=response(
+            {"i": 0, "old": "לקטגור", "new": "לקטן"},
+            {"i": 1, "old": "כת", "new": "כדור"},
+            {"i": 2, "old": "אוהדים", "new": "הדין"},
+        ))
+        book = StudyText(("משורת", "הדין"), frozenset(), "fixture")
+        result, _ = review(source, source.copy(), [], complete, book, Mock(side_effect=[-12, -1]))
+        self.assertEqual(result, [*source[:2], "לפנים משורת הדין."])
+
     def test_a_matching_phrase_blocks_stylistic_rewrites(self):
         source = ["הלב מושל בעיניים", "היא אמרה", "שני גורו"]
         book = StudyText(tuple(source[0].split()), frozenset(), "fixture")
