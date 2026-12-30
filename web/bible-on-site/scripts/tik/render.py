@@ -17,7 +17,7 @@ import bpy
 from mathutils import Matrix, Vector
 from PIL import Image
 
-FONT = Path(__file__).parents[3] / "shared/branding/fonts/AlHeperekUI-Bold.ttf"
+FONT = Path(__file__).parents[3] / "shared/branding/fonts/AlHeperekUI-SemiBold.ttf"
 ABOVE = "וזאת התורה אשר שם משה לפני בני ישראל"
 BELOW = "תורה צוה לנו משה מורשה קהלת יעקב"
 
@@ -35,6 +35,7 @@ SHAPES = {
         "lining": 30,
         "vines": 34,
         "plaque": 0.40,
+        "spacing": 1.06,
         "lobes": 44,
         "rimon": 158,
         "tile": 132,
@@ -53,6 +54,7 @@ SHAPES = {
         "lining": 16,
         "vines": 21,
         "plaque": 0.56,
+        "spacing": 1.08,
         "lobes": 36,
         "rimon": 140,
         "tile": 120,
@@ -70,7 +72,8 @@ SHAPES = {
         "wall": 18,
         "lining": 6,
         "vines": 14,
-        "plaque": 1.0,
+        "plaque": 0.95,
+        "spacing": 1.34,
         "lobes": 30,
         "rimon": 80,
         "tile": 66,
@@ -433,9 +436,10 @@ def inscription(text, shape, mats, radius, low, high):
     curve.font = bpy.data.fonts.load(str(FONT))
     curve.body = text[::-1]  # Blender lays letters out from left to right.
     curve.align_x = "CENTER"
-    curve.extrude = 0.02
-    curve.bevel_depth = 0.004
-    curve.space_character = 1.06
+    curve.extrude = 0.012 * tall
+    curve.bevel_depth = 0.003
+    # Letters near the sides of a narrow case are seen edge on.
+    curve.space_character = shape["spacing"]
     curve.resolution_u = 6
     thing = bpy.data.objects.new("letters", curve)
     bpy.context.collection.objects.link(thing)
@@ -446,12 +450,12 @@ def inscription(text, shape, mats, radius, low, high):
     xs = [v.co.x for v in data.vertices]
     ys = [v.co.y for v in data.vertices]
     size = min(
-        1.72 * half * radius / (max(xs) - min(xs)), 0.56 * tall / (max(ys) - min(ys))
+        1.8 * half * radius / (max(xs) - min(xs)), 0.56 * tall / (max(ys) - min(ys))
     )
     x0, y0 = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     for v in data.vertices:
         x, y, z = (v.co.x - x0) * size, (v.co.y - y0) * size, v.co.z
-        v.co = ring_point(x / radius, radius + 0.03 + z, middle + y)
+        v.co = ring_point(x / radius, radius + 0.022 + z, middle + y)
     data.materials.clear()
     data.materials.append(mats["letters"])
     letters = bpy.data.objects.new("letters", data)

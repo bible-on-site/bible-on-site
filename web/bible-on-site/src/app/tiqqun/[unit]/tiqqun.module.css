@@ -523,7 +523,8 @@
 }
 
 @media (hover: hover) {
-	.roller:hover .arrow {
+	.stage .roller:hover .arrow {
+		color: #fff6df;
 		background: #6e3a12;
 	}
 }
@@ -631,6 +632,10 @@
 	   phone, where the inscription is as wide as the case, clear of that. */
 	top: max(55vh, min(100vh - 60px, var(--top) + var(--clear)));
 	margin-block-start: calc(-1 * var(--top));
+	/* Parchment and gold stand out from the dark carving under it. */
+	border: 2px solid #b98a36;
+	color: #3a1f0a;
+	background: #f7ecd0;
 }
 
 .top,
