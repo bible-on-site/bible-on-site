@@ -17,6 +17,7 @@ import { describe, it, type TestContext } from "node:test";
 import {
 	avdCandidatePaths,
 	avdIsActive,
+	avdSnapshotCandidatePaths,
 	cargoCandidatePaths,
 	collectTempOwnership,
 	inspectTree,
@@ -108,6 +109,7 @@ describe("parseArgs", () => {
 		assert.equal(cli.tempDays, 1);
 		assert.equal(cli.cargoDays, 3);
 		assert.equal(cli.avdDays, 7);
+		assert.equal(cli.snapshotDays, 1);
 	});
 	it("preserves equals signs inside inline option values", () => {
 		assert.equal(parseArgs(["--log=a=b"]).log, "a=b");
@@ -545,5 +547,81 @@ describe("AVD sweep", () => {
 		assert.equal(result.deletionFailures, 1);
 		assert.deepEqual(attempted, [owned]);
 		assert.equal(existsSync(join(home, "bos_locked_delete.ini")), true);
+	});
+});
+
+describe("AVD snapshot sweep", () => {
+	it("sweeps idle snapshot content while keeping the AVD itself", (t) => {
+		const root = fixture(t);
+		const home = join(root, "avd");
+		const avd = writeAvd(home, "bos_snap_test");
+		writeFile(join(avd, "snapshots", "default_boot", "snap0.pb"), "snapshot");
+		writeFile(join(avd, "userdata-qemu.img.qcow2"), "userdata");
+		ageTree(avd, 2 * DAY_MS);
+
+		const candidates = avdSnapshotCandidatePaths(home, () => false);
+		assert.deepEqual(candidates, [join(avd, "snapshots", "default_boot")]);
+
+		const result = performSweeps({
+			repoRoot: root,
+			tempDir: join(root, "temp"),
+			cargoTargetDir: join(root, "cargo"),
+			avdHome: home,
+			tempMaxAgeMs: DAY_MS,
+			cargoMaxAgeMs: 3 * DAY_MS,
+			avdMaxAgeMs: 7 * DAY_MS,
+			snapshotMaxAgeMs: DAY_MS,
+			now: Date.now(),
+			apply: true,
+			isLivePid: () => false,
+		});
+
+		assert.equal(result.snapshots.removed, 1);
+		assert.equal(existsSync(join(avd, "snapshots", "default_boot")), false);
+		// The AVD and its userdata survive — only the boot cache is swept.
+		assert.equal(existsSync(avd), true);
+		assert.equal(existsSync(join(avd, "userdata-qemu.img.qcow2")), true);
+	});
+
+	it("keeps snapshots of an emulator with a live lock", (t) => {
+		const root = fixture(t);
+		const home = join(root, "avd");
+		const avd = writeAvd(home, "bos_snap_active");
+		writeFile(join(avd, "snapshots", "default_boot", "snap0.pb"), "snapshot");
+		writeFile(join(avd, "hardware-qemu.ini.lock", "pid"), "4321");
+		ageTree(avd, 2 * DAY_MS);
+
+		assert.deepEqual(avdSnapshotCandidatePaths(home, (pid) => pid === 4321), []);
+	});
+
+	it("keeps fresh snapshots and never touches user AVDs", (t) => {
+		const root = fixture(t);
+		const home = join(root, "avd");
+		const owned = writeAvd(home, "bos_snap_fresh");
+		writeFile(join(owned, "snapshots", "default_boot", "snap0.pb"), "snapshot");
+		const user = writeAvd(home, "personal_pixel");
+		writeFile(join(user, "snapshots", "default_boot", "snap0.pb"), "snapshot");
+
+		const candidates = avdSnapshotCandidatePaths(home, () => false);
+		assert.deepEqual(candidates, [join(owned, "snapshots", "default_boot")]);
+
+		const result = performSweeps({
+			repoRoot: root,
+			tempDir: join(root, "temp"),
+			cargoTargetDir: join(root, "cargo"),
+			avdHome: home,
+			tempMaxAgeMs: DAY_MS,
+			cargoMaxAgeMs: 3 * DAY_MS,
+			avdMaxAgeMs: 7 * DAY_MS,
+			snapshotMaxAgeMs: DAY_MS,
+			now: Date.now(),
+			apply: true,
+			isLivePid: () => false,
+		});
+
+		// Fresh content is inside the age gate — nothing is swept anywhere.
+		assert.equal(result.snapshots.removed, 0);
+		assert.equal(existsSync(join(owned, "snapshots", "default_boot")), true);
+		assert.equal(existsSync(join(user, "snapshots", "default_boot")), true);
 	});
 });
