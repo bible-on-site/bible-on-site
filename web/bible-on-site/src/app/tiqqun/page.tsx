@@ -68,7 +68,7 @@ function OpenScroll({ children }: { children: ReactNode }) {
 		</span>
 	);
 	return (
-		<div className={`${scroll.stage} ${styles.stage}`}>
+		<div className={`${scroll.stage} ${styles.stage}`} data-casing="rollers">
 			{roller}
 			<div className={`${scroll.scroll} ${styles.sefarim}`}>{children}</div>
 			{roller}
