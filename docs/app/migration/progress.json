@@ -448,9 +448,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "In-article navigation still needs criterion-specific verification.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4305"],
+			"status": "verified",
+			"note": "On an API 35 phone emulator, fixture-backed UiAutomator coverage taps rendered links inside a native article detail: /929/200/45 opens the seeded native article 45 detail, /pedia/ac6-fixture-entry opens the native Tanahpedia entry surface, and an external HTTPS link leaves for the resolved browser package. Host classification coverage pins the exact article target.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/pull/4305",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-article-links/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleLinkNavigationUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-article-links/app-android/app/src/test/java/com/tanah/daily929/dev/reader/perushim/PerushimCompatibilityAndLinksTest.kt"
+			],
 			"criteria": ["navigation#AC-6"]
 		},
 		{
