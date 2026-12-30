@@ -109,6 +109,23 @@ class PesukimLoaderTest {
         assertTrue(pasukim.all { it.text.isNotEmpty() })
     }
 
+    /** Every corpus perek ships dense readable pesukim in the offline bundled snapshot. */
+    @Test
+    fun `every bundled perek loads dense non-empty pesukim`() {
+        withGoldenDatabase { database ->
+            for (perekId in 1..TOTAL_PERAKIM) {
+                val pasukim = PesukimLoader.load(database, perekId)
+                assertTrue("perek $perekId has no pesukim", pasukim.isNotEmpty())
+                pasukim.forEachIndexed { index, pasuk ->
+                    assertEquals("wrong perek identity in perek $perekId", perekId, pasuk.perekId)
+                    assertEquals("non-dense pasuk ordering in perek $perekId", index + 1, pasuk.pasukNum)
+                    assertTrue("blank pasuk ${pasuk.pasukNum} in perek $perekId", pasuk.text.isNotBlank())
+                    assertTrue("segmentless pasuk ${pasuk.pasukNum} in perek $perekId", pasuk.segments.isNotEmpty())
+                }
+            }
+        }
+    }
+
     /** Canonical-form comparison — input-method combining-mark order must never falsify a golden pin. */
     private fun nfc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
 
@@ -126,3 +143,5 @@ class PesukimLoaderTest {
         database.use(block)
     }
 }
+
+private const val TOTAL_PERAKIM = 929

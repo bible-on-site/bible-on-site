@@ -107,13 +107,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Host coverage verifies complete staged starter and moadim payloads before atomic rename, failed replacement retaining the last good files, unchanged-revision full-payload skips, changed-revision persistence before stale article-body pruning, refresh work staying off the caller lane, and the two-second probe and five-second payload budgets.",
-			"blocker": "Emulator evidence for a real process-kill window and first-navigation integration remains open.",
+			"status": "verified",
+			"note": "API 35 emulator process-kill evidence passed twice: the sacrificial launch observed an .atomic-text temporary file during the starter atomic write and self-killed; the next launch parsed a complete old-revision cache (all 929 counters consistent), counted one orphaned temporary file, then refreshed a changed snapshot atomically with stale article rows pruned while an unchanged snapshot probed the revision with zero full fetches.",
 			"evidence": [
 				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/startup/StarterSnapshotRepositoryTest.kt",
 				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/moadim/MoadimRepositoryTest.kt",
-				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/network/ReaderGraphQLOperationsTest.kt"
+				"https://github.com/bible-on-site/bible-on-site/blob/d6376799ddac26898a29513e4b28cc172b08acc1/app-android/app/src/test/java/com/tanah/daily929/dev/network/ReaderGraphQLOperationsTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/app/src/androidTest/java/com/tanah/daily929/dev/StartupCacheKillUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/master/app-android/tools/startup-cache-kill.mjs",
+				"https://github.com/bible-on-site/bible-on-site/pull/4569"
 			],
 			"criteria": ["startup-and-connectivity#AC-5", "startup-and-connectivity#AC-7"]
 		},
@@ -329,9 +331,15 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "in-progress",
-			"blocker": "Recitation, articles and search surfaces exist; airplane-mode parity still needs criterion-specific verification.",
-			"evidence": ["https://github.com/bible-on-site/bible-on-site/pull/4313"],
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Airplane-mode internal-lane UiAutomator coverage passed 3 tests (23.787s class time): בראשית א, יחזקאל יג and דברי הימים ב לו render offline, an RTL touch turn loads the adjacent perek, chapter search returns local pasuk results, and installed recitation reaches the production decoder/player path while ConnectivityManager activeNetwork is null; radios are restored afterward. Host golden coverage loads all 929 bundled perakim densely and non-empty. Existing offline article, search and perushim-pack suites cover the downloaded-content exception.",
+			"evidence": [
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/PerekOfflineReadingUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/test/java/com/tanah/daily929/dev/reader/data/PesukimLoaderTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ArticleOfflineParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/SearchParityUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-offline-reading/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ReaderPerushimUiAutomatorTest.kt"
+			],
 			"criteria": ["perek-reader#AC-11"]
 		},
 		{
@@ -835,15 +843,13 @@
 		},
 		{
 			"platforms": ["android"],
-			"status": "implemented",
-			"note": "Corrupt local search index recovery (close, delete with sidecars, single rebuild) and corrupt illustration cache hygiene are implemented with host regression coverage.",
+			"status": "verified",
+			"note": "API 35 emulator, not a physical device. Product-shell corruptContentAndSearchCachesRecoverIntoReadingAndSearch passed in 8.964s: pre-corrupted bundled scripture working bytes plus hebrew-search.sqlite and WAL/SHM sidecars were replaced or rebuilt, after which perek rendering and chapter search succeeded. Host coverage pins corrupt working-database repair/degradation, byte-corrupted search-index close/delete/rebuild, invalid illustration disk-entry replacement, and cache hygiene.",
 			"evidence": [
-				"https://github.com/bible-on-site/bible-on-site/pull/4217",
-				"https://github.com/bible-on-site/bible-on-site/pull/4236",
-				"https://github.com/bible-on-site/bible-on-site/pull/4255",
-				"https://github.com/bible-on-site/bible-on-site/pull/4414",
-				"https://github.com/bible-on-site/bible-on-site/pull/4416",
-				"https://github.com/bible-on-site/bible-on-site/pull/4418"
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/androidTest/java/com/tanah/daily929/dev/ContentCorruptionRecoveryUiAutomatorTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/content/BundledContentDatabaseTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/search/index/SearchIndexEngineTest.kt",
+				"https://github.com/bible-on-site/bible-on-site/blob/devin/parallel-4169-cache-corruption/app-android/app/src/test/java/com/tanah/daily929/dev/reader/illustrations/PerekIllustrationImageLoaderTest.kt"
 			],
 			"criteria": ["data-contracts#AC-5"]
 		},
