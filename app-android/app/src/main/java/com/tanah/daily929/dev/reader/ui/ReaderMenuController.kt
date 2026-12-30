@@ -9,6 +9,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.tanah.daily929.dev.R
 import com.tanah.daily929.dev.reader.text.TaamimMode
 import com.tanah.daily929.dev.reader.text.TaamimPassages
@@ -17,9 +18,9 @@ import com.tanah.daily929.dev.shell.theme.alHeperekTextView
 
 /**
  * The reader menu overlay — reading-mode toggles (שניים מקרא, תיקון קוראים,
- * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, and the
- * scroll-to-start action. Extracted from the surface so the menu carries its
- * own cohesion exactly like the reference overlay.
+ * הסתר שם השם), the עשרת הדברות taamim chooser, the bookmark toggle, chapter
+ * search, and the scroll-to-start action. Extracted from the surface so the
+ * menu carries its own cohesion exactly like the reference overlay.
  */
 internal class ReaderMenuController(
     private val surface: PerekReaderSurface,
@@ -107,7 +108,9 @@ internal class ReaderMenuController(
 
     private fun addScriptureActions(panel: LinearLayout) {
         if (TaamimPassages.isPassagePerek(surface.displayedPerekId)) {
-            panel.addView(menuRow("טעמי עשרת הדברות"))
+            val heading = menuRow("טעמי עשרת הדברות")
+            ViewCompat.setAccessibilityHeading(heading, true)
+            panel.addView(heading)
             panel.addView(taamimChoices())
         }
         panel.addView(
@@ -116,6 +119,14 @@ internal class ReaderMenuController(
                 hideMenu()
             },
         )
+        surface.searchOverlay?.let { overlay ->
+            panel.addView(
+                menuAction("חיפוש בפרק") {
+                    hideMenu()
+                    overlay.open()
+                },
+            )
+        }
         panel.addView(
             menuAction("גלול להתחלה") {
                 (surface.carousel.currentPage() as? PerekPageContentView)?.let { page ->
@@ -134,6 +145,10 @@ internal class ReaderMenuController(
     private fun menuToggle(label: String, viewId: Int, checked: Boolean, action: () -> Unit): TextView {
         val row = menuRow((if (checked) "☑ " else "☐ ") + label)
         row.id = viewId
+        row.contentDescription = label
+        row.minHeight = surface.dp(MIN_TOUCH_TARGET_DP)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.announceAsCheckBox(checked)
         ProductionAutomation.apply(row, context.resources.getResourceEntryName(viewId))
         row.setOnClickListener {
             action()
@@ -144,6 +159,9 @@ internal class ReaderMenuController(
 
     private fun menuAction(label: String, action: () -> Unit): TextView {
         val row = menuRow(label)
+        row.minHeight = surface.dp(MIN_TOUCH_TARGET_DP)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.announceAsButton()
         row.setOnClickListener { action() }
         return row
     }
@@ -204,5 +222,8 @@ internal class ReaderMenuController(
 
         /** Vertical padding of one menu row. */
         private const val MENU_ROW_VERTICAL_PADDING_DP = 10f
+
+        /** Minimum accessible touch target height for interactive rows. */
+        private const val MIN_TOUCH_TARGET_DP = 48f
     }
 }

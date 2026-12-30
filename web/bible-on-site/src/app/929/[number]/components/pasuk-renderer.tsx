@@ -4,7 +4,7 @@ import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
 import { containsDivineName } from "@/lib/divine-name-masking";
 import type { EntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import { getSegmentRuns } from "@/lib/tanahpedia/entity-ref-lookup";
-import { isTaamimSegment } from "@/lib/taamim";
+import { getTaamimPassage, isTaamimSegment } from "@/lib/taamim";
 import { DivineNameText } from "./DivineNameText";
 import {
 	TaamimVariantSpace,
@@ -34,6 +34,7 @@ export function renderSegmentRange(
 	perekId = 0,
 ): SegmentRangeResult {
 	const content: React.ReactNode[] = [];
+	const hasTaamim = getTaamimPassage(perekId) !== null;
 	for (let i = startIdx; i <= endIdx; i++) {
 		const segment = segments[i];
 		const isQriWithDifferentKtiv =
@@ -44,6 +45,7 @@ export function renderSegmentRange(
 		// Ordinary words never change with the preference, so they need no
 		// client component or external-store subscription.
 		const taamimSegment =
+			hasTaamim &&
 			(segment.type === "ktiv" || segment.type === "qri") &&
 			isTaamimSegment(perekId, pasukIdx + 1, i + 1);
 		let value: React.ReactNode = null;
@@ -114,6 +116,7 @@ export function renderSegmentRange(
 	}
 	const lastSeg = segments[endIdx];
 	const lastTaamimSegment =
+		hasTaamim &&
 		(lastSeg.type === "ktiv" || lastSeg.type === "qri") &&
 		isTaamimSegment(perekId, pasukIdx + 1, endIdx + 1);
 	const trailingSpace =
@@ -209,6 +212,24 @@ export function renderPasukSegmentsWithEntityRefs(
 	wordWrapper?: WordWrapper,
 	perekId = 0,
 ): React.ReactNode[] {
+	if (!entityRefLookup.has(pasukIdx + 1)) {
+		const clippedStart = Math.max(0, startIdx);
+		const clippedEnd = Math.min(segments.length - 1, endIdx);
+		if (clippedStart > clippedEnd) return [];
+		const { content, trailingSpace } = renderSegmentRange(
+			segments,
+			clippedStart,
+			clippedEnd,
+			pasukIdx,
+			ptuha,
+			stuma,
+			qriClassName,
+			wordWrapper,
+			perekId,
+		);
+		if (trailingSpace != null) content.push(trailingSpace);
+		return content;
+	}
 	const runs = clipSegmentRuns(
 		getSegmentRuns(entityRefLookup, pasukIdx + 1, segments.length),
 		startIdx,

@@ -163,6 +163,8 @@
     <!-- Perushim sheet, inline commentary, focused pasuk, and reading axis -->
     <item name="PerushimChevronButton" type="id" />
     <item name="PerushimContentViewport" type="id" />
+    <item name="CompanionPerushimToggle" type="id" />
+    <item name="CompanionPerushimReading" type="id" />
     <item name="PerushimDragHandle" type="id" />
     <item name="PerushimHeading" type="id" />
     <item name="PerushNameSearch" type="id" />
@@ -217,11 +219,22 @@
     <item name="ParashaReaderScreen" type="id" />
     <item name="ParashaUnavailableState" type="id" />
     <item name="ParashaBackToListButton" type="id" />
+    <item name="UnitPickerButton" type="id" />
+    <item name="ParashaPickerPopup" type="id" />
+    <item name="ParashaPickerSeferList" type="id" />
+    <item name="ParashaPickerSeferItem" type="id" />
+    <item name="ParashaPickerUnitList" type="id" />
+    <item name="ParashaPickerUnitItem" type="id" />
+    <item name="ParashaPickerCancel" type="id" />
     <item name="ParashaPrevButton" type="id" />
     <item name="ParashaNextButton" type="id" />
     <item name="ParashaJumpHaftaraButton" type="id" />
     <item name="ParashaAliyahCustomRow" type="id" />
     <item name="ParashaHaftaraCustomRow" type="id" />
+    <item name="ParashaReadingModesRow" type="id" />
+    <item name="ParashaShnayimMikraChip" type="id" />
+    <item name="ParashaTikkunKorimChip" type="id" />
+    <item name="ParashaTaamimModeChip" type="id" />
     <!-- Recitation playback and preferences -->
     <item name="HeaderPlayButton" type="id" />
     <item name="HeaderPlaySpinner" type="id" />
@@ -248,6 +261,13 @@
     <item name="MasoraNextUnitButton" type="id" />
     <item name="MasoraUnitPickerButton" type="id" />
     <item name="MasoraUnitPickerDialog" type="id" />
+    <!-- Parasha pasuk selection -->
+    <item name="ParashaPasukRow" type="id" />
+    <item name="ParashaSelectionBar" type="id" />
+    <item name="ParashaSelectionCount" type="id" />
+    <item name="ParashaSelectionClearButton" type="id" />
+    <item name="ParashaSelectionCopyButton" type="id" />
+    <item name="ParashaSelectionShareButton" type="id" />
     <!-- Terms and daily-bulletin external actions -->
     <item name="PrivacyPolicyLink" type="id" />
     <item name="AccessibilityStatementLink" type="id" />

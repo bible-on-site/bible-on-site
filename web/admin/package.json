@@ -1,6 +1,6 @@
 {
 	"name": "admin",
-	"version": "0.1.295",
+	"version": "0.1.296",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -111,7 +111,7 @@
 	},
 	"packageManager": "bun@1.5.0",
 	"overrides": {
-		"deepmerge-ts": "8.0.3",
+		"deepmerge-ts": "9.0.0",
 		"@istanbuljs/load-nyc-config": {
 			"js-yaml": "^5.4.3"
 		}

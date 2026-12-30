@@ -78,7 +78,7 @@ Artifact upload (`app-mobile-e2e-runner.yml` + `app-mobile-e2e.yml`):
   evidence consumed by the merge. Runner startup never downloads it: each
   runner's assignment travels in its matrix entry.
 - `app-mobile-e2e-build.<run_id>.ios` — the shared iOS build consumed by all
-  iOS shard legs.
+  iOS shard legs of a multi-shard plan (a one-shard plan uploads none).
 - `app-mobile-e2e-shard.<run_id>.<platform>-shard<N>` — the merge inputs from
   one shard (case manifest, trees, evidence, dumps, and LCOV).
 - `appium-<artifact>-<run_id>-<attempt>` — the whole per-leg artifacts

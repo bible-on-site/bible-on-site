@@ -31,6 +31,10 @@ public sealed class NumberPicker : ContentView
         nameof(Value), typeof(double), typeof(NumberPicker), 0d, BindingMode.TwoWay,
         propertyChanged: static (bindable, _, newValue) => ((NumberPicker)bindable).OnValueChanged((double)newValue));
 
+    public static readonly BindableProperty ValueDescriptionProperty = BindableProperty.Create(
+        nameof(ValueDescription), typeof(string), typeof(NumberPicker), string.Empty,
+        propertyChanged: static (bindable, _, _) => ((NumberPicker)bindable).UpdateDescriptions());
+
     public double Minimum
     {
         get => (double)GetValue(MinimumProperty);
@@ -62,6 +66,12 @@ public sealed class NumberPicker : ContentView
         set => SetValue(ValueProperty, Coerce(value));
     }
 
+    public string ValueDescription
+    {
+        get => (string)GetValue(ValueDescriptionProperty);
+        set => SetValue(ValueDescriptionProperty, value);
+    }
+
     /// <summary>Raised whenever the effective (clamped, snapped) value changes.</summary>
 #pragma warning disable S3264 // Subscribed from XAML (ValueChanged="OnLimitChanged") and tests.
     public event EventHandler? ValueChanged;
@@ -73,24 +83,20 @@ public sealed class NumberPicker : ContentView
     public Button DecrementButton { get; }
     public Button IncrementButton { get; }
 
-    private static Button CreateStepButton(string glyph, string description)
-    {
-        var button = new Button
+    private static Button CreateStepButton(string glyph) =>
+        new()
         {
             Text = glyph,
             FontFamily = "FluentIcons",
             FontSize = 20,
             Style = AppButtonStyles.CompactIcon,
         };
-        SemanticProperties.SetDescription(button, description);
-        return button;
-    }
 
     private bool _entryEdited;
 
     public NumberPicker()
     {
-        DecrementButton = CreateStepButton(FluentUI.line_horizontal_1_20_regular, "הקטנת הערך");
+        DecrementButton = CreateStepButton(FluentUI.line_horizontal_1_20_regular);
         DecrementButton.Clicked += (_, _) => Step(-1);
 
         ValueEntry = new Entry
@@ -101,12 +107,11 @@ public sealed class NumberPicker : ContentView
             WidthRequest = 72,
             FontSize = 15,
         };
-        SemanticProperties.SetDescription(ValueEntry, "ערך מספרי");
         ValueEntry.TextChanged += (_, _) => _entryEdited = true;
         ValueEntry.Completed += (_, _) => CommitEntry();
         ValueEntry.Unfocused += (_, _) => CommitEntry();
 
-        IncrementButton = CreateStepButton(FluentUI.add_20_regular, "הגדלת הערך");
+        IncrementButton = CreateStepButton(FluentUI.add_20_regular);
         IncrementButton.Clicked += (_, _) => Step(1);
 
         // Keep the control visually stable across RTL: decrement on the left,
@@ -126,8 +131,18 @@ public sealed class NumberPicker : ContentView
         row.Add(IncrementButton, 2);
         Content = row;
 
+        UpdateDescriptions();
         RefreshEntryText();
         RefreshButtonStates();
+    }
+
+    private void UpdateDescriptions()
+    {
+        var description = ValueDescription;
+        var hasDescription = !string.IsNullOrWhiteSpace(description);
+        SemanticProperties.SetDescription(ValueEntry, hasDescription ? description : "ערך מספרי");
+        SemanticProperties.SetDescription(DecrementButton, hasDescription ? $"הקטנת הערך: {description}" : "הקטנת הערך");
+        SemanticProperties.SetDescription(IncrementButton, hasDescription ? $"הגדלת הערך: {description}" : "הגדלת הערך");
     }
 
     private void Step(int direction)

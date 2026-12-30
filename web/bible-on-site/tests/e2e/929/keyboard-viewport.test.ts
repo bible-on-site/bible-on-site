@@ -19,6 +19,13 @@ test("keeps search, the reader and its chapter picker usable at keyboard height"
 		/(?:^|,\s*)interactive-widget=resizes-content(?:,|$)/,
 	);
 	const input = page.getByRole("searchbox", { name: "מונח חיפוש" });
+	// The server-rendered search input is intentionally enabled for the no-JS
+	// form fallback. Wait for the shared header control's hydration witness so
+	// this test exercises the hydrated client search path rather than racing it
+	// into a full native form navigation.
+	await expect(
+		page.getByRole("button", { name: "התאמות נגישות" }),
+	).toBeEnabled();
 	await input.click();
 	// Desktop Chromium cannot open a native touch keyboard.
 	await page.setViewportSize({ width: 1024, height: 460 });

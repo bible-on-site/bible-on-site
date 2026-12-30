@@ -1,9 +1,15 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import {
+	isCI,
+	shouldMeasureCov,
+} from "../../../shared/tests-util/environment.mjs";
 import type {
 	TurnInput,
 	TurnLongAnimationFrame,
 	TurnSamples,
 } from "./turn-metrics";
+
+export const flipBookMountTimeoutMs = isCI || shouldMeasureCov ? 60_000 : 20_000;
 
 declare global {
 	interface Window {
@@ -19,6 +25,7 @@ declare global {
 			recordLongFrames: (entries: PerformanceEntry[]) => void;
 			raf: number;
 			listener: (event: Event) => void;
+			moveListener: (event: PointerEvent) => void;
 			eventType: string;
 			startedVisibility: DocumentVisibilityState;
 			startedFocused: boolean;
@@ -35,6 +42,7 @@ export async function startTurnProbe(page: Page, gesture: "drag" | "toolbar") {
 	await page.evaluate((inputGesture) => {
 		if (window.__seferTurns) throw new Error("Turn probe already running");
 		performance.mark("sefer-qualification:begin");
+		let dragPointer: number | undefined;
 		const probe = {
 			inputs: [] as TurnInput[],
 			frames: [] as number[],
@@ -70,6 +78,21 @@ export async function startTurnProbe(page: Page, gesture: "drag" | "toolbar") {
 			},
 			raf: 0,
 			eventType: inputGesture === "drag" ? "pointerdown" : "click",
+			moveListener: (event: PointerEvent) => {
+				if (
+					!event.isTrusted ||
+					event.pointerId !== dragPointer ||
+					!(event.buttons & 1)
+				)
+					return;
+				const input = probe.inputs.at(-1);
+				if (!input || input.settled !== null) return;
+				input.firstMove = {
+					at: event.timeStamp,
+					receivedAt: performance.now(),
+				};
+				dragPointer = undefined;
+			},
 			listener: (event: Event) => {
 				const selector =
 					inputGesture === "drag"
@@ -80,8 +103,12 @@ export async function startTurnProbe(page: Page, gesture: "drag" | "toolbar") {
 					!event.target.closest(selector)
 				)
 					return;
+				if (inputGesture === "drag" && event instanceof PointerEvent) {
+					dragPointer = event.pointerId;
+				}
 				probe.inputs.push({
 					at: event.timeStamp,
+					receivedAt: performance.now(),
 					trusted: event.isTrusted,
 					chapter: Number(location.pathname.split("/").at(-1)),
 					firstMotion: null,
@@ -102,6 +129,12 @@ export async function startTurnProbe(page: Page, gesture: "drag" | "toolbar") {
 			probe.observer.observe({ type: "long-animation-frame", buffered: true });
 		}
 		document.addEventListener(probe.eventType, probe.listener, true);
+		if (inputGesture === "drag") {
+			document.addEventListener("pointermove", probe.moveListener, {
+				capture: true,
+				passive: true,
+			});
+		}
 		// Observe background scheduling without polling or filtering slow frames.
 		document.addEventListener("visibilitychange", probe.visibilityListener);
 		let previous: number | null = null;
@@ -146,6 +179,7 @@ export async function stopTurnProbe(page: Page): Promise<TurnSamples> {
 		window.__seferTurns = undefined;
 		cancelAnimationFrame(probe.raf);
 		document.removeEventListener(probe.eventType, probe.listener, true);
+		document.removeEventListener("pointermove", probe.moveListener, true);
 		document.removeEventListener("visibilitychange", probe.visibilityListener);
 		if (probe.observer) {
 			// A blocked animation callback is reported after its rendering phase.
@@ -238,4 +272,21 @@ export async function waitForVisibleTurnContent(page: Page) {
 		timeout: 5_000,
 		polling: "raf",
 	});
+}
+
+/**
+ * The initial turn runway deliberately rejects navigation input until its
+ * first leaves are prepared. The toolbar exposes that state publicly by
+ * disabling its navigation controls.
+ */
+export async function waitForFlipBookNavigationInputReady(page: Page) {
+	await expect(page.locator(".flipbook-toolbar-indicator")).toBeEnabled({
+		timeout: flipBookMountTimeoutMs,
+	});
+}
+
+/** Initial-entry synchronization for tests that inject turn input. */
+export async function waitForInitialTurnInputReady(page: Page) {
+	await waitForFlipBookNavigationInputReady(page);
+	await waitForVisibleTurnContent(page);
 }

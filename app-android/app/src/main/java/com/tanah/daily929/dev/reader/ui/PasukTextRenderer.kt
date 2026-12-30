@@ -40,16 +40,42 @@ class PasukRenderStyle(
     /** Whether the pasuk is currently selection-active. */
     val selected: Boolean,
 
+    /** Theme inks of the row. */
+    val palette: Palette = Palette(),
+
+    /** Transient playback/search emphasis of the row. */
+    val emphasis: Emphasis = Emphasis(),
+) {
     /** Whether the dark palette resolves. */
-    val dark: Boolean = false,
+    val dark: Boolean get() = palette.dark
 
     /** The body ink — defaults to the light reading ink. */
-    val bodyInk: Int = BODY_LIGHT_DEFAULT,
+    val bodyInk: Int get() = palette.bodyInk
 
     /** 1-based canonical segment index of the sounding word, null outside playback. */
-    val recitingSegment: Int? = null,
-    val highlightedSegments: IntRange? = null,
-) {
+    val recitingSegment: Int? get() = emphasis.recitingSegment
+
+    /** Canonical segment range highlighted by a scripture search/occurrence landing. */
+    val highlightedSegments: IntRange? get() = emphasis.highlightedSegments
+
+    /** Theme inputs that travel together through the renderer. */
+    class Palette(
+        /** Whether the dark palette resolves. */
+        val dark: Boolean = false,
+
+        /** The body ink — defaults to the light reading ink. */
+        val bodyInk: Int = BODY_LIGHT_DEFAULT,
+    )
+
+    /** Transient row emphasis inputs that travel together through the renderer. */
+    class Emphasis(
+        /** 1-based canonical segment index of the sounding word, null outside playback. */
+        val recitingSegment: Int? = null,
+
+        /** Canonical segment range highlighted by a scripture search/occurrence landing. */
+        val highlightedSegments: IntRange? = null,
+    )
+
     /** Style constants. */
     companion object {
         /** The default light body ink — resolved before the object exists. */

@@ -127,6 +127,10 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
     /// </summary>
     private void SetupPlatformChrome()
     {
+#if WINDOWS
+        UnitNavigationButtons.ConfigureSurfaceOwner(ResolveBackOwner, FanMenu, PerushimPanel, null,
+            MasoraUnitPickerPopup, ExitFullScreenButton);
+#endif
         _platformChrome = new ReaderPlatformChrome(
             new ReaderPlatformChromeSurfaces
             {
@@ -301,6 +305,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
 
     protected override async void OnAppearing()
     {
+        _analyticsVisit.Begin();
         base.OnAppearing();
         _platformChrome.Appearing();
         _carousel.Appearing();
@@ -339,8 +344,22 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
         base.OnNavigatedFrom(args);
     }
 
-    private void OnReaderListLoaded(object? sender, EventArgs e) =>
+    private void OnReaderListLoaded(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        if (sender is CollectionView keyboardList)
+        {
+            ReaderItemsViewKeyboard.Attach(
+                keyboardList,
+                static item => item is MasoraPasukRow row ? row : null,
+                OnPasukKeyboardActivated,
+                OnPasukRightClicked,
+                OnPasukCopyActivated,
+                true);
+        }
+#endif
         _platformChrome.ReaderSurfaceRealized();
+    }
 
     /// <summary>Loads the initial unit and snaps the carousel to it.</summary>
     private async Task LoadInitialUnitAsync()
@@ -419,6 +438,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
 
     protected override void OnDisappearing()
     {
+        _analyticsVisit.End();
         _platformChrome.Disappearing();
         ResetRecitationSession();
         PreferencesService.Instance.PreferencesChanged -= OnRecitationPreferencesChanged;
@@ -541,6 +561,8 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
     /// </summary>
     public AnalyticsScreen? AnalyticsScreen => null;
 
+    private readonly AnalyticsVisit<(int UnitId, bool ShowingArticles)> _analyticsVisit = new();
+
     /// <summary>
     /// Emits the visible surface's screen_view once the masora unit resolves
     /// (#3378): the reader itself (Masora/{id} + unit heading) or, while the
@@ -553,7 +575,7 @@ public partial class MasoraPage : ContentPage, IQueryAttributable, IAnalyticsScr
         {
             return;
         }
-        AnalyticsScreens.Report(_chrome.IsShowingArticles
+        _analyticsVisit.Report((_viewModel.UnitId, _chrome.IsShowingArticles), () => _chrome.IsShowingArticles
             ? AnalyticsScreens.ForArticlesList("ReaderArticles", ArticlesListScope.Masora,
                 _viewModel.UnitId, _viewModel.Heading)
             : AnalyticsScreens.ForMasora(_viewModel.UnitId, _viewModel.Heading));

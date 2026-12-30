@@ -1,5 +1,7 @@
 package com.tanah.daily929.dev.startup
 
+import com.tanah.daily929.dev.content.AtomicFileRename
+import com.tanah.daily929.dev.content.AtomicTextFile
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.network.GraphQLJson
 import com.tanah.daily929.dev.network.GraphQLOperationException
@@ -39,12 +41,22 @@ internal class StarterSnapshotRepository(
 
     private fun load(cached: StarterSnapshotCache.StarterSnapshot?): StarterSnapshotCache.StarterSnapshot? {
         val revision = cached?.content?.revision
-        if (revision != null && cached.currentGeneration && fetchOrNull(getRevision) == revision) return cached
+        if (revision != null) {
+            val probedRevision = fetchOrNull(getRevision)
+            if (probedRevision == revision && cached.currentGeneration) return cached
+        }
         return fetchOrNull {
             val snapshot = getStarter()
             persist(snapshot)
             onRefresh(snapshot)
-            StarterSnapshotCache.StarterSnapshot(snapshot.perekArticlesCounters, snapshot, currentGeneration = true)
+            StarterSnapshotCache.StarterSnapshot(
+                perekArticlesCounters = snapshot.perekArticlesCounters,
+                content = snapshot,
+                currentGeneration = true,
+                authors = snapshot.authors.map { author ->
+                    StarterSnapshotCache.CachedAuthor(author.id, author.name, author.details)
+                },
+            )
         }
     }
 
@@ -57,17 +69,16 @@ internal class StarterSnapshotRepository(
     }
 
     companion object {
-        fun persist(directory: File, snapshot: GetStarterOperation.StarterSnapshot) {
+        /** Persists [snapshot] through the platform atomic-replacement edge supplied by the caller. */
+        fun persist(
+            directory: File,
+            snapshot: GetStarterOperation.StarterSnapshot,
+            atomicRename: AtomicFileRename,
+        ) {
             val target = File(directory, StarterSnapshotCache.CACHE_FILE_NAME)
-            val pending = File.createTempFile("starter-cache-", ".json", directory)
-            try {
-                val serializer = GetStarterOperation.StarterSnapshot.serializer()
-                val json = GraphQLJson.format.encodeToJsonElement(serializer, snapshot)
-                pending.writeText(JsonObject(mapOf("starter" to json)).toString())
-                if (!pending.renameTo(target)) throw IOException("Cannot replace starter cache")
-            } finally {
-                pending.delete()
-            }
+            val serializer = GetStarterOperation.StarterSnapshot.serializer()
+            val json = GraphQLJson.format.encodeToJsonElement(serializer, snapshot)
+            AtomicTextFile.write(target, JsonObject(mapOf("starter" to json)).toString(), atomicRename)
         }
     }
 }

@@ -33,7 +33,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tanah.daily929.dev.calendar.HebrewCalendar.HebrewDate
 import com.tanah.daily929.dev.calendar.learning.CalendarCell
+import com.tanah.daily929.dev.calendar.learning.dayLabel
+import com.tanah.daily929.dev.calendar.learning.shabbatDescription
+import com.tanah.daily929.dev.calendar.learning.todayDescription
 import com.tanah.daily929.dev.shell.automationResourceId
 
 private const val CELL_HEIGHT = 58
@@ -72,7 +76,7 @@ internal fun WeekdayHeader(style: CalendarGridStyle) {
 
 /** One week; the forced-RTL layout places its first cell, Sunday, on the right. */
 @Composable
-internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (Int) -> Unit) {
+internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, onOpen: (HebrewDate, Int) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -90,19 +94,25 @@ internal fun CalendarWeek(cells: List<CalendarCell?>, style: CalendarGridStyle, 
 }
 
 @Composable
-private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int) -> Unit, modifier: Modifier) {
+private fun DayCell(
+    cell: CalendarCell,
+    style: CalendarGridStyle,
+    onOpen: (HebrewDate, Int) -> Unit,
+    modifier: Modifier,
+) {
     val perekId = cell.perekId
+    val description = cell.todayDescription()
     val surface = modifier
         .padding(1.dp)
         .heightIn(min = CELL_HEIGHT.dp)
         .alpha(if (cell.isDimmed) DIMMED_ALPHA else 1f)
         .cellFrame(cell)
     val interactive = if (perekId == null) {
-        surface.semantics(mergeDescendants = true) { contentDescription = cell.description }
+        surface.semantics(mergeDescendants = true) { contentDescription = description }
     } else {
         surface
-            .clickable { onOpen(perekId) }
-            .semantics { contentDescription = cell.description }
+            .clickable { onOpen(cell.date, perekId) }
+            .semantics { contentDescription = description }
     }
     Column(
         modifier = (if (style == CalendarGridStyle.MINI) {
@@ -113,21 +123,27 @@ private fun DayCell(cell: CalendarCell, style: CalendarGridStyle, onOpen: (Int) 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        DayCellContent(cell, style)
+        DayCellContent(cell, style, perekId?.let { { date -> onOpen(date, it) } })
     }
 }
 
 @Composable
-private fun DayCellContent(cell: CalendarCell, style: CalendarGridStyle) {
+private fun DayCellContent(cell: CalendarCell, style: CalendarGridStyle, onOpen: ((HebrewDate) -> Unit)?) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        val marker = if (cell.isEstimated) "*" else ""
-        listOf(cell.dayText, cell.mergedDayText).filter { it.isNotEmpty() }.forEach { day ->
+        listOfNotNull(cell.date, cell.shabbatDate).forEach { date ->
+            val numeral = Modifier.weight(1f).miniPart(style, "MiniMonthDayText")
             Text(
-                text = day + marker,
+                text = cell.dayLabel(date),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).miniPart(style, "MiniMonthDayText"),
+                modifier = if (date == cell.shabbatDate && onOpen != null) {
+                    numeral.clickable { onOpen(date) }.semantics {
+                        contentDescription = cell.shabbatDescription(date)
+                    }
+                } else {
+                    numeral
+                },
             )
         }
     }

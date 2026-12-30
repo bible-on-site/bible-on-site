@@ -38,6 +38,8 @@
 		"playwright.base.config.ts",
 		"playwright.e2e.config.ts",
 		"playwright.perf.config.ts",
+		"playwright.android-osk.config.ts",
+		"playwright.android-osk-global-setup.ts",
 		".next/dev/types/**/*.ts"
 	],
 	"exclude": ["node_modules", ".next/dev/types/validator.ts"]

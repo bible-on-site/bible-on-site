@@ -36,7 +36,7 @@ import {
 import { discoverSuiteTests, parseTestSource } from "./xunit-discovery.ts";
 import { downloadArtifact, extractZip, findArtifact } from "./github.ts";
 import { fingerprintSource } from "./fingerprint.ts";
-import { parseNameStatusZ } from "./e2e-impact.ts";
+import { parseNameStatusZ, resolveDiff } from "./e2e-impact.ts";
 import type {
 	ExecCoverageTest,
 	ExecCoverageTree,
@@ -416,6 +416,25 @@ describe("selectTests fallbacks", () => {
 });
 
 describe("selectTests mapping", () => {
+	test("the packaged taamim mapping triggers the full mobile suite", () => {
+		const { runAllOnChange } = loadRules(fileURLToPath(
+			new URL("../../../../app/mobile-e2e/e2e-impact.json", import.meta.url),
+		));
+		const path = "web/shared/taamim/aseret-hadibrot.json";
+		const rules = { ...RULES, runAllOnChange };
+		const manifest = select({
+			rules,
+			changedFiles: [{ path, status: "modified" }],
+		});
+		assert.deepEqual(manifest.fallbacks, [`global-trigger:${path}`]);
+		assert.equal(manifest.selectAll, true);
+		const sibling = select({
+			rules,
+			changedFiles: [{ path: `${path}.bak`, status: "modified" }],
+		});
+		assert.deepEqual(selectedIds(sibling), RULES.alwaysRun);
+	});
+
 	test("a covered file selects only the tests that recorded it", () => {
 		const manifest = select({
 			changedFiles: [{ path: "app/BibleOnSite/Controls/FloatingSearchBar.xaml", status: "modified" }],
@@ -1992,7 +2011,7 @@ describe("plan CLI", () => {
 		writeFileSync(manifestPath, JSON.stringify(manifest));
 	};
 
-	const runPlan = (dir: string, extraArgs: string[] = []) => {
+	const runPlan = (dir: string, extraArgs: string[] = [], env: NodeJS.ProcessEnv = {}) => {
 		const manifestPath = join(dir, "selection-manifest.json");
 		const planPath = join(dir, "android-shard-plan.json");
 		const shards = join(dir, "shards");
@@ -2010,7 +2029,7 @@ describe("plan CLI", () => {
 			"--out", planPath,
 			"--shard-dir", shards,
 			...extraArgs,
-		], { encoding: "utf8" });
+		], { encoding: "utf8", env: { ...process.env, ...env } });
 		return { result, planPath, shards };
 	};
 
@@ -2033,6 +2052,21 @@ describe("plan CLI", () => {
 					entry.reasons.length === 1 && entry.reasons[0] === `shard:${shardNumber}`));
 				assert(Buffer.from(readFileSync(shardPath)).toString("base64").length < 128 * 1024);
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("labels the plan summary with the requested platform", () => {
+		const dir = mkdtempSync(join(tmpdir(), "e2e-impact-plan-summary-"));
+		try {
+			writeAndroidManifest(dir);
+			const summaryPath = join(dir, "summary.md");
+			const { result } = runPlan(dir, [], { GITHUB_STEP_SUMMARY: summaryPath });
+			assert.equal(result.status, 0, result.stderr);
+			const summary = readFileSync(summaryPath, "utf8");
+			assert.match(summary, /^### android shard plan — shadow mode$/m);
+			assert.doesNotMatch(summary, /### iOS shard plan/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -2142,5 +2176,86 @@ describe("selectTests shared coverage", () => {
 			"Suite.Pilot.Search",
 			"Suite.Pilot.Startup",
 		]);
+	});
+});
+
+describe("resolveDiff compare-base", () => {
+	const HEAD = "a".repeat(40);
+	const SNAPSHOT = "b".repeat(40);
+	const PR_BASE = "c".repeat(40);
+
+	async function captureCompare(flags: Map<string, string>) {
+		const calls: { base: string; head: string }[] = [];
+		const result = await resolveDiff(
+			flags,
+			SNAPSHOT,
+			HEAD,
+			async (_repo, base, head) => {
+				calls.push({ base, head });
+				return {
+					status: "ahead",
+					mergeBaseSha: base,
+					files: [],
+					truncated: false,
+				};
+			},
+		);
+		return { calls, result };
+	}
+
+	function compareFlags(extra: Record<string, string> = {}) {
+		return new Map<string, string>([
+			["compare", "true"],
+			["repo", "bible-on-site/bible-on-site"],
+			...Object.entries(extra),
+		]);
+	}
+
+	async function withToken<T>(run: () => Promise<T>): Promise<T> {
+		const hadToken = "GH_TOKEN" in process.env;
+		const original = process.env.GH_TOKEN;
+		process.env.GH_TOKEN = "test-token";
+		try {
+			return await run();
+		} finally {
+			if (hadToken) process.env.GH_TOKEN = original;
+			else delete process.env.GH_TOKEN;
+		}
+	}
+
+	test("compare starts at the snapshot sha when no compare-base is given", async () => {
+		await withToken(async () => {
+			const { calls } = await captureCompare(compareFlags());
+			assert.deepEqual(calls, [{ base: SNAPSHOT, head: HEAD }]);
+		});
+	});
+
+	test("--compare-base overrides the compare start so a pull request diffs only its own change", async () => {
+		await withToken(async () => {
+			const { calls, result } = await captureCompare(
+				compareFlags({ "compare-base": PR_BASE }),
+			);
+			assert.deepEqual(calls, [{ base: PR_BASE, head: HEAD }]);
+			assert.equal(result.problem, null);
+		});
+	});
+
+	test("a diverged compare reports the overriding base rather than the snapshot", async () => {
+		await withToken(async () => {
+			const result = await resolveDiff(
+				compareFlags({ "compare-base": PR_BASE }),
+				SNAPSHOT,
+				HEAD,
+				async () => ({
+					status: "diverged",
+					mergeBaseSha: PR_BASE,
+					files: [],
+					truncated: false,
+				}),
+			);
+			assert.equal(result.problem?.kind, "not-ancestor");
+			assert.ok(result.problem?.reason.includes(PR_BASE));
+			assert(!result.problem?.reason.includes(SNAPSHOT));
+		});
 	});
 });

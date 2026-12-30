@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { TABLET_MIN_WIDTH } from "@/hooks/useIsWideEnough";
 import { isPasukCitationHash } from "@/lib/pasuk-anchor";
 import type { PerekViewMode } from "@/lib/perek-view-preference";
 
@@ -94,15 +95,17 @@ export function useSeferBookToggleState() {
  */
 export function useSeferNarrowFallback(
 	isWideEnough: boolean | undefined,
-	everToggled: boolean,
+	bookMounted: boolean,
 ) {
 	const [preserveMountedBook, setPreserveMountedBook] = useState(false);
-	useEffect(() => {
-		if (isWideEnough === true && everToggled) {
-			setPreserveMountedBook(true);
-		}
-	}, [isWideEnough, everToggled]);
-	return isWideEnough === false && everToggled && preserveMountedBook;
+	if (
+		!preserveMountedBook &&
+		bookMounted &&
+		(isWideEnough ?? globalThis.innerWidth >= TABLET_MIN_WIDTH)
+	) {
+		setPreserveMountedBook(true);
+	}
+	return isWideEnough === false && preserveMountedBook;
 }
 
 /** Apply the initial `?book` URL state once unless the user already toggled. */

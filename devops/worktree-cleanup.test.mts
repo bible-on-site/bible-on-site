@@ -38,6 +38,7 @@ import {
 	splitStatus,
 	sweepableContainer,
 	trackedFiles,
+	withRetry,
 } from "./worktree-cleanup.mts";
 
 const PORCELAIN = `worktree C:/repo/main
@@ -474,6 +475,7 @@ describe("heavyDirs", () => {
 			for (const dir of [
 				["app-android", "build"],
 				["app-android", "app", "build"],
+				["app-android", "buildSrc", "build"],
 				["app", "extensions", "AssetPackDownloader", "build"],
 				["app-android", "unconfigured", "build"],
 				["web", "bible-on-site", "build"],
@@ -484,6 +486,7 @@ describe("heavyDirs", () => {
 				[
 					join(root, "app-android", "app", "build"),
 					join(root, "app-android", "build"),
+					join(root, "app-android", "buildSrc", "build"),
 					join(root, "app", "extensions", "AssetPackDownloader", "build"),
 				].sort(),
 			);
@@ -942,6 +945,13 @@ describe("isRegenerableIgnored", () => {
 			);
 			assert.ok(isRegenerableIgnored("app-android/build/"));
 			assert.ok(isRegenerableIgnored("app-android/build/intermediates/x"));
+			// buildSrc is a Gradle build of its own whose output carries the
+			// project's convention plugins — same producer ownership as the
+			// app module's build directory.
+			assert.ok(isRegenerableIgnored("app-android/buildSrc/build/"));
+			assert.ok(
+				isRegenerableIgnored("app-android/buildSrc/build/libs/x.jar"),
+			);
 			assert.ok(
 				isRegenerableIgnored("app/extensions/AssetPackDownloader/build/"),
 			);
@@ -1759,5 +1769,37 @@ describe("isIgnoredDir", () => {
 		} finally {
 			rmSync(repo, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("withRetry", () => {
+	it("returns the first non-null result without retrying", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return "ok";
+		}, 3, 0);
+		assert.equal(out, "ok");
+		assert.equal(calls, 1);
+	});
+
+	it("retries past transient nulls up to the attempt budget", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return calls < 3 ? null : "recovered";
+		}, 3, 0);
+		assert.equal(out, "recovered");
+		assert.equal(calls, 3);
+	});
+
+	it("returns null when every attempt fails", () => {
+		let calls = 0;
+		const out = withRetry(() => {
+			calls += 1;
+			return null;
+		}, 3, 0);
+		assert.equal(out, null);
+		assert.equal(calls, 3);
 	});
 });

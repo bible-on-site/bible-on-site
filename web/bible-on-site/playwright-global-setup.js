@@ -6,17 +6,31 @@ const BENCHMARK_OUTPUT_DIR = resolve(
 	".playwright-report/perf/bencher",
 );
 const BENCHMARK_OUTPUT_FILE = resolve(BENCHMARK_OUTPUT_DIR, "benchmark.json");
+const PERUSH_READS = "api/tanah/perush-reads";
+// Exercise the reader's read-only commentary handler. GET returns 405.
+const PERUSH_REQUEST = {
+	method: "POST",
+	redirect: "error",
+	headers: { "Content-Type": "application/json" },
+	body: JSON.stringify({ read: "notes", perekId: 1, perushIds: [1] }),
+};
 
-// Routes to warm up before running e2e tests with coverage.
-// Every dynamic route pattern gets one sequential hit so its static-paths
-// resolution finishes before parallel workers start — concurrent first-hits
-// race a non-atomic .next/prerender-manifest.json write (vercel/next.js#96259)
-// and surface in the browser as "Unexpected end of JSON input" (#2005).
+// Routes to warm up before exercising a dev server. Every dynamic route
+// pattern gets one sequential hit so its static-paths resolution finishes
+// before parallel workers start — concurrent first-hits race a non-atomic
+// .next/prerender-manifest.json write (vercel/next.js#96259) and surface in
+// the browser as "Unexpected end of JSON input" (#2005). The same warmup keeps
+// Next's per-route cold compilation outside the unchanged 20s interaction
+// deadline; that compile is dev-server harness work, not application behavior.
 const WARMUP_ROUTES = [
 	"",
 	// The home page fetches push capabilities while navigating to the reader.
 	// Finish cold API compilation before it can block that browser navigation.
 	"api/push/subscription",
+	// Search results are loaded by a separate route handler after the page's
+	// first interaction. Compile that handler before the search tests submit.
+	`api/search?q=${encodeURIComponent("בראשית")}&limit=10&type=perek`,
+	PERUSH_READS,
 	"929",
 	"929/1",
 	"929/188",
@@ -29,28 +43,50 @@ const WARMUP_ROUTES = [
 	`929/authors/${encodeURIComponent("הרב לדוגמא שליטא")}`,
 	// pedia/[slug]
 	`pedia/${encodeURIComponent("יעקב")}`,
+	// Search and multi-unit reader navigation compile their own dev bundles.
+	"search?type=perek",
+	`${encodeURIComponent("מסורה")}/1`,
+	`${encodeURIComponent("פרשה")}/${encodeURIComponent("בראשית")}`,
+	encodeURIComponent("תיקון-קוראים"),
+	`${encodeURIComponent("תיקון-קוראים")}/${encodeURIComponent("נח")}`,
+	// The moadim detail's first dev-server hit resolves generateStaticParams
+	// and reads the catalogue before rendering. Resolve both before parallel
+	// workers instead of letting that first hit queue behind their work.
+	encodeURIComponent("מועדים"),
+	`${encodeURIComponent("מועדים")}/${encodeURIComponent("פסח")}`,
+	// The fullscreen FlipBook debug surface compiles its own heavy route. Keep
+	// that first hit out of the landmark/header specs' unchanged page budget.
+	"dev/sefer/1",
 	// [section]
 	"tos",
 ];
 
 /**
  * Warm up the server by making requests to key routes.
- * This helps stabilize tests when running with coverage instrumentation,
- * which adds overhead that can cause timeouts on cold starts.
- * @param {string | undefined} baseURL configured server URL (per-worktree port)
+ * This keeps dev-server compilation and dynamic-route resolution out of the
+ * unchanged per-test interaction budget.
+ * @param {import('@playwright/test').FullConfig} config
  */
-async function warmUpServer(baseURL) {
-	// Playwright loads global setup through a separate transform from its config.
-	// Read the flag here so its ESM transform cannot change the shared module's exports.
-	if (process.env.MEASURE_COV !== "1") {
+async function warmUpServer(config) {
+	// Production standalone suites warm or measure their routes deliberately.
+	// Only dev-server runs pay Next's per-route cold compilation in tests.
+	if (config.webServer?.command?.includes("--standalone")) {
 		return;
 	}
+	const baseURL = config.projects?.[0]?.use?.baseURL;
 	if (!baseURL) {
 		console.warn("[global-setup] No baseURL configured, skipping warmup");
 		return;
 	}
 
-	console.log("[global-setup] Warming up server for coverage run...");
+	// webServerUrl fixes the host. Only the isolated checkout port varies.
+	const configured = new URL(baseURL);
+	const server = new URL("http://127.0.0.1/");
+	server.port = configured.port;
+	if (configured.origin !== server.origin) {
+		throw new Error("Expected the local Playwright dev server");
+	}
+	console.log("[global-setup] Warming up dev-server routes...");
 
 	// Wait for server to be ready
 	const maxRetries = 30;
@@ -58,7 +94,7 @@ async function warmUpServer(baseURL) {
 
 	for (let i = 0; i < maxRetries; i++) {
 		try {
-			const response = await fetch(`${baseURL}/`);
+			const response = await fetch(server, { redirect: "manual" });
 			if (response.ok) {
 				break;
 			}
@@ -77,7 +113,11 @@ async function warmUpServer(baseURL) {
 	// Warm up each route sequentially to avoid overwhelming the dev server
 	for (const route of WARMUP_ROUTES) {
 		try {
-			const response = await fetch(`${baseURL}/${route}`);
+			// The /929 GET intentionally redirects to today's chapter.
+			const response = await fetch(
+				new URL(route, server),
+				route === PERUSH_READS ? PERUSH_REQUEST : undefined,
+			);
 			if (response.ok) {
 				// Consume the response body to ensure full page generation
 				await response.text();
@@ -104,6 +144,6 @@ module.exports = async function globalSetup(config) {
 	mkdirSync(BENCHMARK_OUTPUT_DIR, { recursive: true });
 	writeFileSync(BENCHMARK_OUTPUT_FILE, "{}", "utf8");
 
-	// Warm up server when running with coverage
-	await warmUpServer(config.projects?.[0]?.use?.baseURL);
+	// Warm dev-server routes outside the measured interaction budget
+	await warmUpServer(config);
 };

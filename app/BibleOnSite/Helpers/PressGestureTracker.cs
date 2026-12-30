@@ -45,6 +45,17 @@ public sealed class PressGestureTracker
 
     public void Abort() => Cancel();
 
+    /// <summary>
+    /// Consumes the fired long-press marker once the release's click decision
+    /// has been made, so a later keyboard/UIA activation is not suppressed.
+    /// </summary>
+    public bool ConsumeLongPress()
+    {
+        var fired = LongPressFired;
+        LongPressFired = false;
+        return fired;
+    }
+
     public bool End()
     {
         var tapped = TouchActive && !LongPressFired;

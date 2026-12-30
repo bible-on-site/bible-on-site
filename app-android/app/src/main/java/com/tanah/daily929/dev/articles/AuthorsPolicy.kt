@@ -1,7 +1,7 @@
 package com.tanah.daily929.dev.articles
 
 import com.tanah.daily929.dev.network.ReaderAuthor
-import com.tanah.daily929.dev.reader.perushim.SearchText
+import com.tanah.daily929.dev.search.SearchText
 import java.text.Collator
 import java.util.Locale
 

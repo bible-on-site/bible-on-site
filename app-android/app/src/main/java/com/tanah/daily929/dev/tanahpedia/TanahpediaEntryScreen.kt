@@ -2,7 +2,9 @@ package com.tanah.daily929.dev.tanahpedia
 
 import android.graphics.Typeface
 import android.text.Html
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.text.style.URLSpan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,51 +30,69 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.tanah.daily929.dev.analytics.AnalyticsScreens
+import com.tanah.daily929.dev.analytics.AnalyticsVisit
 import com.tanah.daily929.dev.calendar.Gematria
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.progress.ReadingProgressEngine
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.shell.automationResourceId
 
+/** Resolves the entry analytics state; unresolved and non-canonical states keep the stable family. */
+internal fun pediaEntryAnalyticsScreen(value: PediaEntryResult?) = when (value) {
+    is PediaEntryResult.Found -> AnalyticsScreens.forPediaEntry(value.detail.uniqueName, value.detail.title)
+    is PediaEntryResult.Ambiguous -> AnalyticsScreens.forPediaEntry(null, null)
+    PediaEntryResult.NotFound -> AnalyticsScreens.forPediaEntry(null, null)
+    null -> null
+}
+
 @Composable
 internal fun TanahpediaEntryScreen(
     slug: String,
     repository: TanahpediaRepository,
-    back: () -> Unit,
-    openEntry: (String) -> Unit,
-    openLink: (String) -> Unit,
-    source: (Int) -> String?,
-    openOccurrence: (PediaOccurrenceTarget) -> Unit,
+    actions: PediaEntryActions,
     fontScale: Float,
     modifier: Modifier,
 ) {
     var state by remember(slug) { mutableStateOf<PediaLoad<PediaEntryResult>>(PediaLoad.Loading) }
     var attempt by remember(slug) { mutableIntStateOf(0) }
+    val value = (state as? PediaLoad.Ready)?.value
+    val analyticsVisit = remember(slug) { AnalyticsVisit<String>() }
+    DisposableEffect(analyticsVisit) {
+        analyticsVisit.begin()
+        onDispose { analyticsVisit.end() }
+    }
+    LaunchedEffect(analyticsVisit, value) {
+        analyticsVisit.report(slug) { pediaEntryAnalyticsScreen(value) }
+    }
     LaunchedEffect(repository, slug, attempt) {
         state = PediaLoad.Loading
         state = loadPedia { repository.entry(slug) }
     }
     Column(modifier.padding(horizontal = 16.dp)) {
-        val value = (state as? PediaLoad.Ready)?.value
         val title = (value as? PediaEntryResult.Found)?.detail?.title ?: "תנכפדיה"
-        PediaTopBar(title, "TanahpediaEntryMenuButton", null, back)
+        PediaTopBar(title, "TanahpediaEntryMenuButton", null, actions.back)
         PediaLoadStatus(state) { attempt++ }
         when (value) {
-            is PediaEntryResult.Found -> PediaEntryContent(
-                value.detail, repository, openEntry, openLink, source, openOccurrence, fontScale,
-            )
+            is PediaEntryResult.Found -> PediaEntryContent(value.detail, repository, actions, fontScale)
             is PediaEntryResult.Ambiguous -> {
                 PediaHeading("בחרו ערך")
                 value.targets.forEach { target ->
-                    TextButton(onClick = { openEntry(target.uniqueName) }) { PediaText(target.label ?: target.title) }
+                    TextButton(onClick = { actions.openEntry(target.uniqueName) }) {
+                        PediaText(target.label ?: target.title)
+                    }
                 }
             }
             PediaEntryResult.NotFound -> PediaText("הערך לא נמצא")
@@ -84,10 +105,7 @@ internal fun TanahpediaEntryScreen(
 private fun PediaEntryContent(
     detail: PediaDetail,
     repository: TanahpediaRepository,
-    openEntry: (String) -> Unit,
-    openLink: (String) -> Unit,
-    source: (Int) -> String?,
-    openOccurrence: (PediaOccurrenceTarget) -> Unit,
+    actions: PediaEntryActions,
     fontScale: Float,
 ) {
     val scroll = rememberScrollState()
@@ -101,12 +119,16 @@ private fun PediaEntryContent(
             PediaText(it, Modifier.automationResourceId("TanahpediaReadingTimeBadge"))
         }
         detail.orderedImages.forEach { link ->
-            key(link.image.imageId) { PediaImageCard(link.image, openLink) }
+            key(link.image.imageId) { PediaImageCard(link.image, actions.openLink) }
         }
         if (detail.entities.any { it.entityType == "PLACE" }) TanahpediaPlaceMapSection(repository, detail.id)
-        PediaEntryFamily(repository, detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId, openEntry)
+        PediaEntryFamily(
+            repository,
+            detail.entities.firstOrNull { it.entityType == "PERSON" }?.entityId,
+            actions.openEntry,
+        )
         detail.content?.takeIf { it.isNotBlank() }?.let { html ->
-            PediaHtml(html, openLink, fontScale, Modifier.onGloballyPositioned {
+            PediaHtml(html, actions.openLink, fontScale, Modifier.fillMaxWidth().onGloballyPositioned {
                 progress.bodyTop = it.positionInRoot().y - progress.top + scroll.value
                 progress.bodyHeight = it.size.height
             })
@@ -115,7 +137,7 @@ private fun PediaEntryContent(
             PediaHeading("ישויות מקושרות")
             detail.entities.forEach { PediaText(it.entityName) }
         }
-        PediaOccurrences(detail.occurrences, source, openOccurrence)
+        PediaOccurrences(detail.occurrences, actions.source, actions.openOccurrence)
     }
 }
 
@@ -204,12 +226,26 @@ private fun PediaFamilyGroup(label: String, relatives: List<PediaFamilyEdge>, op
 
 @Composable
 internal fun PediaHtml(html: String, openLink: (String) -> Unit, scale: Float = 1f, modifier: Modifier = Modifier) {
-    val parsed = remember(html) { Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT) }
     val style = MaterialTheme.typography.bodyLarge
     val links = TextLinkStyles(
         SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline),
     )
-    val text = buildAnnotatedString {
+    val text = remember(html, links, openLink) { pediaHtmlText(html, links, openLink) }
+    Text(
+        text,
+        modifier,
+        style = style.copy(
+            fontSize = style.fontSize * scale,
+            lineHeight = style.lineHeight * scale,
+            textAlign = TextAlign.Start,
+            textDirection = TextDirection.Rtl,
+        ),
+    )
+}
+
+internal fun pediaHtmlText(html: String, links: TextLinkStyles, openLink: (String) -> Unit): AnnotatedString {
+    val parsed = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+    return buildAnnotatedString {
         append(parsed.toString())
         parsed.getSpans(0, length, URLSpan::class.java).forEach { span ->
             addLink(
@@ -225,6 +261,14 @@ internal fun PediaHtml(html: String, openLink: (String) -> Unit, scale: Float = 
                 parsed.getSpanStart(span), parsed.getSpanEnd(span),
             )
         }
+        parsed.getSpans(0, length, RelativeSizeSpan::class.java).forEach { span ->
+            addStyle(SpanStyle(fontSize = span.sizeChange.em), parsed.getSpanStart(span), parsed.getSpanEnd(span))
+        }
+        parsed.getSpans(0, length, UnderlineSpan::class.java).forEach { span ->
+            addStyle(
+                SpanStyle(textDecoration = TextDecoration.Underline),
+                parsed.getSpanStart(span), parsed.getSpanEnd(span),
+            )
+        }
     }
-    Text(text, modifier, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale))
 }

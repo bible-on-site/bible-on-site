@@ -1,14 +1,18 @@
 "use client";
-import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+	type ComponentProps,
+	Suspense,
+	lazy,
 	startTransition,
+	use,
 	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { browser } from "react-dom";
 import { getSeferPresentationData } from "@/app/929/[number]/actions";
 import { SeferLoadingIndicator } from "@/app/components/reading/SeferLoadingIndicator";
 import type { PerekObj } from "@/data/perek-dto";
@@ -34,7 +38,6 @@ import type { PerekIllustration } from "@/lib/seo/perek-illustrations";
 import type { PerekEntityReference } from "@/lib/tanahpedia/service";
 import ReadModeToggler from "./ReadModeToggler";
 import styles from "./sefer-composite.module.css";
-import { warmSeferBookResources } from "./sefer-book-warmup";
 import {
 	bookPageFromPath,
 	bookPageFromQuery,
@@ -47,20 +50,17 @@ import type { SeferPresentationData } from "./sefer-presentation-data";
 // chunk is fetched asynchronously, which keeps the interaction-to-next-paint
 // well below 200 ms because the browser only needs to paint the light
 // overlay — not mount the entire FlipBook tree — in the same frame.
-const Sefer = dynamic(() => import("./LoadedSefer"), {
-	ssr: false,
-	loading: () => <SeferLoadingIndicator />,
-});
+const Sefer = lazy(() => import("./LoadedSefer"));
 
-// An initial ?book navigation declares book mode in the URL before React
-// hydrates, but the reader's resources otherwise load strictly after the
-// hydration/effect chain — a serial waterfall that left the reader blank
-// past the visible-content deadline on a loaded host (#3972). Bundle
-// evaluation is the earliest moment the URL is readable, so the warm starts
-// here and overlaps hydration.
-/* istanbul ignore if — browser bundle bootstrap: module scope never evaluates in a real browser under jest */
-if (typeof window !== "undefined" && process.env.NODE_ENV !== "test") {
-	warmSeferBookResources();
+function ViewportSefer({
+	isWideEnough,
+	...props
+}: ComponentProps<typeof Sefer> & { isWideEnough: boolean | undefined }) {
+	use(browser("The initial sefer viewport is only known in the browser"));
+	if (!(isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH)) {
+		return null;
+	}
+	return <Sefer {...props} />;
 }
 
 const ClientWrapper = (props: {
@@ -105,6 +105,10 @@ const ClientWrapper = (props: {
 		markUserToggle,
 		hasHandledUserToggle,
 	} = toggleState;
+	const pendingDeepLink = toggled && !hasHandledUserToggle();
+	const bookOpen = currentlyToggled || pendingDeepLink;
+	const bookVisible = bookOpen && isWideEnough !== false;
+	const measureDeepLinkWithCss = pendingDeepLink && isWideEnough === undefined;
 	const [bookPresentation, setBookPresentation] = useState<{
 		sefer: string;
 		data: SeferPresentationData;
@@ -119,7 +123,7 @@ const ClientWrapper = (props: {
 	// intentionally absent from the prerendered payload. Load them only after
 	// the reader is opened; a failed open retried after closing and reopening.
 	useEffect(() => {
-		if (!everToggled || !currentlyToggled) return;
+		if (!bookOpen || !everToggled || isWideEnough !== true) return;
 		if (bookPresentation?.sefer === props.perekObj.sefer) return;
 		let active = true;
 		getSeferPresentationData(props.perekObj.perekId)
@@ -140,8 +144,9 @@ const ClientWrapper = (props: {
 		};
 	}, [
 		bookPresentation?.sefer,
-		currentlyToggled,
+		bookOpen,
 		everToggled,
+		isWideEnough,
 		props.perekObj.perekId,
 		props.perekObj.sefer,
 	]);
@@ -206,28 +211,15 @@ const ClientWrapper = (props: {
 	// the SEO DOM from the rendering pipeline, eliminating the layout
 	// recalculation cost that was causing flip animation lag.
 	useEffect(() => {
-		// `toggled` counts as open even before the activation effect applies
-		// it: the warm bootstrap already hid the flat chapter at module
-		// evaluation for a book deep link, and un-hiding it for the span of
-		// the activation cascade would make the browser lay out a chapter
-		// that is thrown away unread — the exact blocking work the bootstrap
-		// elimination removes (#3972). A user close rewrites the URL, so
-		// `toggled` cannot outlive the close.
 		// Before the hook reports, measure synchronously — the same value it
 		// will compute — so a narrow phone never hides its flat chapter.
-		const widthAllows =
-			isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
-		// `toggled` covers the deep-link activation cascade only. Once the
-		// user has toggled, the URL lags the intent: closing navigates away
-		// from `?book` asynchronously, and keying the scroll lock on the stale
-		// param would keep the document locked until the navigation lands.
-		const pendingDeepLink = toggled && !hasHandledUserToggle();
-		const bookOpen = (currentlyToggled || pendingDeepLink) && widthAllows;
+		const widthAllows = isWideEnough ?? window.innerWidth >= TABLET_MIN_WIDTH;
+		const hideFlatChapter = bookOpen && widthAllows;
 		// Ownership handoff from the parse-time bootstrap: once this effect
 		// runs the application is alive, so the bootstrap's error fallback
 		// must stop un-hiding the flat chapter.
 		document.documentElement.dataset.bookViewOwned = "";
-		if (bookOpen) {
+		if (hideFlatChapter) {
 			document.documentElement.dataset.bookView = "";
 		} else {
 			delete document.documentElement.dataset.bookView;
@@ -238,12 +230,12 @@ const ClientWrapper = (props: {
 		for (const el of document.querySelectorAll<HTMLElement>(
 			"main.seo-content",
 		)) {
-			el.hidden = bookOpen;
+			el.hidden = hideFlatChapter;
 		}
 		return () => {
 			delete document.documentElement.dataset.bookView;
 		};
-	}, [currentlyToggled, toggled, isWideEnough, hasHandledUserToggle]);
+	}, [bookOpen, isWideEnough]);
 
 	const presentation =
 		bookPresentation?.sefer === props.perekObj.sefer
@@ -264,7 +256,8 @@ const ClientWrapper = (props: {
 		[presentation, props.imagesByPerek],
 	);
 
-	const narrowFallback = useSeferNarrowFallback(isWideEnough, everToggled);
+	const bookMounted = everToggled || (pendingDeepLink && bookVisible);
+	const narrowFallback = useSeferNarrowFallback(isWideEnough, bookMounted);
 
 	// A narrow phone or split window gets the flat one-pane chapter. Once the
 	// book has been presented on a wide layout, keep it mounted invisibly so a
@@ -272,7 +265,7 @@ const ClientWrapper = (props: {
 	if (isWideEnough === false && !narrowFallback) {
 		return null;
 	}
-	const bookVisible = currentlyToggled && isWideEnough === true;
+	const overlayDisplay = bookVisible ? "initial" : display;
 	const initialBookPage =
 		bookPageFromPath(pathname, props.perekObj.sefer) ??
 		bookPageFromQuery(searchParams.get("bookPage")) ??
@@ -287,44 +280,44 @@ const ClientWrapper = (props: {
 
 	return (
 		<>
-			<ReadModeToggler
-				toggled={toggled || currentlyToggled}
-				onToggle={onToggleFromUser}
-			/>
+			<ReadModeToggler toggled={bookOpen} onToggle={onToggleFromUser} />
 			<main
-				hidden={display === "none" || narrowFallback}
-				style={{ display }}
+				hidden={overlayDisplay === "none" || narrowFallback}
+				style={measureDeepLinkWithCss ? undefined : { display: overlayDisplay }}
 				aria-hidden={narrowFallback || undefined}
 				data-narrow-fallback={narrowFallback || undefined}
 				className={`${styles.seferOverlay} ${
-					currentlyToggled ? styles.visible : styles.hidden
-				}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
+					bookOpen ? styles.visible : styles.hidden
+				}${measureDeepLinkWithCss ? ` ${styles.pendingDeepLink}` : ""}${narrowFallback ? ` ${styles.narrowFallback}` : ""}`}
 			>
-				{everToggled ? (
-					<Sefer
-						key={props.perekObj.sefer}
-						perekObj={props.perekObj}
-						articles={props.articles}
-						furtherArticles={props.furtherArticles}
-						perushim={props.perushim}
-						perekIds={props.perekIds}
-						entityRefsByPerek={entityRefsByPerek}
-						imagesByPerek={imagesByPerek}
-						seferDedications={
-							presentation?.seferDedications ?? props.seferDedications
-						}
-						perekDedications={
-							presentation?.perekDedications ?? props.perekDedications
-						}
-						initialSlug={initialSlug}
-						initialFurther={initialFurther}
-						initialBookPage={initialBookPage}
-						perekPasukUnits={props.perekPasukUnits}
-						perekMetric={props.perekMetric}
-						qaEnabled={props.qaEnabled}
-						isVisible={bookVisible}
-					/>
-				) : currentlyToggled ? (
+				{bookMounted || narrowFallback ? (
+					<Suspense fallback={<SeferLoadingIndicator />}>
+						<ViewportSefer
+							isWideEnough={narrowFallback ? true : isWideEnough}
+							key={props.perekObj.sefer}
+							perekObj={props.perekObj}
+							articles={props.articles}
+							furtherArticles={props.furtherArticles}
+							perushim={props.perushim}
+							perekIds={props.perekIds}
+							entityRefsByPerek={entityRefsByPerek}
+							imagesByPerek={imagesByPerek}
+							seferDedications={
+								presentation?.seferDedications ?? props.seferDedications
+							}
+							perekDedications={
+								presentation?.perekDedications ?? props.perekDedications
+							}
+							initialSlug={initialSlug}
+							initialFurther={initialFurther}
+							initialBookPage={initialBookPage}
+							perekPasukUnits={props.perekPasukUnits}
+							perekMetric={props.perekMetric}
+							qaEnabled={props.qaEnabled}
+							isVisible={bookVisible}
+						/>
+					</Suspense>
+				) : bookOpen ? (
 					<SeferLoadingIndicator />
 				) : null}
 			</main>

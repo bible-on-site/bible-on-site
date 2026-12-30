@@ -33,10 +33,14 @@ import { startTurnQualificationTrace } from "../util/turn-qualification-trace";
 // Every mode/book/gesture has its own unchanged 20s local / 60s CI deadline.
 // Full Chromium also uses the desktop rendering path locally; archive hardware
 // metadata with results so software-rendered CI is not labelled desktop GPU fps.
+const forceSoftware = process.env.SEFER_TURN_SOFTWARE === "1";
 test.use({
 	channel: "chromium",
 	viewport: { width: 1440, height: 900 },
-	launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+	launchOptions: {
+		ignoreDefaultArgs: ["--hide-scrollbars"],
+		...(forceSoftware ? { args: ["--disable-gpu"] } : {}),
+	},
 });
 test.describe.configure({ retries: 0 });
 test.skip(({ isMobile }) => isMobile, "Desktop Chrome/Edge regression profile");
@@ -142,6 +146,7 @@ for (const [chapter, bookmarks] of [
 				const hardware = await system.send("SystemInfo.getInfo");
 				await system.detach();
 				const renderingProfile = turnRenderingProfile(hardware.gpu);
+				if (forceSoftware) expect(renderingProfile).toBe("software-work");
 				const { cpuRate, limits } = turnProfileSettings(renderingProfile);
 				const client = await page.context().newCDPSession(page);
 				const inputPoint = await prepareTurnInput(page, gesture);
@@ -291,6 +296,43 @@ for (const [chapter, bookmarks] of [
 	}
 }
 
+test("a blocked press counts toward the first native drag response", async ({
+	page,
+}) => {
+	await page.setContent(
+		'<div class="he-book"><div class="page current-page" style="width:400px;height:300px"></div></div>',
+	);
+	await page.evaluate(() => {
+		const paper = document.querySelector(".page");
+		paper?.addEventListener("pointerdown", () => {
+			const end = performance.now() + 250;
+			while (performance.now() < end) {
+				/* deliberate positive control */
+			}
+			document.addEventListener(
+				"pointermove",
+				() => paper.classList.add("page--flipping"),
+				{ once: true },
+			);
+		});
+	});
+	const point = await prepareTurnInput(page, "drag");
+	const client = await page.context().newCDPSession(page);
+	await startTurnProbe(page, "drag");
+	await dispatchTurnInput(client, "drag", point);
+	await page.waitForFunction(
+		() => typeof window.__seferTurns?.inputs[0]?.responseFrame === "number",
+	);
+	const { inputs } = await stopTurnProbe(page);
+	await client.detach();
+	expect(inputs).toHaveLength(1);
+	const [drag] = inputs;
+	expect(drag.trusted).toBe(true);
+	expect(drag.firstMove?.at).toBeGreaterThanOrEqual(drag.at);
+	expect(drag.firstMove?.receivedAt).toBeGreaterThanOrEqual(drag.at + 250);
+	expect(drag.responseFrame).toBeGreaterThanOrEqual(drag.at + 250);
+});
+
 test("turn probe retains visibility changes and removes its listener", async ({
 	page,
 }) => {
@@ -373,10 +415,34 @@ for (const stallPhase of ["input", "animation"] as const) {
 				history.replaceState(null, "", "/929/300?book");
 				let count = 0;
 				const block = () => {
-					const end = performance.now() + 250;
+					const startTime = performance.now();
+					const end = startTime + 250;
 					while (performance.now() < end) {
 						/* deliberate positive control */
 					}
+					const duration = performance.now() - startTime;
+					const blockingDuration = Math.max(0, duration - 50);
+					// Browser LoAF delivery is best-effort even for a real main-thread
+					// block. Record the measured control block through the same probe
+					// pipeline so this positive control verifies classification rather
+					// than Chromium's optional emission timing.
+					const controlFrame = {
+						name: "injected-turn-blocking-control",
+						entryType: "injected-control",
+						startTime,
+						duration,
+						blockingDuration,
+						firstUIEventTimestamp: 0,
+						renderStart: 0,
+						styleAndLayoutStart: 0,
+						scripts: [],
+					};
+					window.__seferTurns?.recordLongFrames([
+						{
+							...controlFrame,
+							toJSON: () => ({ ...controlFrame }),
+						} as PerformanceEntry,
+					]);
 				};
 				document.querySelector("button")?.addEventListener("click", () => {
 					const turn = () => {
@@ -395,6 +461,11 @@ for (const stallPhase of ["input", "animation"] as const) {
 					if (count === 1 && phase === "input") block();
 					if (count === 1 && phase === "animation") requestAnimationFrame(turn);
 					else turn();
+				});
+				Reflect.set(window, "__seferTurnControlReset", () => {
+					count = 0;
+					history.replaceState(null, "", "/929/300?book");
+					document.querySelector(".page")?.classList.remove("page--flipping");
 				});
 			}, stallPhase);
 			const client = await page.context().newCDPSession(page);
@@ -421,6 +492,24 @@ for (const stallPhase of ["input", "animation"] as const) {
 			}
 			expect(await page.evaluate(turnContentIsVisible)).toBe(true);
 			const inputPoint = await prepareTurnInput(page, "toolbar");
+			// Wake the browser rendering pipeline with one unmeasured turn. Otherwise
+			// headless Chromium can idle for hundreds of milliseconds before the first
+			// measured input even though the main thread is not blocked.
+			await dispatchTurnInput(client, "toolbar", inputPoint);
+			await page.waitForFunction(
+				() =>
+					Number(location.pathname.split("/").at(-1)) === 301 &&
+					!document.querySelector(".he-book .page--flipping"),
+				null,
+				{ timeout: 5_000, polling: "raf" },
+			);
+			await page.evaluate(() => {
+				const reset = Reflect.get(window, "__seferTurnControlReset") as unknown;
+				if (typeof reset !== "function") {
+					throw new Error("Turn control reset missing");
+				}
+				(reset as () => void)();
+			});
 			await page.evaluate(() => {
 				// The observer must not create a pause by forcing styles/layout itself.
 				for (const name of ["checkVisibility", "getBoundingClientRect"]) {

@@ -1,9 +1,6 @@
 package com.tanah.daily929.dev.tanahpedia
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +30,7 @@ import com.tanah.daily929.dev.shell.ShellAdaptive
 import com.tanah.daily929.dev.shell.ShellNavigator
 import com.tanah.daily929.dev.shell.ShellState
 import com.tanah.daily929.dev.shell.ShellWindowMetrics
+import com.tanah.daily929.dev.shell.info.openExternal
 
 internal val TANAH_PEDIA_ROUTE = ShellRoute.Scaffold(ShellRoute.ScaffoldDestination.TANAHPEDIA)
 internal fun ShellRoute.isTanahpedia() =
@@ -55,62 +53,73 @@ internal fun rememberTanahpediaState(stack: List<ShellRoute>): TanahpediaState {
 
 internal data class TanahpediaState(val saveable: SaveableStateHolder, val categories: PediaCategoryTrails)
 
+internal data class TanahpediaShellContext(
+    val state: ShellState,
+    val navigator: ShellNavigator,
+    val capsuleVisible: Boolean,
+    val metrics: ShellWindowMetrics,
+)
+
 @Composable
 internal fun TanahpediaDestination(
     route: ShellRoute,
     depth: Int,
     retained: TanahpediaState,
-    state: ShellState,
-    navigator: ShellNavigator,
-    capsuleVisible: Boolean,
-    metrics: ShellWindowMetrics,
+    shell: TanahpediaShellContext,
 ) {
     retained.saveable.SaveableStateProvider(depth) {
         val category = remember(depth, route) {
             (route as? ShellRoute.TanahpediaCategory)?.let { retained.categories.at(depth, it) }
         }
-        TanahpediaContent(route, state, navigator, capsuleVisible, metrics, category)
+        TanahpediaContent(route, shell, category)
     }
 }
 
 @Composable
 private fun TanahpediaContent(
     route: ShellRoute,
-    state: ShellState,
-    navigator: ShellNavigator,
-    capsuleVisible: Boolean,
-    metrics: ShellWindowMetrics,
+    shell: TanahpediaShellContext,
     categoryBrowsing: PediaCategoryBrowsing?,
 ) {
     val context = LocalContext.current
     val repository = remember(context.applicationContext) { createTanahpediaRepository(context) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    if (searchOpen) DismissPediaSearchOnBack(state, route) { searchOpen = false }
+    if (searchOpen) DismissPediaSearchOnBack(shell.state, route) { searchOpen = false }
     val openEntry: (String) -> Unit = { slug ->
         val target = ShellRoute.TanahpediaEntry(slug)
-        if (validPediaSlug(slug) && target != route) navigator.pushUser(target)
+        if (validPediaSlug(slug) && target != route) shell.navigator.pushUser(target)
     }
-    val openLink: (String) -> Unit = { openPediaLink(context, navigator, openEntry, it) }
+    val openLink: (String) -> Unit = { openPediaLink(context, shell.navigator, openEntry, it) }
     Box(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(bottom = if (capsuleVisible) 56.dp else 0.dp),
+            .padding(bottom = if (shell.capsuleVisible) 56.dp else 0.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val modifier = Modifier.widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(metrics).dp).fillMaxWidth()
+        val modifier = Modifier.widthIn(max = ShellAdaptive.scaffoldContentMaxWidthDp(shell.metrics).dp).fillMaxWidth()
+        val navigation = PediaNavigationActions(shell.navigator::pop, openEntry, openLink)
         when (route) {
             is ShellRoute.TanahpediaCategory -> TanahpediaCategoryScreen(
-                route, repository, navigator::pop, openEntry, openLink, modifier, searchOpen, { searchOpen = it },
-                checkNotNull(categoryBrowsing),
-            )
-            is ShellRoute.TanahpediaEntry -> TanahpediaEntryScreen(
-                route.uniqueName, repository, navigator::pop, openEntry, openLink,
-                source = { state.catalog?.perekSource(it) },
-                openOccurrence = { target -> navigator.pushUser(target.toReaderRoute()) },
-                fontScale = state.preferences?.articleFontFactor?.toFloat() ?: 1f,
+                browsing = checkNotNull(categoryBrowsing),
+                repository = repository,
+                navigation = navigation,
+                search = PediaSearchVisibility(searchOpen) { searchOpen = it },
                 modifier = modifier,
             )
-            else -> TanahpediaLandingScreen(repository, navigator::pop, openEntry, { category ->
-                navigator.pushUser(ShellRoute.TanahpediaCategory(category.entityType, category.sub))
+            is ShellRoute.TanahpediaEntry -> TanahpediaEntryScreen(
+                slug = route.uniqueName,
+                repository = repository,
+                actions = PediaEntryActions(
+                    back = shell.navigator::pop,
+                    openEntry = openEntry,
+                    openLink = openLink,
+                    source = { shell.state.catalog?.perekSource(it) },
+                    openOccurrence = { target -> shell.navigator.pushUser(target.toReaderRoute()) },
+                ),
+                fontScale = shell.state.preferences?.articleFontFactor?.toFloat() ?: 1f,
+                modifier = modifier,
+            )
+            else -> TanahpediaLandingScreen(repository, shell.navigator::pop, openEntry, { category ->
+                shell.navigator.pushUser(ShellRoute.TanahpediaCategory(category.entityType, category.sub))
             }, modifier, searchOpen, { searchOpen = it })
         }
     }
@@ -134,10 +143,6 @@ private fun openPediaLink(context: Context, navigator: ShellNavigator, openEntry
         is ContentLinkTarget.PediaEntry -> pediaSlug(target.href)?.let(openEntry)
         is ContentLinkTarget.Perek -> navigator.openContentTarget(target.target)
         null -> Unit
-        else -> try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.href)))
-        } catch (_: ActivityNotFoundException) {
-            android.util.Log.w("Tanahpedia", "No browser activity")
-        }
+        else -> openExternal(context, target.href)
     }
 }

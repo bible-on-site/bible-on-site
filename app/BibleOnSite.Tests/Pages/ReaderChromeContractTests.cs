@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using BibleOnSite.Helpers;
 using FluentAssertions;
+using Microsoft.Maui.Controls;
 
 namespace BibleOnSite.Tests.Pages;
 
@@ -41,6 +43,64 @@ public class ReaderChromeContractTests
         ((string?)hint.Attribute("Margin")).Should().Contain("NormalNavigationTitle");
         hint.Attribute("WidthRequest").Should().BeNull();
         ((string?)hint.Descendants(Maui + "Label").Single().Attribute("MaxLines")).Should().Be("1");
+    }
+
+    [Fact]
+    public void Reader_bottom_bar_names_perushim_correctly_for_accessibility_and_pointer_help()
+    {
+        var bar = XDocument.Load(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml"));
+        var perushim = bar.Descendants(Maui + "Button")
+            .Single(button => (string?)button.Attribute("AutomationId") == "PerushimChevronButton");
+
+        ((string?)perushim.Attribute("SemanticProperties.Description")).Should().Be("פירושים");
+        ((string?)perushim.Attribute("ToolTipProperties.Text")).Should().Be("פירושים");
+    }
+
+    [Fact]
+    public void Windows_preview_dock_keeps_a_visible_fullscreen_action_with_its_shortcut_hint()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml.cs"));
+        code.Should().Contain("_previewFullscreen = PreviewSquare(\"מסך מלא\", \"FullScreenButton\"",
+            "F11 alone leaves Windows fullscreen undiscoverable to pointer users");
+        code.Should().Contain("ToolTipProperties.SetText(_previewFullscreen, \"מסך מלא (F11)\")");
+        code.Should().Contain("actions.Add(_previewFullscreen);");
+        code.Should().Contain("MinimumWidthRequest = DockSquare, MinimumHeightRequest = DockSquare",
+            "captions must be allowed to grow at 200% Windows text scaling instead of clipping inside fixed tiles");
+        code.Should().Contain("MinimumWidthRequest = DockModeWidth",
+            "the reading/articles segment width also grows with scaled captions");
+        code.Should().Contain("MinimumHeightRequest = DockSquare",
+            "the reading/articles segment keeps its fixed hit-target height while captions scale");
+        code.Should().Contain("TextScaleFactorChanged += OnDockTextScaleFactorChanged",
+            "the dock reacts when the user changes Windows text scaling while the reader is open");
+        code.Should().Contain("compact ? ReadingDockText : ReadingFullDockText",
+            "100% text keeps the descriptive captions while scaled text reflows to compact labels");
+        code.Should().Contain("Math.Clamp(textScaleFactor, 1, 1.45)",
+            "the slots use the maximum growth that still keeps the visible dock inside the scripture lane");
+        code.Should().Contain("FontAutoScalingEnabled = false",
+            "the dock's FontImageSource glyphs stay fixed inside the scaled caption slots");
+    }
+
+    [Fact]
+    public void Reader_bottom_bar_can_receive_focus_back_from_the_perushim_sheet()
+    {
+        var code = File.ReadAllText(Path.Join(AppRoot, "Controls", "ReaderBottomBar.xaml.cs"));
+        code.Should().Contain("public void FocusPerushimToggle()");
+        code.Should().Contain("var target = _previewPerushim ?? PerushimChevronButton;",
+            "preview and legacy chrome each focus their actual visible perushim entry point");
+        code.Should().Contain("target.Focus();");
+    }
+
+    [Theory]
+    [InlineData("PerekPage.xaml")]
+    [InlineData("ParashaPage.xaml")]
+    [InlineData("MasoraPage.xaml")]
+    [InlineData("MoedPage.xaml")]
+    public void Windows_reader_toolbar_has_pointer_unit_navigation(string pageFile)
+    {
+        var doc = Page(pageFile);
+        var buttons = doc.Descendants(Controls + "ReaderUnitNavigationButtons").Single();
+        ((string?)buttons.Attribute("IsVisible")).Should().Be("{OnPlatform Default=false, WinUI=true}",
+            "desktop readers need visible previous/next targets while touch platforms keep their compact chrome");
     }
 
     // — Shared surfaces: one of each, on every reader ————————————————————————
@@ -183,6 +243,19 @@ public class ReaderChromeContractTests
             "the menu row appears only for an applicable scripture passage outside articles mode");
         picker.Ancestors(Maui + "Border").Should().ContainSingle(
             "the native picker lives inside the sibling card, outside the dismissal surface's hit-test chain");
+    }
+
+    [Fact]
+    public void Auto_hidden_chrome_counts_keyboard_focus_inside_any_descendant()
+    {
+        var chrome = new Grid();
+        var button = new Button();
+        chrome.Children.Add(button);
+
+        ReaderChromeFocus.HasKeyboardFocus(chrome).Should().BeFalse();
+        button.SetValue(VisualElement.IsFocusedPropertyKey, true);
+        ReaderChromeFocus.HasKeyboardFocus(chrome).Should().BeTrue(
+            "the idle fade must not hide chrome out from under a focused toolbar or dock control");
     }
 
     private static string FindAppRoot()

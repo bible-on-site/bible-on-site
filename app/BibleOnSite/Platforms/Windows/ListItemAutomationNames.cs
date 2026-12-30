@@ -188,8 +188,16 @@ internal static class ListItemAutomationNames
 	private static void ApplyName(UIElement element)
 	{
 		var parts = new List<string>();
-		var sawInteractiveChild = Collect(element, parts);
+		var interactiveNames = new List<string>();
+		Collect(element, parts, interactiveNames);
 		var name = AccessibleItemText.Compose(parts);
+		if (name.Length == 0)
+		{
+			// A TappableView row is one native Button around the whole row. Its
+			// Button keeps its own UIA identity, but keyboard focus now lands on
+			// the ItemsView container, so reuse that same row action name there.
+			name = AccessibleItemText.Compose(interactiveNames);
+		}
 		if (name.Length == 0)
 		{
 			element.ClearValue(AutomationProperties.NameProperty);
@@ -199,11 +207,8 @@ internal static class ListItemAutomationNames
 			AutomationProperties.SetAccessibilityView(element, AccessibilityView.Raw);
 			// Content can materialize after prepare/loaded (virtualized rows
 			// realize their child on first layout). Keep retrying on layout
-			// until a name sticks or the container is recycled — except rows
-			// whose content is a self-named interactive control (a TappableView
-			// row is one button that carries its own UIA name): those never
-			// compose a name and would be rescanned on every layout.
-			if (!sawInteractiveChild && element is FrameworkElement framework)
+			// until a name sticks or the container is recycled.
+			if (element is FrameworkElement framework)
 			{
 				StartLayoutRetry(framework);
 			}
@@ -220,9 +225,8 @@ internal static class ListItemAutomationNames
 		}
 	}
 
-	private static bool Collect(DependencyObject node, List<string> parts)
+	private static void Collect(DependencyObject node, List<string> parts, List<string> interactiveNames)
 	{
-		var sawInteractiveChild = false;
 		var count = VisualTreeHelper.GetChildrenCount(node);
 		for (var i = 0; i < count; i++)
 		{
@@ -232,7 +236,11 @@ internal static class ListItemAutomationNames
 			// into the parent row's name would read the whole list.
 			if (child is ButtonBase or ListViewBase or WItemsView or SelectorItem)
 			{
-				sawInteractiveChild = true;
+				var interactiveName = AutomationProperties.GetName(child);
+				if (!string.IsNullOrWhiteSpace(interactiveName) && !AccessibleItemText.IsClrTypeName(interactiveName))
+				{
+					interactiveNames.Add(interactiveName);
+				}
 				continue;
 			}
 
@@ -257,12 +265,10 @@ internal static class ListItemAutomationNames
 					parts.AddRange(rich.Blocks.OfType<Paragraph>().Select(p => InlineText(p.Inlines)));
 					continue;
 				default:
-					sawInteractiveChild |= Collect(child, parts);
+					Collect(child, parts, interactiveNames);
 					break;
 			}
 		}
-
-		return sawInteractiveChild;
 	}
 
 	private static string InlineText(InlineCollection inlines) =>

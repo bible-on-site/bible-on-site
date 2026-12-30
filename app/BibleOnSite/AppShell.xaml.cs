@@ -334,6 +334,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 	/// and the flyout's העדפות entry targets that same location (#2926).
 	/// </summary>
 	private readonly NavigationSettleWatch _settleWatch = new();
+	private readonly ShellScreenVisit _screenVisit = new();
 	private bool _startupContentSwapPending;
 
 	private void OnShellNavigating(object? sender, ShellNavigatingEventArgs e) =>
@@ -351,15 +352,36 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// change behind PendingNavigationTask and nothing replays it, leaving the
 		// loading page composited even though the reader finishes loading (#3923).
 		// Shell.Navigated is raised before that native pending navigation has
-		// necessarily completed. The loading page's Loaded event is the public
-		// signal tied to the native page actually reaching the frame.
-		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { IsLoaded: false } startupPage)
+		// necessarily completed. IsLoaded is equally not enough by itself: MAUI
+		// can publish it inside the same native Loaded notification whose final
+		// NavigationFinished callback has not run yet. Queue the swap behind that
+		// notification — when the page is already loaded as well as when the
+		// signal arrives later — without timed polling.
+		if (OperatingSystem.IsWindows() && (CurrentPage ?? ReaderContent.Content as Page) is { } startupPage)
 		{
 			if (!_startupContentSwapPending)
 			{
 				_startupContentSwapPending = true;
-				startupPage.Loaded += OnStartupPageLoaded;
+				if (startupPage.IsLoaded)
+				{
+					Dispatcher.Dispatch(SwapStartupContent);
+				}
+				else
+				{
+					startupPage.Loaded += OnStartupPageLoaded;
+				}
 			}
+			return;
+		}
+
+		SwapStartupContent();
+	}
+
+	private void SwapStartupContent()
+	{
+		_startupContentSwapPending = false;
+		if (ReaderContent.Content is PerekPage or HomePage)
+		{
 			return;
 		}
 
@@ -374,6 +396,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// first frame (#2467). Loaded waits for the swapped visual tree.
 		destination.Loaded += (_, _) => BackChrome.Apply(destination);
 		ReaderContent.Content = destination;
+		ReportNavigationScreen(destination);
 	}
 
 	private void OnStartupPageLoaded(object? sender, EventArgs e)
@@ -386,8 +409,7 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		{
 			return;
 		}
-		_startupContentSwapPending = false;
-		Dispatcher.Dispatch(CompleteStartup);
+		Dispatcher.Dispatch(SwapStartupContent);
 	}
 
 #if IOS || MACCATALYST
@@ -560,9 +582,14 @@ public partial class AppShell : Shell, Helpers.IAdaptiveNavPane
 		// Logical screen descriptors for GA (#2119, #3378): the route URI
 		// embeds Shell container segments and query strings, and Firebase's
 		// automatic tracking only saw MainActivity/renderer classes before it
-		// was disabled in the manifests — the page's logical name, stable
-		// class and content parameters replace both.
-		if (AnalyticsScreens.ScreenFor(CurrentPage) is { } screen)
+		// was disabled in the manifests — the page's logical name, public
+		// path (when shared), screen family and content parameters replace both.
+		ReportNavigationScreen(CurrentPage);
+	}
+
+	private void ReportNavigationScreen(Page? page)
+	{
+		if (_screenVisit.ScreenFor(page) is { } screen)
 		{
 			AnalyticsScreens.Report(screen);
 		}

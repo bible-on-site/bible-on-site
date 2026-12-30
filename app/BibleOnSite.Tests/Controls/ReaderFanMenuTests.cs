@@ -158,6 +158,16 @@ public class ReaderFanMenuTests
     }
 
     [Fact]
+    public void SetContentRightInset_NarrowsOnlyTheFanLayoutContainer()
+    {
+        var menu = new ReaderFanMenu();
+        menu.SetContentRightInset(447);
+        ContainerOf(menu).Margin.Should().Be(new Thickness(0, 0, 447, 0));
+        ScrimOf(menu).Margin.Should().Be(new Thickness(),
+            "the modal scrim keeps covering the full window while the fan follows the reader lane");
+    }
+
+    [Fact]
     public void LayoutFan_PositionsToggleAndSatellitesInsideTheContainer()
     {
         var menu = new ReaderFanMenu();

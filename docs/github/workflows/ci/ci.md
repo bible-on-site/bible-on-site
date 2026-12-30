@@ -4,7 +4,7 @@
 |----------|---------|
 | [`ci.yml`](../../../../.github/workflows/ci.yml) | Main CI pipeline (detect, test, package, release, dispatch CD) |
 | [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) | Native E2E orchestrator — resolves perushim input, plans runtime-balanced iOS shards, fans out Android and shared-build + planned iOS legs, merges iOS results |
-| [`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml) | Reusable native leg — one Android `build-and-run`, one iOS `build`, or one iOS `prebuilt-run` shard |
+| [`app-mobile-e2e-runner.yml`](../../../../.github/workflows/app-mobile-e2e-runner.yml) | Reusable native leg — one Android or single-shard iOS `build-and-run`, one iOS `build`, or one iOS `prebuilt-run` shard |
 | [`shared-dockerize.yml`](../../../../.github/workflows/shared-dockerize.yml) | Docker image packaging |
 | [`app-package.yml`](../../../../.github/workflows/app-package.yml) | App packaging (MSIX, AAB, IPA + asset packs/payloads) |
 | [`shared-release.yml`](../../../../.github/workflows/shared-release.yml) | Release automation (tag, GitHub Release, trigger CD) |
@@ -110,23 +110,23 @@ change. Cross Module CI requires the called workflow to succeed when selected.
 
 ### 1. Setup & Detection
 
-- **Setup Environment Variables** (`setup_env`): resolves tool versions
-  (e.g. Playwright) and module paths used by every other job.
-- **Determine Baseline Availability** (`determine_baseline_availability`):
-  checks which trusted `master` artifacts exist (name-filtered REST lookups)
-  and emits one availability flag per baseline; each consumer then fetches
-  the baseline directly by name through the REST API — same-run artifacts
-  still resolve through ordinary `actions/download-artifact`. Covered
-  baselines:
-  per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
-  perushim data (`perushim-data-sql.master`,
-  `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
-  (`app-e2e-coverage.master.{android,ios}`).
-- **Determine Docker Image Availability**
-  (`determine_docker_image_availability`): checks the GHCR Sefaria MongoDB
-  image (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
-  computes `can_publish_sefaria_mongo` (fork PRs get a read-only token and
-  cannot push to GHCR).
+- **Setup Environment Variables** (`setup_env`): one consolidated
+  control-plane job resolving tool versions (e.g. Playwright) and module
+  paths used by every other job, plus two detection layers that share the
+  same runner instead of acquiring one each for seconds of API work:
+  - Baseline availability: checks which trusted `master` artifacts exist
+    (name-filtered REST lookups) and emits one availability flag per
+    baseline; each consumer then fetches the baseline directly by name
+    through the REST API — same-run artifacts still resolve through ordinary
+    `actions/download-artifact`. Covered baselines:
+    per-module coverage (`{website,api,app,bulletin,admin,data}-coverage.master`),
+    perushim data (`perushim-data-sql.master`,
+    `perushim-sqlite-v2-indexed.master`) and per-platform app E2E coverage
+    (`app-e2e-coverage.master.{android,ios}`).
+  - Docker image availability: checks the GHCR Sefaria MongoDB image
+    (tagged by the git tree hash of `data/sefaria/mongodb-docker`) and
+    computes `can_publish_sefaria_mongo` (fork PRs get a read-only token
+    and cannot push to GHCR).
 - **Determine Changes** (`determine_changes`): one job running
   [`determine-changes.ts`](../../../../devops/github/ci/determine-changes.ts),
   which diffs the event's base revision (merge parent for PRs,
@@ -138,6 +138,17 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     tests or CI runs the module's checks but must not ship a release
     (#2210/#2132 — e.g. `web/bible-on-site/tests/**`,
     `app/BibleOnSite.Tests*/**`, `app/mobile-e2e/**`).
+  - `.github/workflows/ci.yml` and `devops/github/ci/determine-changes.ts`
+    normally behave as shared CI inputs and conservatively select every module.
+    When their diff is wholly inside one job block or one module-routing entry,
+    the router attributes it to that job's/entry's owning module instead; job
+    ownership must be the same before and after the edit, and every ambiguous
+    or structural edit remains shared. In merge-queue validation, ambiguous
+    edits to these two orchestration files do not repeat every module lane that
+    each queued pull request already ran; an exactly owned lane still runs so
+    its required check exists. Perushim generation remains selected because
+    CI-only Perushim inputs are deliberately queue-only. This scoping never
+    changes `module_changed`.
   - `app_ios_swift` is a CI-only migration module: every `app-ios/**` path
     matches its `ciOnlyPattern`, so scaffold work runs the native Swift lane
     while `app_ios_swift_module_changed` remains false. It has no packaging,
@@ -155,11 +166,17 @@ change. Cross Module CI requires the called workflow to succeed when selected.
     `transcription_ci`, `perushim_data`) and every module job — so docs-only
     PRs, master pushes and queue entries cost only detection, the cheap
     unconditional guards, and the status-resolution tail.
-    `workflow_timeouts` and `root_evidence_guard` never depend on the
-    PR-controlled change classifier: they run and are enforced on every
-    event because a classification bug or malicious diff must not be able to
-    bypass workflow-policy or repository-root evidence validation. The
-    detection tier (`setup_env`, both availability detectors) still runs,
+    The workflow-policy, repository-root-evidence and migration-dashboard
+    guards never depend on the classification outcome: they run as steps of
+    the unconditional `determine_changes` job, which no `if` can skip, and
+    they execute on every event because a classification bug or malicious
+    diff must not be able to bypass them. Their execution order is part of
+    the contract — the root-evidence scan is pure Node stdlib and runs
+    immediately after checkout and Node setup, before any dependency
+    lifecycle script (`setup-js`) or in-repo routing code can mutate the
+    git index it inspects; the remaining guards validate the checked-out
+    files themselves, which the pull request inherently controls. The
+    detection tier (`setup_env`, carrying both availability detectors) still runs,
     and the prerequisite gate always evaluates their results so a failed
     detector cannot ride a skipped check to green. A missing coverage
     baseline keeps its normal recovery path: `baseline_recovery_required`
@@ -195,6 +212,12 @@ Android lint, and the debug assembly. The scaffold can therefore block merges
 without entering MAUI packaging, store-release, version-bump, or mobile-e2e
 lanes.
 
+`ubuntu-latest` is a floating GitHub-hosted alias, not an Ubuntu version pin.
+Jobs whose toolchain contract depends on an exact Ubuntu userspace use explicit
+labels (`ubuntu-26.04` for x64 and `ubuntu-26.04-arm` for ARM64); jobs on the
+floating alias must remain compatible with whichever generally available image
+GitHub currently serves.
+
 | Job | Key | Module | Tests |
 |-----|-----|--------|-------|
 | Website CI | `website_e2e` | `web/bible-on-site` | Lint, unit, E2E (coverage) — dev-server E2E, no production build |
@@ -204,7 +227,8 @@ lanes.
 | App CI | `app_ci` | `app` | Lint, unit, integration (coverage) |
 | App Mobile E2E | `app_mobile_e2e` | `app` | Reusable → [`app-mobile-e2e.yml`](../../../../.github/workflows/app-mobile-e2e.yml) — Appium suite on Android + iOS (see below) |
 | App iOS native audio CI | `app_ios_ci` | `app` decoder (app-owned manifest verified by the website suite) | **PR and merge queue only** — Playwright WebKit/Chromium recitation checks; `skipped` accepted elsewhere |
-| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — toolchain `swift-format` lint, pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest contract suite on `xcode-27`; never packages, releases, or uploads artifacts |
+| App iOS Swift package CI | `app_ios_swift_linux_ci` | `app-ios` | **PR and merge queue only** — strict toolchain `swift-format` and pure-Foundation SwiftPM tests on `ubuntu-26.04` inside a digest-pinned official Swift Ubuntu 26.04 (`resolute`) container; never packages, releases, or uploads artifacts |
+| App iOS Swift scaffold CI | `app_ios_swift_ci` | `app-ios` | **PR and merge queue only** — pinned strict SwiftLint, unsigned simulator build, and single-simulator XCTest unit/UI contract suites on `macos-26` (the MAUI e2e/packaging lanes stay on `xcode-27` — the .NET 11 iOS workload builds only against Xcode 27.2); never packages, releases, or uploads artifacts |
 | Native Android CI | `native_android_ci` | `app-android` validation-only scaffold | Reusable → [`ci-app-android.yml`](../../../../.github/workflows/ci-app-android.yml) — Gradle host-unit tests in every enabled build lane, detekt Kotlin static analysis, Android lint, and debug assembly; no MAUI package or release work |
 | Bulletin CI | `bulletin_ci` | `web/bulletin` | Lint, fmt, unit (coverage) |
 | Data CI | `data_ci` | `data` | Lint, unit, integration (Sefaria MongoDB image) |
@@ -225,13 +249,12 @@ Selection **enforcement is opt-in**: only the mobile workflow exposes
 ### 3. Cross Module CI (`cross_module_ci`)
 
 - **Check Prerequisites** — the required merge gate, failing closed:
-  - The detection jobs (`determine_changes`, `determine_baseline_availability`,
-    `determine_docker_image_availability`) must succeed — module jobs skip
-    silently when they fail, so an unchecked failure would pass untested.
-  - The unconditional `workflow_timeouts` and `root_evidence_guard` jobs
-    must succeed on every event. Their results are checked before the
-    docs-only suite gate so diff classification can never switch off these
-    cheap policy guards.
+  - The control-plane jobs (`determine_changes`, `setup_env`) must
+    succeed — module jobs skip silently when they fail, so an unchecked
+    failure would pass untested. Because the policy guards run as steps
+    inside `determine_changes` and the availability detectors inside
+    `setup_env`, these two results also enforce every cheap guard and
+    detector on every event: diff classification can never switch them off.
   - Every suite whose own trigger fired (`<module>_module_changed`,
     `<module>_ci_changed`, or a missing coverage/Docker-image baseline) must
     report `success` — a failed, skipped, or cancelled triggered suite still
@@ -423,10 +446,10 @@ The reusable orchestrator composes one orchestration layer over reusable legs:
 plan_android     (select -> runtime plan -> android-matrix)
 android_shard_N  (runner: build-and-run, needs plan_android)
 merge_android    (always(), needs every planned shard)
-build_ios        (runner: build)
 plan_ios         (select -> runtime plan -> ios-matrix)
-ios_shard_N      (runner: prebuilt-run, needs
-                  build_ios + plan_ios)
+build_ios        (runner: build, needs plan_ios; skipped for a one-shard plan)
+ios_shard_N      (runner: prebuilt-run, needs build_ios + plan_ios;
+                  one-shard plan: build-and-run)
 merge_ios        (always(), needs every planned shard)
 ```
 
@@ -434,13 +457,14 @@ merge_ios        (always(), needs every planned shard)
   Android shards run on `ubuntu-latest` with a warm AVD snapshot
   (booted emulator + state, keyed by the config recipe +
   `KVM-EMU-PACKAGE`/`SDK-PACKAGE`, saved only on trusted pushes);
-  `ios_build` / `ios_prebuilt_run` run on `xcode-27` (arm64, Xcode 27).
-  iOS is split into a single shared build plus a `plan_ios`-decided number
-  of independent `prebuilt-run` shards (#2263); Android plans its shards in
+  iOS legs run on `xcode-27` (arm64, Xcode 27).
+  A `plan_ios` plan with several shards is split into a single shared build
+  plus independent `prebuilt-run` shards (#2263); a one-shard plan builds and
+  runs on one runner, acquiring the serialized fleet once (#4257); Android plans its shards in
   the same control plane. Each leg lives inside its own slice of
   `app/.artifacts/mobile-e2e/<platform|ios-shardN>/`, so per-leg caches,
   diagnostics and merge artifacts never collide.
-- **Shared iOS build** (#2266): `ios_build` compiles the app once, uploads
+- **Shared iOS build** (#2266): for multi-shard plans, `build_ios` compiles the app once, uploads
   `app-mobile-e2e-build.<run>.ios`, each shard restores it byte-for-byte and
   rewrites embedded `artifact_upload_base_url`/`artifact_key`/`run` markers
   (`rewrite-shared-app-runtime-markers.mjs`) before validating the runtime
@@ -469,7 +493,7 @@ merge_ios        (always(), needs every planned shard)
   per-test/batch deadlines bound runaway legs; cleanup captures diagnostics,
   deletes the cloned device, and reports the bounded outcome.
 - **Perushim input** (`perushim_notes_sqlite_artifact`): the Android legs and
-  the shared iOS build package the same `perushim-sqlite-v2-indexed`
+  the iOS build package the same `perushim-sqlite-v2-indexed`
   catalog/notes pair `package_app` ships — this run's artifact via
   `actions/download-artifact` when the pipeline regenerated it, else the
   `master` baseline fetched by name through the REST API.
@@ -491,12 +515,13 @@ actions. Keys are derived on every leg by `hash-native-deps.mjs`
 / `nuget-cache-key.ts` (bounded `hashFiles` — the manifest file is hashed
 directly when the file enumeration budget would be exceeded, #2184). Save
 policy differs per cache: NuGet, node_modules and iOS `obj` intermediates save
-only on `refs/heads/master`; the AVD snapshot, Android SDK and mobile-e2e MAUI
-workload caches are event-gated (`!= pull_request && != merge_group`, so a
+only on `refs/heads/master`; the AVD snapshot, Android SDK and Android mobile-e2e
+MAUI workload caches are event-gated (`!= pull_request && != merge_group`, so a
 dispatch on any branch may save); the iOS simulator state saves whenever the
 quiesce step succeeds — its key is content-scoped (toolchain id + device
 recipe), so a PR save can only rewrite the state that same key already
-describes.
+describes. iOS legs do not cache MAUI workload packs: installing them from
+NuGet is faster than restoring the archive.
 
 | Cache | Key content | Notes |
 |-------|-------------|-------|

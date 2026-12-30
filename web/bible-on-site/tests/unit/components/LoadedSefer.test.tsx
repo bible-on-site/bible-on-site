@@ -5,6 +5,7 @@ import { seferFixture } from "../../util/sefer-fixture";
 
 jest.mock("@/data/load-sefer", () => ({
 	...jest.requireActual("@/data/load-sefer"),
+	getCachedSefer: jest.fn(),
 	loadSefer: jest.fn(),
 }));
 jest.mock("@/app/929/[number]/components/Sefer", () => ({
@@ -23,8 +24,9 @@ jest.mock("@/app/929/[number]/components/Sefer", () => ({
 }));
 
 import LoadedSefer from "@/app/929/[number]/components/LoadedSefer";
-import { BookRequestError, loadSefer } from "@/data/load-sefer";
+import { BookRequestError, getCachedSefer, loadSefer } from "@/data/load-sefer";
 
+const mockGetCached = jest.mocked(getCachedSefer);
 const mockLoad = jest.mocked(loadSefer);
 function perek(perekId = 1): PerekObj {
 	return {
@@ -43,8 +45,18 @@ const props = (perekId = 1) => ({
 	perushim: [],
 });
 beforeEach(() => {
+	mockGetCached.mockReset();
 	mockLoad.mockReset();
 	localStorage.clear();
+});
+
+it("renders a pre-warmed cached book synchronously without showing the loading indicator", () => {
+	const cached = seferFixture(perek());
+	mockGetCached.mockReturnValue(cached);
+	render(<LoadedSefer {...props()} />);
+	expect(screen.queryByLabelText("טוען תצוגת ספר...")).toBeNull();
+	expect(screen.getByTestId("loaded-book")).toHaveTextContent("בראשית/1");
+	expect(mockLoad).not.toHaveBeenCalled();
 });
 
 it("shows loading feedback before displaying the selected book", async () => {
@@ -90,12 +102,15 @@ it.each([new Error("network"), new BookRequestError(503)])(
 			expect(
 				screen.getByRole("link", { name: "רענן את הדף" }),
 			).toHaveAttribute("href", "/929/693/2215?book=");
-			expect(
-				screen.getByRole("link", { name: "חזרה לתצוגת הפרק" }),
-			).toHaveAttribute("href", "/929/693/2215");
+			const escapeLink = screen.getByRole("link", { name: "חזרה לתצוגת הפרק" });
+			expect(escapeLink).toHaveAttribute("href", "/929/693/2215");
+			// Run the preference handler without asking jsdom to navigate.
+			escapeLink.addEventListener("click", (event) => event.preventDefault(), {
+				once: true,
+			});
 			// The escape also clears the stored book preference — otherwise the
 			// flat page's composite would restore ?book and reopen the failure.
-			fireEvent.click(screen.getByRole("link", { name: "חזרה לתצוגת הפרק" }));
+			fireEvent.click(escapeLink);
 			expect(localStorage.getItem("perekViewMode")).toBe("seo");
 			// A manual retry issues exactly one new request per click.
 			mockLoad.mockResolvedValueOnce(seferFixture(perek(693)));

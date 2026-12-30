@@ -41,6 +41,21 @@ class MoedScriptureTest {
         )
     }
 
+    /** Playback receives the complete canonical perek even when display rows clip one range. */
+    @Test
+    fun readingScriptureRetainsFullCanonicalPerakimForPlayback() {
+        val moed = occasion(1).copy(
+            sections = listOf(MoedSection(1, READING, 1, listOf(MoedRange(1, 1, 1, 2, 1, 2)))),
+        )
+
+        val scripture = moed.readingScripture({ null }) { perek ->
+            (1..3).map { Pasuk(perek, it, "פסוק", emptyList()) }
+        }
+
+        assertEquals(listOf(2), scripture.rows.filterIsInstance<MoedReadingRow.Verse>().map { it.pasuk.pasukNum })
+        assertEquals(listOf(1, 2, 3), scripture.pasukim[1]?.map { it.pasukNum })
+    }
+
     /** Empty and malformed ranges leave headings without attempting invalid database reads. */
     @Test
     fun retainsLabelsWithoutVersesAndDoesNotLoadInvalidRanges() {
@@ -54,7 +69,7 @@ class MoedScriptureTest {
             ),
         )
         assertEquals(
-            listOf(MoedReadingRow.Section("ללא קריאה", ""), MoedReadingRow.Section("טווח לא תקין", "")),
+            listOf(MoedReadingRow.Section(1, "ללא קריאה", ""), MoedReadingRow.Section(2, "טווח לא תקין", "")),
             moed.readingRows({ null }) { error("invalid range loaded") },
         )
         assertTrue(occasion(1).readingRows({ null }) { error("empty catalogue loaded") }.isEmpty())

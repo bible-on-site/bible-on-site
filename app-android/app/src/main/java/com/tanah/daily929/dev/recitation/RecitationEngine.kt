@@ -161,7 +161,24 @@ class RecitationEngine(
     }
     private val focus = RecitationFocusHold(platform.focus, platform.scheduler)
     private val downloads = RecitationDownloads(library, platform.background, platform.main)
+    private val queue = RecitationUnitQueue()
+    private val queuePrefetch = RecitationQueuePrefetcher(library, settings, platform)
     private var active: RecitationRequest? = null
+
+    /** Starts the next queued segment, or closes the unit at its natural end. */
+    private val advanceQueue: () -> Unit = {
+        val next = queue.next()
+        if (next != null) {
+            start(next, continuous = queue.continuous, beginCursor = false)
+        } else {
+            queue.clear()
+            deck.halt()
+            active = null
+            cursor.end()
+            focus.idle()
+            listener?.onRecitationChanged()
+        }
+    }
 
     internal val resumePoint: RecitationResumePoint?
         get() {
@@ -194,36 +211,47 @@ class RecitationEngine(
         request.resumeFromMs?.let { cursor.markResume(request.perekId, it) }
         if (cursor.playingKey == request.key && state != RecitationState.IDLE) {
             toggle()
-        } else if (library.isInstalled(request.perekId)) {
-            start(request)
-        } else if (downloadIfMissing && library.track(request.perekId) != null) {
-            downloads.install(request) { installed ->
-                if (installed != null) {
-                    start(installed)
-                } else {
-                    listener?.onRecitationChanged()
-                    listener?.onRecitationFailed(RecitationFailure.DOWNLOAD)
+        } else {
+            queue.clear()
+            if (library.isInstalled(request.perekId)) {
+                start(request)
+            } else if (downloadIfMissing && library.track(request.perekId) != null) {
+                downloads.install(request) { installed ->
+                    if (installed != null) {
+                        start(installed)
+                    } else {
+                        listener?.onRecitationChanged()
+                        listener?.onRecitationFailed(RecitationFailure.DOWNLOAD)
+                    }
                 }
+                listener?.onRecitationChanged()
             }
-            listener?.onRecitationChanged()
         }
+    }
+
+    /**
+     * Plays an ordered division-unit queue under one playback key. Segments
+     * whose audio is not installed are skipped by the same bounds-safe rule
+     * as the planner; completion of each installed perek starts the next
+     * without dropping audio focus or the continuous-playback cursor.
+     */
+    fun playQueue(key: String, continuous: Boolean, requests: List<RecitationRequest>) {
+        require(requests.all { it.key == key }) { "A recitation queue uses one playback key." }
+        if (cursor.playingKey == key && state != RecitationState.IDLE) {
+            toggle()
+            return
+        }
+        val playable = requests.filter { library.isInstalled(it.perekId) }
+        val first = queue.replace(continuous, playable) ?: return
+        start(first, continuous = continuous)
     }
 
     /** Pauses or resumes the loaded audio. */
     fun toggle() {
         when (state) {
-            RecitationState.PLAYING -> pause()
-            RecitationState.PAUSED -> resume()
+            RecitationState.PLAYING -> setPlaying(false)
+            RecitationState.PAUSED -> setPlaying(true)
             RecitationState.IDLE, RecitationState.LOADING -> Unit
-        }
-    }
-
-    /** Pauses audible playback. */
-    fun pause() {
-        if (state == RecitationState.PLAYING) {
-            deck.pause()
-            focus.idle()
-            listener?.onRecitationChanged()
         }
     }
 
@@ -233,6 +261,8 @@ class RecitationEngine(
     /** Leaving the reader or switching perek: drops playback, bookmark, download and focus. */
     fun reset() {
         downloads.cancel()
+        queue.clear()
+        queuePrefetch.clear()
         deck.halt()
         active = null
         cursor.reset()
@@ -254,24 +284,32 @@ class RecitationEngine(
         platform.player.release()
     }
 
-    private fun start(request: RecitationRequest) {
+    private fun start(
+        request: RecitationRequest,
+        continuous: Boolean = request.ranges == null,
+        beginCursor: Boolean = true,
+    ) {
         val track = library.track(request.perekId) ?: return
         // Claimed before the source loads and held across the gap between sources.
         deck.halt()
-        cursor.begin(request.key, continuous = request.ranges == null)
+        if (beginCursor) {
+            cursor.begin(request.key, continuous)
+        }
         active = request
         if (request.savedPlayback?.playing == false) {
             focus.release()
-        } else if (!focus.claim(::pause)) {
+        } else if (!focus.claim { setPlaying(false) }) {
             fail(RecitationFailure.DEVICE)
             return
         }
         deck.state = RecitationState.LOADING
         listener?.onRecitationChanged()
         val plan = RecitationPlan.of(request, track, settings)
+        val prefetchedFile = queuePrefetch.take(request)
         val current = deck.generation
         platform.background.execute {
-            val file = runCatching { plan.prepare(library, platform.clipper) }.getOrNull()
+            val file = prefetchedFile?.takeIf { it.isFile }
+                ?: runCatching { plan.prepare(library, platform.clipper) }.getOrNull()
             platform.main.execute {
                 if (current != deck.generation) return@execute
                 if (file == null) {
@@ -283,34 +321,40 @@ class RecitationEngine(
                     request.perekId,
                     file,
                     timeline,
-                    onReady = {
-                        val saved = request.savedPlayback
-                        val seek = if (saved == null) {
-                            cursor.pendingSeek(request.perekId, request.ranges == null, timeline)
-                        } else {
-                            timeline.restoredPosition(saved.sourceMs)
-                        }
-                        seek?.let(platform.player::seekTo)
-                        if (saved?.playing == false) {
-                            deck.showPaused(seek ?: 0.0)
-                            listener?.onRecitationChanged()
-                        } else resume()
-                    },
-                    onEnd = {
-                        deck.halt()
-                        active = null
-                        cursor.end()
-                        focus.idle()
-                        listener?.onRecitationChanged()
-                    },
-                    onError = { fail(RecitationFailure.DEVICE) },
+                    RecitationDeckCallbacks(
+                        onReady = {
+                            val saved = request.savedPlayback
+                            val seek = if (saved == null) {
+                                cursor.pendingSeek(request.perekId, continuous, timeline)
+                            } else {
+                                timeline.restoredPosition(saved.sourceMs)
+                            }
+                            seek?.let(platform.player::seekTo)
+                            if (saved?.playing == false) {
+                                deck.showPaused(seek ?: 0.0)
+                                listener?.onRecitationChanged()
+                            } else setPlaying(true)
+                            queuePrefetch.warm(queue.peek())
+                        },
+                        onEnd = advanceQueue,
+                        onError = { fail(RecitationFailure.DEVICE) },
+                    ),
                 )
             }
         }
     }
 
-    private fun resume() {
-        if (focus.claim(::pause)) {
+    /** Applies one audible/paused transition while keeping audio-focus ownership consistent. */
+    private fun setPlaying(playing: Boolean) {
+        if (!playing) {
+            if (state == RecitationState.PLAYING) {
+                deck.pause()
+                focus.idle()
+                listener?.onRecitationChanged()
+            }
+            return
+        }
+        if (focus.claim { setPlaying(false) }) {
             deck.play()
             listener?.onRecitationChanged()
         } else if (state == RecitationState.LOADING) {
@@ -319,6 +363,8 @@ class RecitationEngine(
     }
 
     private fun fail(failure: RecitationFailure) {
+        queue.clear()
+        queuePrefetch.clear()
         deck.halt()
         active = null
         cursor.stop()

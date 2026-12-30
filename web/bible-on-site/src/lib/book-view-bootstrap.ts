@@ -20,7 +20,9 @@
  *
  * The gates mirror `warmSeferBookResources` and the composite's preference
  * effect: tablet+ width, `?book` in the URL or a stored book preference
- * without a pasuk citation. `SeferComposite`'s effect owns the attribute
+ * without a pasuk citation. A matching navigation also preloads the sefer
+ * asset before client startup; fetch reuses that preload and still owns
+ * decoding and error handling. `SeferComposite`'s effect owns the attribute
  * from the first effect flush and clears it whenever the book is not open,
  * so a misfired gate self-corrects after hydration.
  *
@@ -28,4 +30,4 @@
  * coverage-instrumented builds rewrite function bodies with references to
  * bundle-scoped counters that do not exist at parse time.
  */
-export const BOOK_VIEW_BOOTSTRAP_JS = `(function(){try{if(window.innerWidth<768)return;var book=new URLSearchParams(window.location.search).has("book");if(!book){if(/^#pasuk-[1-9]\\d*(?:-[1-9]\\d*)?$/.test(window.location.hash))return;book=localStorage.getItem("perekViewMode")==="book"}if(!book)return;document.documentElement.dataset.bookView="";window.addEventListener("error",function(){if(document.documentElement.dataset.bookViewOwned===undefined)delete document.documentElement.dataset.bookView},true)}catch(e){}})();`;
+export const BOOK_VIEW_BOOTSTRAP_JS = `(function(){try{if(window.innerWidth<768)return;var book=new URLSearchParams(window.location.search).has("book");if(!book){if(/^#pasuk-[1-9]\\d*(?:-[1-9]\\d*)?$/.test(window.location.hash))return;book=localStorage.getItem("perekViewMode")==="book"}if(!book)return;document.documentElement.dataset.bookView="";window.addEventListener("error",function(){if(document.documentElement.dataset.bookViewOwned===undefined)delete document.documentElement.dataset.bookView},true);var file=document.currentScript.dataset.bookFile;if(file){var link=document.createElement("link");link.rel="preload";link.as="fetch";link.crossOrigin="anonymous";link.href=file;document.head.appendChild(link)}}catch(e){}})();`;

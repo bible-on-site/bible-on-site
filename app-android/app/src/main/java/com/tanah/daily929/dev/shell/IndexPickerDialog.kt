@@ -148,6 +148,7 @@ private fun IndexPickerBottomSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
     ) {
+        DismissDialogOnEscape(callbacks.onDismiss)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -211,7 +212,7 @@ private fun IndexPickerCenteredDialog(
 @Composable
 private fun indexPickerHingeWindow(): ShellWindowMetrics? {
     val window = LocalShellWindowMetrics.current?.takeIf { it.hasObstructingHinge } ?: return null
-    return ShellAdaptive.windowInsideHinge(insetAdjustedWindowMetrics(window))
+    return ReaderAdaptivePlanner.windowInsideHinge(insetAdjustedWindowMetrics(window))
 }
 
 /** Applies the two migration-critical popup root ids inside each modal window. */

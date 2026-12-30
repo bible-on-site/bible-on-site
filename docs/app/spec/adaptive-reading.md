@@ -25,7 +25,7 @@ commit hash is the evidence source even if the open branch later advances.
 | Merged Android rewrite-shell behavior | master `5a7a7c35a7bd9e8f59b96c45b615fa2ceee7d98c`, including #4312 and the perushim reader slice #4335 | Current Android rewrite-shell reference behavior |
 | Proposed iOS behavior | #4290 head `3bd72942538fbc6da200d3e49314c52ed0026363` | Prototype evidence only; not merged and not a shipping baseline |
 | Proposed Windows behavior | #4311 head `6d1af378bbd1bda56a63bc6e521b99632fbf338b` | Prototype evidence only; not merged and not a shipping baseline |
-| Browser library | [`doradsoft/flip-book` tag `v0.0.0-alpha.133`](https://github.com/doradsoft/flip-book/tree/v0.0.0-alpha.133) at `10c59fb4b0f849ea2987c57c2d15591a8a57cdaf` | Published React and vanilla packages pinned by the website |
+| Browser library | [`doradsoft/flip-book` tag `v0.1.5`](https://github.com/doradsoft/flip-book/tree/v0.1.5) at `b43f42c2476b4a9e0fa3585c47f44abc643f446e` | Published React and vanilla packages pinned by the website |
 
 Terms:
 
@@ -63,8 +63,9 @@ contract, recommendation and option.
   evidence that adaptive layout itself is undecided.
 - #4264 consumes this contract in the Kotlin rewrite lane. The merged Android
   shell already proves several layout and pager primitives, and #4335 adds real
-  compact perushim interaction/restoration evidence. Spread companion
-  integration, reader parity, keyboard/reduced-motion details and deeper
+  compact perushim interaction/restoration evidence. The Kotlin lane now
+  includes spread companion integration and substantial reader parity evidence;
+  physical keyboard ownership, pointer text-selection parity and deeper
   scripture/selection/playback restoration remain lane work.
 - #4265 consumes this contract in the Swift rewrite lane. #4290 is the
   prototype evidence for the preferred `UIPageViewController` wrapper, not
@@ -154,7 +155,7 @@ reference text scale, adjusted by §2.1 when text scale changes:
 | Platform | First-lane activation calibration |
 | --- | --- |
 | Website | Keep the 768 CSS px live width gate for the immersive Sefer spread, after viewport insets and hinge occlusion. Below it, use the flat one-pane reader with the mounted-state retention contract. |
-| Android | Use 720 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
+| Android | Use 504 dp of remaining reader width after persistent navigation and insets, with the 24 dp gutter. On a separating vertical hinge require both sides to pass the 240 dp pane floor; on a tabletop hinge require both sides to pass the 160 dp height floor. Do not spread across a non-separating hinge merely because it exists. |
 | iOS/iPadOS | Start from regular horizontal size class plus non-accessibility Dynamic Type, as in #4290. Treat that size class as the platform's multitasking-aware width proxy, but re-check actual pane geometry so a narrow regular-width window cannot produce clipped or overlapping panes. Compact width or accessibility layout always uses one pane. |
 | Windows | Use the explicit 1076 dip plan: scripture at least 700 dip, companion 360-560 dip at the 0.38 preferred ratio, and a 16 dip separation, after navigation/pane allowances. Below the plan, use the existing single-pane compact surfaces. |
 
@@ -408,16 +409,17 @@ into required assertions instead of treating any prototype as complete.
 
 | Platform | Decision | Evidence and rationale |
 | --- | --- | --- |
-| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. Both the website and CI use the published `0.0.0-alpha.133` pair. |
+| Website | Continue consuming `html-flip-book-react`/`html-flip-book-vanilla` from npm. Keep upstream browser fixes in `doradsoft/flip-book`. | The library supports RTL, touch, mouse, keyboard, velocity and progress flipping, bounded leaves and bookmarks. The [website lockfile](../../../web/bible-on-site/bun.lock) pins the pair for development and CI. |
 | iOS/iPadOS | Consume the `FlipBook` Swift package from `doradsoft/flip-book`. | The #4290 prototype establishes that UIKit can handle page curl, centered spreads and reduced-motion scrolling. The library owns controller configuration, RTL navigation, paired panes, programmatic turns and completion or cancellation. The reader supplies SwiftUI content and observes the selected unit. |
 | Android | Consume the Kotlin `FlipBook` pager from `doradsoft/flip-book`. | The library owns drag direction, velocity and distance thresholds, edge resistance, keyboard turns, reduced-motion settling and a window of at most three attached pages. The [perek reader](perek-reader.md) supplies Hebrew content and handles committed turns. |
 | Windows MAUI/WinUI | Keep the MAUI `CarouselView`/WinUI infrastructure and the shared `ReaderCarousel` resilience layer. Port the behavior contract, not the TypeScript engine. | The Windows implementation already has virtualized unit navigation, resize resnap logic, keyboard/wheel input and the #4311 companion-spread prototype. A DOM fold engine has no useful runtime representation in WinUI. |
 
-Both [React](https://registry.npmjs.org/html-flip-book-react/0.0.0-alpha.133)
-and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.0.0-alpha.133)
+Both [React](https://registry.npmjs.org/html-flip-book-react/0.1.5)
+and [vanilla](https://registry.npmjs.org/html-flip-book-vanilla/0.1.5)
 identify the shared `doradsoft/flip-book` repository and the same tagged commit.
-The [comparison with the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.130...v0.0.0-alpha.133)
-shows no changes under `base/src` or `react/src`.
+The [changes since the previous website pin](https://github.com/doradsoft/flip-book/compare/v0.0.0-alpha.142...v0.1.5)
+flatten fully masked paper while retaining its layout and give the vertical
+toolbar a transparent page field until the reader starts editing.
 
 At the original assessment on 2026-12-25 UTC, the website pinned
 `0.0.0-alpha.130` and both npm packages had `0.0.0-alpha.132` as `latest`. The
@@ -668,8 +670,30 @@ Existing evidence suites:
   encoding, and reader-article ownership; `DeepLinkContinuityUiAutomatorTest.kt`
   pins explicit-activity-recreation restoration of logical selection and reader
   article mode. The `reader/perushim` host tests pin pure selection,
-  compatibility, payload and progress logic. No persistent automated test yet
-  pins the process-death restoration of perushim sheet interaction state.
+  compatibility, payload and progress logic. Committed API 35 UiAutomator
+  regression suites under `app-android/app/src/androidTest/java/com/tanah/daily929/dev/`
+  now pin the device-level adaptive matrix rows:
+  `AdaptiveRecreationUiAutomatorTest.kt` (AR-L1, AR-S5, AR-S6, AR-S15: RTL
+  spread order, docked perushim reading/selector toggle, commentary scroll,
+  docked articles scroll, hidden commentary preservation while articles are
+  docked, and logical pasuk selection across Activity recreation),
+  `AdaptiveResizeUiAutomatorTest.kt` (AR-L2, AR-L3, AR-S5, AR-S14: live
+  compact fallback and wide RTL spread restore with persistent rail, docked
+  articles, docked perushim reading, and selection without Activity reload),
+  `AdaptiveFoldPostureUiAutomatorTest.kt` (AR-L6, AR-L7, AR-S14: unfolded flat,
+  book-posture vertical hinge separation, tabletop horizontal split, rail
+  suppression over separating hinges, and hinge-clear ordinary surfaces and
+  transient dialogs), and `AdaptivePlaybackAndFontScaleUiAutomatorTest.kt`
+  (AR-L4, AR-S2, AR-S6: live `fontScale` recreation with spread re-evaluation
+  and selection preservation, plus on-device `MediaPlayer` recitation
+  continuity across same-activity recreation with no autoplay on paused or
+  relaunch restore). `AdaptiveDockedArticleDetailUiAutomatorTest.kt` pins
+  reader-hosted article-detail restoration, list Back return and unit-scoped
+  closing (AR-S6, AR-S15). `ReaderPointerUiAutomatorTest.kt` pins wheel
+  ownership and edge overflow in scripture, docked article lists and docked
+  article detail (AR-T11). `ReaderPagerGestureParityUiAutomatorTest.kt` pins
+  platform-cancelled turns, completed-turn resets, long-press selection
+  ownership and reduced-motion flat slides (AR-T15, AR-T12, AC-5, AC-7, AC-8).
 - iOS: run `xcodebuild test -scheme FlipBook -destination 'platform=iOS Simulator,name=iPhone 17'`
   in the upstream checkout for library behavior. The app's
   `HomeLayoutPolicyTests` and reader tests cover usable width and accessibility
@@ -712,16 +736,18 @@ Required implementation mapping:
   controls and transient surfaces; the upstream generic exclusion covers
   editable targets, while local wrappers suppress only the conflicts they
   know about.
-- Android merged evidence does not yet subtract persistent navigation-rail
-  width or apply font/text scaling before evaluating the reader spread, and
-  does not yet cover physical keyboard unit input, platform-cancelled gesture
-  classification, pager-specific reduced-motion behavior, text-selection
-  conflict coverage, navigation open-state continuity or scripture
-  anchor-pasuk/pesukim-selection restoration after process death.
-  Real perushim interaction exists in compact sheet/inline/focused surfaces,
-  but the adaptive spread companion is still a placeholder, process-death
-  restoration of that interaction lacks persistent automated coverage, and
-  playback is not yet implemented in the rewrite slice.
+- Android now has persistent API 35 tablet/foldable UiAutomator regression
+  coverage for spread RTL geometry, docked perushim reading/toggle and docked
+  articles across Activity recreation, live compact/wide resize without reload,
+  book/tabletop separating hinge clearance across reader, ordinary surfaces,
+  and transient dialogs, live `fontScale` recreation, and on-device recitation
+  restoration without autoplay. Reader-hosted article detail remains inside the
+  docked companion, preserves its scroll across lifecycle capture, returns to
+  the article list through system Back and yields only edge wheel overflow to
+  the pager. Remaining Android validation gaps are physical keyboard unit input
+  and ownership inside focused controls, full pointer text-selection/mouse-mode
+  parity, and device-level validation of intra-pasuk anchor precision across
+  process death.
 - iOS evidence is prototype-only in #4290. The prototype uses horizontal size
   class and the accessibility-layout Dynamic Type cutoff, but it neither
   re-checks actual post-navigation pane width nor scales the activation budget

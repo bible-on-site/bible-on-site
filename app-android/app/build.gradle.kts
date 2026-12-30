@@ -1,3 +1,5 @@
+import com.tanah.buildsrc.GenerateAdIdPrivacyManifest
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -17,12 +19,20 @@ val productionBuildType = "production"
 val implicitReleaseBuildType = "release"
 val laneBuildTypes = setOf(debugBuildType, internalBuildType, productionBuildType)
 val verificationTaskGroup = "verification"
+val firebaseAnalyticsDeactivatedPlaceholder = "firebaseAnalyticsCollectionDeactivated"
 val debugShellPackagePath = "com/tanah/daily929/dev/debugshell/"
 val nonDebugLaneSourceRoots = listOf("src/main", "src/internal", "src/production")
+// Opt-in local validation only: `-PfirebaseEmulator` points debug/internal at
+// the Firebase Emulator Suite on the Android emulator's host loopback. The
+// production-shaped lane always keeps the production endpoint.
+val firebaseEmulatorEnabled = project.hasProperty("firebaseEmulator")
+val firebaseEmulatorBuildConfigField = "FIREBASE_EMULATOR_ENABLED"
+val buildConfigBooleanType = "boolean"
 
 val sharedRawResources = rootProject.layout.projectDirectory.dir("../app/BibleOnSite/Resources/Raw")
 // The production Firebase configuration is already public repository content;
-// the debug lane bundles it as an asset for programmatic continuity wiring.
+// every lane bundles it as an asset for programmatic continuity/sync wiring
+// and the analytics edge's default-app initialization.
 val googleServicesJsonSource =
     rootProject.layout.projectDirectory.file("../app/BibleOnSite/Platforms/Android/google-services.json")
 // The upgrade harness shares one application id and signing identity between
@@ -169,6 +179,28 @@ val copyRecitationPackAssets = tasks.register<Sync>("copyRecitationPackAssets") 
     }
     into(recitationPackAssetsDirectory)
 }
+// The delivered prebuilt search index ships exactly like the notes payload:
+// gzip-compressed under the `.gzip` suffix so first-use adoption is a rename,
+// never the multi-minute device-side notes import. The asset name must stay in
+// sync with AndroidSearchIndexContentSources.SEARCH_INDEX_PAYLOAD_ASSET_NAME.
+val searchIndexPayloadSource = rootProject.layout.projectDirectory.file(
+    "../app/BibleOnSite/Platforms/Android/AssetPacks/perushim_notes/" +
+        "sefaria-dump-5784-sivan-4.hebrew_search.sqlite.gz",
+)
+val searchIndexPayloadAssetName = searchIndexPayloadSource.asFile.name.removeSuffix(".gz") + ".gzip"
+val searchIndexPayloadAssetsDirectory = layout.buildDirectory.dir("generated/search-index-payload-assets")
+val copySearchIndexPayloadAsset = tasks.register<Sync>("copySearchIndexPayloadAsset") {
+    doFirst {
+        check(searchIndexPayloadSource.asFile.isFile) {
+            "Missing shared compressed search-index payload: $searchIndexPayloadSource"
+        }
+    }
+    from(searchIndexPayloadSource.asFile.parent) {
+        include(searchIndexPayloadSource.asFile.name)
+        rename(searchIndexPayloadSource.asFile.name, searchIndexPayloadAssetName)
+    }
+    into(searchIndexPayloadAssetsDirectory)
+}
 val copyGoogleServicesAsset = tasks.register<Copy>("copyGoogleServicesAsset") {
     doLast {
         check(googleServicesJsonSource.asFile.isFile) {
@@ -195,7 +227,7 @@ android {
         versionCode = upgradeHarnessVersionCodeOverride
             ?: versionMajor * 10_000_000 + versionMinor * 100_000 + versionPatch
         versionName = "$versionMajor.$versionMinor.$versionPatch"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.tanah.daily929.dev.AnalyticsSuppressingTestRunner"
         // Device tests exercise the native product shell. The debug lane is a
         // deliberately different contract shell, so AGP's single test lane is internal.
         testBuildType = internalBuildType
@@ -205,26 +237,43 @@ android {
         getByName(debugBuildType) {
             // The existing debug identity remains exactly com.tanah.daily929.dev.
             isDebuggable = true
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = "true"
+            buildConfigField(
+                buildConfigBooleanType,
+                firebaseEmulatorBuildConfigField,
+                firebaseEmulatorEnabled.toString(),
+            )
         }
         create(internalBuildType) {
             initWith(getByName(implicitReleaseBuildType))
             applicationIdSuffix = ".internal"
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = false.toString()
             isDebuggable = false
             isMinifyEnabled = false
-            isShrinkResources = false
             // Internal validation stays installable next to the debug lane without
             // granting it production signing or store capability.
             signingConfig = signingConfigs.getByName(debugBuildType)
+            buildConfigField(
+                buildConfigBooleanType,
+                firebaseEmulatorBuildConfigField,
+                firebaseEmulatorEnabled.toString(),
+            )
         }
         create(productionBuildType) {
             initWith(getByName(implicitReleaseBuildType))
             // This is a non-publishable scaffold identity, not approval to use
             // the owner-gated production com.tanah.daily929 application id.
             applicationIdSuffix = ".production"
+            manifestPlaceholders[firebaseAnalyticsDeactivatedPlaceholder] = false.toString()
             isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = null
+            buildConfigField(buildConfigBooleanType, firebaseEmulatorBuildConfigField, "false")
         }
     }
 
@@ -248,6 +297,11 @@ android {
     }
 }
 
+private fun dependencyAarFiles(configurationName: String) =
+    configurations.getByName(configurationName).incoming.artifactView {
+        attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+    }.artifacts.artifactFiles
+
 androidComponents {
     // AGP creates an implicit release build type. It is disabled as a
     // variant so debug/internal/production are the only delivery lanes; the two
@@ -262,6 +316,18 @@ androidComponents {
         check(variant.productFlavors.isEmpty()) {
             "Product flavors require a separate product-axis design; delivery lanes stay in build types"
         }
+        // Emit the AD_ID removal guard only when the runtime dependency closure gives it
+        // a real target; an unconditional no-op removal makes every manifest merge warn.
+        val lane = variant.name.replaceFirstChar { it.uppercase() }
+        val generateAdIdPrivacyManifest = tasks.register<GenerateAdIdPrivacyManifest>(
+            "generate${lane}AdIdPrivacyManifest",
+        ) {
+            getDependencyAars().from(dependencyAarFiles("${variant.buildType}RuntimeClasspath"))
+        }
+        variant.sources.manifests.addGeneratedManifestFile(
+            generateAdIdPrivacyManifest,
+            GenerateAdIdPrivacyManifest::getOutputManifest,
+        )
         variant.sources.assets?.addGeneratedSourceDirectory(copyBundledContentAssets) { task ->
             task.destinationDirectory
         }
@@ -285,6 +351,9 @@ androidComponents {
                 task.destinationDirectory
             }
             variant.sources.assets?.addGeneratedSourceDirectory(copyRecitationPackAssets) { task ->
+                task.destinationDirectory
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(copySearchIndexPayloadAsset) { task ->
                 task.destinationDirectory
             }
         }
@@ -474,13 +543,13 @@ dependencies {
         // protobuf-lite) resolve to pre-CVE-patch versions at the pins gRPC and
         // Firebase declare — the same vulnerable resolution the production MAUI
         // closure carries today. The floors raise exactly those support libraries
-        // inside the debug lane where Firebase exists; the continuity-relevant
+        // in every delivery lane where Firebase exists; the continuity-relevant
         // firebase-* pins are untouched, and the wire/persistence formats these
         // libraries carry are stable across the raised patch lines.
         for (dependencyConstraint in listOf(libs.guava.android, libs.protobuf.javalite, libs.okio)) {
-            add("debugImplementation", dependencyConstraint) {
+            add("implementation", dependencyConstraint) {
                 because(
-                    "Raise the Firebase closure's vulnerable transport-support transitives " +
+                    "Raise the Firebase continuity closure's vulnerable transport-support transitives " +
                         "to the reviewed secure floor without altering the firebase-* continuity pins.",
                 )
             }
@@ -495,13 +564,15 @@ dependencies {
     implementation(libs.flip.book)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.sqlite.bundled)
-    // The continuity-verification wiring is debug-lane-only on purpose: the
-    // pins reproduce the production Firebase closure exactly so the debug
-    // upgrade harness observes the real plaintext persistence contract, while
-    // the internal and production lanes carry no Firebase dependency yet.
-    debugImplementation(libs.firebase.auth)
-    debugImplementation(libs.firebase.firestore)
-    debugImplementation(libs.firebase.installations)
+    // The pins reproduce the production Firebase closure exactly in every
+    // delivery lane: continuity/sync and analytics share one programmatic
+    // default app and the same wire/persistence contract as the MAUI reference.
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.common)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.installations)
+
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)

@@ -3,6 +3,7 @@ import { parseRecitation } from "../../../src/lib/recitation";
 import {
 	canonicalRecitationTextSha256,
 	createRecitationFixtureManifest,
+	createSeededRecitationFixture,
 	findPerekInSefer,
 	RECITATION_FIXTURE_DURATION_MS,
 	recitationFixtureAvailability,
@@ -56,7 +57,8 @@ describe("recitation fixture", () => {
 		expect(first[0].startMs).toBe(500);
 		for (const [index, word] of first.entries()) {
 			expect(word.endMs).toBeGreaterThan(word.startMs);
-			if (index > 0) expect(word.startMs).toBeGreaterThanOrEqual(first[index - 1].endMs);
+			if (index > 0)
+				expect(word.startMs).toBeGreaterThanOrEqual(first[index - 1].endMs);
 		}
 		expect(first[first.length - 1].endMs).toBe(
 			RECITATION_FIXTURE_DURATION_MS - 500,
@@ -99,6 +101,38 @@ describe("recitation fixture", () => {
 			}
 		});
 	}
+
+	it("binds manifest audio URLs to a caller-owned fixture origin", () => {
+		const manifest = createRecitationFixtureManifest({
+			perekId: 829,
+			pesukim,
+			audioOrigin: "http://127.0.0.1:49123",
+		});
+		expect(new URL(manifest.audioUrl).origin).toBe("http://127.0.0.1:49123");
+		expect(() => parseRecitation(manifest, 829, pesukim)).not.toThrow();
+	});
+
+	it("builds one seeded relationship shared by routes and real-device proxying", () => {
+		const seeded = createSeededRecitationFixture(829, {
+			audioOrigin: "http://127.0.0.1:49124",
+		});
+		expect(seeded.audio.path).toBe(new URL(seeded.manifest.audioUrl).pathname);
+		expect(seeded.audio.bytes.length).toBeGreaterThan(1000);
+		expect(seeded.audio.contentType).toBe("audio/mpeg");
+		expect(findPerekInSefer(seeded.sefer, 829)?.perek.recitation).toMatchObject(
+			{
+				audioUrl: seeded.manifest.audioUrl,
+				alignmentStatus: "ready",
+			},
+		);
+		expect(() =>
+			parseRecitation(
+				seeded.manifest,
+				829,
+				findPerekInSefer(seeded.sefer, 829)?.perek.pesukim ?? [],
+			),
+		).not.toThrow();
+	});
 
 	it("creates a valid pending manifest without timings or derived playback", () => {
 		const manifest = createRecitationFixtureManifest({

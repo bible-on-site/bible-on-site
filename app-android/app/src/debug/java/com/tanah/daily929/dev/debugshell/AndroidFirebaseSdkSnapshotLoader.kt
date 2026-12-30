@@ -2,8 +2,6 @@ package com.tanah.daily929.dev.debugshell
 
 import android.content.Context
 import com.google.android.gms.tasks.Tasks
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -11,9 +9,8 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.installations.FirebaseInstallations
 import com.tanah.daily929.dev.migration.FirebasePersistenceContract
 import com.tanah.daily929.dev.migration.FirebaseServiceConfiguration
+import com.tanah.daily929.dev.sync.FirebaseRuntime
 import java.util.concurrent.TimeUnit
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 private const val NANOS_PER_MILLISECOND = 1_000_000L
 private const val MINIMUM_READ_ALLOWANCE_MS = 1L
@@ -40,17 +37,9 @@ internal object AndroidFirebaseSdkSnapshotLoader {
      */
     const val DEFAULT_SEAM_BUDGET_MS = 12_000L
 
-    private const val GOOGLE_SERVICES_ASSET_NAME = "google-services.json"
-
     /** Parses the bundled asset into the continuity wiring configuration. */
-    fun loadConfiguration(context: Context): FirebaseServiceConfiguration.Configuration? {
-        val document = runCatching {
-            context.assets.open(GOOGLE_SERVICES_ASSET_NAME).use { input ->
-                Json.parseToJsonElement(input.readBytes().decodeToString()) as? JsonObject
-            }
-        }.getOrNull() ?: return null
-        return FirebaseServiceConfiguration.parse(document)
-    }
+    fun loadConfiguration(context: Context): FirebaseServiceConfiguration.Configuration? =
+        FirebaseRuntime.loadConfiguration(context)
 
     /** Derives the default-app persistence key for one wiring configuration. */
     fun persistenceKey(configuration: FirebaseServiceConfiguration.Configuration): String =
@@ -137,23 +126,8 @@ internal object AndroidFirebaseSdkSnapshotLoader {
     }
 
     /** Initializes the default Firebase app from the bundled configuration. */
-    @Synchronized
     fun ensureDefaultApp(
         context: Context,
         configuration: FirebaseServiceConfiguration.Configuration,
-    ) {
-        val existing = FirebaseApp.getApps(context).any { app ->
-            app.name == FirebasePersistenceContract.DEFAULT_FIREBASE_APP_NAME
-        }
-        if (existing) {
-            return
-        }
-        val options = FirebaseOptions.Builder()
-            .setApplicationId(configuration.mobileSdkAppId)
-            .setApiKey(configuration.apiKey)
-            .setProjectId(configuration.projectId)
-            .setGcmSenderId(configuration.projectNumber)
-            .build()
-        FirebaseApp.initializeApp(context, options)
-    }
+    ) = FirebaseRuntime.ensureDefaultApp(context, configuration)
 }

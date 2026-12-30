@@ -1,7 +1,9 @@
 package com.tanah.daily929.dev.articles.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,10 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,11 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tanah.daily929.dev.articles.AuthorsIndex
 import com.tanah.daily929.dev.articles.AuthorsListState
@@ -46,10 +52,9 @@ import com.tanah.daily929.dev.shell.scaffoldTitle
 @Composable
 internal fun AuthorsScreen(
     authors: List<ReaderAuthor>?,
-    loading: Boolean,
     capsuleVisible: Boolean,
     contentMaxWidthDp: Float,
-    onRetry: () -> Unit,
+    refresh: AuthorsRefresh,
     onOpenAuthor: (Int) -> Unit,
 ) {
     var phrase by rememberSaveable { mutableStateOf("") }
@@ -57,7 +62,7 @@ internal fun AuthorsScreen(
     val index = remember(authors) { authors?.let(::AuthorsIndex) }
     val matching = remember(index, query) { index?.find(query) }
     LaunchedEffect(Unit) {
-        if (authors == null && !loading) onRetry()
+        if (authors == null && !refresh.loading) refresh.retry()
     }
     Column(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
@@ -66,21 +71,23 @@ internal fun AuthorsScreen(
     ) {
         Column(Modifier.widthIn(max = contentMaxWidthDp.dp).fillMaxWidth()) {
             AuthorsSearchField(phrase, onChange = { phrase = it })
-            when (val state = AuthorsPolicy.state(matching, loading, query)) {
+            when (val state = AuthorsPolicy.state(matching, refresh.loading, query)) {
                 AuthorsListState.Loading -> {
                     CircularProgressIndicator(Modifier.padding(20.dp))
                     AuthorsStatus("מתחבר לרבנים...")
                 }
                 AuthorsListState.Failed -> {
                     AuthorsStatus("לא ניתן לטעון את הרבנים")
-                    TextButton(onRetry, Modifier.padding(horizontal = 12.dp)) { Text("נסה שוב") }
+                    TextButton(refresh.retry, Modifier.padding(horizontal = 12.dp)) { Text("נסה שוב") }
                 }
                 is AuthorsListState.Empty -> AuthorsStatus(state.message)
-                is AuthorsListState.Ready -> AuthorRows(state.authors, onOpenAuthor)
+                is AuthorsListState.Ready -> AuthorGrid(state.authors, onOpenAuthor)
             }
         }
     }
 }
+
+internal class AuthorsRefresh(val loading: Boolean, val retry: () -> Unit)
 
 @Composable
 private fun AuthorsSearchField(phrase: String, onChange: (String) -> Unit) {
@@ -114,20 +121,50 @@ private fun AuthorsSearchField(phrase: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun AuthorRows(authors: List<ReaderAuthor>, onOpenAuthor: (Int) -> Unit) {
-    LazyColumn(Modifier.fillMaxWidth().automationResourceId("AuthorsCollectionView")) {
-        items(authors, key = { it.id }) { author ->
-            ListItem(
-                leadingContent = { AuthorPortrait(author, 48.dp) },
-                supportingContent = { Text(author.details) },
-                overlineContent = { Text(AuthorsPolicy.countLabel(author.articlesCount)) },
-                modifier = Modifier.clickable(role = Role.Button) { onOpenAuthor(author.id) },
-            ) {
-                Text(author.name)
+private fun AuthorGrid(authors: List<ReaderAuthor>, onOpenAuthor: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = authorGridColumns(maxWidth.value, LocalDensity.current.fontScale)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxWidth().automationResourceId("AuthorsCollectionView"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(authors, key = { it.id }) { author ->
+                AuthorCard(author) { onOpenAuthor(author.id) }
             }
         }
     }
 }
+
+@Composable
+private fun AuthorCard(author: ReaderAuthor, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { role = Role.Button }) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AuthorPortrait(author, 96.dp)
+            Text(author.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(
+                AuthorsPolicy.countLabel(author.articlesCount),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+            )
+            if (author.details.isNotBlank()) {
+                Text(author.details, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+internal fun authorGridColumns(widthDp: Float, fontScale: Float): Int =
+    if (widthDp >= MIN_AUTHOR_GRID_WIDTH_DP && fontScale <= 1f) 2 else 1
+
+private const val MIN_AUTHOR_GRID_WIDTH_DP = 360f
 
 @Composable
 private fun AuthorsStatus(message: String) {

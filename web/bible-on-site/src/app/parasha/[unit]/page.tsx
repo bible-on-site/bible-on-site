@@ -7,6 +7,7 @@ import {
 	primaryReadingImage,
 } from "@/lib/seo/perek-illustrations";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArticlesSection } from "@/app/929/[number]/components/ArticlesSection";
@@ -47,6 +48,7 @@ import { canonicalPasukCount, rangePerekSources } from "@/lib/reading/queries";
 import { unitPerekIds } from "@/lib/reading/ranges";
 import { SITE_NAME } from "@/lib/seo/jsonld";
 import { pageMetadata } from "@/lib/seo/opengraph";
+import { tiqqunHref } from "@/lib/tiqqun";
 import { fetchAllEntityRefs } from "@/lib/tanahpedia/perek-entity-refs";
 import { AliyahLegend } from "./components/AliyahLegend";
 import { HaftaraSection } from "./components/HaftaraSection";
@@ -229,6 +231,9 @@ export default async function ParashaUnitPage({
 				<DedicationLines lines={dedicationsByUnit[unitId] ?? []} />
 				<PerekIntro images={images} />
 				<h2 className={styles.readingLabel}>קריאת התורה</h2>
+				<p className={styles.tiqqunLink}>
+					<Link href={tiqqunHref(unit.slug)}>לקריאה בתיקון קוראים</Link>
+				</p>
 				<Suspense>
 					<AliyahLegend
 						contexts={aliyahLayer.contexts}

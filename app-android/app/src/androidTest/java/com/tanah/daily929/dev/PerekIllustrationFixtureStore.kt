@@ -3,12 +3,10 @@ package com.tanah.daily929.dev
 import com.tanah.daily929.dev.network.GetStarterOperation
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationStore
 
-private const val DEFAULT_KEY_PREFIX = "android-test"
-
 /** Deterministic metadata of [count] fixture illustrations for בראשית יא. */
 internal fun perekIllustrationFixture(
     count: Int,
-    keyPrefix: String = DEFAULT_KEY_PREFIX,
+    keyPrefix: String = FIXTURE_NAMESPACE,
 ): List<GetStarterOperation.PerekIllustration> =
     (1..count).map { number ->
         val key = "$keyPrefix/illustration-$number.webp"
@@ -33,13 +31,17 @@ internal fun resetPerekIllustrationStore() {
 }
 
 /** Publishes fixture metadata in the same starter shape production startup uses. */
-internal fun publishPerekIllustrationFixture(count: Int, keyPrefix: String = DEFAULT_KEY_PREFIX) {
-    PerekIllustrationStore.publish(perekIllustrationStarterSnapshot(perekIllustrationFixture(count, keyPrefix)))
+internal fun publishPerekIllustrationFixture(count: Int, keyPrefix: String = FIXTURE_NAMESPACE) {
+    PerekIllustrationStore.publish(
+        perekIllustrationStarterSnapshot(perekIllustrationFixture(count, keyPrefix)),
+    )
 }
+
+private const val FIXTURE_NAMESPACE = "android-test"
 
 private fun perekIllustrationStarterSnapshot(illustrations: List<GetStarterOperation.PerekIllustration>) =
     GetStarterOperation.StarterSnapshot(
-        revision = "android-test",
+        revision = FIXTURE_NAMESPACE,
         authors = emptyList(),
         articles = emptyList(),
         perekArticlesCounters = emptyList(),

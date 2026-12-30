@@ -78,7 +78,7 @@ private fun ReaderScaffoldScreen(
     val windowMetrics = inputs.windowMetrics
     val navigator = inputs.navigator
     val layoutWindow = insetAdjustedWindowMetrics(windowMetrics)
-    val layout = ShellAdaptive.readerLayout(layoutWindow)
+    val layout = ReaderAdaptivePlanner.readerLayout(layoutWindow)
     val companionActive = layout.arrangement != ReaderPaneArrangement.SINGLE
     val liveReaderSurface = state.readerSurface
     LaunchedEffect(companionActive, liveReaderSurface) {
@@ -256,7 +256,7 @@ private fun ReaderPane(
             // The navigator owns surface release: adaptive movable-content relocation is
             // a composition move, not a reader lifetime boundary.
             AndroidView(
-                factory = { requireNotNull(navigator.createReaderSurface(activity, route)) },
+                factory = { requireNotNull(navigator.readerSurfaces.create(activity, route)) },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

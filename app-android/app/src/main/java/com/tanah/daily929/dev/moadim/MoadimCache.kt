@@ -1,8 +1,8 @@
 package com.tanah.daily929.dev.moadim
 
 import com.tanah.daily929.dev.content.AtomicFileRename
+import com.tanah.daily929.dev.content.AtomicTextFile
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -22,16 +22,7 @@ internal class MoadimCache(private val directory: File, private val atomicRename
     }
 
     fun write(catalogue: MoadimCatalogue) {
-        val temporary = File.createTempFile("moadim-", ".json", directory)
-        try {
-            FileOutputStream(temporary).use { stream ->
-                stream.write(encode(catalogue).toByteArray())
-                stream.fd.sync()
-            }
-            atomicRename.rename(temporary, file)
-        } finally {
-            temporary.delete()
-        }
+        AtomicTextFile.write(file, encode(catalogue), atomicRename)
     }
 
     companion object {

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -36,8 +36,6 @@ import com.tanah.daily929.dev.parasha.ParashaCatalog
 import com.tanah.daily929.dev.parasha.ParashaDisplayBuilder
 import com.tanah.daily929.dev.parasha.ParashaSeferGroup
 import com.tanah.daily929.dev.parasha.ParashaUnit
-import com.tanah.daily929.dev.shell.ShellAdaptive
-import com.tanah.daily929.dev.shell.ShellWindowMetrics
 import com.tanah.daily929.dev.shell.automationResourceId
 import kotlinx.coroutines.launch
 
@@ -48,17 +46,16 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ParashaListContent(
     catalog: ParashaCatalog,
+    listState: LazyListState,
     perekCatalog: PerekCatalog?,
-    capsuleVisible: Boolean,
-    windowMetrics: ShellWindowMetrics,
+    layout: ParashaLayout,
     onSelectParasha: (Int) -> Unit,
 ) {
     val seferGroups = remember(catalog) { catalog.seferGroups() }
-    val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var activeSeferId by remember(seferGroups) { mutableStateOf(seferGroups.firstOrNull()?.seferId) }
-    val maxWidthDp = ShellAdaptive.scaffoldContentMaxWidthDp(windowMetrics)
-    val topPadding = if (capsuleVisible) CAPSULE_CLEARANCE_DP.dp else STANDARD_PADDING_DP.dp
+    val maxWidthDp = layout.maxWidthDp
+    val topPadding = if (layout.capsuleVisible) CAPSULE_CLEARANCE_DP.dp else STANDARD_PADDING_DP.dp
     val sectionStartIndexBySefer = remember(seferGroups) { seferStartIndices(seferGroups) }
 
     Column(
@@ -247,10 +244,8 @@ private fun ParashaListRow(
 private const val COPY_PARASHA_TITLE = "פרשה על הפרק"
 private const val COPY_PARASHA_SUBTITLE = "54 פרשות השבוע עם חלוקת עליות והפטרות לפי מנהג"
 private const val COPY_SEFER_PREFIX = "ספר "
-private const val COPY_PARASHA_PREFIX = "פרשת "
 private const val COPY_HAFTARA_CUSTOMS_LABEL = "מנהגי הפטרה"
 private const val CAPSULE_CLEARANCE_DP = 68
 private const val STANDARD_PADDING_DP = 20
 private const val LIST_BOTTOM_PADDING_DP = 24
-private const val MIN_TOUCH_TARGET_DP = 48
 private const val MIN_ROW_HEIGHT_DP = 56

@@ -3,6 +3,8 @@ package com.tanah.daily929.dev.tanahpedia
 import com.tanah.daily929.dev.links.AppLink
 import com.tanah.daily929.dev.navigation.ShellNavigationModel
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.navigation.openLinkedTarget
+import com.tanah.daily929.dev.reader.model.PasukViewportAnchor
 import com.tanah.daily929.dev.reader.data.Pasuk
 import com.tanah.daily929.dev.reader.data.PasukSegment
 import com.tanah.daily929.dev.reader.text.DivineNameMaskingOptions
@@ -51,14 +53,22 @@ class TanahpediaSubPasukHighlightTest {
         val route = requireNotNull(PediaOccurrence(9, 3, 0, 1).toTarget()).toReaderRoute()
         val navigation = ShellNavigationModel()
         navigation.push(route)
-        navigation.updateCurrentReaderTarget(9, 3, null, preserveSegment = true)
+        navigation.updateCurrentReaderTarget(9, PasukViewportAnchor(3), null, preserveSegment = true)
         assertEquals(route, navigation.currentRoute())
+
+        navigation.updateCurrentReaderTarget(
+            perekId = 9,
+            pasukAnchor = PasukViewportAnchor(3, 420),
+            articleId = null,
+            preserveSegment = true,
+        )
+        assertEquals(route.copy(pasukAnchorFractionMilli = 420), navigation.currentRoute())
 
         navigation.openLinkedTarget(AppLink.Target(perekId = 9, pasukNumber = 3))
         assertEquals(route.readerWithoutSegment(), navigation.currentRoute())
 
         navigation.push(route)
-        navigation.updateCurrentReaderTarget(9, 4, null, preserveSegment = true)
+        navigation.updateCurrentReaderTarget(9, PasukViewportAnchor(4), null, preserveSegment = true)
         assertEquals(route.readerWithoutSegment().copy(pasukNumber = 4), navigation.currentRoute())
         navigation.push(route)
         navigation.updateCurrentReaderTarget(10, null, null)

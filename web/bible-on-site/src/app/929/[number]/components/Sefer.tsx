@@ -1,11 +1,12 @@
 "use client";
+import { toLetters } from "gematry";
 import type {
 	BookmarkProvider,
 	FlipBookHandle,
 	HistoryMapper,
 	PageSemantics,
 } from "html-flip-book-react";
-import { TocPage } from "html-flip-book-react";
+import { FlipBook, TocPage } from "html-flip-book-react";
 import {
 	ActionButton,
 	BookmarkToggleButton,
@@ -23,7 +24,9 @@ import {
 } from "html-flip-book-react/toolbar";
 import { usePathname } from "next/navigation";
 import React, {
+	lazy,
 	memo,
+	Suspense,
 	startTransition,
 	useCallback,
 	useEffect,
@@ -38,10 +41,8 @@ import {
 	getPerekSummariesBatch,
 	type PerekSummaries,
 } from "@/app/929/[number]/actions";
-import { BookshelfModal } from "@/app/components/Bookshelf";
 import { ReadingProgress } from "@/app/components/ReadingProgress";
 import { ReadingTime } from "@/app/components/ReadingTime";
-import { FlipBook } from "@/app/components/reading/FlipBook";
 import { FullscreenReaderSettingsButton } from "@/app/components/reading/FullscreenReaderSettingsButton";
 import { SeferCoverContent } from "@/app/components/reading/SeferCoverContent";
 import type { Perek, SefarimItem } from "@/data/db/tanah-view-types";
@@ -81,11 +82,11 @@ import {
 import RecitationPlayer, {
 	RecitationHeader,
 	RecitationLink,
-	RecitationVerse,
 	RecitationWordControl,
 	stopRecitation,
 	useRecitationEnabled,
 } from "./RecitationPlayer";
+import recitationStyles from "./recitation-player.module.css";
 import { SeferIllustrationGallery } from "./SeferIllustrationGallery";
 import { SeferPanel } from "./SeferPanel";
 import { SeferPasukNumber } from "./SeferPasukNumber";
@@ -114,6 +115,8 @@ import {
 	runDownload,
 	toHebrewChapterNumber,
 } from "./sefer-page-utils";
+import { useSeferOpenPerush } from "./sefer-pasuk-navigation";
+import { useSeferPasukSelectionMode } from "./sefer-pasuk-selection";
 import { SeferScrollSync } from "./sefer-scroll-sync";
 import { TanahpediaLink } from "./TanahpediaLink";
 import { useDailyArticleOverride } from "./use-daily-article-override";
@@ -121,14 +124,42 @@ import { useSeferContentNavigation } from "./useSeferContentNavigation";
 import "html-flip-book-react/styles.css";
 import "./sefer.css";
 
+const LazyBookshelfModal = lazy(() =>
+	import("@/app/components/Bookshelf").then((module) => ({
+		default: module.BookshelfModal,
+	})),
+);
+
 // Memoized so a per-navigation rebuild of panelPages re-renders only the
 // panel whose props actually changed (isActive / initialSlug), not every
 // mounted panel in the book.
 const MemoSeferPanel = React.memo(SeferPanel);
 
+const SeferPanelPage = memo(function SeferPanelPage({
+	cycle,
+	todayLabel,
+	...panelProps
+}: Omit<React.ComponentProps<typeof SeferPanel>, "hebrewDateStr"> & {
+	cycle: ReturnType<typeof getActiveLearningCycle>;
+	todayLabel: string;
+}) {
+	const hebrewDateStr = useMemo(
+		() =>
+			!panelProps.perekId
+				? todayLabel
+				: getPerekDateInCycle(panelProps.perekId, cycle).toTraditionalHebrewString(),
+		[panelProps.perekId, cycle, todayLabel],
+	);
+	return <MemoSeferPanel {...panelProps} hebrewDateStr={hebrewDateStr} />;
+});
+
 // A page element is cheap to create. Its verse tree is built only when the
 // FlipBook mounts that page inside its buffer, including pages revealed later.
 const EMPTY_ENTITY_REF_LOOKUP = buildEntityRefLookup([]);
+const EMPTY_ILLUSTRATIONS: PerekIllustration[] = [];
+const EMPTY_PASUK_UNITS: ReadingProgressUnit[] = [];
+const EMPTY_DEDICATIONS: string[] = [];
+
 const SeferScriptureText = memo(function SeferScriptureText({
 	perek,
 	pagePerekId,
@@ -139,12 +170,20 @@ const SeferScriptureText = memo(function SeferScriptureText({
 	perekLookup: ReturnType<typeof buildEntityRefLookup>;
 }) {
 	const recitationEnabled = useRecitationEnabled();
+	const openPerush = useSeferOpenPerush(pagePerekId);
+	const selectionMode = useSeferPasukSelectionMode(pagePerekId);
+	const interactivePasukNum =
+		recitationEnabled || selectionMode || openPerush != null;
 	return (
 		<article className={styles.perekText} data-tanahpedia-pesukim-scope="">
 			{perek.pesukim.map((pasuk, pasukIdx) => {
 				const pasukKey = pasukIdx + 1;
-				const pasukNumElement = (
+				const pasukNumElement = interactivePasukNum ? (
 					<SeferPasukNumber perekId={pagePerekId} pasuk={pasukKey} />
+				) : (
+					<span className={recitationStyles.pasuk}>
+						<span className={styles.pasukNum}>{toLetters(pasukKey)}</span>
+					</span>
 				);
 
 				const pasukElement = renderPasukWithEntityRefs(
@@ -184,12 +223,98 @@ const SeferScriptureText = memo(function SeferScriptureText({
 					pagePerekId,
 				);
 				return (
-					<RecitationVerse key={pasukKey} pasuk={pasukKey}>
+					<span
+						key={pasukKey}
+						className={recitationStyles.verse}
+						data-sefer-pasuk={pasukKey}
+					>
 						{pasukNumElement} {pasukElement}{" "}
-					</RecitationVerse>
+					</span>
 				);
 			})}
 		</article>
+	);
+});
+
+const SeferScripturePage = memo(function SeferScripturePage({
+	perek,
+	perekIdx,
+	pagePerekId,
+	seferName,
+	estimatedSeconds,
+	dedications,
+	pasukUnits,
+	illustrations,
+	perekLookup,
+}: {
+	perek: Perek;
+	perekIdx: number;
+	pagePerekId: number | undefined;
+	seferName: string;
+	estimatedSeconds: number | null | undefined;
+	dedications: string[];
+	pasukUnits: ReadingProgressUnit[];
+	illustrations: PerekIllustration[];
+	perekLookup: ReturnType<typeof buildEntityRefLookup>;
+}) {
+	const numericPerekId = pagePerekId ?? 0;
+	return (
+		<RecitationPlayer
+			perekId={numericPerekId}
+			pesukim={perek.pesukim}
+			hasRecording={Boolean(perek.recitation)}
+		>
+			<section
+				className={`${styles.pageContentPage} flipbook-page-bounded`}
+				data-sefer-perek={pagePerekId}
+			>
+				<div
+					className={styles.pageHeaderRight}
+					data-sefer-scripture-header
+				>
+					<div className={styles.pageHeaderRow}>
+						<span className={styles.pageHeaderSefer}>{seferName}</span>
+						<span className={styles.pageHeaderPerek}>
+							{toHebrewChapterNumber(perekIdx + 1)}
+						</span>
+						<ReadingTime
+							estimatedSeconds={estimatedSeconds}
+							className={styles.pageHeaderMetric}
+						/>
+					</div>
+					{dedications.map((line, index) => (
+						// The perek's dedication sits at its reading heading —
+						// sefer/helek scopes live on the cover and shelf (#2731).
+						// biome-ignore lint/suspicious/noArrayIndexKey: content is the identity
+						<p key={index} className={styles.perekDedication}>
+							{line}
+						</p>
+					))}
+					<RecitationHeader title={perek.header} />
+				</div>
+				<div
+					className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}
+					data-sefer-scripture-scroll
+				>
+					<ReadingProgress
+						units={pasukUnits}
+						scroller={`.${styles.perekTextScrollWrapper}`}
+						content={`.${styles.perekText}`}
+						unitSelector='[data-sefer-pasuk="{key}"]'
+					/>
+					<SeferIllustrationGallery
+						key={`illustrations-${pagePerekId ?? perekIdx}`}
+						illustrations={illustrations}
+					/>
+					<SeferScriptureText
+						perek={perek}
+						pagePerekId={numericPerekId}
+						perekLookup={perekLookup}
+					/>
+				</div>
+				<SeferPasukSelectionBar perekId={numericPerekId} />
+			</section>
+		</RecitationPlayer>
 	);
 });
 
@@ -583,18 +708,15 @@ const Sefer = (props: {
 
 	// Each spread's header date is its own perek's scheduled study day in the
 	// active learning cycle (#3612) — the cycle holding today, or the upcoming
-	// one during an inter-cycle gap — never a shared "today".
-	const panelDateLabels = useMemo(() => {
+	// one during an inter-cycle gap — never a shared "today". Formatted lazily
+	// per mounted panel so unmounted chapters pay nothing up front.
+	const activeCycleInfo = useMemo(() => {
 		const today = constructTsetAwareHDate(getCurrentDate());
-		const todayLabel = today.toTraditionalHebrewString();
-		const cycle = getActiveLearningCycle(today);
-		return perakim.map((_perek, perekIdx) => {
-			const id = perekIds?.[perekIdx];
-			return !id
-				? todayLabel
-				: getPerekDateInCycle(id, cycle).toTraditionalHebrewString();
-		});
-	}, [perakim, perekIds]);
+		return {
+			todayLabel: today.toTraditionalHebrewString(),
+			cycle: getActiveLearningCycle(today),
+		};
+	}, []);
 
 	// Index of the current perek within the sefer, used to map SSG-provided data
 	const currentPerekIdx = useMemo(
@@ -662,84 +784,38 @@ const Sefer = (props: {
 				const pagePerekId = perekIds?.[perekIdx];
 				const perekKeyBase = pagePerekId ?? `idx-${perekIdx + 1}`;
 				const perekKey = `perek-${perekKeyBase}`;
-				const illustrations = imagesByPerek?.[pagePerekId ?? -1] ?? [];
+				const batchSummary =
+					perekIdx === currentPerekIdx
+						? undefined
+						: batchSummaries[String(pagePerekId ?? 0)];
 				return (
-					<React.Fragment key={perekKey}>
-						<RecitationPlayer
-							perekId={pagePerekId ?? 0}
-							pesukim={perek.pesukim}
-							hasRecording={Boolean(perek.recitation)}
-						>
-							<section
-								className={`${styles.pageContentPage} flipbook-page-bounded`}
-								data-sefer-perek={pagePerekId}
-							>
-								<div
-									className={styles.pageHeaderRight}
-									data-sefer-scripture-header
-								>
-									<div className={styles.pageHeaderRow}>
-										<span className={styles.pageHeaderSefer}>
-											{perekObj.sefer}
-										</span>
-										<span className={styles.pageHeaderPerek}>
-											{toHebrewChapterNumber(perekIdx + 1)}
-										</span>
-										<ReadingTime
-											estimatedSeconds={
-												(perekIdx === currentPerekIdx
-													? perekMetric
-													: batchSummaries[String(pagePerekId ?? 0)]
-															?.perekMetric
-												)?.estimatedSeconds
-											}
-											className={styles.pageHeaderMetric}
-										/>
-									</div>
-									{(props.perekDedications?.[pagePerekId ?? 0] ?? []).map(
-										(line, index) => (
-											// The perek's dedication sits at its reading heading —
-											// sefer/helek scopes live on the cover and shelf (#2731).
-											// biome-ignore lint/suspicious/noArrayIndexKey: content is the identity
-											<p key={index} className={styles.perekDedication}>
-												{line}
-											</p>
-										),
-									)}
-									<RecitationHeader title={perek.header} />
-								</div>
-								<div
-									className={`${styles.perekTextScrollWrapper} sefer-leaf-scroller`}
-									data-sefer-scripture-scroll
-								>
-									<ReadingProgress
-										units={
-											perekIdx === currentPerekIdx
-												? (perekPasukUnits ?? [])
-												: (batchSummaries[String(pagePerekId ?? 0)]
-														?.pasukUnits ?? [])
-										}
-										scroller={`.${styles.perekTextScrollWrapper}`}
-										content={`.${styles.perekText}`}
-										unitSelector='[data-sefer-pasuk="{key}"]'
-									/>
-									<SeferIllustrationGallery
-										key={`illustrations-${pagePerekId ?? perekIdx}`}
-										illustrations={illustrations}
-									/>
-									<SeferScriptureText
-										perek={perek}
-										pagePerekId={pagePerekId ?? 0}
-										perekLookup={
-											entityRefLookupsByPerekIdx[perekIdx] ??
-											EMPTY_ENTITY_REF_LOOKUP
-										}
-									/>
-								</div>
-								<SeferPasukSelectionBar perekId={pagePerekId ?? 0} />
-							</section>
-						</RecitationPlayer>
-					</React.Fragment>
+					<SeferScripturePage
+						key={perekKey}
+						perek={perek}
+						perekIdx={perekIdx}
+						pagePerekId={pagePerekId}
+						seferName={perekObj.sefer}
+						estimatedSeconds={
+							(perekIdx === currentPerekIdx
+								? perekMetric
+								: batchSummary?.perekMetric
+							)?.estimatedSeconds
+						}
+						dedications={
+							props.perekDedications?.[pagePerekId ?? 0] ?? EMPTY_DEDICATIONS
+						}
+						pasukUnits={
+							perekIdx === currentPerekIdx
+								? (perekPasukUnits ?? EMPTY_PASUK_UNITS)
+								: (batchSummary?.pasukUnits ?? EMPTY_PASUK_UNITS)
+						}
+						illustrations={
+							imagesByPerek?.[pagePerekId ?? -1] ?? EMPTY_ILLUSTRATIONS
+						}
+						perekLookup={
+							entityRefLookupsByPerekIdx[perekIdx] ?? EMPTY_ENTITY_REF_LOOKUP
+						}
+					/>
 				);
 			}),
 		[
@@ -769,61 +845,61 @@ const Sefer = (props: {
 				const isQaTarget =
 					qaExpandTarget != null && qaExpandTarget.perekId === pagePerekId;
 				return (
-					<React.Fragment key={blankKey}>
-						<MemoSeferPanel
-							isActive={
-								isVisible &&
-								pagePerekId != null &&
-								pagePerekId === activePerekId
-							}
-							articles={
-								perekIds?.[perekIdx] === dailyOverride?.perekId &&
-								dailyOverride != null
-									? dailyOverride.articles
-									: perekIdx === currentPerekIdx
-										? articles
-										: batchSummaries[String(perekIds?.[perekIdx] ?? 0)]
-												?.articles
-							}
-							// Secondary-coverage recommendations ride a separate prop:
-							// the daily override replaces the primary list only (#3098),
-							// לקריאה נוספת always reflects coverage (#3752).
-							furtherArticles={
-								perekIdx === currentPerekIdx
-									? furtherArticles
+					<SeferPanelPage
+						key={blankKey}
+						cycle={activeCycleInfo.cycle}
+						todayLabel={activeCycleInfo.todayLabel}
+						isActive={
+							isVisible &&
+							pagePerekId != null &&
+							pagePerekId === activePerekId
+						}
+						articles={
+							perekIds?.[perekIdx] === dailyOverride?.perekId &&
+							dailyOverride != null
+								? dailyOverride.articles
+								: perekIdx === currentPerekIdx
+									? articles
 									: batchSummaries[String(perekIds?.[perekIdx] ?? 0)]
-											?.furtherReading
-							}
-							perushim={
-								perekIdx === currentPerekIdx
-									? perushim
-									: batchSummaries[String(perekIds?.[perekIdx] ?? 0)]?.perushim
-							}
-							perekId={perekIds?.[perekIdx] ?? 0}
-							seferName={perekObj.sefer}
-							coverColor={seferColor}
-							hebrewDateStr={panelDateLabels[perekIdx]}
-							initialSlug={
-								contentNavigation.content &&
-								pagePerekId === contentNavigation.content.perekId
-									? contentNavigation.content.slug
-									: undefined
-							}
-							onNavigate={navigateFromPage?.[perekIdx]}
-							expandSlug={isQaTarget ? qaExpandTarget.slug : undefined}
-							expandToken={isQaTarget ? qaExpandTarget.token : undefined}
-							expandNotePasuk={isQaTarget ? qaExpandTarget.pasuk : undefined}
-							expandNoteIdx={isQaTarget ? qaExpandTarget.noteIdx : undefined}
-							onExpandConsumed={consumeQaExpandTarget}
-							perekTitleParts={seferPerekTitles[perekIdx]}
-							onContentTitle={
-								contentNavigation.content != null &&
-								contentNavigation.content.perekId === pagePerekId
-									? setInBookContentTitle
-									: undefined
-							}
-						/>
-					</React.Fragment>
+											?.articles
+						}
+						// Secondary-coverage recommendations ride a separate prop:
+						// the daily override replaces the primary list only (#3098),
+						// לקריאה נוספת always reflects coverage (#3752).
+						furtherArticles={
+							perekIdx === currentPerekIdx
+								? furtherArticles
+								: batchSummaries[String(perekIds?.[perekIdx] ?? 0)]
+										?.furtherReading
+						}
+						perushim={
+							perekIdx === currentPerekIdx
+								? perushim
+								: batchSummaries[String(perekIds?.[perekIdx] ?? 0)]?.perushim
+						}
+						perekId={perekIds?.[perekIdx] ?? 0}
+						seferName={perekObj.sefer}
+						coverColor={seferColor}
+						initialSlug={
+							contentNavigation.content &&
+							pagePerekId === contentNavigation.content.perekId
+								? contentNavigation.content.slug
+								: undefined
+						}
+						onNavigate={navigateFromPage?.[perekIdx]}
+						expandSlug={isQaTarget ? qaExpandTarget.slug : undefined}
+						expandToken={isQaTarget ? qaExpandTarget.token : undefined}
+						expandNotePasuk={isQaTarget ? qaExpandTarget.pasuk : undefined}
+						expandNoteIdx={isQaTarget ? qaExpandTarget.noteIdx : undefined}
+						onExpandConsumed={consumeQaExpandTarget}
+						perekTitleParts={seferPerekTitles[perekIdx]}
+						onContentTitle={
+							contentNavigation.content != null &&
+							contentNavigation.content.perekId === pagePerekId
+								? setInBookContentTitle
+								: undefined
+						}
+					/>
 				);
 			}),
 		[
@@ -839,7 +915,7 @@ const Sefer = (props: {
 			perushim,
 			batchSummaries,
 			dailyOverride,
-			panelDateLabels,
+			activeCycleInfo,
 			seferPerekTitles,
 			contentNavigation.content,
 			navigateFromPage,
@@ -918,6 +994,7 @@ const Sefer = (props: {
 						direction="rtl"
 						leavesBuffer={0}
 						keepPageContentLayout
+						preparedTurnRunwayLeaves={6}
 						of={toHebrewChapterNumber(perakim.length)}
 						tocPageIndex={2}
 						coverConfig={{
@@ -929,7 +1006,9 @@ const Sefer = (props: {
 						historyMapper={historyMapper}
 						initialTurnedLeaves={initialTurnedLeaves}
 						enableBookmarks={bookmarkSettings.enabled}
-						bookmarkProvider={bookmarkProvider}
+						bookmarkProvider={
+							bookmarkSettings.enabled ? bookmarkProvider : undefined
+						}
 						downloadConfig={{
 							entireBookFilename: perekObj.sefer,
 							rangeFilename: perekObj.sefer,
@@ -1005,7 +1084,11 @@ const Sefer = (props: {
 					</div>
 				</Toolbar>
 			</div>
-			<BookshelfModal isOpen={isBookshelfOpen} onClose={closeBookshelf} />
+			{isBookshelfOpen ? (
+				<Suspense fallback={null}>
+					<LazyBookshelfModal isOpen={isBookshelfOpen} onClose={closeBookshelf} />
+				</Suspense>
+			) : null}
 		</>
 	);
 };

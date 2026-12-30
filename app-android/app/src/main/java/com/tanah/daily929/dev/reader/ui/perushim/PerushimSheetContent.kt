@@ -38,11 +38,12 @@ import com.tanah.daily929.dev.reader.perushim.Perush
 import com.tanah.daily929.dev.reader.perushim.PerushimSelectionPolicy
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetInput
 import com.tanah.daily929.dev.reader.perushim.PerushimSheetLogic
+import com.tanah.daily929.dev.reader.ui.readerWheelOverflow
 import com.tanah.daily929.dev.shell.automationResourceId
 
 /**
- * Material 3 perushim selector content shared by the compact bottom sheet and
- * the docked companion pane. State and behavior remain in the surface
+ * Material 3 perushim content: the compact bottom sheet selector, or the docked
+ * companion lane with reading content and articles. State and behavior remain in the surface
  * controller so both presentations operate on the same live reader selection.
  */
 @Composable
@@ -51,23 +52,50 @@ internal fun PerushimSheetContent(
     presentation: PerushimSheetPresentation,
     modifier: Modifier = Modifier,
 ) {
-    val snapshot = controller.sheetSnapshot
-    val filtered = PerushimSheetLogic.filter(snapshot.perushim, controller.sheetQuery)
+    if (presentation == PerushimSheetPresentation.DOCKED_COMPANION_PANE) {
+        ReaderCompanionContent(controller, modifier)
+        return
+    }
     Column(
         modifier = modifier.automationResourceId("PerushimContentViewport"),
     ) {
-        Text(
-            text = "פירושים",
+        PerushimHeading()
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 8.dp)
-                .automationResourceId("PerushimHeading")
-                .semantics { heading() },
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-        )
+                .weight(1f),
+        ) {
+            PerushimSelector(controller)
+        }
+        Spacer(modifier = Modifier.height(BOTTOM_CHROME_CLEARANCE_DP.dp))
+    }
+}
+
+@Composable
+internal fun PerushimHeading() {
+    Text(
+        text = "פירושים",
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 8.dp)
+            .automationResourceId("PerushimHeading")
+            .semantics { heading() },
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.titleLarge,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** Search, limit status and checkbox rows; [onToggled] observes user selection changes. */
+@Composable
+internal fun PerushimSelector(
+    controller: PerushimSurfaceController,
+    onWheelOverflow: ((Int) -> Boolean)? = null,
+    onToggled: () -> Unit = {},
+) {
+    val filtered = PerushimSheetLogic.filter(controller.sheetSnapshot.perushim, controller.sheetQuery)
+    Column(modifier = Modifier.fillMaxSize()) {
         PerushimSelectionHeader(controller)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(
@@ -78,11 +106,8 @@ internal fun PerushimSheetContent(
             if (filtered.isEmpty()) {
                 PerushimEmptyContent(controller, filtered.size)
             } else {
-                PerushimRows(controller, filtered)
+                PerushimRows(controller, filtered, onWheelOverflow, onToggled)
             }
-        }
-        if (presentation == PerushimSheetPresentation.COMPACT_BOTTOM_SHEET) {
-            Spacer(modifier = Modifier.height(BOTTOM_CHROME_CLEARANCE_DP.dp))
         }
     }
 }
@@ -135,6 +160,8 @@ private fun PerushimSelectionHeader(controller: PerushimSurfaceController) {
 private fun PerushimRows(
     controller: PerushimSurfaceController,
     filtered: List<Perush>,
+    onWheelOverflow: ((Int) -> Boolean)?,
+    onToggled: () -> Unit,
 ) {
     LaunchedEffect(controller.pendingSheetScrollRestore) {
         val restoreY = controller.pendingSheetScrollRestore
@@ -150,6 +177,17 @@ private fun PerushimRows(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                onWheelOverflow?.let { overflow ->
+                    Modifier.readerWheelOverflow(
+                        canScroll = {
+                            if (it > 0) controller.sheetScrollState.canScrollForward
+                            else controller.sheetScrollState.canScrollBackward
+                        },
+                        onOverflow = overflow,
+                    )
+                } ?: Modifier,
+            )
             .verticalScroll(controller.sheetScrollState)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
@@ -157,6 +195,7 @@ private fun PerushimRows(
             PerushRow(
                 controller = controller,
                 perush = perush,
+                onToggled = onToggled,
             )
         }
     }
@@ -166,6 +205,7 @@ private fun PerushimRows(
 private fun PerushRow(
     controller: PerushimSurfaceController,
     perush: Perush,
+    onToggled: () -> Unit,
 ) {
     val checked = perush.id in controller.sheetSnapshot.checkedPerushim
     val enabled = PerushimSelectionPolicy.rowEnabled(
@@ -182,7 +222,10 @@ private fun PerushRow(
                 value = checked,
                 enabled = enabled,
                 role = Role.Checkbox,
-                onValueChange = { controller.selector.togglePerush(perush.id) },
+                onValueChange = {
+                    onToggled()
+                    controller.selector.togglePerush(perush.id)
+                },
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

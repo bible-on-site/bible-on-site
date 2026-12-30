@@ -58,12 +58,6 @@
   }
 }
 
-.breadcrumb li a:focus {
-  outline: 2px solid var(--link-accent, #0066cc);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
 .active {
   position: relative;
   font-weight: 500;
@@ -165,7 +159,15 @@
   margin: 0;
 }
 
-.drop ul li {
+.perek-grid ul li,
+.sefer-grid-torah ul li,
+.sefer-grid-neviim ul li,
+.sefer-grid ul li {
+  white-space: nowrap;
+}
+
+.drop ul li,
+.drop .tanahpedia-nested li {
   display: block;
 }
 
@@ -186,6 +188,21 @@
     min-height: 44px;
     box-sizing: border-box;
   }
+}
+
+.breadcrumb li a:focus {
+  outline: 2px solid var(--link-accent, #0066cc);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.drop .tanahpedia-nested li a {
+  display: block;
+  padding: 4px 28px 4px 16px;
+  font-size: 13px;
+  font-weight: normal;
+  text-decoration: none;
+  color: #444;
 }
 
 @media (hover: hover) {
@@ -269,10 +286,6 @@
   column-gap: 16px;
 }
 
-.perek-grid ul li {
-  white-space: nowrap;
-}
-
 /* Torah sefarim: 5 rows */
 .sefer-grid-torah {
   width: auto;
@@ -286,10 +299,6 @@
   grid-auto-flow: column;
   gap: 0;
   column-gap: 16px;
-}
-
-.sefer-grid-torah ul li {
-  white-space: nowrap;
 }
 
 /* Nevi'im sefarim: special layout with יהושע-יחזקאל in first column */
@@ -313,10 +322,6 @@
   grid-column: 2;
 }
 
-.sefer-grid-neviim ul li {
-  white-space: nowrap;
-}
-
 /* Default sefarim grid: 2 columns for Ketuvim (11 sefarim) */
 .sefer-grid {
   width: auto;
@@ -330,10 +335,6 @@
   grid-auto-flow: column;
   gap: 0;
   column-gap: 16px;
-}
-
-.sefer-grid ul li {
-  white-space: nowrap;
 }
 
 /* Tanahpedia: full-width breadcrumb row (like perek layout) */
@@ -394,19 +395,6 @@
   margin: 0;
 }
 
-.drop .tanahpedia-nested li {
-  display: block;
-}
-
-.drop .tanahpedia-nested li a {
-  display: block;
-  padding: 4px 28px 4px 16px;
-  font-size: 13px;
-  font-weight: normal;
-  text-decoration: none;
-  color: #444;
-}
-
 .drop .tanahpedia-nested li a:focus {
   background-color: #f0f6ff;
   color: var(--link-accent, #0066cc);
@@ -462,6 +450,10 @@
     color: #e8eaed;
   }
 
+  .drop .tanahpedia-nested li a {
+    color: #b8c2d9;
+  }
+
   @media (hover: hover) {
     .drop ul li a:hover {
       background-color: #232a45;
@@ -492,10 +484,6 @@
       background-color: #232a45;
       color: var(--accent-300);
     }
-  }
-
-  .drop .tanahpedia-nested li a {
-    color: #b8c2d9;
   }
 
   .drop .tanahpedia-nested li a:focus {

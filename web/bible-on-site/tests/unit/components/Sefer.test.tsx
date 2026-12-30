@@ -42,11 +42,14 @@ const mockRestorePage = jest.fn();
 const mockJumpToPage = jest.fn();
 const mockGetCurrentPageIndex = jest.fn().mockReturnValue(3);
 
-jest.mock("next/dynamic", () => {
+jest.mock("html-flip-book-react", () => {
 	const { forwardRef, useImperativeHandle } =
 		require("react") as typeof import("react");
-	return (_loader: unknown) =>
-		forwardRef(function MockFlipBook(props: Record<string, unknown>, ref) {
+	return {
+		FlipBook: forwardRef(function MockFlipBook(
+			props: Record<string, unknown>,
+			ref,
+		) {
 			capturedFlipBookProps = props;
 			useImperativeHandle(ref, () => ({
 				getCurrentPageIndex: mockGetCurrentPageIndex,
@@ -60,19 +63,13 @@ jest.mock("next/dynamic", () => {
 					)}
 				</div>
 			);
-		});
-});
-
-jest.mock(
-	"html-flip-book-react",
-	() => ({
+		}),
 		TocPage: (props: Record<string, unknown>) => {
 			capturedTocProps = props;
 			return <div data-testid="mock-toc" />;
 		},
-	}),
-	{ virtual: true },
-);
+	};
+}, { virtual: true });
 
 jest.mock(
 	"html-flip-book-react/toolbar",
@@ -576,12 +573,10 @@ describe("Sefer component", () => {
 		const panel = () =>
 			(
 				capturedFlipBookProps.pages as React.ReactElement<{
-					children: React.ReactElement<{
-						initialSlug?: string;
-						onNavigate: (slug?: string) => void;
-					}>;
+					initialSlug?: string;
+					onNavigate: (slug?: string) => void;
 				}>[]
-			)[4].props.children.props;
+			)[4].props;
 		const renders = jest.mocked(renderPasukWithEntityRefs).mock.calls.length;
 		act(() => panel().onNavigate('רש"י'));
 		expect(panel().initialSlug).toBe('רש"י');
@@ -607,9 +602,9 @@ describe("Sefer component", () => {
 		const view = render(<SeferContents {...props} />);
 		const navigate = (index: number) => {
 			const pages = capturedFlipBookProps.pages as React.ReactElement<{
-				children: React.ReactElement<{ onNavigate: (slug?: string) => void }>;
+				onNavigate: (slug?: string) => void;
 			}>[];
-			return pages[4 + index * 2].props.children.props.onNavigate;
+			return pages[4 + index * 2].props.onNavigate;
 		};
 		try {
 			await act(async () => {});
@@ -701,12 +696,10 @@ describe("Sefer component", () => {
 		);
 		const blankProps = () => {
 			const pages = capturedFlipBookProps.pages as React.ReactElement<{
-				children: React.ReactElement<{
-					initialSlug?: string;
-					onNavigate: (slug?: string) => void;
-				}>;
+				initialSlug?: string;
+				onNavigate: (slug?: string) => void;
 			}>[];
-			return pages[4].props.children.props;
+			return pages[4].props;
 		};
 		expect(blankProps().initialSlug).toBe("42");
 		act(() => blankProps().onNavigate('רש"י'));
@@ -743,12 +736,10 @@ describe("Sefer component", () => {
 		);
 		const panel = (index: number) => {
 			const pages = capturedFlipBookProps.pages as React.ReactElement<{
-				children: React.ReactElement<{
-					onNavigate: (slug?: string) => void;
-					onContentTitle?: (title: string | null) => void;
-				}>;
+				onNavigate: (slug?: string) => void;
+				onContentTitle?: (title: string | null) => void;
 			}>[];
-			return pages[4 + index * 2].props.children.props;
+			return pages[4 + index * 2].props;
 		};
 		try {
 			await act(async () =>
@@ -779,9 +770,9 @@ describe("Sefer component", () => {
 		const { rerender } = render(<Sefer {...props} />);
 		const active = () => {
 			const pages = capturedFlipBookProps.pages as React.ReactElement<{
-				children: React.ReactElement<{ isActive: boolean }>;
+				isActive: boolean;
 			}>[];
-			return pages[4].props.children.props.isActive;
+			return pages[4].props.isActive;
 		};
 		const handlers = capturedFlipBookProps.handlers as {
 			onPageFlipped: () => void;
@@ -985,7 +976,7 @@ describe("Sefer component", () => {
 		expect(document.title).toBe("other page title");
 	});
 
-	it("dates each panel by its own perek's scheduled day in the active cycle (#3612)", () => {
+	it("dates each panel by its own perek's scheduled day in the active cycle (#3612)", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -1000,6 +991,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		// The frozen clock sits on כ"ג אדר ה'תשפ"ו — perek 140's day of cycle 4 —
 		// so none of these chapters may show it. Each spread carries its own
 		// perek's scheduled study date in the active cycle instead of "today".
@@ -1022,6 +1014,7 @@ describe("Sefer component", () => {
 		expect(capturedFlipBookProps.mouseModeStorageKey).toBe(
 			"sefer-mouse-book-mode",
 		);
+		expect(capturedFlipBookProps.preparedTurnRunwayLeaves).toBe(6);
 	});
 
 	describe("chapter tabs (#2543)", () => {
@@ -1193,6 +1186,7 @@ describe("Sefer component", () => {
 				/>,
 			);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(false);
+			expect(provider()).toBeUndefined();
 		});
 
 		it("toggles the tabs from the toolbar through the shared persisted state", () => {
@@ -1225,6 +1219,7 @@ describe("Sefer component", () => {
 			fireEvent.click(show);
 			expect(getSeferBookmarkSettings().enabled).toBe(true);
 			expect(capturedFlipBookProps.enableBookmarks).toBe(true);
+			expect(provider().attachment).toBe("pinned");
 		});
 
 		it("mirrors an external סימניות preference change in the toolbar control", () => {
@@ -1275,22 +1270,22 @@ describe("Sefer component", () => {
 		});
 	});
 
-	it("opens and closes bookshelf modal via toolbar button", () => {
+	it("opens and closes bookshelf modal via toolbar button", async () => {
 		render(<Sefer perekObj={minimalPerek} articles={[]} perushim={[]} />);
 		expect(screen.queryByTestId("mock-modal")).toBeNull();
 
 		fireEvent.click(screen.getByLabelText('ספרי התנ"ך'));
-		expect(screen.getByTestId("mock-modal")).toBeInTheDocument();
+		expect(await screen.findByTestId("mock-modal")).toBeInTheDocument();
 
 		fireEvent.click(screen.getByTestId("close-modal"));
 		expect(screen.queryByTestId("mock-modal")).toBeNull();
 	});
 
-	it("closes the bookshelf when the reader becomes hidden", () => {
+	it("closes the bookshelf when the reader becomes hidden", async () => {
 		const props = { perekObj: minimalPerek, articles: [], perushim: [] };
 		const view = render(<Sefer {...props} />);
 		fireEvent.click(screen.getByLabelText('ספרי התנ"ך'));
-		expect(screen.getByTestId("mock-modal")).toBeInTheDocument();
+		expect(await screen.findByTestId("mock-modal")).toBeInTheDocument();
 
 		view.rerender(<Sefer {...props} isVisible={false} />);
 
@@ -1397,12 +1392,10 @@ describe("Sefer component", () => {
 				});
 				const blankProps = () => {
 					const pages = capturedFlipBookProps.pages as React.ReactElement<{
-						children: React.ReactElement<{
-							initialSlug?: string;
-							onNavigate: (slug?: string) => void;
-						}>;
+						initialSlug?: string;
+						onNavigate: (slug?: string) => void;
 					}>[];
-					return pages[4].props.children.props;
+					return pages[4].props;
 				};
 				act(() => blankProps().onNavigate(slug));
 				expect(blankProps().initialSlug).toBe(slug);
@@ -1869,7 +1862,7 @@ describe("Sefer component", () => {
 		).toBeNull();
 	});
 
-	it("jumps to the cited chapter spread and targets only its panel for a perush citation", () => {
+	it("jumps to the cited chapter spread and targets only its panel for a perush citation", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -1884,6 +1877,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		const lastPanelProps = (perekId: number) =>
 			capturedSeferPanelProps
 				.filter((panel) => panel.perekId === perekId)
@@ -1938,7 +1932,7 @@ describe("Sefer component", () => {
 		);
 	});
 
-	it("targets the article id on the cited chapter panel for an article citation", () => {
+	it("targets the article id on the cited chapter panel for an article citation", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -1953,6 +1947,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 
 		act(() => {
 			document.dispatchEvent(
@@ -2042,7 +2037,7 @@ describe("Sefer component", () => {
 		expect(mockRestorePage).not.toHaveBeenCalled();
 	});
 
-	it("clears the QA expansion only when the consuming token matches", () => {
+	it("clears the QA expansion only when the consuming token matches", async () => {
 		const original = getSeferByName(minimalPerek.sefer);
 		const chapter =
 			"perakim" in original
@@ -2057,6 +2052,7 @@ describe("Sefer component", () => {
 				sefer={{ ...original, perakim: [chapter, chapter] }}
 			/>,
 		);
+		await act(async () => {});
 		act(() => {
 			document.dispatchEvent(
 				new CustomEvent("qa-navigate-sefer", {

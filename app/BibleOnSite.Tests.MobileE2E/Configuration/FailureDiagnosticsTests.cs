@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using BibleOnSite.Tests.MobileE2E.Platforms;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
@@ -46,6 +47,7 @@ public sealed class FailureDiagnosticsTests : IDisposable
         FailureDiagnostics.WaitForCapture(missing, "test", null, _log.Add, TimeSpan.FromMilliseconds(50));
         Assert.False(Directory.Exists(missing));
         Assert.Contains(_log, line => line.Contains("handshake failed"));
+        Assert.DoesNotContain(_log, line => line.Contains("could not be retained"));
     }
 
     [Fact]
@@ -295,8 +297,34 @@ public sealed class FailureDiagnosticsTests : IDisposable
     [Fact]
     public void OutputErrorsDoNotEscapeTheDiagnosticBoundary()
     {
-        FailureDiagnostics.WaitForCapture(Path.Join(_directory, "absent"), "test", null,
-            _ => throw new IOException("closed output"), TimeSpan.FromMilliseconds(50));
+        var originalError = Console.Error;
+        using var captured = new StringWriter();
+        try
+        {
+            Console.SetError(captured);
+            FailureDiagnostics.WaitForCapture(Path.Join(_directory, "absent"), "test", null,
+                _ => throw new IOException("closed output"), TimeSpan.FromMilliseconds(50));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+        var stderr = captured.ToString();
+        Assert.Contains("Failure diagnostics handshake failed:", stderr);
+        Assert.Contains("closed output", stderr);
+        Assert.DoesNotContain("could not be retained", stderr);
+    }
+
+    [Fact]
+    public void RetentionErrorsAreLoggedWithoutEscaping()
+    {
+        FailureDiagnostics.PreserveFailure(
+            () => throw new InvalidOperationException("handshake failed"),
+            _log.Add,
+            "Failure diagnostics handshake",
+            _ => throw new IOException("disk full"));
+        Assert.Contains(_log, line => line.Contains("Failure diagnostics handshake failed:"));
+        Assert.Contains(_log, line => line.Contains("Failure diagnostics error could not be retained: disk full"));
     }
 
     [Fact]
@@ -438,7 +466,12 @@ public sealed class FailureDiagnosticsTests : IDisposable
                 Assert.Equal((byte)'\n', notification[32]);
                 var id = Encoding.ASCII.GetString(notification, 0, 32);
                 Assert.Matches("^[a-f0-9]{32}$", id);
-                Assert.True(File.Exists(Path.Join(directory, $"{id}.request.json")));
+                if (!Regex.IsMatch(id, "^[a-f0-9]{32}$", RegexOptions.CultureInvariant))
+                {
+                    throw new InvalidDataException("Invalid request id.");
+                }
+                var requestPath = Path.Join(directory, $"{id}.request.json");
+                Assert.True(File.Exists(requestPath));
                 receive(id, stream, cancellation).GetAwaiter().GetResult();
             }
         }

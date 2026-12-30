@@ -7,8 +7,6 @@ import com.tanah.daily929.dev.network.ReaderGraphQLService
 import com.tanah.daily929.dev.reader.perushim.ReadingTimeFormatter
 import com.tanah.daily929.dev.reader.progress.ReadingProgressUnit
 import com.tanah.daily929.dev.restoration.ShellStateSnapshot
-import com.tanah.daily929.dev.shell.search.GlobalSearchKind
-import com.tanah.daily929.dev.shell.search.toGlobalSearchHits
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -156,9 +154,11 @@ class TanahpediaTest {
         }
         assertTrue(api.search(ABRAHAM, 100, emptyList()).isEmpty())
         val entry = PediaSearchHit("1", ABRAHAM, ABRAHAM, null, 10)
-        val navigation = listOf(entry, entry.copy(uniqueName = "/")).toGlobalSearchHits().single()
-        assertEquals(GlobalSearchKind.TANAHPEDIA, navigation.kind)
-        assertEquals(ShellRoute.TanahpediaEntry(ABRAHAM), navigation.route)
+        val navigableSlugs = listOf(entry, entry.copy(uniqueName = "/"))
+            .map(PediaSearchHit::uniqueName)
+            .filter(::validPediaSlug)
+        assertEquals(listOf(ABRAHAM), navigableSlugs)
+        assertEquals(ShellRoute.TanahpediaEntry(ABRAHAM), ShellRoute.TanahpediaEntry(navigableSlugs.single()))
     }
 
     /** Site entry links decode once; external and unsupported shapes never become native routes. */
@@ -183,9 +183,9 @@ private fun mockApi(reply: (String) -> String) = TanahpediaGraphQL(
     })),
 )
 
-private fun image(id: String, order: Int) = """
+private fun image(id: String, order: Int, imageId: String = id) = """
     {"id":"$id","ownerKind":"ENTRY","ownerId":"1","sortOrder":$order,"isPrimary":false,
-     "image":{"imageId":"$id","url":"https://example.org/$id","isPublicDomain":true}}
+     "image":{"imageId":"$imageId","url":"https://example.org/$imageId","isPublicDomain":true}}
 """.trimIndent()
 
 private const val PERSON = "PERSON"
@@ -199,5 +199,6 @@ private val DETAIL_RESPONSE = """
     "occurrences":[{"perekId":9,"pasukNumber":3,"segmentStart":2,"segmentEnd":6}],
     "readingMetric":{"wordCount":100,"estimatedSeconds":60,"wordsPerMinute":100,"calcVersion":1},
     "progressUnits":[{"key":"1","wordCount":80,"cumulativeWords":80}],
-    "images":[${image("entry", 5)}],"entityImages":[${image("second", 2)},${image("first", 1)}]}}}
+    "images":[${image("entry", 5)}],
+    "entityImages":[${image("second", 2)},${image("first", 1)},${image("first-copy", 1, "first")}]}}}
 """.trimIndent()

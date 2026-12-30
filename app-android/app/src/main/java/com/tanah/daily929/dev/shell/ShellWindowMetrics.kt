@@ -50,12 +50,12 @@ internal fun OrdinaryHingePane(
         Modifier
     }
     Box(Modifier.fillMaxSize().then(paneModifier)) {
-        content(if (fitPane) ShellAdaptive.windowInsideHinge(layoutWindow) else window)
+        content(if (fitPane) ReaderAdaptivePlanner.windowInsideHinge(layoutWindow) else window)
     }
 }
 
 internal fun Modifier.hingeClearPadding(window: ShellWindowMetrics): Modifier {
-    val insets = ShellAdaptive.singlePaneHingeInsets(window)
+    val insets = ReaderAdaptivePlanner.singlePaneHingeInsets(window)
     return absolutePadding(insets.leftDp.dp, insets.topDp.dp, insets.rightDp.dp, insets.bottomDp.dp)
 }
 

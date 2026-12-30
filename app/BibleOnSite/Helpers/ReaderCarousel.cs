@@ -122,6 +122,8 @@ public sealed class ReaderCarousel
         // to the touch hint on Windows. Exactly one reader page fills a
         // Windows viewport; the hint belongs only to touch carousels.
         _ui.Carousel.PeekAreaInsets = new Thickness(0);
+        // Only ReaderPointerNavigation should step units for a Windows drag.
+        _ui.Carousel.IsSwipeEnabled = false;
         // Reader navigation already requests explicit instant jumps. Keep
         // MAUI's property-change synchronization instant as well: its animated
         // far jump first guesses an offset before the virtualized target exists,
@@ -149,6 +151,7 @@ public sealed class ReaderCarousel
     /// </summary>
     public void ScrollToUnit(int index)
     {
+        var wasInitializing = IsInitializing;
         IsInitializing = true;
         try
         {
@@ -165,7 +168,7 @@ public sealed class ReaderCarousel
         }
         finally
         {
-            IsInitializing = false;
+            IsInitializing = wasInitializing;
         }
     }
 
@@ -292,6 +295,7 @@ public sealed class ReaderCarousel
     private bool _postLoadResnapPending;
     private bool _readerNavigated;
     private Microsoft.UI.Xaml.Controls.ListViewBase? _resnapList;
+    private Microsoft.UI.Xaml.Controls.ScrollViewer? _watchedScrollViewer;
     private bool _nativeRealizationAllowed;
     private object? _resnapRealizationEntry;
     private bool _resnapEvaluationQueued;
@@ -323,6 +327,7 @@ public sealed class ReaderCarousel
             list.SizeChanged -= OnWindowsListSizeChanged;
             _windowsResizeList = null;
         }
+        UnwatchWindowsScroll();
     }
 
     private void OnWindowsListSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
@@ -383,11 +388,19 @@ public sealed class ReaderCarousel
 
         var position = _ui.Carousel.Position;
         object? itemAtPosition = position >= 0 && position < list.Items.Count ? list.Items[position] : null;
+        // CurrentItem is deliberately not consulted here: MAUI never propagates
+        // Position into it for programmatic scrolls on Windows — its
+        // InitialPositionSet stays false when the first native measure precedes
+        // the item source, and the codebase already treats CurrentItem as
+        // unreliable after a programmatic ScrollTo. Position is the logical
+        // truth this reader publishes itself, so the item at Position is the
+        // correct anchoring target. Gating on the stale CurrentItem instead
+        // disabled every correction beyond the initial unit: the panel's
+        // virtualized slot estimates keep shifting through the realization
+        // storm while the scroll offset stays behind on the neighbour (#2766).
         if (!list.IsLoaded || list.ActualWidth <= 0 || list.ActualHeight <= 0 ||
             list.ItemsPanelRoot is null || position < 0 || position >= list.Items.Count ||
-            _ui.Carousel.CurrentItem is not { } current ||
-            itemAtPosition is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry ||
-            !Equals(entry.Item, current))
+            itemAtPosition is not Microsoft.Maui.Controls.Platform.ItemTemplateContext entry)
         {
             return;
         }
@@ -428,7 +441,6 @@ public sealed class ReaderCarousel
                     !ReferenceEquals(_resnapList, list) ||
                     !Equals(_resnapRealizationEntry, realizationItem) ||
                     _ui.Carousel.Position != realizationPosition ||
-                    !Equals(_ui.Carousel.CurrentItem, realizationItem) ||
                     realizationPosition >= list.Items.Count ||
                     list.Items[realizationPosition] is not Microsoft.Maui.Controls.Platform.ItemTemplateContext currentEntry ||
                     !Equals(currentEntry.Item, realizationItem))
@@ -456,35 +468,70 @@ public sealed class ReaderCarousel
         // Alignment gate: once the current item already sits centered, touching
         // the scroll viewer at all can only harm — WinUI's own anchoring often
         // keeps the position correct across a resize and no re-snap is needed.
-        if (FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list) is not { } scrollViewer)
+        // The watcher cache doubles as the scroll-viewer lookup: the continuous
+        // invariant enforcement evaluates on every layout pass, so re-walking
+        // the visual tree each time is wasted work.
+        if ((_watchedScrollViewer ?? FindNativeDescendant<Microsoft.UI.Xaml.Controls.ScrollViewer>(list)) is not { } scrollViewer)
         {
             return;
         }
-        var visualX = container.TransformToVisual(scrollViewer).TransformPoint(new Windows.Foundation.Point()).X;
-        var expectedX = (scrollViewer.ViewportWidth - container.ActualWidth) / 2;
-        if (Math.Abs(visualX - expectedX) <= 1)
+        WatchWindowsScroll(scrollViewer);
+        // The layout slot and HorizontalOffset share the panel's logical (RTL)
+        // axis. A container's visual transform lags behind a just-requested
+        // offset, so scrolling relative to it can undo the jump.
+        var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(container);
+        var target = slot.X - ((scrollViewer.ViewportWidth - container.ActualWidth) / 2);
+        if (Math.Abs(scrollViewer.HorizontalOffset - target) <= 1)
         {
-            _postLoadResnapPending = false;
-            DetachResnapLayout();
+            // Aligned — but deliberately stay subscribed. The panel keeps
+            // re-estimating unrealized slot positions while virtualization
+            // realizes containers at their measured width, and a jump that is
+            // aligned at this instant can drift out of alignment hundreds of
+            // milliseconds later without firing any ViewChanged: the pure
+            // extent shift produces none. Users cannot pan this carousel on
+            // Windows, so continuous enforcement never fights input — it is
+            // exactly the logical/physical invariant the reader depends on.
             return;
         }
 
-        // The item is realized, correctly measured and visibly off-center. The
-        // managed Center scroll reads the live container transform and adjusts
-        // the offset itself, which keeps RTL arithmetic inside WinUI/MAUI
-        // instead of manual content coordinates (#3923). Stay subscribed: if a
-        // later virtualization pass re-misaligns the item, the next
-        // LayoutUpdated re-centers it until the alignment gate passes.
-        var wasInitializing = IsInitializing;
-        IsInitializing = true;
-        try
+        // Stay subscribed: if a later virtualization pass re-misaligns the
+        // item, the next LayoutUpdated re-centers it until the gate passes.
+        scrollViewer.ChangeView(target, null, null, disableAnimation: true);
+    }
+
+    private void WatchWindowsScroll(Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer)
+    {
+        if (ReferenceEquals(_watchedScrollViewer, scrollViewer))
         {
-            _ui.Carousel.ScrollTo(position, position: ScrollToPosition.Center, animate: false);
+            return;
         }
-        finally
+
+        UnwatchWindowsScroll();
+        _watchedScrollViewer = scrollViewer;
+        scrollViewer.ViewChanged += OnWindowsViewChanged;
+    }
+
+    private void UnwatchWindowsScroll()
+    {
+        if (_watchedScrollViewer is { } scrollViewer)
         {
-            IsInitializing = wasInitializing;
+            scrollViewer.ViewChanged -= OnWindowsViewChanged;
+            _watchedScrollViewer = null;
         }
+    }
+
+    // MAUI completes its own CurrentItem scroll asynchronously and can move the
+    // viewport after the alignment gate has passed. Users cannot pan this
+    // carousel on Windows, so every settled view must rest on the current item.
+    private void OnWindowsViewChanged(object? sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs e)
+    {
+        if (e.IsIntermediate || !_readerNavigated)
+        {
+            return;
+        }
+
+        _postLoadResnapPending = true;
+        _windowsResizeList?.DispatcherQueue.TryEnqueue(TryResnapAfterLoad);
     }
 
     /// <summary>

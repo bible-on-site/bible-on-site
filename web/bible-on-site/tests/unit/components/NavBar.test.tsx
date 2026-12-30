@@ -194,6 +194,12 @@ describe("NavBar", () => {
 				title: "כלי לימוד",
 				items: [
 					{
+						label: "תיקון קוראים",
+						subtitle: "הכנה לקריאה לפי שורות ספר התורה",
+						href: "/תיקון-קוראים",
+						sub: [],
+					},
+					{
 						label: "תנכפדיה",
 						subtitle: 'אנציקלופדיה תנ"כית',
 						href: "/pedia",
@@ -247,9 +253,8 @@ describe("NavBar", () => {
 			expect(store).toHaveAttribute("target", "_blank");
 			expect(store.getAttribute("href")).toMatch(/^https:/);
 			expect(store.querySelector("img")).toBeInTheDocument();
-			expect(store.querySelector("[dir='ltr']")).toHaveTextContent(
-				store.textContent ?? "",
-			);
+			expect(store).toHaveAccessibleName(store.textContent ?? "");
+			expect(store).toHaveAccessibleDescription(/^יישומון תנ"ך על הפרק ל/);
 		}
 	});
 
@@ -284,6 +289,8 @@ describe("NavBar", () => {
 			["/מסורה", "מסורה על הפרק"],
 			["/masora/12", "מסורה על הפרק"],
 			["/parasha/כי תשא", "פרשה על הפרק"],
+			["/tiqqun/נח", "תיקון קוראים"],
+			["/תיקון-קוראים", "תיקון קוראים"],
 			["/calendar", "לוח לימוד יומי"],
 			["/לוח", "לוח לימוד יומי"],
 			["/pedia/ירושלים", "תנכפדיה"],

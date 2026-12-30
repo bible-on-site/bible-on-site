@@ -5,12 +5,14 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tanah.daily929.dev.reader.illustrations.PerekIllustrationGalleryView
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,6 +50,9 @@ class PerekIllustrationGalleryDetachTest {
             val activity = checkNotNull(host)
             val gallery = checkNotNull(galleryView)
             assertTrue(gallery.isAttachedToWindow)
+            instrumentation.runOnMainSync {
+                assertNull(frameLoadJob(gallery))
+            }
 
             val publicationQueued = CountDownLatch(1)
             val uiCompleted = CountDownLatch(1)
@@ -61,7 +66,10 @@ class PerekIllustrationGalleryDetachTest {
                 }
             }
             try {
-                publishPerekIllustrationFixture(count = 2, keyPrefix = DETACHED_KEY_PREFIX)
+                publishPerekIllustrationFixture(
+                    count = 2,
+                    keyPrefix = "$DETACHED_KEY_PREFIX-${UUID.randomUUID()}",
+                )
             } finally {
                 publicationQueued.countDown()
             }
@@ -89,8 +97,12 @@ class PerekIllustrationGalleryDetachTest {
         resetPerekIllustrationStore()
     }
 
+    /**
+     * Reads the frame's current pixel-load job. A detached gallery's resource use is not
+     * user-visible, so this lifecycle regression probe intentionally inspects the frame.
+     */
     private fun frameLoadJob(gallery: ViewGroup): Job? {
-        val frame = gallery.getChildAt(0)
+        val frame = checkNotNull(gallery.getChildAt(0)) { "gallery frame is missing" }
         val loadJob = frame.javaClass.getDeclaredField("loadJob")
         loadJob.isAccessible = true
         return loadJob.get(frame) as Job?

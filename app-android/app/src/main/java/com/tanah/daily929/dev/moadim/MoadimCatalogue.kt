@@ -1,6 +1,8 @@
 package com.tanah.daily929.dev.moadim
 
 import com.tanah.daily929.dev.navigation.ShellRoute
+import com.tanah.daily929.dev.shell.DivisionStep
+import com.tanah.daily929.dev.shell.divisionNeighbor
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,6 +16,10 @@ internal data class MoadimCatalogue(val moadim: List<Moed>) {
     }
 
     fun find(slug: String): Moed? = moadim.firstOrNull { it.slug == slug && it.published }
+
+    fun neighbor(slug: String, step: DivisionStep): Moed? = published().moadim.let { ordered ->
+        ordered.divisionNeighbor(ordered.indexOfFirst { it.slug == slug }, step)
+    }
 }
 
 @Serializable
@@ -29,7 +35,10 @@ internal data class Moed(
     val sections: List<MoedSection>? = null,
     val explicitArticleIds: List<Int>? = null,
     val articles: List<MoedArticleRef>? = null,
-)
+) {
+    /** Server-resolved range/explicit article union, deduplicated defensively in API order. */
+    fun articleIds(): List<Int> = articles.orEmpty().map { it.id }.distinct()
+}
 
 @Serializable
 internal data class MoedSection(val id: Int, val label: String, val position: Int, val ranges: List<MoedRange>?)

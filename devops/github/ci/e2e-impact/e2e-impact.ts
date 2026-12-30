@@ -182,16 +182,33 @@ function gitAncestorStatus(base: string, head: string): "ancestor" | "not-ancest
 	}
 }
 
-/** Resolves the diff against the baseline snapshot through one of the modes. */
-async function resolveDiff(
+/**
+ * Resolves the diff through one of the modes. `--compare` starts at the
+ * baseline snapshot by default, which conflates two questions: what the
+ * tested revision changes (the selection question) and whether the snapshot
+ * still describes the tested tree (the attribution question). On a pull
+ * request the merge commit also carries every master commit since the
+ * snapshot, so global-trigger paths master already validated re-select the
+ * full suite in every descendant PR until the snapshot refreshes — a
+ * congestion feedback loop. `--compare-base <sha>` therefore overrides the
+ * compare start: the caller passes the event's base revision so the diff
+ * holds only the change under test. Master's own edits are validated by
+ * master CI, and the merge queue re-validates their interaction with the
+ * full suite, so nothing is lost. Attribution staleness stays conservative
+ * per file: a source file that changed since the snapshot fails the
+ * fingerprint comparison and widens whenever the diff itself touches it.
+ */
+export async function resolveDiff(
 	flags: Map<string, string>,
 	snapshotSha: string,
 	testedSha: string,
+	compareImpl: typeof compareRevisions = compareRevisions,
 ): Promise<DiffResolution> {
 	const changedFile = flags.get("changed-file");
 	const base = flags.get("base");
 	const head = flags.get("head") ?? testedSha;
 	const compare = flags.has("compare");
+	const compareBase = flags.get("compare-base");
 	const ancestorOverride = flags.get("ancestor-status");
 
 	if (changedFile !== undefined) {
@@ -224,8 +241,9 @@ async function resolveDiff(
 				problem: { kind: "unknown", reason: "compare needs GH_TOKEN and GITHUB_REPOSITORY" },
 			};
 		}
+		const compareStart = compareBase ?? snapshotSha;
 		try {
-			const result = await compareRevisions(repo, snapshotSha, head, token);
+			const result = await compareImpl(repo, compareStart, head, token);
 			if (result.status === "identical") {
 				return { changedFiles: [], problem: null };
 			}
@@ -234,7 +252,7 @@ async function resolveDiff(
 					changedFiles: [],
 					problem: {
 						kind: "not-ancestor",
-						reason: `snapshot ${snapshotSha} ${result.status} from ${head}`,
+						reason: `compare base ${compareStart} ${result.status} from ${head}`,
 					},
 				};
 			}
@@ -561,7 +579,7 @@ async function plan(flags: Map<string, string>): Promise<void> {
 	);
 	appendSummary(
 		[
-			`### iOS shard plan — ${mode} mode`,
+			`### ${platform} shard plan — ${mode} mode`,
 			``,
 			`- cases: **${runSet.length}** over **${result.shards.length}** shard(s)`,
 			`- estimated case time: ${(result.totals.caseMs / 60_000).toFixed(1)}min, makespan ~${Math.ceil(result.totals.makespanMs / 60_000)}min`,
