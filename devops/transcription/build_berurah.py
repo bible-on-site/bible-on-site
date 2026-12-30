@@ -77,7 +77,8 @@ def _batch(client: HTTPSConnectionPool, ids: tuple[int, ...]) -> dict[int, str]:
 
 def revisions(ids: tuple[int, ...]) -> dict[int, str]:
     """Read fixed public revisions only. Each caller checks its own content digest."""
-    if len(set(ids)) != len(ids) or any(type(key) is not int or key <= 0 for key in ids):
+    invalid = any(not isinstance(key, int) or isinstance(key, bool) or key <= 0 for key in ids)
+    if invalid or len(set(ids)) != len(ids):
         raise ValueError("Expected distinct positive Wikisource revision IDs")
     with HTTPSConnectionPool("he.wikisource.org", timeout=30) as client:
         pages = {}

@@ -1,8 +1,7 @@
-"""Build a local topic-search cache of classical Hebrew Tanakh commentaries.
+"""Build a local topic-search cache of classical Hebrew Tanakh commentaries."""
 
-Source: BibleOnSite's bundled Sefaria notes. The pack has no per-edition
-license metadata. Check each edition's terms before redistributing text.
-"""
+# Source: BibleOnSite's bundled Sefaria notes. The pack has no per-edition
+# license metadata. Check each edition's terms before redistributing text.
 
 import argparse
 import sys

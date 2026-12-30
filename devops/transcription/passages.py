@@ -191,7 +191,7 @@ class Library:
                 right = (heard + " ").index(" ", aligned.dest_end)
             similarity = self.fuzz.ratio(phrase, heard[left:right])
             if (similarity < 80 or _displaced(heard, phrase, left, right)
-                    or _unanchored(heard, phrase, left, right)):
+                    or (rows[i][2] and _unanchored(heard, phrase, left, right))):
                 continue
             if heard[left:right] == phrase:
                 return None

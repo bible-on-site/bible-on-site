@@ -137,6 +137,16 @@ class QuotationTests(unittest.TestCase):
         self.rank.assert_not_called()
         self.assertIsNone(self.library.match(_PRINTED.replace("אין", "הם") + " בדרך כלל"))
 
+    def test_operator_selected_book_preserves_its_own_readings_at_the_boundary(self):
+        book = self.root / "ספר.txt"
+        book.write_text("כל מעשיך יהיו לשם שמים בכל שעה.", encoding="utf-8")
+        review = passages.Reviewer(self.open_library(book), self.rank)
+        source = ["כפי שלמדנו כל מעשיך יהיו לשם שמים בכל שנה"]
+        revised, edits, evidence = review.review(source, source, [], set(), None)
+        self.assertEqual(revised, ["כפי שלמדנו כל מעשיך יהיו לשם שמים בכל שעה"])
+        self.assertEqual(edits[0].before, "שנה")
+        self.assertEqual(evidence["quotation_evidence"][0]["reference"], "study:1")
+
     def test_repeated_phrase_cannot_be_scored_at_an_ambiguous_location(self):
         heard = "אין מערבין בפירות בפירות אפילו חדשים בחדשים"
         self.assertIsNotNone(self.library.match(heard))

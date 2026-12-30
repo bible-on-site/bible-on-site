@@ -323,9 +323,10 @@ the credits, licenses and revision references with copies or adaptations.
 ### Verify quotation candidates
 
 [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
-aligns whole source phrases with the transcript. For a citation of fewer
-than nine words embedded within a longer sentence, both boundary words must
-match so the source cannot overwrite an adjacent explanation. A passage can span
+aligns whole source phrases with the transcript. For a short citation from the
+general collections (under nine words) embedded in a longer sentence, both
+boundary words must match to protect the surrounding explanation. The explicitly
+selected study text keeps its own alignment criteria. A passage can span
 consecutive speech segments. The changed words must fit within one segment.
 The checker skips audience turns and rejects overlaps with prior changes.
 DictaBERT can supply full spelling for restored words.
