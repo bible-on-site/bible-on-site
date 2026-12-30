@@ -2,3 +2,5 @@
 devops/github/ci/android-sdk-manifest.test.mjs:generic-api-key:121
 # Public identifier embedded in the production browser analytics script.
 web/bible-on-site/src/app/components/AhrefsAnalytics.tsx:generic-api-key:4
+# SHA256 integrity pin of the transcription tokenizer model file, not a credential.
+devops/transcription/relisten.py:generic-api-key:17

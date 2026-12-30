@@ -260,15 +260,49 @@ jobs:
           dotnet restore app/BibleOnSite.Tests.E2E/BibleOnSite.Tests.E2E.csproj -p:EnableWindowsTargeting=true
           dotnet restore app/BibleOnSite.Tests.MobileE2E/BibleOnSite.Tests.MobileE2E.csproj
           dotnet restore app/devops/_build.csproj
-      - name: 'Submit NuGet dependencies'
-        uses: advanced-security/component-detection-dependency-submission-action@v0.2.1
+      # Both submission actions run as filtered subprocesses instead of `uses`:
+      # their upstream `core.notice` chatter (progress lines, the entire
+      # snapshot payload) and the documented no-package-found false positive
+      # (upstream issues github/dependency-submission-toolkit#80 and
+      # advanced-security/component-detection-dependency-submission-action#277,
+      # both unaddressed) become dozens of false run annotations on every PR.
+      # The filter demotes exactly those shapes to plain log text and passes
+      # real warnings/errors through untouched; exit codes propagate as before.
+      # Bundles are pinned by commit SHA — stronger than the floating tags the
+      # `uses:` form resolved — and everything lands in RUNNER_TEMP because the
+      # base leg checks out a merge-base tree that predates repo helpers.
+      - name: 'Fetch submission action bundles and the filtered runner'
+        shell: bash
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/cdsa.tar.gz" \
+            "https://github.com/advanced-security/component-detection-dependency-submission-action/archive/9887d3a4295305f4e7b03a1cfdb2099d44cadf52.tar.gz"
+          mkdir -p "$RUNNER_TEMP/cdsa"
+          tar xzf "$RUNNER_TEMP/cdsa.tar.gz" -C "$RUNNER_TEMP/cdsa" --strip-components=1
+          curl -fsSL -o "$RUNNER_TEMP/gradle-actions.tar.gz" \
+            "https://github.com/gradle/actions/archive/e8fca55a592a1b6a1217db26eec54c8faaf5aceb.tar.gz"
+          mkdir -p "$RUNNER_TEMP/gradle-actions"
+          tar xzf "$RUNNER_TEMP/gradle-actions.tar.gz" -C "$RUNNER_TEMP/gradle-actions" --strip-components=1
+          curl -fsSL -o "$RUNNER_TEMP/filtered-action-runner.mjs" \
+            "https://raw.githubusercontent.com/bible-on-site/bible-on-site/${{ github.sha }}/devops/github/dependency-submission/filtered-action-runner.mjs"
+      - name: 'Setup Node.js for the submission runners'
+        uses: actions/setup-node@v7
         with:
-          detectorsCategories: NuGet
-          fail-on-empty: true
-          # Stable across PR, merge queue and master workflow contexts.
-          correlator: nuget
-          snapshot-sha: ${{ env.SNAPSHOT_SHA }}
-          snapshot-ref: ${{ env.SNAPSHOT_REF }}
+          node-version-file: devops/package.json
+      - name: 'Submit NuGet dependencies'
+        shell: bash
+        env:
+          # read by the toolkit as getInput('token'); keeps OIDC out of the path.
+          INPUT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # correlator stays stable across PR, merge queue and master workflow contexts.
+        run: |
+          node "$RUNNER_TEMP/filtered-action-runner.mjs" "$RUNNER_TEMP/cdsa/dist/index.js" \
+            --input filePath=. \
+            --input detectorsCategories=NuGet \
+            --input fail-on-empty=true \
+            --input correlator=nuget \
+            --input "snapshot-sha=$SNAPSHOT_SHA" \
+            --input "snapshot-ref=$SNAPSHOT_REF"
       - name: 'Detect Gradle submission root'
         id: gradle-root
         shell: bash
@@ -300,7 +334,7 @@ jobs:
       # so this snapshot path intentionally installs no Android SDK.
       - name: 'Submit Gradle dependencies'
         if: steps.gradle-root.outputs.scaffold == 'true'
-        uses: gradle/actions/dependency-submission@v6
+        shell: bash
         env:
           # v6 preserves pre-set GITHUB_DEPENDENCY_GRAPH_* variables. These
           # overrides keep base/head provenance immutable and the Gradle
@@ -308,20 +342,41 @@ jobs:
           GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR: gradle
           GITHUB_DEPENDENCY_GRAPH_SHA: ${{ env.SNAPSHOT_SHA }}
           GITHUB_DEPENDENCY_GRAPH_REF: ${{ env.SNAPSHOT_REF }}
-        with:
-          build-root-directory: app-android
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Same bundle, same inputs as the `uses:` form — only the output
+        # channel is filtered. The action's post entrypoint is cache/summary
+        # completion only, a no-op under cache-disabled, so it is not run.
+        # The trailing inputs replicate action.yml defaults that the `uses:`
+        # runner would inject: subprocess execution does not apply them, and
+        # cache-cleanup/add-job-summary enum validation rejects empty values.
+        run: |
           # The API snapshot is the contract; retaining a second copy as a
           # workflow artifact only increases artifact storage.
-          dependency-graph: generate-and-submit
-          # Keep the report path explicit because the post-submission shape
-          # validation reads exactly this file.
-          dependency-graph-report-dir: dependency-graph-reports
-          dependency-resolution-task: ${{ steps.gradle-root.outputs.resolution-task }}
           # Each snapshot job is ephemeral. Disabling cache access also keeps
           # the action's vendored proprietary enhanced-cache provider unused.
-          cache-disabled: true
-          validate-wrappers: true
-          additional-arguments: "--no-daemon"
+          # The report path stays explicit because the post-submission shape
+          # validation reads exactly this file.
+          node "$RUNNER_TEMP/filtered-action-runner.mjs" "$RUNNER_TEMP/gradle-actions/dist/dependency-submission/main/index.js" \
+            --input "github-token=$GITHUB_TOKEN" \
+            --input build-root-directory=app-android \
+            --input dependency-graph=generate-and-submit \
+            --input dependency-graph-report-dir=dependency-graph-reports \
+            --input "dependency-resolution-task=${{ steps.gradle-root.outputs.resolution-task }}" \
+            --input cache-disabled=true \
+            --input validate-wrappers=true \
+            --input "additional-arguments=--no-daemon" \
+            --input dependency-graph-continue-on-failure=false \
+            --input cache-provider=enhanced \
+            --input cache-read-only=true \
+            --input cache-write-only=false \
+            --input cache-overwrite-existing=false \
+            --input cache-cleanup=on-success \
+            --input add-job-summary=always \
+            --input add-job-summary-as-pr-comment=never \
+            --input build-scan-publish=false \
+            --input allow-snapshot-wrappers=false \
+            --input gradle-home-cache-strict-match=false \
+            --input "workflow-job-context={}"
       - name: 'Setup Node.js for Gradle snapshot validation'
         if: steps.gradle-root.outputs.scaffold == 'true'
         uses: actions/setup-node@v7

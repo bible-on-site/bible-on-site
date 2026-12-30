@@ -54,8 +54,10 @@ import {
 	readSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 export interface WorktreeInfo {
@@ -1934,6 +1936,18 @@ export function processRepo(
 	for (const wt of worktrees.slice(1)) {
 		const wpath = resolve(wt.path);
 		if (!existsSync(wpath)) continue; // pruned below
+		// A locked checkout can never leave the protected disposition — git
+		// itself refuses its removal — and the heavy-prune pass only scans
+		// dispositions protected never carries, so every piece of scan work
+		// here (the ignored-file enumeration most of all) is pure cost.
+		// Parallel sessions lock the biggest worktrees on the machine, which
+		// made their status walks dominate every scan. This also closes a
+		// hole where a fetch outage classified a locked worktree
+		// remote-unknown — a heavy-prunable disposition.
+		if (wt.locked) {
+			report.kept.push([wpath, "protected"]);
+			continue;
+		}
 		const { changes, ignored } = splitStatus(
 			tryGit(wpath, [
 				"status",
@@ -2190,6 +2204,64 @@ export function processRepo(
 	return report;
 }
 
+/**
+ * Cross-process scan mutex. The fixed-schedule task and the merge watcher
+ * are independent Task Scheduler entries, so their scans overlap whenever
+ * one outlives the next trigger — two concurrent scans multiply the
+ * already-heavy status enumeration against the same disk. Locking is a
+ * directory create (atomic on Windows and POSIX) holding the owner pid and
+ * start time; a contender skips quietly because the next fire is minutes
+ * away. A lock is stolen only when the owner process is gone or the lock
+ * outlived the worst-case scan duration, so a crash never deadlocks the
+ * automation. Returns the release callback, or null when another live
+ * scan holds the mutex.
+ */
+export function acquireScanMutex(
+	dir: string,
+	maxAgeMs = 3 * 3600_000,
+	alive: (pid: number) => boolean = isProcessAlive,
+): (() => void) | null {
+	const pidFile = join(dir, "pid");
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			mkdirSync(dir);
+			writeFileSync(pidFile, `${process.pid} ${Date.now()}`);
+			return () => {
+				try {
+					rmSync(dir, { recursive: true, force: true });
+				} catch {
+					// release failure leaves a lock the age gate eventually reclaims
+				}
+			};
+		} catch {
+			try {
+				const [pid, at] = readFileSync(pidFile, "utf8")
+					.trim()
+					.split(/\s+/)
+					.map(Number);
+				if (pid > 0 && alive(pid) && Date.now() - at < maxAgeMs) return null;
+			} catch {
+				// unreadable owner data — fall through and try to steal
+			}
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				return null; // a live owner still writing — contend no further
+			}
+		}
+	}
+	return null;
+}
+
+function isProcessAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return (e as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
 const isMain =
 	process.argv[1] &&
 	fileURLToPath(import.meta.url) === resolve(process.argv[1]);
@@ -2205,6 +2277,12 @@ if (isMain) {
 	log(
 		`worktree-cleanup ${cli.yes ? "APPLY" : "DRY-RUN"} — ${new Date().toISOString()}`,
 	);
+	const releaseMutex = acquireScanMutex(join(tmpdir(), "worktree-cleanup-scan.lock"));
+	if (releaseMutex === null) {
+		log("another scan is in progress — skipping this fire");
+		process.exit(0);
+	}
+	process.on("exit", releaseMutex);
 	for (const repo of cli.repos) {
 		try {
 			const r = processRepo(repo, cli, log);

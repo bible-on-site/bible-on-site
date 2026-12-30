@@ -1,0 +1,10 @@
+# Optional offline CPU pass, also suitable for refining existing Colab exports.
+-r requirements.txt
+sherpa-onnx==2.0.4
+torch==2.16.0
+transformers==5.27.1
+rapidfuzz==4.0.1
+jiwer==4.0.0
+minicons==0.3.41
+urllib3==2.8.1
+tantivy==0.27.0

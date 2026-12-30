@@ -31,9 +31,9 @@ class MediaIntegrationTests(unittest.TestCase):
         """Mux a video stream followed by independently identifiable AAC tracks."""
         with self.av.open(str(path), mode="w") as container:
             video = container.add_stream("mpeg4", rate=25)
-            video.width = 32
-            video.height = 32
-            video.pix_fmt = "yuv420p"
+            video.codec_context.width = 32
+            video.codec_context.height = 32
+            video.codec_context.pix_fmt = "yuv420p"
             audio_tracks = []
             for _ in levels:
                 track = container.add_stream("aac", rate=48000)

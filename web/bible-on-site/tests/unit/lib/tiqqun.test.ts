@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import {
+	aliyahLabelsAt,
 	DEFAULT_TIQQUN_SETTINGS,
 	parseTiqqunSettings,
 	readTiqqunSettings,
@@ -59,5 +60,31 @@ describe("settings", () => {
 		expect(readTiqqunSettings()).toBeNull();
 		expect(() => saveTiqqunSettings(DEFAULT_TIQQUN_SETTINGS)).not.toThrow();
 		expect(localStorage).not.toHaveProperty(TIQQUN_SETTINGS_KEY);
+	});
+});
+
+describe("aliyot of a row", () => {
+	const at = (labels: string[]) => ({
+		id: "day",
+		label: "",
+		customs: [],
+		aliyot: labels.map((label) => ({
+			label,
+			refSpan: "",
+			start: "146:17",
+			scroll: 0,
+		})),
+	});
+
+	it("joins a run that is read again from the same pasuk", () => {
+		expect(aliyahLabelsAt(at(["שביעי", "מפטיר"]), 0, "146:17")).toEqual([
+			"שביעי",
+			"מפטיר",
+		]);
+		expect(
+			aliyahLabelsAt(at(["ראשון", "שני", "שלישי", "רביעי"]), 0, "146:17"),
+		).toEqual(["ראשון-רביעי"]);
+		expect(aliyahLabelsAt(at(["ראשון"]), 1, "146:17")).toEqual([]);
+		expect(aliyahLabelsAt(undefined, 0, "146:17")).toEqual([]);
 	});
 });

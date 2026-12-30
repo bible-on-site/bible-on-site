@@ -420,6 +420,9 @@ test.describe("Sefer bookmark settings (#2974/#3873)", () => {
 		await expect(page.locator("html")).toHaveAttribute("data-book-view", "", {
 			timeout: bookMountTimeoutMs,
 		});
+		// The pre-paint script sets data-book-view before the reader mounts.
+		// Exercise the settings on a live book and let it apply the change.
+		await new SeferPage(page).verifySeferViewIsOpen();
 		await openSettings();
 		await expect(bookmarkGroup).toBeVisible();
 		await expect(
@@ -454,6 +457,7 @@ test.describe("Sefer bookmark settings (#2974/#3873)", () => {
 		await attachment.selectOption("leaf");
 		await dialog.getByRole("checkbox", { name: "סימניות פרקים" }).click();
 		await closeSettings();
+		await expect(page.locator(".flipbook-bookmark")).toHaveCount(0);
 		await page.getByTestId("read-mode-toggler").click();
 		await expect(page.locator("html")).not.toHaveAttribute("data-book-view", {
 			timeout: 10_000,
