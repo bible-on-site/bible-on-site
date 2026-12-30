@@ -65,15 +65,15 @@ const WARMUP_ROUTES = [
  * Warm up the server by making requests to key routes.
  * This keeps dev-server compilation and dynamic-route resolution out of the
  * unchanged per-test interaction budget.
- * @param {string | undefined} baseURL configured server URL (per-worktree port)
- * @param {string | undefined} webServerCommand resolved server command
+ * @param {import('@playwright/test').FullConfig} config
  */
-async function warmUpServer(baseURL, webServerCommand) {
+async function warmUpServer(config) {
 	// Production standalone suites warm or measure their routes deliberately.
 	// Only dev-server runs pay Next's per-route cold compilation in tests.
-	if (webServerCommand?.includes("--standalone")) {
+	if (config.webServer?.command?.includes("--standalone")) {
 		return;
 	}
+	const baseURL = config.projects?.[0]?.use?.baseURL;
 	if (!baseURL) {
 		console.warn("[global-setup] No baseURL configured, skipping warmup");
 		return;
@@ -145,8 +145,5 @@ module.exports = async function globalSetup(config) {
 	writeFileSync(BENCHMARK_OUTPUT_FILE, "{}", "utf8");
 
 	// Warm dev-server routes outside the measured interaction budget
-	await warmUpServer(
-		config.projects?.[0]?.use?.baseURL,
-		config.webServer?.command,
-	);
+	await warmUpServer(config);
 };
