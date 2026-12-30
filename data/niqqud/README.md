@@ -50,6 +50,14 @@ a word. Maqaf separates words for indexing.
   in context. These conventions apply to `analyze`, `verse` and `audit`.
   Each word retains its input in `original`. The audit also reports the
   unmodified reference text.
+- Render non-guttural hataf segol as mobile sheva in וּבְצֶלְצְלִים
+  and the six Aramaic occurrences in Daniel and Ezra. The finding
+  `non_guttural_hataf_segol` distinguishes the source of גְּלִי in
+  [דניאל ב ל](https://he.wikisource.org/wiki/דניאל_ב/הערות_נוסח#ל)
+  from the ordinary sheva in דניאל ב יט. This is a reader convention.
+  Keep the divine name's qere sign on yod even with a prefix. In
+  [תהלים קמד טו](https://he.wikisource.org/wiki/תהלים_קמד/הערות_נוסח#טו)
+  the preceding shin takes segol as in סימנים.
 - `audit` aligns the site's qri by verse and exact consonants in every word.
   A spelling or segmentation mismatch blocks reference transfer for the
   entire verse. Missing and mismatched verses still get rule analysis on
@@ -73,6 +81,12 @@ For הַֽמְלֵאָה in עמוס ב יג, the [MAM note](https://he.wikisour
 records hataf patah on the mem. [Answer 13919](https://ykr.org.il/question/13919/)
 applies the short-vowel rule and reads silent sheva. The same analysis of
 הַֽמְנַשֶּׁה and וְהַֽמְאַסֵּף is an inference from that pattern.
+
+In [בראשית כז לא](https://he.wikisource.org/wiki/בראשית_כז/הערות_נוסח#לא)
+and [נחמיה ט ה](https://he.wikisource.org/wiki/נחמיה_ט/הערות_נוסח#ה)
+MAM explicitly marks mobile sheva on resh. If verse alignment fails,
+the local hataf patah in תְּבָרֲכַנִּי or בָּרֲכוּ still supports this
+reading at those coordinates. No other points transfer from the reference.
 
 When readings conflict, prefer a verified ruling of הרב מאיר מאזוז.
 Keep exceptions in `rules.rs` with their narrowest applicable scope and a test.

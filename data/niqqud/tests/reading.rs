@@ -315,6 +315,84 @@ fn hataf_patah_outside_gutturals_is_read_as_sheva_with_its_own_context() {
 }
 
 #[test]
+fn second_tsadi_of_the_cymbals_takes_mobile_sheva() {
+    let reference = "וּֽבְצֶלְצֱלִֽים";
+    let expected = "וּֽבְצֶלְצְלִֽים";
+    for r in [
+        analyze(reference),
+        point("2Sam.6.5", "וּֽבְצֶלְצֶלִֽים", reference).unwrap(),
+        point("2Sam.6.5", "ובצלצלים", reference).unwrap(),
+    ] {
+        assert_eq!(r.pointed, expected);
+        check(&r, 1, 2, ShevaNah);
+        check(&r, 1, 4, ShevaNah);
+        check(&r, 1, 5, ShevaNa);
+        assert_eq!(r.display(Display::Legacy), expected);
+        assert_eq!(r.display(Display::Unicode18), "וּֽבְצֶלְצ\u{05c8}לִֽים");
+    }
+    assert_eq!(analyze(reference).words[0].original, reference);
+}
+
+#[test]
+fn aramaic_hataf_segol_is_a_mobile_sheva_with_a_distinct_source() {
+    for (id, source, letter) in [
+        ("Dan.2.30", "גֱּלִ֣י", 1),
+        ("Dan.4.27", "בֱנַיְתַהּ֙", 1),
+        ("Dan.7.7", "וּמַדֱּקָ֔ה", 3),
+        ("Dan.7.11", "מְמַלֱּלָ֑ה", 3),
+        ("Ezra.4.18", "קֱרִ֖י", 1),
+        ("Ezra.4.23", "קֱרִ֧י", 1),
+    ] {
+        let bare: String = source.chars().filter(|c| ('א'..='ת').contains(c)).collect();
+        for r in [analyze(source), point(id, &bare, source).unwrap()] {
+            assert_eq!(r.pointed, source.replace('ֱ', "ְ"));
+            check(&r, 1, letter, ShevaNa);
+            let f = r.words[0]
+                .findings
+                .iter()
+                .find(|f| f.letter == letter && f.kind == ShevaNa)
+                .unwrap();
+            assert_eq!(f.rule, "non_guttural_hataf_segol");
+            assert_eq!(f.feature(), Some("ss04"));
+            assert!(r.display(Display::Unicode18).contains('\u{05c8}'));
+        }
+    }
+    let r = point("Dan.2.19", "גלי", "גְלִ֑י").unwrap();
+    assert_eq!(r.words[0].findings[0].rule, "word_initial");
+}
+
+#[test]
+fn qere_sign_stays_on_yod_but_the_prefix_in_psalm_144_takes_segol() {
+    let text = "אֱלֹהִים יֱהֹוִה וַיֱהֹוִה";
+    assert_eq!(analyze(text).pointed, text);
+    let reference = "שֱׁיְהֹוָ֥ה";
+    let r = point("Ps.144.15", "שֶׁיֲהוָ֥ה", reference).unwrap();
+    assert_eq!(r.pointed, "שֶׁיְהֹוָ֥ה");
+    assert_eq!(r.words[0].original, "שֶׁיֲהוָ֥ה");
+    assert_eq!(analyze("שֱׁיְהֹוָ֥ה").pointed, "שֶׁיְהֹוָ֥ה");
+    assert_eq!(analyze("יֱ").pointed, "יְ");
+}
+
+#[test]
+fn local_hataf_evidence_for_resh_survives_a_mismatch_elsewhere() {
+    for (id, text, letter) in [("Gen.27.31", "תְּבָרֲכַ֥נִּי", 3), ("Neh.9.5", "בָּרֲכוּ֙", 2)]
+    {
+        let mut v = Verse {
+            id: id.into(),
+            perek: 1,
+            pasuk: 1,
+            segments: vec![(1, text.into())],
+        };
+        let r = audit(&v, None).unwrap();
+        check(&r, 1, letter, ShevaNa);
+        assert_eq!(r.words[0].original, text);
+        check(&analyze(text), 1, letter, ShevaUnresolved);
+        v.segments[0].1 = text.replace('ֲ', "ְ");
+        check(&audit(&v, None).unwrap(), 1, letter, ShevaUnresolved);
+    }
+}
+
+#[test]
 fn mazuz_readings_are_local_and_traceable() {
     for (id, word, l) in [
         ("Song.7.3", "שָׁרְרֵךְ֙", 2),

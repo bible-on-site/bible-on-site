@@ -98,9 +98,16 @@ struct Atom<'a> {
     ctx: &'a Context<'a>,
     spelling: String,
     letters: Vec<Letter<'a>>,
+    source: &'a str,
 }
 
 impl Atom<'_> {
+    // The input and reference have identical consonants by construction.
+    // Only segment the source when the mark occurs in the word.
+    fn source_has(&self, i: usize, mark: char) -> bool {
+        self.source.contains(mark) && letters(self.source)[i].has(mark)
+    }
+
     fn initial_dot(&self) -> Verdict {
         let ctx = self.ctx;
         let prev = letters(ctx.previous);
@@ -241,6 +248,9 @@ impl Atom<'_> {
         if l.vowel() || self.spelling.ends_with("יהוה") {
             return (ShevaUnresolved, "multiple_readings");
         }
+        if self.source_has(i, HATAF_SEGOL) {
+            return (ShevaNa, "non_guttural_hataf_segol");
+        }
         let Some(next) = self.letters.get(i + 1) else {
             return (ShevaNah, "word_final");
         };
@@ -295,6 +305,15 @@ impl Atom<'_> {
             return (ShevaNah, "after_stress");
         }
         if prev.has(QAMATS) && !self.ctx.referenced {
+            // MAM explicitly marks the resh mobile here. These two verses
+            // can fail alignment elsewhere. Require the local hataf too.
+            if matches!(
+                (self.ctx.id, self.spelling.as_str(), i),
+                ("Gen.27.31", "תברכני", 2) | ("Neh.9.5", "ברכו", 1)
+            ) && self.source_has(i, HATAF_PATAH)
+            {
+                return (ShevaNa, "mam_mobile_resh");
+            }
             return (ShevaUnresolved, "ambiguous_qamats");
         }
         if !aramaic(self.ctx.id)
@@ -361,6 +380,7 @@ pub fn analyze(ctx: &Context<'_>, word: &str, source: &str) -> Vec<Finding> {
         ctx,
         spelling: bare(word),
         letters: letters(word),
+        source,
     };
     let mut out = vec![];
     for (i, l) in atom.letters.iter().enumerate() {
@@ -375,7 +395,7 @@ pub fn analyze(ctx: &Context<'_>, word: &str, source: &str) -> Vec<Finding> {
             let ruled = mazuz(ctx.id, &atom.spelling) == Some((i + 1, ShevaNah));
             let rule = if ruled {
                 MAZUZ_SHORT
-            } else if source.contains(HATAF_QAMATS) && letters(source)[i].has(HATAF_QAMATS) {
+            } else if atom.source_has(i, HATAF_QAMATS) {
                 "non_guttural_hataf_qamats"
             } else {
                 "explicit_qatan"
