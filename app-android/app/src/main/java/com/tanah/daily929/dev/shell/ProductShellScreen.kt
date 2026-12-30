@@ -107,7 +107,7 @@ private fun ProductShellContent(
                     )
                 },
         ) {
-            if (!state.startupComplete) {
+            if (!state.startupComplete && !state.suppressStartupLoading) {
                 OrdinaryHingePane(windowMetrics) { LoadingScreen() }
             } else {
                 val capsuleVisible = isBackCapsuleVisible(state)

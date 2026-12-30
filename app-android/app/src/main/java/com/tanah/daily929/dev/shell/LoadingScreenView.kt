@@ -39,6 +39,7 @@ internal fun LoadingScreen() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .automationResourceId("LoadingScreen")
             .background(MaterialTheme.colorScheme.primary)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center,
@@ -65,7 +66,9 @@ internal fun LoadingScreen() {
                 style = MaterialTheme.typography.bodyLarge,
             )
             Spacer(modifier = Modifier.height(48.dp))
-            LoadingIndicator()
+            Box(modifier = Modifier.automationResourceId("LoadingIndicator")) {
+                LoadingIndicator()
+            }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = ShellCopy.LOADING_PROGRESS,
