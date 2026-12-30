@@ -6,12 +6,14 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 from uuid import uuid4
 
 from .model import ModelConfig, Segment, Transcript
@@ -20,7 +22,12 @@ from .model import ModelConfig, Segment, Transcript
 SUPPORTED_COLAB_GPUS = frozenset({"T4", "L4", "G4", "H100", "A100"})
 SUPPORTED_COLAB_AUTH = frozenset({"oauth2", "adc"})
 DEFAULT_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
+DEFAULT_MIN_COMPUTE_UNITS = 5.0
+DEFAULT_MAX_COMPUTE_UNITS_SPEND = 20.0
 _SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_BALANCE_PATTERN = re.compile(r"^Current balance:\s*([0-9]+(?:\.[0-9]+)?)\s*compute units$", re.MULTILINE)
+_RATE_PATTERN = re.compile(r"^Usage rate:\s*([0-9]+(?:\.[0-9]+)?)/hr$", re.MULTILINE)
+_ASSIGNMENTS_PATTERN = re.compile(r"^Active assignments:\s*([0-9]+)$", re.MULTILINE)
 _REMOTE_ROOT = "/content/.bos-transcription"
 _EVENT_PREFIX = "BOS_COLAB_EVENT:"
 _LOGGER = logging.getLogger(__name__)
@@ -176,6 +183,8 @@ class ColabConfig:
     cli_config: str | None = None
     auth: str | None = None
     upload_chunk_bytes: int = DEFAULT_UPLOAD_CHUNK_BYTES
+    min_compute_units: float = DEFAULT_MIN_COMPUTE_UNITS
+    max_compute_units_spend: float = DEFAULT_MAX_COMPUTE_UNITS_SPEND
 
     def __post_init__(self) -> None:
         """Validate accelerator, session identifier and CLI arguments up front."""
@@ -213,6 +222,20 @@ class ColabConfig:
             or self.upload_chunk_bytes < 1024
         ):
             raise ValueError("upload_chunk_bytes must be an integer of at least 1024 bytes.")
+        if (
+            isinstance(self.min_compute_units, bool)
+            or not isinstance(self.min_compute_units, (int, float))
+            or not math.isfinite(self.min_compute_units)
+            or self.min_compute_units < 1.0
+        ):
+            raise ValueError("min_compute_units must be a finite number of at least 1.0.")
+        if (
+            isinstance(self.max_compute_units_spend, bool)
+            or not isinstance(self.max_compute_units_spend, (int, float))
+            or not math.isfinite(self.max_compute_units_spend)
+            or self.max_compute_units_spend <= 0.0
+        ):
+            raise ValueError("max_compute_units_spend must be a finite positive number.")
 
 
 def remote_runtime_packages(package_dir: Path | None = None) -> tuple[str, ...]:
@@ -287,6 +310,8 @@ class ColabTranscriber:
         self._session_name: str | None = None
         self._created_session = False
         self._bootstrapped = False
+        self._initial_balance: float | None = None
+        self._allocated_at: float | None = None
 
     def __enter__(self) -> "ColabTranscriber":
         """Support deterministic VM teardown across single and batch runs."""
@@ -383,16 +408,65 @@ class ColabTranscriber:
             returncode = process.wait()
         return subprocess.CompletedProcess(command, returncode, "".join(stdout_lines), stderr_text)
 
+    def _check_usage(self) -> tuple[float, float, int]:
+        """Query included Colab compute-unit balance and active burn rate (fail-closed)."""
+        completed = self._run_cli(["usage"])
+        text = completed.stdout
+        balance_match = _BALANCE_PATTERN.search(text)
+        rate_match = _RATE_PATTERN.search(text)
+        assignments_match = _ASSIGNMENTS_PATTERN.search(text)
+        if balance_match is None or rate_match is None or assignments_match is None:
+            raise RuntimeError(
+                "Unable to parse Google Colab compute-unit balance from 'colab usage'; "
+                "refusing to allocate or continue without verified included quota."
+            )
+        return float(balance_match.group(1)), float(rate_match.group(1)), int(assignments_match.group(1))
+
+    def _enforce_quota_budget(self) -> tuple[float, float]:
+        """Block execution before Pro compute units can drop below the reserve or cap."""
+        balance, rate_hourly, _ = self._check_usage()
+        if self._initial_balance is None:
+            self._initial_balance = balance
+        reported_spent = max(0.0, self._initial_balance - balance)
+        elapsed_hours = (
+            max(0.0, (time.monotonic() - self._allocated_at) / 3600.0)
+            if self._allocated_at is not None
+            else 0.0
+        )
+        estimated_spent = max(reported_spent, elapsed_hours * rate_hourly)
+        effective_balance = balance - max(0.0, estimated_spent - reported_spent)
+        _LOGGER.info(
+            "Colab quota check: balance=%.2f CU, rate=%.2f CU/hr, estimated_run_spend=%.2f CU",
+            balance,
+            rate_hourly,
+            estimated_spent,
+        )
+        if effective_balance < self.colab.min_compute_units:
+            self.close(suppress_errors=True)
+            raise RuntimeError(
+                f"Colab compute-unit guard blocked execution: effective balance {effective_balance:.2f} CU "
+                f"is below the required reserve of {self.colab.min_compute_units:.2f} CU."
+            )
+        if estimated_spent >= self.colab.max_compute_units_spend:
+            self.close(suppress_errors=True)
+            raise RuntimeError(
+                f"Colab compute-unit guard blocked execution: estimated spend {estimated_spent:.2f} CU "
+                f"reached the per-run cap of {self.colab.max_compute_units_spend:.2f} CU."
+            )
+        return balance, rate_hourly
+
     def _ensure_session(self) -> str:
         """Attach to an existing named session or allocate a new GPU session."""
         if self._session_name is not None:
             return self._session_name
+        self._enforce_quota_budget()
         if self.colab.session is not None:
             probe = self._run_cli(["status", "-s", self.colab.session], check=False)
             if probe.returncode == 0:
                 _LOGGER.info("Reusing active Google Colab session '%s'", self.colab.session)
                 self._session_name = self.colab.session
                 self._created_session = False
+                self._allocated_at = time.monotonic()
                 return self._session_name
             session_name = self.colab.session
         else:
@@ -405,6 +479,7 @@ class ColabTranscriber:
         self._run_cli(new_args)
         self._session_name = session_name
         self._created_session = True
+        self._allocated_at = time.monotonic()
         return session_name
 
     def _bootstrap_remote(self, session_name: str) -> None:
@@ -564,7 +639,10 @@ class ColabTranscriber:
         """Upload one local snapshot to Colab, run pinned inference and clean up."""
         if not path.is_file():
             raise ValueError("Recording snapshot must be an existing file.")
+        had_session = self._session_name is not None
         session_name = self._ensure_session()
+        if had_session:
+            self._enforce_quota_budget()
         self._bootstrap_remote(session_name)
 
         job_id = f"job-{uuid4().hex}"
@@ -701,6 +779,7 @@ class ColabTranscriber:
         self._session_name = None
         self._created_session = False
         self._bootstrapped = False
+        self._allocated_at = None
         if session_name is None:
             return None
         if not created or self.colab.keep_session:

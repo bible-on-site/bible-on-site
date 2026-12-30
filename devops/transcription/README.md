@@ -112,6 +112,15 @@ separate commands, and stop it explicitly with `colab stop -s NAME` when done.
 Supported `--colab-gpu` accelerators are `T4` (default, 15 GiB VRAM — supports
 both `float16` and full `float32`), `L4`, `G4`, `H100` and `A100`.
 
+To stay strictly within included Google AI Pro / Colab Pro compute units,
+`ColabTranscriber` runs a fail-closed `colab usage` check before allocating a
+session and before each recording in a batch. Execution is blocked (and any
+session created by the run is immediately stopped) if the effective balance
+drops below `--colab-min-compute-units` (default `5.0` CU reserve, minimum `1.0`)
+or if the run's estimated spend reaches `--colab-max-compute-units` (default
+`20.0` CU). Google Colab never bills automatic overages unless a Pay-As-You-Go
+pack is purchased manually, and this pipeline never invokes `colab pay`.
+
 Arrange an exclusive GPU window for full-precision validation. Concurrent model
 allocations can force Windows to use shared GPU memory and slow a run without
 an out-of-memory exception. Check all compute processes throughout the test;

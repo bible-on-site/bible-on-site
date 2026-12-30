@@ -62,6 +62,15 @@ class ColabConfigTests(unittest.TestCase):
             {"upload_chunk_bytes": 512},
             {"upload_chunk_bytes": True},
             {"upload_chunk_bytes": "8192"},
+            {"min_compute_units": 0.5},
+            {"min_compute_units": float("nan")},
+            {"min_compute_units": True},
+            {"min_compute_units": "5"},
+            {"max_compute_units_spend": 0.0},
+            {"max_compute_units_spend": -1.0},
+            {"max_compute_units_spend": float("inf")},
+            {"max_compute_units_spend": False},
+            {"max_compute_units_spend": "10"},
         ]
         for kwargs in cases:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
@@ -174,6 +183,14 @@ class ColabTranscriberTests(unittest.TestCase):
             payload["device_name"] = device_name
         return payload
 
+    @staticmethod
+    def _usage_output(balance: float = 200.0, rate: float = 1.96, assignments: int = 0) -> str:
+        return (
+            f"Current balance: {balance:.2f} compute units\n"
+            f"Usage rate: {rate:.2f}/hr\n"
+            f"Active assignments: {assignments}\n"
+        )
+
     def test_ephemeral_session_bootstraps_once_chunks_uploads_and_stops(self):
         run_calls: list[list[str]] = []
         uploaded_chunks: list[bytes] = []
@@ -182,6 +199,8 @@ class ColabTranscriberTests(unittest.TestCase):
         def fake_run(command, **kwargs):
             args = command[1:]
             run_calls.append(args)
+            if args[0] == "usage":
+                return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if args[0] == "upload" and "jobs/" in args[4]:
                 uploaded_chunks.append(Path(args[3]).read_bytes())
             if args[0] == "download":
@@ -249,6 +268,8 @@ class ColabTranscriberTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             commands.append(command[1:])
+            if "usage" in command:
+                return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if "download" in command:
                 Path(command[-1]).write_bytes(_gzip_payload(self._valid_payload(device_name=None)))
             return subprocess.CompletedProcess(command, 0, "ACTIVE", "")
@@ -281,7 +302,8 @@ class ColabTranscriberTests(unittest.TestCase):
 
         self.assertNotIn("device_name", result.model["colab"])
         self.assertEqual(commands[0][:2], ["--auth", "adc"])
-        self.assertIn("status", commands[0])
+        self.assertIn("usage", commands[0])
+        self.assertIn("status", commands[1])
         self.assertFalse(any("new" in cmd for cmd in commands))
         self.assertFalse(any("stop" in cmd for cmd in commands))
 
@@ -290,6 +312,8 @@ class ColabTranscriberTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             commands.append(command[1:])
+            if "usage" in command:
+                return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if "status" in command:
                 return subprocess.CompletedProcess(command, 1, "", "not found")
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -314,6 +338,8 @@ class ColabTranscriberTests(unittest.TestCase):
         self.assertIsNone(transcriber.close())
 
         def failing_stop(command, **kwargs):
+            if command[1] == "usage":
+                return subprocess.CompletedProcess(command, 0, self._usage_output(), "")
             if command[1] == "stop":
                 return subprocess.CompletedProcess(command, 1, "", "network error")
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -361,7 +387,7 @@ class ColabTranscriberTests(unittest.TestCase):
         empty.write_bytes(b"")
         with patch(
             "devops.transcription.colab.subprocess.run",
-            return_value=subprocess.CompletedProcess(["colab"], 0, "", ""),
+            return_value=subprocess.CompletedProcess(["colab"], 0, self._usage_output(), ""),
         ):
             with self.assertRaisesRegex(ValueError, "empty"):
                 transcriber.transcribe(empty)
@@ -374,7 +400,7 @@ class ColabTranscriberTests(unittest.TestCase):
                 with (
                     patch(
                         "devops.transcription.colab.subprocess.run",
-                        return_value=subprocess.CompletedProcess(["colab"], 0, "", ""),
+                        return_value=subprocess.CompletedProcess(["colab"], 0, self._usage_output(), ""),
                     ),
                     patch(
                         "devops.transcription.colab.subprocess.Popen",
@@ -384,6 +410,46 @@ class ColabTranscriberTests(unittest.TestCase):
                     runner = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
                     with self.assertRaisesRegex(RuntimeError, expected_message):
                         runner.transcribe(self.media)
+
+    def test_quota_guard_blocks_unparseable_low_balance_and_budget_overrun(self):
+        with patch(
+            "devops.transcription.colab.subprocess.run",
+            return_value=subprocess.CompletedProcess(["colab"], 0, "unexpected output", ""),
+        ):
+            runner = ColabTranscriber(ModelConfig(), ColabConfig(command=str(self.binary)))
+            with self.assertRaisesRegex(RuntimeError, "Unable to parse Google Colab compute-unit balance"):
+                runner._ensure_session()
+
+        with patch(
+            "devops.transcription.colab.subprocess.run",
+            return_value=subprocess.CompletedProcess(["colab"], 0, self._usage_output(balance=4.5), ""),
+        ):
+            runner = ColabTranscriber(
+                ModelConfig(),
+                ColabConfig(command=str(self.binary), min_compute_units=5.0),
+            )
+            with self.assertRaisesRegex(RuntimeError, "below the required reserve"):
+                runner._ensure_session()
+
+        balances = iter([self._usage_output(balance=50.0), self._usage_output(balance=39.0)])
+        stopped: list[list[str]] = []
+
+        def spend_run(command, **kwargs):
+            if command[1] == "usage":
+                return subprocess.CompletedProcess(command, 0, next(balances), "")
+            if command[1] == "stop":
+                stopped.append(command[1:])
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch("devops.transcription.colab.subprocess.run", side_effect=spend_run):
+            runner = ColabTranscriber(
+                ModelConfig(),
+                ColabConfig(command=str(self.binary), max_compute_units_spend=10.0),
+            )
+            runner._ensure_session()
+            with self.assertRaisesRegex(RuntimeError, "reached the per-run cap"):
+                runner._enforce_quota_budget()
+        self.assertEqual(len(stopped), 1)
 
     def test_stream_cli_without_stdin_and_payload_validation(self):
         with patch("devops.transcription.colab.subprocess.Popen", return_value=FakePopen(["ok\n"])) as popen:

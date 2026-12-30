@@ -39,6 +39,12 @@ def parser() -> argparse.ArgumentParser:
                      help="Optional session-state JSON path passed to colab --config")
     cli.add_argument("--colab-auth", choices=sorted(SUPPORTED_COLAB_AUTH), default=None,
                      help="Optional authentication strategy passed to colab --auth")
+    cli.add_argument("--colab-min-compute-units", type=float, default=colab_defaults.min_compute_units,
+                     metavar="CU",
+                     help="Fail-closed reserve floor of included Colab compute units (default: 5.0)")
+    cli.add_argument("--colab-max-compute-units", type=float, default=colab_defaults.max_compute_units_spend,
+                     metavar="CU",
+                     help="Maximum Colab compute units a single command may spend (default: 20.0)")
     cli.add_argument("--output-dir", type=Path, default=Path(".outputs/transcription"))
     cli.add_argument("--title", help="Article title; defaults to the recording filename")
     cli.add_argument("--aws-profile", help="Existing authorized AWS credential profile; used only for S3 input")
@@ -88,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
             or args.colab_command != colab_defaults.command
             or args.colab_config is not None
             or args.colab_auth is not None
+            or args.colab_min_compute_units != colab_defaults.min_compute_units
+            or args.colab_max_compute_units != colab_defaults.max_compute_units_spend
         ):
             raise ValueError("--colab-* options require --backend colab")
         model_config = ModelConfig(**config_args)
@@ -107,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
                     command=args.colab_command,
                     cli_config=args.colab_config,
                     auth=args.colab_auth,
+                    min_compute_units=args.colab_min_compute_units,
+                    max_compute_units_spend=args.colab_max_compute_units,
                 )
                 if args.backend == "colab"
                 else None

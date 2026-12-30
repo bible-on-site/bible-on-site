@@ -110,7 +110,8 @@ class CliTests(unittest.TestCase):
                     "one.wav", "two.wav", "--backend", "colab", "--colab-gpu", "l4",
                     "--colab-high-mem", "--colab-session", "rabbis-1", "--colab-keep",
                     "--colab-command", "custom-colab", "--colab-config", "state.json",
-                    "--colab-auth", "adc", "--compute-type", "float16",
+                    "--colab-auth", "adc", "--colab-min-compute-units", "10",
+                    "--colab-max-compute-units", "15", "--compute-type", "float16",
                 ])
         self.assertEqual((status, stdout.getvalue(), stderr.getvalue()), (0, "first\nsecond\n", ""))
         self.assertEqual(batch.call_args.args, (["one.wav", "two.wav"], Path(".outputs/transcription")))
@@ -119,6 +120,7 @@ class CliTests(unittest.TestCase):
                          ("L4", True, "rabbis-1", True))
         self.assertEqual((colab.command, colab.cli_config, colab.auth),
                          ("custom-colab", "state.json", "adc"))
+        self.assertEqual((colab.min_compute_units, colab.max_compute_units_spend), (10.0, 15.0))
 
     def test_local_multi_source_batch_dispatches_without_colab_config(self):
         stdout, stderr = StringIO(), StringIO()
@@ -131,7 +133,8 @@ class CliTests(unittest.TestCase):
     def test_colab_options_require_colab_backend(self):
         for arguments in [["--colab-gpu", "L4"], ["--colab-high-mem"], ["--colab-session", "s1"],
                           ["--colab-keep"], ["--colab-command", "my-colab"],
-                          ["--colab-config", "cfg.json"], ["--colab-auth", "adc"]]:
+                          ["--colab-config", "cfg.json"], ["--colab-auth", "adc"],
+                          ["--colab-min-compute-units", "8"], ["--colab-max-compute-units", "12"]]:
             with self.subTest(arguments=arguments):
                 status, stdout, stderr, execute = self.invoke(["a.mp3", *arguments])
                 self.assertEqual((status, stdout), (1, ""))
