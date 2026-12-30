@@ -20,9 +20,15 @@ base and under one large cone, with a lining, rimonim, browner parchment and a
 crimson cloth. Ornament keeps to vines, beads and pomegranates, and avoids any
 cross-like shape.
 
-The silver is not drawn but rendered: `scripts/tik/render.py` models the case in
-Blender for three screen widths, and its pictures are committed beside the page.
-The page repeats the script's measures, so change both together. The scroll
+The bare rollers follow Ashkenazi custom: turned wooden staves with crowned
+handles, and silver-hooped discs engraved with Mishlei 3:18. A pointer lies on
+the blue cloth above the parchment.
+
+The silver and the wood are not drawn but rendered in Blender:
+`scripts/tik/render.py` models the case for three screen widths and
+`scripts/tik/render_rollers.py` the staves and the pointer. The pictures are
+committed beside the page, which repeats the scripts' measures, so change both
+together. The scroll
 stays live text between the pictures, its staves standing on the case's floor.
 
 A parasha opens on its first row, which is usually far down a column, and

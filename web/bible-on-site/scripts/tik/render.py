@@ -523,6 +523,43 @@ def bell(position, size, mats):
     torus(0.07 * size, 0.06 * size, 0.035 * size, mats["gold"], position, 20)
 
 
+def crown(at, s, low, mats):
+    """An open gold crown, `low` and its own measures in shares of `s`."""
+    high = low + 0.13
+    torus(0.082 * s, low * s, 0.014 * s, mats["gold"], at, 120, twist=24)
+    points = 7
+    rows = []
+    for i in range(9):
+        v = i / 8
+        row = []
+        for j in range(points * 16):
+            turn = 2 * math.pi * j / (points * 16)
+            peak = 1 - abs(((points * turn / (2 * math.pi)) % 1) * 2 - 1)
+            row.append(
+                tuple(
+                    at
+                    + Vector(
+                        ring_point(
+                            turn,
+                            (0.078 + 0.04 * v * v) * s,
+                            (low + (high - low) * v * (0.42 + 0.58 * peak**1.2)) * s,
+                        )
+                    )
+                )
+            )
+        rows.append(row)
+    points_ring = grid("crown", rows, mats["gold"], close=True)
+    solid = points_ring.modifiers.new("thick", "SOLIDIFY")
+    solid.thickness = 0.012 * s
+    for k in range(points):
+        turn = 2 * math.pi * (k + 0.5) / points
+        ball(
+            at + Vector(ring_point(turn, 0.119 * s, (high + 0.008) * s)),
+            0.014 * s,
+            mats["silver"],
+        )
+
+
 def rimon(position, tall, mats):
     """A silver pomegranate on a turned shaft, crowned, with bells on chains."""
     at = Vector(position)
@@ -562,7 +599,7 @@ def rimon(position, tall, mats):
         mats["silver"],
         288,
         center=at,
-        shape=lambda r, turn, t: r * (0.93 + 0.075 * abs(math.cos(6 * turn)) ** 0.6),
+        shape=lambda r, turn, _: r * (0.93 + 0.075 * abs(math.cos(6 * turn)) ** 0.6),
     )
     torus(size * 0.965 * s, middle * s, 0.017 * s, mats["gold"], at, 240, twist=60)
     for k in range(24):
@@ -574,40 +611,7 @@ def rimon(position, tall, mats):
                 0.011 * s,
                 mats["silver"],
             )
-    # The crown.
-    low, high = middle + size * 0.93, middle + size * 0.93 + 0.13
-    torus(0.082 * s, low * s, 0.014 * s, mats["gold"], at, 120, twist=24)
-    points = 7
-    rows = []
-    for i in range(9):
-        v = i / 8
-        row = []
-        for j in range(points * 16):
-            turn = 2 * math.pi * j / (points * 16)
-            peak = 1 - abs(((points * turn / (2 * math.pi)) % 1) * 2 - 1)
-            row.append(
-                tuple(
-                    at
-                    + Vector(
-                        ring_point(
-                            turn,
-                            (0.078 + 0.04 * v * v) * s,
-                            (low + (high - low) * v * (0.42 + 0.58 * peak**1.2)) * s,
-                        )
-                    )
-                )
-            )
-        rows.append(row)
-    crown = grid("crown", rows, mats["gold"], close=True)
-    solid = crown.modifiers.new("thick", "SOLIDIFY")
-    solid.thickness = 0.012 * s
-    for k in range(points):
-        turn = 2 * math.pi * (k + 0.5) / points
-        ball(
-            at + Vector(ring_point(turn, 0.119 * s, (high + 0.008) * s)),
-            0.014 * s,
-            mats["silver"],
-        )
+    crown(at, s, middle + size * 0.93, mats)
     # Bells around it, each on its chain.
     for k in range(8):
         turn = 2 * math.pi * (k + 0.5) / 8
@@ -1144,4 +1148,5 @@ def main():
             )
 
 
-main()
+if __name__ == "__main__":
+    main()

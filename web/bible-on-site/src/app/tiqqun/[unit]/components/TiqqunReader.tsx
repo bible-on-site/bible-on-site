@@ -195,7 +195,14 @@ export function TiqqunReader({
 				<p id="tiqqun-peek-hint" className={styles.hint}>
 					לחיצה על שורה מציגה אותה בניקוד ובטעמים
 				</p>
-				{casing === "tik" && <TikCase />}
+				{casing === "tik" ? (
+					<TikCase />
+				) : (
+					// Engraved on the discs of the staves (Mishlei 3:18).
+					<p className={styles.visuallyHidden}>
+						עץ חיים היא למחזיקים בה ותמכיה מאשר
+					</p>
+				)}
 				{roller(-1, "גלילה לעמוד הקודם", rolledBefore)}
 				<section
 					className={styles.scroll}

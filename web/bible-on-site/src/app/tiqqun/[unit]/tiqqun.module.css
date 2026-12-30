@@ -402,69 +402,102 @@
 		var(--parchment);
 }
 
+/* The staves (עצי חיים): a disc on both ends of the roll and a turned handle
+   beyond it, rendered by scripts/tik/render_rollers.py. The upper picture
+   overlaps the roll, which itself stands in front of the lower one. */
 .roller::before,
 .roller::after {
-	--wood: linear-gradient(
-		to right,
-		#33190a,
-		#84491d 26%,
-		#d09a5c 46%,
-		#8f5426 68%,
-		#33190a
-	);
-	--brass: linear-gradient(
-		to right,
-		#6d4b12,
-		#f2d98f 45%,
-		#8b6320 75%,
-		#5b3d0d
-	);
 	content: "";
 	position: absolute;
-	inset-inline: -8px;
-	height: 54px;
-	/* A turned handle: its knob, the shaft, a brass ring and the disc. */
-	background:
-		radial-gradient(
-			ellipse closest-side,
-			#d9a567,
-			#8f5426 62%,
-			#33190a 97%,
-			transparent
-		)
-		center top / 22px 16px no-repeat,
-		var(--brass) center bottom 14px / 24px 5px no-repeat,
-		var(--wood) center bottom / 100% 14px no-repeat,
-		var(--wood) center top 8px / 14px 100% no-repeat;
-	filter: drop-shadow(0 4px 4px rgb(0 0 0 / 40%));
+	left: calc(50% - var(--disc) / 2);
+	width: var(--disc);
+	filter: drop-shadow(0 7px 6px rgb(0 0 0 / 50%));
 }
 
 .roller::before {
-	bottom: 100%;
-	border-radius: 0 0 3px 3px;
+	bottom: calc(100% - var(--dip));
+	z-index: 2;
+	height: var(--upper);
+	background: var(--upper-right) center / 100% 100% no-repeat;
 }
 
 .roller::after {
-	top: 100%;
-	transform: scaleY(-1);
-	border-radius: 0 0 3px 3px;
+	top: calc(100% - var(--dip));
+	height: var(--lower);
+	background: var(--lower-right) center / 100% 100% no-repeat;
+}
+
+.scroll ~ .roller::before {
+	background-image: var(--upper-left);
+}
+
+.scroll ~ .roller::after {
+	background-image: var(--lower-left);
+}
+
+.stage[data-casing="rollers"] {
+	--disc: 136px;
+	--upper: 186px;
+	--lower: 162px;
+	/* How far the front of a disc hangs below its sides. */
+	--dip: 11px;
+	--upper-right: url("./rollers/top-right-wide.webp");
+	--upper-left: url("./rollers/top-left-wide.webp");
+	--lower-right: url("./rollers/bottom-right-wide.webp");
+	--lower-left: url("./rollers/bottom-left-wide.webp");
+	--beside: 288px;
+	padding: calc(var(--upper) + 12px) 52px calc(var(--lower) + 14px);
+}
+
+.stage[data-casing="rollers"] .roll::before {
+	z-index: 1;
+	border-radius: 0 0 50% 50% / 0 0 6px 6px;
+}
+
+/* The pointer waits on the cloth above the parchment. */
+.stage[data-casing="rollers"]::before {
+	content: "";
+	position: absolute;
+	top: 74px;
+	left: calc(50% - 210px);
+	width: 420px;
+	height: 44px;
+	background: var(--yad) center / contain no-repeat;
+	filter: drop-shadow(0 9px 5px rgb(0 0 0 / 55%));
+	transform: rotate(-1.5deg);
+}
+
+.stage[data-casing="rollers"] .hint {
+	top: calc(var(--upper) - 30px);
 }
 
 @media (max-width: 700px) {
-	.roller::before,
-	.roller::after {
-		inset-inline: -3px;
-		height: 38px;
-		background-size:
-			15px 11px,
-			16px 4px,
-			100% 10px,
-			9px 100%;
-		background-position:
-			center top,
-			center bottom 10px,
-			center bottom,
-			center top 5px;
+	.stage[data-casing="rollers"] {
+		--disc: 54px;
+		--upper: 70px;
+		--lower: 61px;
+		--dip: 4px;
+		--upper-right: url("./rollers/top-right-narrow.webp");
+		--upper-left: url("./rollers/top-left-narrow.webp");
+		--lower-right: url("./rollers/bottom-right-narrow.webp");
+		--lower-left: url("./rollers/bottom-left-narrow.webp");
+		--beside: 174px;
+		padding: calc(var(--upper) + 12px) 15px calc(var(--lower) + 12px);
+	}
+
+	.stage[data-casing="rollers"][data-view="scroll"] {
+		--beside: 130px;
+	}
+
+	.stage[data-casing="rollers"]::before {
+		top: 20px;
+		left: calc(50% - 105px);
+		width: 210px;
+		height: 22px;
+	}
+
+	.stage[data-casing="rollers"] .hint {
+		top: 54px;
 	}
 }
 
@@ -704,6 +737,11 @@
 	}
 }
 
+/* The blue cloth of the bare scroll is woven with crowns and branches. */
+.page:has([data-casing="rollers"]) {
+	--weave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cg fill='none' stroke='%23e3bd6c' stroke-opacity='.2' stroke-width='1.200'%3E%3Cg transform='translate(38 42)'%3E%3Cpath d='M-17 10l-5-20 10 9 5-14 7 13 7-13 5 14 10-9-5 20z'/%3E%3Cpath d='M-17 14h34M-15 18h30'/%3E%3Ccircle cx='-22' cy='-12' r='1.500'/%3E%3Ccircle cx='-7' cy='-17' r='1.500'/%3E%3Ccircle cx='7' cy='-17' r='1.500'/%3E%3Ccircle cx='22' cy='-12' r='1.500'/%3E%3Ccircle cx='0' cy='5' r='2.200'/%3E%3C/g%3E%3Cg transform='translate(113 117)'%3E%3Cpath d='M-26 8c14 6 36 4 50-12'/%3E%3Cpath d='M-16 11c-1-8 4-13 10-15 1 7-3 13-10 15zM0 9c0-8 5-13 11-14 1 7-4 13-11 14zM-8 12c5 0 10 4 11 9-6 1-11-3-11-9zM9 6c5 0 10 3 12 8-6 2-11-2-12-8zM24-4c-1-5 1-9 5-12 2 5 0 9-5 12z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
 /* This case stands on its own cloth: crimson, woven with pomegranates. */
 .page:has([data-casing="tik"]) {
 	--cloth: #571627;
@@ -814,8 +852,8 @@
 	top: 0;
 	width: calc(var(--letter-size) * 2.1);
 	height: 100%;
-	background: var(--yad) right center / auto 78% no-repeat;
-	mask-image: linear-gradient(to right, transparent, #000 35%);
+	background: var(--yad) right center / auto 70% no-repeat;
+	mask-image: linear-gradient(to right, transparent, #000 12%);
 	filter: drop-shadow(0 3px 2px rgb(40 20 0 / 45%));
 }
 
