@@ -507,6 +507,10 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public MobileTestConfiguration Configuration { get; } = new(MobilePlatform.IOS,
             "/test/app", "test-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver? Driver => null;
+        public bool LastAcquireSoftReset => false;
+        public void InvalidateProcessEnvironment()
+        {
+        }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
         {
             // This fixture exercises failure handling without creating a native device session.
@@ -525,6 +529,10 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public MobileTestConfiguration Configuration { get; } = new(MobilePlatform.IOS,
             "/test/app", "test-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver Driver { get; } = driver;
+        public bool LastAcquireSoftReset => false;
+        public void InvalidateProcessEnvironment()
+        {
+        }
         public int Acquisitions { get; private set; }
         public IReadOnlyDictionary<string, string>? LastEnvironment { get; private set; }
         public void Acquire(IReadOnlyDictionary<string, string>? environment)

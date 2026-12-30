@@ -242,7 +242,12 @@ public abstract class MobileDeviceTest : IAsyncLifetime
         var startupDeadline = StartHomeStartup();
         if (Configuration.Platform == MobilePlatform.IOS)
         {
-            OpenIosStartupReader(startupDeadline, launchId);
+            // A soft reset never restarted the process: the readiness handshake
+            // would wait on a launch id the running app never received, and the
+            // cold-start overlap it optimizes does not exist. The UI-level home
+            // tap target and reader startup waits carry the flow on their own,
+            // exactly as non-instrumented runs already drive it with no id.
+            OpenIosStartupReader(startupDeadline, _session.LastAcquireSoftReset ? null : launchId);
         }
         else
         {
@@ -294,6 +299,10 @@ public abstract class MobileDeviceTest : IAsyncLifetime
                 "lookups but its live attribute channel faults — the automation session stayed " +
                 "bound to the terminated process; launching once more to re-pin it.");
             readinessLaunchId = InstrumentedStartup ? ReaderStartupReadiness.CreateLaunchId() : null;
+            // Re-pinning only works through a real process replacement — the
+            // environment-matching soft reset would re-navigate the same
+            // process and leave the stale binding exactly as it was.
+            _session.InvalidateProcessEnvironment();
             AcquireSession(readinessLaunchId);
             Page = CreatePage();
             deadline = StartHomeStartup();

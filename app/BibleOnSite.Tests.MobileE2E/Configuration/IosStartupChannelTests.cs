@@ -164,6 +164,11 @@ public sealed class IosStartupChannelTests
         Assert.NotEqual(first[ReaderStartupReadiness.LaunchIdEnvironmentVariable],
             second[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
         Assert.Equal(2, executor.Launches);
+        // Re-pinning only works through a real process replacement: the
+        // recovery acquire must not be eligible for the environment-matching
+        // soft reset (#4557), which would re-navigate the very process whose
+        // binding is stale.
+        Assert.Equal(1, session.Invalidations);
     }
 
     [Fact]
@@ -225,6 +230,9 @@ public sealed class IosStartupChannelTests
             adapter is IosPlatformAdapter ? MobilePlatform.IOS : MobilePlatform.Android,
             "/test/app", "unit-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver? Driver => _driver;
+        public bool LastAcquireSoftReset => false;
+        public int Invalidations { get; private set; }
+        public void InvalidateProcessEnvironment() => Invalidations++;
         private readonly AppiumDriver _driver = driver;
         public List<IReadOnlyDictionary<string, string>?> Environments { get; } = [];
         public int Acquisitions => Environments.Count;
