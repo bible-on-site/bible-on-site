@@ -688,10 +688,25 @@
 	inset-inline: 10px;
 	z-index: 2;
 	height: calc(var(--base) - 26px);
-	box-shadow:
-		0 10px 0 6px #aab0ba,
-		0 11px 0 7px #565c67,
-		0 20px 24px 4px rgb(0 0 0 / 50%);
+	filter: drop-shadow(0 14px 10px rgb(0 0 0 / 45%));
+}
+
+/* The fluted step it stands on. */
+.base::after {
+	content: "";
+	position: absolute;
+	top: calc(100% + 4px);
+	inset-inline: -7px;
+	height: 17px;
+	border-block-end: 3px solid #d0a04a;
+	border-radius: 0 0 5px 5px;
+	background: repeating-linear-gradient(
+		to right,
+		#6d747f,
+		#fafbfc 7px,
+		#a3aab4 13px,
+		#6d747f 18px
+	);
 }
 
 .plaque {
