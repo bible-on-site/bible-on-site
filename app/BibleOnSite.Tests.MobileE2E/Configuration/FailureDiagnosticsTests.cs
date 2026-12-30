@@ -534,6 +534,7 @@ public sealed class FailureDiagnosticsTests : IDisposable
         public bool LastAcquireSoftReset => false;
         public void InvalidateProcessEnvironment()
         {
+            // These scenarios never invalidate; the stub only needs the interface shape.
         }
         public int Acquisitions { get; private set; }
         public IReadOnlyDictionary<string, string>? LastEnvironment { get; private set; }
