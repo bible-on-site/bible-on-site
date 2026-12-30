@@ -17,6 +17,22 @@ fn db_error(db_err: sea_orm::DbErr) -> ServiceError {
     ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
 }
 
+fn is_entry_name_key(message: &str) -> bool {
+    // SQLx reports the MySQL key in the message, after the duplicate value.
+    message.ends_with("'tanahpedia_entry.uk_entry_unique_name'")
+        || message.ends_with("'uk_entry_unique_name'")
+}
+
+fn entry_write_error(err: sea_orm::DbErr) -> ServiceError {
+    // Let MySQL arbitrate concurrent claims using the column's collation.
+    if let Some(sea_orm::SqlErr::UniqueConstraintViolation(message)) = err.sql_err()
+        && is_entry_name_key(&message)
+    {
+        return ServiceError::bad_request("proposedUniqueName is already in use");
+    }
+    db_error(err)
+}
+
 /// Normalizes an optional, possibly-blank string into `Some(trimmed)` or `None`.
 fn normalize(value: Option<String>) -> Option<String> {
     value
@@ -265,9 +281,7 @@ pub async fn apply_revision(
                 update = update.col_expr(entry::Column::Content, Expr::value(content));
             }
             update = update.col_expr(entry::Column::UpdatedAt, Expr::value(now));
-            update.exec(conn).await.map_err(|db_err| {
-                ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
-            })?;
+            update.exec(conn).await.map_err(entry_write_error)?;
 
             entry_id
         }
@@ -293,9 +307,7 @@ pub async fn apply_revision(
             entry::Entity::insert(new_entry.into_active_model())
                 .exec(conn)
                 .await
-                .map_err(|db_err| {
-                    ServiceError::internal_server_error(INTERNAL_SERVER_ERROR, Some(db_err))
-                })?;
+                .map_err(entry_write_error)?;
 
             new_id
         }
@@ -580,6 +592,111 @@ mod tests {
 
         let err = apply_revision(&db, "rev-1".to_string()).await.unwrap_err();
         assert!(matches!(err, ServiceError::BadRequest(_)));
+    }
+
+    #[test]
+    fn matches_the_reported_name_key_only() {
+        assert!(is_entry_name_key(
+            "Duplicate entry 'avraham' for key 'uk_entry_unique_name'"
+        ));
+        assert!(!is_entry_name_key(
+            "Duplicate entry 'uk_entry_unique_name' for key 'tanahpedia_entry.PRIMARY'"
+        ));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the explicitly named disposable MySQL fixture"]
+    async fn mysql_revision_name_collisions() {
+        use crate::common::auth::ApiAuth;
+        use crate::services::article_search::ArticleSearchIndex;
+        use crate::startup::schema_builder::build_schema;
+        use async_graphql::{Request, Value};
+        use sea_orm::{
+            SqlxMySqlConnector,
+            sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions},
+        };
+
+        let url = std::env::var("ARTICLE_SEARCH_LOCK_TEST_DB_URL").expect("isolated fixture URL");
+        let options: MySqlConnectOptions = url.parse().unwrap();
+        assert_eq!(options.get_database(), Some("article_search_lock_test"));
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let db = Database::from_connection(SqlxMySqlConnector::from_sqlx_mysql_pool(pool));
+        let conn = db.get_connection();
+
+        // Use the real MySQL key and collation. MockDatabase cannot produce a
+        // driver constraint error or catch a case-only collision.
+        for statement in [
+            "CREATE TEMPORARY TABLE tanahpedia_entry (
+                id CHAR(36) PRIMARY KEY, unique_name VARCHAR(255) NOT NULL,
+                title VARCHAR(255) NOT NULL, content MEDIUMTEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uk_entry_unique_name (unique_name)
+            ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+            "CREATE TEMPORARY TABLE tanahpedia_entry_revision (
+                id CHAR(36) PRIMARY KEY, entry_id CHAR(36), proposed_unique_name VARCHAR(255),
+                proposed_title VARCHAR(255), proposed_content MEDIUMTEXT, source VARCHAR(255),
+                notes TEXT, status VARCHAR(20), base_revision_id CHAR(36),
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )",
+            "INSERT INTO tanahpedia_entry (id, unique_name, title)
+             VALUES ('owner', 'avraham', 'Avraham'), ('target', 'yitzhak', 'Yitzhak')",
+            "INSERT INTO tanahpedia_entry_revision
+                (id, entry_id, proposed_unique_name, proposed_title, source, status)
+             VALUES ('create', NULL, 'avraham', 'New', 'test', 'PENDING'),
+                    ('rename', 'target', 'Avraham', 'Changed', 'test', 'PENDING')",
+        ] {
+            conn.execute_unprepared(statement).await.unwrap();
+        }
+
+        let schema = build_schema(&db, &ArticleSearchIndex::new(db.clone()));
+        let entries = entry::Entity::find().order_by_asc(entry::Column::Id);
+        let before = entries.clone().all(conn).await.unwrap();
+        let pending = find_revisions(&db, None, None, 10, 0).await.unwrap();
+        for id in ["create", "rename"] {
+            let request = Request::new(format!(
+                r#"mutation {{ applyEntryRevision(id: "{id}") {{ status }} }}"#
+            ))
+            .data(ApiAuth::with_revision_api_key(
+                Some("test".into()),
+                Some("test".into()),
+            ));
+            let response = schema.execute(request).await;
+            assert_eq!(response.errors.len(), 1, "{id}: {:?}", response.errors);
+            let error = &response.errors[0];
+            let extensions = error.extensions.as_ref().unwrap();
+            assert_eq!(
+                extensions.get("code"),
+                Some(&Value::from("BAD_REQUEST")),
+                "{id}"
+            );
+            assert_eq!(extensions.get("statusCode"), Some(&Value::from(400)));
+            assert_eq!(error.message, "proposedUniqueName is already in use");
+            assert_eq!(entries.clone().all(conn).await.unwrap(), before);
+            assert_eq!(
+                find_revisions(&db, None, None, 10, 0).await.unwrap(),
+                pending
+            );
+        }
+
+        // A duplicate generated ID is a server fault, even though MySQL
+        // reports the same error number as a name collision.
+        let duplicate_id = conn
+            .execute_unprepared(
+                "INSERT INTO tanahpedia_entry (id, unique_name, title)
+                 VALUES ('owner', 'another-name', 'Other')",
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            entry_write_error(duplicate_id),
+            ServiceError::InternalServerError(_)
+        ));
     }
 
     #[tokio::test]
