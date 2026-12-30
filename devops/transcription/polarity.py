@@ -1,4 +1,4 @@
-"""Recheck possible spurious Hebrew negations against two independent audio windows."""
+"""Recheck possible spurious Hebrew negations across four audio windows."""
 
 from collections.abc import Callable, Sequence
 import re
@@ -35,7 +35,7 @@ def recheck_negations(texts: Sequence[str], hear: Callable[[int, int], str]) -> 
         matches = list(_NEGATION.finditer(text))
         if not matches:
             continue
-        # Padding can bring a neighboring segment's affirmative phrase into both windows.
+        # Padding can bring a neighboring segment's affirmative phrase into the audio.
         nearby = comparison_text(" ".join(texts[max(0, index - 4):index + 5])).split()
         readings = {}
         for pos, match in enumerate(matches):
@@ -46,11 +46,16 @@ def recheck_negations(texts: Sequence[str], hear: Callable[[int, int], str]) -> 
             tail = match["tail"].split()
             if "לא" in tail or "ולא" in tail or not _unique_tail(nearby, tail):
                 continue
-            for padding in (2, 4):
+            # Both extremes must agree. Collect both intermediate readings for
+            # review even if the first one supplies the third affirmative vote.
+            votes = 0
+            for padding in (2, 7, 3, 4):
                 if padding not in readings:
                     readings[padding] = hear(index, padding)
-                if not _supports(readings[padding], match["subject"], tail):
+                if _supports(readings[padding], match["subject"], tail):
+                    votes += 1
+                elif padding in (2, 7):
                     break
-            else:
+            if votes >= 3:
                 changes.append(Correction(index, match.start("negative"), match["negative"], "", "audio-consensus"))
     return changes

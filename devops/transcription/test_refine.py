@@ -155,6 +155,25 @@ class RefinementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single study text"):
             refine.LessonProcessor(self.models)
 
+    def test_paragraph_model_sees_the_corrected_draft_and_preserves_offsets_and_raw_text(self):
+        (self.models / "llm").mkdir(parents=True)
+        processor = refine.LessonProcessor(self.models)
+        raw = Transcript((Segment(0, 2, "הוא מחבר אומר מה חזר אומרים."),), "he", 1, 2, {})
+        answer = {"edits": [{"i": 0, "old": "חזר", "new": 'חז"ל'}]}
+        with patch.object(refine.local_llm, "serve") as serve:
+            complete = serve.return_value.__enter__.return_value
+            complete.return_value = {"choices": [{
+                "finish_reason": "stop", "message": {"content": json.dumps(answer)},
+            }]}
+            lesson = refine.analyze(raw, [], processor.scorer, "input", context_models=processor.context_models)
+            serve.assert_called_once_with(self.models)
+            serve.return_value.__exit__.assert_called_once()
+            self.assertIn("המחבר אומר", complete.call_args.args[0]["messages"][-1]["content"])
+        self.assertEqual(lesson.passages[0].text, 'המחבר אומר מה חז"ל אומרים.')
+        self.assertEqual(lesson.corrections[-1].start, raw.segments[0].text.index("חזר"))
+        self.assertEqual(lesson.provenance["paragraph_sha256"], refine.local_llm.SHA256)
+        self.assertEqual(lesson.provenance["prompt_sha256"], refine.contextual.PROMPT_DIGEST)
+
     def test_reading_does_not_absorb_spoken_explanation_or_compete_with_quotes(self):
         book = self.root / "book.txt"
         book.write_text("על כן צריך האדם לבדוק היטב שהלב נפתה בו לראות היתר בדבר ולעיין היטב הלאה.", encoding="utf8")
@@ -170,7 +189,7 @@ class RefinementTests(unittest.TestCase):
         self.assertEqual([e.method for e in result.corrections], ["study-text", "audio-consensus"])
         self.assertEqual(result.passages[1].text, reading)
         self.assertEqual(result.provenance["study_text_sha256"], study_book.digest)
-        self.assertEqual([c.args[1] for c in listen.call_args_list], [2, 4])
+        self.assertEqual([c.args[1] for c in listen.call_args_list], [2, 7, 3, 4])
         self.assertEqual(raw.segments[1].text, "הוא לא רוצה להתיר לעצמו הליכה.")
         quotes = {0: [proofread.Correction(0, raw.segments[0].text.index("נבטא"), "נבטא", "נפתה", "verse")]}
         with patch.object(refine.quotations, "match_references", return_value=(quotes, "digest")):

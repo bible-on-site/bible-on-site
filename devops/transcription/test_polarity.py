@@ -8,7 +8,7 @@ from devops.transcription.proofread import Correction
 
 
 class NegationTests(unittest.TestCase):
-    """A polarity change needs two unambiguous readings of the same utterance."""
+    """A change needs both extreme windows and at least one intermediate reading."""
 
     def test_consensus_removes_only_negation_and_following_whitespace_at_raw_offset(self):
         texts = ["בפרק הזה", "כאן הוא  לא   רוצה להתיר לעצמו דבר, אבל לא בכל מצב."]
@@ -16,10 +16,12 @@ class NegationTests(unittest.TestCase):
         hear = Mock(side_effect=[
             "הוא רוצה להתיר לעצמו דבר, אבל לא בכל מצב.",
             "בפרק הזה כאן הוא רוצה להתיר לעצמו דבר, אבל לא בכל מצב.",
+            "כאן הוא רוצה להתיר לעצמו דבר.",
+            "כאן הוא לא רוצה להתיר לעצמו דבר.",
         ])
         changes = recheck_negations(texts, hear)
         self.assertEqual(changes, [Correction(1, len("כאן הוא  "), "לא   ", "", "audio-consensus")])
-        self.assertEqual(hear.call_args_list, [call(1, 2), call(1, 4)])
+        self.assertEqual(hear.call_args_list, [call(1, 2), call(1, 7), call(1, 3), call(1, 4)])
         self.assertEqual(texts, original)
 
     def test_subject_including_conjunction_must_match_the_audio(self):
@@ -50,7 +52,20 @@ class NegationTests(unittest.TestCase):
         text = "אנחנו לא הולכים ללמוד היום."
         hear = Mock(side_effect=["אנחנו הולכים ללמוד היום", text])
         self.assertEqual(recheck_negations([text], hear), [])
-        self.assertEqual(hear.call_args_list, [call(0, 2), call(0, 4)])
+        self.assertEqual(hear.call_args_list, [call(0, 2), call(0, 7)])
+
+    def test_intermediate_windows_must_both_run_but_one_can_disagree(self):
+        text = "אנחנו לא הולכים ללמוד היום."
+        yes = "אנחנו הולכים ללמוד היום."
+        change = Correction(0, len("אנחנו "), "לא ", "", "audio-consensus")
+        for third, fourth, expected in [
+            (yes, yes, [change]), (yes, text, [change]), (text, yes, [change]),
+            (text, text, []), ("", text, []), ("", f"{yes} {text}", []),
+        ]:
+            with self.subTest(third=third, fourth=fourth):
+                hear = Mock(side_effect=[yes, yes, third, fourth])
+                self.assertEqual(recheck_negations([text], hear), expected)
+                self.assertEqual(hear.call_args_list, [call(0, 2), call(0, 7), call(0, 3), call(0, 4)])
 
     def test_abstains_before_inference_for_incomplete_ambiguous_or_overlapping_phrases(self):
         for texts in [
@@ -74,4 +89,4 @@ class NegationTests(unittest.TestCase):
             Correction(0, text.index("לא "), "לא ", "", "audio-consensus"),
             Correction(0, text.rindex("לא "), "לא ", "", "audio-consensus"),
         ])
-        self.assertEqual(hear.call_args_list, [call(0, 2), call(0, 4)])
+        self.assertEqual(hear.call_args_list, [call(0, 2), call(0, 7), call(0, 3), call(0, 4)])

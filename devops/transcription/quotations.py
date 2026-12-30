@@ -1,12 +1,12 @@
 """Recover short Hebrew quotations from an optional local reference corpus."""
 
+import hashlib
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-import hashlib
 from itertools import pairwise
 from pathlib import Path
-import re
 
 from .proofread import Correction
 
@@ -48,8 +48,10 @@ def _score(clause: _Clause, words: tuple[str, ...]) -> float:
     return _similarity(_sounds(clause.text), _sounds(target))
 
 
-def match_references(texts: list[str], path: Path) -> tuple[dict[int, list[Correction]], str]:
-    """Search once per lecture, indexing only phrases in the supplied transcript."""
+def _index_clauses(texts: list[str]) -> tuple[
+    dict[str, list[_Clause]], dict[tuple[str, str], list[tuple[_Clause, int]]],
+]:
+    """Index transcript clauses by first word and adjacent word pairs."""
     starts = defaultdict(list)
     anchors = defaultdict(list)
     for index, text in enumerate(texts):
@@ -64,7 +66,12 @@ def match_references(texts: list[str], path: Path) -> tuple[dict[int, list[Corre
                 for position, pair in enumerate(pairwise(words)):
                     if len(pair[0]) + len(pair[1]) >= 6:
                         anchors[pair].append((clause, position))
+    return starts, anchors
 
+
+def match_references(texts: list[str], path: Path) -> tuple[dict[int, list[Correction]], str]:
+    """Search once per lecture, indexing only phrases in the supplied transcript."""
+    starts, anchors = _index_clauses(texts)
     scores = defaultdict(dict)
     digest = hashlib.sha256()
 

@@ -117,7 +117,8 @@ class DictaBertScorerTests(unittest.TestCase):
             'יו"ד': 12, 'יו"ט': 13, 'יו"ר': 14, "לאף": 15, "לאו": 16, "בשביל": 17,
             "יודע": 18, "חורף": 19,
         })
-        tokenizer = SimpleNamespace(cls_token_id=1, mask_token_id=2, sep_token_id=3, get_vocab=lambda: vocab, encode=encode)
+        tokenizer = SimpleNamespace(unk_token_id=0, cls_token_id=1, mask_token_id=2, sep_token_id=3,
+                                    get_vocab=lambda: vocab, encode=encode)
         tokenizer.convert_ids_to_tokens = {index: word for word, index in vocab.items()}.__getitem__
         self.tokenizer_loader = Mock(return_value=tokenizer)
         self.model_loader = Mock()
@@ -126,6 +127,8 @@ class DictaBertScorerTests(unittest.TestCase):
         self.hidden = MagicMock()
         self.model.return_value.last_hidden_state = self.hidden
         self.softmax = model.cls.return_value.softmax
+        self.log_softmax = model.cls.return_value.log_softmax
+        self.log_softmax.return_value = MagicMock()
         self.inference = Mock(side_effect=nullcontext)
         modules = {
             "torch": SimpleNamespace(tensor=lambda batch: batch, inference_mode=self.inference),
@@ -152,6 +155,86 @@ class DictaBertScorerTests(unittest.TestCase):
         self.model.assert_called_once_with(input_ids=[[1] + [6] * 63 + [2, 2, 2] + [7] * 63 + [3]])
         self.hidden.__getitem__.assert_called_once_with((0, 65))
         self.softmax.assert_called_once_with(dim=-1)
+
+    def test_phrase_grade_masks_remaining_tokens_and_scores_only_the_intended_positions(self):
+        tokenizer = self.tokenizer_loader.return_value
+        tokenizer.get_vocab()['חז"ל'] = 20
+        encode = tokenizer.encode
+
+        def split_word(text, *, add_special_tokens):
+            if text == "דבריהם":
+                self.assertFalse(add_special_tokens)
+                return [21, 22]
+            self.assertNotEqual(text, 'חז"ל', "Known abbreviations must use their single vocabulary ID")
+            return encode(text, add_special_tokens=add_special_tokens)
+
+        tokenizer.encode = split_word
+        scores = self.log_softmax.return_value
+        scores.__getitem__.return_value.mean.return_value = -2.75
+        left, right = "לפני " * 70 + "[MASK]", "[MASK]" + " אחרי" * 70
+        self.assertEqual(self.prefer.grade(left, 'חז"ל דבריהם', right), -2.75)
+        before, after = [1] + [6] * 63 + [2], [2] + [7] * 63 + [3]
+        self.model.assert_called_once_with(input_ids=[
+            before + [2, 2, 2] + after,
+            before + [20, 2, 2] + after,
+            before + [20, 21, 2] + after,
+        ])
+        self.inference.assert_called_once_with()
+        self.hidden.__getitem__.assert_called_once_with((range(3), [65, 66, 67]))
+        self.log_softmax.assert_called_once_with(dim=-1)
+        scores.__getitem__.assert_called_once_with((range(3), [20, 21, 22]))
+        scores.__getitem__.return_value.mean.assert_called_once_with()
+
+    def test_grade_retains_a_known_stem_after_a_hebrew_prefix(self):
+        self.tokenizer_loader.return_value.get_vocab().update({"ב": 20, "תפילה": 21})
+        scores = self.log_softmax.return_value
+        scores.__getitem__.return_value.mean.return_value = -3.0
+        self.assertEqual(self.prefer.grade("", "בתפילה", ""), -3.0)
+        self.model.assert_called_once_with(input_ids=[[1, 2, 2, 3], [1, 20, 2, 3]])
+        scores.__getitem__.assert_called_once_with((range(2), [20, 21]))
+
+    def test_grade_rejects_empty_unknown_and_oversize_phrases_before_inference(self):
+        for phrase in ("   ", "לפני לאמוכר אחרי", "יודע " * 13):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.prefer.grade("", phrase, ""), float("-inf"))
+        self.model.assert_not_called()
+        self.inference.assert_not_called()
+        self.log_softmax.return_value.__getitem__.return_value.mean.return_value = -1.0
+        self.assertEqual(self.prefer.grade("", "יודע " * 12, ""), -1.0)
+        self.assertEqual(len(self.model.call_args.kwargs["input_ids"]), 12)
+
+    def test_real_word_alternatives_require_attested_spellings_and_preserve_short_words(self):
+        self.tokenizer_loader.return_value.get_vocab().update({
+            "אושר": 20, "עושר": 21, "אור": 22, "עור": 23,
+            "והעיתונאים": 24, "ושהעיתונאים": 25,
+        })
+        alternatives = self.prefer.alternatives
+        self.assertEqual(alternatives("אושר"), ["עושר"])
+        self.assertEqual(alternatives("עושר"), ["אושר"])
+        self.assertEqual(alternatives("והאיתונאים"), ["והעיתונאים"])
+        for word in ("", "אב", "אור", "אחרי", "ושהאיתונאים"):
+            with self.subTest(word=word):
+                self.assertEqual(alternatives(word), [])
+        self.model.assert_not_called()
+
+    def test_prefixed_homophones_and_redundant_gutturals_offer_only_attested_words(self):
+        self.tokenizer_loader.return_value.get_vocab().update({
+            "מהעבירות": 20, "ולשון": 21, "הזולת": 22, "דודים": 23, "דודאים": 24,
+        })
+        alternatives = self.prefer.alternatives
+        self.assertEqual(alternatives("מהאווירות"), ["מהעבירות"])
+        self.assertEqual(alternatives("ולעשון"), ["ולשון"])
+        self.assertEqual(alternatives("הזולעת"), ["הזולת"])
+        self.assertEqual(alternatives("דודאים"), [])
+
+    def test_acronym_candidates_change_the_final_sound_but_exclude_numerals(self):
+        vocab = self.tokenizer_loader.return_value.get_vocab()
+        vocab.update({"חזר": 20, 'חז"ר': 21, 'חז"ל': 22, 'קמ"ד': 23, 'קמ"ט': 24})
+        self.assertEqual(self.prefer.alternatives("חזר"), ['חז"ל'])
+        self.assertEqual(_variants("חזר", vocab), ['חז"ל'])
+        self.assertEqual(self.prefer.alternatives("קמת"), [])
+        self.softmax.return_value = {20: 0.0001, 22: 0.90}
+        self.assertEqual(self.prefer("על כך אמרו ", "חזר", " בתלמוד"), 'חז"ל')
 
     def test_rejects_unknown_or_unchanged_words_before_inference(self):
         for word in ("לפני", "חזר", "מילהלאמוכרת", "א" * 50):

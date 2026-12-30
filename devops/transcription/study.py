@@ -1,12 +1,12 @@
 """Align interrupted reading with a local study text, retaining all spoken digressions."""
 
+import hashlib
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-import hashlib
 from itertools import pairwise
 from pathlib import Path
-import re
 
 from .proofread import Correction
 from .text import comparison_text
@@ -34,6 +34,25 @@ def _alternative(heard: str, before: str, after: str, raw: str, printed: str) ->
         if candidate == raw or (_sound(candidate, printed) >= 0.6 and _sound(candidate, raw) >= 0.6):
             return candidate
     return None
+
+
+def _single_word(words: list[str], position: int, printed: str, index: int,
+                 hear: Callable[[int, int], str] | None) -> str | None:
+    """Check a single mismatch against its sound and optional audio evidence."""
+    raw = words[position]
+    if len(printed) < 3 or len(raw) < 3:
+        return None
+    similarity = _sound(raw, printed)
+    if similarity < 0.6 and (similarity < 0.5 or min(len(raw), len(printed)) < 5
+                             or raw[0] != printed[0] or raw[-1] != printed[-1]):
+        return None
+    if hear and len(raw) >= len(printed) + 2 and similarity >= 0.6:
+        alt = _alternative(hear(index, 2), words[position - 1], words[position + 1], raw, printed)
+        if alt in _NEGATION:
+            return None
+        if alt:
+            return alt
+    return printed
 
 
 @dataclass(frozen=True)
@@ -94,20 +113,10 @@ class StudyText:
                         or len(before) != 2 or before[1:] != printed[0][1:]):
                     continue
             elif size == count == 1:
-                word = printed[0]
-                if len(word) < 3 or len(before) < 3:
+                word = _single_word(words, i, printed[0], index, hear)
+                if word is None:
                     continue
-                similarity = _sound(before, word)
-                if similarity < 0.6:
-                    if (similarity < 0.5 or min(len(before), len(word)) < 5
-                            or before[0] != word[0] or before[-1] != word[-1]):
-                        continue
-                if hear and len(before) >= len(word) + 2 and similarity >= 0.6:
-                    alt = _alternative(hear(index, 2), words[i-1], words[i+1], before, word)
-                    if alt in _NEGATION:
-                        continue
-                    if alt:
-                        printed[0] = alt
+                printed[0] = word
             elif ("את" == original[-1] and count > size
                   or max(_sound("".join(original), "".join(printed)), _ratio(before, " ".join(printed))) < 0.72):
                 continue

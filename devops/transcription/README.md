@@ -136,10 +136,11 @@ pipeline's standalone capacity or processing time.
 ## Hebrew lessons with questions and answers
 
 For Hebrew lectures with one main speaker, add `--lesson-models DIR` to the
-local or Colab command. This option takes local recordings only. It runs the
-CPU pass locally after the entire Whisper batch exits, so the default Colab
-session has already been released. It keeps the first export and prints the
-paths of the refined exports. No text or audio is sent to a second service.
+local or Colab command. This option takes local recordings only. All lesson
+checks run locally after the entire Whisper batch exits, so the default Colab
+session has already been released. The command keeps the first export and
+prints the paths of the refined exports. No other remote service receives
+the recording or transcript.
 
 Install the optional dependencies in the active Python 3.12 environment.
 Download the pinned Hebrew model and two [sherpa-onnx speaker models](https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/offline-speaker-diarization.py)
@@ -182,7 +183,7 @@ in reference contexts, protecting Hebrew numerals and known abbreviations.
 Close competing scores leave the original in place. The score cutoffs are
 heuristics and do not estimate transcription accuracy.
 
-Three local resources enable further checks. Each is optional. The lesson
+Four local resources enable further checks. Each is optional. The lesson
 manifest records which ones ran and the source or model digests.
 
 - Build `references.txt` once from the repository root with the command above.
@@ -208,18 +209,50 @@ manifest records which ones ran and the source or model digests.
   spoken interjections. A second listen can favor a spoken inflection over
   the printed form. A printed reference can still be an imperfect match to
   a paraphrase. Review the `study-text` changes against the recording.
+- For paragraph-level proofreading, install the trusted native
+  [llama.cpp build](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
+  for your system, including its matching libraries, in `$models/llama`.
+  The Windows CUDA build uses `llama/llama-server.exe`. Download the
+  [Qwen3.5 9B quantized weights](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF)
+  as shown below. Treat the model directory as executable code. Keep
+  operator-owned binaries separate from untrusted input files.
+
+```powershell
+hf download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf --revision 3885219b6810b007914f3a7950a8d1b469d598a5 --local-dir "$models/llm"
+```
+
+An `llm` subdirectory enables this last pass. The runner verifies the weights,
+starts an offline, loopback-only server for one recording, checks the server
+identity and closes the child on exit. It requests full GPU offload with
+an 8192-token context and disables the extra RAM cache. The Hebrew prompt in `contextual.py` asks for short
+corrections to specific words based on the surrounding discussion. Each request
+includes neighboring lines and, when available, relevant excerpts retrieved
+from the study book. The response must identify the original segment and
+exact words. Ambiguous, overlapping and out-of-bounds proposals are rejected,
+as are changes to already corrected spans. Truncated responses are discarded
+and retried on smaller groups of lines.
+
+The runner also proposes competing readings from the Hebrew vocabulary and
+short parallel passages in the book. It compares each suggestion to the
+original in context using DictaBERT, even if a word splits into several
+tokens. Recognizable prefixes can be scored separately from their stems.
+A match of three consecutive words protects a reading that already agrees
+with the book. Check `study-context` edits for short parallel readings
+and `paragraph-context` edits for other suggestions. The scores are
+heuristics. A plausible suggestion can still be wrong.
 
 The book aligner protects negations. When the second recognizer is present,
 the pass checks for a spurious `לא` after a personal pronoun. Removing it
-requires the same affirmative sequence in both a two-second and a four-second
-padding window. Each must have the subject and all three following words,
-with no competing negative reading or repeated phrase. These windows share
-audio and a recognizer. Check `audio-consensus` edits carefully because they
+requires the same affirmative sequence with both two and seven seconds of
+padding, plus agreement from at least one of the three- and four-second
+windows. A qualifying reading must match the subject and three following
+words without competing or repeated speech. These windows share audio and
+a recognizer. Check `audio-consensus` edits carefully because they
 reverse meaning. The manifest lists the exact windows for review.
 
 To run the optional regression cases against the pinned model offline, set
 `$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run
-`python -m unittest devops.transcription.test_proofread` in that environment.
+`python -m unittest devops.transcription.test_proofread devops.transcription.test_contextual`.
 
 The `lesson` section in the new manifest links to the first run and records
 the changes, acoustic turns and display passages. Edit offsets refer to the

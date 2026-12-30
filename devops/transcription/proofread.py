@@ -11,11 +11,10 @@ REVISION = "8884c6db002aba4002ee638fe4070c92e9ffbbf1"
 # Other suggestions must be close phonetic neighbours of a split ASR word.
 _ALTERNATIVES = {
     "אווירה": "עבירה", "האווירה": "העבירה", "אווירות": "עבירות",
-    "האווירות": "העבירות", "אריות": "עריות", "באריות": "בעריות",
-    "חזר": 'חז"ל', 'חז"ן': 'חז"ל', "עונה": "אונאה",
+    "האווירות": "העבירות", 'חז"ן': 'חז"ל', "עונה": "אונאה",
 }
 _CANDIDATE = re.compile(
-    r"""(?<![א-ת]["'״׳])\b(?:[א-ת]{1,6}["״][א-ת]|[א-ת]{4,}|חזר)\b(?!["'״׳][א-ת])"""
+    r"""(?<![א-ת]["'״׳])\b(?:[א-ת]{1,6}["״][א-ת]|[א-ת]{3,})\b(?!["'״׳][א-ת])"""
 )
 _REFERENCE = re.compile(r"\b[ובכלמהש]{0,3}(?:פרק|סימן|סעיף|אות|עמוד|דף|הלכה|משנה|פסוק|שער|חלק)\s+$")
 # Hebrew numerals, including the special forms for 15 and 16, are open-ended
@@ -35,6 +34,8 @@ _TRANSGRESSION = re.compile(
     r"\b(?:[ומ]?גוף |גופי |ש?מצווה (?:ה?באה )?ב(?=אווירה(?:[.,?!]|$)))(ה?אוויר(?:ה|ות))\b"
 )
 Scorer = Callable[[str, str, str], str | None]
+Grade = Callable[[str, str, str], float]
+Alternatives = Callable[[str], list[str]]
 _REVIEW = re.compile(r'(?<=\w)(, )([א-ת]{4,})(?= [א-ת])|(?<= )([א-ת]{2,}ף)(?= [א-ת])')
 _NEGATIONS = re.compile(r"\b[וש]?(?:לא|אין|אינ[והםן]|איננו|אל|בלי)\b")
 
@@ -45,6 +46,8 @@ class ContextScorer:
 
     suggest: Scorer
     propose: Scorer
+    grade: Grade | None = None
+    alternatives: Alternatives | None = None
 
     def __call__(self, left: str, original: str, right: str) -> str | None:
         return self.suggest(left, original, right)
@@ -61,13 +64,48 @@ class Correction:
     method: str
 
 
+def _acronyms(word: str, vocab: dict[str, int]) -> list[str]:
+    """Look for a missing acronym mark and a confusable final sound."""
+    quoted = {word[:-1] + '"' + end for group in _SOUNDS if word[-1] in group
+              for end in group if end != word[-1]}
+    return sorted(w for w in quoted if w in vocab and not _NUMERAL.fullmatch(w.replace('"', '')))
+
+
+def _homophones(word: str, vocab: dict[str, int]) -> list[str]:
+    """Offer sound-alike alternatives even when the input is a real word."""
+    if not 3 <= len(word) <= 10:
+        return []
+    candidates = _acronyms(word, vocab)
+    # A common preposition or determiner may hide a known sound-alike pair.
+    for size in range(1, min(4, len(word) - 2)):
+        prefix = word[:size]
+        if not re.fullmatch("[ובכלמהש]+", prefix):
+            break
+        alternative = _ALTERNATIVES.get(word[size:])
+        if alternative and prefix + alternative in vocab:
+            candidates.append(prefix + alternative)
+    if len(word) >= 4:
+        for i, letter in enumerate(word):
+            if letter in "אע":
+                other = word[:i] + ("ע" if letter == "א" else "א") + word[i + 1:]
+                if other in vocab:
+                    candidates.append(other)
+                if len(word) >= 5 and 1 < i < len(word) - 1 and word not in vocab:
+                    contracted = word[:i] + word[i + 1:]
+                    if contracted in vocab:
+                        candidates.append(contracted)
+    return sorted(set(candidates))
+
+
 def _variants(word: str, vocab: dict[str, int]) -> list[str]:
     """Allow a sound substitution, repeated letter or missing infinitive prefix."""
     if word in _ALTERNATIVES:
         target = _ALTERNATIVES[word]
         return [target] if target in vocab else []
-    if not word or word in vocab or len(word) > 16:
+    if not word or len(word) > 16:
         return []
+    if word in vocab or len(word) < 4 and '"' not in word:
+        return _acronyms(word, vocab) if word in vocab and '"' not in word else []
     candidates = set()
     quoted = '"' in word
     if word[-1] in _VOICED:
@@ -174,7 +212,31 @@ def load_scorer() -> ContextScorer:
                     return best
         return None
 
-    return ContextScorer(suggest, propose)
+    def pieces(word: str) -> list[int]:
+        """Prefer a recognized stem over an arbitrary split through the stem."""
+        if word in vocab:
+            return [vocab[word]]
+        if len(word) >= 5 and word[0] in "ובכלמהש" and word[0] in vocab and word[1:] in vocab:
+            return [vocab[word[0]], vocab[word[1:]]]
+        return tokenizer.encode(word, add_special_tokens=False)
+
+    def grade(left: str, phrase: str, right: str) -> float:
+        """Average log scores, hiding the rest of each split word to avoid spelling clues."""
+        # The tokenizer may split even an abbreviation the model knows intact.
+        ids = [token for word in phrase.split() for token in pieces(word)]
+        if not ids or len(ids) > 12 or tokenizer.unk_token_id in ids:
+            return float("-inf")
+        before = tokenizer.encode(left, add_special_tokens=False)[-64:]
+        after = tokenizer.encode(right, add_special_tokens=False)[:64]
+        rows = [[tokenizer.cls_token_id, *before, *ids[:i], *([tokenizer.mask_token_id] * (len(ids) - i)),
+                 *after, tokenizer.sep_token_id] for i in range(len(ids))]
+        with torch.inference_mode():
+            hidden = model.bert(input_ids=torch.tensor(rows)).last_hidden_state
+            positions = [len(before) + 1 + i for i in range(len(ids))]
+            logits = model.cls(hidden[range(len(ids)), positions])
+            return float(logits.log_softmax(dim=-1)[range(len(ids)), ids].mean())
+
+    return ContextScorer(suggest, propose, grade, lambda word: _homophones(word, vocab))
 
 
 def acoustic_edits(texts: Sequence[str], index: int, propose: Scorer,
@@ -237,7 +299,7 @@ def proofread(texts: Sequence[str], scorer: Scorer | None = None, *,
         if confirm is not None and isinstance(scorer, ContextScorer):
             edits.extend(acoustic_edits(texts, index, scorer.propose, confirm, edits))
         # Apply this to every source of edits, including multiword matches.
-        # Only the two-window check can remove an unsupported negation.
+        # Only the audio consensus check can remove an unsupported negation.
         edits = [e for e in edits if e.method == "audio-consensus"
                  or _NEGATIONS.findall(e.before) == _NEGATIONS.findall(e.after)]
         edits.sort(key=lambda edit: edit.start)

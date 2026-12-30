@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import polarity, proofread, quotations, relisten, speakers, study
+from . import contextual, local_llm, polarity, proofread, quotations, relisten, speakers, study
 from .audio import SAMPLE_RATE, decode_media
 from .model import Segment, Transcript
 from .pipeline import (
@@ -49,6 +49,7 @@ def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, st
 def analyze(transcript: Transcript, turns: list[speakers.Turn],
             scorer: proofread.Scorer, run_id: str, *, references: Path | None = None,
             book: study.StudyText | None = None,
+            context_models: Path | None = None,
             recheck: Callable[[Segment, int], str] | None = None) -> Lesson:
     """Retain speaker turns, edit reasons and source references for review."""
     main = speakers.lecturer(turns)
@@ -82,6 +83,13 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
     revised, changes = proofread.proofread(
         texts, scorer, quotations=matches, confirm=confirm if recheck is not None else None,
     )
+    if context_models is not None:
+        with local_llm.serve(context_models) as complete:
+            grade = scorer.grade if isinstance(scorer, proofread.ContextScorer) else None
+            variants = scorer.alternatives if isinstance(scorer, proofread.ContextScorer) else None
+            revised, changes = contextual.review(texts, revised, changes, complete, book, grade, variants)
+        provenance.update(paragraph_model=local_llm.MODEL, paragraph_revision=local_llm.REVISION,
+                          paragraph_sha256=local_llm.SHA256, prompt_sha256=contextual.PROMPT_DIGEST)
     if recheck is not None:
         provenance.update(recheck_model=relisten.MODEL, recheck_revision=relisten.REVISION,
                           rechecked_segments=sorted({index for index, _ in readings}),
@@ -99,7 +107,7 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
 
 
 class LessonProcessor:
-    """Share local CPU models across recordings after any Colab VM has stopped."""
+    """Run lesson checks locally after any Colab VM has stopped."""
 
     def __init__(self, directory: Path) -> None:
         """Preflight the configured local models and study text before starting a batch."""
@@ -113,6 +121,7 @@ class LessonProcessor:
         self.book = study.StudyText.read(books[0]) if books else None
         verifier = directory / "recheck"
         self.verifier = relisten.load_verifier(verifier) if verifier.exists() else None
+        self.context_models = directory if (directory / "llm").is_dir() else None
 
     def refine(self, manifest: Path, recording: str, output: Path) -> ExportResult:
         """Use the caller's local recording, ensuring it matches the prior export."""
@@ -133,12 +142,13 @@ class LessonProcessor:
                 return self.verifier(samples[start:end])
 
             lesson = analyze(transcript, turns, self.scorer, run_id, references=self.references, book=self.book,
+                             context_models=self.context_models,
                              recheck=recheck if self.verifier is not None else None)
             return export_transcript(source, transcript, output, options, lesson=lesson)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Refine a saved result without running Whisper or allocating a GPU."""
+    """Refine a saved result without repeating the original transcription."""
     configure_output()
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("manifest", type=Path)
