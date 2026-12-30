@@ -720,6 +720,7 @@ describe("detectChanges", () => {
 			"web/shared/revalidate/index.ts",
 			"web/shared/bulletin-join/index.ts",
 			"web/shared/tanahpedia/index.ts",
+			"web/shared/tanahpedia/geojson.ts",
 			// Directory-level entries: every runtime file under these contracts counts.
 			"web/shared/mysql/loopback-auth.ts",
 			"web/shared/mysql/rds-ca.ts",
@@ -766,9 +767,10 @@ describe("detectChanges", () => {
 	});
 
 	test("shared test-only fixtures run checks without a release", () => {
-		// Revalidation examples are fixtures imported by both test suites;
-		// tests-util serves the Playwright harnesses. Neither ships.
+		// A test beside the GeoJSON parser must stay out of both releases,
+		// just like the revalidation examples and Playwright helpers.
 		for (const file of [
+			"web/shared/tanahpedia/geojson.test.ts",
 			"web/shared/revalidate/examples.ts",
 			"web/shared/tests-util/e2e-impact.ts",
 		]) {
@@ -3154,16 +3156,15 @@ describe("merge-group workflow contract", () => {
 			apiVersion = "0.1.96",
 			prerequisiteSource = prerequisites,
 			expiredMobileBaseline?: "android" | "ios",
+			pr = { headRepo: "test/repo", authorLogin: "maintainer" },
 		) => {
 			const script = prerequisiteSource.replace(
 				/\$\{\{ ([^}]+) \}\}/g,
 				(_match, expression: string) => {
 					if (expression === "github.event_name") return event;
-					if (
-						expression === "github.repository" ||
-						expression === "github.event.pull_request.head.repo.full_name"
-					)
-						return "test/repo";
+					if (expression === "github.repository") return "test/repo";
+					if (expression === "github.event.pull_request.head.repo.full_name")
+						return pr.headRepo;
 					if (expression.endsWith(".result")) {
 						return expression === `needs.${failedJob}.result`
 							? "skipped"
@@ -3194,6 +3195,9 @@ describe("merge-group workflow contract", () => {
 				succeeds,
 				script: [
 					`GITHUB_REF=${event === "push" || event === "workflow_dispatch" ? "refs/heads/master" : "refs/pull/123/merge"}`,
+					"GITHUB_REPOSITORY=test/repo",
+					`PR_HEAD_REPO=${pr.headRepo}`,
+					`PR_AUTHOR_LOGIN='${pr.authorLogin}'`,
 					`RELEASE_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website" ? "skipped" : "success"}`,
 					`PREVIEW_WEBSITE_PACKAGE_RESULT=${failedJob === "package_website_preview" ? "skipped" : "success"}`,
 					"RELEASE_WEBSITE_PACKAGE_VERSION=0.2.600",
@@ -3252,6 +3256,20 @@ describe("merge-group workflow contract", () => {
 		// The signed iOS distribution gates the pull request, not the queue.
 		evaluate("merge_group", "package_ios_pr", true, true, true);
 		evaluate("pull_request", "package_ios_pr");
+		evaluate("pull_request", "package_windows_pr");
+		for (const pr of [
+			{ headRepo: "fork/repo", authorLogin: "contributor" },
+			{ headRepo: "test/repo", authorLogin: "dependabot[bot]" },
+		]) {
+			evaluate(
+				"pull_request", "package_ios_pr", true, true, true,
+				undefined, undefined, undefined, pr,
+			);
+			evaluate(
+				"pull_request", "package_windows_pr", true, true, false,
+				undefined, undefined, undefined, pr,
+			);
+		}
 		for (const name of [
 			"package_ios_pr",
 			"package_windows_pr",

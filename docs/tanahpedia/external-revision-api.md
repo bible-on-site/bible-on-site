@@ -69,6 +69,9 @@ mutation Apply($id: String!) {
 - **New entry** (`entryId` was null): a new entry is created — this requires both
   `proposedUniqueName` and `proposedTitle` (the entry's non-null columns) — and the revision
   is linked back to the new entry.
+- If another entry already owns `proposedUniqueName`, creating or renaming an entry
+  returns `BAD_REQUEST` with `extensions.statusCode` set to `400`. The revision stays
+  pending and the live entries stay unchanged.
 - Re-applying an already-`APPLIED` revision is rejected (`BAD_REQUEST`); a missing revision
   or a deleted target entry returns `NOT_FOUND`.
 - When the revision declares `baseRevisionId`, applying while the entry's APPLIED head has
