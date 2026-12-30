@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import proofread, quotations, relisten, speakers
+from . import polarity, proofread, quotations, relisten, speakers, study
 from .audio import SAMPLE_RATE, decode_media
 from .model import Segment, Transcript
 from .pipeline import (
@@ -48,7 +48,8 @@ def _read_export(path: Path, digest: str) -> tuple[Transcript, ExportOptions, st
 
 def analyze(transcript: Transcript, turns: list[speakers.Turn],
             scorer: proofread.Scorer, run_id: str, *, references: Path | None = None,
-            recheck: Callable[[Segment], str] | None = None) -> Lesson:
+            book: study.StudyText | None = None,
+            recheck: Callable[[Segment, int], str] | None = None) -> Lesson:
     """Retain speaker turns, edit reasons and source references for review."""
     main = speakers.lecturer(turns)
     texts = [normalize_display(segment.text) for segment in transcript.segments]
@@ -58,17 +59,34 @@ def analyze(transcript: Transcript, turns: list[speakers.Turn],
         matches, provenance["reference_sha256"] = quotations.match_references(texts, references)
     readings = {}
 
+    def hear(index: int, padding: int) -> str:
+        if (index, padding) not in readings:
+            readings[index, padding] = recheck(transcript.segments[index], padding)
+        return readings[index, padding]
+
     def confirm(index: int, position: int, original: str, candidate: str) -> bool:
-        if index not in readings:
-            readings[index] = recheck(transcript.segments[index])
-        return relisten.corroborates(texts[index], position, original, candidate, readings[index])
+        return relisten.corroborates(texts[index], position, original, candidate, hear(index, 7))
+
+    additions = []
+    if recheck is not None:
+        additions.extend(polarity.recheck_negations(texts, hear))
+    if book is not None:
+        provenance["study_text_sha256"] = book.digest
+        additions.extend(book.align(texts, hear if recheck is not None else None))
+    for edit in additions:
+        reserved = matches.setdefault(edit.index, [])
+        if not any(edit.start < e.start + len(e.before) and edit.start + len(edit.before) > e.start
+                   for e in reserved):
+            reserved.append(edit)
 
     revised, changes = proofread.proofread(
         texts, scorer, quotations=matches, confirm=confirm if recheck is not None else None,
     )
     if recheck is not None:
         provenance.update(recheck_model=relisten.MODEL, recheck_revision=relisten.REVISION,
-                          rechecked_segments=sorted(readings))
+                          rechecked_segments=sorted({index for index, _ in readings}),
+                          audio_windows=[{"index": index, "padding_seconds": padding}
+                                         for index, padding in sorted(readings)])
     passages = []
     for index, segment in enumerate(transcript.segments):
         passages.extend(speakers.attribute(index, segment, revised[index], turns, main))
@@ -84,11 +102,15 @@ class LessonProcessor:
     """Share local CPU models across recordings after any Colab VM has stopped."""
 
     def __init__(self, directory: Path) -> None:
-        """Preflight both local models before starting a batch."""
+        """Preflight the configured local models and study text before starting a batch."""
         self.diarizer = speakers.load_diarizer(directory)
         self.scorer = proofread.load_scorer()
         references = directory / "references.txt"
         self.references = references if references.exists() else None
+        books = list((directory / "study").glob("*.txt"))
+        if len(books) > 1:
+            raise ValueError("Select a single study text for this model directory.")
+        self.book = study.StudyText.read(books[0]) if books else None
         verifier = directory / "recheck"
         self.verifier = relisten.load_verifier(verifier) if verifier.exists() else None
 
@@ -104,13 +126,13 @@ class LessonProcessor:
             samples = decode_media(source.path, audio_stream=track).samples
             turns = speakers.diarize_samples(self.diarizer, samples)
 
-            def recheck(segment: Segment) -> str:
+            def recheck(segment: Segment, padding: int) -> str:
                 # Keep the surrounding speech. ASR timestamps can clip a word.
-                start = max(0, round((segment.start - 7) * SAMPLE_RATE))
-                end = round((segment.end + 7) * SAMPLE_RATE)
+                start = max(0, round((segment.start - padding) * SAMPLE_RATE))
+                end = round((segment.end + padding) * SAMPLE_RATE)
                 return self.verifier(samples[start:end])
 
-            lesson = analyze(transcript, turns, self.scorer, run_id, references=self.references,
+            lesson = analyze(transcript, turns, self.scorer, run_id, references=self.references, book=self.book,
                              recheck=recheck if self.verifier is not None else None)
             return export_transcript(source, transcript, output, options, lesson=lesson)
 

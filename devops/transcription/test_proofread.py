@@ -195,6 +195,13 @@ class DictaBertScorerTests(unittest.TestCase):
         scorer.suggest.assert_not_called()
         scorer.propose.assert_not_called()
 
+    def test_ordinary_edits_cannot_invert_polarity(self):
+        phrase = "הוא אינו מסכים"
+        edits = [Correction(0, 0, phrase, "הוא מסכים", "commentary")]
+        self.assertEqual(proofread([phrase], quotations={0: edits}), ([phrase], []))
+        scorer = Mock(side_effect=lambda left, word, right: "אינו" if word == "אלינו" else None)
+        self.assertEqual(proofread(["הם באו אלינו"], scorer), (["הם באו אלינו"], []))
+
     def test_alternatives_are_generated_even_for_unseen_words(self):
         vocab = {"לכתוב": 1, "להכתיב": 2, "לכתיב": 3, "סיפור": 4, "ספר": 5}
         self.assertEqual(_variants("לכתיב", vocab), [])

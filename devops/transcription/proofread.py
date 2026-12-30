@@ -36,6 +36,7 @@ _TRANSGRESSION = re.compile(
 )
 Scorer = Callable[[str, str, str], str | None]
 _REVIEW = re.compile(r'(?<=\w)(, )([א-ת]{4,})(?= [א-ת])|(?<= )([א-ת]{2,}ף)(?= [א-ת])')
+_NEGATIONS = re.compile(r"\b[וש]?(?:לא|אין|אינ[והםן]|איננו|אל|בלי)\b")
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,10 @@ def proofread(texts: Sequence[str], scorer: Scorer | None = None, *,
                     edits.append(Correction(index, match.start(), match[0], candidate, "dictabert"))
         if confirm is not None and isinstance(scorer, ContextScorer):
             edits.extend(acoustic_edits(texts, index, scorer.propose, confirm, edits))
+        # Apply this to every source of edits, including multiword matches.
+        # Only the two-window check can remove an unsupported negation.
+        edits = [e for e in edits if e.method == "audio-consensus"
+                 or _NEGATIONS.findall(e.before) == _NEGATIONS.findall(e.after)]
         edits.sort(key=lambda edit: edit.start)
         for edit in reversed(edits):
             text = text[:edit.start] + edit.after + text[edit.start + len(edit.before):]

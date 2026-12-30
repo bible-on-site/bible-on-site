@@ -182,7 +182,7 @@ in reference contexts, protecting Hebrew numerals and known abbreviations.
 Close competing scores leave the original in place. The score cutoffs are
 heuristics and do not estimate transcription accuracy.
 
-Two local resources enable further checks. Each is optional. The lesson
+Three local resources enable further checks. Each is optional. The lesson
 manifest records which ones ran and the source or model digests.
 
 - Build `references.txt` once from the repository root with the command above.
@@ -198,7 +198,24 @@ manifest records which ones ran and the source or model digests.
   the segment with seven seconds of surrounding audio on either side. No
   suggested words or transcript are sent to this recognizer. An edit requires
   the same word between the same immediate neighbors, without a competing
-  original reading. The extra pass runs only for segments with proposals.
+  original reading.
+- To follow a book through interruptions, place one UTF-8, unpointed Hebrew
+  text in reading order at `$models/study/book.txt`. Any single `.txt` file
+  in that folder works. Use a separate model directory for another series,
+  or move the study text out of the folder before processing unrelated audio.
+  The aligner looks for clusters of exact words across segments. It only
+  corrects small gaps inside a segment, preserving omitted passages and
+  spoken interjections. A second listen can favor a spoken inflection over
+  the printed form. A printed reference can still be an imperfect match to
+  a paraphrase. Review the `study-text` changes against the recording.
+
+The book aligner protects negations. When the second recognizer is present,
+the pass checks for a spurious `לא` after a personal pronoun. Removing it
+requires the same affirmative sequence in both a two-second and a four-second
+padding window. Each must have the subject and all three following words,
+with no competing negative reading or repeated phrase. These windows share
+audio and a recognizer. Check `audio-consensus` edits carefully because they
+reverse meaning. The manifest lists the exact windows for review.
 
 To run the optional regression cases against the pinned model offline, set
 `$env:TRANSCRIPTION_TEST_HEBREW = "1"` and run

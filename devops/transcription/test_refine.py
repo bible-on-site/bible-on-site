@@ -144,6 +144,40 @@ class RefinementTests(unittest.TestCase):
         self.loader.assert_not_called()
         self.scorer.assert_not_called()
 
+    def test_study_book_is_local_and_ambiguous_selection_fails_closed(self):
+        books = self.models / "study"
+        books.mkdir(parents=True)
+        path = books / "lesson.txt"
+        path.write_text("דוגמה לספר לימוד", encoding="utf-8")
+        processor = refine.LessonProcessor(self.models)
+        self.assertEqual(processor.book.words, ("דוגמה", "לספר", "לימוד"))
+        (books / "other.txt").write_text("חיבור נוסף", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "single study text"):
+            refine.LessonProcessor(self.models)
+
+    def test_reading_does_not_absorb_spoken_explanation_or_compete_with_quotes(self):
+        book = self.root / "book.txt"
+        book.write_text("על כן צריך האדם לבדוק היטב שהלב נפתה בו לראות היתר בדבר ולעיין היטב הלאה.", encoding="utf8")
+        raw = Transcript((
+            Segment(0, 3, "על כן צריך האדם לבדוק היטב שהלב נבטא בו לראות היתר בדבר."),
+            Segment(4, 7, "הוא לא רוצה להתיר לעצמו הליכה."),
+            Segment(8, 10, "ולעיין היטב הלאה."),
+        ), "he", 1, 10, {})
+        study_book = refine.study.StudyText.read(book)
+        reading = "הוא רוצה להתיר לעצמו הליכה."
+        listen = Mock(return_value=reading)
+        result = refine.analyze(raw, [], Mock(return_value=None), "run", book=study_book, recheck=listen)
+        self.assertEqual([e.method for e in result.corrections], ["study-text", "audio-consensus"])
+        self.assertEqual(result.passages[1].text, reading)
+        self.assertEqual(result.provenance["study_text_sha256"], study_book.digest)
+        self.assertEqual([c.args[1] for c in listen.call_args_list], [2, 4])
+        self.assertEqual(raw.segments[1].text, "הוא לא רוצה להתיר לעצמו הליכה.")
+        quotes = {0: [proofread.Correction(0, raw.segments[0].text.index("נבטא"), "נבטא", "נפתה", "verse")]}
+        with patch.object(refine.quotations, "match_references", return_value=(quotes, "digest")):
+            result = refine.analyze(raw, [], Mock(return_value=None), "run", references=book, book=study_book)
+        self.assertEqual([e.method for e in result.corrections], ["verse"])
+        self.assertEqual(result.passages[1].text, raw.segments[1].text)
+
     def test_optional_reference_and_acoustic_pass_share_audio_and_verify_each_segment_once(self):
         self.models.mkdir()
         (self.models / "recheck").mkdir()
