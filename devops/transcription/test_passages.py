@@ -130,6 +130,13 @@ class QuotationTests(unittest.TestCase):
                 self.assertEqual(self.reviewer.review([heard], [heard], [], set(), None)[:2], ([heard], []))
         self.rank.assert_not_called()
 
+    def test_short_embedded_citation_cannot_complete_over_the_next_spoken_word(self):
+        source = ["קראנו במשנה אין מערבין פירות בפירות אפילו חדשים בשוק"]
+        revised, changes, _ = self.reviewer.review(source, source, [], set(), None)
+        self.assertEqual((revised, changes), (source, []))
+        self.rank.assert_not_called()
+        self.assertIsNone(self.library.match(_PRINTED.replace("אין", "הם") + " בדרך כלל"))
+
     def test_repeated_phrase_cannot_be_scored_at_an_ambiguous_location(self):
         heard = "אין מערבין בפירות בפירות אפילו חדשים בחדשים"
         self.assertIsNotNone(self.library.match(heard))
