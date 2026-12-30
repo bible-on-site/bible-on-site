@@ -66,13 +66,14 @@ public enum TaamimVariants {
     }
 
     static func reading(
-        perekID: Int, pasuk: Int, segmentIndex: Int, canonical: String, mode: TaamimMode
+        perekID: Int, pasuk: Int, segmentIndex: Int, canonical: String, mode: TaamimMode, qri: Bool = true
     ) -> NiqqudReading {
         if mode != .meshulav, isPassagePerek(perekID),
             let variant = segments["\(perekID):\(pasuk):\(segmentIndex)"]
         {
             return NiqqudReading(mode == .tachton ? variant.tachton : variant.elyon)
         }
+        guard qri else { return NiqqudReading(canonical) }
         return NiqqudReading.at(perekID: perekID, pasuk: pasuk, segment: segmentIndex, canonical: canonical)
     }
 }

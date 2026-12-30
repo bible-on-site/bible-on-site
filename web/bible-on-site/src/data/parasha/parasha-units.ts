@@ -33,7 +33,8 @@ import { buildParashaSlugIndex } from "./parasha-slugs";
  * endpoints fail the build instead of silently importing bad data.
  * Special-Shabbat/festival readings live in the `occasions` list —
  * they are never applied to a static parasha page by date; the table
- * is reference data, not a calendar algorithm.
+ * is reference data, not a calendar algorithm. Their Torah readings and
+ * aliyot sit in parasha-aliyot.json (see occasion-readings.ts).
  */
 
 export const PARASHA_DIVISION: ReadingDivision = {
@@ -51,7 +52,7 @@ interface SourceVerse {
 	pasuk: number;
 }
 
-interface SourceRange {
+export interface SourceRange {
 	sefer: string;
 	additional?: string;
 	start: SourceVerse;
@@ -79,6 +80,9 @@ interface SourceParasha {
 
 interface SourceOccasion {
 	name: string;
+	slug: string;
+	group: string;
+	withWeeklyParasha?: boolean;
 	haftarot: SourceHaftara[];
 	notes?: string[];
 }
@@ -118,6 +122,13 @@ export interface ParashaEntry {
 /** A special-Shabbat/festival reading set from the source table. */
 export interface ParashaOccasion {
 	name: string;
+	/** Canonical path segment, distinct from every parasha slug. */
+	slug: string;
+	/** Heading the occasion is listed under. */
+	group: string;
+	/** Read after the weekly parasha, from an additional scroll. */
+	withWeeklyParasha: boolean;
+	/** Empty where nothing is read from the prophets. */
 	haftarot: ParashaHaftara[];
 	notes: string[];
 }
@@ -185,7 +196,8 @@ function resolveVerse(
 	return { perekId, pasuk: ref.pasuk };
 }
 
-function resolveRange(range: SourceRange): ScriptureRange {
+/** Resolves a printed (sefer, perek, pasuk) range against the corpus. */
+export function resolveRange(range: SourceRange): ScriptureRange {
 	const resolved: ScriptureRange = {
 		start: resolveVerse(range.start, range),
 		end: resolveVerse(range.end, range),
@@ -267,6 +279,9 @@ function deriveUnits(): ResolvedDivision {
 		entries,
 		occasions: source.occasions.map((occasion) => ({
 			name: occasion.name,
+			slug: occasion.slug,
+			group: occasion.group,
+			withWeeklyParasha: occasion.withWeeklyParasha ?? false,
 			haftarot: occasion.haftarot.map(resolveHaftara),
 			notes: occasion.notes ?? [],
 		})),

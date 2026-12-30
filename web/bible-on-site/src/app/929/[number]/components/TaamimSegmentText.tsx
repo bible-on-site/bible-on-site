@@ -1,6 +1,6 @@
 import { containsDivineName } from "@/lib/divine-name-masking";
-import { taamimSegmentVariants } from "@/lib/taamim";
 import type { TaamimMode } from "@/lib/reader-settings";
+import { taamimSegmentVariants } from "@/lib/taamim";
 import { DivineNameText } from "./DivineNameText";
 import { niqqudText } from "./niqqud-text";
 

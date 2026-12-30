@@ -484,3 +484,92 @@
 .unitNavNext {
 	margin-inline-start: auto;
 }
+
+/* The aliyot of the reading: a jump to each, and how they are divided. */
+.aliyot,
+.notes,
+.scrollTitle {
+	margin-inline: auto;
+	padding-inline: 16px;
+	max-width: 1280px;
+}
+
+.aliyot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin-block-end: 16px;
+}
+
+.division {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 0.9rem;
+}
+
+.division select {
+	min-height: 44px;
+	max-width: 60vw;
+	padding: 0 10px;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	background: var(--surface-elevated);
+	color: var(--foreground);
+	font: inherit;
+}
+
+.aliyahList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.aliyahList button {
+	min-height: 44px;
+	padding: 4px 12px;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	background: none;
+	color: var(--foreground);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.aliyahList button:disabled {
+	color: var(--muted-text);
+	cursor: default;
+}
+
+@media (max-width: 700px) {
+	.aliyahList {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+
+	.aliyahList button {
+		white-space: nowrap;
+	}
+}
+
+.scrollTitle {
+	margin-block: 24px 8px;
+	font-size: 1.2rem;
+	color: var(--pasuk-num-color);
+}
+
+.notes {
+	margin-block: 0 16px;
+	list-style: none;
+	color: var(--muted-text);
+	line-height: 1.7;
+}
+
+.notes a {
+	color: var(--link-accent);
+}

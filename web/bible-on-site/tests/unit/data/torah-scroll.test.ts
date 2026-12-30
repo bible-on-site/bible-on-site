@@ -98,7 +98,9 @@ describe("Torah scroll layout", () => {
 	it("keeps each word's vocalized reading", () => {
 		expect(allWords.every((word) => word.pointed !== "")).toBe(true);
 		expect(allWords.find((word) => keyOf(word) === "115:2:4")).toMatchObject({
-			written: "ואמרת", pointed: "וְאָֽמַרְתָּ֣", flags: "1",
+			written: "ואמרת",
+			pointed: "וְאָֽמַרְתָּ֣",
+			flags: "1",
 		});
 	});
 
@@ -113,7 +115,7 @@ describe("Torah scroll layout", () => {
 		expect(new Set(owned).size).toBe(allWords.length);
 	});
 
-	it("marks where each parasha begins, and its aliyot", () => {
+	it("marks where each parasha begins", () => {
 		for (const { unit, columns } of columnsByUnit) {
 			const starts = columns.filter(
 				(column) => column.unitStartRow !== undefined,
@@ -126,9 +128,6 @@ describe("Torah scroll layout", () => {
 						word.inUnit && word.perekId === unit.ranges[0].start.perekId,
 				),
 			).toBe(true);
-			expect(
-				columns.flatMap((column) => column.rows.flatMap((row) => row.aliyot)),
-			).toHaveLength(unit.slug === "וזאת-הברכה" ? 7 : 8);
 		}
 	});
 

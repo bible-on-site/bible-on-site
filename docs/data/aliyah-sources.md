@@ -72,6 +72,32 @@ ordinals, re-validated for contiguous coverage. Two recorded variants
 deliberately not offered: the flat reader displays boundary start
 markers, so those layers would render identically to the base.
 
+## Special days
+
+`parasha-division.json` names the special days (`occasions`: name, slug,
+group, haftarot, notes) and `parasha-aliyot.json` holds their Torah readings
+under `occasions`, by slug. Each has one or more divisions; the first is the
+default. Every aliyah carries its sefer and the scroll it is read from.
+`src/data/parasha/tiqqun-readings.ts` resolves them for the תיקון קוראים pages.
+
+- **Base**: `src/holiday-readings.json` of hebcal-leyning at the same commit,
+  vendored in `devops/data-sources/`.
+- **Other divisions**: OpenTorah `SpecialReadings.xml` and `.scala` at the
+  commit above, written out in the importer: ראש חודש of the Gra, חול המועד
+  פסח, and the customs of חנוכה and חול המועד סוכות.
+- **Scope**: Eretz Yisrael, as in the haftarah table. The second festival days
+  of the diaspora are not included, nor is פורים on Shabbat.
+
+Judgment calls to review:
+
+- On חנוכה and חול המועד סוכות the division labelled עדות המזרח is the default
+  for a reader without a saved custom, because it reads only the offering of
+  that day. OpenTorah gives Ashkenaz and Chabad the readings of the following
+  days also in Eretz Yisrael.
+- On Shabbat of חול המועד סוכות the maftir is the offering of that date alone
+  (17, 19 or 20 Tishrei, the only possible dates). Hebcal lists the diaspora
+  pairs.
+
 ## Coverage matrix
 
 | Scope               | Coverage                       | Notes                                                                                                                                                                  |
@@ -79,7 +105,7 @@ markers, so those layers would render identically to the base.
 | Standalone parashot | 54/54                          | Shabbat 7 + maftir each, except וזאת הברכה (7, no maftir — read on שמחת תורה).                                                                                         |
 | Joined readings     | 7/7                            | ויקהל-פקודי, תזריע-מצורע, אחרי מות-קדושים, בהר-בחוקותי, חוקת-בלק, מטות-מסעי, נצבים-וילך — each with its own seven-aliyah split (never concatenated standalone halves). |
 | Schemes             | `shabbat` (7+M), `weekday` (3) | Weekday exists on all 54 standalone readings; joined readings are Shabbat-only by design.                                                                              |
-| Maftir              | explicit `role=maftir`         | Plain repeated-tail reading; seasonal overrides (החדש etc.) are calendar concerns, not stored.                                                                         |
+| Maftir              | explicit `role=maftir`         | Plain repeated-tail reading; the maftir of special days is under Special days.                                                                              |
 | Alternative splits  | 24 ranges over 9 readings      | Structured `alternatives`: 16 Shabbat (hebcal notes + OpenTorah חב"ד/אשכנז/עדות המזרח variants) and 8 weekday (OpenTorah's independent division).                          |
 | Applicability       | 2 restricted                   | חוקת-בלק `חוץ לארץ ומנהג תימן הבלדי`; מטות-מסעי `למעט מנהג תימן הבלדי`.                                                                                                 |
 | Triennial           | none                           | Deliberately not imported (separate package, different scope).                                                                                                         |

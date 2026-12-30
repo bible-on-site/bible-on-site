@@ -1,10 +1,10 @@
 import React from "react";
 import type { Segment } from "@/data/db/tanah-view-types";
 import { isQriDifferentThanKtiv } from "@/data/db/tanah-view-types";
+import { getTaamimPassage, isTaamimSegment } from "@/lib/taamim";
 import { pointedSegment, segmentFlags } from "@/lib/tanach/niqqud";
 import type { EntityRefLookup } from "@/lib/tanahpedia/entity-ref-lookup";
 import { getSegmentRuns } from "@/lib/tanahpedia/entity-ref-lookup";
-import { getTaamimPassage, isTaamimSegment } from "@/lib/taamim";
 import {
 	renderReadingText,
 	TaamimVariantSpace,

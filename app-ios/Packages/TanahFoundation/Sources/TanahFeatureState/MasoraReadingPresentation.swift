@@ -145,13 +145,16 @@ public enum MasoraUnitTextFactory {
         for index in segments.indices {
             let segment = segments[index]
             var token: NiqqudReading
+            var endsInMaqaf = false
             switch segment.type {
             case .ktiv:
                 token = NiqqudReading(segment.value)
+                endsInMaqaf = segment.value.hasSuffix("\u{05BE}")
             case .qri:
                 let value = TaamimVariants.reading(
                     perekID: perekID, pasuk: pasuk, segmentIndex: index + 1, canonical: segment.value, mode: mode
                 )
+                endsInMaqaf = value.text.hasSuffix("\u{05BE}")
                 if segment.pairedOffset != nil {
                     token = NiqqudReading("(קְרִי: ")
                     token.append(value)
@@ -169,7 +172,7 @@ public enum MasoraUnitTextFactory {
                 result.append(NiqqudReading(" "))
             }
             result.append(token)
-            suppressSpace = segment.value.hasSuffix("\u{05BE}") || token.text.hasSuffix("\u{05BE}")
+            suppressSpace = endsInMaqaf
         }
         return result
     }

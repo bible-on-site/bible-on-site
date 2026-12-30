@@ -25,7 +25,10 @@ function OccurrenceCitation({
 				range.segmentEnd === null ||
 				(index >= range.segmentStart && index <= range.segmentEnd),
 		);
-		const value = renderReadingText(pointedSegment(segment), segmentFlags(segment));
+		const value = renderReadingText(
+			pointedSegment(segment),
+			segmentFlags(segment),
+		);
 		const text =
 			segment.type === "qri" && isQriDifferentThanKtiv(segment) ? (
 				<>({value})</>

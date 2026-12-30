@@ -262,10 +262,9 @@ extension PerekCatalogService {
             let display = PasukDisplayText(perekID: perekID) { mode in
                 joinWords(
                     words.map { index, segment in
-                        guard segment.type == .qri else { return NiqqudReading(segment.value) }
-                        return TaamimVariants.reading(
+                        TaamimVariants.reading(
                             perekID: perekID, pasuk: pasuk.number, segmentIndex: index + 1,
-                            canonical: segment.value, mode: mode
+                            canonical: segment.value, mode: mode, qri: segment.type == .qri
                         )
                     }
                 )

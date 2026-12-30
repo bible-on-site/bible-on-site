@@ -21,6 +21,17 @@ final class NiqqudReadingTests: XCTestCase {
             XCTAssertEqual(NiqqudReading.apply(token, to: word), NiqqudReading(word))
         }
         XCTAssertEqual(NiqqudReading.apply("e3c11@Bָֽ", to: word + "־").text, word + "־")
+        XCTAssertTrue(NiqqudReading.apply("dd0b04", to: "אַתָּ֨ה").features.isEmpty)
+        XCTAssertTrue(NiqqudReading.apply("e3c12", to: word).features.isEmpty)
+    }
+
+    func testExplicitMelodyStillAppliesToKetivFallback() {
+        let selected = TaamimVariants.reading(
+            perekID: 158, pasuk: 6, segmentIndex: 1, canonical: "אנכי", mode: .tachton, qri: false)
+        XCTAssertEqual(selected.text, "אָֽנֹכִי֙")
+        let original = TaamimVariants.reading(
+            perekID: 158, pasuk: 6, segmentIndex: 1, canonical: "אנכי", mode: .meshulav, qri: false)
+        XCTAssertEqual(original, NiqqudReading("אנכי"))
     }
 
     func testMaskingRebasesFeaturesAfterAShortenedName() {

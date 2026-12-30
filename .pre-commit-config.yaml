@@ -301,7 +301,7 @@ repos:
         entry: node devops/import-parasha-aliyot.mjs --check
         language: node
         additional_dependencies: ["@types/node@26.6.12"]
-        files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-aliyot\.json)$
+        files: ^(devops/import-parasha-aliyot\.mjs|devops/data-sources/(hebcal-leyning-aliyot|hebcal-leyning-holiday-readings|opentorah-tanach-aliyot)|web/bible-on-site/src/data/parasha/parasha-(aliyot|division)\.json)$
         pass_filenames: false
         priority: 10
       # The Torah scroll layout is checked against the canonical corpus:

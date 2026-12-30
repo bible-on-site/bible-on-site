@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
-import edition from "../../../../shared/niqqud/reading.json";
 import { attachNiqqud } from "@/lib/tanach/niqqud";
+import edition from "../../../../shared/niqqud/reading.json";
 import type { Sefarim } from "./tanah-view-types";
 
 const canonicalCache = Symbol.for("bible-on-site.canonical-sefarim");

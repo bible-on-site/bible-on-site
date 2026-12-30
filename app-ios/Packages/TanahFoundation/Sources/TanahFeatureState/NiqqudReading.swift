@@ -119,7 +119,26 @@ public struct NiqqudReading: Equatable, Sendable {
                 result.text.unicodeScalars.append(scalar)
             }
         }
-        guard mask.count <= count, edits.keys.allSatisfy({ $0 < count }) else { return Self(word) }
+        guard mask.count <= count, edits.keys.allSatisfy({ $0 < count }), result.validFeatures else {
+            return Self(word)
+        }
         return result
+    }
+
+    private var validFeatures: Bool {
+        guard !features.isEmpty else { return true }
+        var pair: [UInt32] = []
+        for (offset, letter) in text.enumerated() {
+            guard let flags = features[offset] else { continue }
+            let marks = letter.unicodeScalars
+            if flags & 1 != 0, !marks.contains("\u{05B0}") { return false }
+            if flags & 2 != 0, !marks.contains("\u{05BC}") { return false }
+            if flags & 4 != 0 {
+                let accents = marks.filter { $0.value == 0x05A8 || $0.value == 0x0599 }
+                guard accents.count == 1, let accent = accents.first else { return false }
+                pair.append(accent.value)
+            }
+        }
+        return pair.isEmpty || pair == [0x05A8, 0x0599]
     }
 }

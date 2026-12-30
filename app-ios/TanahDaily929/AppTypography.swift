@@ -132,9 +132,10 @@ extension AppTypography {
 
     @MainActor
     static func scripture(
-        _ reading: NiqqudReading, prefix: String, size: CGFloat, highlight: Range<String.Index>? = nil
+        _ reading: NiqqudReading, prefix: String, suffix: String = "", size: CGFloat,
+        highlight: Range<String.Index>? = nil
     ) -> Text {
-        if reading.features.isEmpty, highlight == nil { return Text(prefix + reading.text) }
+        if reading.features.isEmpty, highlight == nil { return Text(verbatim: prefix + reading.text + suffix) }
         var result = AttributedString(prefix)
         var fonts: [UInt8: Font] = [:]
         let text = reading.text
@@ -161,6 +162,7 @@ extension AppTypography {
             }
         }
         appendRun(through: text.endIndex)
+        if !suffix.isEmpty { result += AttributedString(suffix) }
         return Text(result)
     }
 }
