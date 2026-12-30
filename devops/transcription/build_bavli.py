@@ -1,12 +1,4 @@
-"""Download the Hebrew and Aramaic Wikisource Talmud Bavli for local quotation matching.
-
-The Vilna text is by Hebrew Wikisource contributors (https://he.wikisource.org/wiki/תלמוד_בבלי),
-via the Sefaria export (https://github.com/Sefaria/Sefaria-Export-Archive). Sefaria credits
-Koren Publishers for segmentation based on the punctuation of the Steinsaltz Koren Gemara.
-The normalized TSV retains CC BY-SA (https://creativecommons.org/licenses/by-sa/4.0/).
-This conversion adds line references, removes HTML, direction controls and vowel marks,
-and collapses whitespace without changing the source segment boundaries.
-"""
+"""Download the Hebrew and Aramaic Wikisource Talmud Bavli for local quotation matching."""
 
 import argparse
 from collections.abc import Iterator
@@ -27,6 +19,14 @@ from .build_mishnah import REVISION, _fetch, _MARKS
 from .text import configure_output, strip_direction_controls
 
 EDITION = "Wikisource Talmud Bavli"
+_ATTRIBUTION = (
+    "The Vilna text is by Hebrew Wikisource contributors (https://he.wikisource.org/wiki/תלמוד_בבלי), "
+    "via the Sefaria export (https://github.com/Sefaria/Sefaria-Export-Archive). Sefaria credits "
+    "Koren Publishers for segmentation based on the punctuation of the Steinsaltz Koren Gemara. "
+    "The normalized TSV retains CC BY-SA (https://creativecommons.org/licenses/by-sa/4.0/). "
+    "This conversion adds line references, removes HTML, direction controls and vowel marks, "
+    "and collapses whitespace without changing the source segment boundaries."
+)
 # SHA-256 of all 37 raw JSON responses concatenated in sorted unescaped path order.
 SHA256 = "b67d14294a3cbe3d37a30f94b752ab7dead50bbb0ae8c760687eb91e04203ffc"
 _MAX_BYTES = 2 * 1024 * 1024
@@ -89,7 +89,7 @@ def build(directory: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run the optional public archive download separately from transcription."""
     configure_output()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=_ATTRIBUTION)
     parser.add_argument("--lesson-models", required=True, type=Path, help="Local cache for bavli.tsv")
     args = parser.parse_args(argv)
     try:
