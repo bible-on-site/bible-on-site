@@ -90,9 +90,9 @@ class PassageInputsTests(unittest.TestCase):
                                                      len(left), len(left + window)), blocked)
 
 
-@unittest.skipUnless(find_spec("rapidfuzz"), "requires RapidFuzz for quotation alignment")
+@unittest.skipUnless(find_spec("rapidfuzz") and find_spec("tantivy"), "requires RapidFuzz and Tantivy")
 class QuotationTests(unittest.TestCase):
-    """Use the real SQLite FTS index and RapidFuzz aligner, replacing only model calls."""
+    """Use real Tantivy indexes and RapidFuzz alignment, replacing only model calls."""
 
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
@@ -106,7 +106,6 @@ class QuotationTests(unittest.TestCase):
 
     def open_library(self, book):
         library = passages.Library(book, self.mishnah)
-        self.addCleanup(library.db.close)
         return library
 
     def test_only_complete_phrases_with_whole_word_edges_are_matched(self):
@@ -152,7 +151,7 @@ class QuotationTests(unittest.TestCase):
         self.assertEqual(changes, [Correction(1, 0, "מביאים", "מערבין", "quotation")])
         self.rank.assert_called_once_with([_HEARD, _PRINTED])
         self.assertEqual(metadata, {
-            "mishnah_sha256": hashlib.sha256(self.mishnah.read_bytes()).hexdigest(),
+            "quotation_search": "tantivy", "mishnah_sha256": hashlib.sha256(self.mishnah.read_bytes()).hexdigest(),
             "quotation_model": passages.MODEL, "quotation_revision": passages.REVISION,
             "quotation_metric": passages.METRIC,
             "quotation_evidence": [{"index": 1, "start": 0, "reference": "בבא מציעא 4:11",

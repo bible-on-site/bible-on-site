@@ -186,12 +186,14 @@ heuristics and do not estimate transcription accuracy.
 Five local resources enable further checks. Each is optional. The lesson
 manifest records which ones ran and the source or model digests.
 
-- Build `references.txt` once from the repository root with the command above.
+- Build `references.txt` and `tanakh.tsv` once from the repository root with the command above.
   It reads the app's Tanakh and historical Hebrew commentaries from the bundled
   SQLite databases. The pass compares short clauses against verse openings
   and word pairs in those sources. It keeps the observed number of words and
   refuses ambiguous matches. The index stays local and can be regenerated
-  when the source pack changes.
+  when the source pack changes. The second file keeps the complete qri
+  text of each verse with its book, chapter and verse number for the
+  whole-quotation search below.
 - With the pinned `recheck` directory present, the pass checks all five model
   files and loads the second recognizer on CPU. It reconsiders suspect words
   after a comma and ambiguous final consonants, including dictionary words.
@@ -222,18 +224,45 @@ hf download unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q4_K_M.gguf --revision 3885219b68
 ```
 
 - For whole quotations, install [Dicta BEREL 3.0](https://huggingface.co/dicta-il/BEREL_3.0)
-  and run the archive builder once. It downloads the public-domain Romm
+  and run the archive builders once. The first downloads the public-domain Romm
   edition of the Mishnah from [Sefaria](https://github.com/Sefaria/Sefaria-Export-Archive/tree/3f1013631fdfe452e953a93a2c5f921319e394ed/json/Mishnah).
-  It verifies the archive digest before replacing `mishnah.tsv`.
+  The second downloads [Wikisource Talmud Bavli](https://he.wikisource.org/wiki/תלמוד_בבלי)
+  by Hebrew Wikisource contributors via the same pinned Sefaria archive.
+  Each verifies a digest of the entire collection before replacing its TSV.
 
 ```powershell
 hf download dicta-il/BEREL_3.0 --revision 25dc07f2e622ba14eeea6c026eaa54f3586ceabf config.json tokenizer.json tokenizer_config.json vocab.txt model.safetensors
 python -m devops.transcription.build_mishnah --lesson-models $models
+python -m devops.transcription.build_bavli --lesson-models $models
 ```
 
+The Bavli builder uses the Hebrew and Aramaic Wikisource edition of all 37
+tractates. Sefaria credits Koren Publishers for segmentation based on
+Steinsaltz Koren punctuation. The conversion removes markup, direction
+controls and vowel marks, normalizes whitespace and adds source coordinates.
+The normalized `bavli.tsv` retains [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+Keep this credit and license with distributed copies or adaptations.
+
 The presence of `mishnah.tsv` enables a final quotation check with or
-without the paragraph model. SQLite FTS5 searches the local study book
-and the 63 tractates. [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
+without the paragraph model. [Tantivy](https://github.com/quickwit-oss/tantivy-py)
+builds separate in-memory indexes for the selected study text, all 63
+Mishnah tractates and any available `tanakh.tsv` and `bavli.tsv`. The batch
+builds each index once. BM25 searches both whole words and overlapping
+three-character sequences, retrieving up to 32 matches per collection.
+The study book has priority among eligible matches. Long texts are split
+into overlapping windows of up to 28 words within the source unit. Short
+readings are searchable. Automatic changes require at least six source words.
+
+To add another edition locally, place one UTF-8 TSV per collection in
+`$models/sources/`. Use a source coordinate, a tab and the unpointed Hebrew
+or Aramaic for each line. Include only editions you may use. Select the
+relevant collections for the series since each adds search time and can
+introduce competing readings. The lesson manifest identifies the search
+engine and the digest of each collection. Source coordinates use
+`tanakh:` for verses, `bavli:` for tractate, daf side and segment,
+and `extra:` plus the file stem for other editions.
+
+[RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)
 aligns whole source phrases with the transcript. A passage can span
 consecutive speech segments. The changed words must fit within one segment.
 The checker skips audience turns and rejects overlaps with prior changes.

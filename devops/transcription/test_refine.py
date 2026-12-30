@@ -185,7 +185,6 @@ class RefinementTests(unittest.TestCase):
             "בבא בתרא 5:10\tהסיטון מקנח מדותיו אחת לשלשים יום.\n", encoding="utf-8")
         with patch.object(proofread, "load_scorer", self.load_real_scorer):
             processor = refine.LessonProcessor(self.models)
-        self.addCleanup(processor.reviewer.library.db.close)
         segments = (Segment(0, 4, "עבירות שבין אדם לחברו אין יום כי הוא מוכר עד שיש צחרון."),
                     Segment(4, 6, "הקטון מקנך מידותיו אחת לשלושים יום."),
                     Segment(6, 9, "הוא מוכר פירות בשוק ואף אחד לא קונה."))

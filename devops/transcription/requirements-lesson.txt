@@ -10,3 +10,4 @@ rapidfuzz==4.0.1
 jiwer==4.0.0
 minicons==0.3.41
 urllib3==2.8.1
+tantivy==0.27.0

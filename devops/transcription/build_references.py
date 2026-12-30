@@ -46,15 +46,35 @@ def _open(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
 
 
-def _verses(db: sqlite3.Connection) -> Iterator[str]:
+def _chapter_labels(db: sqlite3.Connection) -> dict[int, str]:
+    """Map global chapter IDs to local numbers, restarting at each book or part."""
+    sections = db.execute("""
+        SELECT b.name, a.letter, COALESCE(a.perek_from, b.perek_id_from),
+               COALESCE(a.perek_to, b.perek_id_to)
+        FROM tanah_sefer b LEFT JOIN tanah_additional a ON a.sefer_id = b.id
+    """)
+    labels = {}
+    for name, letter, first, last in sections:
+        if letter:
+            # Ezra and Nehemiah are two named parts of one book in the pack.
+            name = {"ע": "עזרא", "נ": "נחמיה"}.get(letter, f"{name} {letter}")
+        for number, chapter in enumerate(range(first, last + 1), start=1):
+            labels[chapter] = f"{name} {number}"
+    return labels
+
+
+def _verses(db: sqlite3.Connection) -> Iterator[tuple[str, str]]:
+    labels = _chapter_labels(db)
     rows = db.execute("""
         SELECT s.perek_id, s.pasuk_id, v.value
         FROM tanah_pasuk_segment s JOIN tanah_pasuk_segment_value v USING (id)
         WHERE s.segment_type = 'qri'
         ORDER BY s.perek_id, s.pasuk_id, s.id
     """)
-    for _, verse in groupby(rows, itemgetter(0, 1)):
-        yield " ".join(row[2] for row in verse)
+    for (chapter, number), verse in groupby(rows, itemgetter(0, 1)):
+        if chapter not in labels:
+            raise ValueError(f"No book for Tanakh chapter {chapter}")
+        yield f"{labels[chapter]}:{number}", " ".join(row[2] for row in verse)
 
 
 def _notes(db: sqlite3.Connection) -> Iterator[str]:
@@ -81,7 +101,7 @@ def _notes(db: sqlite3.Connection) -> Iterator[str]:
 
 
 def build(directory: Path) -> tuple[int, int]:
-    """Stream the pack to private staging and publish only the complete text file."""
+    """Stage the corpus and labeled verses together before publishing either file."""
     candidates = list((_APP / "Resources/Raw").glob("sefaria-dump-*.tanah_view.sqlite"))
     if len(candidates) != 1:
         raise ValueError("Expected exactly one Tanakh SQLite database under app/BibleOnSite/Resources/Raw")
@@ -90,24 +110,34 @@ def build(directory: Path) -> tuple[int, int]:
     pack = _APP / "Platforms/Android/AssetPacks/perushim_notes" / f"{version}.perushim_notes.sqlite.gz"
     directory = directory.expanduser()
     directory.mkdir(parents=True, exist_ok=True)
-    counts = {"verse": 0, "commentary": 0}
+    verse_count = note_count = 0
     with TemporaryDirectory(dir=directory) as tmp:
         notes = Path(tmp) / "notes.sqlite"
         with gzip.open(pack, "rb") as source, notes.open("wb") as target:
             shutil.copyfileobj(source, target)
         result = Path(tmp) / "references.txt"
+        tanakh = Path(tmp) / "tanakh.tsv"
         with result.open("w", encoding="utf-8", newline="\n") as output:
-            for kind, path, read in (("verse", bible, _verses), ("commentary", notes, _notes)):
-                with closing(_open(path)) as db:
-                    for text in read(db):
-                        words = _words(text)
-                        if words:
-                            output.write(f"{kind}\t{words}\n")
-                            counts[kind] += 1
-                if not counts[kind]:
-                    raise ValueError(f"No {kind} text in the selected corpus")
+            with closing(_open(bible)) as db, tanakh.open("w", encoding="utf-8", newline="\n") as labeled:
+                for label, text in _verses(db):
+                    words = _words(text)
+                    if words:
+                        output.write(f"verse\t{words}\n")
+                        labeled.write(f"{label}\t{words}\n")
+                        verse_count += 1
+            if not verse_count:
+                raise ValueError("No verse text in the selected corpus")
+            with closing(_open(notes)) as db:
+                for text in _notes(db):
+                    words = _words(text)
+                    if words:
+                        output.write(f"commentary\t{words}\n")
+                        note_count += 1
+            if not note_count:
+                raise ValueError("No commentary text in the selected corpus")
+        tanakh.replace(directory / tanakh.name)
         result.replace(directory / result.name)
-    return counts["verse"], counts["commentary"]
+    return verse_count, note_count
 
 
 def main(argv: list[str] | None = None) -> int:

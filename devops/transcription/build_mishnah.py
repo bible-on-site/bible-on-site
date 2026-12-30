@@ -48,7 +48,7 @@ def _paths() -> Iterator[str]:
             yield f"json/Mishnah/Seder {order}/{title}/Hebrew/{EDITION}.json"
 
 
-def _fetch(path: str) -> bytes:
+def _fetch(path: str, max_bytes: int = _MAX_BYTES) -> bytes:
     """Fetch only public archive data from the pinned host, without redirects."""
     with HTTPSConnectionPool("raw.githubusercontent.com", timeout=30) as client:
         with client.request(
@@ -57,8 +57,8 @@ def _fetch(path: str) -> bytes:
         ) as response:
             if response.status != 200:
                 raise ValueError(f"Archive returned HTTP {response.status} for {path}")
-            data = response.read(_MAX_BYTES + 1)
-    if len(data) > _MAX_BYTES:
+            data = response.read(max_bytes + 1)
+    if len(data) > max_bytes:
         raise ValueError(f"Oversized archive response for {path}")
     return data
 

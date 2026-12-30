@@ -1,17 +1,16 @@
-"""Find complete quotations with SQLite FTS5 and RapidFuzz, then score them with BEREL."""
+"""Find complete quotations with Tantivy and RapidFuzz, then score them with BEREL."""
 
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from contextlib import closing
 from dataclasses import dataclass
 import hashlib
 import math
 from pathlib import Path
 import re
-import sqlite3
 
 from .contextual import _raw_start, apply_edits
 from .proofread import Correction, Scorer, _NEGATIONS
+from .retrieval import Index, windows
 from .text import comparison_text
 
 MODEL = "dicta-il/BEREL_3.0"
@@ -53,6 +52,23 @@ def _readings(book: Path | None, mishnah: bytes) -> Iterator[tuple[str, str, int
                 yield " ".join(parts[start:stop]), label, 1
 
 
+def _segments(data: bytes, collection: str) -> Iterator[tuple[str, str, int]]:
+    """Preserve the boundaries and coordinates supplied by the source edition."""
+    for line in data.decode("utf-8-sig").splitlines():
+        label, text = line.split("\t", 1)
+        if not label.strip() or not text.strip():
+            raise ValueError(f"Expected a reference and text for each row of {collection}")
+        yield comparison_text(text), f"{collection}:{label}", 1
+
+
+def _documents(rows: Iterator[tuple[str, str, int]]) -> Iterator[tuple[str, str]]:
+    """Short phrases are searchable but never sufficient for an automatic edit."""
+    for phrase, label, _ in rows:
+        if re.fullmatch("[א-ת ]+", phrase):
+            for part in windows(phrase, _MAX_WORDS):
+                yield part, label
+
+
 @dataclass(frozen=True)
 class Match:
     """An exact window in the ASR draft, with its best matching source."""
@@ -87,21 +103,28 @@ class Library:
         self.process = process
         data = mishnah.read_bytes()
         self.digest = hashlib.sha256(data).hexdigest()
-        self.db = sqlite3.connect(":memory:")
-        self.db.execute("CREATE VIRTUAL TABLE library USING fts5(phrase, ref UNINDEXED, edition UNINDEXED)")
-        rows = (r for r in _readings(book, data) if 6 <= len(r[0].split()) <= _MAX_WORDS
-                and re.fullmatch("[א-ת ]+", r[0]))
-        self.db.executemany("INSERT INTO library VALUES (?,?,?)", rows)
+        self.provenance = {"quotation_search": "tantivy", "mishnah_sha256": self.digest}
+        self.collections = []
+        if book:
+            self.collections.append(Index(_documents(_readings(book, b""))))
+        self.collections.append(Index(_documents(_readings(None, data))))
+        additional = sorted((mishnah.parent / "sources").glob("*.tsv"))
+        for path in (mishnah.with_name("tanakh.tsv"), mishnah.with_name("bavli.tsv"), *additional):
+            if path.is_file():
+                name = path.stem if path.parent == mishnah.parent else f"extra:{path.stem}"
+                data = path.read_bytes()
+                self.provenance[f"{name}_sha256"] = hashlib.sha256(data).hexdigest()
+                self.collections.append(Index(_documents(_segments(data, name))))
+
+    def candidates(self, heard: str) -> Iterator[tuple[str, str, int]]:
+        """Retrieve independently so a large archive cannot hide the study book."""
+        for collection in self.collections:
+            for phrase, label in collection.search(heard):
+                yield phrase, label, int(not label.startswith("study:"))
 
     def match(self, heard: str) -> Match | None:
         """Require a complete reference aligned to whole words in the recording."""
-        query = " OR ".join(f'"{term}"' for term in dict.fromkeys(comparison_text(heard).split()) if len(term) >= 3)
-        if not query:
-            return None
-        with closing(self.db.execute(
-            "SELECT phrase,ref,edition FROM library WHERE library MATCH ? ORDER BY rank LIMIT 32", (query,)
-        )) as cursor:
-            rows = sorted(cursor.fetchall(), key=lambda row: row[2])
+        rows = [row for row in self.candidates(heard) if len(row[0].split()) >= 6]
         hits = self.process.extract(heard, [row[0] for row in rows], scorer=self.fuzz.partial_ratio,
                                     limit=None, score_cutoff=80)
         matches = []
@@ -232,7 +255,7 @@ class Reviewer:
             prior[change.index].append(change)
         revised, ordered = apply_edits(source, prior)
         return revised, ordered, {
-            "mishnah_sha256": self.library.digest, "quotation_model": MODEL, "quotation_revision": REVISION,
+            **self.library.provenance, "quotation_model": MODEL, "quotation_revision": REVISION,
             "quotation_metric": METRIC, "quotation_evidence": [
                 {"index": e.index, "start": e.start, "reference": m.reference,
                  "similarity": round(m.similarity, 2), "scores": [round(x, 4) for x in scores]}
