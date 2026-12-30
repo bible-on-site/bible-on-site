@@ -1,0 +1,13 @@
+# Optional offline CPU pass, also suitable for refining existing Colab exports.
+av==19.1.0
+ctranslate2==4.9.4
+faster-whisper==1.2.1
+numpy==2.5.5
+sherpa-onnx==2.0.4
+torch==2.16.0
+transformers==5.27.1
+rapidfuzz==4.0.1
+jiwer==4.0.0
+minicons==0.3.41
+urllib3==2.8.1
+tantivy==0.27.0

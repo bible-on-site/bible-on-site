@@ -164,6 +164,28 @@ public sealed class IosStartupChannelTests
         Assert.NotEqual(first[ReaderStartupReadiness.LaunchIdEnvironmentVariable],
             second[ReaderStartupReadiness.LaunchIdEnvironmentVariable]);
         Assert.Equal(2, executor.Launches);
+        // Re-pinning only works through a real process replacement: the
+        // recovery acquire must not be eligible for the environment-matching
+        // soft reset (#4557), which would re-navigate the very process whose
+        // binding is stale.
+        Assert.Equal(1, session.Invalidations);
+    }
+
+    [Fact]
+    public void FreshProcessReconnectInvalidatesBeforeAcquiring()
+    {
+        var executor = new ChannelExecutor("iOS");
+        var session = CreateIosSession(executor);
+        var test = new ChannelDeviceTest(new ListOutput(_log), session, clock: executor.Clock);
+
+        test.ReconnectFreshNow();
+
+        // Relaunch-semantic scenarios prove persistence or cold-start
+        // recomposition only when the process actually restarts: invalidating
+        // after the acquire would leave the environment-matching soft reset
+        // re-navigating the very process under test.
+        Assert.Equal(1, session.Invalidations);
+        Assert.Equal(1, Assert.Single(session.InvalidationsAtAcquire));
     }
 
     [Fact]
@@ -225,12 +247,17 @@ public sealed class IosStartupChannelTests
             adapter is IosPlatformAdapter ? MobilePlatform.IOS : MobilePlatform.Android,
             "/test/app", "unit-device", artifacts, new Uri("http://127.0.0.1:4723"));
         public AppiumDriver? Driver => _driver;
+        public bool LastAcquireSoftReset => false;
+        public int Invalidations { get; private set; }
+        public void InvalidateProcessEnvironment() => Invalidations++;
         private readonly AppiumDriver _driver = driver;
         public List<IReadOnlyDictionary<string, string>?> Environments { get; } = [];
+        public List<int> InvalidationsAtAcquire { get; } = [];
         public int Acquisitions => Environments.Count;
         public void Acquire(IReadOnlyDictionary<string, string>? environment)
         {
             Environments.Add(environment);
+            InvalidationsAtAcquire.Add(Invalidations);
             Adapter.RestartApp(_driver, environment);
         }
     }
@@ -250,6 +277,7 @@ public sealed class IosStartupChannelTests
         protected override TimeSpan LiveChannelProbe => TimeSpan.FromMilliseconds(700);
         public PerekPage StartupPage => Page;
         public void ConnectNow() => Connect();
+        public void ReconnectFreshNow() => ReconnectWithFreshProcess();
     }
 
     private sealed class ListOutput(List<string> lines) : ITestOutputHelper

@@ -21,6 +21,7 @@ import com.tanah.daily929.dev.reader.ui.ReaderScrollView
 import com.tanah.daily929.dev.reader.ui.readerKeyCommand
 import com.tanah.daily929.dev.reader.ui.readerKeyPreemptsFocusDispatch
 import com.tanah.daily929.dev.shell.theme.BibleOnSiteTheme
+import com.tanah.daily929.dev.startup.StartupPipeline
 import java.util.UUID
 
 /**
@@ -43,6 +44,10 @@ import java.util.UUID
  */
 open class ProductShellActivity : ComponentActivity() {
     internal open val articleService: ReaderGraphQLService? get() = null
+
+    /** The startup catalog read; validation lanes can gate this edge without changing startup ordering. */
+    internal open fun startupCatalogRead(): StartupPipeline.LocalRead<CatalogLanePayload> =
+        ShellStartupBinder.catalogRead(this)
 
     private lateinit var controller: ProductShellController
     private var fontScale = 1f
