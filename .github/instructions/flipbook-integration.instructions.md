@@ -21,8 +21,9 @@ worktree. Use `USE_LOCAL_FLIP_BOOK=0` to disable automatic refresh and
 
 CI and production consume the published `html-flip-book-react` package.
 Merge upstream web changes first and wait for automated npm publication.
-Swift releases run independently. Never publish manually or create a GitHub
-release by hand. See the [library workflow](https://github.com/doradsoft/flip-book/blob/master/.cursor/rules/ci-cd.mdc).
+The web, Swift and Kotlin packages share a release tag. Never publish manually
+or create a GitHub release by hand. See the [library workflow](https://github.com/doradsoft/flip-book/blob/master/.cursor/rules/ci-cd.mdc).
 
-When upgrading, update both `html-flip-book-react` in `package.json` and
-`NPM_VERSION` in `scripts/toggle-flip-book-dep.mjs`, then refresh `bun.lock`.
+When upgrading, update `html-flip-book-react` in `package.json`,
+`NPM_VERSION` in `scripts/toggle-flip-book-dep.mjs` and the exact React and
+vanilla version exceptions in `bunfig.toml`, then refresh `bun.lock`.

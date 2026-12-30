@@ -45,7 +45,7 @@ export async function dispatchTurnInput(
 		x: point.x,
 		y: point.y,
 	});
-	await client.send("Input.dispatchMouseEvent", {
+	const press = client.send("Input.dispatchMouseEvent", {
 		type: "mousePressed",
 		x: point.x,
 		y: point.y,
@@ -54,6 +54,7 @@ export async function dispatchTurnInput(
 		clickCount: 1,
 	});
 	if (gesture === "toolbar") {
+		await press;
 		await client.send("Input.dispatchMouseEvent", {
 			type: "mouseReleased",
 			x: point.x,
@@ -72,7 +73,9 @@ export async function dispatchTurnInput(
 			y: point.y - (point.width * 0.1 * step) / 14,
 			buttons: 1,
 		});
-		if (step === 1) await motion;
+		// Queue the first held move on the same session before waiting for the
+		// press acknowledgement. A busy renderer must not delay sending it.
+		if (step === 1) await Promise.all([press, motion]);
 		else inputs.push(motion);
 		await delay(11);
 	}
