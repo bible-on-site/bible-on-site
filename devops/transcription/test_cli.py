@@ -101,6 +101,43 @@ class CliTests(unittest.TestCase):
                 if error:
                     self.assertIn("תיקייה לא זמינה", stderr_bytes.getvalue().decode("utf-8"))
 
+    def test_colab_backend_and_multi_source_batch_options(self):
+        stdout, stderr = StringIO(), StringIO()
+        results = (Mock(directory=Path("first")), Mock(directory=Path("second")))
+        with patch.object(cli, "run_batch", return_value=results) as batch:
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                status = cli.main([
+                    "one.wav", "two.wav", "--backend", "colab", "--colab-gpu", "l4",
+                    "--colab-high-mem", "--colab-session", "rabbis-1", "--colab-keep",
+                    "--colab-command", "custom-colab", "--colab-config", "state.json",
+                    "--colab-auth", "adc", "--compute-type", "float16",
+                ])
+        self.assertEqual((status, stdout.getvalue(), stderr.getvalue()), (0, "first\nsecond\n", ""))
+        self.assertEqual(batch.call_args.args, (["one.wav", "two.wav"], Path(".outputs/transcription")))
+        colab = batch.call_args.kwargs["colab"]
+        self.assertEqual((colab.gpu, colab.high_mem, colab.session, colab.keep_session),
+                         ("L4", True, "rabbis-1", True))
+        self.assertEqual((colab.command, colab.cli_config, colab.auth),
+                         ("custom-colab", "state.json", "adc"))
+
+    def test_local_multi_source_batch_dispatches_without_colab_config(self):
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(cli, "run_batch", return_value=(Mock(directory=Path("a")), Mock(directory=Path("b")))) as batch:
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                status = cli.main(["one.wav", "two.wav"])
+        self.assertEqual((status, stdout.getvalue(), stderr.getvalue()), (0, "a\nb\n", ""))
+        self.assertIsNone(batch.call_args.kwargs["colab"])
+
+    def test_colab_options_require_colab_backend(self):
+        for arguments in [["--colab-gpu", "L4"], ["--colab-high-mem"], ["--colab-session", "s1"],
+                          ["--colab-keep"], ["--colab-command", "my-colab"],
+                          ["--colab-config", "cfg.json"], ["--colab-auth", "adc"]]:
+            with self.subTest(arguments=arguments):
+                status, stdout, stderr, execute = self.invoke(["a.mp3", *arguments])
+                self.assertEqual((status, stdout), (1, ""))
+                self.assertIn("require --backend colab", stderr)
+                execute.assert_not_called()
+
     def test_module_help_needs_no_gpu_runtime(self):
         with patch.dict(sys.modules), patch("sys.argv", ["transcription", "--help"]):
             sys.modules.pop(cli.__name__, None)

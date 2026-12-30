@@ -1,9 +1,12 @@
-# Local GPU transcription
+# Local and Google Colab GPU transcription
 
-Transcribe one audio/video file into an article candidate on a local NVIDIA GPU.
-The input is a local file or an exact `s3://bucket/key` object in the private
+Transcribe one or more audio/video files into article candidates on a local NVIDIA
+GPU (`--backend local`, the default) or an ephemeral Google Colab GPU runtime
+(`--backend colab`) driven by [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli).
+Each input is a local file or an exact `s3://bucket/key` object in the private
 archive being introduced by [#3277](https://github.com/bible-on-site/bible-on-site/pull/3277).
-Each invocation exports to a new directory; it does not create or publish an article.
+Each completed source exports to its own new directory; the tool does not create
+or publish an article.
 
 ## Setup
 
@@ -66,11 +69,48 @@ On Linux, set `LD_LIBRARY_PATH` to the installed wheels' corresponding
 `nvidia/cublas/lib`, `nvidia/cudnn/lib` and `nvidia/cuda_nvrtc/lib` directories
 before starting the command, as described in the backend's GPU instructions.
 
-Inference executes locally. The first run downloads the pinned public model
-from Hugging Face; audio is never uploaded for inference. Use `--model-cache PATH`
-to choose a model cache and `--offline` to require an already cached snapshot.
-This flag controls model downloads only; S3 input still requires an S3 connection.
-An entirely offline run uses a local input and a cached model.
+With `--backend local`, inference executes locally: the first run downloads the
+pinned public model from Hugging Face, and audio is never uploaded for inference.
+Use `--model-cache PATH` to choose a model cache and `--offline` to require an
+already cached snapshot. This flag controls model downloads only; S3 input still
+requires an S3 connection. An entirely offline run uses a local input and a
+cached model.
+
+## Google Colab GPU backend
+
+When local VRAM is constrained or no local NVIDIA GPU is present, pass
+`--backend colab` to execute the same pinned `LocalTranscriber` and strict PyAV
+decoder on a Google Colab GPU runtime under your own authenticated Google
+account:
+
+```powershell
+uv tool install --python 3.12 google-colab-cli
+colab sessions  # Complete one-time interactive Google OAuth sign-in
+
+python -m devops.transcription `
+  "C:/recordings/lesson-1.wav" "C:/recordings/lesson-2.wav" `
+  --backend colab --colab-gpu T4 --compute-type float16 `
+  --output-dir .outputs/transcription
+```
+
+With `--backend colab`, local Python does not need CUDA, PyAV or `faster-whisper`
+installed (only `boto3` if reading `s3://` inputs). Input files and `s3://`
+objects are materialized and hashed locally first, so AWS credentials never
+leave the local machine. Each recording snapshot is uploaded in bounded chunks
+to `/content/` on the Colab VM, verified against its SHA-256 digest before
+decoding, and deleted from the VM in a `finally` block after recognition.
+Review the recording's access policy before uploading audio to Google Colab.
+
+Passing multiple sources in one command allocates one Colab GPU session,
+installs the repository-pinned runtime (`requirements.txt` and Linux CUDA wheels
+from `requirements-cuda.txt`) into an isolated remote virtual environment once,
+keeps the loaded `WhisperModel` warm across all recordings in the batch, exports
+each completed recording atomically on the local machine, and stops the Colab VM
+automatically on exit so compute units are not leaked. Use `--colab-session NAME`
+with `--colab-keep` only when intentionally reusing a named session across
+separate commands, and stop it explicitly with `colab stop -s NAME` when done.
+Supported `--colab-gpu` accelerators are `T4` (default, 15 GiB VRAM — supports
+both `float16` and full `float32`), `L4`, `G4`, `H100` and `A100`.
 
 Arrange an exclusive GPU window for full-precision validation. Concurrent model
 allocations can force Windows to use shared GPU memory and slow a run without
@@ -247,10 +287,12 @@ source names and recognized speech and are created with mode 0600 where supporte
 ## Pipeline design and future drafts
 
 `sources.materialize_source` owns input retrieval and provenance.
-`model.LocalTranscriber` owns pinned CUDA inference. `pipeline.build_article`
-produces an `ArticleCandidate(title, content)` independently of the destination.
-`pipeline.run` orchestrates those stages and returns `ExportResult(directory,
-article)`. Only the filesystem export is connected today.
+`model.LocalTranscriber` owns pinned CUDA inference, and `colab.ColabTranscriber`
+executes that same pinned worker on an authenticated Google Colab GPU runtime.
+`pipeline.build_article` produces an `ArticleCandidate(title, content)`
+independently of the destination. `pipeline.run` and `pipeline.run_batch`
+orchestrate those stages and return `ExportResult(directory, article)` items.
+Only the filesystem export is connected today.
 
 When article drafts exist, a separate authenticated draft sink can consume the
 candidate and its versioned provenance after the same validation. That work will

@@ -1,6 +1,7 @@
 """Turn a recording into a reviewable, admin-compatible article candidate."""
 
 from abc import abstractmethod
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -13,6 +14,7 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 from uuid import uuid4
 
+from .colab import ColabConfig, ColabTranscriber
 from .model import LocalTranscriber, ModelConfig, Transcript
 from .sources import SourceFile, materialize_source
 from .text import BIDI_CONTROLS, strip_direction_controls
@@ -197,10 +199,50 @@ def export_transcript(source: SourceFile, transcript: Transcript, output_dir: Pa
 
 def run(source: str, output_dir: Path, *, config: ModelConfig | None = None,
         options: ExportOptions | None = None, aws_profile: str | None = None,
+        colab: ColabConfig | None = None,
         transcriber: Transcriber | None = None) -> ExportResult:
     """Materialize, recognize and export without writing to S3 or the database."""
     options = options or ExportOptions()
-    backend = transcriber if transcriber is not None else LocalTranscriber(config or ModelConfig())
+    if transcriber is not None:
+        with materialize_source(source, aws_profile=aws_profile) as recording:
+            transcript = transcriber.transcribe(recording.path)
+            return export_transcript(recording, transcript, output_dir, options)
+    if colab is not None:
+        with ColabTranscriber(config or ModelConfig(), colab) as remote_backend:
+            with materialize_source(source, aws_profile=aws_profile) as recording:
+                transcript = remote_backend.transcribe(recording.path)
+                return export_transcript(recording, transcript, output_dir, options)
+    local_backend = LocalTranscriber(config or ModelConfig())
     with materialize_source(source, aws_profile=aws_profile) as recording:
-        transcript = backend.transcribe(recording.path)
+        transcript = local_backend.transcribe(recording.path)
         return export_transcript(recording, transcript, output_dir, options)
+
+
+def run_batch(sources: Sequence[str], output_dir: Path, *,
+              config: ModelConfig | None = None,
+              options: ExportOptions | None = None,
+              aws_profile: str | None = None,
+              colab: ColabConfig | None = None,
+              transcriber: Transcriber | None = None) -> tuple[ExportResult, ...]:
+    """Transcribe one or more sources while reusing a single warm GPU backend."""
+    if not sources:
+        raise ValueError("At least one source recording is required")
+    options = options or ExportOptions()
+    if len(sources) > 1 and options.title is not None:
+        raise ValueError("--title cannot be combined with multiple sources; omit --title to use each filename")
+    if transcriber is not None:
+        return tuple(
+            run(source, output_dir, options=options, aws_profile=aws_profile, transcriber=transcriber)
+            for source in sources
+        )
+    if colab is not None:
+        with ColabTranscriber(config or ModelConfig(), colab) as remote_backend:
+            return tuple(
+                run(source, output_dir, options=options, aws_profile=aws_profile, transcriber=remote_backend)
+                for source in sources
+            )
+    local_backend = LocalTranscriber(config or ModelConfig())
+    return tuple(
+        run(source, output_dir, options=options, aws_profile=aws_profile, transcriber=local_backend)
+        for source in sources
+    )
