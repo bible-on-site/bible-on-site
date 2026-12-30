@@ -124,17 +124,21 @@ describe("useIsWideEnough", () => {
 
 	describe("media query tracking", () => {
 		it("updates in both directions across the width boundary", () => {
-			let matches = true;
 			const listeners = new Set<() => void>();
 			const removeEventListener = jest.fn((listener: () => void) => {
 				listeners.delete(listener);
+			});
+			Object.defineProperty(window, "innerWidth", {
+				writable: true,
+				configurable: true,
+				value: 1024,
 			});
 			Object.defineProperty(window, "matchMedia", {
 				writable: true,
 				configurable: true,
 				value: jest.fn(() => ({
 					get matches() {
-						return matches;
+						return window.innerWidth >= 768;
 					},
 					addEventListener: (_event: string, listener: () => void) => {
 						listeners.add(listener);
@@ -148,19 +152,83 @@ describe("useIsWideEnough", () => {
 			expect(result.current).toBe(true);
 
 			act(() => {
-				matches = false;
+				Object.defineProperty(window, "innerWidth", {
+					writable: true,
+					configurable: true,
+					value: 500,
+				});
 				for (const listener of listeners) listener();
 			});
 			expect(result.current).toBe(false);
 
 			act(() => {
-				matches = true;
+				Object.defineProperty(window, "innerWidth", {
+					writable: true,
+					configurable: true,
+					value: 1024,
+				});
 				for (const listener of listeners) listener();
 			});
 			expect(result.current).toBe(true);
 
 			unmount();
 			expect(removeEventListener).toHaveBeenCalled();
+		});
+
+		it("reconciles viewport crossings when a foldable migration emits no event", () => {
+			jest.useFakeTimers();
+			try {
+				Object.defineProperty(window, "innerWidth", {
+					writable: true,
+					configurable: true,
+					value: 1024,
+				});
+				Object.defineProperty(window, "matchMedia", {
+					writable: true,
+					configurable: true,
+					value: jest.fn(() => ({
+						// Android Chrome can leave the migrated media-query object frozen.
+						matches: true,
+						addEventListener: () => undefined,
+						removeEventListener: () => undefined,
+					})),
+				});
+
+				const { result, unmount } = renderHook(() => useIsWideEnough(768));
+				expect(result.current).toBe(true);
+
+				act(() => {
+					Object.defineProperty(window, "innerWidth", {
+						writable: true,
+						configurable: true,
+						value: 500,
+					});
+					jest.advanceTimersByTime(499);
+				});
+				expect(result.current).toBe(true);
+
+				act(() => {
+					jest.advanceTimersByTime(1);
+				});
+				expect(result.current).toBe(false);
+
+				act(() => {
+					Object.defineProperty(window, "innerWidth", {
+						writable: true,
+						configurable: true,
+						value: 1024,
+					});
+					jest.advanceTimersByTime(500);
+				});
+				expect(result.current).toBe(true);
+
+				const clearIntervalSpy = jest.spyOn(window, "clearInterval");
+				unmount();
+				expect(clearIntervalSpy).toHaveBeenCalled();
+				clearIntervalSpy.mockRestore();
+			} finally {
+				jest.useRealTimers();
+			}
 		});
 	});
 
