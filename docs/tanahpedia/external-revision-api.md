@@ -78,6 +78,9 @@ mutation Apply($id: String!) {
   absent. Once that upsert succeeds, any failure replacing the ordered blocks — including
   a missing block table from a partial migration — aborts the revision write rather than
   committing an incomplete metric.
+- If another entry already owns `proposedUniqueName`, creating or renaming an entry
+  returns `BAD_REQUEST` with `extensions.statusCode` set to `400`. The revision stays
+  pending and the live entries stay unchanged.
 - Re-applying an already-`APPLIED` revision is rejected (`BAD_REQUEST`); a missing revision
   or a deleted target entry returns `NOT_FOUND`.
 - When the revision declares `baseRevisionId`, applying while the entry's APPLIED head has

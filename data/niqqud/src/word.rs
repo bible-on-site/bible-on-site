@@ -1,6 +1,10 @@
 //! Hebrew base letters are the addressable units. Combining order is never
 //! used as an index, nor is the entire string normalized for storage.
 pub const SHEVA: char = '\u{05b0}';
+pub const HATAF_SEGOL: char = '\u{05b1}';
+pub const HATAF_PATAH: char = '\u{05b2}';
+pub const HATAF_QAMATS: char = '\u{05b3}';
+pub const SEGOL: char = '\u{05b6}';
 pub const DOT: char = '\u{05bc}';
 pub const NA: char = '\u{05c8}';
 pub const HAZAK: char = '\u{05c9}';
@@ -53,6 +57,35 @@ pub fn bare(word: &str) -> String {
     word.chars().filter(|&c| consonant(c)).collect()
 }
 
+/// Reader spelling. Keep the original signs in the input and reference.
+pub fn reader_vowels(word: String) -> String {
+    if !word.contains([HATAF_SEGOL, HATAF_PATAH, HATAF_QAMATS]) {
+        return word;
+    }
+    // The yod carries a qere sign for the guttural alef of אֱלֹהִים.
+    // In Ps.144.15 the hataf belongs to the preceding shin instead.
+    let spelling = bare(&word);
+    let qere_yod = spelling.strip_suffix("יהוה").map(|p| p.chars().count() + 1);
+    let mut letter = 0;
+    let mut guttural = true;
+    word.chars()
+        .map(|c| {
+            if consonant(c) {
+                letter += 1;
+                guttural = "אהחע".contains(c);
+            }
+            match c {
+                HATAF_SEGOL if Some(letter) == qere_yod => HATAF_SEGOL,
+                HATAF_SEGOL if letter == 1 && spelling == "שיהוה" => SEGOL,
+                HATAF_SEGOL if !guttural => SHEVA,
+                HATAF_QAMATS if !guttural => QATAN,
+                HATAF_PATAH if !guttural => SHEVA,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy)]
 pub struct Letter<'a> {
     pub base: char,
@@ -74,8 +107,18 @@ impl Letter<'_> {
 
     pub fn vowel(self) -> bool {
         self.marks.contains([
-            '\u{05b1}', '\u{05b2}', '\u{05b3}', '\u{05b4}', '\u{05b5}', '\u{05b6}', '\u{05b7}',
-            QAMATS, '\u{05b9}', '\u{05ba}', '\u{05bb}', QATAN,
+            HATAF_SEGOL,
+            HATAF_PATAH,
+            HATAF_QAMATS,
+            '\u{05b4}',
+            '\u{05b5}',
+            SEGOL,
+            '\u{05b7}',
+            QAMATS,
+            '\u{05b9}',
+            '\u{05ba}',
+            '\u{05bb}',
+            QATAN,
         ])
     }
 

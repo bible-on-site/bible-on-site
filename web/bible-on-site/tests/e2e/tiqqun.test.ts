@@ -11,6 +11,7 @@ test.describe("תיקון קוראים", () => {
 			page.getByRole("heading", { level: 1, name: "תיקון קוראים" }),
 		).toBeVisible();
 		await page.getByRole("link", { name: /^פרשת נח/ }).click();
+		await page.waitForURL(unitPath("נח"));
 		await expect(
 			page.getByRole("heading", { level: 1, name: /פרשת נח/ }),
 		).toBeVisible();
